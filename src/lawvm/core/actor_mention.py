@@ -23,7 +23,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Optional, Tuple
 
 from lawvm.contracts import WireValue
 
@@ -109,10 +108,10 @@ class ActorMention:
     actor_phrase: str
     """Literal phrase text found in the source, e.g. 'Ruokavirasto'."""
 
-    actor_canonical_id: Optional[str]
+    actor_canonical_id: str | None
     """Registry canonical ID, e.g. 'fi.agency.ruokavirasto'; None if UNRESOLVED."""
 
-    actor_canonical_show_as: Optional[str]
+    actor_canonical_show_as: str | None
     """Canonical display string, e.g. 'Ruokavirasto'; None if UNRESOLVED."""
 
     modal_kind: ActorModalKind
@@ -121,19 +120,19 @@ class ActorMention:
     resolution_confidence: ActorResolutionConfidence
     """How the canonical ID was resolved."""
 
-    source_span_file: Optional[str]
+    source_span_file: str | None
     """Source file path for provenance; None for metadata-derived mentions."""
 
-    source_span_byte_offset: Optional[int]
+    source_span_byte_offset: int | None
     """Byte offset of the phrase in the source file; None if unavailable."""
 
-    source_span_byte_len: Optional[int]
+    source_span_byte_len: int | None
     """Byte length of the phrase; None if unavailable."""
 
-    valid_at_start: Optional[date]
+    valid_at_start: date | None
     """When this mention state begins; None = always valid."""
 
-    valid_at_end: Optional[date]
+    valid_at_end: date | None
     """When this mention state ends; None = currently valid."""
 
     def __post_init__(self) -> None:
@@ -166,9 +165,9 @@ class RejectedActorCandidate:
     source_statute_id: str
     reason: str
     matched_text: str
-    source_span_file: Optional[str]
-    source_span_byte_offset: Optional[int]
-    source_span_byte_len: Optional[int]
+    source_span_file: str | None
+    source_span_byte_offset: int | None
+    source_span_byte_len: int | None
     blocking: bool = False
     strict_disposition: str = "record"
 
@@ -186,7 +185,7 @@ class AmbiguousActorMention:
     source_statute_id: str
     source_provision_ref: str
     actor_phrase: str
-    candidate_canonical_ids: Tuple[str, ...]
+    candidate_canonical_ids: tuple[str, ...]
     reason: str
     blocking: bool = False
     strict_disposition: str = "record"

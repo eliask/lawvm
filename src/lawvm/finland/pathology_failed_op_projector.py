@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
-from typing import Any, Mapping, TypedDict, cast
+from typing import Any, TypedDict, cast
+from collections.abc import Mapping
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.execution_authorization import ExecutionAuthorization

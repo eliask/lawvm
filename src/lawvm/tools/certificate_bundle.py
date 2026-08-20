@@ -34,7 +34,8 @@ import dataclasses
 import hashlib
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.certified_transition import certified_tree_transitions_from_receipt
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
@@ -180,7 +181,7 @@ UNAUTHORIZED_REPLAY_RECEIPT_CODE = "CERT.UNAUTHORIZED_REPLAY_RECEIPT"
 # The seam payload's `engine` block (git commit/dirty/repository) is
 # excluded from the projection-hash input — visible in the artifact row,
 # never hashed (mirrors seam spec §3.1's derived_state_hash exclusion).
-SEAM_HASH_EXCLUDED_MEMBERS: Tuple[str, ...] = ("engine",)
+SEAM_HASH_EXCLUDED_MEMBERS: tuple[str, ...] = ("engine",)
 
 # Certificate spec §5.4 typed blocking fixed-term codes mapped to
 # kind=expiry_unverified (matches seam spec 0.2 §6.1, including
@@ -200,7 +201,7 @@ _EXPIRY_BLOCKING_CODES = frozenset(
 
 # Certificate spec §11.3 alias-migration example: the renamed universal code
 # carries its deprecated surface-lexeme alias in registry metadata.
-_DEPRECATED_ALIASES: Dict[str, Tuple[str, ...]] = {
+_DEPRECATED_ALIASES: dict[str, tuple[str, ...]] = {
     "TEMPORAL.NON_EXPIRY_VALIDITY_TEXT_SUPPRESSED": (
         "TEMPORAL.NON_VALIDITY_VOIMASSA_SUPPRESSED",
     ),
@@ -210,7 +211,7 @@ _DEPRECATED_ALIASES: Dict[str, Tuple[str, ...]] = {
 # governed by an explicit allows_* channel. When the channel is open the
 # disposition softens from blocks to qualifies. (Writer-side approximation of
 # the engine's verdict-rail composition; see module report.)
-_PROFILE_GATED_CODES: Dict[str, str] = {
+_PROFILE_GATED_CODES: dict[str, str] = {
     "TIME.ESTIMATED_EFFECTIVE_DATE": "allows_estimated_dates",
     "PARSE.TARGET_GUESSING": "allows_target_guessing",
     "ELAB.OMISSION_EXPANSION": "allows_omission_expansion",
@@ -227,7 +228,7 @@ _PROFILE_GATED_CODES: Dict[str, str] = {
 # never a row-authored literal. SOURCE_ANCHOR_UNAVAILABLE is special-cased in
 # _profile_disposition (qualifies); RECEIPT_TRANSITION_DIVERGENCE is an
 # observation (permits).
-_BUNDLE_LOCAL_CODE_ROLES: Dict[str, str] = {
+_BUNDLE_LOCAL_CODE_ROLES: dict[str, str] = {
     SOURCE_ANCHOR_UNAVAILABLE_CODE: "obligation",
     RECEIPT_TRANSITION_DIVERGENCE_CODE: "observation",
 }
@@ -392,7 +393,7 @@ def stage_account_root(account_row: Mapping[str, Any]) -> str:
     )
 
 
-def build_stage_account_row(stage_id: str, stage: StageResult[Any]) -> Dict[str, Any]:
+def build_stage_account_row(stage_id: str, stage: StageResult[Any]) -> dict[str, Any]:
     """Project ONE StageResult onto its committed stage-account row.
 
     The row carries the canonical residual/finding/coverage rows (so the artifact
@@ -411,7 +412,7 @@ def build_stage_account_row(stage_id: str, stage: StageResult[Any]) -> Dict[str,
     residual_subroot = stage_residual_subroot(residual_rows)
     finding_subroot = stage_finding_subroot(finding_rows)
     coverage_subroot = stage_coverage_subroot(coverage)
-    row: Dict[str, Any] = {
+    row: dict[str, Any] = {
         "stage": stage_id,
         "residual_rows": residual_rows,
         "finding_rows": finding_rows,
@@ -654,7 +655,7 @@ def _require_self_evidencing_stage_residuals(
         SOURCE_TEXT_FAILURE_KINDS,
     )
 
-    offenders: List[str] = []
+    offenders: list[str] = []
     for account_row in stage_account_rows:
         stage = str(account_row.get("stage", ""))
         for residual_row_dict in account_row.get("residual_rows", ()) or ():
@@ -926,7 +927,7 @@ def _fi_projection_stage(
     )
 
 
-def _stage_blocking_residual_count(stages: Sequence[Tuple[str, "StageResult[Any]"]]) -> int:
+def _stage_blocking_residual_count(stages: Sequence[tuple[str, "StageResult[Any]"]]) -> int:
     """Count blocking residuals across the (C)-contributing stages (#5, #10).
 
     PART 2 status-contribution (ORCH-2): a #5 broken-ref / #10 dropped-universe-
@@ -944,7 +945,7 @@ def _stage_blocking_residual_count(stages: Sequence[Tuple[str, "StageResult[Any]
     return count
 
 
-def apply_outcome_consistency_row(consistency: "ApplyOutcomeConsistency") -> Dict[str, Any]:
+def apply_outcome_consistency_row(consistency: "ApplyOutcomeConsistency") -> dict[str, Any]:
     """Project the per-replay :class:`ApplyOutcomeConsistency` onto a committed row.
 
     Self-evidencing: it carries the typed consistency fields (a checker reads WHY
@@ -1117,7 +1118,7 @@ def _verify_apply_outcome_consistency_clean(
     )
 
 
-def projection_hash_view(payload: Mapping[str, Any], excluded_members: Sequence[str]) -> Dict[str, Any]:
+def projection_hash_view(payload: Mapping[str, Any], excluded_members: Sequence[str]) -> dict[str, Any]:
     """Certificate spec §3.4 hash view: payload minus declared run-provenance.
 
     Excluded members stay VISIBLE in the emitted artifact row; only the hash
@@ -1149,7 +1150,7 @@ def _plainify(value: Any, path: str = "") -> Any:
 # ---------------------------------------------------------------------------
 
 
-def _residual_kind_for_code(code: str, spec: Optional[FindingSpec]) -> str:
+def _residual_kind_for_code(code: str, spec: FindingSpec | None) -> str:
     """Map a diagnostic code to its §5.4 residual kind (total, deterministic)."""
     if code == SOURCE_ANCHOR_UNAVAILABLE_CODE:
         return "source_anchor_unavailable"
@@ -1175,7 +1176,7 @@ def _residual_kind_for_code(code: str, spec: Optional[FindingSpec]) -> str:
     return "grounding_unclassified"
 
 
-def _profile_disposition(code: str, spec: Optional[FindingSpec], profile_fields: Mapping[str, Any]) -> str:
+def _profile_disposition(code: str, spec: FindingSpec | None, profile_fields: Mapping[str, Any]) -> str:
     """Derive the (code, fi.strict.current) disposition: blocks/qualifies/permits."""
     if code == SOURCE_ANCHOR_UNAVAILABLE_CODE:
         # Diff-derived experimental transitions carry no byte anchors; the
@@ -1200,7 +1201,7 @@ def _profile_disposition(code: str, spec: Optional[FindingSpec], profile_fields:
     return "permits"
 
 
-def build_disposition_matrix(profile_fields: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
+def build_disposition_matrix(profile_fields: Mapping[str, Any]) -> dict[str, dict[str, str]]:
     """The canonical (code -> {profile_id: disposition}) matrix (BOOT-01).
 
     Derived from the engine ONLY — ``FINDING_REGISTRY`` plus the two bundle-local
@@ -1212,7 +1213,7 @@ def build_disposition_matrix(profile_fields: Mapping[str, Any]) -> Dict[str, Dic
     :func:`disposition_matrix_root` into the policy-bindings object so a forged
     registry that flips a disposition cannot recompute clean (Pro §2 forge).
     """
-    matrix: Dict[str, Dict[str, str]] = {}
+    matrix: dict[str, dict[str, str]] = {}
     for code in sorted(FINDING_REGISTRY):
         spec = FINDING_REGISTRY[code]
         if spec.role == "barrier":
@@ -1241,9 +1242,9 @@ def build_policy_bindings(
     diagnostic_registry_root: str,
     profile_manifest_root: str,
     disposition_matrix_root: str,
-    source_policy_root: Optional[str],
-    selection_profile_root: Optional[str],
-) -> Dict[str, Any]:
+    source_policy_root: str | None,
+    selection_profile_root: str | None,
+) -> dict[str, Any]:
     """Aggregate the certification fold's policy-input roots (BOOT-01, Pro §2).
 
     Every policy input the certification fold depends on is bound here by its
@@ -1280,7 +1281,7 @@ def policy_bindings_root(bindings: Mapping[str, Any]) -> str:
     return leaf_hash(D_POLICY_BINDINGS, bindings)
 
 
-def build_diagnostic_registry_rows(profile_fields: Mapping[str, Any]) -> List[Dict[str, Any]]:
+def build_diagnostic_registry_rows(profile_fields: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Emit §3.5 registry rows from the live engine observation registry.
 
     Registry "barrier" roles are strictness taxonomy metadata that can never
@@ -1292,14 +1293,14 @@ def build_diagnostic_registry_rows(profile_fields: Mapping[str, Any]) -> List[Di
     a row cannot soften its own disposition out of step with the matrix.
     """
     matrix = build_disposition_matrix(profile_fields)
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for code in sorted(FINDING_REGISTRY):
         spec = FINDING_REGISTRY[code]
         if spec.role == "barrier":
             continue
         is_fixed_term = spec.owner == "fixed_term_expiry"
         kind = _residual_kind_for_code(code, spec)
-        allowed_kinds: List[str] = [kind] if spec.role in ("obligation", "violation") or is_fixed_term else []
+        allowed_kinds: list[str] = [kind] if spec.role in ("obligation", "violation") or is_fixed_term else []
         if code.startswith("uk_"):
             jurisdiction_scope = ["uk"]
         elif is_fixed_term:
@@ -1439,7 +1440,7 @@ def cross_check_transitions_against_receipts(
     transition_rows: Sequence[Mapping[str, Any]],
     op_transitions: Mapping[str, Sequence[str]],
     write_receipts: Sequence[WriteReceipt],
-) -> Tuple[List[Dict[str, Any]], List[str]]:
+) -> tuple[list[dict[str, Any]], list[str]]:
     """Cross-check covering-state transitions against landed write receipts.
 
     The certificate derives its transitions from per-date covering-frontier
@@ -1462,16 +1463,16 @@ def cross_check_transitions_against_receipts(
     A consistent replay yields ``([], [<zero-receipt accounting>])`` — no
     findings, so every committed certificate root is unchanged.
     """
-    receipt_by_op: Dict[str, List[WriteReceipt]] = {}
+    receipt_by_op: dict[str, list[WriteReceipt]] = {}
     for receipt in write_receipts:
         receipt_by_op.setdefault(receipt.op_id, []).append(receipt)
 
-    ops_by_transition: Dict[str, List[str]] = {}
+    ops_by_transition: dict[str, list[str]] = {}
     for op_id, transition_ids in op_transitions.items():
         for transition_id in transition_ids:
             ops_by_transition.setdefault(transition_id, []).append(op_id)
 
-    divergences: List[Dict[str, Any]] = []
+    divergences: list[dict[str, Any]] = []
     zero_receipt_count = 0
     for row in transition_rows:
         transition_id = row["transition_id"]
@@ -1524,7 +1525,7 @@ def cross_check_transitions_against_receipts(
 # ---------------------------------------------------------------------------
 
 
-def _address_overlaps(residual_address: Optional[str], row_address: Optional[str]) -> bool:
+def _address_overlaps(residual_address: str | None, row_address: str | None) -> bool:
     """Address overlap: null scopes everything; otherwise prefix in either direction."""
     if residual_address is None or row_address is None:
         return True
@@ -1534,8 +1535,8 @@ def _address_overlaps(residual_address: Optional[str], row_address: Optional[str
 
 
 def _date_ranges_overlap(
-    a: Tuple[Optional[str], Optional[str]],
-    b: Tuple[Optional[str], Optional[str]],
+    a: tuple[str | None, str | None],
+    b: tuple[str | None, str | None],
 ) -> bool:
     """Half-open ISO-date interval overlap; ``None`` end = unbounded (§5.3)."""
     a_start, a_end = a
@@ -1551,7 +1552,7 @@ def residual_intersects_row(
     residual: Mapping[str, Any],
     *,
     row_address: str,
-    row_interval: Tuple[str, Optional[str]],
+    row_interval: tuple[str, str | None],
 ) -> bool:
     scope = residual.get("scope") or {}
     date_range = scope.get("date_range") or [None, None]
@@ -1589,7 +1590,7 @@ def certification_status_for_row(
     seam_status: str,
     *,
     row_address: str,
-    row_interval: Tuple[str, Optional[str]],
+    row_interval: tuple[str, str | None],
     residual_rows: Sequence[Mapping[str, Any]],
     profile_id: str = PROFILE_ID,
 ) -> str:
@@ -1722,13 +1723,13 @@ class BundleWriteResult:
     certificate_status: str
     statute_id: str
     title: str
-    boundary_dates: List[str]
+    boundary_dates: list[str]
     transition_count: int
     seam_row_count: int
     residual_count: int
     finding_count: int
-    roots: Dict[str, str]
-    writer_notes: List[str]
+    roots: dict[str, str]
+    writer_notes: list[str]
 
 
 def _artifact_id(engine_sid: str) -> str:
@@ -1749,7 +1750,7 @@ def _seam_spec_hash() -> str:
     return _sha256_rendered(spec_path.read_bytes())
 
 
-def _certified_core(row: Mapping[str, Any]) -> Dict[str, Any]:
+def _certified_core(row: Mapping[str, Any]) -> dict[str, Any]:
     """Trace spec §5.1 certified-core field set (hashed into transition_hash)."""
     return {
         "transition_id": row["transition_id"],
@@ -1770,12 +1771,12 @@ def _finding_row(
     diagnostic_code: str,
     role: str,
     blocking: bool,
-    address: Optional[str],
-    date_range: List[Optional[str]],
-    source_refs: List[str],
+    address: str | None,
+    date_range: list[str | None],
+    source_refs: list[str],
     phase: str,
     detail: Mapping[str, Any],
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     row = {
         "diagnostic_code": diagnostic_code,
         "role": role,
@@ -1795,18 +1796,18 @@ def _residual_row(
     diagnostic_code: str,
     role: str,
     blocking: bool,
-    address: Optional[str],
-    date_range: List[Optional[str]],
+    address: str | None,
+    date_range: list[str | None],
     source_text: str,
     rule_id: str,
-    source_refs: List[str],
-    finding_refs: List[str],
+    source_refs: list[str],
+    finding_refs: list[str],
     profile_effect: Mapping[str, str],
-    extra: Optional[Mapping[str, Any]] = None,
-) -> Dict[str, Any]:
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     if kind not in _RESIDUAL_KINDS:
         raise BundleSpecError(f"residual kind {kind!r} outside the §5.4 vocabulary")
-    row: Dict[str, Any] = {
+    row: dict[str, Any] = {
         "kind": kind,
         "diagnostic_code": diagnostic_code,
         "role": role,
@@ -1869,7 +1870,7 @@ def build_certificate_bundle(
             f"granularity {granularity!r} outside the experimental-writer boundary "
             "(certificate spec §11.3: subsection or section)"
         )
-    notes: List[str] = []
+    notes: list[str] = []
     canonical_id = _canonical_statute_id(statute_id)
     engine_id = _engine_statute_id(canonical_id)
     out_path = Path(out_dir)
@@ -1897,15 +1898,15 @@ def build_certificate_bundle(
     from lawvm.finland.corpus import _get_corpus_store
 
     corpus = _get_corpus_store()
-    source_statutes: Dict[str, str] = {engine_id: "enacted_text"}
+    source_statutes: dict[str, str] = {engine_id: "enacted_text"}
     for op in bundle.lo_ops:
         src = op.source
         if src is not None and src.statute_id and _engine_statute_id(src.statute_id) != engine_id:
             source_statutes[_engine_statute_id(src.statute_id)] = "amending_text"
 
-    source_blobs: Dict[str, bytes] = {}  # artifact_id -> raw bytes
-    source_identities: List[Dict[str, Any]] = []
-    artifact_id_by_engine_sid: Dict[str, str] = {}
+    source_blobs: dict[str, bytes] = {}  # artifact_id -> raw bytes
+    source_identities: list[dict[str, Any]] = []
+    artifact_id_by_engine_sid: dict[str, str] = {}
     for sid in sorted(source_statutes):
         role = source_statutes[sid]
         # Read through the content-witnessed surface (WAIST #1): the witness's
@@ -1961,7 +1962,7 @@ def build_certificate_bundle(
     # later StageResult-carried waist appends its row here.
     from lawvm.finland.legal_surface.bundle import build_surface_bundle_staged
 
-    stage_account_rows: List[Dict[str, Any]] = []
+    stage_account_rows: list[dict[str, Any]] = []
     surface_stage = build_surface_bundle_staged(
         source_blobs[base_artifact_id], canonical_id
     )
@@ -2067,7 +2068,7 @@ def build_certificate_bundle(
     # PART 2 (ORCH-2): the #5/#10 BLOCKING residuals contribute to the residue
     # `compute_certificate_status` reads so a broken-ref / dropped-universe-member
     # UNCONDITIONALLY forces blocked (genuine (C), reachable). 0 on the green corpus.
-    status_contributing_stages: List[Tuple[str, "StageResult[Any]"]] = [
+    status_contributing_stages: list[tuple[str, "StageResult[Any]"]] = [
         (STAGE_LEGAL_SURFACE_GRAPH, surface_graph_stage),
         (STAGE_PROJECTION_INTERLINKS, projection_interlinks_stage),
         (STAGE_PROJECTION_OVERLAYS, projection_overlays_stage),
@@ -2139,7 +2140,7 @@ def build_certificate_bundle(
     # would never fire. Anchoring a transition to its driving source artifact is
     # the sound relation: the certified anchor is that artifact's clause
     # provenance, and the transition declares that artifact in ``source_refs``.
-    def _verified_anchor_json(anchor: "SourceAnchor", artifact_id: str) -> Optional[Dict[str, Any]]:
+    def _verified_anchor_json(anchor: "SourceAnchor", artifact_id: str) -> dict[str, Any] | None:
         blob = source_blobs.get(artifact_id)
         if blob is None:
             return None
@@ -2152,7 +2153,7 @@ def build_certificate_bundle(
         return anchor.as_jsonable()
 
     # One verified anchor per source artifact, keyed by bundle artifact_id.
-    verified_anchor_by_artifact: Dict[str, Dict[str, Any]] = {}
+    verified_anchor_by_artifact: dict[str, dict[str, Any]] = {}
     for _receipt in bundle.result.write_receipts:
         anchor = _receipt.source_anchor
         if anchor is None:
@@ -2174,7 +2175,7 @@ def build_certificate_bundle(
     # that op takes effect). Keyed on the engine-statute id so the lookup below
     # matches anchor.source_artifact_id (which is the canonical statute id)
     # after the same normalizer.
-    eff_date_by_sid: Dict[str, str] = {}
+    eff_date_by_sid: dict[str, str] = {}
     for _lo_op in bundle.lo_ops:
         if _lo_op.source is None:
             continue
@@ -2216,9 +2217,9 @@ def build_certificate_bundle(
     # sequence order). ``typed_anchor_refs`` remembers the (row_idx,
     # artifact_id) for each typed transition so anchored_refs can be
     # re-keyed under the post-sort transition_id after the merge.
-    typed_transition_rows: List[Dict[str, Any]] = []
-    typed_owned_pairs: set[Tuple[str, str]] = set()
-    typed_anchor_refs: List[Tuple[int, str]] = []
+    typed_transition_rows: list[dict[str, Any]] = []
+    typed_owned_pairs: set[tuple[str, str]] = set()
+    typed_anchor_refs: list[tuple[int, str]] = []
     _typed_seq = 0
     for _receipt in bundle.result.write_receipts:
         anchor = _receipt.source_anchor
@@ -2312,18 +2313,18 @@ def build_certificate_bundle(
     # below; ``op_transitions`` is keyed by these placeholder ids and rebuilt
     # at the same point so cross_check_transitions_against_receipts (which
     # reads ``op_transitions``) sees the final ids.
-    prev_state: Dict[str, str] = {}
-    states_by_date: Dict[str, Dict[str, str]] = {}
-    blobs: Dict[str, Dict[str, Any]] = {}  # bare-hex structural hash -> §2.1 node json
-    state_diff_transition_rows: List[Dict[str, Any]] = []
-    checkpoint_rows: List[Dict[str, Any]] = []
-    op_transitions: Dict[str, List[str]] = {}
+    prev_state: dict[str, str] = {}
+    states_by_date: dict[str, dict[str, str]] = {}
+    blobs: dict[str, dict[str, Any]] = {}  # bare-hex structural hash -> §2.1 node json
+    state_diff_transition_rows: list[dict[str, Any]] = []
+    checkpoint_rows: list[dict[str, Any]] = []
+    op_transitions: dict[str, list[str]] = {}
     _state_seq = 0
     for date in boundary:
         tree = materialize_oracle_tree(bundle, date)
         units = covering_units(tree, "", granularity)
-        cur_state: Dict[str, str] = {}
-        cur_order: List[str] = []
+        cur_state: dict[str, str] = {}
+        cur_order: list[str] = []
         for addr, node in units:
             h = structural_subtree_hash(node)
             cur_state[addr] = h
@@ -2390,7 +2391,7 @@ def build_certificate_bundle(
             if expiring:
                 kind_set.add("expiry")
                 summaries.extend(f"expiry of {_legal_op_summary(o)}" for o in expiring[:3])
-            flags: Dict[str, Any] = {}
+            flags: dict[str, Any] = {}
             if post == "":
                 flags["removed"] = True
             if pre == "" and post != "":
@@ -2440,7 +2441,7 @@ def build_certificate_bundle(
     # (date, addr) are impossible by construction (typed pairs are skipped in
     # state-diff), so the typed_producer sort-sub-key is the row producer's
     # disambiguator only.
-    transition_rows: List[Dict[str, Any]] = typed_transition_rows + state_diff_transition_rows
+    transition_rows: list[dict[str, Any]] = typed_transition_rows + state_diff_transition_rows
     transition_rows.sort(
         key=lambda r: (
             r["effective_date"],
@@ -2452,7 +2453,7 @@ def build_certificate_bundle(
     # Reassign sequence + transition_id; re-key op_transitions and
     # anchored_refs under the final ids.
     seq = 0
-    old_to_new_transition_ids: Dict[str, str] = {}
+    old_to_new_transition_ids: dict[str, str] = {}
     for row in transition_rows:
         seq += 1
         old_id = row["transition_id"]
@@ -2461,14 +2462,14 @@ def build_certificate_bundle(
         row["transition_id"] = new_id
         if old_id != new_id:
             old_to_new_transition_ids[old_id] = new_id
-    new_op_transitions: Dict[str, List[str]] = {}
+    new_op_transitions: dict[str, list[str]] = {}
     for op_id, transition_ids in op_transitions.items():
         new_op_transitions[op_id] = [
             old_to_new_transition_ids.get(tid, tid) for tid in transition_ids
         ]
     op_transitions.clear()
     op_transitions.update(new_op_transitions)
-    anchored_refs: set[Tuple[str, str]] = set()
+    anchored_refs: set[tuple[str, str]] = set()
     for row_idx, artifact_id in typed_anchor_refs:
         new_id = typed_transition_rows[row_idx]["transition_id"]
         anchored_refs.add((new_id, artifact_id))
@@ -2485,7 +2486,7 @@ def build_certificate_bundle(
         if row.get("flags", {}).get("typed_producer"):
             continue  # typed producer is canonical; no reach-back overlay
         transition_id = row["transition_id"]
-        anchors_for_row: Dict[str, Dict[str, Any]] = {}
+        anchors_for_row: dict[str, dict[str, Any]] = {}
         for ref in row["source_refs"]:
             verified = verified_anchor_by_artifact.get(ref)
             if verified is None:
@@ -2605,11 +2606,11 @@ def build_certificate_bundle(
     checker_contract_hash = leaf_hash(D_CHECKER_CONTRACT, checker_contract_manifest)
 
     # --- findings ledger (§5.7) ---
-    finding_rows: List[Dict[str, Any]] = []
+    finding_rows: list[dict[str, Any]] = []
     seen_finding_ids: set[str] = set()
-    full_range: List[Optional[str]] = [time_scope["from"], time_scope["to"]]
+    full_range: list[str | None] = [time_scope["from"], time_scope["to"]]
 
-    def _add_finding(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def _add_finding(row: dict[str, Any]) -> dict[str, Any] | None:
         if row["finding_id"] in seen_finding_ids:
             # Identical rows collapse under set semantics (§3.1.1 forbids
             # duplicate leaves).
@@ -2618,7 +2619,7 @@ def build_certificate_bundle(
         finding_rows.append(row)
         return row
 
-    finding_for_residual: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+    finding_for_residual: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for finding in bundle.result.findings:
         if finding.kind not in registered_codes:
             raise BundleSpecError(
@@ -2693,10 +2694,10 @@ def build_certificate_bundle(
         )
 
     # --- residual ledger (§5.4, §5.6) ---
-    residual_rows: List[Dict[str, Any]] = []
+    residual_rows: list[dict[str, Any]] = []
     seen_residual_ids: set[str] = set()
 
-    def _add_residual(row: Dict[str, Any]) -> None:
+    def _add_residual(row: dict[str, Any]) -> None:
         if row["residual_id"] in seen_residual_ids:
             return
         seen_residual_ids.add(row["residual_id"])
@@ -2785,15 +2786,15 @@ def build_certificate_bundle(
     from lawvm.tools.provision_state import build_provision_state_response
 
     migration_events = tuple(bundle.result.products.migration_events)
-    intervals: List[Tuple[str, Optional[str]]] = [
+    intervals: list[tuple[str, str | None]] = [
         (boundary[i], boundary[i + 1] if i + 1 < len(boundary) else None)
         for i in range(len(boundary))
     ]
-    seam_entries: List[Dict[str, Any]] = []  # wrapper rows, parentage filled later
-    projection_hashes: List[str] = []
+    seam_entries: list[dict[str, Any]] = []  # wrapper rows, parentage filled later
+    projection_hashes: list[str] = []
     blocked_row_count = 0
     qualified_row_count = 0
-    certification_statuses: List[str] = []
+    certification_statuses: list[str] = []
     for start, end in intervals:
         for addr in sorted(states_by_date[start]):
             payload = build_provision_state_response(
@@ -2840,7 +2841,7 @@ def build_certificate_bundle(
     projection_root = leaf_hash(D_PROJECTION_ROOT, projection_root_preimage)
 
     # --- coverage artifacts (§4.1, §5.7; declared-coverage-only boundary) ---
-    source_unit_rows: List[Dict[str, Any]] = []
+    source_unit_rows: list[dict[str, Any]] = []
     for identity in source_identities:
         aid = identity["source_artifact_id"]
         data = source_blobs[aid]
@@ -2866,7 +2867,7 @@ def build_certificate_bundle(
                 "refs": [],
             }
         )
-    potential_op_rows: List[Dict[str, Any]] = []
+    potential_op_rows: list[dict[str, Any]] = []
     for op in bundle.lo_ops:
         src = op.source
         sid = _engine_statute_id(src.statute_id) if src is not None and src.statute_id else engine_id
@@ -2911,7 +2912,7 @@ def build_certificate_bundle(
     )
 
     # --- residual summary + certificate status (§5.1, §5.2 — computed) ---
-    by_kind: Dict[str, int] = {}
+    by_kind: dict[str, int] = {}
     blocking_count = qualified_count = observation_count = frontier_count = 0
     for row in residual_rows:
         by_kind[row["kind"]] = by_kind.get(row["kind"], 0) + 1
@@ -3094,7 +3095,7 @@ def build_certificate_bundle(
         "policy_bindings_root": policy_bindings_hash,
     }
 
-    envelope: Dict[str, Any] = {
+    envelope: dict[str, Any] = {
         "schema": CERTIFICATE_SCHEMA,
         "claim_kind": "legal_work_temporal_text_state",
         "subject": {
@@ -3160,7 +3161,7 @@ def build_certificate_bundle(
     _write_json(out_path / "materialization" / "base_tree.json", base_tree)
     _write_jsonl(out_path / "materialization" / "content_blobs.jsonl", blob_rows)
     _write_jsonl(out_path / "materialization" / "state_roots.jsonl", checkpoint_rows)
-    wrapper_rows: List[Dict[str, Any]] = []
+    wrapper_rows: list[dict[str, Any]] = []
     for entry in seam_entries:
         wrapper_rows.append(
             {
@@ -3284,7 +3285,7 @@ def _vf_covering_state_hash(state: Mapping[str, str]) -> str:
     return h.hexdigest()
 
 
-def _read_jsonl(path: Path) -> List[Dict[str, Any]]:
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     rows = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
@@ -3297,7 +3298,7 @@ def _require(condition: bool, message: str) -> None:
         raise BundleSelfCheckError(message)
 
 
-def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
+def verify_bundle(bundle_dir: str | Path) -> dict[str, str]:
     """Recompute every committed root from bundle contents and compare.
 
     Writer-side self-check ONLY. This function asserts the writer's internal
@@ -3308,9 +3309,9 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     """
     bundle_path = Path(bundle_dir)
     envelope = json.loads((bundle_path / "certificate.json").read_text(encoding="utf-8"))
-    roots: Dict[str, str] = envelope["roots"]
+    roots: dict[str, str] = envelope["roots"]
     artifacts = envelope["artifacts"]
-    recomputed: Dict[str, str] = {}
+    recomputed: dict[str, str] = {}
 
     # WAIST #8 load-bearing branch (FIRST content self-check, before any root
     # recompute): the materialization stage account's coverage must be CLEAN for a
@@ -3405,8 +3406,8 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     # fold the trace from the base tree; recompute checkpoints + universe
     checkpoint_rows = _read_jsonl(bundle_path / artifacts["materialization_index"]["locator"])
     base_units = {u["address"]: u["content_hash"].removeprefix("sha256:") for u in base_tree["units"]}
-    state: Dict[str, str] = dict(base_units)
-    transitions_by_date: Dict[str, List[Dict[str, Any]]] = {}
+    state: dict[str, str] = dict(base_units)
+    transitions_by_date: dict[str, list[dict[str, Any]]] = {}
     for row in transition_rows:
         transitions_by_date.setdefault(row["effective_date"], []).append(row)
     boundary = [row["date"] for row in checkpoint_rows]
@@ -3417,7 +3418,7 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
             row["effective_date"] in declared_dates,
             f"transition {row['transition_id']} effective_date outside declared change dates",
         )
-    states_by_date: Dict[str, Dict[str, str]] = {}
+    states_by_date: dict[str, dict[str, str]] = {}
     for checkpoint in checkpoint_rows:
         date = checkpoint["date"]
         batch = transitions_by_date.get(date, [])
@@ -3488,8 +3489,8 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     seam_excluded = projection_specs["projections"]["seam"]["hash_excluded_members"]
     wrapper_rows = _read_jsonl(bundle_path / artifacts["seam_projection_rows"]["locator"])
     projection_hashes = []
-    emitted_universe: set[Tuple[str, str]] = set()
-    certification_statuses: List[str] = []
+    emitted_universe: set[tuple[str, str]] = set()
+    certification_statuses: list[str] = []
     for wrapper in wrapper_rows:
         payload = wrapper["projection_payload"]
         projection_hash = projection_payload_hash(payload, seam_excluded)
@@ -3523,7 +3524,7 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     )
 
     # universe reconciliation: row_count + omitted == recomputed universe size
-    universe_pairs: set[Tuple[str, str]] = set()
+    universe_pairs: set[tuple[str, str]] = set()
     for date in boundary:
         for addr in states_by_date[date]:
             universe_pairs.add((addr, date))
@@ -3803,7 +3804,7 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     )
     summary = envelope["residual_summary"]
     counts = {"blocks": 0, "qualifies": 0, "permits": 0}
-    by_kind: Dict[str, int] = {}
+    by_kind: dict[str, int] = {}
     for row in residual_rows:
         counts[residual_effect(row, PROFILE_ID)] += 1
         by_kind[row["kind"]] = by_kind.get(row["kind"], 0) + 1

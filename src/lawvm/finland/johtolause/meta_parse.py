@@ -34,7 +34,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import List
 
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 from lawvm.core.semantic_types import MetaClauseKind
@@ -68,7 +67,7 @@ ENTRY_INTO_FORCE_REPEAL_TAIL_RULE_ID = (
 # SurfaceMetaClause meta_kind values)
 # ---------------------------------------------------------------------------
 
-_META_PATTERNS: List[
+_META_PATTERNS: list[
     tuple[
         MetaClauseKind,
         re.Pattern[str] | PrefilteredPattern,

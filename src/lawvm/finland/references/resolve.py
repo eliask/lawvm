@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from pathlib import Path
 from types import ModuleType
-from typing import Mapping, Optional, Sequence
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.reference_mention import (
     AmbiguousReferenceFinding,
@@ -150,10 +150,10 @@ class ResolvedReference:
 
     mention: ReferenceMention
     resolution_status: ResolutionStatus
-    work_id: Optional[str]
+    work_id: str | None
     candidates: tuple[str, ...]
     rejected_candidates: tuple[str, ...]
-    finding: Optional[AmbiguousReferenceFinding]
+    finding: AmbiguousReferenceFinding | None
 
 
 class SuccessorReferenceStatus(Enum):
@@ -272,9 +272,9 @@ class SuccessorReferenceResolution:
     operative endpoint is asserted.
     """
 
-    literal_work_id: Optional[str]
-    operative_work_id: Optional[str]
-    as_of: Optional[dt.date]
+    literal_work_id: str | None
+    operative_work_id: str | None
+    as_of: dt.date | None
     successor_status: SuccessorReferenceStatus
     resolution_basis: SuccessorReferenceResolutionBasis
     successor_chain: tuple[StatuteSuccessorEdge, ...]
@@ -284,7 +284,7 @@ class SuccessorReferenceResolution:
     rule_id: str = "fi.reference_successor.dated_resolution"
 
 
-def _literal_work_id(resolved: ResolvedReference) -> Optional[str]:
+def _literal_work_id(resolved: ResolvedReference) -> str | None:
     """Return the literal resolved work id, without successor rewriting."""
     if resolved.work_id:
         return resolved.work_id
@@ -330,7 +330,7 @@ def _has_reference_substitution_evidence(edge: StatuteSuccessorEdge) -> bool:
 def resolve_successor_reference(
     resolved: ResolvedReference,
     *,
-    as_of: Optional[dt.date],
+    as_of: dt.date | None,
     successor_edges: Sequence[StatuteSuccessorEdge],
 ) -> SuccessorReferenceResolution:
     """Resolve a literal reference through witnessed successor edges, if any.
@@ -501,7 +501,7 @@ class _DefinedTermEntry:
     """
 
     target_ref: str
-    binding_offset: Optional[int]
+    binding_offset: int | None
     term_surface: str
     morphology_ok: bool
 
@@ -524,9 +524,9 @@ class DefinedTermTable:
         self,
         name_key: str,
         *,
-        use_offset: Optional[int],
+        use_offset: int | None,
         use_surface: str,
-    ) -> Optional[str]:
+    ) -> str | None:
         """Return the bound ``target_ref`` for ``name_key``, or ``None``.
 
         ``name_key`` is the already-normalized head key carried by the placeholder
@@ -653,7 +653,7 @@ class NameIdAnaphoraTable:
 
     _by_key: Mapping[str, _NameIdEntry]
 
-    def resolve(self, name_key: str, *, use_offset: Optional[int]) -> Optional[str]:
+    def resolve(self, name_key: str, *, use_offset: int | None) -> str | None:
         entry = self._by_key.get(name_key)
         if entry is None:
             return None
@@ -664,7 +664,7 @@ class NameIdAnaphoraTable:
         return entry.target_ref
 
 
-def _recover_name_key(surface: str) -> Optional[str]:
+def _recover_name_key(surface: str) -> str | None:
     """Recover the normalized name key from an id-anchored citation surface.
 
     The surface of an id-anchored named citation is ``<name-inflected> (id) …``
@@ -761,7 +761,7 @@ _NAME_ANAPHORA_PHRASE_LEMMA = "name_id_anaphora_local_binding"
 # ---------------------------------------------------------------------------
 
 
-def _placeholder_kind(mention: ReferenceMention) -> Optional[str]:
+def _placeholder_kind(mention: ReferenceMention) -> str | None:
     """Return the placeholder prefix carried by ``mention``, or ``None``.
 
     A mention is an UNRESOLVED-by-identity placeholder iff its target id starts
@@ -783,7 +783,7 @@ def _rewrite_target_id(
     mention: ReferenceMention,
     work_id: str,
     *,
-    phrase_lemma: Optional[str] = None,
+    phrase_lemma: str | None = None,
     cite_confidence: CiteConfidence = CiteConfidence.EXACT,
 ) -> ReferenceMention:
     """Return a NEW mention with the target's statute_id rewritten to ``work_id``.
@@ -891,7 +891,7 @@ _CURATED_ALIAS_PHRASE_LEMMA = "statute_name_curated_alias"
 # recover the byte-unchanged (fail-loud AMBIGUOUS) behavior for a specific caller.
 
 
-def _title_head(canonical_title: str) -> Optional[str]:
+def _title_head(canonical_title: str) -> str | None:
     """Return the closed statute head (``laki``/``asetus``/…) a title ends in.
 
     The head is read from the title's LAST word (``Ympäristönsuojelulaki`` ->
@@ -917,7 +917,7 @@ def _title_head(canonical_title: str) -> Optional[str]:
     return None
 
 
-def _cited_head(name_key: str) -> Optional[str]:
+def _cited_head(name_key: str) -> str | None:
     """Return the statute head the CITED ``fi-name:`` key carries (``laki``/``asetus``).
 
     The by-name key is either head-first (``laki <body>``) or a trailing-head
@@ -939,7 +939,7 @@ def _cited_head(name_key: str) -> Optional[str]:
 def _disambiguate_multi_version(
     name_key: str,
     candidates: "tuple[Candidate, ...]",
-) -> Optional[tuple[str, str]]:
+) -> tuple[str, str] | None:
     """Try to single out ONE candidate from a MULTIPLE result, honestly.
 
     Applies, in order: (1) the cited-head law/decree filter, then (2) the
@@ -1005,7 +1005,7 @@ def _ambiguity_finding(
     )
 
 
-def _mention_validity_as_of(mention: ReferenceMention) -> Optional[dt.date]:
+def _mention_validity_as_of(mention: ReferenceMention) -> dt.date | None:
     """Derive the per-mention validity instant to resolve an act-name against.
 
     Returns the START of the mention's ``valid_at_interval`` — the instant the
@@ -1029,9 +1029,9 @@ def _mention_validity_as_of(mention: ReferenceMention) -> Optional[dt.date]:
 def _resolve_fi_name(
     mention: ReferenceMention,
     statute_registry: StatuteNameRegistry,
-    as_of: Optional[dt.date],
-    defined_terms: Optional[DefinedTermTable],
-    name_id_anaphora: Optional[NameIdAnaphoraTable] = None,
+    as_of: dt.date | None,
+    defined_terms: DefinedTermTable | None,
+    name_id_anaphora: NameIdAnaphoraTable | None = None,
     disambiguate_multi_version: bool = True,
 ) -> ResolvedReference:
     """Resolve a ``fi-name:<name>`` placeholder.
@@ -1309,7 +1309,7 @@ _EU_FALLBACK_PHRASE_LEMMA = "eu_nickname_fallback_from_fi_name"
 def _resolve_fi_name_via_eu(
     mention: ReferenceMention,
     name: str,
-) -> Optional[ResolvedReference]:
+) -> ResolvedReference | None:
     """Try resolving a STATUTE-missed ``fi-name:`` placeholder as an EU nickname.
 
     ``name`` is the normalized statute-name key (the ``fi-name:`` payload). It is
@@ -1444,9 +1444,9 @@ def resolve_mention(
     *,
     statute_registry: StatuteNameRegistry,
     eu_registry: ModuleType = eu_nickname,
-    as_of: Optional[dt.date] = None,
-    defined_terms: Optional[DefinedTermTable] = None,
-    name_id_anaphora: Optional[NameIdAnaphoraTable] = None,
+    as_of: dt.date | None = None,
+    defined_terms: DefinedTermTable | None = None,
+    name_id_anaphora: NameIdAnaphoraTable | None = None,
     use_mention_validity: bool = False,
     disambiguate_multi_version: bool = True,
 ) -> ResolvedReference:
@@ -1490,8 +1490,8 @@ def resolve_mentions(
     *,
     statute_registry: StatuteNameRegistry,
     eu_registry: ModuleType = eu_nickname,
-    as_of: Optional[dt.date] = None,
-    defined_terms: Optional[DefinedTermTable] = None,
+    as_of: dt.date | None = None,
+    defined_terms: DefinedTermTable | None = None,
     resolve_name_id_anaphora: bool = True,
     use_mention_validity: bool = False,
     disambiguate_multi_version: bool = True,

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Optional
 
 from lawvm.core.regex_safety import compile_classifier_regex
 
@@ -86,7 +85,7 @@ _APPLICATION_FORMULA_TEXTUAL_ACTION_RE = compile_classifier_regex(
 
 def application_formula_source_evidence(
     source_text: str,
-) -> Optional[UKApplicationFormulaEvidence]:
+) -> UKApplicationFormulaEvidence | None:
     """Recognize one bounded typeless application/modification formula.
 
     This is a source-language prefilter for the no-textual-action lane.  A

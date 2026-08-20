@@ -21,7 +21,7 @@ import json
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any, List, Optional, Tuple
+from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +48,7 @@ class ReplayAllFailure:
         }
 
 
-def _enumerate_statute_ids() -> List[str]:
+def _enumerate_statute_ids() -> list[str]:
     """Enumerate every statute id in the full farchive.
 
     Reuses the exact corpus source ``export-projections --corpus all`` uses, so
@@ -61,7 +61,7 @@ def _enumerate_statute_ids() -> List[str]:
     return list(store.list_statute_ids())
 
 
-def _replay_one(statute_id: str, mode: str) -> Tuple[str, bool, str]:
+def _replay_one(statute_id: str, mode: str) -> tuple[str, bool, str]:
     """Run the production FI replay pipeline for one statute.
 
     Returns ``(statute_id, ok, replay_status)``. ``ok`` is True when ``replay_xml``
@@ -104,7 +104,7 @@ def _replay_one(statute_id: str, mode: str) -> Tuple[str, bool, str]:
     return statute_id, True, ""
 
 
-def _replay_worker(args: Tuple[str, str]) -> Tuple[str, bool, str]:
+def _replay_worker(args: tuple[str, str]) -> tuple[str, bool, str]:
     statute_id, mode = args
     return _replay_one(statute_id, mode)
 
@@ -140,7 +140,7 @@ def _coverage_worker_init() -> None:
 def main(args: Any) -> int:
     mode: str = getattr(args, "mode", "official_consolidation")
     workers: int = int(getattr(args, "workers", 1) or 1)
-    limit: Optional[int] = getattr(args, "limit", None)
+    limit: int | None = getattr(args, "limit", None)
 
     jurisdiction = getattr(args, "jurisdiction", "fi") or "fi"
     if jurisdiction not in (None, "fi"):
@@ -150,7 +150,7 @@ def main(args: Any) -> int:
         )
         return 2
 
-    shard_spec: Optional[str] = getattr(args, "shard", None)
+    shard_spec: str | None = getattr(args, "shard", None)
     shard_i = 0
     shard_n = 1
     if shard_spec:
@@ -194,7 +194,7 @@ def main(args: Any) -> int:
     replayed = 0
     failed = 0
     expected_missing = 0
-    failures: List[Tuple[str, str]] = []
+    failures: list[tuple[str, str]] = []
     typed_failures: list[ReplayAllFailure] = []
     t0 = time.time()
 

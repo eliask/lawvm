@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
-from typing import TYPE_CHECKING, Optional, cast
+from typing import TYPE_CHECKING, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, TextPatchSpec
 from lawvm.core.mutation_boundary import TreePath
@@ -360,7 +360,7 @@ class UKReplayTargetDiagnosticsMixin:
             *,
             allow_punctuation_spacing: bool = False,
             allow_word_punctuation_elision: bool = False,
-            recovery_rule_ids_out: Optional[list[str]] = None,
+            recovery_rule_ids_out: list[str] | None = None,
         ) -> tuple[IRNode, bool]: ...
 
         def _apply_text_replace_on_subtree(
@@ -373,7 +373,7 @@ class UKReplayTargetDiagnosticsMixin:
             *,
             allow_punctuation_spacing: bool = False,
             allow_word_punctuation_elision: bool = False,
-            recovery_rule_ids_out: Optional[list[str]] = None,
+            recovery_rule_ids_out: list[str] | None = None,
         ) -> tuple[IRNode, bool]: ...
 
         def _replace_node_in_statute(self, old_node: IRNode, new_node: IRNode) -> bool: ...

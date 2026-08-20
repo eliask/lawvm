@@ -41,7 +41,8 @@ bespoke stream.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING
+from collections.abc import Iterable, Mapping, Sequence
 
 if TYPE_CHECKING:
     from collections import Counter
@@ -101,7 +102,7 @@ class InkRegion:
     page_num: int
     bbox: BBox
     text: str = ""
-    band: Optional[str] = None
+    band: str | None = None
     is_furniture: bool = False
 
 
@@ -115,7 +116,7 @@ class PageCensus:
     claimed: int
     unclaimed_content: int
     coverage_ratio: float
-    residuals: Tuple[Residual, ...]
+    residuals: tuple[Residual, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,16 +135,16 @@ class CensusLedger:
     same residual channel — never a mutation of any producer output.
     """
 
-    pages: Tuple[PageCensus, ...]
-    sequence_residuals: Tuple[Residual, ...]
-    hierarchy_residuals: Tuple[Residual, ...] = ()
-    reconciliation_residuals: Tuple[Residual, ...] = ()
-    unitizer_residuals: Tuple[Residual, ...] = ()
+    pages: tuple[PageCensus, ...]
+    sequence_residuals: tuple[Residual, ...]
+    hierarchy_residuals: tuple[Residual, ...] = ()
+    reconciliation_residuals: tuple[Residual, ...] = ()
+    unitizer_residuals: tuple[Residual, ...] = ()
 
     @property
-    def residuals(self) -> Tuple[Residual, ...]:
+    def residuals(self) -> tuple[Residual, ...]:
         """All typed omission findings (per-page unclaimed ink + sequence + hierarchy)."""
-        out: List[Residual] = []
+        out: list[Residual] = []
         for pc in self.pages:
             out.extend(pc.residuals)
         out.extend(self.sequence_residuals)
@@ -165,9 +166,9 @@ class CensusLedger:
 def ink_regions_from_page_elements(
     page_elements: PageElements,
     *,
-    recurrence: Optional[Mapping[str, int]] = None,
+    recurrence: Mapping[str, int] | None = None,
     page_count: int = 1,
-) -> Tuple[InkRegion, ...]:
+) -> tuple[InkRegion, ...]:
     """Project a born-digital page's text-layer lines into ``InkRegion``s.
 
     One region per line that carries geometry (a line without a bbox cannot be
@@ -176,7 +177,7 @@ def ink_regions_from_page_elements(
     number OR a line recurring at the same margin band across pages.
     """
     rec = recurrence if recurrence is not None else {}
-    out: List[InkRegion] = []
+    out: list[InkRegion] = []
     for line in page_elements.page_lines:
         if line.bbox is None or not line.text.strip():
             continue
@@ -206,14 +207,14 @@ def _walk_nodes(nodes: Iterable[SourceDocumentNode]) -> Iterable[SourceDocumentN
         yield from _walk_nodes(n.children)
 
 
-def claimed_boxes(simulacrum: PageSimulacrum) -> Tuple[BBox, ...]:
+def claimed_boxes(simulacrum: PageSimulacrum) -> tuple[BBox, ...]:
     """Every emitted unit's claimed bbox on this page (walks nested children).
 
     A node without geometry (``anchor.bbox is None``) claims no region — it is
     silently absent from the ledger of claims, so any ink it should have covered
     stays unclaimed and is FLAGGED (err toward flagging, never toward assuming).
     """
-    boxes: List[BBox] = []
+    boxes: list[BBox] = []
     for node in _walk_nodes(simulacrum.nodes):
         if node.anchor.bbox is not None:
             boxes.append(node.anchor.bbox)
@@ -259,7 +260,7 @@ def page_census(
     NOT flagged (distinguished by geometry, never dropped silently). Coverage ratio
     counts furniture as content-neutral (ratio over the CONTENT regions).
     """
-    residuals: List[Residual] = []
+    residuals: list[Residual] = []
     ink_total = len(ink_regions)
     ink_furniture = sum(1 for r in ink_regions if r.is_furniture)
     claimed = 0
@@ -318,7 +319,7 @@ def page_census(
 # --------------------------------------------------------------------------- #
 
 
-def _leading_int(label: str) -> Optional[int]:
+def _leading_int(label: str) -> int | None:
     """First maximal digit run in a label (``"4 §"``→4, ``"§ 5"``→5, ``"Art. 5"``→5)."""
     digits = ""
     for ch in label:
@@ -331,13 +332,13 @@ def _leading_int(label: str) -> Optional[int]:
 
 def section_ordinals(
     simulacra: Sequence[PageSimulacrum],
-) -> Tuple[Tuple[int, int], ...]:
+) -> tuple[tuple[int, int], ...]:
     """``(ordinal, page_num)`` for every emitted unit whose head is a ``§``/Article label.
 
     Derived from the EMITTED units (the claimed stream), in document order. A dropped
     section leaves a hole in this ordinal run that ``sequence_gap_residuals`` reports.
     """
-    out: List[Tuple[int, int]] = []
+    out: list[tuple[int, int]] = []
     for sim in simulacra:
         for node in _walk_nodes(sim.nodes):
             head = node.text.split("\n", 1)[0] if node.text else ""
@@ -352,13 +353,13 @@ def section_ordinals(
 
 def page_ordinals(
     page_elements: Sequence[PageElements],
-) -> Tuple[Tuple[int, int], ...]:
+) -> tuple[tuple[int, int], ...]:
     """``(printed_page_number, page_index)`` from bare-page-number furniture lines.
 
     A gap in the PRINTED page-number run (10, 11, 13) is a physically dropped page —
     a source-completeness omission, detected on the ink itself.
     """
-    out: List[Tuple[int, int]] = []
+    out: list[tuple[int, int]] = []
     for pe in page_elements:
         for line in pe.page_lines:
             if line_is_bare_page_number(line.text):
@@ -370,12 +371,12 @@ def page_ordinals(
 
 
 def sequence_gap_residuals(
-    ordinals: Sequence[Tuple[int, int]],
+    ordinals: Sequence[tuple[int, int]],
     *,
     artifact_digest: str,
     kind: str,
     max_gap_span: int = _MAX_GAP_SPAN,
-) -> Tuple[Residual, ...]:
+) -> tuple[Residual, ...]:
     """Typed ``pdf.sequence_gap`` residuals for holes in an ascending ordinal run.
 
     ``ordinals`` is ``(value, page_num)``. For each pair of consecutive DISTINCT
@@ -385,7 +386,7 @@ def sequence_gap_residuals(
     """
     present = sorted({v for v, _ in ordinals})
     page_of = {v: p for v, p in ordinals}
-    residuals: List[Residual] = []
+    residuals: list[Residual] = []
     for a, b in zip(present, present[1:], strict=False):
         span = b - a
         if span <= 1 or span > max_gap_span:
@@ -417,7 +418,7 @@ def sequence_gap_residuals(
 # --------------------------------------------------------------------------- #
 
 
-def _content_indexes(ink_regions: Sequence[InkRegion]) -> Tuple[int, ...]:
+def _content_indexes(ink_regions: Sequence[InkRegion]) -> tuple[int, ...]:
     """Indexes of the CONTENT (non-furniture) ink regions — the census universe."""
     return tuple(i for i, r in enumerate(ink_regions) if not r.is_furniture)
 
@@ -427,7 +428,7 @@ def _line_owner(
     claims: Sequence[BBox],
     *,
     min_coverage: float,
-) -> Optional[int]:
+) -> int | None:
     """ONE-TO-ONE ownership: the claim index that covers ``ink`` the MOST (≥ threshold).
 
     A source line is owned by AT MOST ONE emitted unit — the one whose bbox contains it
@@ -437,7 +438,7 @@ def _line_owner(
     (equal coverage) resolve to the lowest index (deterministic). ``None`` when no claim
     reaches ``min_coverage`` — the line is then unclaimed (an omission).
     """
-    best_idx: Optional[int] = None
+    best_idx: int | None = None
     best_cov = 0.0
     for ci, claim in enumerate(claims):
         cov = _coverage_fraction(ink, claim)
@@ -452,7 +453,7 @@ def bottom_up_units(
     *,
     page_width: float = 0.0,
     gap_ratio: float = _BOTTOM_UP_GAP_RATIO,
-) -> Tuple[Tuple[int, ...], ...]:
+) -> tuple[tuple[int, ...], ...]:
     """SECOND, independent unitization: connected components of the raw ink.
 
     Groups CONTENT ink regions bottom-up by vertical adjacency (a gap wider than
@@ -482,15 +483,15 @@ def bottom_up_units(
     median_h = sorted(heights)[len(heights) // 2] if heights else 0.0
     threshold = gap_ratio * median_h if median_h > 0.0 else 0.0
 
-    blocks: List[Tuple[int, ...]] = []
+    blocks: list[tuple[int, ...]] = []
     for col in sorted({_col(i) for i in content}):
         # Top-first: larger y is higher on the page (PDF origin bottom-left).
         col_idx = sorted(
             (i for i in content if _col(i) == col),
             key=lambda i: -ink_regions[i].bbox.y1,
         )
-        cur: List[int] = []
-        prev_bottom: Optional[float] = None
+        cur: list[int] = []
+        prev_bottom: float | None = None
         for i in col_idx:
             b = ink_regions[i].bbox
             if prev_bottom is not None and threshold > 0.0:
@@ -536,7 +537,7 @@ def top_down_units(
     claims: Sequence[BBox],
     *,
     min_coverage: float = _MIN_COVERAGE,
-) -> Tuple[Tuple[int, ...], ...]:
+) -> tuple[tuple[int, ...], ...]:
     """FIRST unitization: partition content ink by the claim bbox that owns it.
 
     Each content ink index is assigned to the claim that owns it ONE-TO-ONE (argmax
@@ -547,8 +548,8 @@ def top_down_units(
     grazes it.
     """
     content = _content_indexes(ink_regions)
-    by_claim: dict[int, List[int]] = {}
-    singletons: List[Tuple[int, ...]] = []
+    by_claim: dict[int, list[int]] = {}
+    singletons: list[tuple[int, ...]] = []
     for i in content:
         owner = _line_owner(ink_regions[i].bbox, claims, min_coverage=min_coverage)
         if owner is None:
@@ -560,9 +561,9 @@ def top_down_units(
 
 
 def _crossing_units(
-    top_down: Sequence[Tuple[int, ...]],
-    bottom_up: Sequence[Tuple[int, ...]],
-) -> Tuple[Tuple[int, ...], ...]:
+    top_down: Sequence[tuple[int, ...]],
+    bottom_up: Sequence[tuple[int, ...]],
+) -> tuple[tuple[int, ...], ...]:
     """Top-down units that CROSS a bottom-up boundary (mutual, non-nested disagreement).
 
     A unit is a crossing iff it draws content from ≥2 bottom-up blocks AND at least one
@@ -575,7 +576,7 @@ def _crossing_units(
     for bid, blk in enumerate(bottom_up):
         for i in blk:
             b_of[i] = bid
-    out: List[Tuple[int, ...]] = []
+    out: list[tuple[int, ...]] = []
     for unit in top_down:
         members = set(unit)
         bids = {b_of[i] for i in unit if i in b_of}
@@ -595,15 +596,15 @@ def _snippet_of(ink_regions: Sequence[InkRegion], idxs: Sequence[int]) -> str:
 
 
 def unitizer_disagreement_residuals(
-    top_down: Sequence[Tuple[int, ...]],
-    bottom_up: Sequence[Tuple[int, ...]],
+    top_down: Sequence[tuple[int, ...]],
+    bottom_up: Sequence[tuple[int, ...]],
     ink_regions: Sequence[InkRegion],
     *,
     artifact_digest: str,
     page_num: int,
-) -> Tuple[Residual, ...]:
+) -> tuple[Residual, ...]:
     """Typed escalation for each locus where the two unitizations mutually disagree."""
-    residuals: List[Residual] = []
+    residuals: list[Residual] = []
     for unit in _crossing_units(top_down, bottom_up):
         bbox = _union_bbox([ink_regions[i].bbox for i in unit])
         anchor = SourceAnchor(
@@ -627,7 +628,7 @@ def unitizer_disagreement_residuals(
     return tuple(residuals)
 
 
-def _union_bbox(boxes: Sequence[BBox]) -> Optional[BBox]:
+def _union_bbox(boxes: Sequence[BBox]) -> BBox | None:
     if not boxes:
         return None
     return BBox(
@@ -641,12 +642,12 @@ def _union_bbox(boxes: Sequence[BBox]) -> Optional[BBox]:
 def hierarchy_omission_residuals(
     ink_regions: Sequence[InkRegion],
     claims: Sequence[BBox],
-    bottom_up: Sequence[Tuple[int, ...]],
+    bottom_up: Sequence[tuple[int, ...]],
     *,
     artifact_digest: str,
     page_num: int,
     min_coverage: float = _MIN_COVERAGE,
-) -> Tuple[Residual, ...]:
+) -> tuple[Residual, ...]:
     """Roll a fully-dropped UNIT up to its coarsest level and type it (page / block).
 
     The line level is already covered by :func:`page_census`; this adds the COARSE
@@ -690,7 +691,7 @@ def hierarchy_omission_residuals(
     if not (claimed & set(content)):
         # Whole page dropped — the coarsest level; do not also emit per-block noise.
         return (_residual(content, "page"),)
-    residuals: List[Residual] = []
+    residuals: list[Residual] = []
     for blk in bottom_up:
         members = [i for i in blk if not ink_regions[i].is_furniture]
         if members and all(i not in claimed for i in members):
@@ -722,9 +723,9 @@ def _content_bag(text: str) -> "Counter[str]":
     return bag
 
 
-def _leaf_texts(nodes: Iterable[SourceDocumentNode]) -> List[str]:
+def _leaf_texts(nodes: Iterable[SourceDocumentNode]) -> list[str]:
     """Emitted LEAF texts (a parent's content is carried by its children — count once)."""
-    out: List[str] = []
+    out: list[str] = []
     for n in nodes:
         if n.children:
             out.extend(_leaf_texts(n.children))
@@ -740,7 +741,7 @@ def parent_child_reconciliation_residuals(
     artifact_digest: str,
     page_num: int,
     min_coverage: float = _MIN_COVERAGE,
-) -> Tuple[Residual, ...]:
+) -> tuple[Residual, ...]:
     """Type a parent↔child text-CONSERVATION mismatch (a real drop, not a reflow).
 
     Two SOUND reconciliations that need no geometric guess of which line each unit
@@ -761,7 +762,7 @@ def parent_child_reconciliation_residuals(
     """
     from collections import Counter
 
-    residuals: List[Residual] = []
+    residuals: list[Residual] = []
 
     # (1) page ↔ source-line conservation (the doc→page→line spine).
     emitted_bag: "Counter[str]" = Counter()
@@ -823,10 +824,10 @@ def parent_child_reconciliation_residuals(
 
 def run_census(
     page_elements: Sequence[PageElements],
-    simulacra: Sequence[Optional[PageSimulacrum]],
+    simulacra: Sequence[PageSimulacrum | None],
     *,
     artifact_digest: str,
-    recurrence: Optional[Mapping[str, int]] = None,
+    recurrence: Mapping[str, int] | None = None,
     min_coverage: float = _MIN_COVERAGE,
     max_gap_span: int = _MAX_GAP_SPAN,
 ) -> CensusLedger:
@@ -839,11 +840,11 @@ def run_census(
     from lawvm.ingest.page_level import band_recurrence_map
 
     rec = recurrence if recurrence is not None else band_recurrence_map(page_elements)
-    pages: List[PageCensus] = []
-    produced: List[PageSimulacrum] = []
-    hierarchy: List[Residual] = []
-    reconciliation: List[Residual] = []
-    unitizer: List[Residual] = []
+    pages: list[PageCensus] = []
+    produced: list[PageSimulacrum] = []
+    hierarchy: list[Residual] = []
+    reconciliation: list[Residual] = []
+    unitizer: list[Residual] = []
     for i, pe in enumerate(page_elements):
         sim = simulacra[i] if i < len(simulacra) else None
         claims = claimed_boxes(sim) if sim is not None else ()
@@ -900,7 +901,7 @@ def run_census(
                     min_coverage=min_coverage,
                 )
             )
-    seq: List[Residual] = []
+    seq: list[Residual] = []
     seq.extend(
         sequence_gap_residuals(
             section_ordinals(produced),

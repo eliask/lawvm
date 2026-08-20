@@ -33,7 +33,8 @@ import contextvars
 import hashlib
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Iterator
+from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterator
 
 if TYPE_CHECKING:
     from lawvm.new_zealand.dependencies import NZLatestXMLLocatorSelection

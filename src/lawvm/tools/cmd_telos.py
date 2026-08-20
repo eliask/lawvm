@@ -21,7 +21,7 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
 from __future__ import annotations
 
 import sys
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -37,11 +37,11 @@ _DEFAULT_DATA_DIR = "data/fi/v1"
 def _build_telos_query(
     *,
     sections_expr: str,
-    statute: Optional[str] = None,
-    limit: Optional[int] = None,
+    statute: str | None = None,
+    limit: int | None = None,
 ) -> str:
     """Build DuckDB SQL for telos/purpose sections."""
-    conditions: List[str] = ["is_purpose_section = true"]
+    conditions: list[str] = ["is_purpose_section = true"]
     if statute:
         safe = statute.replace("'", "''")
         conditions.append(f"statute_id = '{safe}'")
@@ -61,9 +61,9 @@ def _build_telos_query(
 
 def run_telos(
     *,
-    statute: Optional[str] = None,
-    as_of: Optional[str] = None,
-    limit: Optional[int] = None,
+    statute: str | None = None,
+    as_of: str | None = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",

@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Tuple
 
 
 @dataclass(frozen=True)
@@ -34,7 +33,7 @@ class LocalGitRepoIdentity:
     head_commit: str
     current_branch: str
     branch_count: int
-    remotes: Tuple[LocalGitRemote, ...] = ()
+    remotes: tuple[LocalGitRemote, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -43,7 +42,7 @@ class LocalGitRepo:
 
     path: Path
 
-    def list_branches(self) -> Tuple[str, ...]:
+    def list_branches(self) -> tuple[str, ...]:
         output = self._git("for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes")
         branches: set[str] = set()
         for line in output.splitlines():
@@ -59,7 +58,7 @@ class LocalGitRepo:
         commit = self.resolve_ref(ref)
         return self._git("show", f"{commit}:{path}")
 
-    def list_tree(self, ref: str) -> Tuple[GitTreeEntry, ...]:
+    def list_tree(self, ref: str) -> tuple[GitTreeEntry, ...]:
         commit = self.resolve_ref(ref)
         output = self._git("ls-tree", "-r", "-l", commit)
         entries: list[GitTreeEntry] = []
@@ -102,7 +101,7 @@ class LocalGitRepo:
     def _git(self, *args: str) -> str:
         return subprocess.check_output(("git", "-C", str(self.path), *args), text=True)
 
-    def _remotes(self) -> Tuple[LocalGitRemote, ...]:
+    def _remotes(self) -> tuple[LocalGitRemote, ...]:
         result = subprocess.run(
             ("git", "-C", str(self.path), "config", "--get-regexp", r"^remote\..*\.url$"),
             check=False,

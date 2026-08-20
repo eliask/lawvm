@@ -65,7 +65,6 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, replace
-from typing import Optional
 
 from lxml import etree
 
@@ -225,7 +224,7 @@ class ExecutableHEOp:
 
     action: str  # "replace" | "insert" | "repeal"
     target: LegalAddress
-    payload: Optional[str]
+    payload: str | None
     source_span: str
     lowering_id: str = LOWERING_ID
 
@@ -256,7 +255,7 @@ class LoweringResult:
     residuals: tuple[LoweringResidual, ...]
     lowering_id: str = LOWERING_ID
 
-    def op_for(self, address: LegalAddress) -> Optional[ExecutableHEOp]:
+    def op_for(self, address: LegalAddress) -> ExecutableHEOp | None:
         """The independently-lowered op at ``address``, or ``None`` (first-wins; dups dropped)."""
         for op in self.ops:
             if op.target == address:
@@ -418,7 +417,7 @@ def legal_address_for(
     statute_id: str,
     section_label: str,
     *,
-    chapter_label: Optional[str] = None,
+    chapter_label: str | None = None,
 ) -> LegalAddress:
     """The explicit :class:`LegalAddress` for a whole-section target.
 
@@ -521,7 +520,7 @@ class _SectionTarget:
     """One explicit whole-section target, optionally bound to a clause-stated chapter."""
 
     section_label: str
-    chapter_label: Optional[str]
+    chapter_label: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -534,7 +533,7 @@ class _ParsedTargetAtom:
 
     start_number: int
     start_letter: str
-    end_number: Optional[int]
+    end_number: int | None
     end_letter: str
     has_range: bool
 
@@ -575,7 +574,7 @@ def _target_letter(text: str, offset: int) -> str:
     return letter if letter in _TARGET_LETTERS else ""
 
 
-def _parse_target_atom(atom: str) -> Optional[_ParsedTargetAtom]:
+def _parse_target_atom(atom: str) -> _ParsedTargetAtom | None:
     """Parse one bounded label/range atom without regex backtracking.
 
     The cursor follows the former closed lexical grammar exactly: one to four decimal digits,
@@ -609,7 +608,7 @@ def _parse_target_atom(atom: str) -> Optional[_ParsedTargetAtom]:
         return None
 
     offset = _consume_target_spaces(atom, offset + 1)
-    end_number: Optional[int] = None
+    end_number: int | None = None
     end_start = offset
     while offset < len(atom) and atom[offset].isdecimal():
         offset += 1
@@ -655,7 +654,7 @@ def _comma_separator_end(text: str, comma: int) -> int:
     return offset
 
 
-def _next_target_separator(text: str, lower_bound: int) -> Optional[tuple[int, int]]:
+def _next_target_separator(text: str, lower_bound: int) -> tuple[int, int] | None:
     """Find the next comma/conjunction separator in one left-to-right pass."""
     offset = lower_bound
     while offset < len(text):
@@ -748,9 +747,9 @@ def _expand_target_list(expression: str) -> tuple[str, ...]:
     return tuple(labels)
 
 
-def _chapter_scope_at(text: str, offset: int) -> Optional[str]:
+def _chapter_scope_at(text: str, offset: int) -> str | None:
     """Last explicit non-title chapter qualifier before ``offset``, reset by ``lakiin``."""
-    active: Optional[str] = None
+    active: str | None = None
     active_end = 0
     for match in _CHAPTER_QUALIFIER_RE.finditer(text, 0, offset):
         suffix = text[match.end() : match.end() + 12].lstrip().lower()
@@ -889,7 +888,7 @@ def _wrappers_of(bill: etree._Element) -> tuple[etree._Element, ...]:
     )
 
 
-def _wrapper_of(bill: etree._Element) -> Optional[etree._Element]:
+def _wrapper_of(bill: etree._Element) -> etree._Element | None:
     """Frozen b3 behavior: return the first provisions wrapper."""
     return next(iter(_wrappers_of(bill)), None)
 
@@ -899,14 +898,14 @@ class _WrapperSection:
     """One structurally owned wrapper section and its optional chapter scope."""
 
     section_label: str
-    chapter_label: Optional[str]
+    chapter_label: str | None
     payload: str
     source_span: str
-    residual_code: Optional[str] = None
+    residual_code: str | None = None
     residual_detail: str = ""
 
 
-def _direct_child(node: etree._Element, local_name: str) -> Optional[etree._Element]:
+def _direct_child(node: etree._Element, local_name: str) -> etree._Element | None:
     for child in node:
         if _localname(child) == local_name:
             return child
@@ -915,7 +914,7 @@ def _direct_child(node: etree._Element, local_name: str) -> Optional[etree._Elem
 
 def _chapter_ancestor(
     section: etree._Element, wrapper: etree._Element
-) -> Optional[etree._Element]:
+) -> etree._Element | None:
     parent = section.getparent()
     while parent is not None and parent is not wrapper:
         if _localname(parent) == "chapter":
@@ -924,7 +923,7 @@ def _chapter_ancestor(
     return None
 
 
-def _chapter_label(chapter: etree._Element) -> Optional[str]:
+def _chapter_label(chapter: etree._Element) -> str | None:
     number = _direct_child(chapter, "num")
     if number is None:
         return None
@@ -935,7 +934,7 @@ def _chapter_label(chapter: etree._Element) -> Optional[str]:
 
 
 def _wrapper_sections(
-    wrapper: Optional[etree._Element],
+    wrapper: etree._Element | None,
     *,
     candidate_grammar: bool,
 ) -> list[_WrapperSection]:
@@ -1124,7 +1123,7 @@ def _wrapper_sections(
 def _lower_wrapper_spans(
     ris_spans: list[_VerbSpan],
     statute_id: str,
-    wrapper: Optional[etree._Element],
+    wrapper: etree._Element | None,
     span: str,
     *,
     candidate_grammar: bool = False,
@@ -1180,7 +1179,7 @@ def _lower_wrapper_spans(
         wrapper, candidate_grammar=candidate_grammar
     )
     label_counts: dict[str, int] = {}
-    wrapper_keys: set[tuple[Optional[str], str]] = set()
+    wrapper_keys: set[tuple[str | None, str]] = set()
     wrapper_chapters: set[str] = set()
     for row in wrapper_sections:
         if row.section_label:
@@ -1559,7 +1558,7 @@ def independent_equivalence_id(source_lowering_id: str, reference_lowering_id: s
     )
 
 
-def _parse_clean_source_ref(target_ref: str) -> Optional[tuple[str, str]]:
+def _parse_clean_source_ref(target_ref: str) -> tuple[str, str] | None:
     """(statute_id, section_label) for a clean whole-section source ref, else ``None``.
 
     The independent lowering addresses whole sections; a source op finer than a section
@@ -1576,11 +1575,11 @@ def independent_promotion(
     xml_bytes: bytes,
     source_action: str,
     source_target_ref: str,
-    source_payload: Optional[str],
+    source_payload: str | None,
     *,
     source_lowering_id: str,
     source_lineage: LoweringLineage = SOURCE_SHARED_PARSER_LINEAGE,
-    lowering_result: Optional[LoweringResult] = None,
+    lowering_result: LoweringResult | None = None,
 ) -> Disposition:
     """Promote ONE matched op to independent ``ReferenceExact`` — or a typed Unresolved.
 
@@ -1669,8 +1668,8 @@ def independent_promotion(
                 reason=UnresolvedReason.EQUIVALENCE_MASKING_RISK,
                 required_action="adjudicate_word_boundary",
             )
-        src_payload: Optional[str] = eq.left_canon
-        ref_payload: Optional[str] = eq.right_canon
+        src_payload: str | None = eq.left_canon
+        ref_payload: str | None = eq.right_canon
     else:
         src_payload = ref_payload = None
 

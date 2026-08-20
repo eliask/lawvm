@@ -48,7 +48,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from dataclasses import replace as _dc_replace
-from typing import List, Optional, Tuple
 
 from lawvm.core.clause_ast import (
     ClauseAST,
@@ -126,7 +125,7 @@ _VERB_TO_ACTION: dict[VerbKind, StructuralAction] = {
 
 #: Meta verb groups map to None (meta verb groups contain only MetaClause nodes,
 #: never RefAmend).
-_META_ACTION: Optional[StructuralAction] = None
+_META_ACTION: StructuralAction | None = None
 
 
 def _verb_action(verb: VerbKind) -> StructuralAction:
@@ -140,8 +139,8 @@ def _verb_action(verb: VerbKind) -> StructuralAction:
 
 
 def _resolution_fields(
-    rw: Optional[SurfaceResolutionWitness],
-) -> Tuple[Optional[str], Optional[str]]:
+    rw: SurfaceResolutionWitness | None,
+) -> tuple[str | None, str | None]:
     """Extract (resolution_kind, resolution_detail) from a ResolutionWitness.
 
     Returns (None, None) when there is no witness, so callers can splat the
@@ -153,8 +152,8 @@ def _resolution_fields(
     """
     if rw is None:
         return None, None
-    kind: Optional[str] = rw.resolution_kind.value if rw.resolution_kind is not None else None
-    detail: Optional[str] = None
+    kind: str | None = rw.resolution_kind.value if rw.resolution_kind is not None else None
+    detail: str | None = None
     if rw.antecedent_label:
         if rw.antecedent_chapter:
             detail = f"{rw.antecedent_label}@{rw.antecedent_chapter}"
@@ -207,7 +206,7 @@ def _typed_parse_witness(
     )
 
 
-def _supplementary_text_targets(resolved: ResolvedSurfaceClause) -> Tuple[LegalAddress, ...]:
+def _supplementary_text_targets(resolved: ResolvedSurfaceClause) -> tuple[LegalAddress, ...]:
     """Return concrete structural targets usable for unscoped text amends.
 
     Supplementary text-amend clauses sometimes omit an explicit target and
@@ -293,7 +292,7 @@ def _build_target_address(
         leaf_kind = kind.leaf_kind()
         path.append((leaf_kind, canonical_fi_clause_label(leaf_kind, label)))
 
-    addr_special: Optional[FacetKind] = None
+    addr_special: FacetKind | None = None
     if special:
         addr_special = {"o": FacetKind.HEADING, "j": FacetKind.INTRO}.get(special[0])
 
@@ -311,7 +310,7 @@ def _build_destination_address(
     item: str = "",
     special: str = "",
     subitem: str = "",
-) -> Optional[LegalAddress]:
+) -> LegalAddress | None:
     """Build the destination LegalAddress for renumber/move ops.
 
     Returns None when no destination is present.  For pure moves (container
@@ -358,8 +357,8 @@ def _build_destination_address(
 def _lower_resolved_target_ref(
     node: ResolvedTargetRef,
     verb: VerbKind,
-    diagnostics_out: Optional[List[ClauseAstLoweringDiagnostic]] = None,
-) -> List[ClauseNode]:
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None = None,
+) -> list[ClauseNode]:
     """Lower one ResolvedTargetRef to one or more ClauseNodes.
 
     If the target has sub_refs, one ClauseNode is emitted per sub_ref.
@@ -369,8 +368,8 @@ def _lower_resolved_target_ref(
     Heading special produces LabelAmend(action="heading_replace").
     All other cases produce RefAmend.
     """
-    witness_rule_id: Optional[str] = None
-    source_tokens: Optional[Tuple[int, int]] = None
+    witness_rule_id: str | None = None
+    source_tokens: tuple[int, int] | None = None
     if node.surface_witness:
         witness_rule_id = node.surface_witness.rule_id or None
         source_tokens = node.surface_witness.source_span
@@ -396,7 +395,7 @@ def _lower_resolved_target_ref(
             item="",
             special="",
         )
-        notes: Tuple[str, ...] = node.notes
+        notes: tuple[str, ...] = node.notes
 
         # Verb=S -> renumber
         if verb == VerbKind.SIIRTAA:
@@ -468,7 +467,7 @@ def _lower_resolved_target_ref(
         ]
 
     # --- Per-sub_ref expansion ---
-    result: List[ClauseNode] = []
+    result: list[ClauseNode] = []
     for sr in node.sub_refs:
         if _is_unlowerable_named_subprovision(sr):
             _record_unlowerable_special_target(
@@ -595,14 +594,14 @@ def _is_unlowerable_named_subprovision(sub_ref: SurfaceSubRef) -> bool:
 
 
 def _record_unlowerable_special_target(
-    diagnostics_out: Optional[List[ClauseAstLoweringDiagnostic]],
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None,
     *,
     node: ResolvedTargetRef,
     verb: VerbKind,
     descriptor: str,
     dotted_coordinate: DottedProvisionCoordinate | None,
     witness_rule_id: str,
-    source_span: Optional[Tuple[int, int]],
+    source_span: tuple[int, int] | None,
 ) -> None:
     if diagnostics_out is None:
         return
@@ -651,10 +650,10 @@ def _record_unlowerable_special_target(
 def _lower_resolved_insertion(
     node: ResolvedInsertion,
     _verb: VerbKind,
-) -> List[ClauseNode]:
+) -> list[ClauseNode]:
     """Lower a ResolvedInsertion to a RefAmend(action="insert")."""
-    witness_rule_id: Optional[str] = None
-    source_tokens: Optional[Tuple[int, int]] = None
+    witness_rule_id: str | None = None
+    source_tokens: tuple[int, int] | None = None
     if node.surface_witness:
         witness_rule_id = node.surface_witness.rule_id or None
         source_tokens = node.surface_witness.source_span
@@ -712,10 +711,10 @@ def _lower_resolved_insertion(
 def _lower_resolved_heading_placement(
     node: ResolvedHeadingPlacement,
     _verb: VerbKind,
-) -> List[ClauseNode]:
+) -> list[ClauseNode]:
     """Lower a ResolvedHeadingPlacement to a LabelAmend(action="heading_replace")."""
-    witness_rule_id: Optional[str] = None
-    source_tokens: Optional[Tuple[int, int]] = None
+    witness_rule_id: str | None = None
+    source_tokens: tuple[int, int] | None = None
     if node.surface_witness:
         witness_rule_id = node.surface_witness.rule_id or None
         source_tokens = node.surface_witness.source_span
@@ -756,8 +755,8 @@ def _lower_resolved_heading_placement(
 def _lower_resolved_scope_block(
     node: ResolvedScopeBlock,
     verb: VerbKind,
-    diagnostics_out: Optional[List[ClauseAstLoweringDiagnostic]] = None,
-) -> List[ClauseNode]:
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None = None,
+) -> list[ClauseNode]:
     """Lower a ResolvedScopeBlock to a ScopedBlock preserving scope grouping.
 
     The scope is a LegalAddress for the containing element (chapter or part).
@@ -778,7 +777,7 @@ def _lower_resolved_scope_block(
     scope_path.append((scope_kind, canonical_fi_clause_label(scope_kind, node.scope_label)))
     scope = LegalAddress(path=tuple(scope_path))
 
-    children: List[ClauseNode] = []
+    children: list[ClauseNode] = []
     for target in node.targets:
         if isinstance(target, ResolvedTargetRef):
             # When scoped inside a chapter block, strip the inherited part
@@ -800,15 +799,15 @@ def _lower_resolved_scope_block(
 def _lower_resolved_descendant_coordination(
     node: ResolvedDescendantCoordination,
     verb: VerbKind,
-    diagnostics_out: Optional[List[ClauseAstLoweringDiagnostic]] = None,
-) -> List[ClauseNode]:
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None = None,
+) -> list[ClauseNode]:
     """Lower a ResolvedDescendantCoordination by expanding base + arms.
 
     Each arm produces a RefAmend (or LabelAmend) targeting the base section
     with the arm's sub-ref applied.
     """
-    witness_rule_id: Optional[str] = None
-    source_tokens: Optional[Tuple[int, int]] = None
+    witness_rule_id: str | None = None
+    source_tokens: tuple[int, int] | None = None
     sw = node.surface_witness or node.base.surface_witness
     if sw:
         witness_rule_id = sw.rule_id or None
@@ -817,7 +816,7 @@ def _lower_resolved_descendant_coordination(
     res_kind, res_detail = _resolution_fields(node.resolution_witness)
     parse_witness = _typed_parse_witness(sw, node.resolution_witness)
 
-    result: List[ClauseNode] = []
+    result: list[ClauseNode] = []
     action = _VERB_TO_ACTION.get(verb, StructuralAction.REPLACE)
 
     for sr in node.arms:
@@ -855,7 +854,7 @@ def _lower_resolved_descendant_coordination(
             special=special_str,
             subitem=sr.subitem,
         )
-        notes: Tuple[str, ...] = node.base.notes
+        notes: tuple[str, ...] = node.base.notes
 
         if special_str and special_str.startswith("o"):
             result.append(
@@ -895,10 +894,10 @@ def _lower_resolved_descendant_coordination(
 def _lower_resolved_text_amend(
     node: ResolvedTextAmend,
     _verb: VerbKind,
-    diagnostics_out: Optional[List[ClauseAstLoweringDiagnostic]] = None,
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None = None,
     *,
     placement: str = "inline",
-) -> List[ClauseNode]:
+) -> list[ClauseNode]:
     """Lower a ResolvedTextAmend to a TextAmend.
 
     If the target is None (law-level text amend), the target address is an
@@ -967,13 +966,13 @@ def _lower_resolved_text_amend(
 
 
 def _record_unlowerable_text_amend(
-    diagnostics_out: Optional[List[ClauseAstLoweringDiagnostic]],
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None,
     *,
     target: LegalAddress,
     old_text: str,
     new_text: str,
     witness_rule_id: str,
-    source_span: Optional[Tuple[int, int]],
+    source_span: tuple[int, int] | None,
     placement: str,
 ) -> None:
     if diagnostics_out is None:
@@ -1007,7 +1006,7 @@ def _record_unlowerable_text_amend(
 def _lower_resolved_meta_clause(
     node: ResolvedMetaClause,
     _verb: VerbKind,
-) -> List[ClauseNode]:
+) -> list[ClauseNode]:
     """Lower a ResolvedMetaClause to a MetaClause."""
     return [MetaClause(kind=node.kind, raw_text=node.text)]
 
@@ -1020,8 +1019,8 @@ def _lower_resolved_meta_clause(
 def _lower_resolved_node(
     node: ResolvedNode,
     verb: VerbKind,
-    diagnostics_out: Optional[List[ClauseAstLoweringDiagnostic]] = None,
-) -> List[ClauseNode]:
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None = None,
+) -> list[ClauseNode]:
     """Dispatch one ResolvedNode to its lowering handler.
 
     Returns a list because some node types (sub_refs, DescendantCoordination)
@@ -1051,7 +1050,7 @@ def _lower_resolved_node(
 
 def _lower_verb_group(
     vg: ResolvedVerbGroup,
-    diagnostics_out: Optional[List[ClauseAstLoweringDiagnostic]] = None,
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None = None,
 ) -> VerbGroup:
     """Lower one ResolvedVerbGroup to a VerbGroup.
 
@@ -1070,7 +1069,7 @@ def _lower_verb_group(
         }
         verb_action = _VERB_TO_ACTION.get(verb, StructuralAction.REPLACE)
 
-    nodes: List[ClauseNode] = []
+    nodes: list[ClauseNode] = []
     for node in vg.nodes:
         nodes.extend(_lower_resolved_node(node, verb, diagnostics_out))
 
@@ -1112,8 +1111,8 @@ def lower_to_clause_ast_with_diagnostics(
         A ClauseAST with verb_groups in source order plus lowering diagnostics.
         source_text is taken from resolved.source_text.
     """
-    diagnostics: List[ClauseAstLoweringDiagnostic] = []
-    verb_groups: List[VerbGroup] = []
+    diagnostics: list[ClauseAstLoweringDiagnostic] = []
+    verb_groups: list[VerbGroup] = []
     for vg in resolved.verb_groups:
         # Skip META verb groups that have no nodes — they were placeholder
         # containers emitted by surface_parse for meta-only clauses before
@@ -1125,7 +1124,7 @@ def lower_to_clause_ast_with_diagnostics(
     # Emit top-level meta_clauses and text_amend_clauses as a synthetic META
     # verb group if either is present.  These are the supplementary nodes that
     # are NOT part of any structural amendment verb group.
-    supplementary_nodes: List[ClauseNode] = []
+    supplementary_nodes: list[ClauseNode] = []
     fallback_text_targets = _supplementary_text_targets(resolved)
     for mc in resolved.meta_clauses:
         supplementary_nodes.append(MetaClause(kind=mc.kind, raw_text=mc.text))

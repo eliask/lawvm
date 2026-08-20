@@ -24,7 +24,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.finland.consolidated_artifacts import extract_consolidated_xml_identity
 from lawvm.tools.export_persistence import write_jsonl
@@ -61,7 +61,7 @@ class PitAlignRow:
     work_id: str
     version: str  # shared consolidated version tag (the embedded version/event)
     align_status: str  # TERMINAL_STATUSES
-    topology_match: Optional[bool]
+    topology_match: bool | None
     fin_universe_size: int
     swe_universe_size: int
     matched: int
@@ -73,7 +73,7 @@ class PitAlignRow:
     swe_sha: str
     date_consolidated_fin: str  # ISO "" when unreadable
     date_consolidated_swe: str
-    date_skewed: Optional[bool]  # dateConsolidated differs; None if either unreadable
+    date_skewed: bool | None  # dateConsolidated differs; None if either unreadable
 
 
 @dataclass
@@ -105,7 +105,7 @@ def _consolidated_date(payload: bytes, lang: str) -> str:
 def assess(
     archive: Any,
     *,
-    limit: Optional[int] = None,
+    limit: int | None = None,
 ) -> PitAlignmentAccount:
     """Run the PIT-pair alignment census over a read-only archive."""
     buckets = _bucket_sources(archive)

@@ -47,7 +47,8 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.ir import LegalAddress
 from lawvm.us_federal.source_tree import usc_section_address

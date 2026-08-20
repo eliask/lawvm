@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping, Sequence
 
 from typing import override
 
@@ -186,10 +186,10 @@ class DeFacsimileClaim:
     """
 
     op: DeFacsimileOp
-    targets: Tuple[SpanRef, ...]
+    targets: tuple[SpanRef, ...]
     tier: AssuranceTier
-    corroborating_producers: Tuple[str, ...]
-    absorbed: Tuple[SpanRef, ...] = ()
+    corroborating_producers: tuple[str, ...]
+    absorbed: tuple[SpanRef, ...] = ()
     method: str = "model_adjudicated"
     rationale: str = ""
 
@@ -229,7 +229,7 @@ class DeFacsimileLedger:
     (immutable simulacra + this ledger).
     """
 
-    claims: Tuple[DeFacsimileClaim, ...] = ()
+    claims: tuple[DeFacsimileClaim, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,7 +291,7 @@ def _normalize_ref(tok: str) -> str:
     return re.sub(r"\s+", "", tok)
 
 
-def _resolve(simulacra: Sequence[PageSimulacrum], ref: SpanRef) -> Optional[SourceDocumentNode]:
+def _resolve(simulacra: Sequence[PageSimulacrum], ref: SpanRef) -> SourceDocumentNode | None:
     """Resolve a ``SpanRef`` to its concrete simulacrum node, or ``None`` if dangling.
 
     ``page_num`` selects the page simulacrum (matched on the carrier's own
@@ -299,15 +299,15 @@ def _resolve(simulacra: Sequence[PageSimulacrum], ref: SpanRef) -> Optional[Sour
     page's top-level ``nodes``. A path that does not resolve is a PHANTOM the
     verifier rejects — nothing is dropped that is not real evidence.
     """
-    page: Optional[PageSimulacrum] = None
+    page: PageSimulacrum | None = None
     for p in simulacra:
         if p.page_num == ref.page_num:
             page = p
             break
     if page is None or not ref.node_path:
         return None
-    nodes: Tuple[SourceDocumentNode, ...] = page.nodes
-    node: Optional[SourceDocumentNode] = None
+    nodes: tuple[SourceDocumentNode, ...] = page.nodes
+    node: SourceDocumentNode | None = None
     for i, idx in enumerate(ref.node_path):
         if idx < 0 or idx >= len(nodes):
             return None
@@ -355,15 +355,15 @@ def apply_ledger(
     # Index every top-level body node by (page_num, top-index) — these are the
     # fold's atoms (children ride with their parent). Furniture is kept in the
     # simulacra; the ledger's DROP claims remove it here.
-    atoms: List[Tuple[int, int, SourceDocumentNode]] = []
+    atoms: list[tuple[int, int, SourceDocumentNode]] = []
     for p in simulacra:
         for top_idx, node in enumerate(p.nodes):
             atoms.append((p.page_num, top_idx, node))
 
     # Which top-level refs are consumed destructively, and the REJOIN that owns
     # a given (page, top-index) as its FIRST part (the anchor position).
-    removed: set[Tuple[int, int]] = set()
-    rejoin_at: Dict[Tuple[int, int], DeFacsimileClaim] = {}
+    removed: set[tuple[int, int]] = set()
+    rejoin_at: dict[tuple[int, int], DeFacsimileClaim] = {}
 
     for claim in sorted(ledger.claims, key=lambda c: _FOLD_ORDER[c.op]):
         if claim.op is DeFacsimileOp.REJOIN:
@@ -386,7 +386,7 @@ def apply_ledger(
                 if t.node_path:
                     removed.add((t.page_num, t.node_path[0]))
 
-    body: List[Tuple[int, int, SourceDocumentNode]] = []
+    body: list[tuple[int, int, SourceDocumentNode]] = []
     for page_num, top_idx, node in atoms:
         key = (page_num, top_idx)
         if key in rejoin_at:
@@ -411,7 +411,7 @@ def apply_ledger(
     )
 
 
-def _atom_y(atoms: Sequence[Tuple[int, int, SourceDocumentNode]], key: Tuple[int, int]) -> int:
+def _atom_y(atoms: Sequence[tuple[int, int, SourceDocumentNode]], key: tuple[int, int]) -> int:
     for page_num, top_idx, node in atoms:
         if (page_num, top_idx) == key:
             return _y_order(node)
@@ -434,7 +434,7 @@ def _build_rejoined(
     first = live_parts[0]
     if first.kind is SourceDocumentNodeKind.TABLE:
         absorbed_row_ids = {id(_resolve(simulacra, a)) for a in claim.absorbed}
-        rows: List[SourceDocumentNode] = list(first.children)
+        rows: list[SourceDocumentNode] = list(first.children)
         for part in live_parts[1:]:
             for row in part.children:
                 if id(row) in absorbed_row_ids:
@@ -462,7 +462,7 @@ def _build_rejoined(
 
 # Assurance ordering, most-assured first — a composed node takes the weakest of
 # its parts (Decision 12: existing ``_weakest``-of-parts, no new tier algebra).
-_TIER_ORDER: Tuple[AssuranceTier, ...] = (
+_TIER_ORDER: tuple[AssuranceTier, ...] = (
     AssuranceTier.HUMAN_CONFIRMED,
     AssuranceTier.MULTI_WITNESS_ADJUDICATED,
     AssuranceTier.SINGLE_WITNESS,
@@ -489,13 +489,13 @@ class LedgerVerificationError(ValueError):
     """A ledger failed the deterministic ``verify_ledger`` gate (never emitted)."""
 
 
-def _numeric_tokens(text: str) -> Dict[str, int]:
+def _numeric_tokens(text: str) -> dict[str, int]:
     """Multiset of protected NUMERIC tokens: bare numbers/euro/dates PLUS section
     references (``14 §`` / ``§ 14``) as their own compound tokens. A section ref is
     counted DISTINCTLY from the bare number it contains, so a body ``14 §`` cannot
     be masked by a surviving page-number ``14`` (the §8 guardrail).
     """
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     # Section references first — a compound, distinct protected token.
     for m in _SECTION_REF.finditer(text):
         tok = _normalize_ref(m.group(0))
@@ -509,7 +509,7 @@ def _numeric_tokens(text: str) -> Dict[str, int]:
 
 
 def _all_text(node: SourceDocumentNode) -> str:
-    parts: List[str] = []
+    parts: list[str] = []
 
     def _walk(n: SourceDocumentNode) -> None:
         if n.text:
@@ -522,7 +522,7 @@ def _all_text(node: SourceDocumentNode) -> str:
 
 
 def _simulacra_text(simulacra: Sequence[PageSimulacrum]) -> str:
-    parts: List[str] = []
+    parts: list[str] = []
     for p in simulacra:
         for n in p.nodes:
             parts.append(_all_text(n))
@@ -533,7 +533,7 @@ def verify_ledger(
     simulacra: Sequence[PageSimulacrum],
     ledger: DeFacsimileLedger,
     reduced: SourceDocumentNode,
-) -> List[str]:
+) -> list[str]:
     """Deterministic gate over a ledger + its reduced tree — no LLM (Decision / §2).
 
     Returns the list of violations (empty == PASS). A record is NEVER emitted with
@@ -550,10 +550,10 @@ def verify_ledger(
     5. **NUMERIC-unchanged** — no §/euro/date/citation token is dropped or altered
        (the reduced numeric multiset ⊆ the simulacra numeric multiset).
     """
-    violations: List[str] = []
+    violations: list[str] = []
 
     # 1 + 2: disjointness + phantom-drop over destructive claims.
-    owner: Dict[Tuple[int, Tuple[int, ...]], int] = {}
+    owner: dict[tuple[int, tuple[int, ...]], int] = {}
     for i, claim in enumerate(ledger.claims):
         if claim.op not in _DESTRUCTIVE_OPS:
             continue
@@ -629,8 +629,8 @@ def verify_ledger(
     return violations
 
 
-def _multiset_of(text: str) -> Dict[str, int]:
-    counts: Dict[str, int] = {}
+def _multiset_of(text: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
     for w in text.split():
         counts[w] = counts.get(w, 0) + 1
     return counts
@@ -638,10 +638,10 @@ def _multiset_of(text: str) -> Dict[str, int]:
 
 def _dropped_furniture_nodes(
     simulacra: Sequence[PageSimulacrum], ledger: DeFacsimileLedger
-) -> List[SourceDocumentNode]:
+) -> list[SourceDocumentNode]:
     """The concrete nodes a DROP_FURNITURE / DEDUP claim removes (for the multiset
     subtraction) — resolved against the immutable simulacra."""
-    out: List[SourceDocumentNode] = []
+    out: list[SourceDocumentNode] = []
     for claim in ledger.claims:
         if claim.op not in (DeFacsimileOp.DROP_FURNITURE, DeFacsimileOp.DEDUP_SEAM):
             continue
@@ -654,8 +654,8 @@ def _dropped_furniture_nodes(
 
 def _dropped_furniture_words(
     simulacra: Sequence[PageSimulacrum], ledger: DeFacsimileLedger
-) -> Dict[str, int]:
-    counts: Dict[str, int] = {}
+) -> dict[str, int]:
+    counts: dict[str, int] = {}
     for node in _dropped_furniture_nodes(simulacra, ledger):
         for w, c in _multiset_of(_all_text(node)).items():
             counts[w] = counts.get(w, 0) + c
@@ -713,7 +713,7 @@ def defacsimile(
             f"defacsimile mode must be 'single_pass' or 'blackboard'; got {mode!r}"
         )
 
-    ledger: Optional[DeFacsimileLedger] = None
+    ledger: DeFacsimileLedger | None = None
     if adjudicator is not None and getattr(adjudicator, "is_available", lambda: True)():
         adjudicated = adjudicator.adjudicate_document(simulacra)  # ty: ignore[unresolved-attribute]
         reduced = apply_ledger(simulacra, adjudicated, root_anchor)
@@ -751,11 +751,11 @@ def _deterministic_fallback_ledger(
     )
 
     judge = DefaultContinuationJudge()
-    claims: List[DeFacsimileClaim] = []
+    claims: list[DeFacsimileClaim] = []
     # An open CHAIN of parts to be stitched into ONE REJOIN claim (a paragraph or
     # table may run across 3+ pages — a single claim owns every part, preserving
     # claim-disjointness). ``chain`` is the list of (SpanRef, node) accumulated.
-    chain: List[Tuple[SpanRef, SourceDocumentNode]] = []
+    chain: list[tuple[SpanRef, SourceDocumentNode]] = []
 
     def _flush() -> None:
         if len(chain) >= 2:

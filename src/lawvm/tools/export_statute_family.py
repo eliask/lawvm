@@ -17,7 +17,8 @@ import sqlite3
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, cast
+from typing import Any, cast
+from collections.abc import Iterable
 
 from lawvm.core.statute_family import (
     FamilyMatch,

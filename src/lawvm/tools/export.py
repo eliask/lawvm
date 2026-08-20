@@ -29,7 +29,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 
 # ---------------------------------------------------------------------------
@@ -39,7 +39,7 @@ from typing import Dict, List, Mapping, Sequence
 STANDARD_CORPUS_CSV = Path(".tmp/batch_test_list.csv")
 
 
-def _read_corpus(csv_path: Path) -> List[str]:
+def _read_corpus(csv_path: Path) -> list[str]:
     """Return list of statute_ids from a corpus CSV (format: N,YYYY/NNN)."""
     ids = []
     with open(csv_path, newline="", encoding="utf-8") as f:
@@ -53,7 +53,7 @@ def _read_corpus(csv_path: Path) -> List[str]:
 # Neo4j CSV export
 # ---------------------------------------------------------------------------
 
-def export_neo4j(output_dir: Path, corpus: List[str], verbose: bool = False) -> None:
+def export_neo4j(output_dir: Path, corpus: list[str], verbose: bool = False) -> None:
     """Write Neo4j bulk import CSVs to output_dir."""
     from lawvm.graph_build import build_corpus_graph
 
@@ -64,7 +64,7 @@ def export_neo4j(output_dir: Path, corpus: List[str], verbose: bool = False) -> 
     cg = asyncio.run(build_corpus_graph(corpus, with_timelines=False))
 
     # Amendment index: amend→parent
-    amend_to_parent: Dict[str, str] = {}
+    amend_to_parent: dict[str, str] = {}
     for parent, amends in cg.amendment_index.items():
         for a in amends:
             amend_to_parent[a] = parent
@@ -200,7 +200,7 @@ def export_neo4j(output_dir: Path, corpus: List[str], verbose: bool = False) -> 
     )
 
 
-def _write_csv(path: Path, fieldnames: List[str], rows: Sequence[Mapping[str, object]]) -> None:
+def _write_csv(path: Path, fieldnames: list[str], rows: Sequence[Mapping[str, object]]) -> None:
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
         w.writeheader()
@@ -211,7 +211,7 @@ def _write_csv(path: Path, fieldnames: List[str], rows: Sequence[Mapping[str, ob
 # JSON-LD export
 # ---------------------------------------------------------------------------
 
-def export_jsonld(output_file: Path, corpus: List[str], verbose: bool = False) -> None:
+def export_jsonld(output_file: Path, corpus: list[str], verbose: bool = False) -> None:
     """Write JSON-LD statute graph to output_file (ELI-compatible vocabulary)."""
     from lawvm.graph_build import build_corpus_graph
 

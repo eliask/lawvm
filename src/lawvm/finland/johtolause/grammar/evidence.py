@@ -21,12 +21,12 @@ the totality checker consume.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 from lawvm.finland.johtolause.grammar.combinators import Span
 
 
-class Disposition(str, Enum):
+class Disposition(StrEnum):
     """Why a token range is accounted for (the token-accounting taxonomy)."""
 
     NODE = "node"  # consumed into a produced surface node

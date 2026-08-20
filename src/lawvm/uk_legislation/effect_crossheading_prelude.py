@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import FacetKind, StructuralAction, TextPatchKindEnum
@@ -63,14 +63,14 @@ from lawvm.uk_legislation.witnesses import (
 
 @dataclass(frozen=True)
 class UKCrossheadingContext:
-    replacement_text: Optional[str]
-    replacement_rule_id: Optional[str]
-    replacement_observation_rule_id: Optional[str]
-    replacement_reason_code: Optional[str]
-    replacement_reason: Optional[str]
-    text_patch_fragment: Optional[dict[str, str]]
-    compound_heading_text: Optional[str]
-    group_repeal_selector: Optional[dict[str, Any]]
+    replacement_text: str | None
+    replacement_rule_id: str | None
+    replacement_observation_rule_id: str | None
+    replacement_reason_code: str | None
+    replacement_reason: str | None
+    text_patch_fragment: dict[str, str] | None
+    compound_heading_text: str | None
+    group_repeal_selector: dict[str, Any] | None
 
 
 # The parent list is the semantic owner of the quoted substitution; a CLML
@@ -96,9 +96,9 @@ def build_crossheading_context(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
 ) -> UKCrossheadingContext:
     is_crossheading = _is_crossheading_ref(t_str)
     before_anchor_replacement_text = (
@@ -214,10 +214,10 @@ def _crossheading_child_text_names_following_paragraph(text: str) -> bool:
 
 def _crossheading_source_parent_reference_text_patch_fragment(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve listed cross-heading rows from a parent reference substitution."""
     child_text = " ".join((extracted_text or "").split())
     if not re.search(
@@ -260,10 +260,10 @@ def _crossheading_source_parent_reference_text_patch_fragment(
 
 def _crossheading_source_parent_following_substitution_text_patch_fragment(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve a heading child from a parent following-places substitution."""
     child_text = " ".join((extracted_text or "").split())
     if not _crossheading_child_text_names_following_paragraph(child_text):
@@ -314,7 +314,7 @@ def _paragraph_list_mentions_label(refs: str, label: str) -> bool:
     return min(start, end) <= current <= max(start, end)
 
 
-def _governing_words_substitution_fragment(text: str, paragraph_label: str) -> Optional[dict[str, str]]:
+def _governing_words_substitution_fragment(text: str, paragraph_label: str) -> dict[str, str] | None:
     source_norm = " ".join((text or "").split())
     match = re.search(
         r"\bIn\s+the\s+enactments\s+mentioned\s+in\s+paragraphs?\s+"
@@ -344,10 +344,10 @@ def _governing_words_substitution_fragment(text: str, paragraph_label: str) -> O
 
 def _crossheading_source_parent_governing_words_text_patch_fragment(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve listed cross-heading rows governed by an earlier list instruction."""
     if not _crossheading_child_text_names_following_paragraph(extracted_text or ""):
         return None
@@ -381,11 +381,11 @@ def _crossheading_source_parent_governing_words_text_patch_fragment(
 
 def _crossheading_source_parent_tail_text_patch_fragment(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Resolve listed cross-heading child rows governed by a parent tail substitution."""
     target_label = str(target.path[-1][1] if target.path else "").strip()
     if not target_label:
@@ -441,9 +441,9 @@ def reject_unsupported_crossheading_replace(
     action: str,
     t_str: str,
     context: UKCrossheadingContext,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     if not (
         action == "replace"
@@ -476,9 +476,9 @@ def reject_crossheading_source_without_crossheading_target(
     effect: UKEffectRecord,
     action: str,
     t_str: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     """Block generic text lowering for source text that names a cross-heading facet."""
     if action not in {"replace", "insert"} or _is_crossheading_ref(t_str) or _is_heading_only_ref(t_str):
@@ -522,15 +522,15 @@ def refine_crossheading_or_heading_facet_target(
     t_str: str,
     target: LegalAddress,
     heading_facet_target: bool,
-    crossheading_replacement_text: Optional[str],
-    crossheading_replacement_observation_rule_id: Optional[str],
-    crossheading_replacement_reason_code: Optional[str],
-    crossheading_replacement_reason: Optional[str],
-    crossheading_text_patch_fragment: Optional[dict[str, str]],
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    crossheading_replacement_text: str | None,
+    crossheading_replacement_observation_rule_id: str | None,
+    crossheading_replacement_reason_code: str | None,
+    crossheading_replacement_reason: str | None,
+    crossheading_text_patch_fragment: dict[str, str] | None,
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalAddress:
     """Attach typed heading facet ownership and emit lowering observations."""
     refined_target = target
@@ -713,9 +713,9 @@ def append_crossheading_group_repeal_observation(
     *,
     effect: UKEffectRecord,
     crossheading_group_repeal_selector: dict[str, Any],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
@@ -745,9 +745,9 @@ def build_crossheading_compound_heading_op(
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalOperation:
     heading_target = replace(target, special=FacetKind.HEADING)
     _append_uk_effect_lowering_observation(

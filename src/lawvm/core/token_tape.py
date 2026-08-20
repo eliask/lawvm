@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Mapping, TypedDict, cast
+from typing import Any, TypedDict, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (

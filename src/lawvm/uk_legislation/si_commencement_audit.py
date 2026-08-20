@@ -21,7 +21,8 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional, assert_never
+from typing import Any, assert_never
+from collections.abc import Iterable
 
 from lxml import etree as ET
 
@@ -332,7 +333,7 @@ def _si_affecting_effects(effects: Iterable[UKEffectRecord]) -> list[UKEffectRec
 
 def _affecting_si_prospective_unresolved(
     effects: Iterable[UKEffectRecord],
-    affecting_act_xml: Optional[bytes],
+    affecting_act_xml: bytes | None,
     *,
     as_of: str,
 ) -> bool:
@@ -360,7 +361,7 @@ def audit_si_commencement_for_statute(
     archive: Any,
     *,
     as_of: str,
-    diagnostics_out: Optional[list[dict[str, Any]]] = None,
+    diagnostics_out: list[dict[str, Any]] | None = None,
 ) -> UKSICommencementAuditForStatute:
     """Classify the commencement-metadata state of each affecting SI of a statute.
 

@@ -1,6 +1,6 @@
 """DOM-level test for the semantic surface-overlay layers.
 
-Run:  uv run --with playwright --with typing_extensions python viewer/test/overlay_layers_dom.py
+Run:  uv run --with playwright python viewer/test/overlay_layers_dom.py
 
 Mirrors semantic_refs_dom.py: DB-free. Loads the viewer page (which defines the
 global render functions at parse time), seeds the module-level overlay state
@@ -18,7 +18,7 @@ Chromium. Not wired into ci.sh (needs Playwright); run manually after viewer
 changes touching the overlay layers.
 """
 
-from typing_extensions import override
+from typing import override
 import glob
 import importlib
 import os

@@ -66,7 +66,8 @@ import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.tools.self_consistency import _category
 from lawvm.us_federal.amendatory import (
@@ -112,7 +113,7 @@ US_SIGNAL_TYPES = (
 # Amendatory finding rule_id -> self-consistency signal type. These are the
 # typed findings ``lower_plaw_amendatory`` emits for an instruction it could not
 # fully lower; every other instruction produced a candidate op (not a defect).
-_AMENDATORY_FINDING_SIGNAL: Dict[str, str] = {
+_AMENDATORY_FINDING_SIGNAL: dict[str, str] = {
     UNLOWERED_FINDING_RULE_ID: "unhandled_op",
     UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID: "unhandled_op",
     UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID: "unhandled_op",
@@ -202,7 +203,7 @@ def build_us_store() -> Any:
 # Per-unit non-positive holdout scan (oracle-free; PLAW bytes only)
 # ---------------------------------------------------------------------------
 
-def _nonpositive_holdouts(data: bytes) -> List[Tuple[str, str, str]]:
+def _nonpositive_holdouts(data: bytes) -> list[tuple[str, str, str]]:
     """Yield ``(rule_id, target_phrase, note_href)`` for unmapped non-positive units.
 
     Iterates the same amendatory instruction units as ``lower_plaw_amendatory``
@@ -225,7 +226,7 @@ def _nonpositive_holdouts(data: bytes) -> List[Tuple[str, str, str]]:
         resolve_nonpositive_target,
     )
 
-    out: List[Tuple[str, str, str]] = []
+    out: list[tuple[str, str, str]] = []
     root = ET.fromstring(data)
     main = root.find(".//u:main", _USLM_NS)
     if main is None:
@@ -278,7 +279,7 @@ def _nonpositive_holdouts(data: bytes) -> List[Tuple[str, str, str]]:
 _PROOF_TITLE_FRAGMENT = "#proof_title="
 
 
-def _split_proof_title_token(statute_id: str) -> Tuple[str, str]:
+def _split_proof_title_token(statute_id: str) -> tuple[str, str]:
     """Split ``us://plaw/...#proof_title=42`` -> ``(bare_locator, "42")``.
 
     A bare locator (no fragment) falls back to the historical default
@@ -296,7 +297,7 @@ def _split_proof_title_token(statute_id: str) -> Tuple[str, str]:
 def project_us_self_consistency(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Lower one Public Law and project every self-consistency signal as rows.
 
     ``statute_id`` is a canonical ``us://plaw/{congress}/publ{N}.xml`` locator,
@@ -348,8 +349,8 @@ def project_us_self_consistency(
         }
         return [row], [{**failure.to_dict(), "error": failure.detail}]
 
-    rows: List[Dict[str, Any]] = []
-    error_rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
+    error_rows: list[dict[str, Any]] = []
 
     # Amendatory findings: an instruction the lowerer could not handle / resolve.
     for instr in report.instructions:
@@ -419,7 +420,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_CORPUS = _ROOT / "jurisdictions" / "us" / "bench" / "us_bench_corpus.csv"
 
 
-def resolve_us_locators(args, store: Any) -> List[str]:
+def resolve_us_locators(args, store: Any) -> list[str]:
     """Resolve the ``us://plaw/...`` locators to sweep.
 
     ``--statutes`` accepts explicit comma-separated PLAW locators (or canonical
@@ -433,7 +434,7 @@ def resolve_us_locators(args, store: Any) -> List[str]:
 
     explicit = (getattr(args, "statutes", "") or "").strip()
     if explicit:
-        locs: List[str] = []
+        locs: list[str] = []
         for token in (t.strip() for t in explicit.split(",") if t.strip()):
             if token.startswith("us://plaw/"):
                 locs.append(token)
@@ -466,7 +467,7 @@ def resolve_us_locators(args, store: Any) -> List[str]:
     # this, every law was lowered under the hardcoded default ``proof_title=11``,
     # spuriously flagging cleanly-resolved non-Title-11 targets as
     # ``us_amendatory_target_non_us_code``.
-    loc_titles: Dict[str, set[int]] = {}
+    loc_titles: dict[str, set[int]] = {}
     for window in windows:
         if not window.include:
             continue
@@ -516,7 +517,7 @@ def _resolve_signal_filter(args) -> set[str]:
 def _sweep(
     locators: Sequence[str],
     workers: int,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     from lawvm.tools._parallel_corpus import project_corpus_parallel
 
     store = build_us_store()
@@ -583,8 +584,8 @@ def main(args) -> None:
 
 
 def _print_report(
-    rows: List[Dict[str, Any]],
-    error_rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
+    error_rows: list[dict[str, Any]],
     locators: Sequence[str],
     elapsed: float,
 ) -> None:
@@ -608,8 +609,8 @@ def _print_report(
         sig_rows = [r for r in rows if r["signal_type"] == sig]
         print(f"=== {sig} ({len(sig_rows):,}) ===")
         by_cat = Counter(r["category"] for r in sig_rows)
-        cat_statutes: Dict[str, set] = defaultdict(set)
-        samples: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        cat_statutes: dict[str, set] = defaultdict(set)
+        samples: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for r in sig_rows:
             cat_statutes[r["category"]].add(r["statute_id"])
             if len(samples[r["category"]]) < 3:

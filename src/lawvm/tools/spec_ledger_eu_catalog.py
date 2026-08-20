@@ -41,13 +41,12 @@ Every other ``"eu_…"`` literal maps to exactly one believed-spec hypothesis he
 """
 from __future__ import annotations
 
-from typing import Dict
 
 # Believed-spec hypothesis per EU witness_rule_id.  Keys are the literal rule-id
 # strings bound to ``_EU_*_RULE`` constants (or passed inline as ``rule_id=`` /
 # ``kind=`` / ``reason_code=``) across ``src/lawvm/eu/``.  Each value is a
 # falsifiable one-line claim about the law.
-_EU_RULE_SPECS: Dict[str, str] = {
+_EU_RULE_SPECS: dict[str, str] = {
     # --- Cellar acquisition (manifestation + manifest request) --------------------------
     # A cellar manifestation option was skipped because the expression / link / URI
     # was unusable (missing language, missing URI node, empty URI value); a typed

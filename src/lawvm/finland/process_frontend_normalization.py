@@ -8,7 +8,8 @@ rows, and blocking findings are split once in a named phase object.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, List, Optional
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -55,8 +56,8 @@ class ProcessFrontendNormalizationContext:
     source_title: str
     used_preamble_body_fallback: bool
     parent_id: str
-    strict_profile: Optional[StrictProfile]
-    regex_recognition_coverage_out: Optional[List[RegexRecognitionCoverage]]
+    strict_profile: StrictProfile | None
+    regex_recognition_coverage_out: list[RegexRecognitionCoverage] | None
     normalize_and_compile_ops: Callable[..., Any]
     amendment_metadata: Any = None
 

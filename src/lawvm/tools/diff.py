@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import sys
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Literal
 
 import Levenshtein
 from lxml import etree
@@ -111,18 +111,18 @@ def _clean(text: str) -> str:
 # Section extraction from XML tree
 # ---------------------------------------------------------------------------
 
-def _extract_sections(root: etree._Element) -> Dict[str, etree._Element]:
+def _extract_sections(root: etree._Element) -> dict[str, etree._Element]:
     """Extract all sections from a body/root element, keyed by normalized path."""
     return extract_oracle_sections(root)
 
 
-def _extract_sections_ir(root: IRNode) -> Dict[str, IRNode]:
+def _extract_sections_ir(root: IRNode) -> dict[str, IRNode]:
     """Legacy extractor keyed by bare section label.
 
     Many existing tests and utilities still expect this contract. Path-aware
     comparison code should use ``extract_ir_sections`` from ``section_keys``.
     """
-    sections: Dict[str, IRNode] = {}
+    sections: dict[str, IRNode] = {}
     def _walk(node: IRNode):
         if node.kind is IRNodeKind.SECTION and node.label:
             if node.label not in sections:
@@ -141,7 +141,7 @@ def _irnode_text(node: IRNode) -> str:
 def _diff_sections_ir_vs_xml(
     replay_ir: IRNode,
     oracle_root: etree._Element,
-    address_filter: Optional[Tuple[str, str]],
+    address_filter: tuple[str, str] | None,
     threshold: float,
     show_all: bool,
     show_text: bool = False,
@@ -156,7 +156,7 @@ def _diff_sections_ir_vs_xml(
     if address_filter:
         all_keys = [k for k in all_keys if section_key_matches_filter(k, address_filter)]
 
-    results: List[Tuple[float, str, str]] = []
+    results: list[tuple[float, str, str]] = []
     compared = 0
     perfect = 0
     missing_replay = 0
@@ -275,11 +275,11 @@ def _diff_sections_ir_vs_xml(
             print(f"           replay: {' '.join(r_text.split())[:80]}…" if len(r_text) > 80 else f"           replay: {' '.join(r_text.split())}")
 
 
-def _extract_chapters(root: etree._Element) -> Dict[str, etree._Element]:
+def _extract_chapters(root: etree._Element) -> dict[str, etree._Element]:
     """Extract all chapters, keyed by normalized num."""
     from typing import cast as _cast
-    chapters: Dict[str, etree._Element] = {}
-    for ch in _cast(List[etree._Element], root.xpath(".//*[local-name()='chapter']")):
+    chapters: dict[str, etree._Element] = {}
+    for ch in _cast(list[etree._Element], root.xpath(".//*[local-name()='chapter']")):
         num = _num_text(ch)
         if not num:
             continue
@@ -334,7 +334,7 @@ def _bar(score: float, width: int = 20) -> str:
 def _diff_sections(
     replay_root: etree._Element,
     oracle_root: etree._Element,
-    address_filter: Optional[Tuple[str, str]],
+    address_filter: tuple[str, str] | None,
     threshold: float,
     show_all: bool,
 ) -> None:
@@ -347,7 +347,7 @@ def _diff_sections(
     if address_filter:
         all_keys = [k for k in all_keys if section_key_matches_filter(k, address_filter)]
 
-    results: List[Tuple[float, str, str]] = []  # (score, key, status)
+    results: list[tuple[float, str, str]] = []  # (score, key, status)
     editorial_stub: set[str] = set()
 
     for key in all_keys:
@@ -440,7 +440,7 @@ def _section_sort_key(key: str):
 # Temporal activation display
 # ---------------------------------------------------------------------------
 
-_TEMPORAL_STATUS_LABELS: Dict[str, str] = {
+_TEMPORAL_STATUS_LABELS: dict[str, str] = {
     "scheduled": "[myöhemmin voimaantuleva]",
     "pending_external_resolution": "[voimaantulo asetuksella]",
     "inactive": "[ei voimassa]",
@@ -523,12 +523,12 @@ def _print_compile_summary(
 
 def _diff_sync(
     sid: str,
-    address_filter: Optional[Tuple[str, str]],
+    address_filter: tuple[str, str] | None,
     threshold: float,
     show_all: bool,
     mode: Literal["official_consolidation", "legal_pit"],
     show_compile_summary: bool = False,
-    strict_profile: Optional["StrictProfile"] = None,
+    strict_profile: "StrictProfile" | None = None,
     show_text: bool = False,
 ) -> None:
     if show_compile_summary:
@@ -654,7 +654,7 @@ def _diff_sync(
     )
 
 
-def _parse_address(address: Optional[str]) -> Optional[Tuple[str, str]]:
+def _parse_address(address: str | None) -> tuple[str, str] | None:
     if not address or ":" not in address:
         return None
     if "/" in address:

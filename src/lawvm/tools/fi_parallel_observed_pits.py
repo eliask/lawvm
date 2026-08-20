@@ -34,7 +34,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.finland.consolidated_artifacts import extract_consolidated_xml_identity
 from lawvm.tools.export_persistence import write_jsonl
@@ -76,7 +76,7 @@ class ObservedPitState:
     topology_hash: str  # 16-char of the label-agnostic fingerprint; "" when unreadable
     version_class: str  # shared / fin_only / swe_only
     latest_for_language: bool
-    alignment_verdict: Optional[str]  # shared + both readable only
+    alignment_verdict: str | None  # shared + both readable only
 
 
 @dataclass
@@ -106,8 +106,8 @@ def _pit_locator(sid: str, lang: str, version: str) -> str:
 def assess(
     archive: Any,
     *,
-    limit: Optional[int] = None,
-    works: Optional[list[str]] = None,
+    limit: int | None = None,
+    works: list[str] | None = None,
 ) -> ObservedPitInventory:
     """Run the observed PIT state inventory over a read-only archive."""
     buckets = _bucket_sources(archive)
@@ -189,7 +189,7 @@ def assess(
                 else:
                     state_status = "available"
                     status_counts["available"] += 1
-                    verdict: Optional[str] = None
+                    verdict: str | None = None
                     if is_shared:
                         other_payload, other_norm, other_topo = analyzed[(version, "swe" if lang == "fin" else "fin")]
                         if other_norm is not None:

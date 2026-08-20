@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import LegalAddress, LegalOperation
@@ -63,9 +63,9 @@ class ApplyGroupSnapshotRequest:
     group: ApplyGroupState
     amendment_id: str
     source_title: str
-    amendment_issue_date: Optional[dt.date]
-    amendment_effective_date: Optional[dt.date]
-    migration_ledger: Optional[MigrationLedger]
+    amendment_issue_date: dt.date | None
+    amendment_effective_date: dt.date | None
+    migration_ledger: MigrationLedger | None
     # Full amendment-local canonical op inventory.  The current apply group
     # is target-partitioned; projection proofs may consult this typed sibling
     # inventory for source-accounting only, never for target selection.
@@ -80,8 +80,8 @@ class ApplyGroupSnapshotRequest:
 class ApplyGroupSnapshotSinks:
     """Mutable output channels for apply-group snapshot emission."""
 
-    lo_ops_out: Optional[list[LegalOperation]] = None
-    source_pathologies_out: Optional[list["SourcePathology"]] = None
+    lo_ops_out: list[LegalOperation] | None = None
+    source_pathologies_out: list["SourcePathology"] | None = None
     same_effective_target_partitions_out: list[
         "SameEffectiveTargetPartition"
     ] = field(default_factory=list)
@@ -215,7 +215,7 @@ def _apply_group_member_subset(
 
 def emit_apply_group_snapshot_if_allowed(
     request: ApplyGroupSnapshotRequest,
-    sinks: Optional[ApplyGroupSnapshotSinks] = None,
+    sinks: ApplyGroupSnapshotSinks | None = None,
 ) -> SameEffectiveTargetPartition:
     """Emit a timeline snapshot for the current apply group when replay permits it."""
     state = request.state
@@ -819,11 +819,11 @@ class RefreshGroupPathHintRequest:
     state: ReplayState
     target_unit_kind: TargetUnitKind
     target_norm: str
-    target_chapter: Optional[str]
-    target_part: Optional[str]
+    target_chapter: str | None
+    target_part: str | None
     path_hint: tuple[tuple[str, str], ...] | None
-    rop: Optional[ResolvedOp]
-    migration_ledger: Optional[MigrationLedger]
+    rop: ResolvedOp | None
+    migration_ledger: MigrationLedger | None
     # A production apply fold supplies this sink so an ambiguous migration
     # remains a typed finding instead of escaping as an unaccounted crash.
     # Direct resolver callers may omit it; in that case the named ambiguity

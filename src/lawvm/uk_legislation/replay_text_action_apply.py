@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace as dc_replace
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from lawvm.core.ir import (
     IRNode,
@@ -199,7 +199,7 @@ class UKReplayTextActionApplyMixin:
             *,
             allow_punctuation_spacing: bool = False,
             allow_word_punctuation_elision: bool = False,
-            recovery_rule_ids_out: Optional[list[str]] = None,
+            recovery_rule_ids_out: list[str] | None = None,
         ) -> tuple[IRNode, bool]: ...
 
         def _apply_text_replace_on_subtree(
@@ -213,7 +213,7 @@ class UKReplayTextActionApplyMixin:
             allow_punctuation_spacing: bool = False,
             allow_word_punctuation_elision: bool = False,
             allow_flat_definition_entry_parent: bool = False,
-            recovery_rule_ids_out: Optional[list[str]] = None,
+            recovery_rule_ids_out: list[str] | None = None,
         ) -> tuple[IRNode, bool]: ...
 
         def _apply_text_append_on_node_text_only(

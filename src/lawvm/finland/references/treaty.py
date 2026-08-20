@@ -24,7 +24,6 @@ caller performs a cheap ``"SopS"`` substring guard before invoking the matcher.
 from __future__ import annotations
 
 import re
-from typing import List
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -49,7 +48,7 @@ _SOPS_RE = re.compile(
 )
 
 
-def recognize_treaty_refs(text: str) -> List[ReferenceMention]:
+def recognize_treaty_refs(text: str) -> list[ReferenceMention]:
     """Recognise Finnish treaty-series (SopS) references in ``text``.
 
     Returns one :class:`ReferenceMention` per ``SopS NNN/YYYY`` citation, in
@@ -68,7 +67,7 @@ def recognize_treaty_refs(text: str) -> List[ReferenceMention]:
     """
     if _SOPS_GUARD not in text:
         return []
-    out: List[ReferenceMention] = []
+    out: list[ReferenceMention] = []
     for m in _SOPS_RE.finditer(text):
         num = m.group("num")
         year = m.group("year")

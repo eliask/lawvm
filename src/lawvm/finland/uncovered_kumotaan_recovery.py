@@ -4,7 +4,8 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Optional, Sequence, Set, cast
+from typing import TYPE_CHECKING, cast
+from collections.abc import Sequence
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -57,10 +58,10 @@ class KumotaanRecoveryRequest:
 
     state: "ReplayState"
     ctx: "StatuteContext"
-    ops: List[AmendmentOp]
+    ops: list[AmendmentOp]
     johto: str
     amendment_id: str
-    op_source: Optional[OperationSource] = None
+    op_source: OperationSource | None = None
     primary_timeline_ownership: tuple["PrimaryTimelineOwnership", ...] = ()
     strict_profile: StrictProfile | None = None
     replay_history_ops: (
@@ -72,9 +73,9 @@ class KumotaanRecoveryRequest:
 class KumotaanRecoverySinks:
     """Mutable evidence/output channels for uncovered ``kumotaan`` recovery."""
 
-    lo_ops_out: Optional[List[_LegalOperation]] = None
-    findings_out: Optional[List[Finding]] = None
-    source_pathologies_out: Optional[List[SourcePathology]] = None
+    lo_ops_out: list[_LegalOperation] | None = None
+    findings_out: list[Finding] | None = None
+    source_pathologies_out: list[SourcePathology] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,8 +144,8 @@ def _same_amendment_non_repeal_section_paths(
     primary_timeline_ownership: tuple[
         "PrimaryTimelineOwnership", ...
     ],
-) -> Set[tuple[tuple[str, str], ...]]:
-    paths: Set[tuple[tuple[str, str], ...]] = set()
+) -> set[tuple[tuple[str, str], ...]]:
+    paths: set[tuple[tuple[str, str], ...]] = set()
     for owner in primary_timeline_ownership:
         if owner.action is OpType.REPEAL or owner.target is None:
             continue
@@ -170,8 +171,8 @@ def _primary_ownership_blocks_section(
 
 def _prior_same_effective_container_replacement(
     *,
-    lo_ops_out: Optional[Sequence[_LegalOperation]],
-    op_source: Optional[OperationSource],
+    lo_ops_out: Sequence[_LegalOperation] | None,
+    op_source: OperationSource | None,
     amendment_id: str,
     target_path: tuple[tuple[str, str], ...],
 ) -> _LegalOperation | None:
@@ -195,7 +196,7 @@ def _prior_same_effective_container_replacement(
 
 def _apply_uncovered_kumotaan_typed(
     request: KumotaanRecoveryRequest,
-    sinks: Optional[KumotaanRecoverySinks] = None,
+    sinks: KumotaanRecoverySinks | None = None,
 ) -> KumotaanRecoveryResult:
     """Apply uncovered repeals from kumotaan clauses."""
     sinks = sinks or KumotaanRecoverySinks()
@@ -263,8 +264,8 @@ def _apply_uncovered_kumotaan_typed(
     if not has_peg_repeals and not has_vts_repeals and not re.search(r"\bkumotaan\b", johto, re.IGNORECASE):
         return KumotaanRecoveryResult(state=state)
 
-    declared_section_owners: Set[CoveredSectionKey] = set()
-    covered_containers: Set[CoveredContainerKey] = set()
+    declared_section_owners: set[CoveredSectionKey] = set()
+    covered_containers: set[CoveredContainerKey] = set()
     for op, view in op_views:
         if op.voimaantulo_repeal:
             continue
@@ -295,8 +296,8 @@ def _apply_uncovered_kumotaan_typed(
     )
 
     kumotaan_chap_map = _extract_kumotaan_chapter_section_map(johto)
-    kumotaan_section_targets: List[tuple[Optional[str], str]] = []
-    seen_section_targets: Set[tuple[Optional[str], str]] = set()
+    kumotaan_section_targets: list[tuple[str | None, str]] = []
+    seen_section_targets: set[tuple[str | None, str]] = set()
     for chapter_label, labels in kumotaan_chap_map.items():
         for label in labels:
             target = (chapter_label, label)
@@ -316,7 +317,7 @@ def _apply_uncovered_kumotaan_typed(
                 if label and label not in kumotaan_containers[kind_name]:
                     kumotaan_containers[kind_name].append(label)
 
-    repealed: List[str] = []
+    repealed: list[str] = []
     finding_emitter = KumotaanRecoveryFindingEmitter(
         amendment_id=amendment_id,
         findings_out=findings_out,
@@ -532,7 +533,7 @@ def _apply_uncovered_kumotaan_typed(
             target_chapter=chapter_label,
         )
 
-    repealed_containers: List[str] = []
+    repealed_containers: list[str] = []
 
     for target_unit_kind, refs in kumotaan_containers.items():
         kind_name = "luku" if target_unit_kind == "chapter" else "osa"

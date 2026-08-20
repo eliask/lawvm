@@ -8,7 +8,8 @@ into the shared branch graph without promoting them into enacted replay.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence, cast
+from typing import Any, cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.branch_authority import (
     BRANCH_FAILED,

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 import sys
-from typing import Optional, cast
+from typing import cast
 
 from lxml import etree
 
@@ -111,7 +111,7 @@ def _heading_text(el: etree._Element) -> str:
 
 def dump_parse(
     sid: str,
-    address: Optional[str] = None,
+    address: str | None = None,
     *,
     db_path: str | None = None,
 ) -> None:
@@ -223,7 +223,7 @@ def _matches_container(addr_filter, tag: str, num: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def dump_extract(sid: str, source_mid: str, after_normalize: bool = False,
-                 address: Optional[str] = None) -> None:
+                 address: str | None = None) -> None:
     """Show ops extracted from one amendment (EXTRACT stage, optionally NORMALIZE)."""
     cs = get_corpus()
     xml_bytes = cs.read_source(source_mid)
@@ -332,7 +332,7 @@ def _comparison_ir(master):
 
 def _dump_apply(
     sid: str,
-    address: Optional[str],
+    address: str | None,
     stop_before: str = "",
     as_of: str = "",
 ) -> None:
@@ -409,7 +409,7 @@ def _dump_apply(
 
 def dump_apply(
     sid: str,
-    address: Optional[str] = None,
+    address: str | None = None,
     stop_before: str = "",
     as_of: str = "",
 ) -> None:
@@ -423,7 +423,7 @@ _DUMP_DEFAULT_AS_OF = "9999-12-31"
 
 def _dump_apply_json(
     sid: str,
-    address: Optional[str],
+    address: str | None,
     *,
     stop_before: str = "",
     as_of: str = "",
@@ -456,7 +456,7 @@ def _dump_apply_json(
 
 def _dump_apply_hashes(
     sid: str,
-    address: Optional[str],
+    address: str | None,
     *,
     stop_before: str = "",
     as_of: str = "",

@@ -74,7 +74,8 @@ records. It sits off the replay/apply path and mutates nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Mapping, Optional
+from typing import TYPE_CHECKING, Literal
+from collections.abc import Mapping
 
 from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
@@ -380,7 +381,7 @@ def sweep_scope_lattice(
 
 def _distinct_content_collision(
     versions: list[ProvisionVersion],
-) -> Optional[tuple[ProvisionVersion, ProvisionVersion]]:
+) -> tuple[ProvisionVersion, ProvisionVersion] | None:
     """Return two same-rank rows with DISTINCT content, or None if all share content.
 
     A real co-effective ambiguity needs at least two rows whose legal content

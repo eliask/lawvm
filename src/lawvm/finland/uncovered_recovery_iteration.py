@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Optional, Protocol, Tuple
+from typing import Protocol
+from collections.abc import Iterable
 
 from lawvm.core.coverage import CoverageGap
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
@@ -22,8 +23,8 @@ class UncoveredCandidateProcessor(Protocol):
         self,
         reason: str,
         label: str,
-        amend_chapter_label: Optional[str],
-        amend_part_label: Optional[str] = None,
+        amend_chapter_label: str | None,
+        amend_part_label: str | None = None,
     ) -> None: ...
 
     def process_section_candidate(self, candidate: "UncoveredSectionCandidate") -> None: ...
@@ -33,15 +34,15 @@ class UncoveredCandidateProcessor(Protocol):
 class PegOwnedSectionTargets:
     """Section targets already owned by PEG-compiled operations."""
 
-    by_chapter: frozenset[Tuple[Optional[str], str]]
+    by_chapter: frozenset[tuple[str | None, str]]
     labels: frozenset[str]
-    descendant_by_chapter: frozenset[Tuple[Optional[str], str]]
+    descendant_by_chapter: frozenset[tuple[str | None, str]]
     descendant_labels: frozenset[str]
     # A whole-chapter REPLACE with no legal payload is only a structural claim:
     # its exact source-body children still need the uncovered-body recovery lane.
     # Keep this scope typed so an unrelated same-label section in another
     # explicitly named chapter cannot suppress those children.
-    payload_free_chapter_replacements: frozenset[Tuple[Optional[str], str]] = frozenset()
+    payload_free_chapter_replacements: frozenset[tuple[str | None, str]] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +50,8 @@ class UncoveredSectionCandidate:
     """Typed candidate identity for uncovered-body section recovery."""
 
     label: str
-    amend_chapter_label: Optional[str]
-    amend_part_label: Optional[str]
+    amend_chapter_label: str | None
+    amend_part_label: str | None
     source_ref: BodyCoveragePayloadRef
     admission_rule_id: str = ""
 
@@ -77,11 +78,11 @@ def _is_payloadless_section_relabel_source(op: AmendmentOp, label: str) -> bool:
 
 def peg_owned_section_targets(ops: Iterable[AmendmentOp]) -> PegOwnedSectionTargets:
     """Return section labels already owned by deterministic PEG output."""
-    targeted_sections: set[Tuple[Optional[str], str]] = set()
+    targeted_sections: set[tuple[str | None, str]] = set()
     targeted_labels: set[str] = set()
-    descendant_sections: set[Tuple[Optional[str], str]] = set()
+    descendant_sections: set[tuple[str | None, str]] = set()
     descendant_labels: set[str] = set()
-    payload_free_chapter_replacements: set[Tuple[Optional[str], str]] = set()
+    payload_free_chapter_replacements: set[tuple[str | None, str]] = set()
     for op in ops:
         selector = op.target_selector
         focus = selector.relative_path[0]

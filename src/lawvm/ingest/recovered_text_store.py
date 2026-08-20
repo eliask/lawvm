@@ -23,7 +23,6 @@ The FI HE comparison wires it (render + backend + page location) in ``fi_he_ir_c
 """
 from __future__ import annotations
 
-from typing import Optional
 
 #: Default recovered-text store path (a farchive, sibling to the derived-IR store). FI
 #: callers may pass their own path; kept generic so the store is not FI-anchored.
@@ -50,7 +49,7 @@ class RecoveredTextStore:
         self._fa = Farchive(path)
         self.path = path
 
-    def get(self, artifact_digest: str, page_index: int, fingerprint: str) -> Optional[str]:
+    def get(self, artifact_digest: str, page_index: int, fingerprint: str) -> str | None:
         """The stored transcription for ``(digest, page, fingerprint)``, or ``None`` (cold)."""
         span = self._fa.resolve(
             recovered_text_locator(artifact_digest, page_index, fingerprint)

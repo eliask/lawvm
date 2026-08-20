@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Sequence
+from typing import Literal
+from collections.abc import Sequence
 
 from lawvm.contracts import WireValue
 from lawvm.core.tree_ops import TreeInvariantKind, TreeInvariantNode, TreeInvariantViolation

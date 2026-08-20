@@ -39,13 +39,13 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
-from enum import Enum
-from typing import Mapping, Sequence
+from enum import StrEnum
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.frozen_values import freeze_mapping
 
 
-class EffectDisposition(str, Enum):
+class EffectDisposition(StrEnum):
     """The disposition a single source effect received during replay.
 
     This is the closed set of *outcomes* a frontend may assign to a source

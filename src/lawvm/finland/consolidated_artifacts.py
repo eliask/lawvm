@@ -13,9 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import datetime as dt
 import re
-from enum import Enum
-from typing import Iterable
-from typing import Optional
+from enum import StrEnum
+from collections.abc import Iterable
 from xml.sax.saxutils import unescape as _xml_unescape
 
 from lxml import etree
@@ -54,7 +53,7 @@ class ConsolidatedLocatorParts:
 class ConsolidatedXmlIdentity:
     embedded_frbrthis: str = ""
     embedded_version_tag: str = ""
-    date_consolidated: Optional[dt.date] = None
+    date_consolidated: dt.date | None = None
 
 
 @dataclass(frozen=True)
@@ -65,7 +64,7 @@ class ConsolidatedArtifactRecord:
     lang: str
     path_version: str
     embedded_version_tag: str
-    date_consolidated: Optional[dt.date]
+    date_consolidated: dt.date | None
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -80,7 +79,7 @@ class ConsolidatedLocatorSortKey:
     locator: str
 
 
-class ConsolidatedSelectionMode(str, Enum):
+class ConsolidatedSelectionMode(StrEnum):
     """Explicit selector modes for consolidated-oracle comparison use."""
 
     EXACT_EMBEDDED_VERSION = "exact_embedded_version"
@@ -103,7 +102,7 @@ class ConsolidatedArtifactSelector:
 
     mode: ConsolidatedSelectionMode
     version_tag: str = ""
-    date_consolidated: Optional[dt.date] = None
+    date_consolidated: dt.date | None = None
 
     @classmethod
     def exact_embedded_version(cls, version_tag: str) -> "ConsolidatedArtifactSelector":
@@ -270,7 +269,7 @@ def _fast_consolidated_xml_identity(
             preferred_langs,
         )
 
-    date_consolidated: Optional[dt.date] = None
+    date_consolidated: dt.date | None = None
     for tag in _FRBRDATE_TAG_RE.finditer(xml_bytes):
         tag_bytes = tag.group(0)
         if _tag_attr(tag_bytes, "name") != "dateConsolidated":
@@ -344,7 +343,7 @@ def extract_consolidated_xml_identity(
 
     embedded_frbrthis = ""
     embedded_version_tag = ""
-    date_consolidated: Optional[dt.date] = None
+    date_consolidated: dt.date | None = None
     preferred_langs = _preferred_langs(preferred_lang)
 
     frbrthis_candidates: list[tuple[str, str, str]] = []
@@ -643,7 +642,7 @@ def _version_score(version: str) -> int:
     return int(version) if version.isdigit() else -1
 
 
-def _date_score(date_value: Optional[dt.date]) -> int:
+def _date_score(date_value: dt.date | None) -> int:
     return date_value.toordinal() if date_value is not None else -1
 
 

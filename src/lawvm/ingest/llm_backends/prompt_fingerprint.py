@@ -14,7 +14,7 @@ backend; the SAME inputs always yield the SAME digest.
 from __future__ import annotations
 
 import hashlib
-from typing import Iterable
+from collections.abc import Iterable
 
 
 def prompt_fingerprint(*prompts: str, vocab: Iterable[str] = ()) -> str:

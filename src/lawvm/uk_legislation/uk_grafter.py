@@ -54,7 +54,8 @@ import warnings
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional, Dict, Any, Callable, cast
+from typing import Any, cast
+from collections.abc import Callable
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import IRNode, IRStatute
@@ -184,7 +185,7 @@ def _tag_local_name(tag: str) -> str:
     return tag.split("}", 1)[1] if "}" in tag else tag
 
 
-def _text_content(el: Optional[ET._Element]) -> str:
+def _text_content(el: ET._Element | None) -> str:
     if el is None:
         return ""
     if len(el) == 0:
@@ -195,7 +196,7 @@ def _text_content(el: Optional[ET._Element]) -> str:
 _PROVISION_NUM_TAGS: frozenset[str] = frozenset({"pnumber", "number"})
 
 
-def _leaf_provision_text(el: Optional[ET._Element]) -> str:
+def _leaf_provision_text(el: ET._Element | None) -> str:
     """Collect a leaf provision's text without its own ``Pnumber``/``Number``.
 
     Mirrors ``_text_content`` (``itertext`` traversal, edge-stripped) but drops
@@ -275,7 +276,7 @@ def _contains_retained_repeal(el: ET._Element) -> bool:
     return False
 
 
-def _oracle_text_eliding_retained_repeals(el: Optional[ET._Element]) -> tuple[str, bool]:
+def _oracle_text_eliding_retained_repeals(el: ET._Element | None) -> tuple[str, bool]:
     """Collect provision text with ``RetainText="true"`` repeal subtrees elided.
 
     Mirrors ``_text_content`` (``itertext`` traversal, edge-stripped) but drops
@@ -334,7 +335,7 @@ _ORACLE_STRUCTURAL_LABEL_TAGS = frozenset(
 )
 
 
-def _oracle_is_fully_retained_repealed(el: Optional[ET._Element]) -> bool:
+def _oracle_is_fully_retained_repealed(el: ET._Element | None) -> bool:
     """True iff *el* holds a retained repeal and NO live body wording outside it.
 
     Mirrors ``_oracle_text_eliding_retained_repeals`` (``itertext``-order walk,
@@ -528,7 +529,7 @@ def _post_child_local_text_tail(el: ET._Element) -> str:
     return " ".join(" ".join(parts).split())
 
 
-def _extract_num(el: Optional[ET._Element]) -> str:
+def _extract_num(el: ET._Element | None) -> str:
     if el is None:
         return ""
     return _text_content(el)
@@ -848,7 +849,7 @@ def _parse_definition_unordered_list(
     el: ET._Element,
     context: str,
     force_active: bool = False,
-    pit_date: Optional[str] = None,
+    pit_date: str | None = None,
     is_eur: bool = False,
 ) -> list[IRNode]:
     """Parse a ``<UnorderedList Class="Definition">`` in body context.
@@ -867,9 +868,9 @@ def _parse_definition_unordered_list(
     if el.get("Class", "").lower() != "definition":
         return []
 
-    def _item_info(item: ET._Element) -> tuple[Optional[ET._Element], Optional[ET._Element], str]:
-        para: Optional[ET._Element] = None
-        ordered_list: Optional[ET._Element] = None
+    def _item_info(item: ET._Element) -> tuple[ET._Element | None, ET._Element | None, str]:
+        para: ET._Element | None = None
+        ordered_list: ET._Element | None = None
         for child in item:
             if _tag(child) == "Para":
                 para = child
@@ -974,7 +975,7 @@ def _parse_generic_ordered_list(
     el: ET._Element,
     context: str,
     force_active: bool,
-    pit_date: Optional[str],
+    pit_date: str | None,
     is_eur: bool,
 ) -> list[IRNode]:
     nodes: list[IRNode] = []
@@ -1101,7 +1102,7 @@ def _parse_schedule_body_p_entries(
     *,
     start_ordinal: int,
     force_active: bool = False,
-    pit_date: Optional[str] = None,
+    pit_date: str | None = None,
     is_eur: bool = False,
 ) -> list[IRNode]:
     if _tag(el) != "P":
@@ -1515,7 +1516,7 @@ def _record_visible_number_eid_alias(
     )
 
 
-def _is_zombie(el: ET._Element, force_active: bool = False, pit_date: Optional[str] = None) -> bool:
+def _is_zombie(el: ET._Element, force_active: bool = False, pit_date: str | None = None) -> bool:
     if force_active:
         return False
     status = el.get("Status")
@@ -1593,7 +1594,7 @@ def _local_nonstructural_content_is_label_only(el: ET._Element) -> bool:
 def _all_structural_descendants_zombie(
     el: ET._Element,
     *,
-    pit_date: Optional[str],
+    pit_date: str | None,
 ) -> bool:
     """Return whether a wrapper has only zombie legal descendants.
 
@@ -2029,7 +2030,7 @@ def _build_provisioned_node(
     num: str,
     context: str,
     force_active: bool,
-    pit_date: Optional[str],
+    pit_date: str | None,
     is_eur: bool,
 ) -> IRNode:
     """Build a section-like ``IRNode`` from ``el`` (P1/P2/P3/P4/Section/Article/...).
@@ -2400,9 +2401,9 @@ def _infer_statute_id(path: Path) -> str:
 def _build_ir_from_root(
     root: ET._Element,
     *,
-    statute_id: Optional[str],
-    version_label: Optional[str],
-    pit_date: Optional[str],
+    statute_id: str | None,
+    version_label: str | None,
+    pit_date: str | None,
     source_path: str,
 ) -> IRStatute:
     sid = statute_id or _infer_statute_id(Path(source_path))
@@ -2495,9 +2496,9 @@ def _build_ir_from_root(
 
 def parse_uk_statute_ir(
     xml_path: Path,
-    statute_id: Optional[str] = None,
-    version_label: Optional[str] = None,
-    pit_date: Optional[str] = None,
+    statute_id: str | None = None,
+    version_label: str | None = None,
+    pit_date: str | None = None,
 ) -> IRStatute:
     tree = ET.parse(xml_path)
     return _build_ir_from_root(
@@ -2512,9 +2513,9 @@ def parse_uk_statute_ir(
 def parse_uk_statute_ir_bytes(
     xml_bytes: bytes,
     *,
-    statute_id: Optional[str] = None,
-    version_label: Optional[str] = None,
-    pit_date: Optional[str] = None,
+    statute_id: str | None = None,
+    version_label: str | None = None,
+    pit_date: str | None = None,
     source_path: str = "<archive>",
 ) -> IRStatute:
     return _build_ir_from_root(
@@ -2556,18 +2557,18 @@ def _visit_eid(
     parent_path_key: str,
     context: str,
     is_eur: bool,
-    pit_date: Optional[str],
-    eid_map: Dict[str, str],
-    text_map: Dict[str, str],
+    pit_date: str | None,
+    eid_map: dict[str, str],
+    text_map: dict[str, str],
     physical_eid_aliases: dict[str, str],
     visible_number_eid_aliases: dict[str, str],
     oracle_identity_observations: list[dict[str, Any]],
     retain_text_elided_text_map: dict[str, str],
     text_content_cache: dict[ET._Element, str],
     *,
-    tag: Optional[str] = None,
+    tag: str | None = None,
     is_known_live: bool = False,
-    retain_text_fully_repealed_eids: Optional[set[str]] = None,
+    retain_text_fully_repealed_eids: set[str] | None = None,
 ):
     if not is_known_live and _is_zombie(el, False, pit_date):
         if (
@@ -2595,7 +2596,7 @@ def _visit_eid(
     if tag in _EDITORIAL_TAGS:
         return
 
-    def _cached_text_content(target: Optional[ET._Element]) -> str:
+    def _cached_text_content(target: ET._Element | None) -> str:
         if target is None:
             return ""
         cached = text_content_cache.get(target)
@@ -2874,7 +2875,7 @@ def _visit_eid(
         )
 
 
-def _extract_eid_map_from_root(root: Any, pit_date: Optional[str] = None) -> Dict[str, Any]:
+def _extract_eid_map_from_root(root: Any, pit_date: str | None = None) -> dict[str, Any]:
     tag_cache_token = _TAG_CACHE_CTX.set({})
     eid_map = {}
     text_map = {}
@@ -2944,11 +2945,11 @@ def _extract_eid_map_from_root(root: Any, pit_date: Optional[str] = None) -> Dic
         _TAG_CACHE_CTX.reset(tag_cache_token)
 
 
-def extract_eid_map(xml_path: Path, pit_date: Optional[str] = None) -> Dict[str, Any]:
+def extract_eid_map(xml_path: Path, pit_date: str | None = None) -> dict[str, Any]:
     tree = ET.parse(str(xml_path))
     return _extract_eid_map_from_root(tree.getroot(), pit_date=pit_date)
 
 
-def extract_eid_map_bytes(xml_bytes: bytes, pit_date: Optional[str] = None) -> Dict[str, Any]:
+def extract_eid_map_bytes(xml_bytes: bytes, pit_date: str | None = None) -> dict[str, Any]:
     root = parse_corpus_xml(xml_bytes)
     return _extract_eid_map_from_root(root, pit_date=pit_date)

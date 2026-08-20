@@ -72,7 +72,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core.ir import IRNode
 
@@ -192,8 +192,8 @@ class BrokenReferenceFinding:
     source: ProvisionRef
     target: ProvisionRef
     reason: BrokenReason
-    detected_interval: tuple[Optional[date], Optional[date]]
-    source_span: Optional[SourceSpan]
+    detected_interval: tuple[date | None, date | None]
+    source_span: SourceSpan | None
     rule_id: str = "fi.refs.broken_detection"
 
 
@@ -219,14 +219,14 @@ class BrokenCheckUnavailable:
     source: ProvisionRef
     target: ProvisionRef
     unavailable_for: str
-    as_of: Optional[date]
+    as_of: date | None
     reason: str
     rule_id: str = "fi.refs.broken_detection.unavailable"
 
 
 # Injected capability signatures. Documented as type aliases so callers (and the
 # adapters below) share one contract.
-TreeAsOf = Callable[[str, date], Optional[IRNode]]
+TreeAsOf = Callable[[str, date], IRNode | None]
 """``(statute_id, on) -> materialized tree as-of ``on``, or None if it cannot be
 materialized.`` Returning ``None`` is a fail-loud signal, NOT "empty tree"."""
 
@@ -245,7 +245,7 @@ ProvisionPresent = Callable[[IRNode, ProvisionRef], bool]
 # invocation; tests inject their own ``tree_as_of`` and never hit a real clock.
 
 
-def _citation_start(mention: ReferenceMention) -> Optional[date]:
+def _citation_start(mention: ReferenceMention) -> date | None:
     start, _end = mention.valid_at_interval
     return start
 
@@ -275,7 +275,7 @@ def detect_broken(
     *,
     tree_as_of: TreeAsOf,
     provision_present: ProvisionPresent,
-    current_as_of: Optional[date] = None,
+    current_as_of: date | None = None,
 ) -> list[BrokenReferenceFinding | BrokenCheckUnavailable]:
     """Detect dangling citations among already-resolved reference mentions.
 
@@ -499,7 +499,7 @@ def default_tree_as_of(store: "CorpusStore") -> TreeAsOf:
     integration layer — see the SEAM NOTE above.
     """
 
-    def _tree_as_of(statute_id: str, on: date) -> Optional[IRNode]:
+    def _tree_as_of(statute_id: str, on: date) -> IRNode | None:
         try:
             from lawvm.finland.replay_entrypoint import replay_xml
             from lawvm.finland.replay_request import ReplayXmlRequest
@@ -543,7 +543,7 @@ def default_tree_as_of(store: "CorpusStore") -> TreeAsOf:
     return _tree_as_of
 
 
-def _extract_materialized_tree(result: object) -> Optional[IRNode]:
+def _extract_materialized_tree(result: object) -> IRNode | None:
     """Pull the materialized IR tree out of a ReplayResult, defensively.
 
     The exact accessor path on ReplayResult/products is owned by the replay
@@ -663,8 +663,8 @@ class StatuteLifecycle:
             judgment is made (→ ``StatuteLifecycleUnverifiable``).
     """
 
-    valid_from: Optional[date]
-    valid_to: Optional[date]
+    valid_from: date | None
+    valid_to: date | None
     known: bool = True
 
     def in_force_on(self, on: date) -> bool:
@@ -709,8 +709,8 @@ class StatuteLifecycleFinding:
     target: ProvisionRef
     reason: BrokenReason
     cited_on: date
-    target_window: tuple[Optional[date], Optional[date]]
-    source_span: Optional[SourceSpan]
+    target_window: tuple[date | None, date | None]
+    source_span: SourceSpan | None
     rule_id: str = "fi.refs.broken_detection.statute_lifecycle"
 
 
@@ -857,8 +857,8 @@ def scan_dangling_citations(
     statute_ids: list[str],
     store: "CorpusStore",
     *,
-    lifecycle_of: Optional[LifecycleLookup] = None,
-    current_as_of: Optional[date] = None,
+    lifecycle_of: LifecycleLookup | None = None,
+    current_as_of: date | None = None,
 ):
     """Runnable statute-level dangling-citation scan over a corpus slice (NO replay).
 

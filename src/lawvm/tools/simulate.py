@@ -52,7 +52,8 @@ import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.finland.he_branch_parser import (
     BranchProposedOp,
@@ -116,19 +117,19 @@ class SimulationReport:
     simulated_at: str  # ISO date
     diff_from: str  # current | baseline | YYYY-MM-DD
     parse_status: str
-    changed_provisions: List[Dict[str, Any]]
-    broken_refs_in_other_statutes: List[Dict[str, Any]]
-    actor_slot_changes: List[Dict[str, Any]]
-    simulation_warnings: List[str]
+    changed_provisions: list[dict[str, Any]]
+    broken_refs_in_other_statutes: list[dict[str, Any]]
+    actor_slot_changes: list[dict[str, Any]]
+    simulation_warnings: list[str]
     ops_applied: int
     ops_skipped: int
-    parse_failure_reason: Optional[str] = None
+    parse_failure_reason: str | None = None
     """Human-readable reason when parse_status is 'failed' or 'partial' with zero ops."""
-    parse_findings_detail: Optional[List[Dict[str, Any]]] = None
+    parse_findings_detail: list[dict[str, Any]] | None = None
     """Full parse_findings list when --debug-parse is set; None otherwise."""
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             "branch_id": self.branch_id,
             "simulated_at": self.simulated_at,
             "diff_from": self.diff_from,
@@ -152,7 +153,7 @@ class SimulationReport:
 # ---------------------------------------------------------------------------
 
 
-def _branch_id_to_year_number(branch_id: str) -> Optional[Tuple[int, int]]:
+def _branch_id_to_year_number(branch_id: str) -> tuple[int, int] | None:
     """Parse 'fi/he/2024/184' -> (2024, 184)."""
     parts = branch_id.split("/")
     if len(parts) < 4:
@@ -166,9 +167,9 @@ def _branch_id_to_year_number(branch_id: str) -> Optional[Tuple[int, int]]:
 def _resolve_branch(
     branch_id: str,
     *,
-    farchive_path: Optional[str] = None,
-    parquet_path: Optional[str] = None,
-) -> Optional[HEParsedBranch]:
+    farchive_path: str | None = None,
+    parquet_path: str | None = None,
+) -> HEParsedBranch | None:
     """Resolve a branch_id to HEParsedBranch.
 
     Resolution order:
@@ -228,10 +229,10 @@ def _resolve_branch(
 
 def _hypothetical_apply_op(
     op: BranchProposedOp,
-    statute_state: Dict[str, str],
+    statute_state: dict[str, str],
     *,
-    scope: Optional[str] = None,
-) -> Tuple[Optional[ChangedProvision], Optional[str]]:
+    scope: str | None = None,
+) -> tuple[ChangedProvision | None, str | None]:
     """Apply one BranchProposedOp to a mutable statute-state dict.
 
     statute_state maps provision_ref -> text content.
@@ -272,7 +273,7 @@ def _hypothetical_apply_op(
     else:
         after_text = before_text
 
-    warning: Optional[str] = None
+    warning: str | None = None
     if (
         not op.is_proposal_relative
         and op.target_resolution == BranchTargetResolution.UNRESOLVED
@@ -298,8 +299,8 @@ def _hypothetical_apply_op(
 def _detect_broken_refs(
     changed_provisions: Sequence[ChangedProvision],
     *,
-    refs_parquet_path: Optional[str] = None,
-) -> List[BrokenRefInSimulation]:
+    refs_parquet_path: str | None = None,
+) -> list[BrokenRefInSimulation]:
     """Detect refs in other statutes that would fail to resolve after simulation.
 
     Composes fi_refs.parquet (#1). Queries for refs whose target_provision_ref_str
@@ -377,8 +378,8 @@ def _detect_broken_refs(
 def _detect_actor_changes(
     changed_provisions: Sequence[ChangedProvision],
     *,
-    actors_parquet_path: Optional[str] = None,
-) -> List[ActorSlotChange]:
+    actors_parquet_path: str | None = None,
+) -> list[ActorSlotChange]:
     """Report actor mentions currently in the changed provisions.
 
     The simulate path uses a simple dict state model rather than full PIT
@@ -491,11 +492,11 @@ def _build_parse_failure_reason(branch: "HEParsedBranch") -> str:
     return " | ".join(parts)
 
 
-def _findings_to_dicts(branch: "HEParsedBranch") -> List[Dict[str, Any]]:
+def _findings_to_dicts(branch: "HEParsedBranch") -> list[dict[str, Any]]:
     """Serialize parse_findings to a list of dicts for --debug-parse output."""
     from lawvm.finland.he_branch_parser import BranchParseRecovery, BranchTargetResolutionFinding
 
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for f in branch.parse_findings:
         if isinstance(f, BranchParseRecovery):
             result.append({
@@ -527,17 +528,17 @@ def _findings_to_dicts(branch: "HEParsedBranch") -> List[Dict[str, Any]]:
 def simulate_branch(
     branch_id: str,
     *,
-    as_of: Optional[str] = None,
+    as_of: str | None = None,
     diff_from: str = "current",
     detect_broken_refs: bool = False,
     detect_actor_changes: bool = False,
-    scope: Optional[str] = None,
+    scope: str | None = None,
     strict: bool = False,
     debug_parse: bool = False,
-    farchive_path: Optional[str] = None,
-    refs_parquet_path: Optional[str] = None,
-    actors_parquet_path: Optional[str] = None,
-    branch_ops_parquet_path: Optional[str] = None,
+    farchive_path: str | None = None,
+    refs_parquet_path: str | None = None,
+    actors_parquet_path: str | None = None,
+    branch_ops_parquet_path: str | None = None,
 ) -> SimulationReport:
     """Materialize a hypothetical PIT state for a branch.
 
@@ -640,7 +641,7 @@ def simulate_branch(
     # to materialize enacted PIT state first, then apply branch ops on top.
     # For now, we apply ops over an empty baseline (the structural delta is
     # what the HE would introduce, which is the primary simulation output).
-    statute_state: Dict[str, str] = {}
+    statute_state: dict[str, str] = {}
 
     changed_list: list[ChangedProvision] = []
     ops_applied = 0
@@ -688,14 +689,14 @@ def simulate_branch(
         actor_changes = _detect_actor_changes(deduped, actors_parquet_path=actors_parquet_path)
 
     # Build parse_failure_reason when no ops were produced
-    failure_reason: Optional[str] = None
+    failure_reason: str | None = None
     if ops_applied == 0 and branch.parse_status in (
         HEParseStatus.FAILED, HEParseStatus.PARTIAL
     ):
         failure_reason = _build_parse_failure_reason(branch)
 
     # Build parse_findings_detail for --debug-parse
-    findings_detail: Optional[List[Dict[str, Any]]] = None
+    findings_detail: list[dict[str, Any]] | None = None
     if debug_parse:
         findings_detail = _findings_to_dicts(branch)
 
@@ -751,25 +752,25 @@ def main(args: object) -> None:
         print("ERROR: --branch BRANCH_ID is required", file=sys.stderr)
         sys.exit(1)
 
-    as_of: Optional[str] = getattr(args, "as_of", None) or None
+    as_of: str | None = getattr(args, "as_of", None) or None
     diff_from: str = getattr(args, "diff_from", "current") or "current"
     detect_broken_refs: bool = bool(getattr(args, "detect_broken_refs", False))
     detect_actor_changes: bool = bool(getattr(args, "detect_actor_changes", False))
-    scope: Optional[str] = getattr(args, "scope", None) or None
+    scope: str | None = getattr(args, "scope", None) or None
     strict: bool = bool(getattr(args, "strict", False))
     debug_parse: bool = bool(getattr(args, "debug_parse", False))
     output_format: str = getattr(args, "output_format", "json") or "json"
 
     # Resolve paths
-    farchive_path: Optional[str] = getattr(args, "farchive", None) or None
+    farchive_path: str | None = getattr(args, "farchive", None) or None
     if farchive_path is None:
         default_fa = Path("data/fi_government_proposal.farchive")
         if default_fa.exists():
             farchive_path = str(default_fa)
 
-    refs_parquet: Optional[str] = getattr(args, "refs_parquet", None) or None
-    actors_parquet: Optional[str] = getattr(args, "actors_parquet", None) or None
-    branch_ops_parquet: Optional[str] = getattr(args, "branch_ops_parquet", None) or None
+    refs_parquet: str | None = getattr(args, "refs_parquet", None) or None
+    actors_parquet: str | None = getattr(args, "actors_parquet", None) or None
+    branch_ops_parquet: str | None = getattr(args, "branch_ops_parquet", None) or None
 
     report = simulate_branch(
         branch_id=branch_id,

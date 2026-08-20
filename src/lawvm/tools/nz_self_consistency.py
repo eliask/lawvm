@@ -68,7 +68,7 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/
 
@@ -190,7 +190,7 @@ def build_nz_store() -> str:
 def project_nz_self_consistency(
     work_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Replay one NZ work and project every self-consistency signal as rows.
 
     ``store`` is the read-only NZ Farchive path (from :func:`build_nz_store`).
@@ -218,7 +218,7 @@ def project_nz_self_consistency(
     return _project_report(work_id, report), []
 
 
-def _project_report(work_id: str, report: Any) -> List[Dict[str, Any]]:
+def _project_report(work_id: str, report: Any) -> list[dict[str, Any]]:
     """Project one ``NZActualReplayReport`` into shared self-consistency rows.
 
     Only the fail-closed per-op/per-transition refusals in ``report.refusals``
@@ -228,7 +228,7 @@ def _project_report(work_id: str, report: Any) -> List[Dict[str, Any]]:
     AGENTS §1.8), so they are excluded — the same stance the UK harness takes on
     its benign frontier statuses.
     """
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for refusal in getattr(report, "refusals", ()):
         rule_id = str(getattr(refusal, "rule_id", "") or "")
         signal = _refusal_signal_type(rule_id)
@@ -274,7 +274,7 @@ def _nz_corpus_path(full: bool) -> Path:
     return smoke if smoke.exists() else base / "bench_corpus.csv"
 
 
-def resolve_nz_work_ids(args) -> List[str]:
+def resolve_nz_work_ids(args) -> list[str]:
     """Resolve the NZ work-id population for the sweep, in deterministic order.
 
     Precedence: an explicit ``--statutes`` list wins; else an explicit
@@ -292,7 +292,7 @@ def resolve_nz_work_ids(args) -> List[str]:
         bool(getattr(args, "full", False))
     )
 
-    ids: List[str] = []
+    ids: list[str] = []
     if corpus_path.exists():
         lines = corpus_path.read_text(encoding="utf-8").splitlines()
         if lines and "work_id" in lines[0]:

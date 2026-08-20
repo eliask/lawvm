@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.core.ir import TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import TextPatchKindEnum
@@ -20,16 +20,16 @@ from lawvm.uk_legislation.text_rewrite_fragments import (
 
 
 class UKTextPatchItem(NamedTuple):
-    text_patch: Optional[TextPatchSpec]
-    witness_fragments: Optional[list[dict[str, Any]]]
+    text_patch: TextPatchSpec | None
+    witness_fragments: list[dict[str, Any]] | None
 
 
 def build_uk_text_patch_items(
     *,
     curr_action: str,
-    fragment_subs: Optional[list[dict[str, Any]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    fragment_subs: list[dict[str, Any]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
     op_text_end_occurrence: int,
 ) -> list[UKTextPatchItem]:
@@ -280,7 +280,7 @@ def build_uk_text_patch_items(
 
 
 def _separate_compound_target_local_text_insertions(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -312,7 +312,7 @@ def _separate_compound_target_local_text_insertions(
 
 
 def _separate_ordinal_sentence_repeal_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()

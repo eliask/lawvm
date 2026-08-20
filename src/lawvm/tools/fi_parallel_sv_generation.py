@@ -35,7 +35,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_source_census import _bucket_sources
@@ -112,7 +112,7 @@ def _bucket_classify(buckets: Any) -> dict[str, int]:
     return dict(counts)
 
 
-def assess(archive: Any, *, limit: Optional[int] = None) -> SvGenerationAccount:
+def assess(archive: Any, *, limit: int | None = None) -> SvGenerationAccount:
     buckets = _bucket_sources(archive)
     parents = _load_amendment_parents()
 

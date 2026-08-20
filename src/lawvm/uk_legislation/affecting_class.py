@@ -18,7 +18,6 @@ third site appears.
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 
 # Maps an effects-feed AffectingClass to its legislation.gov.uk document-type slug.
@@ -92,8 +91,8 @@ class UnmappedAffectingClass(ValueError):
         self,
         *,
         class_name: str,
-        year: Optional[str] = None,
-        number: Optional[str] = None,
+        year: str | None = None,
+        number: str | None = None,
         hint: str = _UNMAPPED_AFFECTING_CLASS_HINT,
     ) -> None:
         super().__init__(
@@ -113,8 +112,8 @@ class UnmappedAffectingClass(ValueError):
 def affecting_class_slug(
     cls: str,
     *,
-    year: Optional[str],
-    number: Optional[str],
+    year: str | None,
+    number: str | None,
 ) -> str:
     """Return the document-type slug for ``cls``, or raise ``UnmappedAffectingClass``.
 

@@ -15,7 +15,7 @@ Run:  uv run python -m lawvm.tools.spec_ledger -j ee --corpus-bench --json ledge
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Dict, Iterator, List, Mapping, Optional
+from collections.abc import Iterator, Mapping
 
 from lawvm.core.named_swallow import swallow_call
 from lawvm.core.phase_result import Finding
@@ -50,7 +50,7 @@ from lawvm.tools.spec_ledger import (
 #   1. residual bucket (preferred, when the address is adjudicated), and
 #   2. raw consistency divergence_type (provisional default, no residual record).
 # Anything unmapped in either layer falls to "unknown" (loud, never a silent pass).
-_EE_DIAGNOSIS_DISPOSITION: Dict[str, WitnessDisposition] = {
+_EE_DIAGNOSIS_DISPOSITION: dict[str, WitnessDisposition] = {
     # -- raw consistency divergence_type (no adjudicated residual record) --
     "MISMATCH": "lawvm_wrong",
     "OPS_MISSING": "lawvm_wrong",          # in oracle but not replay
@@ -69,7 +69,7 @@ _EE_DIAGNOSIS_DISPOSITION: Dict[str, WitnessDisposition] = {
 
 # Believed-spec catalog authored by a sibling agent in
 # ``lawvm.tools.spec_ledger_ee_catalog``; import if present, else fall back to {}.
-def _load_ee_rule_specs() -> Dict[str, str]:
+def _load_ee_rule_specs() -> dict[str, str]:
     try:
         from lawvm.tools.spec_ledger_ee_catalog import _EE_RULE_SPECS
     except ImportError:
@@ -77,7 +77,7 @@ def _load_ee_rule_specs() -> Dict[str, str]:
     return dict(_EE_RULE_SPECS)
 
 
-_EE_RULE_SPECS: Dict[str, str] = _load_ee_rule_specs()
+_EE_RULE_SPECS: dict[str, str] = _load_ee_rule_specs()
 
 
 def _ee_address_key(address: object) -> str:
@@ -96,7 +96,7 @@ def _ee_resolve_as_of(
     oracle_id: str,
     archive: object,
     *,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> str:
     """Resolve an oracle terviktekst's own effective date (its PIT as_of).
 
@@ -136,7 +136,7 @@ def _ee_resolve_as_of(
     return extract_effective_date(xml_bytes)
 
 
-def ee_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
+def ee_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
     """Turn Estonia's replay/consistency surface into neutral ledger inputs.
 
     Each ``sid`` is the ``"<base_id>/<oracle_id>"`` pair form.  firings come from
@@ -171,14 +171,14 @@ def ee_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         if result.error:
             continue
 
-        firings: Dict[str, int] = defaultdict(int)
+        firings: dict[str, int] = defaultdict(int)
         for op in result.compiled_ops:
             rid = getattr(op, "witness_rule_id", "") or ""
             if rid:
                 firings[rid] += 1
 
         # Pre-index ops by their target address key, keeping the earliest sequence.
-        op_owner: Dict[str, object] = {}
+        op_owner: dict[str, object] = {}
         for op in sorted(result.compiled_ops, key=lambda o: getattr(o, "sequence", 0)):
             key = _ee_address_key(getattr(op, "target", None))
             if key and key not in op_owner:
@@ -190,7 +190,7 @@ def ee_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         )
         record_by_address = dict(summary.record_by_address) if summary is not None else {}
 
-        divergences: List[DivergenceRow] = []
+        divergences: list[DivergenceRow] = []
         for div in result.divergences:
             addr_key = _ee_address_key(div.address)
             record = record_by_address.get(addr_key)
@@ -212,7 +212,7 @@ def ee_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         yield StatuteLedgerInput(sid=sid, rule_firings=dict(firings), divergences=divergences)
 
 
-def _ee_attribute_divergence(addr_key: str, op_owner: Mapping[str, object]) -> Optional[str]:
+def _ee_attribute_divergence(addr_key: str, op_owner: Mapping[str, object]) -> str | None:
     """Find the witness rule of the op that owns ``addr_key`` (suffix-or-equal match).
 
     Prefers the exact-address owner; otherwise the longest owning prefix-chain match
@@ -237,7 +237,7 @@ def _ee_attribute_divergence(addr_key: str, op_owner: Mapping[str, object]) -> O
     return None
 
 
-def _load_ee_corpus_pairs(fuller: bool = False) -> List[str]:
+def _load_ee_corpus_pairs(fuller: bool = False) -> list[str]:
     """Estonia ``<base_id>/<oracle_id>`` pairs from data/estonia/.
 
     Default smoke uses ``bench_corpus.csv`` (the EE analog of FI's bench_core); the
@@ -249,7 +249,7 @@ def _load_ee_corpus_pairs(fuller: bool = False) -> List[str]:
 
     base = Path(__file__).resolve().parents[3] / "data" / "estonia"
     path = base / ("current_replayable_corpus.csv" if fuller else "bench_corpus.csv")
-    pairs: List[str] = []
+    pairs: list[str] = []
     with path.open(encoding="utf-8", newline="") as fh:
         for row in csv.DictReader(fh):
             base_id = (row.get("base_id") or "").strip()

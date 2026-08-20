@@ -52,7 +52,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import Optional, cast
+from typing import cast
 
 from lawvm.contracts import WireValue
 from lawvm.core.legal_surface_graph import (
@@ -214,10 +214,10 @@ def _ref_from_serialized_tail(statute_id: str, tail: str) -> ProvisionRef:
     is the only synthetic field — the section/momentti/kohta are not duplicated
     into ``provision_path`` because ``serialized`` reads only the chapter from it.
     """
-    chapter: Optional[str] = None
+    chapter: str | None = None
     section_label = ""
-    subsection_num: Optional[int] = None
-    item_label: Optional[str] = None
+    subsection_num: int | None = None
+    item_label: str | None = None
 
     if tail:
         segments = tail.split("/")
@@ -255,7 +255,7 @@ def _ref_from_serialized_tail(statute_id: str, tail: str) -> ProvisionRef:
 def _target_ref_from_payload(
     target_id: object,
     serialized: object,
-) -> Optional[ProvisionRef]:
+) -> ProvisionRef | None:
     """Rebuild a target :class:`ProvisionRef` from the lens payload.
 
     The lens stored two fields per expr node:
@@ -323,7 +323,7 @@ def _source_ref_from_payload(serialized: object) -> ProvisionRef:
     return _ref_from_serialized_tail(statute_id, tail)
 
 
-def _source_span_from_payload(payload: Mapping[str, object]) -> Optional[SourceSpan]:
+def _source_span_from_payload(payload: Mapping[str, object]) -> SourceSpan | None:
     """Rebuild the authoritative byte :class:`SourceSpan` from the node payload.
 
     The lens stashes the byte-origin span as three flat payload keys
@@ -347,10 +347,10 @@ def _source_span_from_payload(payload: Mapping[str, object]) -> Optional[SourceS
 
 def _valid_interval_from_payload(
     payload: Mapping[str, object],
-) -> tuple[Optional[date], Optional[date]]:
+) -> tuple[date | None, date | None]:
     """Rebuild ``valid_at_interval`` from the ISO-string payload fields."""
 
-    def _parse(value: object) -> Optional[date]:
+    def _parse(value: object) -> date | None:
         if value is None:
             return None
         if not isinstance(value, str):

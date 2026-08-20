@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from lawvm.core.op_equivalence import EncodingFold, text_equivalence
 from lawvm.core.source_document.disposition import (
@@ -176,7 +176,7 @@ _MATCHING_KEY_PROBES: tuple[str, ...] = (
 
 
 def _behavior_fingerprint(
-    matching_key_normalizer: Optional[Callable[[str], str]],
+    matching_key_normalizer: Callable[[str], str] | None,
 ) -> str:
     """Hash the RULE OUTPUTS on the pinned probe battery (mirrors ``_fold_set_fingerprint``).
 
@@ -270,7 +270,7 @@ def build_he_op_equivalence_spec(
     *,
     parser_id: str,
     fold_set_fingerprint: str,
-    matching_key_normalizer: Optional[Callable[[str], str]] = None,
+    matching_key_normalizer: Callable[[str], str] | None = None,
 ) -> HEOpEquivalenceSpec:
     """Build the :class:`HEOpEquivalenceSpec` from the equivalence's identifying inputs.
 

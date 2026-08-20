@@ -32,7 +32,6 @@ decision in ``_resolve_actor``. That narrowing is expressed explicitly via
 """
 from __future__ import annotations
 
-from typing import Tuple
 
 #: The canonical CLOSED set of generic role-actor surfaces (nominative + the
 #: common genitive variants), as the UNION of the three lens copies, deduped and
@@ -43,7 +42,7 @@ from typing import Tuple
 #: Longest-first so a more specific surface ("valvontaviranomainen") is matched
 #: before a shorter overlapping one ("viranomainen") in a longest-first
 #: alternation.
-ROLE_ACTORS: Tuple[str, ...] = tuple(
+ROLE_ACTORS: tuple[str, ...] = tuple(
     sorted(
         {
             "viranomainen",
@@ -84,7 +83,7 @@ ROLE_ACTORS: Tuple[str, ...] = tuple(
 #: :data:`ROLE_ACTORS` (not a separate literal list) so the narrowing is visible
 #: and audited. The bare generic "ministeriö" is deliberately treated as the
 #: generic role here (it is registered ambiguously across ministries).
-DELEGATION_ROLE_ACTORS: Tuple[str, ...] = tuple(
+DELEGATION_ROLE_ACTORS: tuple[str, ...] = tuple(
     r
     for r in ROLE_ACTORS
     if r.lower()
@@ -104,7 +103,7 @@ def _capitalize_first(word: str) -> str:
     return word[0].upper() + word[1:]
 
 
-def expand_role_actor_phrases(roles: Tuple[str, ...]) -> Tuple[str, ...]:
+def expand_role_actor_phrases(roles: tuple[str, ...]) -> tuple[str, ...]:
     """Expand a role-actor tuple with sentence-initial capitalized variants.
 
     Returns each role surface plus its capitalized form ("viranomainen" ->

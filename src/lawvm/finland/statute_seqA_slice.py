@@ -41,7 +41,6 @@ BORN-DIGITAL is an ASSESSED STRATUM of the slice, NOT a filter (mirrors #38).
 """
 from __future__ import annotations
 
-from typing import Optional
 
 # --------------------------------------------------------------------------- #
 # The frozen criterion parameters.                                            #
@@ -81,7 +80,7 @@ def classify_source_stratum(nonspace: int) -> str:
 
 #: Objective compute cap (documented escape hatch). ``None`` = assess the WHOLE slice (the honest
 #: default). If set to an int ``K`` the slice is the first ``K`` statutes by locator sort.
-SLICE_PREFIX_CAP: Optional[int] = None
+SLICE_PREFIX_CAP: int | None = None
 
 #: THE FROZEN SLICE. The ``(year, number)`` statutes for which the farchive holds BOTH the opendata
 #: full-text PDF and the ``sd`` original XML, sorted ascending. Locators/integers only — no statute
@@ -112,7 +111,7 @@ def slice_members() -> tuple[tuple[int, int], ...]:
     return members
 
 
-def _parse_year_number(locator: str, *, marker: str) -> Optional[tuple[int, int]]:
+def _parse_year_number(locator: str, *, marker: str) -> tuple[int, int] | None:
     """Extract ``(year, number)`` from a locator by SPLITTING on ``marker`` (no regex).
 
     ``marker`` is the path segment immediately BEFORE ``<year>/<number>`` (``act/statute`` for the

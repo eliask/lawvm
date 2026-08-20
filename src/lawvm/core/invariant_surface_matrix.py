@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping, MutableMapping, Sequence
-from typing import Callable, Iterable, Optional, Protocol, cast
+from typing import Protocol, cast
+from collections.abc import Callable, Iterable
 
 from lawvm.core.invariant_detectors import (
     InvariantDetectorResult,
@@ -201,7 +202,7 @@ def project_replay_warning_findings(
     replay_findings: list[Finding],
     replay_meta_out: _ReplayProfileMetaSink | None,
     replay_print: Callable[[str], None],
-    definition_introducer_predicate: Optional[Callable[[IRNode], bool]] = None,
+    definition_introducer_predicate: Callable[[IRNode], bool] | None = None,
 ) -> None:
     """Project replay lint warnings into findings, meta, and replay print.
 

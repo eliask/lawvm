@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDiagnosticValue
@@ -102,20 +101,20 @@ class EUOpsParserDiagnostic:
 class EUOpsParser:
     """Minimal compatibility parser for EU Regulation amendments."""
 
-    def __init__(self, model_dir: Optional[str] = None, cache_dir: Optional[str] = None):
+    def __init__(self, model_dir: str | None = None, cache_dir: str | None = None):
         self.model_dir = model_dir
         self.cache_dir = cache_dir
         self.diagnostics: list[EUOpsParserDiagnostic] = []
 
-    def extract_ops(self, text: str) -> List[LegalOperation]:
+    def extract_ops(self, text: str) -> list[LegalOperation]:
         """Extract LegalOperations from amendment text with shallow regexes."""
         self.diagnostics = []
         corrigenda_ops = self._extract_corrigenda_ops(text)
         corrigenda_spans = self._corrigenda_formula_spans(text)
         ordinary_text = self._mask_spans(text, corrigenda_spans)
 
-        ops: List[LegalOperation] = list(corrigenda_ops)
-        context_path: List[Tuple[str, str]] = []
+        ops: list[LegalOperation] = list(corrigenda_ops)
+        context_path: list[tuple[str, str]] = []
         for segment in re.split(r"[;\n]+", ordinary_text):
             segment = segment.strip()
             if not segment:
@@ -218,10 +217,10 @@ class EUOpsParser:
 
         return ops
 
-    def _corrigenda_formula_spans(self, text: str) -> List[Tuple[int, int]]:
+    def _corrigenda_formula_spans(self, text: str) -> list[tuple[int, int]]:
         return [match.span() for match in re.finditer(r"for\s*:(.*?)read\s*:(.*?)(;|\.|\n|$)", text, re.S | re.I)]
 
-    def _mask_spans(self, text: str, spans: List[Tuple[int, int]]) -> str:
+    def _mask_spans(self, text: str, spans: list[tuple[int, int]]) -> str:
         if not spans:
             return text
         chars = list(text)
@@ -230,9 +229,9 @@ class EUOpsParser:
                 chars[index] = "\n" if chars[index] in ";\n." else " "
         return "".join(chars)
 
-    def _extract_corrigenda_ops(self, text: str) -> List[LegalOperation]:
+    def _extract_corrigenda_ops(self, text: str) -> list[LegalOperation]:
         """Specific handling for EU Corrigenda 'for: ... read: ...' formulas."""
-        ops: List[LegalOperation] = []
+        ops: list[LegalOperation] = []
 
         for match in re.finditer(r"for\s*:(.*?)read\s*:(.*?)(;|\.|\n|$)", text, re.S | re.I):
             content_before = text[: match.start()]
@@ -285,7 +284,7 @@ class EUOpsParser:
             )
         )
 
-    def _apply_class(self, action: StructuralAction, path: Tuple[Tuple[str, str], ...]) -> str:
+    def _apply_class(self, action: StructuralAction, path: tuple[tuple[str, str], ...]) -> str:
         has_sub = len(path) > 1
         if action == StructuralAction.REPLACE:
             return "subsection_replace" if has_sub else "whole_section_replace"

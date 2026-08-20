@@ -29,7 +29,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_snapshot_events import (
@@ -131,7 +131,7 @@ def _touches_target(affected_addresses: tuple[str, ...], target: str) -> bool:
     return False
 
 
-def _state_record(kind: str, locator: str, payload: Optional[bytes], target: str) -> dict[str, Any]:
+def _state_record(kind: str, locator: str, payload: bytes | None, target: str) -> dict[str, Any]:
     if payload is None:
         return {"kind": kind, "locator": locator, "present": False}
     return {

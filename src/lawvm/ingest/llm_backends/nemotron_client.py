@@ -32,9 +32,8 @@ import io
 import os
 import shlex
 import subprocess
-from typing import Optional, Tuple
 
-from typing import Mapping
+from collections.abc import Mapping
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.extraction import (
@@ -57,7 +56,7 @@ _VISION_KINDS: Mapping[str, str] = {
 }
 
 
-def _parse_blocks(content: str) -> Tuple[Tuple[str, str], ...]:
+def _parse_blocks(content: str) -> tuple[tuple[str, str], ...]:
     """Parse ``KIND: text`` blocks (wrapped lines allowed). No JSON, no regex.
 
     A line whose head before the first ``:`` is a governed KIND starts a block;
@@ -66,7 +65,7 @@ def _parse_blocks(content: str) -> Tuple[Tuple[str, str], ...]:
     un-governed KIND is dropped, never relabeled.
     """
     blocks: list[tuple[str, str]] = []
-    cur_kind: Optional[str] = None
+    cur_kind: str | None = None
     cur_lines: list[str] = []
 
     def flush() -> None:
@@ -104,7 +103,7 @@ class NemotronParseClient:
     def __init__(
         self,
         *,
-        service_cmd: Optional[str] = None,
+        service_cmd: str | None = None,
         scale: float = 2.0,
         probe_timeout: float = 30.0,
         parse_timeout: float = 300.0,
@@ -113,7 +112,7 @@ class NemotronParseClient:
         self._scale = scale
         self._probe_timeout = probe_timeout
         self._parse_timeout = parse_timeout
-        self._model_id: Optional[str] = None
+        self._model_id: str | None = None
 
     @property
     def producer_id(self) -> str:
@@ -124,8 +123,8 @@ class NemotronParseClient:
     # this; an HTTP mode would replace only this method.                  #
     # ------------------------------------------------------------------ #
     def _run_service(
-        self, args: Tuple[str, ...], stdin_bytes: bytes, timeout: float
-    ) -> Tuple[int, str, str]:
+        self, args: tuple[str, ...], stdin_bytes: bytes, timeout: float
+    ) -> tuple[int, str, str]:
         """Run ``<service_cmd> <args>`` -> (returncode, stdout, stderr)."""
         if not self._service_cmd:
             raise FileNotFoundError(f"{SERVICE_CMD_ENV} is not set")
@@ -193,7 +192,7 @@ class NemotronParseClient:
 
     def propose_page(
         self, manifestation: SourceManifestation, page_num: int
-    ) -> Tuple[ExtractionAssertion, ...]:
+    ) -> tuple[ExtractionAssertion, ...]:
         """Render 1-indexed ``page_num``, parse it across the process boundary.
 
         Raises ``NemotronParseFailure`` (never a silent empty tuple) so the

@@ -36,7 +36,7 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from typing import Iterator, List, Optional, Sequence, Tuple
+from collections.abc import Iterator, Sequence
 
 # pypdfium2 wraps the pdfium C library, whose state is PROCESS-GLOBAL and NOT
 # thread-safe: concurrent PdfDocument use across threads segfaults. We keep the
@@ -113,7 +113,7 @@ def classify(mean_chars_per_page: float) -> str:
     return STRATUM_BORN_DIGITAL
 
 
-def page_text_char_counts(pdf_bytes: bytes) -> List[int]:
+def page_text_char_counts(pdf_bytes: bytes) -> list[int]:
     """Per-page stripped text-layer char counts via the pdfium text layer.
 
     Deterministic pure function of the PDF bytes. pypdfium2 is imported lazily
@@ -127,7 +127,7 @@ def page_text_char_counts(pdf_bytes: bytes) -> List[int]:
     with _PDFIUM_LOCK:  # pdfium C state is process-global + not thread-safe
         doc = pdfium.PdfDocument(pdf_bytes)
         try:
-            counts: List[int] = []
+            counts: list[int] = []
             for i in range(len(doc)):
                 page = doc[i]
                 textpage = page.get_textpage()
@@ -154,7 +154,7 @@ class PdfStratumRecord:
     min_page_chars: int
     stratum: str
 
-    def as_row(self) -> Tuple[str, int, str, int, str]:
+    def as_row(self) -> tuple[str, int, str, int, str]:
         return (
             self.locator,
             self.n_pages,
@@ -226,12 +226,12 @@ def _measure_one(locator: str, *, finlex_path: str) -> PdfStratumRecord:
 class ScanStratumReport:
     """Whole-corpus census: per-PDF records (content-key sorted) + per-stratum counts."""
 
-    records: Tuple[PdfStratumRecord, ...]
-    counts: Tuple[Tuple[str, int], ...]
+    records: tuple[PdfStratumRecord, ...]
+    counts: tuple[tuple[str, int], ...]
     """``(stratum, count)`` in a fixed stratum order (aggregate line)."""
 
     @property
-    def hard_case(self) -> Tuple[PdfStratumRecord, ...]:
+    def hard_case(self) -> tuple[PdfStratumRecord, ...]:
         """The vision-fidelity hard-case subset (scanned + mixed)."""
         return tuple(r for r in self.records if r.stratum in HARD_CASE_STRATA)
 
@@ -244,7 +244,7 @@ _STRATUM_ORDER = (
 )
 
 
-def _aggregate(records: Sequence[PdfStratumRecord]) -> Tuple[Tuple[str, int], ...]:
+def _aggregate(records: Sequence[PdfStratumRecord]) -> tuple[tuple[str, int], ...]:
     by_stratum = {s: 0 for s in _STRATUM_ORDER}
     for r in records:
         by_stratum[r.stratum] = by_stratum.get(r.stratum, 0) + 1
@@ -256,7 +256,7 @@ def census_scan_strata(
     finlex_path: str = _FINLEX_DEFAULT,
     limit: int | None = None,
     workers: int = _DEFAULT_WORKERS,
-    locators: Optional[Sequence[str]] = None,
+    locators: Sequence[str] | None = None,
 ) -> ScanStratumReport:
     """Census the finlex PDF corpus into text-layer strata (deterministic).
 
@@ -272,7 +272,7 @@ def census_scan_strata(
     if limit is not None:
         locs = locs[:limit]
 
-    records: List[PdfStratumRecord] = []
+    records: list[PdfStratumRecord] = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = {
             pool.submit(_measure_one, loc, finlex_path=finlex_path): loc for loc in locs
@@ -298,7 +298,7 @@ def _csv_field(value: str) -> str:
     return value
 
 
-def render_csv(report: ScanStratumReport, *, stratum: Optional[str] = None) -> str:
+def render_csv(report: ScanStratumReport, *, stratum: str | None = None) -> str:
     """Deterministic CSV: header, one line per record, then an aggregate line.
 
     ``stratum`` filters to a single stratum (e.g. ``scanned`` — the hard-case
@@ -317,7 +317,7 @@ def render_csv(report: ScanStratumReport, *, stratum: Optional[str] = None) -> s
     return "\n".join(lines) + "\n"
 
 
-def render_json(report: ScanStratumReport, *, stratum: Optional[str] = None) -> str:
+def render_json(report: ScanStratumReport, *, stratum: str | None = None) -> str:
     """Deterministic JSON mirror of the CSV (records + aggregate counts)."""
     rows = report.records
     if stratum is not None:

@@ -62,7 +62,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any
+from collections.abc import Iterable
 
 from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -268,7 +269,7 @@ def _effect_type_surface(claim: SourceFeedReconciliationClaim, effect: Any) -> s
 
 
 def _bound_effect_source_text(
-    effect: Any, extracted_source_text: Optional[str] = None
+    effect: Any, extracted_source_text: str | None = None
 ) -> str:
     """Best-effort source surface for an effect's N5 binding.
 
@@ -297,7 +298,7 @@ def _bound_effect_source_text(
 def _resolution_consistency_error(
     claim: SourceFeedReconciliationClaim,
     *,
-    live_target_member_eids: Optional[Iterable[str]],
+    live_target_member_eids: Iterable[str] | None,
 ) -> str:
     """Return "" when the resolved target is consistent with the named surfaces.
 
@@ -348,9 +349,9 @@ def _resolution_consistency_error(
 def validate_source_feed_reconciliation_claim(
     claim: SourceFeedReconciliationClaim,
     *,
-    effect: Optional[Any] = None,
-    live_target_member_eids: Optional[Iterable[str]] = None,
-    extracted_source_text: Optional[str] = None,
+    effect: Any | None = None,
+    live_target_member_eids: Iterable[str] | None = None,
+    extracted_source_text: str | None = None,
 ) -> SourceFeedReconciliationClaimValidation:
     """Deterministically validate one source/feed reconciliation claim.
 
@@ -549,7 +550,7 @@ class SourceFeedReconciliationGateResult:
     replayable: bool
     rule_id: str
     reason: str
-    finding: Optional[SourceFeedReconciliationFinding] = None
+    finding: SourceFeedReconciliationFinding | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

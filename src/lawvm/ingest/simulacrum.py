@@ -13,7 +13,6 @@ Level-2 ledger claim is reversible against the persisted evidence.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
 
 from lawvm.core.source_document.anchors import BBox
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
@@ -82,7 +81,7 @@ class SpanRef:
     """
 
     page_num: int
-    node_path: Tuple[int, ...]
+    node_path: tuple[int, ...]
 
     def __post_init__(self) -> None:
         if type(self.page_num) is not int or self.page_num < 0:
@@ -105,10 +104,10 @@ class FreeformRegion:
     escape hatch stays rate-limited by construction (clean pages emit zero).
     """
 
-    node_path: Tuple[int, ...]
+    node_path: tuple[int, ...]
     kind: str  # "math" | "verbatim"
     reason: str  # marginalia|complex_layout|image_baked|garbled_source|ambiguous|rotated|handwritten
-    bbox: Optional[BBox]
+    bbox: BBox | None
 
     def __post_init__(self) -> None:
         _require_non_negative_int_tuple("FreeformRegion.node_path", self.node_path)
@@ -160,9 +159,9 @@ class ConvergenceInfo:
     """
 
     rounds: int
-    round_hashes: Tuple[str, ...]
+    round_hashes: tuple[str, ...]
     termination: str  # empty_patch|fixpoint|oscillation|max_iters|gated_single_pass|truncated|appraised_blank|unreadable_page
-    gate_reasons: Tuple[str, ...]  # Decision 2 closed trigger set (+ suspect_region §8, + subdivided §9)
+    gate_reasons: tuple[str, ...]  # Decision 2 closed trigger set (+ suspect_region §8, + subdivided §9)
     patches_total: int
     rereads: int = 0
     read_attempts: int = 1
@@ -196,11 +195,11 @@ class PageSimulacrum:
     """
 
     page_num: int
-    nodes: Tuple[SourceDocumentNode, ...]
-    freeform: Tuple[FreeformRegion, ...]
+    nodes: tuple[SourceDocumentNode, ...]
+    freeform: tuple[FreeformRegion, ...]
     convergence: ConvergenceInfo
     assurance: AssuranceTier
-    raw_wire_digests: Tuple[str, ...]
+    raw_wire_digests: tuple[str, ...]
 
     def __post_init__(self) -> None:
         _require_non_negative_int("PageSimulacrum.page_num", self.page_num)

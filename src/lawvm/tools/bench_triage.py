@@ -55,7 +55,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Literal
 
 
 # ---------------------------------------------------------------------------
@@ -68,14 +68,14 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 # ---------------------------------------------------------------------------
 
 # B — oracle is wrong/behind; LawVM is arguably right. Always blame-cited.
-_DIAG_ORACLE: Dict[str, str] = {
+_DIAG_ORACLE: dict[str, str] = {
     "ORACLE_STALE": "oracle consolidated text predates the blamed amendment; "
     "LawVM applied it, Finlex has not",
     "CORRIGENDUM_APPLIED": "LawVM applied a corrigendum the oracle has not yet absorbed",
 }
 
 # C — equivalent rendering / source-limit; no recognizer fix closes byte-parity.
-_DIAG_AMBIGUOUS: Dict[str, str] = {
+_DIAG_AMBIGUOUS: dict[str, str] = {
     "EDITORIAL_CONVENTION": "Finlex editorial convention; both renderings equivalent",
     "SOURCE_PATHOLOGY": "OCR / source-defect; content equal modulo source noise",
     "SOURCE_INCOMPLETE": "repealing/amending act is unreachable, out-of-window, or "
@@ -89,7 +89,7 @@ _DIAG_AMBIGUOUS: Dict[str, str] = {
 # A — LawVM's reconstruction is wrong/incomplete; a recognizer fix would close it.
 # These are the unblamed structural/text divergences that survive every
 # oracle-side reclassification pass in _classify_statute.
-_DIAG_PARSER_GAP: Dict[str, str] = {
+_DIAG_PARSER_GAP: dict[str, str] = {
     "REPLAY_MISSING": "LawVM dropped a section/unit the oracle has",
     "MISSING": "LawVM is missing oracle content",
     "REPLAY_EXTRA": "LawVM emitted a section/unit the oracle does not have",
@@ -101,7 +101,7 @@ _DIAG_PARSER_GAP: Dict[str, str] = {
 
 # Annex / liite divergences: structural but not classifiable without inspecting
 # the annex body. Surface as needs_human with the concrete question.
-_DIAG_NEEDS_HUMAN: Dict[str, str] = {
+_DIAG_NEEDS_HUMAN: dict[str, str] = {
     "LIITE_DIFF": "annex (liite) count/structure mismatch — inspect annex body "
     "to decide parser-gap vs oracle-side",
     "LIITE_BODY_DIFF": "annex (liite) body text mismatch — inspect annex body "
@@ -110,7 +110,7 @@ _DIAG_NEEDS_HUMAN: Dict[str, str] = {
 
 TriageClass = Literal["A", "B", "C", "N", "needs_human"]
 
-CLASS_LABELS: Dict[str, str] = {
+CLASS_LABELS: dict[str, str] = {
     "A": "real_parser_gap",
     "B": "oracle_error_or_desync",
     "C": "irreducibly_ambiguous",
@@ -123,8 +123,8 @@ def classify_diagnosis(
     diagnosis: str,
     blame_source: str,
     *,
-    bench_penalizes: Optional[bool] = None,
-) -> Tuple[TriageClass, str]:
+    bench_penalizes: bool | None = None,
+) -> tuple[TriageClass, str]:
     """Map one section diagnosis to a triage class + justification.
 
     ``blame_source`` is the amendment id _classify_statute attributed the
@@ -192,7 +192,7 @@ class SectionTriage:
     replay_text: str = ""
     oracle_text: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "section": self.section,
             "diagnosis": self.diagnosis,
@@ -221,7 +221,7 @@ class BenchTriageFailure:
         object.__setattr__(self, "detail", self.detail[:400])
         object.__setattr__(self, "rule_id", self.rule_id[:120])
 
-    def to_dict(self) -> Dict[str, str]:
+    def to_dict(self) -> dict[str, str]:
         return {
             "rule_id": self.rule_id,
             "statute": self.statute_id,
@@ -235,10 +235,10 @@ class StatuteTriage:
     statute_id: str
     similarity: float
     amendments: int
-    error: Optional[str] = None
+    error: str | None = None
     overall_score: float = 0.0
-    sections: List[SectionTriage] = field(default_factory=list)
-    failures: Tuple[BenchTriageFailure, ...] = ()
+    sections: list[SectionTriage] = field(default_factory=list)
+    failures: tuple[BenchTriageFailure, ...] = ()
 
     @property
     def class_counts(self) -> Counter:
@@ -284,7 +284,7 @@ class StatuteTriage:
         structural error contribution (more divergent statutes first)."""
         return self.fixable_sections * (1.0 - self.similarity)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "statute_id": self.statute_id,
             "similarity": self.similarity,
@@ -304,8 +304,8 @@ def _bench_penalized_keys(
     statute_id: str,
     mode: Literal["official_consolidation", "legal_pit"],
     *,
-    failures_out: Optional[List[BenchTriageFailure]] = None,
-) -> Optional[set]:
+    failures_out: list[BenchTriageFailure] | None = None,
+) -> set | None:
     """Compute the bench-penalized section-key set for a statute.
 
     Replays under the SAME selector + products the bench scores against
@@ -411,14 +411,14 @@ def triage_statute(
         else None
     )
 
-    sections: List[SectionTriage] = []
+    sections: list[SectionTriage] = []
     for sec in result.section_results:
         diagnosis = str(sec.get("diagnosis", "") or "")
         blame_source = str(sec.get("blame_source", "") or "")
         section_key = str(sec.get("section", "") or "")
         # bench_penalizes is None when the bench view is unavailable (no
         # reconciliation); otherwise True/False per the penalized key set.
-        bench_penalizes: Optional[bool]
+        bench_penalizes: bool | None
         if bench_keys is None:
             bench_penalizes = None
         else:
@@ -465,11 +465,11 @@ def _bench_runs_dir() -> Path:
 
 
 def load_worst_statutes(
-    label: Optional[str],
+    label: str | None,
     top: int,
     *,
-    runs_dir: Optional[Path] = None,
-) -> Tuple[List[Dict[str, Any]], Path]:
+    runs_dir: Path | None = None,
+) -> tuple[list[dict[str, Any]], Path]:
     """Load the worst-N divergent OK rows from a bench CSV.
 
     Ranked by structural error (ascending similarity), tie-broken by Levenshtein
@@ -488,7 +488,7 @@ def load_worst_statutes(
         raise FileNotFoundError(f"no bench CSV matching label={label!r} under {rd}")
     path = candidates[-1]
 
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
@@ -530,7 +530,7 @@ class TriageReport:
     source_csv: str
     mode: str
     sample_size: int
-    statutes: List[StatuteTriage]
+    statutes: list[StatuteTriage]
 
     @property
     def verdict_counts(self) -> Counter:
@@ -547,7 +547,7 @@ class TriageReport:
         return c
 
     @property
-    def a_list(self) -> List[StatuteTriage]:
+    def a_list(self) -> list[StatuteTriage]:
         """EV-ranked fixable statutes."""
         return sorted(
             (s for s in self.statutes if s.verdict == "A"),
@@ -555,7 +555,7 @@ class TriageReport:
             reverse=True,
         )
 
-    def closeable_fraction(self) -> Dict[str, float]:
+    def closeable_fraction(self) -> dict[str, float]:
         """Estimate the closeable fraction of sampled divergent sections.
 
         Counts only sections (not statutes): the fraction of all divergent
@@ -580,7 +580,7 @@ class TriageReport:
             "closeable_fraction_hi": (cc.get("A", 0) + cc.get("needs_human", 0)) / total,
         }
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "source_csv": self.source_csv,
             "mode": self.mode,
@@ -606,15 +606,15 @@ class TriageReport:
 
 
 def build_report(
-    label: Optional[str],
+    label: str | None,
     top: int,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     *,
-    runs_dir: Optional[Path] = None,
+    runs_dir: Path | None = None,
     progress: bool = False,
 ) -> TriageReport:
     worst, path = load_worst_statutes(label, top, runs_dir=runs_dir)
-    statutes: List[StatuteTriage] = []
+    statutes: list[StatuteTriage] = []
     for i, row in enumerate(worst, 1):
         if progress:
             print(f"  triage [{i}/{len(worst)}] {row['statute_id']}...", flush=True)
@@ -640,7 +640,7 @@ def build_report(
 
 
 def _format_text_report(report: TriageReport) -> str:
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(f"Bench divergence triage  (sample={report.sample_size})")
     lines.append(f"  source: {report.source_csv}")
     lines.append(f"  mode:   {report.mode}")

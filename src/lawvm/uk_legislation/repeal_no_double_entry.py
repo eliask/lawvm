@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import LegalOperation
@@ -100,7 +101,7 @@ def filter_repeal_no_double_entry_ops(
     ops: Sequence[LegalOperation],
     groups: Sequence[UKRepealNoDoubleEntryGroup],
     *,
-    diagnostics_out: Optional[list[dict[str, Any]]] = None,
+    diagnostics_out: list[dict[str, Any]] | None = None,
 ) -> list[LegalOperation]:
     """Drop exact duplicate structural repeals within body+schedule groups."""
     group_by_effect_id: dict[str, UKRepealNoDoubleEntryGroup] = {}
@@ -152,7 +153,7 @@ def _source_effective_key(op: LegalOperation) -> str:
 
 
 def _append_no_double_entry_rejection(
-    diagnostics_out: Optional[list[dict[str, Any]]],
+    diagnostics_out: list[dict[str, Any]] | None,
     *,
     rejected: LegalOperation,
     kept: LegalOperation,

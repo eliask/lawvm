@@ -25,7 +25,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from lawvm.tools.tier2_state import (
     DEFAULT_SCHEMA_VERSION,
@@ -154,7 +154,7 @@ _FI_PROJECTIONS: tuple[ProjectionSpec, ...] = (
     ),
 )
 
-_PROJECTIONS_BY_JURISDICTION: Dict[str, tuple[ProjectionSpec, ...]] = {
+_PROJECTIONS_BY_JURISDICTION: dict[str, tuple[ProjectionSpec, ...]] = {
     "fi": _FI_PROJECTIONS,
 }
 
@@ -233,9 +233,9 @@ def _rebuild_projection(
     data_dir: str,
     current_hash: str,
     verbose: bool = False,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Rebuild one projection and write its state file.
 
     Returns a result dict with keys: name, row_count, elapsed, status, error.
@@ -249,7 +249,7 @@ def _rebuild_projection(
     out_dir.mkdir(parents=True, exist_ok=True)
     parquet_out = out_dir / f"{spec.name}.parquet"
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "name": spec.name,
         "row_count": 0,
         "elapsed": 0.0,
@@ -299,7 +299,7 @@ def _dispatch_projection(
     out_dir: Path,
     parquet_out: Path,
     verbose: bool,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Route each projection name to its existing emitter.
@@ -372,7 +372,7 @@ def _rebuild_he_corpus_projections(
     data_dir: str,
     out_dir: Path,
     verbose: bool,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
 ) -> int:
     """Rebuild fi_he_* projections from fi_government_proposal.farchive."""
     from lawvm.tools.export_fi_he_corpus import project_he_corpus
@@ -401,7 +401,7 @@ def _rebuild_fi_crosslink_projection(
     name: str,
     data_dir: str,
     out_dir: Path,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Rebuild fi_refs / fi_actors / fi_pools from finlex.farchive corpus.
@@ -443,7 +443,7 @@ def _rebuild_he_branch_ops_projection(
     data_dir: str,
     out_dir: Path,
     verbose: bool,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
 ) -> int:
     """Rebuild fi_he_branch_ops from fi_government_proposal.farchive."""
     from lawvm.tools.export_fi_he_branch_ops import project_he_branch_ops
@@ -469,7 +469,7 @@ def _rebuild_fi_inline_citations_projection(
     *,
     data_dir: str,
     out_dir: Path,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Rebuild fi_inline_citations from finlex.farchive + fi_government_proposal.farchive.
@@ -502,7 +502,7 @@ def _rebuild_fi_sections_text_projection(
     *,
     data_dir: str,
     out_dir: Path,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Rebuild fi_sections_text from finlex.farchive oracle corpus.
@@ -534,7 +534,7 @@ def _rebuild_core_projections(
     data_dir: str,
     out_dir: Path,
     jurisdiction: str,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Rebuild statutes / sections / findings / ops from export_parquet.
@@ -616,8 +616,8 @@ def rebuild_indexes(
     data_dir: str = "data",
     schema_version: str = DEFAULT_SCHEMA_VERSION,
     verbose: bool = False,
-    compile_metadata: Optional[Any] = None,
-) -> Dict[str, Any]:
+    compile_metadata: Any | None = None,
+) -> dict[str, Any]:
     """Regenerate Tier 2 Parquets from current Tier 1 farchive state.
 
     Args:
@@ -664,9 +664,9 @@ def rebuild_indexes(
         )
 
     t_start = time.time()
-    rebuilt: List[str] = []
-    skipped: List[str] = []
-    errors: List[str] = []
+    rebuilt: list[str] = []
+    skipped: list[str] = []
+    errors: list[str] = []
 
     print(
         f"rebuild-indexes: {jurisdiction}/{schema_version} "

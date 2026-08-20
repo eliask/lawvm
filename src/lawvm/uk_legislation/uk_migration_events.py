@@ -84,7 +84,8 @@ lineage event instead of consulting a later timeline or raw source text.
 """
 from __future__ import annotations
 
-from typing import Iterable, Literal
+from typing import Literal
+from collections.abc import Iterable
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_events import MutationEvent

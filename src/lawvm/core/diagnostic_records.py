@@ -7,7 +7,8 @@ frontend-local finding/adjudication classes.
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, register_wire_codec
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -60,9 +61,9 @@ def diagnostic_detail(
     family: str = "",
     reason: str = "",
     message: str = "",
-    strict_disposition: Optional[str] = None,
+    strict_disposition: str | None = None,
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
-    detail: Optional[Mapping[str, Any]] = None,
+    detail: Mapping[str, Any] | None = None,
     **extra: Any,
 ) -> DiagnosticDetail:
     """Build a standard diagnostic detail dictionary.

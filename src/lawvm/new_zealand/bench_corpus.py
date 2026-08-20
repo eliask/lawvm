@@ -35,7 +35,8 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.benchmark import _archived_work_max_version_year

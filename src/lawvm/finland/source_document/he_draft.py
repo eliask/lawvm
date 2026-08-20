@@ -27,7 +27,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Optional, Tuple
 
 from typing import override
 
@@ -100,9 +99,9 @@ class _Flat:
     node: SourceDocumentNode
 
 
-def _flatten(root: SourceDocumentNode) -> List[_Flat]:
+def _flatten(root: SourceDocumentNode) -> list[_Flat]:
     """Reading-order list of nodes carrying non-empty text."""
-    out: List[_Flat] = []
+    out: list[_Flat] = []
 
     def walk(n: SourceDocumentNode) -> None:
         if n.text and n.text.strip():
@@ -114,7 +113,7 @@ def _flatten(root: SourceDocumentNode) -> List[_Flat]:
     return out
 
 
-def _find_johtolause(flat: List[_Flat]) -> Optional[int]:
+def _find_johtolause(flat: list[_Flat]) -> int | None:
     """Index of the first node whose text carries the enacting formula.
 
     Skips a bare table-of-contents / SISÄLLYS mention (those lines carry the
@@ -144,7 +143,7 @@ def _target_statute_id(johto_clause: str) -> str:
     return m.group(1) if m else ""
 
 
-def _reasoning_root(root: SourceDocumentNode, reasoning_nodes: Tuple[SourceDocumentNode, ...]) -> SourceDocumentNode:
+def _reasoning_root(root: SourceDocumentNode, reasoning_nodes: tuple[SourceDocumentNode, ...]) -> SourceDocumentNode:
     """Wrap the perustelut nodes as one non-operative interpretive (esityöt) subtree."""
     return SourceDocumentNode(
         kind=SourceDocumentNodeKind.PROPOSAL_SECTION,
@@ -183,13 +182,13 @@ class _Operative:
     claim); this flag routes it to a distinct, honest finding instead."""
 
 
-def _johtolause_starts(low: str) -> List[int]:
+def _johtolause_starts(low: str) -> list[int]:
     """Every offset where the enacting formula begins, in reading order.
 
     A multi-law HE carries ONE ``Eduskunnan päätöksen mukaisesti`` per
     lakiehdotus law; each starts a fresh operative region.
     """
-    out: List[int] = []
+    out: list[int] = []
     i = low.find(_JOHTOLAUSE_MARK)
     while i != -1:
         out.append(i)
@@ -234,7 +233,7 @@ def _preamble_of(seg_low: str) -> str:
     return rest[: m.start()] if m else rest
 
 
-def _classify_no_seuraavasti(seg_low: str) -> Tuple[bool, bool]:
+def _classify_no_seuraavasti(seg_low: str) -> tuple[bool, bool]:
     """Classify a region that carries NO ``seuraavasti:`` — (is_new_act, incomplete).
 
     A missing ``seuraavasti:`` is NOT sufficient to call a region a new act: an
@@ -305,7 +304,7 @@ def _operative_from_region(region_text: str) -> _Operative:
     )
 
 
-def _operatives_from_text(reading_order_text: str) -> List[_Operative]:
+def _operatives_from_text(reading_order_text: str) -> list[_Operative]:
     """One ``_Operative`` per lakiehdotus law, in reading order.
 
     Splits the continuous reading-order text at each ``Eduskunnan päätöksen
@@ -327,7 +326,7 @@ def _operatives_from_text(reading_order_text: str) -> List[_Operative]:
     ]
 
 
-def _operative_from_text(reading_order_text: str) -> Optional[_Operative]:
+def _operative_from_text(reading_order_text: str) -> _Operative | None:
     """The FIRST law's operative pieces — ``None`` when no johtolause is present.
 
     Retained for single-law callers and the ``_operative_from_text`` unit test;
@@ -342,7 +341,7 @@ def extract_conditional_branch(
     proposal_id: str,
     *,
     reading_order_text: str = "",
-    source_manifestation_digests: Tuple[str, ...] = (),
+    source_manifestation_digests: tuple[str, ...] = (),
     condition: str = "",
     op_assurance: AssuranceTier = AssuranceTier.SINGLE_WITNESS,
 ) -> ProposalPackage:
@@ -369,7 +368,7 @@ def extract_conditional_branch(
     ``ProposalPackage.branches``. A non-HE document yields the empty branch tuple
     plus a finding — never a hallucinated op.
     """
-    findings: List[str] = []
+    findings: list[str] = []
     operatives = _operatives_from_text(reading_order_text) if reading_order_text else []
 
     if not operatives:
@@ -404,7 +403,7 @@ def extract_conditional_branch(
         )
 
     multi = len(operatives) > 1
-    branches: List[ConditionalBranch] = []
+    branches: list[ConditionalBranch] = []
     for i, operative in enumerate(operatives):
         law_tag = f" (law {i + 1})" if multi else ""
         if operative.is_new_act:
@@ -490,7 +489,7 @@ def he_pdf_to_proposal(
     manifestation: SourceManifestation,
     proposal_id: str,
     *,
-    adjudicator: Optional[Adjudicator] = None,
+    adjudicator: Adjudicator | None = None,
     condition: str = "",
     max_pages: int = 5000,
 ) -> ProposalPackage:

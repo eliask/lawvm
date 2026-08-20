@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
@@ -26,8 +26,8 @@ from lawvm.uk_legislation.target_parser import _parse_affected_target
 class UKReplacePrelude:
     targets_str: list[str]
     trailing_repeal_refs: list[str]
-    replacement_leaf_override: Optional[str]
-    replacement_leaf_kind: Optional[str]
+    replacement_leaf_override: str | None
+    replacement_leaf_kind: str | None
     label_changing_substitutions: tuple[UKSourceLabelChangingSubstitution, ...]
 
 
@@ -35,15 +35,15 @@ def plan_replace_effect_prelude(
     *,
     effect: UKEffectRecord,
     original_targets_str: list[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_parent_substitution_range_payload: Optional[dict[str, Any]],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_parent_substitution_range_payload: dict[str, Any] | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKReplacePrelude:
     targets_str = list(original_targets_str)
     trailing_repeal_refs: list[str] = []
-    replacement_leaf_override: Optional[str] = None
-    replacement_leaf_kind: Optional[str] = None
+    replacement_leaf_override: str | None = None
+    replacement_leaf_kind: str | None = None
 
     # Keep replacement target labels authoritative. The older anchor-retarget
     # heuristic rewrites live replacement labels back to the legacy anchor

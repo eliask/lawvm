@@ -43,7 +43,7 @@ a jurisdiction-local transition is legally applicable.
 from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
-from typing import FrozenSet, Optional, Tuple, override
+from typing import override
 
 import icontract
 
@@ -89,7 +89,7 @@ class SlotIdentity:
     - presentation range family (14a-14c) — rendering only
     """
 
-    parent_path: Tuple[str, ...]
+    parent_path: tuple[str, ...]
     kind: str
     label: str
 
@@ -100,8 +100,8 @@ class SlotState:
 
     identity: SlotIdentity
     occupancy: OccupancyClass
-    last_modified_by: Optional[str] = None  # amendment ID
-    tombstone_text: Optional[str] = None  # e.g. "82 a § on kumottu L:lla 13.11.2020/766"
+    last_modified_by: str | None = None  # amendment ID
+    tombstone_text: str | None = None  # e.g. "82 a § on kumottu L:lla 13.11.2020/766"
 
 
 @dataclass(frozen=True)
@@ -140,8 +140,8 @@ class OccupancyPolicy:
     second policy type.
     """
 
-    primary_expected_from: FrozenSet["OccupancyClass"]
-    allowed_from: FrozenSet["OccupancyClass"]
+    primary_expected_from: frozenset["OccupancyClass"]
+    allowed_from: frozenset["OccupancyClass"]
     result: "OccupancyClass"
 
     @staticmethod

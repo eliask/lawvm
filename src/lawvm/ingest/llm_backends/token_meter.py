@@ -46,10 +46,11 @@ import json
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, cast
+from typing import Any, cast
+from collections.abc import Iterator, Mapping
 
 # A frozen, order-normalized set of unit tags for one row (hashable + immutable).
-UnitTags = Tuple[Tuple[str, str], ...]
+UnitTags = tuple[tuple[str, str], ...]
 
 # The tag a call with no unit on the stack gets — attributed, never dropped.
 UNATTRIBUTED: UnitTags = (("unit", "unattributed"),)
@@ -63,7 +64,7 @@ UNATTRIBUTED: UnitTags = (("unit", "unattributed"),)
 _LOCAL = threading.local()
 
 
-def _stack() -> List[Dict[str, str]]:
+def _stack() -> list[dict[str, str]]:
     stack = getattr(_LOCAL, "unit_stack", None)
     if stack is None:
         stack = []
@@ -96,7 +97,7 @@ def current_unit() -> UnitTags:
 
     Returns ``UNATTRIBUTED`` when no frame is active — a call is always tagged.
     """
-    merged: Dict[str, str] = {}
+    merged: dict[str, str] = {}
     for frame in _stack():
         merged.update(frame)
     if not merged:
@@ -123,7 +124,7 @@ class TokenMeterFailure:
         object.__setattr__(self, "detail", self.detail[:400])
         object.__setattr__(self, "rule_id", self.rule_id[:120])
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "rule_id": self.rule_id,
             "stage": self.stage,
@@ -142,21 +143,21 @@ class TokenRow:
     round-trip. ``unit_tags`` attributes the row to its pdf / page / lane.
     """
 
-    input_tokens: Optional[int]
-    output_tokens: Optional[int]
+    input_tokens: int | None
+    output_tokens: int | None
     wall_ms: float
-    prompt_tps: Optional[float]
-    decode_tps: Optional[float]
+    prompt_tps: float | None
+    decode_tps: float | None
     unit_tags: UnitTags
     partial: bool = False
 
     @property
-    def total_tokens(self) -> Optional[int]:
+    def total_tokens(self) -> int | None:
         if self.input_tokens is None or self.output_tokens is None:
             return None
         return self.input_tokens + self.output_tokens
 
-    def compute_seconds(self) -> Optional[float]:
+    def compute_seconds(self) -> float | None:
         """Server-side busy time for this call, derived from the timings.
 
         ``prompt_tokens / prompt_per_second + completion_tokens /
@@ -172,13 +173,13 @@ class TokenRow:
             return None
         return self.input_tokens / self.prompt_tps + self.output_tokens / self.decode_tps
 
-    def tag_value(self, key: str) -> Optional[str]:
+    def tag_value(self, key: str) -> str | None:
         for k, v in self.unit_tags:
             if k == key:
                 return v
         return None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
@@ -209,11 +210,11 @@ class TokenSummary:
     wall_seconds: float
     compute_seconds: float
     timed_calls: int
-    wall_tok_per_s: Optional[float]
-    compute_tok_per_s: Optional[float]
-    throughput_ratio: Optional[float]
+    wall_tok_per_s: float | None
+    compute_tok_per_s: float | None
+    throughput_ratio: float | None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "calls": self.calls,
             "partial_calls": self.partial_calls,
@@ -229,7 +230,7 @@ class TokenSummary:
         }
 
 
-def summarize(rows: Tuple[TokenRow, ...]) -> TokenSummary:
+def summarize(rows: tuple[TokenRow, ...]) -> TokenSummary:
     """Roll a tuple of rows up into a :class:`TokenSummary` (pure, no lock)."""
     input_tokens = 0
     output_tokens = 0
@@ -255,7 +256,7 @@ def summarize(rows: Tuple[TokenRow, ...]) -> TokenSummary:
     total_tokens = input_tokens + output_tokens
     wall_tps = (total_tokens / wall_seconds) if wall_seconds > 0 else None
     compute_tps = (compute_tokens / compute_seconds) if compute_seconds > 0 else None
-    ratio: Optional[float]
+    ratio: float | None
     if wall_tps is not None and compute_tps is not None and compute_tps > 0:
         ratio = wall_tps / compute_tps
     else:
@@ -280,7 +281,7 @@ def summarize(rows: Tuple[TokenRow, ...]) -> TokenSummary:
 # --------------------------------------------------------------------------- #
 
 
-def _coerce_int(value: object) -> Optional[int]:
+def _coerce_int(value: object) -> int | None:
     if isinstance(value, bool):  # bool is an int subclass — reject explicitly.
         return None
     if isinstance(value, int):
@@ -290,7 +291,7 @@ def _coerce_int(value: object) -> Optional[int]:
     return None
 
 
-def _coerce_float(value: object) -> Optional[float]:
+def _coerce_float(value: object) -> float | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -310,10 +311,10 @@ def row_from_response(
     row (tokens ``None``, ``partial=True``) — the wall time is still recorded.
     Never raises.
     """
-    input_tokens: Optional[int] = None
-    output_tokens: Optional[int] = None
-    prompt_tps: Optional[float] = None
-    decode_tps: Optional[float] = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    prompt_tps: float | None = None
+    decode_tps: float | None = None
 
     body = cast("Mapping[str, Any]", response) if isinstance(response, Mapping) else None
     usage = body.get("usage") if body is not None else None
@@ -360,8 +361,8 @@ class TokenMeter:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._rows: List[TokenRow] = []
-        self._failures: List[TokenMeterFailure] = []
+        self._rows: list[TokenRow] = []
+        self._failures: list[TokenMeterFailure] = []
 
     def record(self, row: TokenRow) -> TokenRow:
         with self._lock:
@@ -379,7 +380,7 @@ class TokenMeter:
         response: object,
         wall_ms: float,
         *,
-        unit_tags: Optional[UnitTags] = None,
+        unit_tags: UnitTags | None = None,
     ) -> TokenRow:
         """Parse ``response`` → row, tag it (thread-local unit by default), append.
 
@@ -400,11 +401,11 @@ class TokenMeter:
             row = TokenRow(None, None, float(wall_ms), None, None, tags, partial=True)
         return self.record(row)
 
-    def rows(self) -> Tuple[TokenRow, ...]:
+    def rows(self) -> tuple[TokenRow, ...]:
         with self._lock:
             return tuple(self._rows)
 
-    def failures(self) -> Tuple[TokenMeterFailure, ...]:
+    def failures(self) -> tuple[TokenMeterFailure, ...]:
         """Return typed failures recorded by defensive observability paths."""
         with self._lock:
             return tuple(self._failures)
@@ -412,14 +413,14 @@ class TokenMeter:
     def summary(self) -> TokenSummary:
         return summarize(self.rows())
 
-    def rollup(self, tag_key: str) -> Dict[str, TokenSummary]:
+    def rollup(self, tag_key: str) -> dict[str, TokenSummary]:
         """Group rows by the value of ``tag_key`` → per-group summary.
 
         Rows lacking the key fall under ``"unattributed"``. This is the one primitive
         behind per-page (``rollup("page")``), per-PDF (``rollup("pdf")``), and
         per-lane (``rollup("lane")``) reports; the run/corpus total is ``summary()``.
         """
-        groups: Dict[str, List[TokenRow]] = {}
+        groups: dict[str, list[TokenRow]] = {}
         for row in self.rows():
             key = row.tag_value(tag_key) or "unattributed"
             groups.setdefault(key, []).append(row)
@@ -443,23 +444,23 @@ class TokenMeter:
 class MeterSnapshot:
     """An immutable point-in-time view of a :class:`TokenMeter`."""
 
-    rows: Tuple[TokenRow, ...]
+    rows: tuple[TokenRow, ...]
     summary: TokenSummary
 
-    def rollup(self, tag_key: str) -> Dict[str, TokenSummary]:
-        groups: Dict[str, List[TokenRow]] = {}
+    def rollup(self, tag_key: str) -> dict[str, TokenSummary]:
+        groups: dict[str, list[TokenRow]] = {}
         for row in self.rows:
             key = row.tag_value(tag_key) or "unattributed"
             groups.setdefault(key, []).append(row)
         return {k: summarize(tuple(v)) for k, v in groups.items()}
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "summary": self.summary.to_dict(),
             "rows": [row.to_dict() for row in self.rows],
         }
 
-    def to_json(self, *, indent: Optional[int] = 2) -> str:
+    def to_json(self, *, indent: int | None = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent, sort_keys=True)
 
 

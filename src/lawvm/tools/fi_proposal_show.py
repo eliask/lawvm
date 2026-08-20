@@ -22,7 +22,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 # ---------------------------------------------------------------------------
@@ -38,7 +38,7 @@ def _check_duckdb() -> bool:
     return importlib.util.find_spec("duckdb") is not None
 
 
-def _find_source(data_dir: str, table_name: str) -> Optional[Path]:
+def _find_source(data_dir: str, table_name: str) -> Path | None:
     """Return parquet or jsonl path for a given table, preferring parquet."""
     p = Path(data_dir) / f"{table_name}.parquet"
     if p.exists():
@@ -94,7 +94,7 @@ def _build_corpus_query(
 def _build_atoms_query(
     atoms_source: str,
     he_id: str,
-    limit: Optional[int] = None,
+    limit: int | None = None,
 ) -> str:
     safe = he_id.replace("'", "''")
     limit_clause = f" LIMIT {limit}" if limit else ""
@@ -110,7 +110,7 @@ def _build_atoms_query(
 def _build_law_refs_query(
     refs_source: str,
     he_id: str,
-    limit: Optional[int] = None,
+    limit: int | None = None,
 ) -> str:
     safe = he_id.replace("'", "''")
     limit_clause = f" LIMIT {limit}" if limit else ""
@@ -144,7 +144,7 @@ def _format_kv(label: str, value: Any) -> str:
     return f"  {label:<30s} {value}"
 
 
-def _format_corpus_row(row: tuple[Any, ...], columns: List[str]) -> str:
+def _format_corpus_row(row: tuple[Any, ...], columns: list[str]) -> str:
     lines = [""]
     row_dict = dict(zip(columns, row, strict=True))
     for col in columns:
@@ -153,7 +153,7 @@ def _format_corpus_row(row: tuple[Any, ...], columns: List[str]) -> str:
     return "\n".join(lines)
 
 
-def _format_table(columns: List[str], rows: List[tuple[Any, ...]], max_col_width: int = 60) -> str:
+def _format_table(columns: list[str], rows: list[tuple[Any, ...]], max_col_width: int = 60) -> str:
     if not rows:
         return "  (0 rows)"
     str_rows = [[str(v) if v is not None else "" for v in row] for row in rows]
@@ -184,7 +184,7 @@ def run_fi_proposal_show(
     include_atoms: bool = False,
     include_law_refs: bool = False,
     include_signatures: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     data_dir: str = "data/fi/v1",
     output_format: str = "table",
     jurisdiction: str = "fi",
@@ -230,7 +230,7 @@ def run_fi_proposal_show(
         print(f"No HE found for id {he_id_norm!r} in {data_dir}/fi_he_corpus", file=sys.stderr)
         sys.exit(1)
 
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
 
     if output_format == "json":
         row = corpus_rows[0]

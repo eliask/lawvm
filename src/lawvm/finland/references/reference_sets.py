@@ -6,7 +6,7 @@ coordination ("1 ja 2 kohdassa") therefore lands as N rows that share only their
 ``surface_text`` / ``source_span``. At that point a range is indistinguishable
 from a candidate ambiguity (one-of-N) or an open vague reference — the SET
 SEMANTICS (every listed target denoted, vs pick-one-unknown, vs unenumerable)
-has been lost. See ``notes_internal/DISTRIBUTABLE_LAW_SUBSTRATE_DESIGN.md`` §14.
+has been lost. §14.
 
 This module restores the set identity WITHOUT touching the flattened projection:
 :func:`fold_reference_set` takes the flattened mentions that share one surface
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -103,7 +103,7 @@ def _surface_expression_kind(surface_text: str, member_count: int) -> str:
 def _semantics_and_status(
     mentions: Sequence[ReferenceMention],
     member_targets: Sequence[ProvisionRef],
-) -> Tuple[ReferenceTargetSetSemantics, ReferenceResolutionStatus]:
+) -> tuple[ReferenceTargetSetSemantics, ReferenceResolutionStatus]:
     """Choose set semantics + status from the mentions' own typed confidences.
 
     Rule (deterministic, fail-loud — every branch is an explicit classification):
@@ -162,8 +162,8 @@ def _semantics_and_status(
 def fold_reference_set(
     mentions: Sequence[ReferenceMention],
     *,
-    surface_text: Optional[str] = None,
-    source_span: Optional[SourceSpan] = None,
+    surface_text: str | None = None,
+    source_span: SourceSpan | None = None,
     corpus_version: str = "",
     branch: str = "",
 ) -> ReferenceSet:

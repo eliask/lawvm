@@ -99,7 +99,8 @@ from __future__ import annotations
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Optional, cast
+from typing import Any, cast
+from collections.abc import Iterable
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,
@@ -366,7 +367,7 @@ def _fmx4_locator(celex: str, lang: str) -> str:
     return f"cellar://celex/{celex}/{_ENACTED}/{lang}/fmx4"
 
 
-def _fetch_fmx4_bytes(archive: Any, celex: str) -> Optional[bytes]:
+def _fetch_fmx4_bytes(archive: Any, celex: str) -> bytes | None:
     """Stored FMX4 bytes for ``celex`` (prefer ``eng``, fall back to ``fin``)."""
     for lang in ("eng", "fin"):
         data = archive.get(_fmx4_locator(celex, lang))

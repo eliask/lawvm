@@ -14,7 +14,8 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple, cast
+from typing import Any, cast
+from collections.abc import Iterable
 
 from lawvm.finland.corpus import (
     get_consolidated_oracle_suspect_cache_only,
@@ -43,8 +44,8 @@ def _default_output_dir() -> Path:
     return _lawvm_dir() / "data" / "finland"
 
 
-def _load_corpus(path: Path) -> List[Tuple[int, str]]:
-    rows: List[Tuple[int, str]] = []
+def _load_corpus(path: Path) -> list[tuple[int, str]]:
+    rows: list[tuple[int, str]] = []
     with path.open(newline="", encoding="utf-8") as f:
         for row in csv.reader(f):
             if len(row) < 2:
@@ -78,8 +79,8 @@ def _resolve_strict_run_path(label_or_path: str) -> Path:
     return matches[-1]
 
 
-def _load_run_statuses(path: Path) -> Dict[str, str]:
-    statuses: Dict[str, str] = {}
+def _load_run_statuses(path: Path) -> dict[str, str]:
+    statuses: dict[str, str] = {}
     with path.open(newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             sid = (row.get("statute_id") or "").strip()
@@ -93,7 +94,7 @@ def _load_run_statuses(path: Path) -> Dict[str, str]:
     return statuses
 
 
-def _normalize_run_args(run_arg) -> List[str]:
+def _normalize_run_args(run_arg) -> list[str]:
     if not run_arg:
         return []
     if isinstance(run_arg, str):
@@ -101,14 +102,14 @@ def _normalize_run_args(run_arg) -> List[str]:
     return [str(v) for v in run_arg if str(v).strip()]
 
 
-def _parse_string_listish(raw: str) -> List[str]:
+def _parse_string_listish(raw: str) -> list[str]:
     raw = (raw or "").strip()
     if not raw:
         return []
     return [part for part in raw.split("|") if part]
 
 
-def _parse_source_pathology_rows_json(raw: str) -> List[Dict[str, Any]]:
+def _parse_source_pathology_rows_json(raw: str) -> list[dict[str, Any]]:
     raw = (raw or "").strip()
     if not raw:
         return []
@@ -118,11 +119,11 @@ def _parse_source_pathology_rows_json(raw: str) -> List[Dict[str, Any]]:
         return []
     if not isinstance(loaded, list):
         return []
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     malformed_indexes: list[int] = []
     for index, item in enumerate(loaded):
         if isinstance(item, dict):
-            rows.append(cast(Dict[str, Any], item))
+            rows.append(cast(dict[str, Any], item))
             continue
         malformed_indexes.append(index)
     if malformed_indexes:
@@ -132,12 +133,12 @@ def _parse_source_pathology_rows_json(raw: str) -> List[Dict[str, Any]]:
 
 
 def _format_source_pathology_detail(
-    codes: List[str],
-    rows: List[Dict[str, Any]],
+    codes: list[str],
+    rows: list[dict[str, Any]],
 ) -> str:
     if codes:
         return "|".join(str(code) for code in codes if str(code))
-    parts: List[str] = []
+    parts: list[str] = []
     for row in rows:
         code = str(row.get("code") or "").strip()
         if not code:
@@ -158,8 +159,8 @@ def _format_source_pathology_detail(
     return "|".join(parts)
 
 
-def _load_strict_signals(path: Path) -> Dict[str, Dict[str, Any]]:
-    signals: Dict[str, Dict[str, Any]] = {}
+def _load_strict_signals(path: Path) -> dict[str, dict[str, Any]]:
+    signals: dict[str, dict[str, Any]] = {}
     with path.open(newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             sid = (row.get("statute_id") or "").strip()
@@ -213,7 +214,7 @@ def _load_strict_signals(path: Path) -> Dict[str, Dict[str, Any]]:
     return signals
 
 
-def _write_corpus(path: Path, rows: Iterable[Tuple[int, str]]) -> None:
+def _write_corpus(path: Path, rows: Iterable[tuple[int, str]]) -> None:
     with path.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         for count, sid in rows:
@@ -231,10 +232,10 @@ def main(args) -> None:
     if not corpus:
         raise SystemExit(f"ERROR: empty or unreadable corpus: {corpus_path}")
 
-    run_statuses: Dict[str, str] = {}
-    run_paths: List[Path] = []
-    strict_signals: Dict[str, Dict[str, Any]] = {}
-    strict_run_paths: List[Path] = []
+    run_statuses: dict[str, str] = {}
+    run_paths: list[Path] = []
+    strict_signals: dict[str, dict[str, Any]] = {}
+    strict_run_paths: list[Path] = []
     for run_arg in run_args:
         run_path = _resolve_run_path(run_arg)
         run_paths.append(run_path)
@@ -244,11 +245,11 @@ def main(args) -> None:
         strict_run_paths.append(strict_run_path)
         strict_signals.update(_load_strict_signals(strict_run_path))
 
-    core: List[Tuple[int, str]] = []
-    suspect: List[Tuple[int, str]] = []
-    notruth: List[Tuple[int, str]] = []
-    pending: List[Tuple[int, str]] = []
-    audit_rows: List[Dict[str, str]] = []
+    core: list[tuple[int, str]] = []
+    suspect: list[tuple[int, str]] = []
+    notruth: list[tuple[int, str]] = []
+    pending: list[tuple[int, str]] = []
+    audit_rows: list[dict[str, str]] = []
 
     for count, sid in corpus:
         last_status = run_statuses.get(sid, "")

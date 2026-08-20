@@ -11,7 +11,8 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 import json
-from typing import Mapping, Protocol, cast
+from typing import Protocol, cast
+from collections.abc import Mapping
 
 from lawvm.japan.models import content_digest
 

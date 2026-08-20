@@ -36,7 +36,7 @@ nothing.
 
 from __future__ import annotations
 
-from typing import Optional, Protocol, cast
+from typing import Protocol, cast
 
 import lxml.etree as etree
 
@@ -85,7 +85,7 @@ def spine_base_ir_from_pdf_text(
     *,
     source_ref: str = "",
     pdf_name: str = "",
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Pure transform: attachment-PDF text → graftable spine base IR (or None).
 
     Runs the Phase-0 statute-spine recogniser
@@ -131,7 +131,7 @@ def build_pdf_spine_base_ir(
     sid: str,
     base_ir: IRNode,
     base_xml_bytes: bytes,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Materialise a PDF-spine base IR for ``sid`` when the XML base is empty.
 
     Fires ONLY when ALL hold (else returns None, leaving the XML base as-is):
@@ -217,7 +217,7 @@ def _has_section(node: IRNode) -> bool:
 AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
 
-def spine_eid_of(node: IRNode) -> Optional[str]:
+def spine_eid_of(node: IRNode) -> str | None:
     """Return the canonical Finlex eId recorded on a spine structural node.
 
     Phase 0 records ``attrs["eid"]`` on every ``CHAPTER``/``SECTION`` it emits

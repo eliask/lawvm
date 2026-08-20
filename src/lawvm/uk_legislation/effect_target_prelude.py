@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -104,9 +104,9 @@ class UKPerTargetContext:
     heading_facet_target: bool
     target: LegalAddress
     payload_match_target: LegalAddress
-    label_changing_substitution: Optional[UKSourceLabelChangingSubstitution]
-    target_replacement_leaf_override: Optional[str]
-    target_replacement_leaf_kind: Optional[str]
+    label_changing_substitution: UKSourceLabelChangingSubstitution | None
+    target_replacement_leaf_override: str | None
+    target_replacement_leaf_kind: str | None
 
 
 def append_heading_facet_range_expansion_observation(
@@ -114,9 +114,9 @@ def append_heading_facet_range_expansion_observation(
     effect: UKEffectRecord,
     raw_affected_provisions: str,
     targets_str: list[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     heading_facet_range_targets = _expand_heading_facet_section_range_ref(
         raw_affected_provisions
@@ -148,9 +148,9 @@ def append_added_type_source_structuralized_observation(
     effect_type: str,
     action: str,
     targets_str: list[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     if effect_type != "added" or action != "insert" or extracted_el is None:
         return
@@ -185,9 +185,9 @@ def expand_single_target_prelude(
     action: str,
     targets_str: list[str],
     original_targets_str: list[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTargetPrelude:
     targets = list(targets_str)
     mixed_heading_source_ref_by_target: dict[str, str] = {}
@@ -368,10 +368,10 @@ def reject_unsupported_target_facet(
     t_str: str,
     target_candidate_count: int,
     structured_crossheading_op_built: bool,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     _uk_strict_profile = active_uk_strict_profile()
     if action == "insert" and _is_crossheading_only_ref(t_str):
@@ -555,9 +555,9 @@ def reject_schedule_entry_missing_source(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     if not (
         extracted_el is None
@@ -592,9 +592,9 @@ def reject_structural_pseudo_definition_target(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     """Reject metadata pseudo-definition paths until a definition-entry compiler owns them."""
     if action not in {"insert", "replace"}:
@@ -664,9 +664,9 @@ def reject_external_or_partial_whole_act_scope(
     effect_type: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     effect_type_norm = " ".join(str(effect_type or "").lower().split())
     external_act_target = (
@@ -962,12 +962,12 @@ def resolve_effect_target_context(
     t_str: str,
     target_index: int,
     label_changing_substitutions: tuple[UKSourceLabelChangingSubstitution, ...],
-    replacement_leaf_override: Optional[str],
-    replacement_leaf_kind: Optional[str],
-    source_parent_substitution_range_payload: Optional[dict[str, Any]],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    replacement_leaf_override: str | None,
+    replacement_leaf_kind: str | None,
+    source_parent_substitution_range_payload: dict[str, Any] | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKPerTargetContext:
     heading_facet_target = _is_heading_only_ref(t_str)
     parsed_target = _parse_affected_target(t_str)
@@ -1088,9 +1088,9 @@ def refine_enacted_schedule_table_row_part_target(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalAddress:
     source_schedule_table_row_part_label = (
         str(extracted_el.get("source_part_label") or "")
@@ -1193,9 +1193,9 @@ def refine_source_text_schedule_paragraph_target(
     is_word_level: bool,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalAddress:
     source_text_target_override = (
         _source_text_schedule_paragraph_target_override(
@@ -1255,9 +1255,9 @@ def refine_flat_p1para_schedule_insert_target(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalAddress:
     if action != "insert":
         return target
@@ -1323,9 +1323,9 @@ def append_target_shape_observations(
     effect: UKEffectRecord,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     if _is_direct_section_paragraph_ref(t_str):
         _append_uk_effect_lowering_observation(
@@ -1373,9 +1373,9 @@ def refine_numbered_schedule_entry_repeal_target(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalAddress:
     if action != "repeal":
         return target

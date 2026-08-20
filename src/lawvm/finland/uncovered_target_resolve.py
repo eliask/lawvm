@@ -22,15 +22,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, TYPE_CHECKING, Iterable, Optional, Protocol, Sequence, Set, Tuple
+from typing import Any, TYPE_CHECKING, Protocol
+from collections.abc import Iterable, Sequence
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.target_selector import TargetSelector
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import OpType
 
-PathStep = Tuple[str, str]
-ProvisionPath = Tuple[PathStep, ...]
+PathStep = tuple[str, str]
+ProvisionPath = tuple[PathStep, ...]
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
@@ -51,9 +52,9 @@ class StateLookup(Protocol):
     and so its inputs are an auditable contract rather than an opaque object.
     """
 
-    duplicate_section_labels: Set[str]
+    duplicate_section_labels: set[str]
 
-    def find_section_path(self, label: str, chapter_num: Optional[str] = ...) -> Optional[ProvisionPath]: ...
+    def find_section_path(self, label: str, chapter_num: str | None = ...) -> ProvisionPath | None: ...
 
 
 class IRStateLookup(Protocol):
@@ -84,9 +85,9 @@ class ResolvedTarget:
 
     verdict: TargetVerdict
     label: str
-    amend_chapter: Optional[str]
-    amend_part: Optional[str]
-    existing_path: Optional[ProvisionPath]
+    amend_chapter: str | None
+    amend_part: str | None
+    existing_path: ProvisionPath | None
     cross_chapter: bool
     used_unscoped_fallback: bool
     reason: str
@@ -102,16 +103,16 @@ class ResolvedTarget:
             raise ValueError("unscoped fallback only applies when a chapter context was present")
 
 
-def _path_chapter(path: ProvisionPath) -> Optional[str]:
+def _path_chapter(path: ProvisionPath) -> str | None:
     return next((lbl for kind, lbl in path if kind == "chapter"), None)
 
 
 def resolve_target(
     label: str,
-    amend_chapter: Optional[str],
-    amend_part: Optional[str],
+    amend_chapter: str | None,
+    amend_part: str | None,
     state: "ReplayState | StateLookup",
-    owned_chapter_labels: Sequence[str] | Set[str],
+    owned_chapter_labels: Sequence[str] | set[str],
 ) -> ResolvedTarget:
     """Resolve where an uncovered body section ``label`` belongs in the master.
 
@@ -199,12 +200,12 @@ def resolve_target(
 class InsertChapter:
     """Effective chapter/part for a NEW section insert, with provenance."""
 
-    effective_chapter: Optional[str]
-    effective_part: Optional[str]
+    effective_chapter: str | None
+    effective_part: str | None
     reason: str
 
 
-def _family_base_repealed(ops: Iterable[_FamilyRepealOp], family_base_label: Optional[str]) -> bool:
+def _family_base_repealed(ops: Iterable[_FamilyRepealOp], family_base_label: str | None) -> bool:
     if not family_base_label:
         return False
     return any(
@@ -221,14 +222,14 @@ def _family_base_repealed(ops: Iterable[_FamilyRepealOp], family_base_label: Opt
 
 def resolve_insert_chapter(
     label: str,
-    amend_chapter: Optional[str],
-    amend_part: Optional[str],
+    amend_chapter: str | None,
+    amend_part: str | None,
     state: "ReplayState | IRStateLookup",
     ops: Iterable[_FamilyRepealOp],
-    new_chapter_labels: Optional[Set[str]],
-    owned_chapter_labels: Sequence[str] | Set[str],
-    source_owned_chapter_labels: Optional[Set[str]] = None,
-    source_owned_part_labels: Optional[Set[str]] = None,
+    new_chapter_labels: set[str] | None,
+    owned_chapter_labels: Sequence[str] | set[str],
+    source_owned_chapter_labels: set[str] | None = None,
+    source_owned_part_labels: set[str] | None = None,
 ) -> InsertChapter:
     """Decide the effective chapter/part for a NEW section INSERT.
 

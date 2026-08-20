@@ -5,7 +5,6 @@ import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from lawvm.core.assessment_bundle import (
     ENGINE_LINEAGE_KIND,
@@ -88,7 +87,7 @@ class StatuteAssessmentInputs:
     reading_text: str
     year: int
     number: int
-    statute_id: Optional[str] = None
+    statute_id: str | None = None
     source_package_refs: tuple[str, ...] = ()
     pdf_locator: str = ""
 
@@ -270,9 +269,9 @@ def run_from_farchive(
     xml_locator: str,
     year: int,
     number: int,
-    statute_id: Optional[str] = None,
-    out_path: Optional[Path] = None,
-    reading_text: Optional[str] = None,
+    statute_id: str | None = None,
+    out_path: Path | None = None,
+    reading_text: str | None = None,
 ) -> tuple[StatuteDispositionReport, FrozenStatuteIdentity]:
     """Assess one REAL statute straight from the farchive via the production pdfium reader.
 

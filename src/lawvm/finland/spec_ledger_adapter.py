@@ -15,7 +15,7 @@ Run:  uv run python -m lawvm.tools.spec_ledger 1958/370 [more sids ...]
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Dict, Iterator, List
+from collections.abc import Iterator
 
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
@@ -30,7 +30,7 @@ from lawvm.tools.spec_ledger import (
 
 # Finland oracle-check ``diagnosis`` vocabulary -> witness disposition.  Diagnoses absent
 # here fall back to "unknown" (loud, not silently bucketed as a pass).
-_FI_DIAGNOSIS_DISPOSITION: Dict[str, WitnessDisposition] = {
+_FI_DIAGNOSIS_DISPOSITION: dict[str, WitnessDisposition] = {
     "UNKNOWN": "lawvm_wrong",
     "REPLAY_EXTRA": "lawvm_wrong",
     "REPLAY_MISSING": "lawvm_wrong",
@@ -52,7 +52,7 @@ _FI_NON_DIVERGENCE = {"NO_ORACLE", "OK", "MATCH", ""}
 
 # Finland rule catalog seed (believed_spec prose per witness_rule_id).  Co-owned with
 # the grafter seams over time; uncataloged rules show as "·" and are loud.
-_FI_RULE_SPECS: Dict[str, str] = {
+_FI_RULE_SPECS: dict[str, str] = {
     "fi.section_ref": "A johtolause '<n> §' citation targets the live section <n>.",
     "fi.timeline.exact_item_node_projection.v1": "An exact item timeline row is projected only from the source-owned item payload and its landed write proof.",
     "fi.chapter_ref": "A johtolause '<n> luku' citation targets the live chapter <n>.",
@@ -86,7 +86,7 @@ _FI_RULE_SPECS: Dict[str, str] = {
 # ledger, leaving the seed ``_FI_RULE_SPECS`` literal pure (the anti-drift test in
 # tests/test_fi_spec_ledger_catalog.py checks base and supplement separately). Mirrors
 # the UK split.
-def _load_fi_rule_specs() -> Dict[str, str]:
+def _load_fi_rule_specs() -> dict[str, str]:
     specs = dict(_FI_RULE_SPECS)
     try:
         from lawvm.tools.spec_ledger_fi_catalog_supplement import (
@@ -98,10 +98,10 @@ def _load_fi_rule_specs() -> Dict[str, str]:
     return specs
 
 
-_FI_RULE_SPECS_FULL: Dict[str, str] = _load_fi_rule_specs()
+_FI_RULE_SPECS_FULL: dict[str, str] = _load_fi_rule_specs()
 
 
-def _load_fi_rule_roles() -> Dict[str, RuleRole]:
+def _load_fi_rule_roles() -> dict[str, RuleRole]:
     """S/P sort per catalogued FI rule id (§3.5); {} if the sidecar is absent."""
     try:
         from lawvm.tools.spec_ledger_fi_catalog_meta import _FI_RULE_ROLES
@@ -111,7 +111,7 @@ def _load_fi_rule_roles() -> Dict[str, RuleRole]:
         return {}
 
 
-def _load_fi_rule_falsifiers() -> Dict[str, str]:
+def _load_fi_rule_falsifiers() -> dict[str, str]:
     """Per-rule falsifier sentence (§3.2(4)); {} if the sidecar is absent."""
     try:
         from lawvm.tools.spec_ledger_fi_catalog_meta import _FI_RULE_FALSIFIERS
@@ -121,11 +121,11 @@ def _load_fi_rule_falsifiers() -> Dict[str, str]:
         return {}
 
 
-_FI_RULE_ROLES_FULL: Dict[str, RuleRole] = _load_fi_rule_roles()
-_FI_RULE_FALSIFIERS_FULL: Dict[str, str] = _load_fi_rule_falsifiers()
+_FI_RULE_ROLES_FULL: dict[str, RuleRole] = _load_fi_rule_roles()
+_FI_RULE_FALSIFIERS_FULL: dict[str, str] = _load_fi_rule_falsifiers()
 
 
-def fi_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
+def fi_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
     """Turn Finland's ClassifyResult surface into neutral ledger inputs.
 
     firings come from ``compiled_ops[].witness_rule_id``; divergences come from
@@ -143,13 +143,13 @@ def fi_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         cr = _classify_statute_sync(sid, mode)
         if cr is None or cr.error:
             continue  # caller counts errors separately via the sentinel below
-        firings: Dict[str, int] = defaultdict(int)
+        firings: dict[str, int] = defaultdict(int)
         for op in cr.compiled_ops:
             if isinstance(op, dict):
                 rid = op.get("witness_rule_id") or ""
                 if rid:
                     firings[rid] += 1
-        divergences: List[DivergenceRow] = []
+        divergences: list[DivergenceRow] = []
         for sec in cr.section_results:
             diagnosis = str(sec.get("diagnosis") or "")
             if diagnosis in _FI_NON_DIVERGENCE:
@@ -170,7 +170,7 @@ def fi_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         yield StatuteLedgerInput(sid=sid, rule_firings=dict(firings), divergences=divergences)
 
 
-def _load_bench_core_ids() -> List[str]:
+def _load_bench_core_ids() -> list[str]:
     """Finland statute ids from data/finland/bench_core.csv (``count,sid`` rows)."""
     from pathlib import Path
 
@@ -178,7 +178,7 @@ def _load_bench_core_ids() -> List[str]:
     path = base / "bench_core.csv"
     if not path.exists():
         path = base / "bench_corpus.csv"
-    sids: List[str] = []
+    sids: list[str] = []
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             parts = line.strip().split(",")

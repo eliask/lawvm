@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 
 # ---------------------------------------------------------------------------
@@ -37,7 +37,7 @@ def json_safe(v: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def format_table(columns: List[str], rows: List[tuple[Any, ...]], max_col_width: int = 50) -> str:
+def format_table(columns: list[str], rows: list[tuple[Any, ...]], max_col_width: int = 50) -> str:
     """Format query results as an aligned text table.
 
     Args:
@@ -81,12 +81,12 @@ def format_table(columns: List[str], rows: List[tuple[Any, ...]], max_col_width:
 
 def emit_rows(
     *,
-    columns: List[str],
-    rows: List[tuple[Any, ...]],
+    columns: list[str],
+    rows: list[tuple[Any, ...]],
     output_format: str,
     data_dir: str,
     result_stem: str,
-    duckdb_query: Optional[str] = None,
+    duckdb_query: str | None = None,
     duckdb_con: Any = None,
 ) -> None:
     """Dispatch query results to the requested output format.

@@ -9,7 +9,8 @@ these helpers project that receipt into CertifiedTreeTransition core rows
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Literal, Mapping, Sequence, cast
+from typing import Literal, cast
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Optional
 
 from lawvm.core.ir import (
     IRNode,
@@ -78,7 +77,7 @@ class PLLoweringFinding:
     rule_id: str
     reason: str
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     blocking: bool = False
     replay_authorized: bool = False
 
@@ -92,11 +91,11 @@ class PLLoweringFinding:
 @dataclass(frozen=True, slots=True)
 class PLLoweringResult:
     disposition: PLLoweringDisposition
-    operation: Optional[LegalOperation] = None
+    operation: LegalOperation | None = None
     operations: tuple[LegalOperation, ...] = ()
     findings: tuple[PLLoweringFinding, ...] = ()
     residuals: tuple[PLLoweringFinding, ...] = ()
-    payload_result: Optional[PLPayloadResult] = None
+    payload_result: PLPayloadResult | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "findings", tuple(self.findings))
@@ -517,11 +516,11 @@ def lower_poland_instruction(
         )
 
     action: StructuralAction
-    payload: Optional[IRNode] = None
-    text_patch: Optional[TextPatchSpec] = None
+    payload: IRNode | None = None
+    text_patch: TextPatchSpec | None = None
     text_patch_specs: tuple[tuple[TextPatchSpec, IRNode | None], ...] = ()
-    destination: Optional[LegalAddress] = None
-    payload_result: Optional[PLPayloadResult] = None
+    destination: LegalAddress | None = None
+    payload_result: PLPayloadResult | None = None
 
     if instruction.kind in {PLInstructionKind.REPLACE_UNIT, PLInstructionKind.INSERT_UNIT}:
         if instruction.payload is None:

@@ -81,7 +81,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Optional, Tuple
 
 from lawvm.core.reference_mention import (
     AmbiguousReferenceFinding,
@@ -133,8 +132,8 @@ class AnaphoricRef:
     head_kind: "_HeadKind"
     anaphor_status: AnaphorStatus
     mention: ReferenceMention
-    candidates: Tuple[ProvisionRef, ...] = ()
-    finding: Optional[AmbiguousReferenceFinding] = field(default=None)
+    candidates: tuple[ProvisionRef, ...] = ()
+    finding: AmbiguousReferenceFinding | None = field(default=None)
 
 
 # ---------------------------------------------------------------------------
@@ -353,14 +352,14 @@ def _locate_offset(text: str, surface: str, search_from: int) -> tuple[int, bool
     return search_from, False
 
 
-def _collect_antecedents(text: str, statute_id: str) -> List[_Antecedent]:
+def _collect_antecedents(text: str, statute_id: str) -> list[_Antecedent]:
     """Collect concrete by-name + internal references as ordered antecedents.
 
     Each concrete reference becomes an antecedent positioned at the char offset
     of its surface text, classified ACT vs PROVISION by :func:`_antecedent_kind`.
     Sorted by offset so the left-to-right scan sees them in document order.
     """
-    antecedents: List[_Antecedent] = []
+    antecedents: list[_Antecedent] = []
 
     cursor = 0
     for mention in recognize_by_name_refs(text):
@@ -383,8 +382,8 @@ def _collect_antecedents(text: str, statute_id: str) -> List[_Antecedent]:
 
 
 def _nearest_of_kind(
-    antecedents: List[_Antecedent], before_offset: int, kind: _HeadKind
-) -> List[_Antecedent]:
+    antecedents: list[_Antecedent], before_offset: int, kind: _HeadKind
+) -> list[_Antecedent]:
     """Return the most-recent antecedent(s) of ``kind`` strictly before ``before_offset``.
 
     A PROVISION anaphor matches PROVISION-level antecedents only; an ACT anaphor
@@ -394,7 +393,7 @@ def _nearest_of_kind(
     expands to several targets at one position → genuine ambiguity). Empty list
     when none precede.
     """
-    candidates: List[_Antecedent] = []
+    candidates: list[_Antecedent] = []
     if kind is _HeadKind.PROVISION:
         candidates = [
             a for a in antecedents
@@ -522,7 +521,7 @@ def _unbound_mention(surface: str, confidence: CiteConfidence) -> ReferenceMenti
 def recognize_anaphoric_refs(
     text: str,
     statute_id: str = "",
-) -> List[AnaphoricRef]:
+) -> list[AnaphoricRef]:
     """Recognize and resolve closed-list anaphoric references in ``text``.
 
     For each anaphor (determiner + reference head from the closed list), resolve
@@ -546,7 +545,7 @@ def recognize_anaphoric_refs(
 
     antecedents = _collect_antecedents(text, statute_id)
 
-    out: List[AnaphoricRef] = []
+    out: list[AnaphoricRef] = []
     for m in _ANAPHOR_RE.finditer(text):
         surface = m.group(0)
         offset = m.start()
@@ -597,7 +596,7 @@ def recognize_anaphoric_refs(
         # Distinct candidate targets (a coordinated antecedent may expand to
         # several at the same offset). One distinct target → RESOLVED; more than
         # one → AMBIGUOUS (list, never pick).
-        distinct: List[ProvisionRef] = []
+        distinct: list[ProvisionRef] = []
         seen: set[str] = set()
         for t in targets:
             key = t.serialized()

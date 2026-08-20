@@ -34,7 +34,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Dict, List, Literal, Optional, Set, Tuple, TYPE_CHECKING, cast
+from typing import Literal, TYPE_CHECKING, cast
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
@@ -98,7 +98,7 @@ class MergeContainerContext:
 class _ContainerSectionUnit:
     """A direct section plus source-owned non-structural context before it."""
 
-    prefix: Tuple[IRNode, ...]
+    prefix: tuple[IRNode, ...]
     section: IRNode
 
     @property
@@ -190,27 +190,27 @@ class MergeEvent:
     """
 
     replace_mode: ReplaceMode
-    preserved_labels: Tuple[str, ...] = ()
-    payload_labels: Tuple[str, ...] = ()
+    preserved_labels: tuple[str, ...] = ()
+    payload_labels: tuple[str, ...] = ()
     omission_slots_expanded: int = 0
-    master_items_per_omission_slot: Tuple[int, ...] = ()
+    master_items_per_omission_slot: tuple[int, ...] = ()
     trailing_omission_dedup_fired: bool = False
-    normalization_rule_ids: Tuple[str, ...] = ()
-    violations: Tuple[MergeInvariantViolation, ...] = ()
-    findings: Tuple[Finding, ...] = ()
+    normalization_rule_ids: tuple[str, ...] = ()
+    violations: tuple[MergeInvariantViolation, ...] = ()
+    findings: tuple[Finding, ...] = ()
 
     @property
     def has_violations(self) -> bool:
         return len(self.violations) > 0
 
     @property
-    def hard_violations(self) -> Tuple[MergeInvariantViolation, ...]:
+    def hard_violations(self) -> tuple[MergeInvariantViolation, ...]:
         return tuple(v for v in self.violations if v.severity == "hard")
 
 
-def _collect_labels(node: IRNode) -> List[str]:
+def _collect_labels(node: IRNode) -> list[str]:
     """Collect all non-empty labels from addressable children of a node."""
-    labels: List[str] = []
+    labels: list[str] = []
     for child in node.children:
         if child.label:
             labels.append(child.label)
@@ -294,7 +294,7 @@ def validate_merge_invariants(
     *,
     source_statute: str = "",
     op_id: str = "",
-) -> Tuple[MergeInvariantViolation, ...]:
+) -> tuple[MergeInvariantViolation, ...]:
     """Validate post-merge invariants and return any violations.
 
     Invariants checked (from PRO_RESPONSE4_1 Query 2):
@@ -304,7 +304,7 @@ def validate_merge_invariants(
     3. All payload descendants expected by contract appear in result.
     4. Preserved residue is explicitly tracked.
     """
-    violations: List[MergeInvariantViolation] = []
+    violations: list[MergeInvariantViolation] = []
 
     # Invariant 1 & 2: No omission markers survive
     has_surviving_omission = _tree_has_omission(result)
@@ -355,12 +355,12 @@ def validate_merge_invariants(
 
 
 def build_merge_invariant_findings(
-    violations: Tuple[MergeInvariantViolation, ...],
+    violations: tuple[MergeInvariantViolation, ...],
     *,
     source_statute: str = "",
     op_id: str = "",
     phase: str = "apply",
-) -> Tuple[Finding, ...]:
+) -> tuple[Finding, ...]:
     """Convert merge invariant violations into finding-ledger observations."""
     findings: list[Finding] = []
     for violation in violations:
@@ -391,9 +391,9 @@ def build_merge_event(
     replace_mode: ReplaceMode,
     *,
     omission_slots_expanded: int = 0,
-    master_items_per_omission_slot: Tuple[int, ...] = (),
+    master_items_per_omission_slot: tuple[int, ...] = (),
     trailing_omission_dedup_fired: bool = False,
-    normalization_rule_ids: Tuple[str, ...] = (),
+    normalization_rule_ids: tuple[str, ...] = (),
     source_statute: str = "",
     op_id: str = "",
 ) -> MergeEvent:
@@ -472,7 +472,7 @@ def merge_section_with_invariants(
     *,
     source_statute: str = "",
     op_id: str = "",
-) -> Optional[MergeResult]:
+) -> MergeResult | None:
     """High-level typed merge: section-level omission merge with invariant checks.
 
     Wraps ``_merge_section_with_omission_ir`` with structured event emission
@@ -525,11 +525,11 @@ def merge_section_with_omission_invariants(
     master_sec: IRNode,
     amend_sec: IRNode,
     *,
-    group_ops: List[AmendmentOp] | None = None,
+    group_ops: list[AmendmentOp] | None = None,
     source_statute: str = "",
     op_id: str = "",
     findings_out: list[Finding] | None = None,
-) -> Optional[MergeResult]:
+) -> MergeResult | None:
     """Section omission merge with invariant validation and optional finding emission."""
     result = _merge_section_with_omission_ir(master_sec, amend_sec, group_ops=group_ops)
     if result is None:
@@ -595,7 +595,7 @@ def merge_subsection_with_invariants(
     *,
     source_statute: str = "",
     op_id: str = "",
-) -> Optional[MergeResult]:
+) -> MergeResult | None:
     """High-level typed merge: subsection-level omission merge with invariant checks.
 
     Wraps ``_merge_subsection_with_omission_ir`` with structured event emission
@@ -692,7 +692,7 @@ def merge_sparse_section_with_invariants(
     *,
     source_statute: str = "",
     op_id: str = "",
-) -> Optional[MergeResult]:
+) -> MergeResult | None:
     """High-level typed merge: sparse item section replace with invariant checks.
 
     Wraps ``_sparse_item_section_replace_merge_ir`` with structured event
@@ -753,7 +753,7 @@ def _pre_omission_is_context_carried(pre_omission_children: tuple[IRNode, ...]) 
     )
 
 
-def _merge_subsection_with_omission_ir(master_sub: IRNode, amend_sub: IRNode) -> Optional[IRNode]:
+def _merge_subsection_with_omission_ir(master_sub: IRNode, amend_sub: IRNode) -> IRNode | None:
     """IRNode version: merge amendment subsection with omission markers.
 
     Handles two layouts:
@@ -789,7 +789,7 @@ def _merge_subsection_with_omission_ir(master_sub: IRNode, amend_sub: IRNode) ->
 
     if trailing:
         suffix = [c for c in master_children[omission_idx:] if not _is_omission_ir(c)]
-        suffix_by_label: Dict[str, int] = {}
+        suffix_by_label: dict[str, int] = {}
         for idx, child in enumerate(suffix):
             if not child.label:
                 continue
@@ -797,7 +797,7 @@ def _merge_subsection_with_omission_ir(master_sub: IRNode, amend_sub: IRNode) ->
                 logger.warning("MERGE_DUPLICATE_PARAGRAPH_LABELS [%s]", child.label)
                 return None
             suffix_by_label[child.label] = idx
-        seen_trailing_labels: Set[str] = set()
+        seen_trailing_labels: set[str] = set()
         for child in trailing:
             if not child.label:
                 suffix.append(child)
@@ -834,7 +834,7 @@ def _merge_subsection_with_omission_ir(master_sub: IRNode, amend_sub: IRNode) ->
                 if last_amend_text and _strip_num_prefix(last_amend_text) == _strip_num_prefix(first_splice_text):
                     splice_start += 1
         suffix = [c for c in master_children[splice_start:] if not _is_omission_ir(c)]
-        suffix_seen_labels: Set[str] = set()
+        suffix_seen_labels: set[str] = set()
         for child in suffix:
             if not child.label:
                 continue
@@ -848,7 +848,7 @@ def _merge_subsection_with_omission_ir(master_sub: IRNode, amend_sub: IRNode) ->
     return _tops._with_children(amend_sub, new_children)
 
 
-def _merge_subsection_accumulate_inner_omission_ir(master_sub: IRNode, amend_sub: IRNode) -> Optional[IRNode]:
+def _merge_subsection_accumulate_inner_omission_ir(master_sub: IRNode, amend_sub: IRNode) -> IRNode | None:
     """IRNode version: merge subsection with internal omission between paragraphs."""
     children = amend_sub.children
     omission_idx = next(
@@ -862,8 +862,8 @@ def _merge_subsection_accumulate_inner_omission_ir(master_sub: IRNode, amend_sub
     if not trailing:
         return None
 
-    trailing_para_map: Dict[str, IRNode] = {}
-    trailing_non_para: List[IRNode] = []
+    trailing_para_map: dict[str, IRNode] = {}
+    trailing_non_para: list[IRNode] = []
     for child in trailing:
         if child.kind is IRNodeKind.PARAGRAPH and child.label:
             trailing_para_map[child.label] = child
@@ -875,7 +875,7 @@ def _merge_subsection_accumulate_inner_omission_ir(master_sub: IRNode, amend_sub
         return _tops._with_children(amend_sub, new_children)
 
     new_children = list(children[:omission_idx])
-    replaced_labels: Set[str] = set()
+    replaced_labels: set[str] = set()
     for child in master_sub.children[omission_idx:]:
         if child.kind is IRNodeKind.PARAGRAPH and child.label and child.label in trailing_para_map:
             new_children.append(trailing_para_map[child.label])
@@ -930,7 +930,7 @@ def _merge_section_inner_subsection_omission_ir(
     amend_sec: IRNode,
     *,
     mark_in_place: bool = False,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """IRNode version: merge section when amendment subsections have inner omissions.
 
     When *mark_in_place* is True the merged subsection nodes are tagged with
@@ -1009,7 +1009,7 @@ def _merge_sparse_labelled_descendant_omission_ir(
     *,
     omission_idx: int | None,
     trailing: tuple[IRNode, ...],
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Replace uniquely labelled live descendants from an omission-marked slot.
 
     Some sparse Finland payloads publish a direct numbered paragraph after an
@@ -1082,7 +1082,7 @@ def _merge_sparse_labelled_descendant_omission_ir(
 
     return _with_payload_normalization_rule_ir(result, _SPARSE_DESCENDANT_LABEL_OMISSION_MERGE_RULE)
 
-def _strip_leading_text_prefix(text: str, prefix: str) -> Optional[str]:
+def _strip_leading_text_prefix(text: str, prefix: str) -> str | None:
     """Strip a whitespace-flexible prefix from text if it matches exactly.
 
     This is intentionally conservative: it only removes a prefix when the
@@ -1114,8 +1114,8 @@ def _relabel_subsection(child: IRNode, label: str) -> IRNode:
     )
 
 
-def _renumber_subsections_in_order(children: List[IRNode]) -> List[IRNode]:
-    result: List[IRNode] = []
+def _renumber_subsections_in_order(children: list[IRNode]) -> list[IRNode]:
+    result: list[IRNode] = []
     next_label = 1
     for child in children:
         if child.kind is IRNodeKind.SUBSECTION:
@@ -1127,11 +1127,11 @@ def _renumber_subsections_in_order(children: List[IRNode]) -> List[IRNode]:
 
 
 def _planned_section_subsection_targets(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     explicit_subsection_count: int,
     *,
     has_trailing_omission: bool,
-) -> List[Tuple[OpType, int]] | None:
+) -> list[tuple[OpType, int]] | None:
     plain_ops: list[AmendmentOp] = []
     for op in group_ops:
         target = _merge_target_view(op)
@@ -1145,7 +1145,7 @@ def _planned_section_subsection_targets(
     if not plain_ops:
         return None
 
-    direct_plan: List[Tuple[OpType, int]] = [
+    direct_plan: list[tuple[OpType, int]] = [
         (op.op_type, int(_merge_target_view(op).target_paragraph or 0))
         for op in plain_ops
     ]
@@ -1177,8 +1177,8 @@ def _merge_section_with_targeted_ops_ir(
     master_sec: IRNode,
     amend_sec: IRNode,
     *,
-    group_ops: List[AmendmentOp],
-) -> Optional[IRNode]:
+    group_ops: list[AmendmentOp],
+) -> IRNode | None:
     master_subsecs = [c for c in master_sec.children if c.kind is IRNodeKind.SUBSECTION]
     amend_subsecs = [c for c in amend_sec.children if c.kind is IRNodeKind.SUBSECTION]
     has_trailing_omission = bool(amend_sec.children and _is_omission_ir(amend_sec.children[-1]))
@@ -1206,7 +1206,7 @@ def _merge_section_with_targeted_ops_ir(
         ):
             explicit_repeal_targets.add(int(target.target_paragraph))
     preserve_sparse_labels = bool(explicit_repeal_targets)
-    merged_subsecs: List[IRNode] = []
+    merged_subsecs: list[IRNode] = []
     master_idx = 0
     inserts_so_far = 0
 
@@ -1308,7 +1308,7 @@ def _merge_section_with_targeted_ops_ir(
 def _resolve_targeted_amend_subsection_ir(
     master_sub: IRNode | None,
     amend_sub: IRNode,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Resolve direct subsection omissions before a targeted section merge.
 
     Targeted section plans used to append amendment subsections verbatim.  A
@@ -1391,7 +1391,7 @@ def _merge_leading_omission_same_subsection_anchor_ir(
     amend_subsecs: list[IRNode],
     *,
     leading_omissions: int,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Preserve a live same-subsection prefix before an explicit source anchor.
 
     Some Finnish amendments express "change section N's list X as follows" as a
@@ -1476,8 +1476,8 @@ def _merge_section_with_omission_ir(
     master_sec: IRNode,
     amend_sec: IRNode,
     *,
-    group_ops: List[AmendmentOp] | None = None,
-) -> Optional[IRNode]:
+    group_ops: list[AmendmentOp] | None = None,
+) -> IRNode | None:
     """IRNode version: merge amendment section with omission markers against master."""
     has_omission = any(_is_omission_ir(c) for c in amend_sec.children)
     if group_ops:
@@ -1565,7 +1565,7 @@ def _merge_section_with_omission_ir(
         for c in amend_sec.children
         if c.kind is not IRNodeKind.SUBSECTION and not _is_omission_ir(c)
     ]
-    master_subsec_is_replaced: List[bool] = [False] * len(master_subsecs)
+    master_subsec_is_replaced: list[bool] = [False] * len(master_subsecs)
 
     for slot_idx, amend_sub in enumerate(amend_subsecs):
         master_slot_idx = leading_omissions + slot_idx
@@ -1579,7 +1579,7 @@ def _merge_section_with_omission_ir(
             master_subsecs.append(amend_sub)
             master_subsec_is_replaced.append(True)
 
-    chosen_positions: Dict[str, int] = {}
+    chosen_positions: dict[str, int] = {}
     for idx, child in enumerate(master_subsecs):
         if child.kind is not IRNodeKind.SUBSECTION or not child.label:
             continue
@@ -1615,35 +1615,35 @@ def _merge_same_numbered_container_insert_ir(
     master_node: IRNode,
     amend_node: IRNode,
     *,
-    context: Optional[MergeContainerContext] = None,
-) -> Optional[IRNode]:
+    context: MergeContainerContext | None = None,
+) -> IRNode | None:
     """IRNode version: overlay partial container onto live container."""
     # Section labels the amendment payload itself carries, used to classify a
     # duplicate as an amendment child vs. a pre-existing live sibling.
-    amend_section_labels: Set[str] = {
+    amend_section_labels: set[str] = {
         c.label for c in amend_node.children if c.kind is IRNodeKind.SECTION and c.label
     }
-    master_section_labels: Set[str] = {
+    master_section_labels: set[str] = {
         c.label for c in master_node.children if c.kind is IRNodeKind.SECTION and c.label
     }
     # Section labels that the live container ALREADY repeats before any merge.
     # When the colliding label is one of these, the abort is over-eager: the
     # amendment did not create the duplicate, it was inherited from a live
     # container that was already malformed.
-    master_label_counts: Dict[str, int] = {}
+    master_label_counts: dict[str, int] = {}
     for c in master_node.children:
         if c.kind is IRNodeKind.SECTION and c.label:
             master_label_counts[c.label] = master_label_counts.get(c.label, 0) + 1
-    master_preexisting_duplicates: Set[str] = {lbl for lbl, n in master_label_counts.items() if n > 1}
+    master_preexisting_duplicates: set[str] = {lbl for lbl, n in master_label_counts.items() if n > 1}
     master_units, master_trailing = _container_section_units(master_node.children)
     amend_units, amend_trailing = _container_section_units(amend_node.children)
-    amend_units_by_label: Dict[str, _ContainerSectionUnit] = {
+    amend_units_by_label: dict[str, _ContainerSectionUnit] = {
         unit.label: unit for unit in amend_units if unit.label
     }
     master_labels = {unit.label for unit in master_units if unit.label}
 
-    merged_units: List[_ContainerSectionUnit] = []
-    replaced_labels: Set[str] = set()
+    merged_units: list[_ContainerSectionUnit] = []
+    replaced_labels: set[str] = set()
     for master_unit in master_units:
         amend_unit = amend_units_by_label.get(master_unit.label)
         if amend_unit is None or master_unit.label in replaced_labels:
@@ -1655,7 +1655,7 @@ def _merge_same_numbered_container_insert_ir(
             _ContainerSectionUnit(prefix=amend_unit.prefix, section=merged_section)
         )
 
-    appended_amend_labels: Set[str] = set()
+    appended_amend_labels: set[str] = set()
     for amend_unit in amend_units:
         if amend_unit.label in master_labels or amend_unit.label in appended_amend_labels:
             continue
@@ -1686,13 +1686,13 @@ def _merge_same_numbered_container_insert_ir(
     # loses a valid section body. The discriminator is the final per-label count
     # vs. the master baseline: a label is merge-caused only when it now appears
     # MORE often than it did in the live master before the merge.
-    merged_label_counts: Dict[str, int] = {}
+    merged_label_counts: dict[str, int] = {}
     for child in new_children:
         if child.kind is not IRNodeKind.SECTION or not child.label:
             continue
         merged_label_counts[child.label] = merged_label_counts.get(child.label, 0) + 1
 
-    merge_caused_duplicate: Optional[str] = None
+    merge_caused_duplicate: str | None = None
     for label, count in merged_label_counts.items():
         if count > 1 and count > master_label_counts.get(label, 0):
             merge_caused_duplicate = label
@@ -1736,10 +1736,10 @@ def _merge_same_numbered_container_insert_ir(
     return _tops._with_children(master_node, new_children)
 
 
-def _container_top_children(master_node: IRNode, amend_node: IRNode) -> Tuple[IRNode, ...]:
+def _container_top_children(master_node: IRNode, amend_node: IRNode) -> tuple[IRNode, ...]:
     """Return the merged container num/heading shell for a partial merge."""
 
-    result: List[IRNode] = []
+    result: list[IRNode] = []
     master_num = next((c for c in master_node.children if c.kind is IRNodeKind.NUM), None)
     amend_num = next((c for c in amend_node.children if c.kind is IRNodeKind.NUM), None)
     num = amend_num or master_num
@@ -1754,12 +1754,12 @@ def _container_top_children(master_node: IRNode, amend_node: IRNode) -> Tuple[IR
 
 
 def _container_section_units(
-    children: Tuple[IRNode, ...],
-) -> Tuple[Tuple[_ContainerSectionUnit, ...], Tuple[IRNode, ...]]:
+    children: tuple[IRNode, ...],
+) -> tuple[tuple[_ContainerSectionUnit, ...], tuple[IRNode, ...]]:
     """Group direct section children with their immediately preceding context."""
 
-    units: List[_ContainerSectionUnit] = []
-    prefix: List[IRNode] = []
+    units: list[_ContainerSectionUnit] = []
+    prefix: list[IRNode] = []
     for child in children:
         if child.kind in {IRNodeKind.NUM, IRNodeKind.HEADING} and not units and not prefix:
             continue
@@ -1796,11 +1796,11 @@ def _merge_container_section(master_section: IRNode, amend_section: IRNode) -> I
     return merged if merged is not None else amend_section
 
 
-def _paragraph_signatures_ir(node: IRNode) -> List[str]:
+def _paragraph_signatures_ir(node: IRNode) -> list[str]:
     subsections = [c for c in node.children if c.kind is IRNodeKind.SUBSECTION]
     if len(subsections) != 1:
         return []
-    out: List[str] = []
+    out: list[str] = []
     for para in subsections[0].children:
         if para.kind is not IRNodeKind.PARAGRAPH:
             continue
@@ -1811,7 +1811,7 @@ def _paragraph_signatures_ir(node: IRNode) -> List[str]:
     return out
 
 
-def _single_subsection_paragraph_map_ir(node: IRNode) -> tuple[Optional[IRNode], dict[str, IRNode]]:
+def _single_subsection_paragraph_map_ir(node: IRNode) -> tuple[IRNode | None, dict[str, IRNode]]:
     """Return (subsection, paragraph_map) for one-subsection numbered-item sections."""
     subsections = [c for c in node.children if c.kind is IRNodeKind.SUBSECTION]
     if len(subsections) != 1:
@@ -1827,7 +1827,7 @@ def _single_subsection_paragraph_map_ir(node: IRNode) -> tuple[Optional[IRNode],
     return sub, para_map
 
 
-def _item_label_from_intro_like_ir(node: IRNode) -> Optional[str]:
+def _item_label_from_intro_like_ir(node: IRNode) -> str | None:
     """Return a normalized item label from leading intro/content text like `2.` or `2)`."""
     for child in node.children:
         if child.kind not in {IRNodeKind.INTRO, IRNodeKind.CONTENT}:
@@ -1841,7 +1841,7 @@ def _item_label_from_intro_like_ir(node: IRNode) -> Optional[str]:
     return None
 
 
-def _letter_label_from_intro_like_ir(node: IRNode) -> Optional[str]:
+def _letter_label_from_intro_like_ir(node: IRNode) -> str | None:
     """Return a normalized single-letter item label from leading text like `a)` or `b)`."""
     for child in node.children:
         if child.kind not in {IRNodeKind.INTRO, IRNodeKind.CONTENT}:
@@ -1854,7 +1854,7 @@ def _letter_label_from_intro_like_ir(node: IRNode) -> Optional[str]:
     return None
 
 
-def _sparse_section_item_update_map_ir(node: IRNode) -> tuple[Optional[IRNode], dict[str, IRNode]]:
+def _sparse_section_item_update_map_ir(node: IRNode) -> tuple[IRNode | None, dict[str, IRNode]]:
     """Return amendment intro subsection + sparse item replacements for section-level list payloads."""
     sub, para_map = _single_subsection_paragraph_map_ir(node)
     if sub is not None and para_map:
@@ -1868,7 +1868,7 @@ def _sparse_section_item_update_map_ir(node: IRNode) -> tuple[Optional[IRNode], 
         return None, {}
 
     sparse_map: dict[str, IRNode] = {}
-    last_digit_label: Optional[str] = None
+    last_digit_label: str | None = None
     for sub in subsections[1:]:
         label = _item_label_from_intro_like_ir(sub)
         if label:
@@ -1911,7 +1911,7 @@ def _sparse_section_item_update_map_ir(node: IRNode) -> tuple[Optional[IRNode], 
 def _sparse_item_section_replace_merge_ir(
     master_sec: IRNode,
     amend_sec: IRNode,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Merge sparse paragraph updates into a list-shaped section instead of replacing it.
 
     Some amendment XML carries only the changed numbered list entries inside a
@@ -1978,7 +1978,7 @@ def _sparse_item_section_replace_merge_ir(
                     # range is missing — the amendment intentionally removes it.
                     return None
 
-    new_sub_children: List[IRNode] = [amend_intro]
+    new_sub_children: list[IRNode] = [amend_intro]
     for child in master_sub.children:
         if child.kind is IRNodeKind.INTRO:
             continue
@@ -2013,7 +2013,7 @@ def _sparse_item_section_replace_merge_ir(
             if len(content_children) >= 2:
                 absorbed_tail_text = " ".join(irnode_to_text(content_children[-1]).split())
 
-    new_sec_children: List[IRNode] = []
+    new_sec_children: list[IRNode] = []
     replaced_sub = False
     dropped_first_carried_subsection = False
     for child in master_sec.children:
@@ -2042,7 +2042,7 @@ def _sparse_item_section_replace_merge_ir(
 def _merge_sparse_item_subsection_ir(
     master_sub: IRNode,
     amend_sub: IRNode,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Merge sparse numbered-item replacements inside one subsection.
 
     This is the subsection-scoped analogue of
@@ -2087,7 +2087,7 @@ def _merge_sparse_item_subsection_ir(
         if amend_seq == contiguous_prefix:
             return None
 
-    new_children: List[IRNode] = [amend_intro]
+    new_children: list[IRNode] = [amend_intro]
     for child in master_sub.children:
         if child.kind is IRNodeKind.INTRO:
             continue
@@ -2105,7 +2105,7 @@ def _merge_sparse_item_subsection_ir(
 def _multi_subsection_sparse_item_section_replace_merge_ir(
     master_sec: IRNode,
     amend_sec: IRNode,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Preserve untouched item siblings inside sparse subsection payloads.
 
     Some whole-section replace shells carry multiple subsections, but only one
@@ -2125,7 +2125,7 @@ def _multi_subsection_sparse_item_section_replace_merge_ir(
     }
     master_sub_by_index = {idx: sub for idx, sub in enumerate(master_subs)}
     changed = False
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     amend_sub_idx = 0
     for child in amend_children:
         if child.kind is not IRNodeKind.SUBSECTION:
@@ -2158,7 +2158,7 @@ def _multi_subsection_sparse_item_section_replace_merge_ir(
 def _heading_intro_replace_preserve_items_ir(
     master_sec: IRNode,
     amend_sec: IRNode,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Handle heading + intro replacement when the amendment carries no item paragraphs.
 
     Some amendments change only the heading and/or the introductory sentence of a
@@ -2214,7 +2214,7 @@ def _heading_intro_replace_preserve_items_ir(
             return None
 
     # Build merged subsection: amendment intro + live paragraph items (in order).
-    new_sub_children: List[IRNode] = [amend_intro]
+    new_sub_children: list[IRNode] = [amend_intro]
     for child in master_sub.children:
         if child.kind is IRNodeKind.PARAGRAPH:
             new_sub_children.append(child)
@@ -2231,7 +2231,7 @@ def _heading_intro_replace_preserve_items_ir(
     # If the amendment supplies later subsections, trust those explicit payloads.
     # Otherwise preserve the later live subsections so same-group repeals can own
     # any removals explicitly.
-    new_sec_children: List[IRNode] = []
+    new_sec_children: list[IRNode] = []
     sub_placed = False
     for child in amend_sec.children:
         if child.kind is IRNodeKind.SUBSECTION and not sub_placed:
@@ -2260,7 +2260,7 @@ def _heading_intro_replace_preserve_items_ir(
 def _mixed_sparse_intro_replace_preserve_first_subsection_items_ir(
     master_sec: IRNode,
     amend_sec: IRNode,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Preserve first-subsection items in mixed sparse section-replace shells.
 
     Some Finland section-level replace shells travel together with explicit
@@ -2313,7 +2313,7 @@ def _mixed_sparse_intro_replace_preserve_first_subsection_items_ir(
         children=(amend_intro, *master_paras),
     )
 
-    new_sec_children: List[IRNode] = []
+    new_sec_children: list[IRNode] = []
     first_sub_placed = False
     for child in amend_sec.children:
         if child.kind is IRNodeKind.SUBSECTION and not first_sub_placed:
@@ -2333,11 +2333,11 @@ def _mixed_sparse_intro_replace_preserve_first_subsection_items_ir(
     )
 
 
-def _paragraph_to_subparagraph_ir(paragraph: IRNode, new_label: Optional[str] = None) -> IRNode:
+def _paragraph_to_subparagraph_ir(paragraph: IRNode, new_label: str | None = None) -> IRNode:
     """Convert a paragraph node into a subparagraph while preserving visible label text."""
     label = new_label or paragraph.label or ""
     display_label = re.sub(r"^(\d+)([a-z])$", r"\1 \2", label, flags=re.I)
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     num_updated = False
     for child in paragraph.children:
         if child.kind is IRNodeKind.NUM and not num_updated:
@@ -2379,7 +2379,7 @@ def _merge_sparse_alakohta_insert_ir(
     master_para: IRNode,
     amend_sub: IRNode,
     item_norm: str,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Merge sparse ``b alakohta`` style amendment payloads into an existing item paragraph.
 
     Some amendments target ``N kohtaan`` but encode only the changed alakohta in the
@@ -2402,7 +2402,7 @@ def _merge_sparse_alakohta_insert_ir(
     )
     if anchor is None:
         return None
-    sparse_letters: List[IRNode] = [
+    sparse_letters: list[IRNode] = [
         c
         for c in anchor.children
         if c.kind is IRNodeKind.SUBPARAGRAPH and c.label and re.fullmatch(r"[a-z]", normalized_label_key(c.label))
@@ -2458,7 +2458,7 @@ def _merge_sparse_alakohta_replace_ir(
     master_para: IRNode,
     amend_sub: IRNode,
     item_norm: str,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Merge sparse ``h alakohta`` style REPLACE payloads into an existing item paragraph.
 
     Some amendments target ``N kohdan X alakohta`` but the PEG/frontend degrades the
@@ -2479,7 +2479,7 @@ def _merge_sparse_alakohta_replace_ir(
     if anchor is None:
         return None
 
-    anchor_sparse_letters: List[IRNode] = [
+    anchor_sparse_letters: list[IRNode] = [
         c
         for c in anchor.children
         if c.kind is IRNodeKind.SUBPARAGRAPH and c.label and re.fullmatch(r"[a-z]", normalized_label_key(c.label))
@@ -2515,7 +2515,7 @@ def _merge_sparse_alakohta_replace_ir(
             )
             if not amend_sub_has_omission_sibling:
                 return None
-    sparse_letters: List[IRNode] = list(anchor_sparse_letters)
+    sparse_letters: list[IRNode] = list(anchor_sparse_letters)
     if not sparse_letters:
         sparse_letters = [
             c
@@ -2537,7 +2537,7 @@ def _merge_sparse_alakohta_replace_ir(
 
     if anchor_intro_like:
         first_master_intro = next((c for c in master_intro_like), None)
-        intro_like_children: List[IRNode] = []
+        intro_like_children: list[IRNode] = []
         for child in anchor_intro_like:
             intro_kind = first_master_intro.kind if first_master_intro is not None else child.kind
             intro_like_children.append(
@@ -2596,7 +2596,7 @@ def _merge_letter_item_into_content_only_subsection_ir(
     sub: IRNode,
     amend_para: IRNode,
     item_norm: str,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Replace a single letter-labelled row inside a flattened content-only subsection.
 
     Old tabular amendments sometimes target rows like ``H kohta`` but both the live
@@ -2630,7 +2630,7 @@ def _merge_letter_item_into_content_only_subsection_ir(
         replacement = f"{label}. {replacement}"
     merged_text = row_re.sub(replacement, master_text, count=1)
 
-    rebuilt_children: List[IRNode] = []
+    rebuilt_children: list[IRNode] = []
     replaced = False
     for child in sub.children:
         if child.kind in (IRNodeKind.CONTENT, IRNodeKind.INTRO) and not replaced:
@@ -2655,7 +2655,7 @@ def _merge_letter_item_from_content_subsection_ir(
     sub: IRNode,
     amend_sub: IRNode,
     item_norm: str,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Replace a single letter-labelled row using a flattened amendment subsection."""
     if not re.fullmatch(r"[a-z]", item_norm):
         return None
@@ -2772,21 +2772,21 @@ def _is_suspicious_partial_section_replace_ir(
 
 
 def _drop_suspicious_partial_whole_section_replaces(
-    live_section: Optional[IRNode],
+    live_section: IRNode | None,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List["AmendmentOp"],
-) -> tuple[List["AmendmentOp"], List[SourcePathology], List[FailedOp]]:
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list["AmendmentOp"],
+) -> tuple[list["AmendmentOp"], list[SourcePathology], list[FailedOp]]:
     if target_unit_kind != "section" or muutos_ir is None:
         return group_ops, [], []
     live_sec = live_section
     if live_sec is None:
         return group_ops, [], []
-    filtered: List[AmendmentOp] = []
-    pathologies: List[SourcePathology] = []
-    rejected_ops: List[FailedOp] = []
+    filtered: list[AmendmentOp] = []
+    pathologies: list[SourcePathology] = []
+    rejected_ops: list[FailedOp] = []
     for op in group_ops:
         target = _merge_target_view(op)
         if target.target_paragraph is not None or target.target_item is not None or target.target_special:
@@ -2850,13 +2850,13 @@ def _drop_suspicious_partial_whole_section_replaces(
 
 
 def _drop_suspicious_partial_subsection_shell_replaces(
-    live_section: Optional[IRNode],
+    live_section: IRNode | None,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List["AmendmentOp"],
-) -> tuple[List["AmendmentOp"], List[SourcePathology], List[FailedOp]]:
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list["AmendmentOp"],
+) -> tuple[list["AmendmentOp"], list[SourcePathology], list[FailedOp]]:
     """Drop paragraph-targeted replaces that carry a stale whole-section shell.
 
     Some Finland amendment bodies target a single subsection but embed an
@@ -2895,9 +2895,9 @@ def _drop_suspicious_partial_subsection_shell_replaces(
     if len(amend_subsections) != 1:
         return group_ops, [], []
 
-    filtered: List["AmendmentOp"] = []
-    pathologies: List[SourcePathology] = []
-    rejected_ops: List[FailedOp] = []
+    filtered: list["AmendmentOp"] = []
+    pathologies: list[SourcePathology] = []
+    rejected_ops: list[FailedOp] = []
     live_para_count = len(_paragraph_signatures_ir(live_section))
     amend_para_count = len(_paragraph_signatures_ir(muutos_ir))
     live_text_chars = len(" ".join(irnode_to_text(live_section).split()))
@@ -2953,10 +2953,10 @@ def _drop_suspicious_partial_subsection_shell_replaces(
 
 
 def _explicit_plain_subsection_replace_source_clause(
-    group_ops: List["AmendmentOp"],
+    group_ops: list["AmendmentOp"],
     *,
     require_heading_op: bool,
-) -> Optional[str]:
+) -> str | None:
     """Return the source clause that targets a plain subsection, else ``None``.
 
     When ``require_heading_op`` is true, a non-``None`` return means the group
@@ -2994,7 +2994,7 @@ def _explicit_plain_subsection_replace_source_clause(
 
 def _is_compact_first_subsection_replace_shell_ir(
     muutos_ir: IRNode,
-    group_ops: List["AmendmentOp"],
+    group_ops: list["AmendmentOp"],
 ) -> bool:
     """Return true for a tight headed section shell carrying one 1 mom replace.
 
@@ -3057,7 +3057,7 @@ def _is_compact_first_subsection_replace_shell_ir(
 
 def _is_single_subsection_insert_item_shell_ir(
     muutos_ir: IRNode,
-    group_ops: List["AmendmentOp"],
+    group_ops: list["AmendmentOp"],
 ) -> bool:
     """Return true when the amendment inserts items INTO an existing subsection.
 
@@ -3093,7 +3093,7 @@ def _is_single_subsection_insert_item_shell_ir(
 
 def _is_single_subsection_replace_section_omission_shell_ir(
     muutos_ir: IRNode,
-    group_ops: List["AmendmentOp"],
+    group_ops: list["AmendmentOp"],
 ) -> bool:
     """Return true for a valid subsection replace wrapped in a section shell.
 
@@ -3146,7 +3146,7 @@ def _is_single_subsection_replace_section_omission_shell_ir(
 
 def _is_single_subsection_insert_section_omission_shell_ir(
     muutos_ir: IRNode,
-    group_ops: List["AmendmentOp"],
+    group_ops: list["AmendmentOp"],
 ) -> bool:
     """True for a section-shell INSERT that carries the full new subsection content.
 
@@ -3226,13 +3226,13 @@ def _preserve_live_heading_for_targeted_section_shell_ir(
 
 def _pre_resolve_omissions(
     ctx: "PayloadElaborationContext",
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    group_ops: List["AmendmentOp"],
+    target_chapter: str | None,
+    group_ops: list["AmendmentOp"],
     profile: "ReplayProfile",
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Pre-resolve omission markers in amendment IRNode against live snapshot.
 
     Uses ``ctx.live_node`` (Class 2: local subtree) for section/container

@@ -86,12 +86,11 @@ from __future__ import annotations
 # on overlap (prose verbatim) — no second authors' voice may silently drift.
 from lawvm.new_zealand.spec_ledger_adapter import NZ_RULE_SPECS as _ADAPTER_RULE_SPECS
 
-from typing import Dict, FrozenSet
 
 # ``nz_*`` literals in the scoping files that are deliberately NOT believed-spec
 # witness rule ids (see the module docstring). The coverage test excludes these from
 # the denominator and asserts they never appear as catalog keys.
-NZ_NON_RULE_LITERALS: FrozenSet[str] = frozenset(
+NZ_NON_RULE_LITERALS: frozenset[str] = frozenset(
     {
         # Per-family surface_name identity fields on NZDryRunReport (not per-rule firings):
         "nz_dry_run_repeal",
@@ -164,7 +163,7 @@ NZ_NON_RULE_LITERALS: FrozenSet[str] = frozenset(
 # as). For the 16 dry-oracle rule_ids the production adapter owns authoritatively
 # (with a paired confidence tier), this dict DEFERS to the adapter's prose — see
 # `_ADAPTER_RULE_SPECS` import above (AGENTS §2.5 single-source-per-family).
-_EXTRA_NZ_RULE_SPECS: Dict[str, str] = {
+_EXTRA_NZ_RULE_SPECS: dict[str, str] = {
     # --- Dry-run kernel: surface / authorization / readiness -----------------------------
     "nz_dry_run_surface_not_effect_execution_authorization": (
         "A candidate op that is not ``effect_execution_authorization`` may never be promoted; the "
@@ -1314,7 +1313,7 @@ _EXTRA_NZ_RULE_SPECS = {
     for rule_id, believed_spec in _EXTRA_NZ_RULE_SPECS.items()
     if rule_id not in _ADAPTER_RULE_SPECS
 }
-_NZ_RULE_SPECS: Dict[str, str] = {**_EXTRA_NZ_RULE_SPECS, **_ADAPTER_RULE_SPECS}
+_NZ_RULE_SPECS: dict[str, str] = {**_EXTRA_NZ_RULE_SPECS, **_ADAPTER_RULE_SPECS}
 
 
 def get(rule_id: str) -> str:

@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import List, Literal, Optional, Tuple
+from typing import Literal
 
 from lawvm.core.legal_surface_tokens import Token, TokenTape
 from lawvm.core.reference_mention import SourceSpan
@@ -137,7 +137,7 @@ _MODAL_MARKERS: tuple[tuple[str, Polarity, Voice], ...] = (
 # prose. These role classes act as the grammatical subject of a modal.
 
 
-def _build_actor_phrases() -> Tuple[str, ...]:
+def _build_actor_phrases() -> tuple[str, ...]:
     """Union of registry phrase variants and closed role actors, longest-first.
 
     The institutional vocabulary is read READ-ONLY from the shared
@@ -150,7 +150,7 @@ def _build_actor_phrases() -> Tuple[str, ...]:
     return tuple(sorted(phrases, key=len, reverse=True))
 
 
-_ACTOR_PHRASES_LONGEST_FIRST: Tuple[str, ...] = _build_actor_phrases()
+_ACTOR_PHRASES_LONGEST_FIRST: tuple[str, ...] = _build_actor_phrases()
 
 # Token-native actor matcher (module scope). Token boundaries give the
 # word-boundary guarantee the old regex spelled out with lookarounds: "kunta"
@@ -234,7 +234,7 @@ class ActorModalFrame:
     actor_surface: str
     actor_span: SourceSpan
     modal: SurfaceModality
-    object_span: Optional[SourceSpan]
+    object_span: SourceSpan | None
     source_span: SourceSpan
     actor_status: Literal["surface_fact_only"]
     rule_id: str
@@ -272,8 +272,8 @@ class ActorModalResidual:
 class ActorModalScan:
     """The full result of scanning one text: typed frames + typed residuals."""
 
-    frames: Tuple[ActorModalFrame, ...]
-    residuals: Tuple[ActorModalResidual, ...]
+    frames: tuple[ActorModalFrame, ...]
+    residuals: tuple[ActorModalResidual, ...]
 
 
 # ---------------------------------------------------------------------------
@@ -305,8 +305,8 @@ def _is_terminator(tok: Token) -> bool:
 
 
 def _capture_object_span(
-    tokens: Tuple[Token, ...], after_index: int
-) -> Optional[Tuple[int, int]]:
+    tokens: tuple[Token, ...], after_index: int
+) -> tuple[int, int] | None:
     """Capture a trailing object surface span after the modal end token.
 
     SURFACE ONLY: the run of tokens from ``after_index`` up to (not including) the
@@ -323,7 +323,7 @@ def _capture_object_span(
         return None
     char_start = tokens[i].char_start
     limit = char_start + _MAX_OBJECT_SPAN
-    last_nonspace_end: Optional[int] = None
+    last_nonspace_end: int | None = None
     j = i
     while j < n and not _is_terminator(tokens[j]):
         tok = tokens[j]
@@ -337,7 +337,7 @@ def _capture_object_span(
     return (char_start, last_nonspace_end)
 
 
-def _on_is_necessive(tokens: Tuple[Token, ...], after_index: int) -> bool:
+def _on_is_necessive(tokens: tuple[Token, ...], after_index: int) -> bool:
     """True iff the word following a bare ``on`` is a passive necessive participle.
 
     Gates the bare ``on`` marker: only ``on`` + ``-ttava/-tava/-tävä`` ("on
@@ -363,8 +363,8 @@ def _scan_tape(tape: TokenTape, source_file: str) -> ActorModalScan:
         # No modal can fire. A lone actor is not a frame and emits no residual.
         return ActorModalScan(frames=(), residuals=())
 
-    frames: List[ActorModalFrame] = []
-    residuals: List[ActorModalResidual] = []
+    frames: list[ActorModalFrame] = []
+    residuals: list[ActorModalResidual] = []
 
     consumed_actor_idx: set[int] = set()
 
@@ -384,7 +384,7 @@ def _scan_tape(tape: TokenTape, source_file: str) -> ActorModalScan:
         if norm_token == "on" and not _on_is_necessive(tokens, modal_m.end_index):
             continue
 
-        best_actor_idx: Optional[int] = None
+        best_actor_idx: int | None = None
         for a_idx, actor_m in enumerate(actor_matches):
             if a_idx in consumed_actor_idx:
                 continue

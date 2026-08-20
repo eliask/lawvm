@@ -20,7 +20,6 @@ typed finding, never a silent no-op.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -35,8 +34,8 @@ class MaterializedProvision:
     provision_ref: str
     enacted_ir: IRNode
     conditional_ir: IRNode
-    diff_lines: Tuple[str, ...]
-    findings: Tuple[str, ...]
+    diff_lines: tuple[str, ...]
+    findings: tuple[str, ...]
     effect_execution_authorization: bool = False
 
     def __post_init__(self) -> None:
@@ -68,7 +67,7 @@ def _new_unit_node(op: CandidateOperation) -> IRNode:
     )
 
 
-def apply_candidate_op(provision_ir: IRNode, op: CandidateOperation) -> Tuple[IRNode, Optional[str]]:
+def apply_candidate_op(provision_ir: IRNode, op: CandidateOperation) -> tuple[IRNode, str | None]:
     """Apply one candidate op onto a provision IR. Returns (new_ir, finding-or-None).
 
     Structural, pure: INSERT appends the new unit; REPLACE swaps a same-label
@@ -82,7 +81,7 @@ def apply_candidate_op(provision_ir: IRNode, op: CandidateOperation) -> Tuple[IR
         return _with_children(provision_ir, new_children), None
     if action == "replace":
         replaced = False
-        out: List[IRNode] = []
+        out: list[IRNode] = []
         for ch in provision_ir.children:
             if label and ch.label == label:
                 out.append(_new_unit_node(op))
@@ -100,7 +99,7 @@ def apply_candidate_op(provision_ir: IRNode, op: CandidateOperation) -> Tuple[IR
     return provision_ir, f"unsupported structural action '{op.action}' — not materialized"
 
 
-def _with_children(node: IRNode, children: Tuple[IRNode, ...]) -> IRNode:
+def _with_children(node: IRNode, children: tuple[IRNode, ...]) -> IRNode:
     return IRNode(kind=node.kind, label=node.label, text=node.text, attrs=node.attrs, children=children)
 
 
@@ -126,8 +125,8 @@ def materialize_conditional_provision(
     — a branch may edit several provisions; this materializes one.
     """
     conditional = enacted_ir
-    diffs: List[str] = []
-    findings: List[str] = []
+    diffs: list[str] = []
+    findings: list[str] = []
     for op in branch.candidate_ops:
         if statute_id and op.target_statute_id and op.target_statute_id != statute_id:
             continue
@@ -147,7 +146,7 @@ def materialize_conditional_provision(
     )
 
 
-async def load_enacted_provision(statute_id: str, section_label: str) -> Optional[IRNode]:
+async def load_enacted_provision(statute_id: str, section_label: str) -> IRNode | None:
     """Compile a real FI statute (full amendment replay) → a section's live IR.
 
     Returns the current-version ``content`` IRNode of the section whose address

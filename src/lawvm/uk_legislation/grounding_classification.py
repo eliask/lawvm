@@ -41,7 +41,8 @@ with no usable mechanism is itself a contract violation surfaced by
 """
 from __future__ import annotations
 
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 # ── Classification values ────────────────────────────────────────────────────
 GROUNDING_SOURCE_FAITHFUL_ORACLE_ABSENT = "source_faithful_oracle_absent"

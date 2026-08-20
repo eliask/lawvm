@@ -18,7 +18,6 @@ import functools
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Set
 
 from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.payload_surface import TargetUnitKind
@@ -98,8 +97,8 @@ def _grammar_whole_section_parse(block: str) -> _GrammarWholeSectionParse:
 
     Order-preserving and de-duplicated, matching the prior regex contract.
     """
-    out: List[str] = []
-    seen: Set[str] = set()
+    out: list[str] = []
+    seen: set[str] = set()
     numeric_intervals: list[NumericSectionInterval] = []
     # lawvm-regex: owning_parser whole-section SITE anchor; section STRUCTURE handed to the shared references.sections grammar
     for m in _WHOLE_SECTION_SITE_RE.finditer(block):
@@ -133,7 +132,7 @@ def _grammar_whole_section_parse(block: str) -> _GrammarWholeSectionParse:
     )
 
 
-def _grammar_whole_section_labels(block: str) -> List[str]:
+def _grammar_whole_section_labels(block: str) -> list[str]:
     """Whole-section repeal labels in a block, enumerated by the shared grammar."""
 
     return list(_grammar_whole_section_parse(block).labels)
@@ -266,9 +265,9 @@ def _extract_kumotaan_subsection_targets(
 
 
 def _freeze_chapter_section_map(
-    mapping: Dict[Optional[str], List[str]],
+    mapping: dict[str | None, list[str]],
 ) -> tuple[tuple[str | None, tuple[str, ...]], ...]:
-    def _sort_key(item: tuple[str | None, List[str]]) -> tuple[int, str]:
+    def _sort_key(item: tuple[str | None, list[str]]) -> tuple[int, str]:
         chapter, _ = item
         return (0, "") if chapter is None else (1, chapter)
 
@@ -282,8 +281,8 @@ def kumotaan_recycle_guard_result(johto: str) -> KumotaanRecycleGuardResult:
     """Return the owned recycle-guard decision for a kumotaan clause."""
     kumotaan_labels = tuple(_extract_kumotaan_section_refs(johto))
     kumotaan_chapter_map = _extract_kumotaan_chapter_section_map(johto)
-    muutetaan_chapter_map: Dict[Optional[str], List[str]] = {}
-    recycled: Set[str] = set()
+    muutetaan_chapter_map: dict[str | None, list[str]] = {}
+    recycled: set[str] = set()
     chapter_aware = False
 
     if kumotaan_labels:
@@ -333,7 +332,7 @@ def kumotaan_recycle_guard_result(johto: str) -> KumotaanRecycleGuardResult:
 _strip_source_provenance_tail = strip_source_provenance_tail
 
 
-def _extract_muutetaan_section_refs(johto: str) -> Set[str]:
+def _extract_muutetaan_section_refs(johto: str) -> set[str]:
     """Extract whole-section labels from the muutetaan clause of a johtolause."""
     return set(_extract_muutetaan_section_refs_frozenset(johto))
 
@@ -380,7 +379,7 @@ def _extract_muutetaan_section_refs_frozenset(johto: str) -> frozenset[str]:
     return frozenset(_grammar_whole_section_labels(muutetaan_text))
 
 
-def _extract_muutetaan_chapter_section_map(johto: str) -> Dict[Optional[str], List[str]]:
+def _extract_muutetaan_chapter_section_map(johto: str) -> dict[str | None, list[str]]:
     """Extract section-level refs with chapter context from muutetaan clauses.
 
     Returns a dict mapping chapter labels to whole-section refs in the muutetaan
@@ -421,7 +420,7 @@ def _extract_muutetaan_chapter_section_map(johto: str) -> Dict[Optional[str], Li
         return {None: global_sections} if global_sections else {}
 
     # Split text into chapter-scoped blocks
-    blocks: List[tuple[Optional[str], str]] = []
+    blocks: list[tuple[str | None, str]] = []
     if markers[0].start() > 0:
         preamble = muutetaan_text[:markers[0].start()]
         blocks.append((None, preamble))
@@ -431,7 +430,7 @@ def _extract_muutetaan_chapter_section_map(johto: str) -> Dict[Optional[str], Li
         block_end = markers[i + 1].start() if i + 1 < len(markers) else len(muutetaan_text)
         blocks.append((chapter_label, muutetaan_text[block_start:block_end]))
 
-    result: Dict[Optional[str], List[str]] = {}
+    result: dict[str | None, list[str]] = {}
     for chapter_label, block_text in blocks:
         sections = _extract_sections_from_block(block_text)
         if sections:
@@ -445,7 +444,7 @@ def _extract_muutetaan_chapter_section_map(johto: str) -> Dict[Optional[str], Li
     return result
 
 
-def _extract_kumotaan_section_refs(johto: str) -> List[str]:
+def _extract_kumotaan_section_refs(johto: str) -> list[str]:
     """Extract section-level repeal references from kumotaan clauses."""
     return list(_extract_kumotaan_section_refs_tuple(johto))
 
@@ -488,7 +487,7 @@ def _extract_kumotaan_section_refs_tuple(johto: str) -> tuple[str, ...]:
     # The grammar enumerates section/range/coordination/letter-suffix structure;
     # the ``§(?!:)`` site anchor skips ``§:n``-qualified (subsection/heading)
     # refs exactly as the prior regex did.
-    sections: List[str] = _grammar_whole_section_labels(kumotaan_text)
+    sections: list[str] = _grammar_whole_section_labels(kumotaan_text)
 
     # Multi-item kumotaan lists: "1) text1, sellaisina kuin ...; sekä 2) text2, ..."
     # The provenance strip only removes the tail of the first item, losing
@@ -508,8 +507,8 @@ def _extract_kumotaan_section_refs_tuple(johto: str) -> tuple[str, ...]:
             continue
         sections.extend(_grammar_whole_section_labels(cont_text))
 
-    deduped: List[str] = []
-    seen: Set[str] = set()
+    deduped: list[str] = []
+    seen: set[str] = set()
     for sec in sections:
         if sec not in seen:
             deduped.append(sec)
@@ -518,7 +517,7 @@ def _extract_kumotaan_section_refs_tuple(johto: str) -> tuple[str, ...]:
     return tuple(deduped)
 
 
-def _extract_kumotaan_chapter_section_map(johto: str) -> Dict[Optional[str], List[str]]:
+def _extract_kumotaan_chapter_section_map(johto: str) -> dict[str | None, list[str]]:
     """Extract section-level repeal refs with chapter context from kumotaan clauses.
 
     When the kumotaan clause is chapter-scoped (e.g. "1 luvun 5 §, 2 luvun 11 §"),
@@ -559,7 +558,7 @@ def _extract_kumotaan_chapter_section_map(johto: str) -> Dict[Optional[str], Lis
         return {None: global_sections} if global_sections else {}
 
     # Split text into chapter-scoped blocks
-    blocks: List[tuple[Optional[str], str]] = []
+    blocks: list[tuple[str | None, str]] = []
     # Text before the first chapter marker (global context)
     if markers[0].start() > 0:
         preamble = kumotaan_text[:markers[0].start()]
@@ -570,7 +569,7 @@ def _extract_kumotaan_chapter_section_map(johto: str) -> Dict[Optional[str], Lis
         block_end = markers[i + 1].start() if i + 1 < len(markers) else len(kumotaan_text)
         blocks.append((chapter_label, kumotaan_text[block_start:block_end]))
 
-    result: Dict[Optional[str], List[str]] = {}
+    result: dict[str | None, list[str]] = {}
     for chapter_label, block_text in blocks:
         sections = _extract_sections_from_block(block_text)
         if sections:
@@ -657,7 +656,7 @@ def _extract_kumotaan_numeric_section_ranges(
     return tuple(dict.fromkeys(ranges))
 
 
-def _extract_sections_from_block(block_text: str) -> List[str]:
+def _extract_sections_from_block(block_text: str) -> list[str]:
     """Extract whole-section repeal labels from a single chapter block of kumotaan text."""
     return list(_extract_sections_from_block_tuple(block_text))
 
@@ -732,7 +731,7 @@ def _extract_kumotaan_item_refs(johto: str) -> tuple[KumotaanItemTarget, ...]:
     return tuple(targets)
 
 
-def _extract_kumotaan_container_refs(johto: str) -> Dict[TargetUnitKind, List[str]]:
+def _extract_kumotaan_container_refs(johto: str) -> dict[TargetUnitKind, list[str]]:
     """Extract whole-container repeal refs from kumotaan clauses.
 
     Supports simple chapter/part references such as `2 a luku` and `3 osa`.
@@ -754,10 +753,10 @@ def _extract_kumotaan_container_refs(johto: str) -> Dict[TargetUnitKind, List[st
     if len(set(statute_refs)) > 1:
         return {"chapter": [], "part": []}
 
-    out: Dict[TargetUnitKind, List[str]] = {"chapter": [], "part": []}
+    out: dict[TargetUnitKind, list[str]] = {"chapter": [], "part": []}
     for kind, suffix in (("chapter", "luku"), ("part", "osa")):
-        seen: Set[str] = set()
-        vals: List[str] = []
+        seen: set[str] = set()
+        vals: list[str] = []
         # lawvm-regex: owning_parser chapter/part container repeal recognizer (dynamic label-interpolated pattern, left inline per §1.11)
         for m in re.finditer(r'(\d+(?:\s*[a-z])?)\s+' + suffix + r'\b', kumotaan_text):
             norm = re.sub(r'\s+', '', m.group(1).strip())

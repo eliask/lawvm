@@ -40,7 +40,8 @@ authority.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, Literal, Optional, Sequence, Tuple, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
+from collections.abc import Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.phase_result import Finding
@@ -173,7 +174,7 @@ class FindingSpec:
 # FINDING_REGISTRY — the single authoritative registry
 # ---------------------------------------------------------------------------
 
-FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
+FINDING_REGISTRY: dict[str, FindingSpec] = {f.code: f for f in (
     # --- Observations (role="observation") ---
     FindingSpec("ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED", "frontend_compile",
                 "recovery", "warn", "frontend_compile",
@@ -2307,7 +2308,7 @@ def finding_codes_by_role(role: FindingRegistryRole) -> tuple[str, ...]:
     return tuple(k for k, v in FINDING_REGISTRY.items() if v.role == role)
 
 
-def get_finding_spec(code: str) -> Optional[FindingSpec]:
+def get_finding_spec(code: str) -> FindingSpec | None:
     """Look up a FindingSpec by code."""
     return FINDING_REGISTRY.get(code)
 
@@ -2385,8 +2386,8 @@ RECEIPT_BOUND_PREFIX_OF_LANDED_KIND = "APPLY.RECEIPT_BOUND_PREFIX_OF_LANDED"
 def make_bound_prefix_observation(
     *,
     op_id: str,
-    bound_path: Sequence[Tuple[str, str]],
-    landed_path: Sequence[Tuple[str, str]],
+    bound_path: Sequence[tuple[str, str]],
+    landed_path: Sequence[tuple[str, str]],
     rule_ids: Sequence[str] = (),
     source_statute: str = "",
 ) -> "Finding":
@@ -2433,7 +2434,7 @@ def make_bound_prefix_observation(
             f"'barrier' but the construction helper builds a runtime Finding, which "
             f"cannot be a barrier-kind."
         )
-    detail: Dict[str, Any] = {
+    detail: dict[str, Any] = {
         "message": (
             "Receipt boundary authorized under the receipt_prefix_equivalence rule "
             "(family presentation_cleanup): bound_target_path is a strict prefix of "

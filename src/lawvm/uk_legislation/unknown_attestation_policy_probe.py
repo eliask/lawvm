@@ -22,7 +22,7 @@ later commits per §2.6 incremental migration discipline.
 """
 from __future__ import annotations
 
-from typing import Mapping, Optional, Sequence
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.evidence_policy import (
     EVID_UNKNOWN_ATTESTATION_POLICY_FINDING_CODE,
@@ -79,9 +79,9 @@ def _empty_registry() -> EvidencePolicyRegistry:
 
 def probe_uk_unknown_attestation_policy(
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-    registry: Optional[EvidencePolicyRegistry] = None,
-    proof_rows: Optional[Sequence[Mapping[str, object]]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
+    registry: EvidencePolicyRegistry | None = None,
+    proof_rows: Sequence[Mapping[str, object]] | None = None,
     source_statute: str = "",
 ) -> tuple[AttestationPolicyGap, ...]:
     """Run the unknown-attestation-policy audit, appending a non-blocking

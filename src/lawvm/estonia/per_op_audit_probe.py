@@ -48,7 +48,8 @@ DISCIPLINE (AGENTS.md §0-§4, mirroring UK §2.9):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.core.commencement_totality_audit import (
     COMMENCEMENT_OP_WITHOUT_TEMPORAL_AUTHORIZATION,
@@ -139,14 +140,14 @@ def commencement_totality_probe_enabled() -> bool:
 
 def probe_ee_op_mutation_boundary(
     *,
-    before: Optional[IRNode],
-    after: Optional[IRNode],
+    before: IRNode | None,
+    after: IRNode | None,
     op: LegalOperation,
     op_id: str,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
     declared_recovery_prefixes: Sequence[TreePath] = (),
-) -> Optional[PerOpMutationBoundaryVerdict]:
+) -> PerOpMutationBoundaryVerdict | None:
     """Run the per-op mutation-boundary probe (D1), appending each
     ``out_of_boundary`` shortfall as a non-blocking ``CompileAdjudication``.
 
@@ -240,10 +241,10 @@ def probe_ee_op_mutation_boundary(
 
 
 def probe_ee_commencement_effect_totality(
-    ops: Optional[Sequence[LegalOperation]],
-    temporal_events: Optional[Sequence[TemporalEvent]],
+    ops: Sequence[LegalOperation] | None,
+    temporal_events: Sequence[TemporalEvent] | None,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
 ) -> tuple[Observation, ...]:
     """Run the commencement-effect totality probe (D7), appending a

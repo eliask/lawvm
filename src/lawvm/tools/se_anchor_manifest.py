@@ -99,7 +99,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
 from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
@@ -169,7 +169,7 @@ class Anchor:
     amending_sfs_id: str
     base_sfs_id: str
     version_tag: str
-    as_of: Optional[str]
+    as_of: str | None
     artifact_hash: str
     cnf_hash: str
     n_sections: int = 0
@@ -230,7 +230,7 @@ class _SEReplayScore:
     pre_text: dict[str, str]
     post_text: dict[str, str]
     penalized: frozenset[str]
-    oracle_suspect: Optional[str]
+    oracle_suspect: str | None
     status: str
 
 
@@ -309,7 +309,7 @@ def _score_se_replay(amending_sfs_id: str, *, archive: Any) -> _SEReplayScore:
     # ``temporal_mismatch`` (never a replay bug) — the ``se_data_ceiling_single_version_oracle``
     # frontier ``se-bench`` already excludes from ``structural_err``.
     oracle_version_relation = str(result.get("oracle_version_relation") or "")
-    oracle_suspect: Optional[str] = None
+    oracle_suspect: str | None = None
     if oracle_version_relation == "later" or saw_oracle_version_frontier:
         oracle_suspect = f"se_data_ceiling_single_version_oracle:{oracle_version_relation or 'frontier'}"
 
@@ -406,11 +406,11 @@ class StatuteAttribution:
         return [a for a in self.anchors if a.struct_sim >= 0.0]
 
     @property
-    def min_over_life(self) -> Optional[float]:
+    def min_over_life(self) -> float | None:
         return min((a.struct_sim for a in self.scored), default=None)
 
     @property
-    def latest_scored(self) -> Optional[float]:
+    def latest_scored(self) -> float | None:
         for a in reversed(self.anchors):
             if a.struct_sim >= 0.0:
                 return a.struct_sim

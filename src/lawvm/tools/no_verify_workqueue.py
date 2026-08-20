@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, cast
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     import argparse
@@ -72,7 +72,7 @@ def main(args: "argparse.Namespace") -> None:
     print(f"  scanned count   : {payload['scanned_count']}")
     print(f"  bucket          : {payload['bucket_label']}")
     print(f"  bucket count    : {payload['queue_count']}")
-    signal_counts: Dict[str, Any] = cast(Dict[str, Any], payload.get("source_signal_counts") or {})
+    signal_counts: dict[str, Any] = cast(dict[str, Any], payload.get("source_signal_counts") or {})
     if signal_counts:
         print(
             "  source signals  : "

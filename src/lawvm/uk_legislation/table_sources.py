@@ -5,7 +5,8 @@ import functools
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, NamedTuple, Optional, Sequence
+from typing import Any, NamedTuple
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_boundary import TreePath
@@ -351,26 +352,26 @@ _UK_FLAT_REPEAL_SCHEDULE_STRUCTURAL_CLAUSE_RE = re.compile(
 @dataclass(frozen=True)
 class _UKTableDrivenWordSubstitution:
     recognized: bool
-    original: Optional[str] = None
-    replacement: Optional[str] = None
+    original: str | None = None
+    replacement: str | None = None
     reason_code: str = ""
     match_count: int = 0
     table_index: int = -1
     row_text: str = ""
     rule_id: str = "uk_effect_corresponding_table_entry_word_substitution"
-    target: Optional[LegalAddress] = None
+    target: LegalAddress | None = None
 
 
 @dataclass(frozen=True)
 class UKTableWordSubstitutionLowering:
     recognized: bool
     skip_effect: bool
-    curr_action: Optional[str]
-    content_ir: Optional[dict[str, Any]]
-    fragment_subs: Optional[list[dict[str, str]]]
-    op_text_match: Optional[str]
-    op_text_replacement: Optional[str]
-    target: Optional[LegalAddress] = None
+    curr_action: str | None
+    content_ir: dict[str, Any] | None
+    fragment_subs: list[dict[str, str]] | None
+    op_text_match: str | None
+    op_text_replacement: str | None
+    target: LegalAddress | None = None
 
 
 @dataclass(frozen=True)
@@ -391,7 +392,7 @@ class _UKTableDrivenCorrespondingEntryMatch:
 @dataclass(frozen=True)
 class _UKRepealTableQuotedWordsTextRepeal:
     recognized: bool
-    original: Optional[str] = None
+    original: str | None = None
     additional_originals: tuple[str, ...] = ()
     rule_id: str = _UK_REPEAL_TABLE_QUOTED_WORDS_TEXT_REPEAL_RULE_ID
     reason_code: str = ""
@@ -403,11 +404,11 @@ class _UKRepealTableQuotedWordsTextRepeal:
     enactment_match_basis: str = ""
     occurrence: int = 0
     end_occurrence: int = 0
-    table_cell_selector: Optional[dict[str, Any]] = None
-    source_group_scope: Optional["_UKRepealTableSourceGroupScope"] = None
-    source_comment_witness: Optional["_UKRepealTableCommentRowDisambiguation"] = None
-    source_target_recovery: Optional["_UKRepealTableSourceTargetRecovery"] = None
-    replay_target: Optional[LegalAddress] = None
+    table_cell_selector: dict[str, Any] | None = None
+    source_group_scope: "_UKRepealTableSourceGroupScope" | None = None
+    source_comment_witness: "_UKRepealTableCommentRowDisambiguation" | None = None
+    source_target_recovery: "_UKRepealTableSourceTargetRecovery" | None = None
+    replay_target: LegalAddress | None = None
 
 
 @dataclass(frozen=True)
@@ -422,11 +423,11 @@ class _UKRepealTableQuotedWordsMatch:
     enactment_cell: str
     extent_cell: str
     enactment_match_basis: str
-    table_cell_selector: Optional[dict[str, Any]] = None
-    source_group_scope: Optional["_UKRepealTableSourceGroupScope"] = None
-    source_comment_witness: Optional["_UKRepealTableCommentRowDisambiguation"] = None
-    source_target_recovery: Optional["_UKRepealTableSourceTargetRecovery"] = None
-    replay_target: Optional[LegalAddress] = None
+    table_cell_selector: dict[str, Any] | None = None
+    source_group_scope: "_UKRepealTableSourceGroupScope" | None = None
+    source_comment_witness: "_UKRepealTableCommentRowDisambiguation" | None = None
+    source_target_recovery: "_UKRepealTableSourceTargetRecovery" | None = None
+    replay_target: LegalAddress | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -573,15 +574,15 @@ class _UKRepealTableStructuralRepeal:
     extent_cell: str = ""
     enactment_match_basis: str = ""
     broad_container_target: str = ""
-    broad_container_address: Optional[LegalAddress] = None
+    broad_container_address: LegalAddress | None = None
     mixed_word_selector: str = ""
 
 
 @dataclass(frozen=True)
 class _UKRepealTableParentChildTextRepealSplit:
     recognized: bool
-    parent_target: Optional[LegalAddress] = None
-    structural_target: Optional[LegalAddress] = None
+    parent_target: LegalAddress | None = None
+    structural_target: LegalAddress | None = None
     text_selectors: tuple[str, ...] = ()
     reason_code: str = ""
     match_count: int = 0
@@ -1001,7 +1002,7 @@ def _uk_repeal_table_multiple_quoted_words_selectors(
 def _uk_flat_repeal_schedule_quoted_words_text_repeal(
     *,
     effect: UKEffectRecord,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
 ) -> _UKRepealTableQuotedWordsTextRepeal:
     """Recover quoted-word repeal rows from flattened repeal-schedule text."""
@@ -1089,7 +1090,7 @@ def _uk_flat_repeal_schedule_quoted_words_text_repeal(
 def _uk_flat_repeal_schedule_structural_repeal(
     *,
     effect: UKEffectRecord,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
 ) -> _UKRepealTableStructuralRepeal:
     """Recover whole-provision repeal rows from flattened repeal-schedule text."""
@@ -1188,7 +1189,7 @@ def _uk_flat_repeal_schedule_structural_repeal(
     )
 
 
-def _uk_repeal_table_column_entry_text_selector(extent_cell: str) -> Optional[dict[str, Any]]:
+def _uk_repeal_table_column_entry_text_selector(extent_cell: str) -> dict[str, Any] | None:
     """Extract a singular repeal-table table-column entry without deleting its row."""
     text = " ".join((extent_cell or "").split()).strip()
     if not text or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(text):
@@ -1303,7 +1304,7 @@ def _uk_repeal_table_column_words_text_selector(
     extent_cell: str,
     *,
     original: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Select one explicitly column-scoped quoted word deletion.
 
     Repeal-table rows sometimes say ``the words “X”`` rather than ``the
@@ -1465,8 +1466,8 @@ def _uk_repeal_table_column_entry_groups(
 def _uk_repeal_table_source_column_hint(
     *,
     effect: UKEffectRecord,
-    source_root: Optional[ET._Element],
-) -> Optional[int]:
+    source_root: ET._Element | None,
+) -> int | None:
     """Read one explicit source-column witness from the addressed amendment.
 
     The repeal-table row may enumerate both columns, while a feed effect
@@ -1496,7 +1497,7 @@ def _uk_repeal_table_source_column_hint(
         return None
     source_element = source_elements[0]
     contexts: list[str] = []
-    current: Optional[ET._Element] = source_element
+    current: ET._Element | None = source_element
     for _ in range(3):
         if current is None:
             break
@@ -1525,7 +1526,7 @@ def _uk_repeal_table_grouped_column_entry_text_selector(
     extent_cell: str,
     *,
     effect: UKEffectRecord,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Extract one effect-split list item from grouped table-column entry repeals."""
     text = " ".join((extent_cell or "").split()).strip()
     if not text:
@@ -1611,9 +1612,9 @@ def _uk_repeal_table_grouped_column_entry_clause_matches_label(
 def _uk_source_entry_instruction(
     *,
     effect: UKEffectRecord,
-    source_root: Optional[ET._Element],
+    source_root: ET._Element | None,
     target: LegalAddress,
-) -> Optional[_UKRepealTableSourceEntryInstruction]:
+) -> _UKRepealTableSourceEntryInstruction | None:
     """Read one exact addressed ``omit the entry relating to ...`` source node.
 
     Effect extraction can deliberately select a broad repeal schedule when a
@@ -1726,7 +1727,7 @@ def _uk_source_entry_instruction(
     )
 
 
-def _uk_repeal_table_extent_column_index(extent_clause: str) -> Optional[int]:
+def _uk_repeal_table_extent_column_index(extent_clause: str) -> int | None:
     """Return an explicitly named repeal-table column, if the row has one."""
     match = _UK_SOURCE_ENTRY_COLUMN_RE.search(" ".join((extent_clause or "").split()))
     if match is None:
@@ -1739,9 +1740,9 @@ def _uk_repeal_table_extent_column_index(extent_clause: str) -> Optional[int]:
 def _uk_source_list_entry_instruction(
     *,
     effect: UKEffectRecord,
-    source_root: Optional[ET._Element],
+    source_root: ET._Element | None,
     target: LegalAddress,
-) -> Optional[_UKRepealTableSourceListEntryInstruction]:
+) -> _UKRepealTableSourceListEntryInstruction | None:
     """Read one child of ``omit the entries ... relating to``.
 
     Finance Act schedules often put the action and table/section context on a
@@ -1843,11 +1844,11 @@ def _uk_source_list_entry_instruction(
 def _uk_source_owned_table_entry_repeal(
     *,
     effect: UKEffectRecord,
-    source_root: Optional[ET._Element],
+    source_root: ET._Element | None,
     target: LegalAddress,
     tables: Sequence[_UKRepealExtentSourceTable],
-    source_group_scope: Optional[_UKRepealTableSourceGroupScope],
-) -> Optional[_UKRepealTableQuotedWordsTextRepeal]:
+    source_group_scope: _UKRepealTableSourceGroupScope | None,
+) -> _UKRepealTableQuotedWordsTextRepeal | None:
     """Corroborate one source-owned entry instruction with one table cell row."""
     instruction = _uk_source_entry_instruction(
         effect=effect,
@@ -2236,7 +2237,7 @@ def _uk_repeal_table_parent_child_scope_clauses(extent_clause: str) -> tuple[str
     return tuple(scoped) or (text,)
 
 
-def _uk_repeal_table_gateway_text(text: Optional[str]) -> bool:
+def _uk_repeal_table_gateway_text(text: str | None) -> bool:
     """Return true when prose points outward to a repeal extent table."""
     norm = " ".join((text or "").split()).lower()
     if not norm:
@@ -2250,7 +2251,7 @@ def _uk_repeal_table_gateway_text(text: Optional[str]) -> bool:
     )
 
 
-def _uk_repeal_schedule_source_text(text: Optional[str]) -> bool:
+def _uk_repeal_schedule_source_text(text: str | None) -> bool:
     """Return true when the extracted source itself is a repeal schedule/table."""
     norm = " ".join((text or "").split()).lower()
     if not norm:
@@ -2266,9 +2267,9 @@ def _uk_repeal_schedule_source_text(text: Optional[str]) -> bool:
 
 def _uk_repeal_extent_search_roots(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
 ) -> list[ET._Element]:
     """Select source roots that are legally relevant to repeal-table lookup."""
     search_roots: list[ET._Element] = []
@@ -2345,7 +2346,7 @@ def _uk_repeal_extent_source_tables_for_roots(
 
 def _uk_repeal_table_source_group_ref(
     effect: UKEffectRecord,
-) -> Optional[tuple[str, str, str]]:
+) -> tuple[str, str, str] | None:
     """Read one exact ``Sch. N Pt. M(K)`` source-group reference.
 
     Effects that cite several schedule provisions are deliberately left
@@ -2376,7 +2377,7 @@ def _uk_repeal_table_source_container_key(
     part_id = ""
     schedule_label = ""
     part_label = ""
-    current: Optional[ET._Element] = table
+    current: ET._Element | None = table
     while current is not None:
         tag = _tag(current).lower()
         element_id = str(current.get("id") or "")
@@ -2452,7 +2453,7 @@ def _uk_repeal_extent_source_tables_scoped_to_source_group(
     tables: tuple[_UKRepealExtentSourceTable, ...],
     *,
     effect: UKEffectRecord,
-) -> tuple[tuple[_UKRepealExtentSourceTable, ...], Optional[_UKRepealTableSourceGroupScope]]:
+) -> tuple[tuple[_UKRepealExtentSourceTable, ...], _UKRepealTableSourceGroupScope | None]:
     """Scope repeal-table lookup to one source-named schedule table group.
 
     A source group is admitted only when the effect has exactly one
@@ -2498,7 +2499,7 @@ def _uk_repeal_table_comment_row_disambiguation(
     *,
     effect: UKEffectRecord,
     matches: Sequence[_UKRepealTableQuotedWordsMatch],
-) -> Optional[tuple[_UKRepealTableQuotedWordsMatch, _UKRepealTableCommentRowDisambiguation]]:
+) -> tuple[_UKRepealTableQuotedWordsMatch, _UKRepealTableCommentRowDisambiguation] | None:
     """Use one exact quoted feed-comment witness to choose a repeated row."""
     if len(matches) <= 1:
         return None
@@ -2530,7 +2531,7 @@ def _uk_repeal_table_source_target_recovery(
     target: LegalAddress,
     affected_year: str,
     allow_foreign_year_table_reference: bool = False,
-) -> Optional[_UKRepealTableSourceTargetRecovery]:
+) -> _UKRepealTableSourceTargetRecovery | None:
     """Recover a parent table/provision only when the source names that parent.
 
     Feed extraction can expose a synthetic child (for example ``s. 98
@@ -2615,9 +2616,9 @@ def _uk_repeal_table_source_target_recovery(
 def _uk_table_driven_repeal_table_quoted_words_text_repeal(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     target: LegalAddress,
     allow_structural_definition_entry: bool = False,
 ) -> _UKRepealTableQuotedWordsTextRepeal:
@@ -2702,7 +2703,7 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
                         target=target,
                     ):
                         grouped_column_entry_clause_count += 1
-    unsupported_sentence_repeal: Optional[_UKRepealTableQuotedWordsTextRepeal] = None
+    unsupported_sentence_repeal: _UKRepealTableQuotedWordsTextRepeal | None = None
     for table_index, (table, (enactment_idx, extent_idx)) in enumerate(tables):
         rows = _uk_table_rows_with_rowspans(table)
         last_enactment_cell = ""
@@ -2767,7 +2768,7 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
                         extent_clause,
                         effect=effect,
                     )
-                grouped_word_entry_selector: Optional[dict[str, Any]] = None
+                grouped_word_entry_selector: dict[str, Any] | None = None
                 grouped_word_entry_originals: tuple[str, ...] = ()
                 if table_cell_selector is None and word_effect:
                     grouped = _uk_repeal_table_column_entry_groups(extent_clause)
@@ -2941,7 +2942,7 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
                     )
                 )
 
-    source_comment_witness: Optional[_UKRepealTableCommentRowDisambiguation] = None
+    source_comment_witness: _UKRepealTableCommentRowDisambiguation | None = None
     if len(matches) != 1:
         comment_disambiguation = _uk_repeal_table_comment_row_disambiguation(
             effect=effect,
@@ -3405,9 +3406,9 @@ def _uk_repeal_table_explicit_child_structural_targets(
 def _uk_table_driven_repeal_table_parent_child_text_repeal_split(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     target: LegalAddress,
 ) -> _UKRepealTableParentChildTextRepealSplit:
     """Resolve parent feed targets whose repeal row names child and text deletes."""
@@ -3567,9 +3568,9 @@ def _uk_table_driven_repeal_table_parent_child_text_repeal_split(
 def _uk_table_driven_repeal_table_structural_repeal(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     target: LegalAddress,
 ) -> _UKRepealTableStructuralRepeal:
     """Resolve repeal-schedule rows that exactly corroborate a provision repeal."""
@@ -4174,7 +4175,7 @@ def _uk_table_cell_mentions_target_ancestor_container_address(
     *,
     target: LegalAddress,
     affected_year: str,
-) -> Optional[LegalAddress]:
+) -> LegalAddress | None:
     """Return a typed source-owned ancestor when the feed target is a descendant.
 
     The returned address is an authority-bearing source witness.  Keeping it
@@ -4768,7 +4769,7 @@ class _UKScheduleTerminologyTableMatch:
     replacement: str
     row_text: str
     reason_code: str = ""
-    target: Optional[LegalAddress] = None
+    target: LegalAddress | None = None
 
 
 def _uk_schedule_terminology_expression(
@@ -4813,7 +4814,7 @@ def _uk_schedule_terminology_definition_term(expression: str) -> str:
 def _uk_table_driven_schedule_terminology_word_substitution(
     *,
     effect: UKEffectRecord,
-    source_root: Optional[ET._Element],
+    source_root: ET._Element | None,
     target: LegalAddress,
 ) -> _UKTableDrivenWordSubstitution:
     """Resolve a Schedule ``Existing/Substituted expression`` table row.
@@ -4872,7 +4873,7 @@ def _uk_table_driven_schedule_terminology_word_substitution(
                 continue
             original = _uk_schedule_terminology_expression(row[1], replacement=False)
             replacement = _uk_schedule_terminology_expression(row[2], replacement=True)
-            refined_target: Optional[LegalAddress] = None
+            refined_target: LegalAddress | None = None
             if (
                 target.special is None
                 and len(target.path) == 1
@@ -5065,8 +5066,8 @@ _UK_FEE_TABLE_PROVISION_KEYWORDS: tuple[str, ...] = (
 def _uk_table_driven_fee_substitution(
     *,
     effect: UKEffectRecord,
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     target: LegalAddress,
 ) -> _UKTableDrivenWordSubstitution:
     if source_root is None:
@@ -5179,8 +5180,8 @@ _COLUMN_1_2_SUBSTITUTION_RE = re.compile(
 def _uk_table_driven_corresponding_entry_word_substitution(
     *,
     effect: UKEffectRecord,
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     target: LegalAddress,
 ) -> _UKTableDrivenWordSubstitution:
     """Resolve "column 1 provision / corresponding column 2 words" source tables."""
@@ -5259,17 +5260,17 @@ def _uk_table_driven_corresponding_entry_word_substitution(
 def lower_uk_table_driven_corresponding_entry_word_substitution(
     *,
     effect: UKEffectRecord,
-    curr_action: Optional[str],
-    content_ir: Optional[dict[str, Any]],
-    fragment_subs: Optional[list[dict[str, str]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    curr_action: str | None,
+    content_ir: dict[str, Any] | None,
+    fragment_subs: list[dict[str, str]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableWordSubstitutionLowering:
     substitution = _uk_table_driven_schedule_terminology_word_substitution(
         effect=effect,
@@ -5406,7 +5407,7 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
 def _uk_table_driven_fee_target_refinements(
     *,
     effect: UKEffectRecord,
-    source_root: Optional[ET._Element],
+    source_root: ET._Element | None,
     target: LegalAddress,
 ) -> list[LegalAddress]:
     """Identify if a generic target provision matches multiple refined child targets in a fee table."""

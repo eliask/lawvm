@@ -49,7 +49,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -226,7 +226,7 @@ def claim_from_dict(row: Mapping[str, object]) -> ContingentCommencementClaim:
 
 
 def _effect_conditional_repeal_source_text(
-    effect: Any, extracted_source_text: Optional[str] = None
+    effect: Any, extracted_source_text: str | None = None
 ) -> str:
     """Best-effort source-text surface for an effect's conditional-repeal binding.
 
@@ -256,8 +256,8 @@ def _effect_conditional_repeal_source_text(
 def validate_contingent_commencement_claim(
     claim: ContingentCommencementClaim,
     *,
-    effect: Optional[Any] = None,
-    extracted_source_text: Optional[str] = None,
+    effect: Any | None = None,
+    extracted_source_text: str | None = None,
 ) -> ContingentCommencementClaimValidation:
     """Deterministically validate one contingent-commencement claim.
 

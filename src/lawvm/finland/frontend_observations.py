@@ -10,7 +10,7 @@ All emitted Finding kinds are registered in
 
 import re
 from dataclasses import replace as dc_replace
-from typing import TYPE_CHECKING, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING
 
 from lawvm.core.named_swallow import build_named_swallow_finding
 from lawvm.core.phase_result import Finding
@@ -53,8 +53,8 @@ def _target_detail_for_unit_kind(
 def _target_detail_for_op(
     op: AmendmentOp,
     *,
-    target_norm: Optional[str] = None,
-    target_chapter: Optional[str] = None,
+    target_norm: str | None = None,
+    target_chapter: str | None = None,
 ) -> dict[str, object]:
     selector = op.target_selector
     focus = selector.relative_path[0]
@@ -80,7 +80,7 @@ def _target_detail_for_op(
 
 def _selector_duplicate_key(
     op: AmendmentOp,
-) -> tuple[str, str, str, Optional[int], Optional[str], Optional[str], Optional[str]]:
+) -> tuple[str, str, str, int | None, str | None, str | None, str | None]:
     """Return the duplicate-observation key from the stored target selector."""
     selector = op.target_selector
     focus = selector.relative_path[0]
@@ -109,11 +109,11 @@ def _selector_duplicate_key(
 
 
 def _duplicate_frontend_target_observations(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     source_statute: str,
     *,
     stage: str = "frontend_ops",
-) -> List[Finding]:
+) -> list[Finding]:
     """Emit frontend findings for exact duplicate extracted targets.
 
     These are not strict failures by themselves, but they are a strong signal
@@ -121,14 +121,14 @@ def _duplicate_frontend_target_observations(
     than once. Keep the key exact: same action, address, and special target.
     """
     grouped: dict[
-        Tuple[str, str, str, Optional[int], Optional[str], Optional[str], Optional[str]],
-        List[AmendmentOp],
+        tuple[str, str, str, int | None, str | None, str | None, str | None],
+        list[AmendmentOp],
     ] = {}
     for op in ops:
         key = _selector_duplicate_key(op)
         grouped.setdefault(key, []).append(op)
 
-    findings: List[Finding] = []
+    findings: list[Finding] = []
     for key, dupes in grouped.items():
         if len(dupes) < 2:
             continue
@@ -159,12 +159,12 @@ def _duplicate_frontend_target_observations(
 
 
 def _semantic_collapse_move_or_renumber_observations(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
     source_statute: str,
     *,
     parse_result: "ClauseParseResult | None" = None,
-) -> List[Finding]:
+) -> list[Finding]:
     """Emit findings when typed renumber syntax collapses into plain operations.
 
     The coordinated same-label move family is now grammar-owned and has no
@@ -174,7 +174,7 @@ def _semantic_collapse_move_or_renumber_observations(
     """
     cleaned = re.sub(r"\s+", " ", johto or "").strip().lower()
 
-    findings: List[Finding] = []
+    findings: list[Finding] = []
 
     if "numero" not in cleaned or "mainit" not in cleaned:
         return findings
@@ -209,7 +209,7 @@ def _semantic_collapse_move_or_renumber_observations(
     if "renumber" not in johto_features or not ({"backref_singular", "backref_plural"} & set(johto_features)):
         return findings
 
-    parsed_groups: dict[Tuple[str, str, str], dict[str, int]] = {}
+    parsed_groups: dict[tuple[str, str, str], dict[str, int]] = {}
     for parsed in parsed_ops:
         if parsed.kind != "P" or not parsed.number:
             continue
@@ -224,7 +224,7 @@ def _semantic_collapse_move_or_renumber_observations(
         else:
             bucket["whole_count"] += 1
 
-    section_replace_ops: dict[Tuple[str, str], List[AmendmentOp]] = {}
+    section_replace_ops: dict[tuple[str, str], list[AmendmentOp]] = {}
     for op in ops:
         selector = op.target_selector
         focus = selector.relative_path[0]
@@ -284,10 +284,10 @@ def _semantic_collapse_move_or_renumber_observations(
 
 
 def _destinationless_move_or_relabel_observations(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
     source_statute: str,
-) -> List[Finding]:
+) -> list[Finding]:
     """Emit findings when move/relabel semantics still leave bare renumber ops.
 
     This is the residual producer-side gap the constitution wants surfaced
@@ -298,8 +298,8 @@ def _destinationless_move_or_relabel_observations(
     if "siirretään" not in cleaned and "siirret" not in cleaned:
         return []
 
-    findings: List[Finding] = []
-    seen: Set[Tuple[str, str, str, Optional[int], Optional[str], Optional[str]]] = set()
+    findings: list[Finding] = []
+    seen: set[tuple[str, str, str, int | None, str | None, str | None]] = set()
     for op in ops:
         if op.op_type != OpType.RENUMBER:
             continue
@@ -342,16 +342,16 @@ def _destinationless_move_or_relabel_observations(
 
 
 def _scope_anchor_dependence_observations(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     source_statute: str,
-) -> List[Finding]:
+) -> list[Finding]:
     """Emit frontend findings for scope/anchor-dependent target recovery.
 
     The typed Finland-local scope carrier is primary. Raw scope-provenance tags
     remain debug/compat evidence and are only used as a fallback witness source.
     """
-    seen: Set[Tuple[str, str, str, str]] = set()
-    findings: List[Finding] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    findings: list[Finding] = []
     for op in ops:
         selector = op.target_selector
         focus = selector.relative_path[0]

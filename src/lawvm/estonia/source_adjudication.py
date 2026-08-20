@@ -1,8 +1,9 @@
 """Typed Estonia oracle/source adjudication helpers."""
 from __future__ import annotations
 
-from enum import Enum
-from typing import Any, Iterable, Sequence
+from enum import StrEnum
+from typing import Any
+from collections.abc import Iterable, Sequence
 
 from lawvm.replay_adjudication import SourceAdjudication
 
@@ -10,7 +11,7 @@ from lawvm.replay_adjudication import SourceAdjudication
 EE_CORE_COMPARISON_CLASSES = frozenset({"base_is_oracle", "commensurable_delta"})
 
 
-class EESourceBasis(str, Enum):
+class EESourceBasis(StrEnum):
     """Explicit source footing for an EE replay/oracle pair."""
 
     ALGTEKST_SOURCE = "algtekst_source"

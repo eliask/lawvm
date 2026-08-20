@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from collections.abc import Sequence
 
 import lxml.etree as etree
 
@@ -71,7 +71,7 @@ class ChapterSeedDiagnostic:
 
 
 def _record_chapter_seed_diagnostic(
-    diagnostics_out: Optional[List[ChapterSeedDiagnostic]],
+    diagnostics_out: list[ChapterSeedDiagnostic] | None,
     *,
     rule_id: str,
     family: str,
@@ -103,8 +103,8 @@ def _record_chapter_seed_diagnostic(
 # ---------------------------------------------------------------------------
 
 def _find_chapter_containers_with_omissions(
-    tree: IRNode, path: Optional[List[Tuple[str, str]]] = None,
-) -> List[Tuple[List[Tuple[str, str]], IRNode]]:
+    tree: IRNode, path: list[tuple[str, str]] | None = None,
+) -> list[tuple[list[tuple[str, str]], IRNode]]:
     """Find all nodes that have both chapter and omission children.
 
     Returns list of (path_to_node, node) tuples.  The path is a list of
@@ -129,12 +129,12 @@ def _find_chapter_containers_with_omissions(
 
 def _find_chapter_containers(
     tree: IRNode,
-    path: Optional[List[Tuple[str, str]]] = None,
-) -> List[Tuple[List[Tuple[str, str]], IRNode]]:
+    path: list[tuple[str, str]] | None = None,
+) -> list[tuple[list[tuple[str, str]], IRNode]]:
     """Find body/hcontainer nodes that directly contain chapter children."""
     if path is None:
         path = []
-    results: List[Tuple[List[Tuple[str, str]], IRNode]] = []
+    results: list[tuple[list[tuple[str, str]], IRNode]] = []
     if any(child.kind == IRNodeKind.CHAPTER for child in tree.children):
         results.append((list(path), tree))
     for child in tree.children:
@@ -144,7 +144,7 @@ def _find_chapter_containers(
     return results
 
 
-def _last_chapter_label(children: Sequence[IRNode]) -> Optional[str]:
+def _last_chapter_label(children: Sequence[IRNode]) -> str | None:
     """Return the label of the last chapter node in the list, or None."""
     for child in reversed(children):
         if child.kind == IRNodeKind.CHAPTER and child.label is not None:
@@ -152,7 +152,7 @@ def _last_chapter_label(children: Sequence[IRNode]) -> Optional[str]:
     return None
 
 
-def _next_chapter_label(after_node: IRNode, all_children: Sequence[IRNode]) -> Optional[str]:
+def _next_chapter_label(after_node: IRNode, all_children: Sequence[IRNode]) -> str | None:
     """Return the label of the next chapter node after after_node."""
     found = False
     for child in all_children:
@@ -164,7 +164,7 @@ def _next_chapter_label(after_node: IRNode, all_children: Sequence[IRNode]) -> O
     return None
 
 
-def _chapter_missing_span_notice(chapter: IRNode) -> Optional[Tuple[str, str]]:
+def _chapter_missing_span_notice(chapter: IRNode) -> tuple[str, str] | None:
     """Return a textual missing-chapter span declared inside the chapter, if any."""
     section_children = [child for child in chapter.children if child.kind == IRNodeKind.SECTION]
     if not section_children:
@@ -178,10 +178,10 @@ def _chapter_missing_span_notice(chapter: IRNode) -> Optional[Tuple[str, str]]:
 
 
 def _labels_in_missing_span(
-    labels: List[str],
+    labels: list[str],
     start_label: str,
     end_label: str,
-) -> List[str]:
+) -> list[str]:
     """Filter labels to those inside a textual missing-chapter span.
 
     The textual form ``Puuttuu luvut 7-11`` is treated as the missing gap
@@ -196,9 +196,9 @@ def _labels_in_missing_span(
 
 
 def _unmaterializable_span_chapters(
-    notice_span: Tuple[str, str],
+    notice_span: tuple[str, str],
     next_label: str,
-) -> List[str]:
+) -> list[str]:
     """Numeric chapter labels in a declared abridged span.
 
     A base like Maaseutuelinkeinolaki (1990/1295) ships an abridged witness
@@ -276,7 +276,7 @@ def _numeric_labels_between(start_label: str, end_label: str) -> list[str]:
 def _record_unseeded_implicit_chapter_gaps(
     containers: list[tuple[list[tuple[str, str]], IRNode]],
     seedable: dict[str, tuple[str, IRNode]],
-    diagnostics_out: Optional[list[ChapterSeedDiagnostic]],
+    diagnostics_out: list[ChapterSeedDiagnostic] | None,
 ) -> None:
     """Record source-incomplete implicit chapter gaps witnessed by amendment bodies.
 
@@ -330,10 +330,10 @@ def _record_unseeded_implicit_chapter_gaps(
 
 
 def _chapters_in_gap(
-    seedable: Dict[str, Tuple[str, IRNode]],
-    prev_label: Optional[str],
-    next_label: Optional[str],
-) -> List[str]:
+    seedable: dict[str, tuple[str, IRNode]],
+    prev_label: str | None,
+    next_label: str | None,
+) -> list[str]:
     """Return seedable chapter labels that sort between prev and next."""
     prev_key = default_label_sort_key(prev_label) if prev_label else default_label_sort_key(None)
     # Use a very large upper bound if there's no next chapter
@@ -346,7 +346,7 @@ def _chapters_in_gap(
 
 def _rebuild_at_path(
     tree: IRNode,
-    path: List[Tuple[str, str]],
+    path: list[tuple[str, str]],
     replacement: IRNode,
 ) -> IRNode:
     """Rebuild the tree with a replacement node at the given path.
@@ -365,7 +365,7 @@ def _rebuild_at_path(
     return _tops._with_children(tree, new_children)
 
 
-def _op_targets_chapter(op: AmendmentOp, chapter_labels: Set[str]) -> bool:
+def _op_targets_chapter(op: AmendmentOp, chapter_labels: set[str]) -> bool:
     """Return True if this op targets a chapter in the given label set.
 
     An op targets a seeded chapter if:
@@ -396,10 +396,10 @@ def _op_targets_chapter(op: AmendmentOp, chapter_labels: Set[str]) -> bool:
 
 def seed_missing_chapters(
     ir: IRNode,
-    muutoslait: List[str],
+    muutoslait: list[str],
     corpus_store: CorpusStore,
-    diagnostics_out: Optional[List[ChapterSeedDiagnostic]] = None,
-) -> Tuple[IRNode, Set[ChapterSeedSkip]]:
+    diagnostics_out: list[ChapterSeedDiagnostic] | None = None,
+) -> tuple[IRNode, set[ChapterSeedSkip]]:
     """Seed missing chapters from amendment bodies for partial-base statutes.
 
     Some pre-1900 statutes have partial base XML where entire chapters are
@@ -427,7 +427,7 @@ def seed_missing_chapters(
         return ir, set()
 
     # Step 2: Collect all chapter labels present in the base.
-    base_chapter_labels: Set[str] = set()
+    base_chapter_labels: set[str] = set()
     for _path, container in containers:
         for ch in container.children:
             if ch.kind == IRNodeKind.CHAPTER and ch.label is not None:
@@ -438,7 +438,7 @@ def seed_missing_chapters(
 
     # Step 3: Scan amendments chronologically for chapters not in the base.
     # Map: chapter_label → (amendment_id, IRNode)
-    seedable: Dict[str, Tuple[str, IRNode]] = {}
+    seedable: dict[str, tuple[str, IRNode]] = {}
     for amendment_id in muutoslait:
         xml_bytes = corpus_store.read_source(amendment_id)
         if xml_bytes is None:
@@ -490,10 +490,10 @@ def seed_missing_chapters(
     # Strategy: for each container that has omissions, rebuild its children
     # list by inserting seeded chapters at sorted positions and removing
     # omission nodes that are now covered.
-    seeded_set: Set[ChapterSeedSkip] = set()
+    seeded_set: set[ChapterSeedSkip] = set()
     current_ir = ir
     for container_path, container in containers:
-        new_children: List[IRNode] = []
+        new_children: list[IRNode] = []
         container_changed = False
         for child in container.children:
             if child.kind == IRNodeKind.OMISSION:
@@ -531,7 +531,7 @@ def seed_missing_chapters(
                     # No seeds found for this gap — keep the omission.
                     new_children.append(child)
             elif child.kind == IRNodeKind.CHAPTER and child.label is not None:
-                gap_seeds: List[str] = []
+                gap_seeds: list[str] = []
                 next_label = _next_chapter_label(child, container.children)
                 notice_span = _chapter_missing_span_notice(child)
                 chapter_node = child

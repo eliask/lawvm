@@ -20,7 +20,8 @@ Design rules
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING
+from collections.abc import Mapping
 
 from lawvm.core.compile_metadata import CompileMetadata
 
@@ -52,10 +53,10 @@ class CompileMetadataVerification:
     """
 
     has_metadata: bool
-    metadata: Optional[CompileMetadata]
-    graph_snapshot_exists: Optional[bool]
-    matches_expected_profile: Optional[bool]
-    matches_expected_policy: Optional[bool]
+    metadata: CompileMetadata | None
+    graph_snapshot_exists: bool | None
+    matches_expected_profile: bool | None
+    matches_expected_policy: bool | None
     errors: tuple[str, ...]
 
     @property
@@ -67,9 +68,9 @@ class CompileMetadataVerification:
 def verify_artifact_metadata(
     metadata: Mapping[str, str],
     *,
-    graph_store: "Optional[GraphStore]" = None,
-    expected_strict_profile_fingerprint: Optional[str] = None,
-    expected_evidence_policy_fingerprint: Optional[str] = None,
+    graph_store: "GraphStore | None" = None,
+    expected_strict_profile_fingerprint: str | None = None,
+    expected_evidence_policy_fingerprint: str | None = None,
 ) -> CompileMetadataVerification:
     """Verify a persisted artifact's metadata fields.
 
@@ -107,7 +108,7 @@ def verify_artifact_metadata(
         )
 
     # Parse into CompileMetadata
-    parsed: Optional[CompileMetadata] = None
+    parsed: CompileMetadata | None = None
     try:
         parsed = CompileMetadata.from_metadata_dict(metadata)
     except (ValueError, TypeError) as exc:
@@ -122,7 +123,7 @@ def verify_artifact_metadata(
         )
 
     # Graph snapshot existence check
-    graph_snapshot_exists: Optional[bool] = None
+    graph_snapshot_exists: bool | None = None
     if graph_store is not None and parsed is not None:
         graph_snapshot_exists = graph_store.snapshot_exists(parsed.provenance_graph_hash)
         if not graph_snapshot_exists:
@@ -132,7 +133,7 @@ def verify_artifact_metadata(
             )
 
     # Profile fingerprint check
-    matches_expected_profile: Optional[bool] = None
+    matches_expected_profile: bool | None = None
     if expected_strict_profile_fingerprint is not None and parsed is not None:
         matches_expected_profile = (
             parsed.strict_profile_fingerprint == expected_strict_profile_fingerprint
@@ -145,7 +146,7 @@ def verify_artifact_metadata(
             )
 
     # Evidence policy fingerprint check
-    matches_expected_policy: Optional[bool] = None
+    matches_expected_policy: bool | None = None
     if expected_evidence_policy_fingerprint is not None and parsed is not None:
         matches_expected_policy = (
             parsed.evidence_policy_fingerprint == expected_evidence_policy_fingerprint

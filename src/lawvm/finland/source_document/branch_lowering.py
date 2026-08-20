@@ -25,7 +25,6 @@ waist), not merely documented.
 """
 from __future__ import annotations
 
-from typing import Tuple
 
 from lawvm.core.branch_authority import (
     DRAFT_AUTHORITY,
@@ -49,9 +48,9 @@ PROPOSAL_AUTHORIZATION_STATUS = "proposal"
 # A non-replay-authorized ExecutionAuthorization MUST list what would be needed
 # to authorize it (``validate_execution_authorization``): enactment through the
 # enactment lane, not this projector.
-_PROPOSAL_REQUIRED_PROOFS: Tuple[str, ...] = ("enactment_through_enactment_lane",)
+_PROPOSAL_REQUIRED_PROOFS: tuple[str, ...] = ("enactment_through_enactment_lane",)
 _PROPOSAL_SAFE_DEFAULT = "project_as_would_change_view_but_never_replay_a_proposal"
-_PROPOSAL_FORBIDDEN_SHORTCUTS: Tuple[str, ...] = (
+_PROPOSAL_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "treat_proposal_candidate_op_as_enacted_replay_input",
 )
 
@@ -77,7 +76,7 @@ def _parse_provision_ref(target_provision_ref: str) -> LegalAddress:
     ref = target_provision_ref.strip()
     if not ref:
         return LegalAddress(path=())
-    path: list[Tuple[str, str]] = []
+    path: list[tuple[str, str]] = []
     for element in ref.split("/"):
         if ":" not in element:
             raise ValueError(

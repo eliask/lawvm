@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from enum import Enum
-from typing import Callable, Dict, List, Mapping, Optional, Set
+from enum import StrEnum
+from collections.abc import Callable, Mapping
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.contracts import WireValue
@@ -55,7 +55,7 @@ FI_ROUTE_REJECTION_TITLE_OTHER_STATUTE_RULE_ID = "fi.route_rejection.title_targe
 FI_ROUTE_REJECTION_CITATION_MISMATCH_RULE_ID = "fi.route_rejection.citation_mismatch"
 
 
-class RouteRejectionBranch(str, Enum):
+class RouteRejectionBranch(StrEnum):
     """Stable sub-branch for route rejections that share one finding kind."""
 
     NUM_COLLISION = "num_collision"
@@ -156,9 +156,9 @@ class ProcessRouteRejectionContext:
     source_model: AmendmentSourceModel
     route_reason: str
     route_target_amendment_id: str
-    strict_profile: Optional[StrictProfile]
+    strict_profile: StrictProfile | None
     replay_mode: str
-    lo_ops_out: Optional[List[_LegalOperation]]
+    lo_ops_out: list[_LegalOperation] | None
     vts_skipped_targets: list[VtsSkippedTarget]
     commencement_expiry_override_notes: list[EffectLifecycleOverride]
     effect_relation_signals: list[EffectRelationSignal]
@@ -169,7 +169,7 @@ class ProcessRouteRejectionContext:
     # operation's expiry; rewriting only the operation source leaves a stale
     # event with the old event id in the stream and makes product assembly
     # reject the later, corrected carrier as a conflicting duplicate.
-    temporal_events_out: Optional[list[TemporalEvent]] = None
+    temporal_events_out: list[TemporalEvent] | None = None
 
     def _cited_statute_phrase(self) -> str:
         """Name the statute(s) the johtolause actually cites, for diagnostics.
@@ -468,7 +468,7 @@ class ProcessRouteRejectionContext:
         fallback_effective = expiry_override.fallback_effective
         if target_mid == self.amendment_id:
             return
-        chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = (
+        chapter_section_map: dict[str | None, set[str]] | None = (
             {
                 _norm_num_token(expiry_override.chapter): {
                     _norm_num_token(label) for label in (labels or ())

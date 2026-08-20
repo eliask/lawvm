@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -27,11 +27,11 @@ def append_source_carried_table_entry_paragraph_observation(
     target_ref: str,
     fragment_rule_ids: tuple[str, ...],
     primary: dict[str, Any],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    op_text_match: str | None,
+    op_text_replacement: str | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     if UK_SOURCE_CARRIED_TABLE_ENTRY_PARAGRAPH_RULE_ID not in fragment_rule_ids:
         return
@@ -133,12 +133,12 @@ def _parenthesize_flat_source_subparagraph_labels(text: str) -> str:
 
 def _source_carried_table_entry_paragraph_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     target_ref: str,
     target: LegalAddress,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Resolve child paragraph substitutions under a source-named table entry.
 
     The effect feed can name only a broad schedule table, while the affecting

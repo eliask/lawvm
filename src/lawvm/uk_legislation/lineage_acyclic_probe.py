@@ -16,7 +16,7 @@ same env flag, same adjudication detail payload shape.
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_events import MutationEvent
@@ -51,11 +51,11 @@ _PROBE_SPEC = ProbeSpec(
 
 
 def probe_uk_lineage_acyclic(
-    mutation_events: Optional[Sequence[MutationEvent]],
+    mutation_events: Sequence[MutationEvent] | None,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
-) -> Optional[LineageAcyclicityResult]:
+) -> LineageAcyclicityResult | None:
     """Run the lineage-acyclicity probe, appending each detected cycle as a
     non-blocking ``CompileAdjudication``.
 

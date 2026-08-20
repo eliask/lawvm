@@ -5,7 +5,7 @@ from __future__ import annotations
 from lxml import etree as ET
 import time
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.uk_legislation.effects import (
     UKEffectRecord,
@@ -29,9 +29,9 @@ from lawvm.uk_legislation.source_context import (
 @dataclass(frozen=True)
 class EffectSourceSelection:
     source_context: UKAffectingSourceContext
-    extracted_el: Optional[ET._Element]
+    extracted_el: ET._Element | None
     source_required_for_replay: bool
-    payload_element: Optional[ET._Element] = None
+    payload_element: ET._Element | None = None
 
 
 class ExtractedTagAndText(NamedTuple):
@@ -64,7 +64,7 @@ def source_context_for_effect(
     source_required_for_replay: bool,
     archive: Any,
     extraction_cache: dict[str, UKAffectingSourceContext],
-    effect_diagnostics_out: Optional[list[dict[str, Any]]],
+    effect_diagnostics_out: list[dict[str, Any]] | None,
     current_xml_loader=get_affecting_act_xml_from_archive,
     provision_extractor=extract_provision_element_from_bytes,
 ) -> UKAffectingSourceContext:
@@ -119,11 +119,11 @@ def select_source_for_effect(
     applicability_mode: str,
     extraction_cache: dict[str, UKAffectingSourceContext],
     enacted_extraction_cache: dict[str, UKAffectingSourceContext],
-    effect_diagnostics_out: Optional[list[dict[str, Any]]],
+    effect_diagnostics_out: list[dict[str, Any]] | None,
     current_xml_loader=get_affecting_act_xml_from_archive,
     enacted_xml_loader=get_affecting_act_enacted_xml_from_archive,
     provision_extractor=extract_provision_element_from_bytes,
-    source_phase_timings_out: Optional[dict[str, float]] = None,
+    source_phase_timings_out: dict[str, float] | None = None,
 ) -> EffectSourceSelection:
     phase_t0 = time.perf_counter()
 
@@ -192,7 +192,7 @@ def select_source_for_effect(
     )
 
 
-def extracted_tag_and_text(el: Optional[ET._Element]) -> ExtractedTagAndText:
+def extracted_tag_and_text(el: ET._Element | None) -> ExtractedTagAndText:
     if el is None:
         return ExtractedTagAndText(None, "")
     return ExtractedTagAndText(

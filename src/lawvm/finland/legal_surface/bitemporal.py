@@ -54,7 +54,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core.ir import IRNode
 from lawvm.finland.references.broken_detection import (
@@ -170,7 +170,7 @@ class PitCache:
     def __init__(self, cap: int = _PIT_CACHE_DEFAULT_CAP) -> None:
         # Value is a 1-tuple wrapper so a cached ``None`` (failed materialization)
         # is distinguishable from "key absent". OrderedDict gives O(1) LRU.
-        self._store: OrderedDict[tuple[str, str], tuple[Optional[IRNode]]] = (
+        self._store: OrderedDict[tuple[str, str], tuple[IRNode | None]] = (
             OrderedDict()
         )
         self._cap = cap if cap > 0 else _PIT_CACHE_DEFAULT_CAP
@@ -182,8 +182,8 @@ class PitCache:
         self,
         statute_id: str,
         on: date,
-        compute: Callable[[str, date], Optional[IRNode]],
-    ) -> Optional[IRNode]:
+        compute: Callable[[str, date], IRNode | None],
+    ) -> IRNode | None:
         key = (statute_id, on.isoformat())
         cached = self._store.get(key)
         if cached is not None:
@@ -219,7 +219,7 @@ class PitCache:
 
 # The process-local singleton: one per worker process (ProcessPoolExecutor) or
 # one for an in-process scan. Lazily reused so reuse survives across statutes.
-_PROCESS_PIT_CACHE: Optional[PitCache] = None
+_PROCESS_PIT_CACHE: PitCache | None = None
 
 
 def process_pit_cache() -> PitCache:
@@ -230,7 +230,7 @@ def process_pit_cache() -> PitCache:
     return _PROCESS_PIT_CACHE
 
 
-def cached_tree_as_of(inner: TreeAsOf, cache: Optional[PitCache] = None) -> TreeAsOf:
+def cached_tree_as_of(inner: TreeAsOf, cache: PitCache | None = None) -> TreeAsOf:
     """Wrap a ``TreeAsOf`` so each (statute_id, as_of) materializes at most once.
 
     ``cache`` defaults to the process-local singleton (so reuse survives across
@@ -239,7 +239,7 @@ def cached_tree_as_of(inner: TreeAsOf, cache: Optional[PitCache] = None) -> Tree
     """
     pit = cache if cache is not None else process_pit_cache()
 
-    def _cached(statute_id: str, on: date) -> Optional[IRNode]:
+    def _cached(statute_id: str, on: date) -> IRNode | None:
         return pit.get_or_compute(statute_id, on, inner)
 
     return _cached
@@ -260,7 +260,7 @@ def cached_tree_as_of(inner: TreeAsOf, cache: Optional[PitCache] = None) -> Tree
 
 
 def legal_pit_tree_as_of(
-    store: "CorpusStore", *, cache: Optional[PitCache] = None
+    store: "CorpusStore", *, cache: PitCache | None = None
 ) -> TreeAsOf:
     """Build a ``TreeAsOf`` over the real ``legal_pit`` point-in-time replay.
 
@@ -276,7 +276,7 @@ def legal_pit_tree_as_of(
     process-global singleton so reuse survives across statutes.
     """
 
-    def _replay(statute_id: str, on: date) -> Optional[IRNode]:
+    def _replay(statute_id: str, on: date) -> IRNode | None:
         try:
             from lawvm.finland.replay_entrypoint import replay_xml
             from lawvm.finland.replay_request import ReplayXmlRequest
@@ -305,7 +305,7 @@ def legal_pit_tree_as_of(
 # ---------------------------------------------------------------------------
 
 
-def citation_anchor_for_statute(citing_statute_id: str) -> Optional[date]:
+def citation_anchor_for_statute(citing_statute_id: str) -> date | None:
     """Coarse lower-bound citation date for a citing statute.
 
     A citation cannot have been written before the citing statute existed, so we
@@ -328,7 +328,7 @@ def citation_anchor_for_statute(citing_statute_id: str) -> Optional[date]:
 
 def _anchor_mentions(
     mentions: list["ReferenceMention"],
-    anchor: Optional[date],
+    anchor: date | None,
 ) -> list["ReferenceMention"]:
     """Stamp a citation-start anchor onto mentions whose interval start is open.
 
@@ -374,7 +374,7 @@ class StatuteScanResult:
     mentions_checked: int
     findings: tuple[BrokenReferenceFinding, ...]
     unavailable: tuple[BrokenCheckUnavailable, ...]
-    error: Optional[str] = None
+    error: str | None = None
 
 
 @dataclass
@@ -420,7 +420,7 @@ class BrokenRefReport:
 # ---------------------------------------------------------------------------
 
 
-def _resolved_body(store: "CorpusStore", sid: str) -> Optional[bytes]:
+def _resolved_body(store: "CorpusStore", sid: str) -> bytes | None:
     """Best available body XML for reference extraction (archive-only, no replay).
 
     Delegates to :func:`read_reference_body`: prefer the consolidated oracle (the
@@ -439,7 +439,7 @@ def scan_one_statute(
     *,
     tree_as_of: TreeAsOf,
     provision_present: ProvisionPresent,
-    current_as_of: Optional[date] = None,
+    current_as_of: date | None = None,
 ) -> StatuteScanResult:
     """Scan one citing statute for dangling cross-statute citations.
 
@@ -527,9 +527,9 @@ def scan_broken_references(
     statute_ids: list[str],
     store: "CorpusStore",
     *,
-    tree_as_of: Optional[TreeAsOf] = None,
-    provision_present: Optional[ProvisionPresent] = None,
-    current_as_of: Optional[date] = None,
+    tree_as_of: TreeAsOf | None = None,
+    provision_present: ProvisionPresent | None = None,
+    current_as_of: date | None = None,
 ) -> BrokenRefReport:
     """Corpus bitemporal broken-reference scan over ``statute_ids``.
 
@@ -656,8 +656,8 @@ class LifecycleCache:
             _extract_title_and_date,
         )
 
-        valid_from: Optional[date] = None
-        valid_to: Optional[date] = None
+        valid_from: date | None = None
+        valid_to: date | None = None
         saw_any = False
 
         try:
@@ -690,7 +690,7 @@ class LifecycleCache:
 
 
 def oracle_lifecycle_lookup(
-    store: "CorpusStore", *, cache: Optional[LifecycleCache] = None
+    store: "CorpusStore", *, cache: LifecycleCache | None = None
 ) -> LifecycleLookup:
     """Build a ``LifecycleLookup`` reading each act's in-force window from the corpus.
 
@@ -707,7 +707,7 @@ def oracle_lifecycle_lookup(
 def lifecycle_lookup_from_artifact(
     artifact_path: str | Path,
     *,
-    fallback: Optional[LifecycleLookup] = None,
+    fallback: LifecycleLookup | None = None,
 ) -> LifecycleLookup:
     """Build a ``LifecycleLookup`` from the pre-built statute-name registry artifact.
 
@@ -840,7 +840,7 @@ def default_lifecycle_lookup(store: "CorpusStore") -> LifecycleLookup:
 # Injected access to a statute's CURRENT consolidated body bytes (archive-only,
 # no replay). Defaults to ``corpus_lints._read_body`` over the store; tests
 # inject a fake so the default mode is testable without a corpus.
-BodyFor = Callable[[str], Optional[bytes]]
+BodyFor = Callable[[str], bytes | None]
 """``(statute_id) -> current consolidated body XML, or None if unavailable.``"""
 
 # Injected SCOPE predicate: does this citer have a real consolidated text-state
@@ -939,8 +939,8 @@ class CurrentStateScanResult:
     mentions_checked: int
     findings: tuple[CurrentStateFinding, ...]
     unavailable: tuple[CurrentStateUnavailable, ...]
-    error: Optional[str] = None
-    skipped: Optional[CurrentStateSkipped] = None
+    error: str | None = None
+    skipped: CurrentStateSkipped | None = None
     self_refs_excluded: int = 0
     # Statute-lifecycle layer (registry/oracle-driven, no replay): the cited ACT
     # itself was repealed / not-yet-in-force at the citing date. Orthogonal to the
@@ -1025,8 +1025,8 @@ def _provision_ref_to_address_path(ref: "ProvisionRef"):
 
     if not ref.section_label:
         return None
-    subsection: Optional[int] = None
-    item: Optional[int] = None
+    subsection: int | None = None
+    item: int | None = None
     depth = 1
     if ref.subsection_num is not None:
         if ref.subsection_num < 1:
@@ -1116,7 +1116,7 @@ def _default_body_for(store: "CorpusStore") -> BodyFor:
     """
     from lawvm.finland.legal_surface.corpus_lints import _read_body
 
-    def _body(statute_id: str) -> Optional[bytes]:
+    def _body(statute_id: str) -> bytes | None:
         return _read_body(store, statute_id)  # type: ignore[arg-type]
 
     return _body
@@ -1126,9 +1126,9 @@ def scan_one_statute_current_state(
     sid: str,
     store: "CorpusStore",
     *,
-    body_for: Optional[BodyFor] = None,
-    in_scope: Optional[InScope] = None,
-    lifecycle_of: Optional[LifecycleLookup] = None,
+    body_for: BodyFor | None = None,
+    in_scope: InScope | None = None,
+    lifecycle_of: LifecycleLookup | None = None,
 ) -> CurrentStateScanResult:
     """Scan one citing statute for citations absent in the target's CURRENT text-state.
 
@@ -1321,9 +1321,9 @@ def scan_current_state(
     statute_ids: list[str],
     store: "CorpusStore",
     *,
-    body_for: Optional[BodyFor] = None,
-    in_scope: Optional[InScope] = None,
-    lifecycle_of: Optional[LifecycleLookup] = None,
+    body_for: BodyFor | None = None,
+    in_scope: InScope | None = None,
+    lifecycle_of: LifecycleLookup | None = None,
 ) -> CurrentStateReport:
     """Corpus current-state (no-replay) broken-reference scan over ``statute_ids``.
 

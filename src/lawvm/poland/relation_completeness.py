@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.poland.checkpoints import (
     PLConsolidatedCheckpoint,

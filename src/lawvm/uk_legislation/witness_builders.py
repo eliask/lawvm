@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from lxml import etree as ET
-from typing import TYPE_CHECKING, Optional, Sequence
+from typing import TYPE_CHECKING
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalOperation, TextPatchSpec
 from lawvm.core.semantic_types import TextPatchKindEnum
@@ -129,8 +130,8 @@ def _uk_effect_witness(effect: UKEffectRecord, *, authority_layer: str) -> UKEff
 def _uk_extraction_witness(
     effect: UKEffectRecord,
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     metadata_fallback_used: bool,
     source_authority_layer: str = "",
 ) -> UKProvisionExtractionWitness:
@@ -178,13 +179,13 @@ def _uk_target_expansion_witness(
 
 def _uk_text_rewrite_spec(
     *,
-    fragment_subs: Optional[list[dict[str, str]]],
-    text_patch: Optional[TextPatchSpec],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    fragment_subs: list[dict[str, str]] | None,
+    text_patch: TextPatchSpec | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
     op_text_end_occurrence: int = 0,
-) -> Optional[UKTextRewriteSpec]:
+) -> UKTextRewriteSpec | None:
     if fragment_subs:
         primary = fragment_subs[0]
         occurrence = int(str(primary.get("occurrence") or op_text_occurrence or "0"))
@@ -228,11 +229,11 @@ def _uk_text_rewrite_spec(
 
 
 def _uk_insertion_anchor_witness(
-    preceding_eid: Optional[str],
+    preceding_eid: str | None,
     *,
-    following_eid: Optional[str] = None,
+    following_eid: str | None = None,
     anchor_source: str = "effect_comments_after_clause",
-) -> Optional[UKInsertionAnchorWitness]:
+) -> UKInsertionAnchorWitness | None:
     if not preceding_eid and not following_eid:
         return None
     return UKInsertionAnchorWitness(

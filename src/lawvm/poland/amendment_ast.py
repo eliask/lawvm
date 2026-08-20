@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Optional
 
 from lawvm.core.scope_confidence import ScopeConfidence
 from lawvm.poland.drafting_rules import PLDraftingPolicyId
@@ -93,7 +92,7 @@ class PLTargetRef:
 
     kind: PLTargetKind
     label: str
-    parent: Optional["PLTargetRef"] = None
+    parent: "PLTargetRef" | None = None
     source_text: str = ""
 
     def __post_init__(self) -> None:
@@ -148,7 +147,7 @@ class PLTextPayload:
     """Quoted or structural replacement payload owned by the AST."""
 
     text: str
-    source_span: Optional[PLSourceSpan] = None
+    source_span: PLSourceSpan | None = None
     normalized: bool = False
 
     def __post_init__(self) -> None:
@@ -168,7 +167,7 @@ class PLTextEdit:
     """One exact text edit in a source-enumerated edit family."""
 
     old_text: PLTextPayload
-    new_text: Optional[PLTextPayload] = None
+    new_text: PLTextPayload | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.old_text, PLTextPayload) or not self.old_text.text:
@@ -199,7 +198,7 @@ class PLCompoundMember:
     target: PLTargetRef
     payload: PLTextPayload
     source_text: str
-    source_span: Optional[PLSourceSpan] = None
+    source_span: PLSourceSpan | None = None
 
     def __post_init__(self) -> None:
         if not self.member_id.strip():
@@ -230,7 +229,7 @@ class PLTargetListMember:
     member_id: str
     target: PLTargetRef
     source_text: str
-    source_span: Optional[PLSourceSpan] = None
+    source_span: PLSourceSpan | None = None
 
     def __post_init__(self) -> None:
         if not self.member_id.strip():
@@ -316,13 +315,13 @@ class PLCompoundOperation:
     target: PLTargetRef
     source_text: str
     rule_id: str
-    source_span: Optional[PLSourceSpan] = None
-    scope_confidence: Optional[PLScopeConfidence] = None
-    anchor: Optional[PLTargetRef] = None
-    payload: Optional[PLTextPayload] = None
-    old_text: Optional[PLTextPayload] = None
-    new_text: Optional[PLTextPayload] = None
-    destination: Optional[PLTargetRef] = None
+    source_span: PLSourceSpan | None = None
+    scope_confidence: PLScopeConfidence | None = None
+    anchor: PLTargetRef | None = None
+    payload: PLTextPayload | None = None
+    old_text: PLTextPayload | None = None
+    new_text: PLTextPayload | None = None
+    destination: PLTargetRef | None = None
 
     def __post_init__(self) -> None:
         if not self.operation_id.strip():
@@ -409,19 +408,19 @@ class PLAmendmentInstruction:
 
     instruction_id: str
     kind: PLInstructionKind
-    target: Optional[PLTargetRef]
+    target: PLTargetRef | None
     source_work_id: str
     target_work_id: str
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     rule_id: str
-    scope_confidence: Optional[PLScopeConfidence] = None
-    anchor: Optional[PLTargetRef] = None
-    payload: Optional[PLTextPayload] = None
-    old_text: Optional[PLTextPayload] = None
-    new_text: Optional[PLTextPayload] = None
+    scope_confidence: PLScopeConfidence | None = None
+    anchor: PLTargetRef | None = None
+    payload: PLTextPayload | None = None
+    old_text: PLTextPayload | None = None
+    new_text: PLTextPayload | None = None
     text_edits: tuple[PLTextEdit, ...] = ()
-    destination: Optional[PLTargetRef] = None
+    destination: PLTargetRef | None = None
     members: tuple[PLCompoundMember, ...] = ()
     target_members: tuple[PLTargetListMember, ...] = ()
     target_citation_boundaries: tuple[PLTargetCitationBoundary, ...] = ()
@@ -547,7 +546,7 @@ class PLParserResidual:
     source_work_id: str
     target_work_id: str
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     rule_id: str
     reason: str
     maximum_claim: str = "no replay operation authorized"
@@ -585,8 +584,8 @@ class PLAmendmentParseResult:
     source_work_id: str
     target_work_id: str
     source_text: str
-    instruction: Optional[PLAmendmentInstruction] = None
-    residual: Optional[PLParserResidual] = None
+    instruction: PLAmendmentInstruction | None = None
+    residual: PLParserResidual | None = None
     disposition: PLParserDisposition = PLParserDisposition.RESIDUAL
 
     def __post_init__(self) -> None:
@@ -622,15 +621,15 @@ class PLSourceClause:
     source_work_id: str
     target_work_id: str
     text: str
-    span: Optional[PLSourceSpan] = None
+    span: PLSourceSpan | None = None
     article_label: str = ""
-    scope: Optional[PLTargetRef] = None
+    scope: PLTargetRef | None = None
     # Structural ELI heading for this source unit.  This is separate from
     # ``article_label`` because a paragraph leaf is nested below an article
     # but carries its own ``§ N`` heading; the parser may use this witness to
     # exclude the source heading from the target chain without re-scanning
     # raw prose for authority.
-    source_heading: Optional[PLTargetRef] = None
+    source_heading: PLTargetRef | None = None
 
     def __post_init__(self) -> None:
         if not self.source_work_id.strip():
@@ -665,7 +664,7 @@ class PLAmendmentProgram:
     source_work_id: str
     target_work_id: str
     source_article: str
-    declared_scope: Optional[PLTargetRef]
+    declared_scope: PLTargetRef | None
     changes: tuple[PLAmendmentInstruction, ...]
     residuals: tuple[PLParserResidual, ...]
     source_spans: tuple[PLSourceSpan, ...] = ()

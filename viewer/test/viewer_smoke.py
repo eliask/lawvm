@@ -8,7 +8,7 @@ package's pinned build is absent. Not wired into ci.sh (needs Playwright);
 run it manually after any viewer change.
 """
 
-from typing_extensions import override
+from typing import override
 import glob
 import hashlib
 import importlib

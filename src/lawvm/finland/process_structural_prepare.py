@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from lawvm.contracts import WireValue
 from lawvm.core.filter_result import FilterResult, RejectedItem
@@ -80,7 +80,7 @@ class ProcessStructuralPrepareContext:
     amendment_id: str
     target_statute: str
     ops: list[AmendmentOp]
-    chapter_seed_skip: Optional[set[ChapterSeedSkipInput]]
+    chapter_seed_skip: set[ChapterSeedSkipInput] | None
     restructure_plans: list[StructuralTransformPlan]
     elaboration_observations: list[dict[str, object]]
     replay_print: ReplayPrint

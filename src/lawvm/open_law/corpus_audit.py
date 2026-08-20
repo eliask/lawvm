@@ -6,7 +6,6 @@ import json
 import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Tuple
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow, CorpusOperationEvidenceRow, CorpusRowStatus
@@ -45,7 +44,7 @@ class OpenLawOperationAuditRow:
     action_path: str
     op_id: str
     action: str
-    codify_path: Tuple[str, ...]
+    codify_path: tuple[str, ...]
     xml_path: str
     audit_status: str
     expire_date: str = ""
@@ -53,14 +52,14 @@ class OpenLawOperationAuditRow:
     changed_path_count: int = 0
     unexplained_path_count: int = 0
     publication_reproducible: bool = True
-    findings: Tuple[OpenLawFinding, ...] = ()
+    findings: tuple[OpenLawFinding, ...] = ()
 
 
 @dataclass(frozen=True)
 class OpenLawCorpusAuditReport:
     """Full corpus audit report."""
 
-    operation_rows: Tuple[OpenLawOperationAuditRow, ...]
+    operation_rows: tuple[OpenLawOperationAuditRow, ...]
     summary: dict[str, int]
 
 
@@ -91,8 +90,8 @@ def audit_maryland_transition(
 
 
 def _apply_failed_codification_gate(
-    rows: Tuple[OpenLawOperationAuditRow, ...],
-) -> Tuple[OpenLawOperationAuditRow, ...]:
+    rows: tuple[OpenLawOperationAuditRow, ...],
+) -> tuple[OpenLawOperationAuditRow, ...]:
     """Attach the named failed-codification-source-bug lane to failed rows.
 
     A codify instruction that failed to apply already carries a specific,
@@ -116,9 +115,9 @@ def _apply_failed_codification_gate(
 
 
 def _apply_reproducibility_gate(
-    rows: Tuple[OpenLawOperationAuditRow, ...],
+    rows: tuple[OpenLawOperationAuditRow, ...],
     after_metadata: MarylandPublicationMetadata,
-) -> Tuple[OpenLawOperationAuditRow, ...]:
+) -> tuple[OpenLawOperationAuditRow, ...]:
     """Mark snapshot comparisons against non-reproducible publications.
 
     Open Law outputs are reproducible from ``law-xml`` only when the publication
@@ -242,12 +241,12 @@ def _audit_action_operations(
     before_branch: str,
     after_branch: str,
     action_path: str,
-    ops: Tuple[OpenLawOperation, ...],
+    ops: tuple[OpenLawOperation, ...],
     *,
     strict: bool,
-) -> Tuple[OpenLawOperationAuditRow, ...]:
+) -> tuple[OpenLawOperationAuditRow, ...]:
     rows: list[OpenLawOperationAuditRow] = []
-    grouped_ops: dict[tuple[str, Tuple[str, ...]], list[tuple[OpenLawOperation, OpenLawFilePlan]]] = {}
+    grouped_ops: dict[tuple[str, tuple[str, ...]], list[tuple[OpenLawOperation, OpenLawFilePlan]]] = {}
     for op in ops:
         if op.action is OpenLawAction.EXPIRE:
             rows.append(_lifecycle_lane_row(before_branch, after_branch, action_path, op))
@@ -332,7 +331,7 @@ def _read_snapshot_xml(
 def _audit_snapshots(
     before_xml: str,
     after_xml: str,
-    ops: Tuple[OpenLawOperation, ...],
+    ops: tuple[OpenLawOperation, ...],
     plan: OpenLawFilePlan,
     *,
     strict: bool,
@@ -357,7 +356,7 @@ def _audit_metadata_operation(
     op: OpenLawOperation,
     plan: OpenLawFilePlan,
     *,
-    companion_ops: Tuple[OpenLawOperation, ...] | None = None,
+    companion_ops: tuple[OpenLawOperation, ...] | None = None,
     strict: bool,
 ) -> OpenLawOperationAuditRow:
     before_xml = _read_snapshot_xml(repos, before_branch, plan.xml_path, before_branch, after_branch, action_path, op)
@@ -515,7 +514,7 @@ def _audited_row(
 def _snapshot_failure_rows(
     failure: OpenLawOperationAuditRow,
     planned_ops: list[tuple[OpenLawOperation, OpenLawFilePlan]],
-) -> Tuple[OpenLawOperationAuditRow, ...]:
+) -> tuple[OpenLawOperationAuditRow, ...]:
     return tuple(
         OpenLawOperationAuditRow(
             before_branch=failure.before_branch,
@@ -606,7 +605,7 @@ def _is_generated_hidden_history_annotation(node: IRNode) -> bool:
     )
 
 
-def _report(rows: Tuple[OpenLawOperationAuditRow, ...]) -> OpenLawCorpusAuditReport:
+def _report(rows: tuple[OpenLawOperationAuditRow, ...]) -> OpenLawCorpusAuditReport:
     summary = {
         "operation_rows": len(rows),
         "matched": sum(1 for row in rows if row.audit_status == "matched"),

@@ -20,7 +20,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import Any, Optional
+from typing import Any
 
 from lxml import etree as ET
 
@@ -342,7 +342,7 @@ def _table_shape(payload: ET._Element) -> tuple[bool, dict[str, Any]]:
 def _validate_commencement_source(
     claim: HistoricalTableChainSubstitutionClaim,
     *,
-    commencement_source_bytes: Optional[bytes],
+    commencement_source_bytes: bytes | None,
 ) -> tuple[bool, str, dict[str, Any]]:
     if commencement_source_bytes is None:
         return False, "commencement source bytes are absent from the archive", {}
@@ -397,9 +397,9 @@ def _validate_commencement_source(
 def validate_historical_table_chain_substitution_claim(
     claim: HistoricalTableChainSubstitutionClaim,
     *,
-    source_bytes: Optional[bytes],
-    commencement_source_bytes: Optional[bytes] = None,
-    expected_statute_id: Optional[str] = None,
+    source_bytes: bytes | None,
+    commencement_source_bytes: bytes | None = None,
+    expected_statute_id: str | None = None,
 ) -> HistoricalTableChainSubstitutionValidation:
     """Validate one table claim against exact archived source bytes."""
 
@@ -562,7 +562,7 @@ def prepare_historical_table_chain_substitution_operations(
     operations: list[LegalOperation],
     claim: HistoricalTableChainSubstitutionClaim,
     *,
-    source_bytes: Optional[bytes],
+    source_bytes: bytes | None,
 ) -> HistoricalTableChainSubstitutionOperationPreparation:
     """Prepare one admitted claim's payload for physical table replay.
 

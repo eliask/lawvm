@@ -13,7 +13,8 @@ import datetime as dt
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Set
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
@@ -91,10 +92,10 @@ class ProcessTemporalPostprocessContext:
     base_ir: IRNode
     state: ReplayState
     replay_mode: str
-    amendment_issue_date: Optional[dt.date]
-    amendment_effective_date: Optional[dt.date]
-    lo_ops_out: Optional[List[_LegalOperation]]
-    compiled_ops_out: Optional[List[Dict[str, object]]]
+    amendment_issue_date: dt.date | None
+    amendment_effective_date: dt.date | None
+    lo_ops_out: list[_LegalOperation] | None
+    compiled_ops_out: list[dict[str, object]] | None
     amendment_temporal_events: list[TemporalEvent]
     commencement_expiry_override_notes: list[EffectLifecycleOverride]
     process_findings: list[Finding]
@@ -111,8 +112,8 @@ class ProcessTemporalPostprocessContext:
     # commencement clause must rewrite those streams at this phase, before
     # timeline products are assembled; the current-amendment list alone cannot
     # reach an earlier source operation.
-    replay_history_ops: Optional[List[_LegalOperation]] = None
-    replay_history_temporal_events: Optional[List[TemporalEvent]] = None
+    replay_history_ops: list[_LegalOperation] | None = None
+    replay_history_temporal_events: list[TemporalEvent] | None = None
     source_anchor: SourceAnchor | None = None
 
     def run(self) -> None:
@@ -171,7 +172,7 @@ class ProcessTemporalPostprocessContext:
             labels = accepted.labels
             expiry = accepted.expiry
             fallback_effective = accepted.fallback_effective
-            chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = (
+            chapter_section_map: dict[str | None, set[str]] | None = (
                 {
                     _norm_num_token(accepted.chapter): {
                         _norm_num_token(label) for label in (labels or ())
@@ -195,7 +196,7 @@ class ProcessTemporalPostprocessContext:
                     )
                 )
             touched_addresses: list[LegalAddress] = []
-            operation_streams: list[List[_LegalOperation]] = []
+            operation_streams: list[list[_LegalOperation]] = []
             for stream in (self.replay_history_ops, self.lo_ops_out):
                 if stream is not None and all(stream is not existing for existing in operation_streams):
                     operation_streams.append(stream)
@@ -245,7 +246,7 @@ class ProcessTemporalPostprocessContext:
             target_mid = override.target_mid
             labels = override.labels
             expiry = override.expiry
-            chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = (
+            chapter_section_map: dict[str | None, set[str]] | None = (
                 {
                     _norm_num_token(override.chapter): {
                         _norm_num_token(label) for label in labels
@@ -579,7 +580,7 @@ class ProcessTemporalPostprocessContext:
                 blocking=False,
             )
 
-        chap_map_sets: Optional[Dict[Optional[str], Set[str]]] = None
+        chap_map_sets: dict[str | None, set[str]] | None = None
         if kumotaan_chap_map and any(k is not None for k in kumotaan_chap_map):
             chap_map_sets = {k: {s.lower() for s in sections} for k, sections in kumotaan_chap_map.items()}
 
@@ -1059,7 +1060,7 @@ def _section_override_scope(labels: AbstractSet[str] | None) -> EffectLifecycleO
 
 
 def _chapter_section_override_scope(
-    chapter_section_map: Dict[Optional[str], Set[str]]
+    chapter_section_map: dict[str | None, set[str]]
 ) -> EffectLifecycleOverrideScope:
     addresses: list[LegalAddress] = []
     for chapter, sections in sorted(
@@ -1076,7 +1077,7 @@ def _chapter_section_override_scope(
 
 def _kumotaan_override_scope(
     labels: list[str],
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]],
+    chapter_section_map: dict[str | None, set[str]] | None,
 ) -> EffectLifecycleOverrideScope:
     if not chapter_section_map:
         return EffectLifecycleOverrideScope.sections(sorted(set(labels)))
@@ -1208,7 +1209,7 @@ def _matching_occupancy_violation_seed(
 
 
 def _temporal_occupancy_reconciliation_findings(
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: list[_LegalOperation] | None,
     process_findings: list[Finding],
     *,
     amendment_id: str,
@@ -1463,7 +1464,7 @@ def _section_root_address(
 def _build_kumotaan_target_candidate_account(
     *,
     labels: list[str],
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]],
+    chapter_section_map: dict[str | None, set[str]] | None,
     state: ReplayState,
     amendment_id: str,
     default_effective_date: dt.date,
@@ -1695,8 +1696,8 @@ def _build_kumotaan_target_candidate_account(
 
 def _chapter_section_map_for_addresses(
     addresses: tuple[LegalAddress, ...],
-) -> Dict[Optional[str], Set[str]]:
-    scoped: Dict[Optional[str], Set[str]] = {}
+) -> dict[str | None, set[str]]:
+    scoped: dict[str | None, set[str]] = {}
     for address in addresses:
         chapter = next(
             (label for kind, label in address.path if kind == "chapter"),

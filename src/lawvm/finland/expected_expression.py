@@ -22,7 +22,6 @@ FI/SV Act texts); 1919 Constitution §22; Constitution §51; Statute Book Act
 from __future__ import annotations
 
 import datetime as _dt
-from typing import Optional
 
 from lawvm.core.expression_account import LanguageTag
 from lawvm.core.expression_policy import (
@@ -50,7 +49,7 @@ def _citation(
     provision_locator: str,
     kind: AuthorityKind,
     proposition: str,
-    effective_from: Optional[_dt.date] = None,
+    effective_from: _dt.date | None = None,
 ) -> AuthorityCitation:
     return AuthorityCitation(
         authority_work_id=authority_work_id,
@@ -200,7 +199,7 @@ def evaluate_finland_expression(
     *,
     work_id: str,
     work_kind: str,
-    work_subkind: Optional[str],
+    work_subkind: str | None,
     work_date: _dt.date,
     expression_role: str,
     language: LanguageTag,

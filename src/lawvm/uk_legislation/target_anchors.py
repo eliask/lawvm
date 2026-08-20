@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 from dataclasses import replace as dc_replace
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.addressing import (
@@ -20,13 +20,13 @@ from lawvm.uk_legislation.uk_grafter import _clean_num
 
 
 class UKInsertionAnchorResult(NamedTuple):
-    eid: Optional[str]
-    source: Optional[str]
+    eid: str | None
+    source: str | None
 
 
 def _source_after_insertion_anchor(
     text: str,
-    target: Optional[LegalAddress] = None,
+    target: LegalAddress | None = None,
 ) -> UKInsertionAnchorResult:
     lead = " ".join(str(text or "").split())
     if not lead:
@@ -167,7 +167,7 @@ def _source_before_insertion_anchor(
     )
 
 
-def _target_anchor_eid(target: LegalAddress) -> Optional[str]:
+def _target_anchor_eid(target: LegalAddress) -> str | None:
     if not target.path:
         return None
     if len(target.path) != 1:
@@ -221,7 +221,7 @@ def _uk_match_kind_label_cached(
     return node_label == want_label
 
 
-def uk_match_kind_label(node: Any, kind: str, label: Optional[str]) -> bool:
+def uk_match_kind_label(node: Any, kind: str, label: str | None) -> bool:
     """Return whether a UK IR-like node matches a target kind/label pair."""
     if str(kind or "").lower() == "schedule_entry":
         node_kind = _uk_kind_value(node.kind)

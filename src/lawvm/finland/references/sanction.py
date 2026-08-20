@@ -67,7 +67,7 @@ import re
 from bisect import bisect_right
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Literal, Optional, Tuple
+from typing import Literal
 
 from lawvm.core.legal_surface_tokens import Token, TokenTape
 from lawvm.core.reference_mention import SourceSpan
@@ -128,7 +128,7 @@ class SanctionKind(Enum):
 #   - "seuraamusmaksu" is independent of "sakko".
 #   - "tuomitaan ... sakkoon" is a RANGAISTUS frame; the bare-"sako" arm only
 #     fires when no RANGAISTUS/UHKASAKKO marker already claimed the token.
-_SanctionStem = Tuple[str, SanctionKind]
+_SanctionStem = tuple[str, SanctionKind]
 
 _SANCTION_STEMS: tuple[_SanctionStem, ...] = (
     ("uhkasakko", SanctionKind.UHKASAKKO),
@@ -242,7 +242,7 @@ def _capitalize_first(word: str) -> str:
     return word[0].upper() + word[1:]
 
 
-def _build_actor_phrases() -> Tuple[str, ...]:
+def _build_actor_phrases() -> tuple[str, ...]:
     """Union of registry phrase variants and closed role actors, longest-first.
 
     The institutional vocabulary is read READ-ONLY from the shared ``REGISTRY``;
@@ -256,7 +256,7 @@ def _build_actor_phrases() -> Tuple[str, ...]:
     return tuple(sorted(phrases, key=len, reverse=True))
 
 
-_ACTOR_PHRASES_LONGEST_FIRST: Tuple[str, ...] = _build_actor_phrases()
+_ACTOR_PHRASES_LONGEST_FIRST: tuple[str, ...] = _build_actor_phrases()
 
 _actor_alternation = "|".join(
     re.escape(phrase) for phrase in _ACTOR_PHRASES_LONGEST_FIRST
@@ -306,8 +306,8 @@ class SanctionFrame:
 
     sanction_kind: SanctionKind
     marker_surface: str
-    target_actor_span: Optional[SourceSpan]
-    trigger_span: Optional[SourceSpan]
+    target_actor_span: SourceSpan | None
+    trigger_span: SourceSpan | None
     source_span: SourceSpan
     sanction_status: Literal["surface_fact_only"]
     rule_id: str
@@ -341,8 +341,8 @@ class SanctionResidual:
 class SanctionScan:
     """The full result of scanning one text: typed frames + typed residuals."""
 
-    frames: Tuple[SanctionFrame, ...]
-    residuals: Tuple[SanctionResidual, ...]
+    frames: tuple[SanctionFrame, ...]
+    residuals: tuple[SanctionResidual, ...]
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +360,7 @@ def _span(source_file: str, start: int, end: int) -> SourceSpan:
     )
 
 
-def sanction_kind(normalized_token: str) -> Optional[SanctionKind]:
+def sanction_kind(normalized_token: str) -> SanctionKind | None:
     """Return the SanctionKind for ONE token's ``normalized`` surface.
 
     The stem table is iterated in declared order, which is longest/most-specific
@@ -388,7 +388,7 @@ def _is_sanction_shaped(normalized_token: str) -> bool:
     return any(guard in normalized_token for guard in _SANCTION_GUARDS)
 
 
-def _coerce_tape(text: str, tape: Optional[TokenTape]) -> TokenTape:
+def _coerce_tape(text: str, tape: TokenTape | None) -> TokenTape:
     """Return the supplied tape, or build one over ``text`` on demand."""
     if isinstance(tape, TokenTape):
         return tape
@@ -401,11 +401,11 @@ def marker_surface(token: Token) -> str:
 
 
 def _nearest_preceding_actor(
-    actor_matches: Tuple[re.Match[str], ...],
-    actor_ends: Tuple[int, ...],
+    actor_matches: tuple[re.Match[str], ...],
+    actor_ends: tuple[int, ...],
     marker_start: int,
-    tokens: Tuple[Token, ...],
-) -> Optional[re.Match[str]]:
+    tokens: tuple[Token, ...],
+) -> re.Match[str] | None:
     """The closest known actor surface ending within the gap window before a marker.
 
     SAME-SENTENCE GUARD: the target actor must live in the SAME sentence as the
@@ -433,7 +433,7 @@ def _nearest_preceding_actor(
 _SENTENCE_TERMINATORS = ".;:\n"
 
 
-def _sentence_bounds(text: str, frame_lo: int, frame_hi: int) -> Tuple[int, int]:
+def _sentence_bounds(text: str, frame_lo: int, frame_hi: int) -> tuple[int, int]:
     """Return (lo, hi) of the sentence containing the marker frame.
 
     ``lo`` is just after the nearest sentence terminator before ``frame_lo`` (or
@@ -453,7 +453,7 @@ def _sentence_bounds(text: str, frame_lo: int, frame_hi: int) -> Tuple[int, int]
 
 def _capture_trigger_span(
     text: str, frame_lo: int, frame_hi: int
-) -> Optional[Tuple[int, int]]:
+) -> tuple[int, int] | None:
     """Capture a trigger-condition surface span in the marker's OWN sentence.
 
     A trigger is the run after a closed lead-in token ("joka"/"jos"/…) that sits
@@ -494,9 +494,9 @@ def _capture_trigger_span(
 def _build_frame(
     text: str,
     source_file: str,
-    actor_matches: Tuple[re.Match[str], ...],
-    actor_ends: Tuple[int, ...],
-    tokens: Tuple[Token, ...],
+    actor_matches: tuple[re.Match[str], ...],
+    actor_ends: tuple[int, ...],
+    tokens: tuple[Token, ...],
     kind: SanctionKind,
     surface: str,
     marker_lo: int,
@@ -538,9 +538,9 @@ def _scan_permit_revocation(
     text: str,
     source_file: str,
     tape: TokenTape,
-    actor_matches: Tuple[re.Match[str], ...],
-    actor_ends: Tuple[int, ...],
-) -> Tuple[List[SanctionFrame], List[SanctionResidual], set[int]]:
+    actor_matches: tuple[re.Match[str], ...],
+    actor_ends: tuple[int, ...],
+) -> tuple[list[SanctionFrame], list[SanctionResidual], set[int]]:
     """Recognise permit-revocation frames from the 'peruutta' compound rule.
 
     Returns (frames, residuals, consumed_token_indices). A ``word`` token whose
@@ -549,8 +549,8 @@ def _scan_permit_revocation(
     is a typed ``revoke_without_permit`` residual (never guessed). The consumed
     token indices let the main word loop skip these tokens.
     """
-    frames: List[SanctionFrame] = []
-    residuals: List[SanctionResidual] = []
+    frames: list[SanctionFrame] = []
+    residuals: list[SanctionResidual] = []
     consumed: set[int] = set()
 
     for idx, tok in enumerate(tape.tokens):
@@ -595,7 +595,7 @@ def _scan_permit_revocation(
 
 
 def recognize_sanction_frames(
-    text: str, source_file: str = "", *, tape: Optional[TokenTape] = None
+    text: str, source_file: str = "", *, tape: TokenTape | None = None
 ) -> SanctionScan:
     """Recognise surface sanction/consequence frames in ``text``.
 
@@ -622,8 +622,8 @@ def recognize_sanction_frames(
     actor_matches = tuple(_ACTOR_RE.finditer(text))
     actor_ends = tuple(match.end() for match in actor_matches)
 
-    frames: List[SanctionFrame] = []
-    residuals: List[SanctionResidual] = []
+    frames: list[SanctionFrame] = []
+    residuals: list[SanctionResidual] = []
 
     # Permit-revocation compound rule first (it consumes 'peruutta'/'peruute'
     # word tokens by index).

@@ -5,7 +5,7 @@ legislative enacting clauses.
 
 Canonical API:
     parse_clause(text) -> ClauseParseResult                  # primary public API
-    extract_legal_ops(johto_text) -> List[LegalOperation]    # convenience wrapper
+    extract_legal_ops(johto_text) -> list[LegalOperation]    # convenience wrapper
 
 Op-code string format:
     "M P 5"          modify section 5
@@ -16,7 +16,6 @@ Op-code string format:
 
 from dataclasses import replace
 import re
-from typing import List
 
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.provenance import SourceAnchor
@@ -284,8 +283,8 @@ def _parameter_update_specs_for_clause_nodes(
 
 def extract_legal_ops_from_parse_result(
     result: ClauseParseResult,
-    diagnostics_out: List[ClauseAstLoweringDiagnostic] | None = None,
-) -> List[LegalOperation]:
+    diagnostics_out: list[ClauseAstLoweringDiagnostic] | None = None,
+) -> list[LegalOperation]:
     """Extract amendment ops from one precomputed ClauseParseResult.
 
     This is the Finland-local ingress seam for callers that already have the
@@ -344,7 +343,7 @@ def extract_legal_ops_from_parse_result(
 
 
 def extract_legal_ops(johto_text: str,
-                      pipeline=None) -> List[LegalOperation]:
+                      pipeline=None) -> list[LegalOperation]:
     """Extract amendment ops as LegalOperation objects.
 
     The pipeline parameter is accepted for backward compatibility but ignored.
@@ -408,7 +407,7 @@ def extract_law_level_text_patch_los(
     amendment_id: str = "",
     effective: str = "",
     source_anchor: SourceAnchor | None = None,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Extract law-level (unscoped) text patch LegalOperations from a johtolause.
 
     For Finnish "sana X korvataan sanalla Y" clauses without a section target,
@@ -437,7 +436,7 @@ def extract_law_level_text_patch_los(
     """
     text = _normalize_johtolause_whitespace(johto_text)
     text_amends = _extract_text_amend_clauses(text)
-    ops: List[LegalOperation] = []
+    ops: list[LegalOperation] = []
     source: OperationSource | None = None
     if amendment_id:
         source = OperationSource(

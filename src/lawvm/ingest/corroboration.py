@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Callable, Iterable, Optional, Tuple
+from collections.abc import Callable, Iterable
 
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 from lawvm.ingest.suspect_region import (
@@ -88,9 +88,9 @@ class EscalationPending:
     unit_id: str
     kind: EscalationKind
     reason: str
-    region: Optional[str] = None
-    candidate_text: Optional[str] = None
-    candidate_op_summary: Optional[str] = None
+    region: str | None = None
+    candidate_text: str | None = None
+    candidate_op_summary: str | None = None
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -133,9 +133,9 @@ class CorroborationReceipt:
     vision_read: str
     agreed: bool
     verdict_changed: bool
-    region: Optional[str]
+    region: str | None
     witness_fingerprint: str
-    result: Optional[AgreementResult] = None
+    result: AgreementResult | None = None
 
     def __post_init__(self) -> None:
         # Single source of truth = the closed ``result``. When a caller supplied one, the
@@ -209,11 +209,11 @@ class BlindReadTask:
     """
 
     unit_id: str
-    region: Optional[str] = None
-    rendered_input: Optional[str] = None
-    language_hints: Tuple[str, ...] = ()
-    script_hints: Tuple[str, ...] = ()
-    output_schema: Optional[str] = None
+    region: str | None = None
+    rendered_input: str | None = None
+    language_hints: tuple[str, ...] = ()
+    script_hints: tuple[str, ...] = ()
+    output_schema: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,8 +229,8 @@ class AdjudicationTask:
     unit_id: str
     blind_read: str
     candidate: str
-    other_reads: Tuple[str, ...] = ()
-    disagreement: Optional[str] = None
+    other_reads: tuple[str, ...] = ()
+    disagreement: str | None = None
 
 
 #: A BLIND vision witness: given a candidate-FREE :class:`BlindReadTask`, return the
@@ -244,10 +244,10 @@ BlindVisionReader = Callable[[BlindReadTask], str]
 def blind_task_for(
     pending: EscalationPending,
     *,
-    rendered_input: Optional[str] = None,
+    rendered_input: str | None = None,
     language_hints: Iterable[str] = (),
     script_hints: Iterable[str] = (),
-    output_schema: Optional[str] = None,
+    output_schema: str | None = None,
 ) -> BlindReadTask:
     """Build the candidate-FREE :class:`BlindReadTask` for a pending.
 
@@ -269,7 +269,7 @@ def adjudication_for(
     blind_read: str,
     *,
     other_reads: Iterable[str] = (),
-    disagreement: Optional[str] = None,
+    disagreement: str | None = None,
 ) -> AdjudicationTask:
     """Build the COMPARE-stage :class:`AdjudicationTask` (candidate revealed here ONLY)."""
     return AdjudicationTask(
@@ -297,15 +297,15 @@ def witness_fingerprint(
 def corroborate(
     pending: EscalationPending,
     *,
-    vision_reader: Optional[VisionReader] = None,
-    blind_reader: Optional[BlindVisionReader] = None,
+    vision_reader: VisionReader | None = None,
+    blind_reader: BlindVisionReader | None = None,
     language_hints: Iterable[str] = (),
     script_hints: Iterable[str] = (),
-    output_schema: Optional[str] = None,
+    output_schema: str | None = None,
     witness_prompt: str = "",
     witness_model: str = "",
     witness_vocab: Iterable[str] = (),
-) -> Optional[CorroborationReceipt]:
+) -> CorroborationReceipt | None:
     """Drive one escalation-pending through an injected vision witness → a receipt (or None).
 
     Two reader shapes, in precedence order (both offline-safe / backend-gated):

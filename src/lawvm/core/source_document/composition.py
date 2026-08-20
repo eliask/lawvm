@@ -22,7 +22,8 @@ fragments are accounted, never dropped.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Protocol, Sequence, Tuple
+from typing import Protocol
+from collections.abc import Sequence
 
 from lawvm.core.source_document.ir import (
     AssuranceTier,
@@ -31,7 +32,7 @@ from lawvm.core.source_document.ir import (
 )
 
 # Assurance ordering, most-assured first — the composed node takes the weakest.
-_TIER_ORDER: Tuple[AssuranceTier, ...] = (
+_TIER_ORDER: tuple[AssuranceTier, ...] = (
     AssuranceTier.HUMAN_CONFIRMED,
     AssuranceTier.MULTI_WITNESS_ADJUDICATED,
     AssuranceTier.SINGLE_WITNESS,
@@ -130,7 +131,7 @@ class ComposedDocument:
 
     root: SourceDocumentNode
     page_count: int
-    composition_findings: Tuple[str, ...]
+    composition_findings: tuple[str, ...]
 
 
 def _merge_table(open_table: SourceDocumentNode, next_table: SourceDocumentNode) -> SourceDocumentNode:
@@ -178,9 +179,9 @@ def compose_pages(
     that cross a page break are merged when ``judge`` says they continue.
     """
     judge = judge or DefaultContinuationJudge()
-    body: List[SourceDocumentNode] = []
-    footnotes: List[SourceDocumentNode] = []
-    findings: List[str] = []
+    body: list[SourceDocumentNode] = []
+    footnotes: list[SourceDocumentNode] = []
+    findings: list[str] = []
 
     def _last_open() -> SourceDocumentNode | None:
         return body[-1] if body else None

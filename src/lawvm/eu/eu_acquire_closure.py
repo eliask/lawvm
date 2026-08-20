@@ -19,7 +19,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Callable, Optional
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.eu import eu_acquire
 from lawvm.eu.eu_amendment_graph import (
@@ -36,9 +37,9 @@ class ClosureAcquisitionRun:
 
     base_celex: str
     fetched_at: datetime
-    graph: Optional[AmendmentGraph] = None
+    graph: AmendmentGraph | None = None
     graph_error: str = ""
-    base_run: Optional[eu_acquire.CelexIngestRun] = None
+    base_run: eu_acquire.CelexIngestRun | None = None
     amender_runs: list[eu_acquire.CelexIngestRun] = field(default_factory=list)
     acquired_celexes: list[str] = field(default_factory=list)
     skipped_non_act_amenders: list[str] = field(default_factory=list)
@@ -62,10 +63,10 @@ def acquire_amendment_closure(
     language: str = "eng",
     fmt: str = "fmx4",
     farchive: Any = None,
-    farchive_path: Optional[str] = None,
-    max_amenders: Optional[int] = None,
-    _build_graph: Optional[Callable[[str], AmendmentGraph]] = None,
-    _acquire_celex: Optional[Callable[..., eu_acquire.CelexIngestRun]] = None,
+    farchive_path: str | None = None,
+    max_amenders: int | None = None,
+    _build_graph: Callable[[str], AmendmentGraph] | None = None,
+    _acquire_celex: Callable[..., eu_acquire.CelexIngestRun] | None = None,
 ) -> ClosureAcquisitionRun:
     """Acquire the base act + its ``amended_by`` closure into the farchive.
 

@@ -71,7 +71,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Literal, Optional, Tuple
+from typing import Literal
 
 from lawvm.core.legal_surface_tokens import MorphOverlay, Token, TokenTape
 from lawvm.core.reference_mention import SourceSpan
@@ -211,7 +211,7 @@ _PROCESS_SHAPED_SORTED: tuple[str, ...] = tuple(
 # casefolded WORD tokens for token-window matching.
 
 
-def _phrase_to_words(phrase: str) -> Tuple[str, ...]:
+def _phrase_to_words(phrase: str) -> tuple[str, ...]:
     """Split a vocabulary phrase into its casefolded ``word`` tokens.
 
     A vocabulary phrase is matched against the tape as a sequence of ``word``
@@ -224,7 +224,7 @@ def _phrase_to_words(phrase: str) -> Tuple[str, ...]:
     return tuple(t.normalized for t in tape.tokens if t.category == "word")
 
 
-def _build_actor_phrases() -> Tuple[Tuple[str, ...], ...]:
+def _build_actor_phrases() -> tuple[tuple[str, ...], ...]:
     phrases = set(REGISTRY.all_phrases_longest_first())
     phrases.update(expand_role_actor_phrases(_ROLE_ACTORS))
     word_phrases = {
@@ -241,8 +241,8 @@ def _build_actor_phrases() -> Tuple[Tuple[str, ...], ...]:
     )
 
 
-_ACTOR_PHRASES_LONGEST_FIRST: Tuple[Tuple[str, ...], ...] = _build_actor_phrases()
-_ACTOR_PHRASES_BY_FIRST_WORD: dict[str, Tuple[Tuple[str, ...], ...]] = {
+_ACTOR_PHRASES_LONGEST_FIRST: tuple[tuple[str, ...], ...] = _build_actor_phrases()
+_ACTOR_PHRASES_BY_FIRST_WORD: dict[str, tuple[tuple[str, ...], ...]] = {
     first_word: tuple(
         phrase
         for phrase in _ACTOR_PHRASES_LONGEST_FIRST
@@ -327,8 +327,8 @@ class ProcedureFrame:
     """
 
     process_kind: ProcessKind
-    actor_span: Optional[SourceSpan]
-    deadline_span: Optional[SourceSpan]
+    actor_span: SourceSpan | None
+    deadline_span: SourceSpan | None
     source_span: SourceSpan
     procedure_status: Literal["surface_fact_only"]
     rule_id: str
@@ -359,8 +359,8 @@ class ProcedureResidual:
 class ProcedureScan:
     """The full result of scanning one text: typed frames + typed residuals."""
 
-    frames: Tuple[ProcedureFrame, ...]
-    residuals: Tuple[ProcedureResidual, ...]
+    frames: tuple[ProcedureFrame, ...]
+    residuals: tuple[ProcedureResidual, ...]
 
 
 # ---------------------------------------------------------------------------
@@ -377,8 +377,8 @@ def _span(source_file: str, start: int, end: int) -> SourceSpan:
 
 
 def _type_process_token(
-    tok: Token, overlay: Optional[MorphOverlay], token_index: int
-) -> Optional[ProcessKind]:
+    tok: Token, overlay: MorphOverlay | None, token_index: int
+) -> ProcessKind | None:
     """Type a ``word`` token to a :class:`ProcessKind`, or None.
 
     Primary path: the casefolded surface starts with a closed stem (longest
@@ -401,7 +401,7 @@ def _type_process_token(
     return None
 
 
-def _shaped_surface(tok: Token) -> Optional[str]:
+def _shaped_surface(tok: Token) -> str | None:
     """If ``tok`` is a process-SHAPED (untypeable) token, return its surface."""
     norm = tok.normalized
     for prefix in _PROCESS_SHAPED_SORTED:
@@ -410,14 +410,14 @@ def _shaped_surface(tok: Token) -> Optional[str]:
     return None
 
 
-def _scan_actors(tokens: Tuple[Token, ...]) -> List[Tuple[int, int]]:
+def _scan_actors(tokens: tuple[Token, ...]) -> list[tuple[int, int]]:
     """Token-scan closed actor phrases. Returns (char_start, char_end) spans.
 
     A phrase matches as a run of its ``word`` tokens separated by whitespace
     tokens only. Longest-first; the first phrase that matches at a position
     wins, and no overlapping shorter match is taken inside it.
     """
-    spans: List[Tuple[int, int]] = []
+    spans: list[tuple[int, int]] = []
     n = len(tokens)
     i = 0
     while i < n:
@@ -428,7 +428,7 @@ def _scan_actors(tokens: Tuple[Token, ...]) -> List[Tuple[int, int]]:
         if phrases is None:
             i += 1
             continue
-        best_end_idx: Optional[int] = None
+        best_end_idx: int | None = None
         for phrase in phrases:
             end_idx = _match_word_phrase(tokens, i, phrase)
             if end_idx is not None:
@@ -445,8 +445,8 @@ def _scan_actors(tokens: Tuple[Token, ...]) -> List[Tuple[int, int]]:
 
 
 def _match_word_phrase(
-    tokens: Tuple[Token, ...], start_idx: int, phrase: Tuple[str, ...]
-) -> Optional[int]:
+    tokens: tuple[Token, ...], start_idx: int, phrase: tuple[str, ...]
+) -> int | None:
     """Match ``phrase`` (word list) starting at token ``start_idx``.
 
     Returns the index of the LAST matched token (inclusive), or None. Phrase
@@ -474,9 +474,9 @@ def _match_word_phrase(
     return last_idx
 
 
-def _scan_deadlines(tokens: Tuple[Token, ...]) -> List[Tuple[int, int]]:
+def _scan_deadlines(tokens: tuple[Token, ...]) -> list[tuple[int, int]]:
     """Token-scan deadline cues as TOKEN WINDOWS. Returns (start, end) spans."""
-    spans: List[Tuple[int, int]] = []
+    spans: list[tuple[int, int]] = []
     n = len(tokens)
     i = 0
     while i < n:
@@ -522,8 +522,8 @@ def _scan_deadlines(tokens: Tuple[Token, ...]) -> List[Tuple[int, int]]:
 
 
 def _numeric_deadline_window(
-    tokens: Tuple[Token, ...], start_idx: int
-) -> Optional[int]:
+    tokens: tuple[Token, ...], start_idx: int
+) -> int | None:
     """Match "<N> <unit> <kuluessa|kuluttua>" from a number token.
 
     The old regex required exactly single whitespace between the three words;
@@ -554,7 +554,7 @@ def _numeric_deadline_window(
     return idx
 
 
-def _viimeistaan_window(tokens: Tuple[Token, ...], start_idx: int) -> int:
+def _viimeistaan_window(tokens: tuple[Token, ...], start_idx: int) -> int:
     """Token window for "viimeistään …": trigger + bounded run to a boundary.
 
     Absorbs following tokens until (whichever first): a ``punct`` whose surface
@@ -581,11 +581,11 @@ def _viimeistaan_window(tokens: Tuple[Token, ...], start_idx: int) -> int:
     return last_included
 
 
-def _nearest_preceding(spans: List[Tuple[int, int]], anchor: int, gap: int) -> (
-    Optional[Tuple[int, int]]
+def _nearest_preceding(spans: list[tuple[int, int]], anchor: int, gap: int) -> (
+    tuple[int, int] | None
 ):
     """Nearest span ending within ``gap`` chars before ``anchor`` (or None)."""
-    best: Optional[Tuple[int, int]] = None
+    best: tuple[int, int] | None = None
     for s in spans:
         if s[1] > anchor:
             break
@@ -594,8 +594,8 @@ def _nearest_preceding(spans: List[Tuple[int, int]], anchor: int, gap: int) -> (
     return best
 
 
-def _nearest_following(spans: List[Tuple[int, int]], anchor: int, gap: int) -> (
-    Optional[Tuple[int, int]]
+def _nearest_following(spans: list[tuple[int, int]], anchor: int, gap: int) -> (
+    tuple[int, int] | None
 ):
     """Nearest span starting within ``gap`` chars after ``anchor`` (or None)."""
     for s in spans:
@@ -614,7 +614,7 @@ def _nearest_following(spans: List[Tuple[int, int]], anchor: int, gap: int) -> (
 
 def recognize_procedure_frames(
     text: str, source_file: str = ""
-) -> List[ProcedureFrame]:
+) -> list[ProcedureFrame]:
     """Recognise procedural process frames in ``text`` (typed frames only).
 
     Convenience wrapper over :func:`scan_procedure` returning just the typed
@@ -631,8 +631,8 @@ def scan_procedure(
     text: str,
     source_file: str = "",
     *,
-    tape: Optional[TokenTape] = None,
-    overlay: Optional[MorphOverlay] = None,
+    tape: TokenTape | None = None,
+    overlay: MorphOverlay | None = None,
 ) -> ProcedureScan:
     """Scan ``text`` for procedural process frames and typed residuals.
 
@@ -673,8 +673,8 @@ def scan_procedure(
     deadline_starts: set[int] = {s[0] for s in deadline_spans}
     deadline_ranges = list(deadline_spans)
 
-    frames: List[ProcedureFrame] = []
-    typed_spans: List[Tuple[int, int]] = []
+    frames: list[ProcedureFrame] = []
+    typed_spans: list[tuple[int, int]] = []
 
     if has_proc_guard:
         for token_index, tok in enumerate(tokens):
@@ -742,7 +742,7 @@ def scan_procedure(
         )
 
     # FAIL-LOUD residuals: process-shaped tokens we cannot type.
-    residuals: List[ProcedureResidual] = []
+    residuals: list[ProcedureResidual] = []
     if has_shaped:
         for tok in tokens:
             if tok.category != "word":

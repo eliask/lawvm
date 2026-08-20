@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, is_dataclass
 from enum import Enum
-from typing import Any, Dict, Literal, Optional, Protocol
+from typing import Any, Literal, Protocol
 
 from lxml import etree
 
@@ -33,7 +33,7 @@ class _ReplayOpLike(Protocol):
     source: OperationSource | None
 
 
-def _serialize_replay_op(op: _ReplayOpLike) -> Dict[str, Any]:
+def _serialize_replay_op(op: _ReplayOpLike) -> dict[str, Any]:
     target = {
         "path": list(op.target.path),
         "special": _jsonable(op.target.special),
@@ -93,7 +93,7 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
-def _matches_payload(payload: Any, source: Optional[str], target: Optional[str], contains: Optional[str]) -> bool:
+def _matches_payload(payload: Any, source: str | None, target: str | None, contains: str | None) -> bool:
     serialized = json.dumps(_jsonable(payload), ensure_ascii=False, sort_keys=True, default=str).lower()
     if source and source.lower() not in serialized:
         return False
@@ -104,7 +104,7 @@ def _matches_payload(payload: Any, source: Optional[str], target: Optional[str],
     return True
 
 
-def _filter_payload_items(items: list[Any], source: Optional[str], target: Optional[str], contains: Optional[str]) -> list[Any]:
+def _filter_payload_items(items: list[Any], source: str | None, target: str | None, contains: str | None) -> list[Any]:
     filtered = [_jsonable(item) for item in items if _matches_payload(item, source, target, contains)]
     return filtered
 
@@ -129,8 +129,8 @@ def build_replay_debug_bundle(
     statute_id: str,
     mode: Literal["official_consolidation", "legal_pit"],
     *,
-    source: Optional[str] = None,
-    target: Optional[str] = None,
+    source: str | None = None,
+    target: str | None = None,
     show_clause_text: bool = False,
     show_source_blocks: bool = False,
     show_replay_ops: bool = False,
@@ -139,9 +139,9 @@ def build_replay_debug_bundle(
     show_failed_ops: bool = False,
     failed_only: bool = False,
     show_findings: bool = False,
-    contains: Optional[str] = None,
+    contains: str | None = None,
     limit: int = 10,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build a replay-debug report for one Finnish statute."""
     show_failed_ops = show_failed_ops or failed_only
     compiled_ops: list[dict[str, Any]] = []
@@ -184,7 +184,7 @@ def build_replay_debug_bundle(
         if contains:
             replay_ops = [op for op in replay_ops if _matches_contains(op, contains)]
 
-    replay_meta: Dict[str, Any] | None = None
+    replay_meta: dict[str, Any] | None = None
     if replay_meta_out is not None:
         replay_meta = {}
         for key, value in replay_meta_out.items():
@@ -214,7 +214,7 @@ def build_replay_debug_bundle(
     if show_findings:
         findings = _filter_payload_items(list(getattr(master, "findings", ()) or ()), source, target, contains)[:limit]
 
-    report: Dict[str, Any] = {
+    report: dict[str, Any] = {
         "statute_id": statute_id,
         "title": master.title,
         "mode": mode,
@@ -254,7 +254,7 @@ def build_replay_debug_bundle(
     return report
 
 
-def _format_text(bundle: Dict[str, Any]) -> str:
+def _format_text(bundle: dict[str, Any]) -> str:
     lines = [
         f"Statute  : {bundle['statute_id']}",
         f"Title    : {bundle.get('title', '')}",

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Mapping, Optional
+from typing import Any
+from collections.abc import Mapping
 
 import Levenshtein
 from lxml import etree
@@ -26,7 +27,7 @@ def render_node_text(node: Any) -> str:
     return str(node)
 
 
-def summarize_node(node: Any, max_chars: int = 240) -> Optional[dict[str, object]]:
+def summarize_node(node: Any, max_chars: int = 240) -> dict[str, object] | None:
     if node is None:
         return None
     text = " ".join(render_node_text(node).split())

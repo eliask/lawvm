@@ -6,7 +6,8 @@ import re
 from lxml import etree as ET
 from dataclasses import dataclass, field
 from collections.abc import Mapping
-from typing import Any, Callable, NamedTuple, Optional, Sequence
+from typing import Any, NamedTuple
+from collections.abc import Callable, Sequence
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.roman import (
@@ -130,9 +131,9 @@ _SHARED_BLOCK_AMENDMENT_PLACEMENT_RE = re.compile(
 
 @dataclass(frozen=True)
 class UKAffectingSourceContext:
-    xml_bytes: Optional[bytes]
-    root: Optional[ET._Element]
-    parent_map: Optional[Mapping[ET._Element, ET._Element]]
+    xml_bytes: bytes | None
+    root: ET._Element | None
+    parent_map: Mapping[ET._Element, ET._Element] | None
     exact_id_map: dict[str, ET._Element]
     sequence_map: dict[tuple[str, ...], ET._Element]
     source_status: str
@@ -145,8 +146,8 @@ class UKAffectingSourceContext:
     # extract, so a structural effect against it types as a PDF-only gap rather
     # than a generic missing-payload target-geometry miss.
     source_metadata_only: bool = False
-    provision_extractor: Callable[..., Optional[ET._Element]] = extract_provision_element_from_bytes
-    provision_element_cache: dict[str, Optional[ET._Element]] = field(
+    provision_extractor: Callable[..., ET._Element | None] = extract_provision_element_from_bytes
+    provision_element_cache: dict[str, ET._Element | None] = field(
         default_factory=dict,
         compare=False,
         repr=False,
@@ -155,17 +156,17 @@ class UKAffectingSourceContext:
 
 class UKAffectingSourceContextBuild(NamedTuple):
     source_context: UKAffectingSourceContext
-    parse_error: Optional[ET.ParseError]
+    parse_error: ET.ParseError | None
 
 
 class UKSelectedAffectingSource(NamedTuple):
     source_context: UKAffectingSourceContext
-    extracted_element: Optional[ET._Element]
+    extracted_element: ET._Element | None
     observations: tuple[dict[str, Any], ...]
 
 
 class UKSourceExtractionResult(NamedTuple):
-    extracted_element: Optional[ET._Element]
+    extracted_element: ET._Element | None
     observations: tuple[dict[str, Any], ...]
 
 
@@ -179,7 +180,7 @@ class UKSharedBlockAmendmentPlacement:
 
 
 class UKSharedPayloadSelection(NamedTuple):
-    payload_element: Optional[ET._Element]
+    payload_element: ET._Element | None
     observations: tuple[dict[str, Any], ...]
 
 
@@ -197,7 +198,7 @@ class UKEnactedScheduleTableRowMatch:
     source_label_text: str
 
 
-def _first_amendment_container(el: Optional[ET._Element]) -> Optional[ET._Element]:
+def _first_amendment_container(el: ET._Element | None) -> ET._Element | None:
     if el is None:
         return None
     if _tag(el) in ("BlockAmendment", "InlineAmendment"):
@@ -250,7 +251,7 @@ _source_parent_table_column_omission_cache: _RootScopedCache = _RootScopedCache(
 _source_broad_repeal_extent_part_cache: _RootScopedCache = _RootScopedCache()
 
 
-def evict_source_root_caches(root: Optional[ET._Element]) -> None:
+def evict_source_root_caches(root: ET._Element | None) -> None:
     """Explicitly release module-level cache entries for root.
 
     Call this after the last effect for a source root has been processed.
@@ -396,8 +397,8 @@ def _source_parent_map(
 
 
 def _source_ancestor_chain(
-    source_root: Optional[ET._Element],
-    el: Optional[ET._Element],
+    source_root: ET._Element | None,
+    el: ET._Element | None,
 ) -> tuple[ET._Element, ...]:
     """Return closest-first source ancestors for an extracted source element."""
     if source_root is None or el is None:
@@ -445,8 +446,8 @@ def _source_ancestor_chain(
 
 
 def _unique_source_ancestor_chain_by_tag_text(
-    source_root: Optional[ET._Element],
-    el: Optional[ET._Element],
+    source_root: ET._Element | None,
+    el: ET._Element | None,
 ) -> tuple[ET._Element, ...]:
     """Reattach a detached extracted fragment to a unique same-text source node."""
     if source_root is None or el is None:
@@ -471,7 +472,7 @@ def _unique_source_ancestor_chain_by_tag_text(
 
 def _source_text_before_extracted_child(
     parent: ET._Element,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> str:
     """Return source text in an immediate parent before the extracted child row."""
     extracted_id = extracted_el.get("id") if extracted_el is not None else None
@@ -489,8 +490,8 @@ def _source_text_before_extracted_child(
 
 def _source_previous_table_entry_label_context(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     rule_id: str,
 ) -> dict[str, str]:
     """Return an explicit table entry label from a previous sibling source row."""
@@ -527,8 +528,8 @@ def _source_previous_table_entry_label_context(
 
 def _source_previous_table_entry_relating_context(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     rule_id: str,
 ) -> dict[str, Any]:
     """Return a source-owned table-entry relation from a previous sibling row."""
@@ -591,10 +592,10 @@ def _source_preview(text: str, *, limit: int = 160) -> str:
 
 def _build_affecting_source_context(
     *,
-    xml_bytes: Optional[bytes],
+    xml_bytes: bytes | None,
     locator: str,
     authority_layer: str,
-    provision_extractor: Callable[..., Optional[ET._Element]] = extract_provision_element_from_bytes,
+    provision_extractor: Callable[..., ET._Element | None] = extract_provision_element_from_bytes,
 ) -> UKAffectingSourceContextBuild:
     source_status, source_size = uk_source_state_wire_tuple(xml_bytes)
     root = None
@@ -636,11 +637,11 @@ def _build_affecting_source_context(
 
 
 def _append_affecting_source_context_diagnostic(
-    diagnostics_out: Optional[list[dict[str, Any]]],
+    diagnostics_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
     source_context: UKAffectingSourceContext,
-    parse_error: Optional[Exception],
+    parse_error: Exception | None,
 ) -> None:
     if diagnostics_out is None:
         return
@@ -696,7 +697,7 @@ def _append_affecting_source_context_diagnostic(
 def _extract_from_affecting_source_context(
     context: UKAffectingSourceContext,
     provision_ref: str,
-) -> Optional[ET._Element]:
+) -> ET._Element | None:
     if context.xml_bytes is None or context.root is None:
         return None
     cached = context.provision_element_cache.get(provision_ref)
@@ -733,7 +734,7 @@ def _looks_like_operative_source_component(text: str) -> bool:
     )
 
 
-def _source_table_descendant_count(el: Optional[ET._Element]) -> int:
+def _source_table_descendant_count(el: ET._Element | None) -> int:
     """Count source table elements under one extracted provision."""
     if el is None:
         return 0
@@ -772,7 +773,7 @@ def _source_local_text(
     return " ".join(" ".join(parts).split())
 
 
-def _source_following_table_owner_count(el: Optional[ET._Element]) -> int:
+def _source_following_table_owner_count(el: ET._Element | None) -> int:
     """Count structural source nodes that own a following-table payload."""
     if el is None:
         return 0
@@ -809,7 +810,7 @@ def _source_following_table_owner_count(el: Optional[ET._Element]) -> int:
 
 def _looks_like_current_embedded_table_gap(
     *,
-    current_el: Optional[ET._Element],
+    current_el: ET._Element | None,
     effect: UKEffectRecord,
     surface_text: str | None = None,
 ) -> bool:
@@ -1034,8 +1035,8 @@ def _source_is_broad_repeal_extent_part(el: ET._Element) -> bool:
 def _compound_first_instruction_overrides_broad_repeal_part(
     context: UKAffectingSourceContext,
     *,
-    first_el: Optional[ET._Element],
-    second_el: Optional[ET._Element],
+    first_el: ET._Element | None,
+    second_el: ET._Element | None,
 ) -> bool:
     if first_el is None or second_el is None:
         return False
@@ -1048,7 +1049,7 @@ def _compound_first_instruction_overrides_broad_repeal_part(
 def _extract_compound_reference_component(
     context: UKAffectingSourceContext,
     component_ref: str,
-) -> Optional[ET._Element]:
+) -> ET._Element | None:
     component_el = _extract_from_affecting_source_context(context, component_ref)
     if component_el is not None:
         return _source_range_child_with_context(context, component_el)
@@ -1069,7 +1070,7 @@ def _extract_compound_reference_component(
 def _extract_source_ref_with_schedule_part_context(
     context: UKAffectingSourceContext,
     provision_ref: str,
-) -> Optional[ET._Element]:
+) -> ET._Element | None:
     el = _extract_from_affecting_source_context(context, provision_ref)
     if el is not None:
         return el
@@ -1478,7 +1479,7 @@ def _direct_structural_children(el: ET._Element) -> tuple[ET._Element, ...]:
 def _single_amendment_child_source(
     context: UKAffectingSourceContext,
     effect: UKEffectRecord,
-    el: Optional[ET._Element],
+    el: ET._Element | None,
 ) -> UKSourceExtractionResult:
     if el is None or _tag(el) not in {"P1", "P2", "P3", "P4", "P5", "P6", "Paragraph"}:
         return UKSourceExtractionResult(el, ())
@@ -1506,7 +1507,7 @@ def _single_amendment_child_source(
 
 def parse_uk_shared_block_amendment_placement(
     text: str,
-) -> Optional[UKSharedBlockAmendmentPlacement]:
+) -> UKSharedBlockAmendmentPlacement | None:
     """Parse one explicit ``in section … as subsection …`` placement clause.
 
     This parser owns only the source-language placement witness.  It does not
@@ -1535,7 +1536,7 @@ def parse_uk_shared_block_amendment_placement(
 def shared_block_amendment_payload_for_placement(
     context: UKAffectingSourceContext,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> UKSharedPayloadSelection:
     """Select a sole sibling payload for an explicit placement instruction.
 
@@ -1700,7 +1701,7 @@ def shared_block_amendment_payload_for_placement(
 def _payload_source_instruction_ancestor(
     context: UKAffectingSourceContext,
     el: ET._Element,
-) -> Optional[ET._Element]:
+) -> ET._Element | None:
     if context.parent_map is None:
         return None
     passed_amendment_payload = False
@@ -1734,7 +1735,7 @@ def _payload_source_instruction_ancestor(
 def _block_amendment_payload_descendant_source_rejection(
     context: UKAffectingSourceContext,
     effect: UKEffectRecord,
-    el: Optional[ET._Element],
+    el: ET._Element | None,
 ) -> dict[str, Any] | None:
     if el is None or context.parent_map is None:
         return None
@@ -1822,7 +1823,7 @@ def _affected_target_root_witness(effect: UKEffectRecord) -> tuple[str, str] | N
 def _block_amendment_target_source_recovery(
     context: UKAffectingSourceContext,
     effect: UKEffectRecord,
-    el: Optional[ET._Element],
+    el: ET._Element | None,
     rejection: dict[str, Any] | None,
 ) -> UKSourceExtractionResult | None:
     """Recover one exact source instruction from an anonymous payload hit.
@@ -1940,7 +1941,7 @@ def _single_unnumbered_schedule_context_normalized_ref(
     return requested_schedule_label, f"Sch. {suffix.strip()}"
 
 
-def _unique_unnumbered_root_schedule(context: UKAffectingSourceContext) -> Optional[ET._Element]:
+def _unique_unnumbered_root_schedule(context: UKAffectingSourceContext) -> ET._Element | None:
     if context.root is None:
         return None
     cached = _unique_unnumbered_root_schedule_cache.get(context.root)
@@ -2030,7 +2031,7 @@ def _article_schedule_payload_ref(provision_ref: str) -> str | None:
     return f"rule {label}"
 
 
-def _unique_root_schedule_payload(context: UKAffectingSourceContext) -> Optional[ET._Element]:
+def _unique_root_schedule_payload(context: UKAffectingSourceContext) -> ET._Element | None:
     if context.root is None:
         return None
     schedules = [el for el in context.root.iter() if _tag(el) == "Schedule"]
@@ -2725,7 +2726,7 @@ def _extract_from_affecting_source_context_with_observations(
     return UKSourceExtractionResult(None, ())
 
 
-def _extracted_element_text(el: Optional[ET._Element]) -> str:
+def _extracted_element_text(el: ET._Element | None) -> str:
     return _text_content(el) if el is not None else ""
 
 
@@ -2744,7 +2745,7 @@ def _looks_like_non_substantive_shell_text(text: str) -> bool:
 
 
 def _looks_like_non_substantive_shell_element(
-    el: Optional[ET._Element],
+    el: ET._Element | None,
     *,
     surface_text: str | None = None,
 ) -> bool:
@@ -2807,8 +2808,8 @@ def _looks_like_editorial_ellipsis_gap(text: str) -> bool:
 
 def _specified_provisions_editorial_gap_is_filled_by_enacted(
     *,
-    current_el: Optional[ET._Element],
-    enacted_el: Optional[ET._Element],
+    current_el: ET._Element | None,
+    enacted_el: ET._Element | None,
 ) -> bool:
     if current_el is None or enacted_el is None:
         return False
@@ -2825,9 +2826,9 @@ def _select_enacted_source_for_current_shell(
     effect: UKEffectRecord,
     archive: Any,
     current_context: UKAffectingSourceContext,
-    current_el: Optional[ET._Element],
+    current_el: ET._Element | None,
     enacted_context_cache: dict[str, UKAffectingSourceContext],
-    enacted_xml_loader: Callable[[str, Any], Optional[bytes]] = get_affecting_act_enacted_xml_from_archive,
+    enacted_xml_loader: Callable[[str, Any], bytes | None] = get_affecting_act_enacted_xml_from_archive,
 ) -> UKSelectedAffectingSource:
     current_missing = current_el is None
     # The selector needs the current extracted text for several independent

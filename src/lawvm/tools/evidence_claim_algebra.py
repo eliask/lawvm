@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Callable, Mapping, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
+from collections.abc import Callable, Mapping
 
 if TYPE_CHECKING:
     from lawvm.core.section_evidence_context import SectionEvidenceContext

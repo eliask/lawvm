@@ -17,7 +17,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow
 from lawvm.core.frozen_values import require_frozen_diagnostic_mapping

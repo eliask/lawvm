@@ -19,7 +19,7 @@ pair-array. The map form exists so a checker can detect a **missing** or
 from __future__ import annotations
 
 import hashlib
-from typing import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 

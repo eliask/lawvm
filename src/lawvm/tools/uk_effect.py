@@ -12,7 +12,8 @@ import sys
 from lxml import etree as ET
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Mapping, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple
+from collections.abc import Mapping
 
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 from lawvm.core.evidence_surface_report import (
@@ -62,7 +63,7 @@ def _tag(el: ET._Element) -> str:
     return el.tag.rsplit("}", 1)[-1]
 
 
-def _text_snippet(el: Optional[ET._Element], *, limit: int = 300) -> str:
+def _text_snippet(el: ET._Element | None, *, limit: int = 300) -> str:
     if el is None:
         return ""
     text = " ".join(
@@ -76,14 +77,14 @@ def _text_snippet(el: Optional[ET._Element], *, limit: int = 300) -> str:
     return text[: limit - 3] + "..."
 
 
-def _element_id(el: Optional[ET._Element]) -> str:
+def _element_id(el: ET._Element | None) -> str:
     if el is None:
         return ""
     return el.get("id") or el.get("eId") or ""
 
 
 def _source_context_jsonable(
-    el: Optional[ET._Element],
+    el: ET._Element | None,
     *,
     limit: int = 300,
     max_ancestors: int = 4,
@@ -240,7 +241,7 @@ def _manual_compile_claim_template_for_effect_report(
     statute_id: str,
     effect,
     source_pathology: str,
-    extracted: Optional[ET._Element],
+    extracted: ET._Element | None,
     lowering_rejections: list[dict[str, Any]],
     manual_frontier: dict[str, Any],
     show_text: bool,
@@ -291,7 +292,7 @@ def uk_effect_report_jsonable(
     statute_id: str,
     effect,
     source_pathology: str,
-    extracted: Optional[ET._Element],
+    extracted: ET._Element | None,
     lowering_rejections: list[dict[str, Any]],
     compare_shape: str,
     candidate: bool,
@@ -1128,7 +1129,7 @@ def main(args: "argparse.Namespace") -> None:
     show_text: bool = getattr(args, "show_text", False)
     show_payload: bool = getattr(args, "show_payload", False)
     json_output: bool = bool(getattr(args, "json", False))
-    db_arg: Optional[str] = getattr(args, "db", None)
+    db_arg: str | None = getattr(args, "db", None)
     applicability_mode: str = (
         getattr(args, "uk_applicability_mode", None) or _DEFAULT_APPLICABILITY_MODE
     )

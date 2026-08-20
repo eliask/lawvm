@@ -1,6 +1,6 @@
 """Finland's concrete ``LabelAlgebra`` — Arabic + letter-suffix sections (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4 +
+Design reference:  §4.2 item 4 +
 §7 delta #4. This encodes Finland's ACTUAL section-label calculus as data for the
 neutral ``core.label_algebra.LabelAlgebra`` seam type, so the calculus that today
 lives IMPLICITLY across ``finland/helpers.py`` (``_section_sort_key`` /
@@ -72,7 +72,7 @@ section-label helpers — the same import direction the θ tables and
 
 from __future__ import annotations
 
-from typing import Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from lawvm.core.label_algebra import LabelAlgebra, LabelComponent, ParsedLabel
 from lawvm.finland.helpers import _norm_num_token, _section_sort_key
@@ -87,7 +87,7 @@ __all__ = [
 
 
 def _fi_stem_and_components(
-    sort_key: Tuple[int, str]
+    sort_key: tuple[int, str]
 ) -> tuple[str, tuple[LabelComponent, ...]]:
     """Recover (stem, components) from FI's section sort key.
 
@@ -128,7 +128,7 @@ def fi_parse_label(label: str) -> ParsedLabel:
 
 
 def _fi_successor(
-    existing: Sequence[ParsedLabel], anchor: Optional[object]
+    existing: Sequence[ParsedLabel], anchor: object | None
 ) -> ParsedLabel:
     """The admissible fresh FI letter-suffixed label for a stem-family insert.
 
@@ -177,7 +177,7 @@ def build_fi_label_algebra() -> LabelAlgebra:
 FI_LABEL_ALGEBRA: LabelAlgebra = build_fi_label_algebra()
 
 
-def fi_label_sort_key(label: str) -> Tuple[int, str]:
+def fi_label_sort_key(label: str) -> tuple[int, str]:
     """FI's authoritative section sibling-order key, dispatched THROUGH the algebra.
 
     Returns ``FI_LABEL_ALGEBRA.parse(label).sort_key`` — the algebra's ``order``

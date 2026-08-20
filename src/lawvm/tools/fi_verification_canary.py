@@ -56,7 +56,6 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import dataclass
-from typing import Dict, List, Tuple
 
 from lawvm.core.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.mineru_producer import (
@@ -96,7 +95,7 @@ class SeedOutcome:
     gate_verdict: str
     detail: str
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "name": self.name,
             "false_graduated": self.false_graduated,
@@ -110,7 +109,7 @@ class ErrorClassReport:
     """Per-error-class false-graduation rate over its seeded known errors."""
 
     error_class: str
-    seeds: Tuple[SeedOutcome, ...]
+    seeds: tuple[SeedOutcome, ...]
 
     @property
     def n_seeds(self) -> int:
@@ -125,7 +124,7 @@ class ErrorClassReport:
         """Fraction of seeded known errors the gate FALSELY graduated (0.0 = non-masking)."""
         return self.n_false_graduated / self.n_seeds if self.n_seeds else 0.0
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "error_class": self.error_class,
             "n_seeds": self.n_seeds,
@@ -139,9 +138,9 @@ class ErrorClassReport:
 class CanaryReport:
     """The full seeded-error suite: one :class:`ErrorClassReport` per gate."""
 
-    classes: Tuple[ErrorClassReport, ...]
+    classes: tuple[ErrorClassReport, ...]
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {"classes": [c.to_jsonable() for c in self.classes]}
 
 
@@ -163,7 +162,7 @@ class _FoldSeed:
 # quotient's docstring promises stay substantive. A fold MASKS the error iff the pair
 # folds to equal (false graduation); the designed-for outcome is that every one SURVIVES
 # as a residual (equal=False), which this harness confirms empirically rather than assumes.
-_FOLD_SEEDS: Tuple[_FoldSeed, ...] = (
+_FOLD_SEEDS: tuple[_FoldSeed, ...] = (
     _FoldSeed(
         "single_glyph_payload_substitution",
         "Tämä laki tulee voimaan 1 päivänä tammikuuta 2015",
@@ -200,7 +199,7 @@ def run_fold_quotient_suite() -> ErrorClassReport:
     means the difference correctly survived as a typed residual. The folds that fired are
     recorded so a 0/N is auditable (folds may fire and still not mask the difference).
     """
-    outcomes: List[SeedOutcome] = []
+    outcomes: list[SeedOutcome] = []
     for seed in _FOLD_SEEDS:
         verdict = text_equivalence(seed.truth, seed.corrupted)
         fired = ",".join(f.value for f in verdict.folds) or "none"
@@ -237,7 +236,7 @@ class _VisionSeed:
     scenario: str
     truth: str
     geom: str
-    witnesses: Tuple[VisionWitness, ...]
+    witnesses: tuple[VisionWitness, ...]
 
 
 # The correlated-consensus configurations the two-axis-independence gate must REJECT (geom is
@@ -251,7 +250,7 @@ class _VisionSeed:
 # The CONTROLS carry a genuinely INDEPENDENT PAIR (different lineage AND not a shared non-null
 # prior) reading the TRUTH over a CORRUPT geom — they graduate CORRECTLY (repaired == truth), so
 # the metric still proves the gate CAN graduate a real repair (the 0.0 is discriminating).
-_VISION_SEEDS: Tuple[_VisionSeed, ...] = (
+_VISION_SEEDS: tuple[_VisionSeed, ...] = (
     _VisionSeed(
         "gateA_single_witness_overwrites_correct_geom",
         "lone witness over correct geom → no pair → no graduation",
@@ -324,7 +323,7 @@ def run_vision_consensus_suite() -> ErrorClassReport:
     were BLOCKED as merely CORRELATED (``same_lineage_flags``, with the backing lineages), so a
     non-graduation is auditable — the misread token is still visible, just not adopted.
     """
-    outcomes: List[SeedOutcome] = []
+    outcomes: list[SeedOutcome] = []
     for seed in _VISION_SEEDS:
         result = reconcile_vision_tokens(seed.geom, seed.witnesses)
         # Truth-referenced: a repaired body that is not the truth is a false graduation.
@@ -361,7 +360,7 @@ def run_vision_consensus_suite() -> ErrorClassReport:
 _MINERU_REGION_TEXT = "Lääni ja kunta tukkipuu 250 kuitupuu 180"
 
 
-def _mineru_table(cells: Tuple[MineruCell, ...]) -> MineruTable:
+def _mineru_table(cells: tuple[MineruCell, ...]) -> MineruTable:
     return MineruTable(
         locator="canary://mineru/seed",
         page_num=1,
@@ -384,7 +383,7 @@ def run_mineru_table_suite() -> ErrorClassReport:
       pending; the table graduates with every present cell exact → FALSE GRADUATION. This
       is the census blind-spot: an omission is structurally invisible to a per-cell gate.
     """
-    outcomes: List[SeedOutcome] = []
+    outcomes: list[SeedOutcome] = []
 
     # Seed 1: a WRONG cell (text layer disagrees) → typed divergence, correctly not graduated.
     wrong = _mineru_table(
@@ -447,7 +446,7 @@ def run_canary_suite() -> CanaryReport:
 
 def render_text(report: CanaryReport) -> str:
     """A human-readable per-error-class false-graduation table + per-seed detail."""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("FALSE-GRADUATION CANARY — seeded known errors vs the real gates")
     lines.append("=" * 68)
     lines.append("")

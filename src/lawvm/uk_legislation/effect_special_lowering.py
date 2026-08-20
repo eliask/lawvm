@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from lxml import etree as ET
 from dataclasses import replace
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import (
     IRNode,
@@ -119,7 +119,7 @@ def _address_from_serialized_path(path_text: str) -> LegalAddress:
         if ordinals != tuple(sorted(set(ordinals))):
             raise ValueError("address ordinal identity token is not ordered")
         text = base
-    root: Optional[str] = None
+    root: str | None = None
     if text.startswith("@"):
         prefix, _, remainder = text[1:].partition(" ")
         if prefix:
@@ -235,13 +235,13 @@ from lawvm.uk_legislation.witnesses import (
 def lower_uk_metadata_renumber_effect(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     metadata_renumber_targets: UKMetadataRenumberTargets,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower a source-backed UK metadata renumber into a canonical op."""
     source_target = metadata_renumber_targets.source_target
@@ -308,13 +308,13 @@ def lower_uk_metadata_renumber_effect(
 def lower_uk_nested_renumber_split_effect(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     program: UKNestedRenumberSplitProgram,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower an explicit nested-renumber source program into one typed op."""
 
@@ -383,14 +383,14 @@ def lower_uk_nested_renumber_split_effect(
 def lower_uk_after_paragraph_insert_labelled_series(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     after_paragraph_series: Mapping[str, Any],
     target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower a source-owned semicolon patch plus labelled paragraph inserts."""
     def _reject_payload_shape(
@@ -717,14 +717,14 @@ def lower_uk_after_paragraph_insert_labelled_series(
 def lower_uk_definition_child_structural_sibling_insert(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     definition_child_insert: Mapping[str, Any],
     target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower source-owned definition child sibling insertions."""
     def _reject_payload_shape(
@@ -1071,14 +1071,14 @@ def lower_uk_definition_child_structural_sibling_insert(
 def lower_uk_definition_child_structural_substitution(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     definition_child_substitution: Mapping[str, Any],
     target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower a source-owned definition child structural substitution."""
     rule_id = UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_RULE_ID
@@ -1321,14 +1321,14 @@ def lower_uk_definition_child_structural_substitution(
 def lower_uk_after_paragraph_insert_connector_sibling(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     after_paragraph_connector: Mapping[str, Any],
     target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower a connector-tail append plus one labelled paragraph insert."""
     rule_id = UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID
@@ -1754,14 +1754,14 @@ def lower_uk_after_paragraph_insert_connector_sibling(
 def lower_uk_definition_child_range_substitution(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     definition_child_range: Mapping[str, Any],
     target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower same-label definition-child range substitutions into child rewrites."""
     rule_id = UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RULE_ID
@@ -1985,14 +1985,14 @@ def lower_uk_definition_child_range_substitution(
 def lower_uk_after_paragraph_insert_single_label(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     after_paragraph_insert: Mapping[str, Any],
     target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower a source-owned single labelled paragraph insert."""
     if not isinstance(after_paragraph_insert, Mapping):
@@ -2308,13 +2308,13 @@ def lower_uk_after_paragraph_insert_single_label(
 def lower_uk_after_section_subsection_range_insert_block_amendment(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     after_section_subsection_range_insert: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower a source-owned contiguous subsection range insert."""
     if not isinstance(after_section_subsection_range_insert, Mapping):
@@ -2559,13 +2559,13 @@ def lower_uk_after_section_subsection_range_insert_block_amendment(
 def lower_uk_source_carried_structured_tail_substitution(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     structured_tail_substitution: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower `from X to the end` substitutions carrying labelled children."""
     def _reject_payload_shape(
@@ -2801,13 +2801,13 @@ def lower_uk_source_carried_structured_tail_substitution(
 def lower_uk_source_carried_parent_quoted_child_substitution(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     parent_child_substitution: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower parent quoted substitutions carrying visible child paragraphs."""
     def _reject_payload_shape(
@@ -2949,14 +2949,14 @@ def lower_uk_source_carried_parent_quoted_child_substitution(
 def lower_uk_source_carried_inserted_subsection_child_range_substitution(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     inserted_subsection_child_range_substitution: Mapping[str, Any],
     target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Lower flattened inserted-subsection child-range substitutions."""
     def _reject_payload_shape(

@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import replace as dc_replace
-from typing import List
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction
@@ -188,9 +187,9 @@ def mint_addressed_recovery_op_id(
     return f"fi-recovery:{scope_id}:{digest}"
 
 
-def stamp_fallback_op_ids(ops: List[AmendmentOp], scope_id: str, *, prefix: str = "fi") -> List[AmendmentOp]:
+def stamp_fallback_op_ids(ops: list[AmendmentOp], scope_id: str, *, prefix: str = "fi") -> list[AmendmentOp]:
     """Ensure fallback ops carry deterministic ids instead of blank placeholders."""
-    stamped: List[AmendmentOp] = []
+    stamped: list[AmendmentOp] = []
     for op in ops:
         if op.op_id:
             stamped.append(op)

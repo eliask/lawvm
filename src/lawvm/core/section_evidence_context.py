@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
-from typing import Any, Dict, List, Mapping, Optional, Sequence, TypedDict, cast
+from typing import Any, TypedDict, cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.chain_completeness import ChainCompletenessStatus
 from lawvm.core.compile_result import SectionStrictVerdict
@@ -287,23 +288,23 @@ class SectionEvidenceContext:
     bisect_support: Mapping[str, Any] = field(default_factory=dict)
 
     # --- From section_strict_verdicts (C1) ---
-    strict_verdict: Optional[SectionStrictVerdict] = None
+    strict_verdict: SectionStrictVerdict | None = None
     strict_payload_confidence: str = "unknown"
 
     # --- From section_invariant_violations (C3) ---
-    invariant_violations: List[Dict[str, Any]] = field(default_factory=list)
+    invariant_violations: list[dict[str, Any]] = field(default_factory=list)
 
     # Apply-phase same-source shadow paths (REPLAY.TRANSITION_DETECTOR witnesses).
     apply_phase_shadow_paths: frozenset[str] = field(default_factory=frozenset)
 
     # --- Oracle / replay match lookups ---
-    alternative_replay_match: Optional[AlternativeReplayMatch] = None
-    oracle_range_match: Optional[OracleRangeMatch] = None
-    cross_chapter_oracle_match: Optional[CrossChapterOracleMatch] = None
-    cross_chapter_replay_match: Optional[CrossChapterReplayMatch] = None
+    alternative_replay_match: AlternativeReplayMatch | None = None
+    oracle_range_match: OracleRangeMatch | None = None
+    cross_chapter_oracle_match: CrossChapterOracleMatch | None = None
+    cross_chapter_replay_match: CrossChapterReplayMatch | None = None
 
     # --- Timeline ---
-    has_timeline_entry: Optional[bool] = None
+    has_timeline_entry: bool | None = None
 
     # --- HTML topology (statute-wide, but relevant per section) ---
     html_noncommensurable_reason: str = ""
@@ -315,10 +316,10 @@ class SectionEvidenceContext:
     oracle_suspect_detail: str = ""
 
     # --- Strict fail reasons (raw, for defeater support payloads) ---
-    strict_fail_reasons: List[str] = field(default_factory=list)
+    strict_fail_reasons: list[str] = field(default_factory=list)
 
     # --- Chain completeness (attack #9 guard for negative proofs) ---
-    chain_completeness: Optional[ChainCompletenessStatus] = None
+    chain_completeness: ChainCompletenessStatus | None = None
 
     # ------------------------------------------------------------------
     # Derived booleans (A1 proof algebra)
@@ -435,7 +436,7 @@ class SectionEvidenceContext:
 
 def _scoped_html_noncommensurable_reason(
     section: str,
-    html_topology: Optional[Dict[str, Any]],
+    html_topology: dict[str, Any] | None,
 ) -> str:
     """Project a statute-wide HTML noncommensurability reason to one section.
 
@@ -456,7 +457,7 @@ def _scoped_html_noncommensurable_reason(
 
 def _compute_strict_payload_confidence(
     section_label: str,
-    section_strict_verdicts: Optional[Dict[str, SectionStrictVerdict]],
+    section_strict_verdicts: dict[str, SectionStrictVerdict] | None,
 ) -> str:
     """Derive payload confidence from a section-local strict verdict.
 
@@ -479,8 +480,8 @@ def _compute_strict_payload_confidence(
 
 def _has_timeline(
     section_label: str,
-    timeline_addresses: Optional[set[str]],
-) -> Optional[bool]:
+    timeline_addresses: set[str] | None,
+) -> bool | None:
     """Check whether a section label appears in the timeline address set.
 
     Returns None when timeline_addresses is None (data not available),
@@ -498,21 +499,21 @@ def _has_timeline(
 
 def build_section_contexts(
     *,
-    section_results: List[Dict],
-    section_bisect: Optional[List[Dict]] = None,
-    alternative_replay_matches: Optional[Mapping[str, Mapping[str, Any]]] = None,
-    oracle_range_matches: Optional[Mapping[str, Mapping[str, Any]]] = None,
-    cross_chapter_oracle_matches: Optional[Mapping[str, Mapping[str, Any]]] = None,
-    cross_chapter_replay_matches: Optional[Mapping[str, Mapping[str, Any]]] = None,
-    html_topology: Optional[Dict[str, Any]] = None,
-    strict_fail_reasons: Optional[Sequence[str]] = None,
-    timeline_addresses: Optional[set[str]] = None,
+    section_results: list[dict],
+    section_bisect: list[dict] | None = None,
+    alternative_replay_matches: Mapping[str, Mapping[str, Any]] | None = None,
+    oracle_range_matches: Mapping[str, Mapping[str, Any]] | None = None,
+    cross_chapter_oracle_matches: Mapping[str, Mapping[str, Any]] | None = None,
+    cross_chapter_replay_matches: Mapping[str, Mapping[str, Any]] | None = None,
+    html_topology: dict[str, Any] | None = None,
+    strict_fail_reasons: Sequence[str] | None = None,
+    timeline_addresses: set[str] | None = None,
     oracle_suspect_detail: str = "",
-    section_strict_verdicts: Optional[Dict[str, SectionStrictVerdict]] = None,
-    section_invariant_violations: Optional[Dict[str, List[Dict[str, Any]]]] = None,
-    chain_completeness_by_section: Optional[Dict[str, ChainCompletenessStatus]] = None,
+    section_strict_verdicts: dict[str, SectionStrictVerdict] | None = None,
+    section_invariant_violations: dict[str, list[dict[str, Any]]] | None = None,
+    chain_completeness_by_section: dict[str, ChainCompletenessStatus] | None = None,
     apply_phase_shadow_paths: frozenset[str] | None = None,
-) -> Dict[str, SectionEvidenceContext]:
+) -> dict[str, SectionEvidenceContext]:
     """Build per-section evidence contexts from raw inputs.
 
     The signature mirrors _build_section_claims() exactly so that A1 can
@@ -522,7 +523,7 @@ def build_section_contexts(
     Returns a dict keyed by section label.
     """
     # Pre-build bisect lookup (same as _build_section_claims line 80-84)
-    support_by_section: Dict[str, Dict] = {}
+    support_by_section: dict[str, dict] = {}
     for raw_item in validate_section_bisect_rows(section_bisect):
         item = _row_mapping(raw_item, field_name="section_bisect")
         section = _row_string(item, "section")
@@ -534,7 +535,7 @@ def build_section_contexts(
     sfr = set(normalized_strict_fail_reasons)
     extraction_gap = "PARSE.EXTRACTION_FALLBACK" in sfr
 
-    contexts: Dict[str, SectionEvidenceContext] = {}
+    contexts: dict[str, SectionEvidenceContext] = {}
     for raw_item in section_results:
         item = _row_mapping(raw_item, field_name="section_results")
         section = _row_string(item, "section")

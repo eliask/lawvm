@@ -6,7 +6,8 @@ import json
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.agreement_residual import AgreementResidual, AgreementResidualFamily
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
@@ -2273,7 +2274,7 @@ def main(args: "argparse.Namespace") -> None:
     replay_regime = normalize_uk_replay_regime(args)
     replay_regime_payload = _uk_replay_regime_jsonable(replay_regime)
     statute_id: str = args.statute_id
-    db_arg: Optional[str] = getattr(args, "db", None)
+    db_arg: str | None = getattr(args, "db", None)
     affected_contains: str = (getattr(args, "affected_contains", "") or "").lower()
     affecting_contains: str = (getattr(args, "affecting_contains", "") or "").lower()
     effect_type_contains: str = (getattr(args, "effect_type_contains", "") or "").lower()
@@ -2285,7 +2286,7 @@ def main(args: "argparse.Namespace") -> None:
     manual_compile_status_filter: str = getattr(args, "manual_compile_status", "") or ""
     manual_compile_rule_filter: str = getattr(args, "manual_compile_rule", "") or ""
     claim_template_status_filter: str = getattr(args, "claim_template_status", "") or ""
-    limit: Optional[int] = getattr(args, "limit", None)
+    limit: int | None = getattr(args, "limit", None)
     applied_only: bool = bool(getattr(args, "applied_only", False))
     structural_only: bool = bool(getattr(args, "structural_only", False))
     candidate_only: bool = bool(getattr(args, "candidate_only", False))

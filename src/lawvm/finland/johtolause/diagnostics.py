@@ -6,7 +6,7 @@ Reads the authoritative parse result rather than re-running parser internals.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.types import ParsedOp
@@ -33,8 +33,8 @@ class ParseDiagnostic:
     consumed_count: int  # how many filtered tokens the grammar consumed
     residual: list[Token]  # unconsumed tokens after parse
     has_verb: bool  # did the filtered stream contain any VERB token?
-    clause_ast: Optional[ClauseAST] = None
-    parse_result: Optional["ClauseParseResult"] = field(default=None, repr=False)
+    clause_ast: ClauseAST | None = None
+    parse_result: "ClauseParseResult" | None = field(default=None, repr=False)
 
     @property
     def coverage(self) -> float:

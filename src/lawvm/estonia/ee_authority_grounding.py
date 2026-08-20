@@ -32,7 +32,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Literal
+from typing import Literal
 
 # Status vocabulary mirrors the EE living spec's framing: HAVE (implemented /
 # verified per spec), GAP (not handled / partial), SPEC (diagnostic /
@@ -78,7 +78,7 @@ def _grounding_path() -> Path:
 
 def load_ee_authority_grounding(
     path: Path | None = None,
-) -> Dict[str, EEAuthorityGrounding]:
+) -> dict[str, EEAuthorityGrounding]:
     """Load the EE authority-grounding map keyed by ``rule_id``.
 
     Pure: no caching, no mutation of inputs, deterministic for a given file.
@@ -89,7 +89,7 @@ def load_ee_authority_grounding(
     """
     src = path or _grounding_path()
     raw = json.loads(src.read_text(encoding="utf-8"))
-    groundings: Dict[str, EEAuthorityGrounding] = {}
+    groundings: dict[str, EEAuthorityGrounding] = {}
     for row in raw["groundings"]:
         rule_id = row["rule_id"]
         if rule_id in groundings:
@@ -120,7 +120,7 @@ def load_ee_authority_grounding(
 
 def render_ee_grounding_column(
     rule_id: str,
-    grounding: Dict[str, EEAuthorityGrounding] | None = None,
+    grounding: dict[str, EEAuthorityGrounding] | None = None,
 ) -> str:
     """Render a one-line authority-grounding column for an EE rule_id.
 

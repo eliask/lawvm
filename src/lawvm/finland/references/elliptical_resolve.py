@@ -80,7 +80,6 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Optional, Tuple
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -137,15 +136,15 @@ class EllipticalResolution:
 
     mention: ReferenceMention
     elliptical_status: EllipticalStatus
-    enclosing_section_label: Optional[str] = None
-    candidate_subsections: Tuple[int, ...] = ()
+    enclosing_section_label: str | None = None
+    candidate_subsections: tuple[int, ...] = ()
 
 
 def _localname(tag: str) -> str:
     return tag.split("}")[-1] if "}" in tag else tag
 
 
-def _sec_label_from_eid(eid: str) -> Optional[str]:
+def _sec_label_from_eid(eid: str) -> str | None:
     """Extract the bare section label (``5``, ``198b``) from a ``…sec_…`` eId.
 
     Strips a trailing AKN version tag (``sec_5v3`` -> ``5``) after the bounded
@@ -200,16 +199,16 @@ class _SectionStructure:
     """
 
     section_label: str
-    subsec_nums: Tuple[int, ...]
-    subsecs_with_kohta: Tuple[int, ...]
+    subsec_nums: tuple[int, ...]
+    subsecs_with_kohta: tuple[int, ...]
 
 
-def _subsec_num_from_eid(eid: str) -> Optional[int]:
+def _subsec_num_from_eid(eid: str) -> int | None:
     m = re.search(r"(?:^|__)subsec_(\d+)(?:v\d+)?(?=__|$)", eid)
     return int(m.group(1)) if m is not None else None
 
 
-def _section_label_of(sec: ET.Element[str]) -> Optional[str]:
+def _section_label_of(sec: ET.Element[str]) -> str | None:
     """Bare label of a ``<section>`` from its eId, else its ``<num>`` surface.
 
     Returns ``None`` when neither yields a label (the section then has no key to
@@ -229,7 +228,7 @@ def _section_label_of(sec: ET.Element[str]) -> Optional[str]:
     return None
 
 
-def build_section_structures(xml_bytes: bytes) -> List[_SectionStructure]:
+def build_section_structures(xml_bytes: bytes) -> list[_SectionStructure]:
     """Materialize each <section>'s child structure, keyed by section label.
 
     For each section we record which moments exist and which carry kohta — the
@@ -241,7 +240,7 @@ def build_section_structures(xml_bytes: bytes) -> List[_SectionStructure]:
     carry neither eId nor ``<num>``); kohta-carriers are the moments holding a
     ``<paragraph>``. Sections with no derivable label are skipped.
     """
-    out: List[_SectionStructure] = []
+    out: list[_SectionStructure] = []
     try:
         root = ET.fromstring(xml_bytes)
     except ET.ParseError:
@@ -253,8 +252,8 @@ def build_section_structures(xml_bytes: bytes) -> List[_SectionStructure]:
         label = _section_label_of(sec)
         if label is None:
             continue
-        subsec_nums: List[int] = []
-        subsecs_with_kohta: List[int] = []
+        subsec_nums: list[int] = []
+        subsecs_with_kohta: list[int] = []
         position = 0
         for sub in sec:
             if _localname(sub.tag) != _SUBSECTION:
@@ -294,8 +293,8 @@ def _enclosing_label(mention: ReferenceMention) -> str:
 
 
 def _structure_for_label(
-    structures: List[_SectionStructure], label: str
-) -> Optional[_SectionStructure]:
+    structures: list[_SectionStructure], label: str
+) -> _SectionStructure | None:
     """The materialized structure of the section with ``label`` (None if absent)."""
     if not label:
         return None
@@ -309,7 +308,7 @@ def _rewrite_target(
     mention: ReferenceMention,
     *,
     section_label: str,
-    subsection_num: Optional[int],
+    subsection_num: int | None,
     cite_confidence: CiteConfidence = CiteConfidence.EXACT,
 ) -> ReferenceMention:
     """Return a NEW mention whose target carries the concrete section/momentti.
@@ -345,7 +344,7 @@ def _downgrade(
 
 def resolve_elliptical_mention(
     mention: ReferenceMention,
-    structures: List[_SectionStructure],
+    structures: list[_SectionStructure],
 ) -> EllipticalResolution:
     """Resolve one internal mention's omitted section/momentti against the tree.
 
@@ -444,9 +443,9 @@ def resolve_elliptical_mention(
 
 
 def resolve_elliptical_mentions(
-    mentions: List[ReferenceMention],
+    mentions: list[ReferenceMention],
     xml_bytes: bytes,
-) -> List[EllipticalResolution]:
+) -> list[EllipticalResolution]:
     """Resolve every internal bare ref in ``mentions`` against the statute tree.
 
     Builds the per-section structural oracle ONCE from ``xml_bytes`` and applies

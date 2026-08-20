@@ -48,7 +48,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -253,7 +253,7 @@ def claim_from_dict(row: Any) -> DeixisInApplicationClaim:
 
 
 def _effect_deixis_application_source_text(
-    effect: Any, extracted_source_text: Optional[str] = None
+    effect: Any, extracted_source_text: str | None = None
 ) -> str:
     """Best-effort source-text surface for an effect's N4 deixis binding.
 
@@ -354,8 +354,8 @@ def _resolution_reachable_via_inserting_program(
 def validate_deixis_in_application_claim(
     claim: DeixisInApplicationClaim,
     *,
-    effect: Optional[Any] = None,
-    extracted_source_text: Optional[str] = None,
+    effect: Any | None = None,
+    extracted_source_text: str | None = None,
 ) -> DeixisInApplicationClaimValidation:
     """Deterministically validate one deixis-in-application claim.
 
@@ -574,7 +574,7 @@ class DeixisInApplicationGateResult:
     emitted: bool
     rule_id: str
     reason: str
-    finding: Optional[DeixisInApplicationFinding] = None
+    finding: DeixisInApplicationFinding | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

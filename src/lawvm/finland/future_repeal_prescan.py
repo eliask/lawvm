@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 import datetime as dt
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal, Mapping, Optional, final
+from typing import TYPE_CHECKING, Literal, final
+from collections.abc import Mapping
 
 import lxml.etree as etree
 
@@ -77,7 +78,7 @@ class PreScanRepealTargetsRequest:
     corpus_store: "CorpusStore"
     parent_id: str = ""
     parent_title: str = ""
-    cutoff_date: Optional[dt.date] = None
+    cutoff_date: dt.date | None = None
     effective_dates_by_amendment: Mapping[str, dt.date] = field(default_factory=dict)
 
 
@@ -86,9 +87,9 @@ class PreScanRepealTargetsRequest:
 class PreScanRepealTargetsSinks:
     """Diagnostic channels for VTS extraction during future-repeal pre-scan."""
 
-    vts_skipped_targets_out: Optional[list[VtsSkippedTarget]] = None
-    vts_source_diagnostics_out: Optional[list[VtsSourceDiagnostic]] = None
-    prescan_diagnostics_out: Optional[list[PreScanRepealDiagnostic]] = None
+    vts_skipped_targets_out: list[VtsSkippedTarget] | None = None
+    vts_source_diagnostics_out: list[VtsSourceDiagnostic] | None = None
+    prescan_diagnostics_out: list[PreScanRepealDiagnostic] | None = None
 
 
 def _prescan_source_excerpt(xml_bytes: bytes | None) -> str:
@@ -98,7 +99,7 @@ def _prescan_source_excerpt(xml_bytes: bytes | None) -> str:
 
 
 def _record_prescan_diagnostic(
-    diagnostics_out: Optional[list[PreScanRepealDiagnostic]],
+    diagnostics_out: list[PreScanRepealDiagnostic] | None,
     *,
     reason_code: PreScanRepealDiagnosticReason,
     source_reason: str,
@@ -163,7 +164,7 @@ def _repeal_target_ref_from_selector(
 
 def _pre_scan_repeal_targets(
     request: PreScanRepealTargetsRequest,
-    sinks: Optional[PreScanRepealTargetsSinks] = None,
+    sinks: PreScanRepealTargetsSinks | None = None,
 ) -> list[set[RepealTargetRef]]:
     """Scan amendment schedule and return per-amendment REPEAL target sets."""
     muutoslait = request.muutoslait
@@ -223,7 +224,7 @@ def _pre_scan_repeal_targets(
                     if "section" in path_dict and not has_sub:
                         sec_norm = _norm_num_token(str(path_dict["section"]))
                         ch_raw = path_dict.get("chapter")
-                        ch_norm: Optional[str] = (
+                        ch_norm: str | None = (
                             _norm_num_token(str(ch_raw)).removesuffix("luku") if ch_raw else None
                         )
                         targets.add(RepealTargetRef.section(sec_norm, ch_norm))

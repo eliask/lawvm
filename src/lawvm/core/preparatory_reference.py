@@ -33,7 +33,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Optional, Tuple
 
 from lawvm.contracts import WireValue
 
@@ -134,7 +133,7 @@ class PreparatoryReference:
     kind: PreparatoryReferenceKind
     """Kind of preparatory instrument."""
 
-    canonical_id: Optional[str]
+    canonical_id: str | None
     """Canonical identifier for joining.
 
     Format per kind:
@@ -157,53 +156,53 @@ class PreparatoryReference:
     raw_text: str
     """Literal text of the preparatory reference as found in source."""
 
-    committee_abbrev: Optional[str]
+    committee_abbrev: str | None
     """Committee abbreviation for COMMITTEE_REPORT/COMMITTEE_OPINION kinds.
     E.g. "HaVM", "LaVM", "PeVL". None for other kinds."""
 
-    he_year: Optional[int]
+    he_year: int | None
     """Year component of HE (YYYY in HE N/YYYY). Populated for kind=HE."""
 
-    he_number: Optional[int]
+    he_number: int | None
     """Number component of HE (N in HE N/YYYY). Populated for kind=HE."""
 
-    eu_form: Optional[str]
+    eu_form: str | None
     """EU form string: "EU", "EY", "EEY", or "ETY". Populated for EU kinds."""
 
-    eu_number: Optional[int]
+    eu_number: int | None
     """EU act number (N in (EU) N/YYYY). Populated for EU kinds."""
 
-    eu_year: Optional[int]
+    eu_year: int | None
     """EU act year (YYYY in (EU) N/YYYY). Populated for EU kinds."""
 
-    celex: Optional[str]
+    celex: str | None
     """CELEX identifier, e.g. "32017R2226". Populated when CELEX text present."""
 
-    oj_series: Optional[str]
+    oj_series: str | None
     """OJ series letter: "L", "C", or "S". Populated for OJ_REFERENCE."""
 
-    oj_number: Optional[int]
+    oj_number: int | None
     """OJ issue number. Populated for OJ_REFERENCE."""
 
-    oj_date: Optional[date]
+    oj_date: date | None
     """OJ publication date. Populated for OJ_REFERENCE."""
 
-    oj_page: Optional[int]
+    oj_page: int | None
     """OJ starting page. Populated for OJ_REFERENCE."""
 
     confidence: PreparatoryReferenceConfidence
     """How confidently the text was classified."""
 
-    source_span_file: Optional[str]
+    source_span_file: str | None
     """Source XML file path, or None for in-memory extraction."""
 
-    source_span_byte_offset: Optional[int]
+    source_span_byte_offset: int | None
     """Byte offset of text span in source file, or None."""
 
-    source_span_byte_len: Optional[int]
+    source_span_byte_len: int | None
     """Length of text span in bytes, or None."""
 
-    valid_at_interval: Tuple[Optional[date], Optional[date]]
+    valid_at_interval: tuple[date | None, date | None]
     """(start, end) when this reference state holds; end=None = currently valid."""
 
     def __post_init__(self) -> None:
@@ -279,7 +278,7 @@ class CommitteeLifecycleObservation:
     phase: str
     source_statute_id: str
     committee_abbrev: str
-    canonical_id: Optional[str]
+    canonical_id: str | None
     lifecycle_event: str
     blocking: bool = False
     strict_disposition: str = "record"

@@ -48,7 +48,7 @@ DISCIPLINE
 from __future__ import annotations
 
 import hashlib
-from typing import Mapping
+from collections.abc import Mapping
 
 from lawvm.core.legal_surface_graph import (
     LegalSurfaceGraph,

@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.poland.amendment_ast import PLSourceSpan
@@ -73,12 +73,12 @@ class PLConstitutionalEffect:
     judgment_id: str
     publication_id: str
     target_work_id: str
-    target_scope: Optional[PLTargetRef]
+    target_scope: PLTargetRef | None
     decision_kind: PLConstitutionalEffectKind
     loss_of_force_date: str
     delayed_effect: bool
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     rule_id: str
     implementing_acts: tuple[str, ...] = ()
     replay_authorized: bool = False
@@ -114,7 +114,7 @@ class PLConstitutionalEffect:
 class PLConstitutionalEffectResidual:
     judgment_id: str
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     rule_id: str
     reason: str
 
@@ -138,8 +138,8 @@ class PLConstitutionalEffectDisposition(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class PLConstitutionalEffectResult:
-    effect: Optional[PLConstitutionalEffect]
-    residual: Optional[PLConstitutionalEffectResidual]
+    effect: PLConstitutionalEffect | None
+    residual: PLConstitutionalEffectResidual | None
     disposition: PLConstitutionalEffectDisposition
 
     def __post_init__(self) -> None:
@@ -186,8 +186,8 @@ def parse_poland_constitutional_effect(
     publication_id: str,
     target_work_id: str,
     source_text: str,
-    source_span: Optional[PLSourceSpan] = None,
-    target_scope: Optional[PLTargetRef] = None,
+    source_span: PLSourceSpan | None = None,
+    target_scope: PLTargetRef | None = None,
     implementing_acts: Iterable[str] = (),
 ) -> PLConstitutionalEffectResult:
     """Parse a TK loss-of-force formula into evidence or a residual.

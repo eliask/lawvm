@@ -43,7 +43,6 @@ bounded quantifiers; a cheap ``"artikla"`` substring guard precedes the matcher.
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -138,7 +137,7 @@ def _normalize_sops_year(year: str) -> str:
     return str(century + yy)
 
 
-def _find_treaty_governor(text: str, before_idx: int) -> Optional[tuple[CiteConfidence, str, str]]:
+def _find_treaty_governor(text: str, before_idx: int) -> tuple[CiteConfidence, str, str] | None:
     """Find the treaty governing an article phrase ending before ``before_idx``.
 
     Scans the lookbehind window for a treaty governor, preferring the one closest
@@ -154,7 +153,7 @@ def _find_treaty_governor(text: str, before_idx: int) -> Optional[tuple[CiteConf
     window = text[window_start:before_idx]
 
     # An explicit SopS id is the strongest governor; prefer the closest one.
-    best_sops: Optional[re.Match[str]] = None
+    best_sops: re.Match[str] | None = None
     for m in _SOPS_RE.finditer(window):
         if best_sops is None or m.start() >= best_sops.start():
             best_sops = m
@@ -168,7 +167,7 @@ def _find_treaty_governor(text: str, before_idx: int) -> Optional[tuple[CiteConf
         )
 
     # Otherwise a treaty-by-word cue → STATUTE_ONLY (do not fabricate a number).
-    best_word: Optional[re.Match[str]] = None
+    best_word: re.Match[str] | None = None
     for m in _TREATY_WORD_RE.finditer(window):
         if best_word is None or m.start() >= best_word.start():
             best_word = m

@@ -11,7 +11,8 @@ repeat.  It is evidence only and never authorizes a mutation.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Sequence, cast
+from typing import cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir import LegalOperation

@@ -1,7 +1,8 @@
 """Shared JSON payload builders for replay-oriented CLI commands."""
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,

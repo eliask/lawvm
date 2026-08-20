@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
-from typing import Iterable, Optional, Sequence
+from collections.abc import Iterable, Sequence
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.poland.amendment_ast import (
@@ -354,7 +354,7 @@ def _target_citation_boundaries(
     text: str,
     *,
     start: int = 0,
-    end: Optional[int] = None,
+    end: int | None = None,
 ) -> tuple[PLTargetCitationBoundary, ...]:
     """Build typed witnesses for target-like tokens inside publication cites."""
 
@@ -450,7 +450,7 @@ def _scan_target_tokens(
     text: str,
     *,
     start: int = 0,
-    end: Optional[int] = None,
+    end: int | None = None,
     allow_positions: bool = False,
 ) -> tuple[_TargetToken, ...]:
     limit = len(text) if end is None else end
@@ -516,12 +516,12 @@ def _scan_target_tokens(
     return tuple(tokens)
 
 
-def _target_ref_from_tokens(tokens: Sequence[_TargetToken]) -> Optional[PLTargetRef]:
+def _target_ref_from_tokens(tokens: Sequence[_TargetToken]) -> PLTargetRef | None:
     """Build one explicit outer-to-inner chain from a token sequence."""
 
     if not tokens:
         return None
-    current: Optional[PLTargetRef] = None
+    current: PLTargetRef | None = None
     for token in tokens:
         if current is not None and _KIND_RANK[token.kind] <= _KIND_RANK[current.kind]:
             current = None
@@ -534,7 +534,7 @@ def _target_ref_from_tokens(tokens: Sequence[_TargetToken]) -> Optional[PLTarget
     return current
 
 
-def _last_target_before(text: str, end: int) -> Optional[PLTargetRef]:
+def _last_target_before(text: str, end: int) -> PLTargetRef | None:
     tokens = _scan_target_tokens(text, end=end)
     return _target_ref_from_tokens(tokens[-1:]) if tokens else None
 
@@ -544,7 +544,7 @@ def _target_chain_before(
     end: int,
     *,
     start: int = 0,
-) -> Optional[PLTargetRef]:
+) -> PLTargetRef | None:
     return _target_ref_from_tokens(_scan_target_tokens(text, start=start, end=end))
 
 
@@ -553,7 +553,7 @@ def _target_chain_before_action(
     end: int,
     *,
     start: int = 0,
-) -> Optional[PLTargetRef]:
+) -> PLTargetRef | None:
     """Resolve target tokens before an action, excluding quoted operands."""
 
     quoted = _QUOTED_RE.search(text, 0, end)
@@ -568,7 +568,7 @@ def _source_article_heading_end(
     text: str,
     *,
     source_article: str,
-    source_heading: Optional[PLTargetRef] = None,
+    source_heading: PLTargetRef | None = None,
     action_end: int,
 ) -> int:
     """Return the proven source-heading boundary, or zero.
@@ -616,7 +616,7 @@ def _source_article_heading_end(
     return heading.end if has_body_target else 0
 
 
-def parse_poland_declared_scope(text: str) -> Optional[PLTargetRef]:
+def parse_poland_declared_scope(text: str) -> PLTargetRef | None:
     """Parse the typed target chapeau before a nested colon.
 
     This is a surface-to-AST helper for structural extraction.  It never
@@ -646,9 +646,9 @@ def parse_poland_declared_scope(text: str) -> Optional[PLTargetRef]:
 
 
 def _scoped_target(
-    local: Optional[PLTargetRef],
-    scope: Optional[PLTargetRef],
-) -> Optional[PLTargetRef]:
+    local: PLTargetRef | None,
+    scope: PLTargetRef | None,
+) -> PLTargetRef | None:
     """Join a typed nested target to its structural parent scope."""
 
     if local is None or scope is None:
@@ -668,7 +668,7 @@ def _scoped_target(
     # a lower-level local target (paragraph/point/letter) inherits the parent.
     if _KIND_RANK[local_chain[0].kind] <= _KIND_RANK[scope_chain[-1].kind]:
         return local
-    combined: Optional[PLTargetRef] = None
+    combined: PLTargetRef | None = None
     for component in (*scope_chain, *local_chain):
         combined = PLTargetRef(
             kind=component.kind,
@@ -679,7 +679,7 @@ def _scoped_target(
     return combined
 
 
-def _payload_after_colon(text: str, family_end: int) -> Optional[PLTextPayload]:
+def _payload_after_colon(text: str, family_end: int) -> PLTextPayload | None:
     colon = text.find(":", family_end)
     if colon < 0:
         return None
@@ -695,7 +695,7 @@ def _payload_after_colon(text: str, family_end: int) -> Optional[PLTextPayload]:
 def _payload_after_replacement_marker(
     text: str,
     family_end: int,
-) -> Optional[PLTextPayload]:
+) -> PLTextPayload | None:
     """Extract a full-unit replacement payload from its source separator.
 
     The ordinary drafting form uses ``:`` after ``otrzymuje brzmienie``.
@@ -832,7 +832,7 @@ def _punctuation_only_tail(text: str, end: int) -> bool:
     return not tail or all(character in ";,." for character in tail)
 
 
-def _span_for_clause(text: str, supplied: Optional[PLSourceSpan]) -> PLSourceSpan:
+def _span_for_clause(text: str, supplied: PLSourceSpan | None) -> PLSourceSpan:
     if supplied is None:
         return PLSourceSpan(0, len(text))
     return PLSourceSpan(supplied.start, supplied.end, supplied.unit)
@@ -847,7 +847,7 @@ def _residual(
     source_work_id: str,
     target_work_id: str,
     text: str,
-    span: Optional[PLSourceSpan],
+    span: PLSourceSpan | None,
     rule_id: str,
     reason: str,
 ) -> PLAmendmentParseResult:
@@ -873,7 +873,7 @@ def _first_unquoted_range(
     *,
     start: int = 0,
     end: int,
-) -> Optional[re.Match[str]]:
+) -> re.Match[str] | None:
     """Find a target range only in the unquoted source prefix."""
 
     quoted_spans = tuple((match.start(), match.end()) for match in _QUOTED_RE.finditer(text, 0, end))
@@ -948,10 +948,10 @@ def _build_enumerated_compound_result(
     span: PLSourceSpan,
     target_kind: PLTargetKind,
     target_labels: tuple[int, ...],
-    parent: Optional[PLTargetRef],
+    parent: PLTargetRef | None,
     marker_text: str,
     action_end: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
     rule_id: str,
     notes: tuple[str, ...] = (),
 ) -> PLAmendmentParseResult:
@@ -1081,7 +1081,7 @@ def _try_parse_punctuation_insert_sequence(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse the exact ``punctuation replacement + sibling insertion`` family.
 
@@ -1367,7 +1367,7 @@ def _try_parse_compound_renumber_insert(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Recognize the narrow existing-content wrap plus one-child insertion.
 
@@ -1616,7 +1616,7 @@ def _try_parse_existing_unit_renumber(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Recognize one explicit same-level existing-unit renumber.
 
@@ -1724,7 +1724,7 @@ def _try_parse_delete_words_prefix(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse ``wyrazy: „...” skreśla się`` exact-text deletion.
 
@@ -1920,7 +1920,7 @@ def _try_parse_insert_after_words(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse one exact insertion after a quoted word anchor.
 
@@ -2075,7 +2075,7 @@ def _try_parse_insert_at_end(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse one exact terminal-text insertion.
 
@@ -2318,7 +2318,7 @@ def _try_parse_compound_text_insertions(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse two through four source-enumerated exact word insertions.
 
@@ -2499,7 +2499,7 @@ def _try_parse_compound_text_replacements(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse a bounded sequence of exact quoted old→new text replacements.
 
@@ -2719,7 +2719,7 @@ def _scan_citation_continuation(
     start: int,
     end: int,
     first_label: str,
-) -> Optional[tuple[str, ...]]:
+) -> tuple[str, ...] | None:
     """Scan numeric citation-list/range continuations after one marker.
 
     This is a small source-language scanner rather than a regex-authorized
@@ -2767,7 +2767,7 @@ def _scan_exact_quoted_citation(
     *,
     start: int,
     end: int,
-) -> Optional[_CitationPayloadWitness]:
+) -> _CitationPayloadWitness | None:
     """Prove that a quoted citation payload contains only typed references."""
 
     tokens = _scan_target_tokens(text, start=start, end=end)
@@ -2807,7 +2807,7 @@ def _try_parse_citation_replacement(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse one source-explicit unquoted citation substitution.
 
@@ -2912,7 +2912,7 @@ def _try_parse_quoted_citation_replacement(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse an exact replacement between two quoted citation operands.
 
@@ -3042,7 +3042,7 @@ def _try_parse_same_level_repeal_list_before_marker(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse a same-level repeal list whose operands precede the marker.
 
@@ -3179,7 +3179,7 @@ def _try_parse_plural_section_repeal_list(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse the exact numeric ``§§ 2, 3 i 4 skreśla się`` family."""
 
@@ -3344,7 +3344,7 @@ def _try_parse_same_level_text_replacement_list(
     target_work_id: str,
     span: PLSourceSpan,
     target_start: int,
-    scope: Optional[PLTargetRef],
+    scope: PLTargetRef | None,
 ) -> PLAmendmentParseResult | None:
     """Parse one exact replacement shared by a same-level target list.
 
@@ -3505,10 +3505,10 @@ def parse_poland_amendment_clause(
     *,
     source_work_id: str,
     target_work_id: str = "",
-    source_span: Optional[PLSourceSpan] = None,
-    scope: Optional[PLTargetRef] = None,
+    source_span: PLSourceSpan | None = None,
+    scope: PLTargetRef | None = None,
     source_article: str = "",
-    source_heading: Optional[PLTargetRef] = None,
+    source_heading: PLTargetRef | None = None,
 ) -> PLAmendmentParseResult:
     """Parse one clause into one typed instruction or one residual.
 
@@ -4545,7 +4545,7 @@ def parse_poland_amendment_program(
     source_work_id: str,
     target_work_id: str,
     source_article: str = "",
-    declared_scope: Optional[PLTargetRef] = None,
+    declared_scope: PLTargetRef | None = None,
     drafting_policy: PLDraftingPolicy | None = None,
 ) -> PLAmendmentProgram:
     """Parse ordered source clauses while conserving every input unit."""

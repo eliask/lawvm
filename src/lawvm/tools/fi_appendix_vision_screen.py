@@ -53,14 +53,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
 
 from lawvm.ingest.suspect_region import scan_char_class_garble
 
 # The injectable vision witness: SAME signature as
 # ``fi_appendix_structure.make_vision_region_reader`` — ``(page_num, bbox) -> str``,
 # returning the model's TINY gestalt answer for that rendered region.
-GestaltRegionReader = Callable[[int, Tuple[float, float, float, float]], str]
+GestaltRegionReader = Callable[[int, tuple[float, float, float, float]], str]
 
 
 # --------------------------------------------------------------------------- #
@@ -102,7 +102,7 @@ class GarbleHit:
     codepoint: int
     context: str
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "kind": self.kind.value,
             "index": self.index,
@@ -115,7 +115,7 @@ class GarbleHit:
 class GarbleReport:
     """The deterministic garble-scan result for ONE unit of text (cell / block)."""
 
-    hits: Tuple[GarbleHit, ...]
+    hits: tuple[GarbleHit, ...]
 
     @property
     def clean(self) -> bool:
@@ -123,12 +123,12 @@ class GarbleReport:
         return not self.hits
 
     @property
-    def kinds(self) -> Tuple[GarbleKind, ...]:
+    def kinds(self) -> tuple[GarbleKind, ...]:
         """The distinct signature kinds present, in a stable order (for the reason line)."""
         seen = {h.kind for h in self.hits}
         return tuple(k for k in GarbleKind if k in seen)
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "clean": self.clean,
             "kinds": [k.value for k in self.kinds],
@@ -212,7 +212,7 @@ _FALSY = frozenset(
 )
 
 
-def _parse_bool(token: str) -> Optional[bool]:
+def _parse_bool(token: str) -> bool | None:
     """yes/no-family token → bool (None if it is neither — treated as absent)."""
     t = token.strip().lower()
     if t in _TRUTHY:
@@ -237,7 +237,7 @@ _DESCRIPTOR_KEYS = frozenset({"descriptor", "reason", "note", "why"})
 #: Predicate-line key synonyms → canonical predicate name. A raw key is normalised by
 #: lower-casing and collapsing internal whitespace to ``_`` (so "obviously wrong" and
 #: "obviously_wrong" both land on ``obviously_wrong``).
-_KEY_SYNONYMS: Dict[str, str] = {
+_KEY_SYNONYMS: dict[str, str] = {
     "legible": "legible",
     "complete": "complete",
     "plausible": "plausible",
@@ -278,7 +278,7 @@ class GestaltReading:
             or self.obviously_wrong
         )
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "legible": self.legible,
             "complete": self.complete,
@@ -300,7 +300,7 @@ def parse_gestalt_response(raw: str) -> GestaltReading:
     instruction) is ignored.
     """
     text = raw or ""
-    found: Dict[str, bool] = {}
+    found: dict[str, bool] = {}
     descriptor = ""
     # A recall-only garble/gestalt SCREEN line-lexer: parses a tiny predicate answer to
     # RAISE SUSPICION; it is never a legal-state recognizer (no exact/graduate code path).
@@ -370,7 +370,7 @@ class ScreenVerdict:
     locator: str
     unit_ref: str
     garble: GarbleReport
-    gestalt: Optional[GestaltReading]
+    gestalt: GestaltReading | None
 
     @property
     def suspicious(self) -> bool:
@@ -379,7 +379,7 @@ class ScreenVerdict:
             self.gestalt is not None and self.gestalt.suspicious
         )
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "locator": self.locator,
             "unit_ref": self.unit_ref,
@@ -413,7 +413,7 @@ class RoutedVerdict:
         """INVARIANT: the screen never graduates to exact — always ``False``."""
         return False
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "locator": self.locator,
             "unit_ref": self.unit_ref,
@@ -424,13 +424,13 @@ class RoutedVerdict:
         }
 
 
-def _compose_descriptor(garble: GarbleReport, gestalt: Optional[GestaltReading]) -> str:
+def _compose_descriptor(garble: GarbleReport, gestalt: GestaltReading | None) -> str:
     """A short WHY line from the garble kinds and/or the gestalt reading + descriptor."""
-    parts: List[str] = []
+    parts: list[str] = []
     if not garble.clean:
         parts.append("garble[" + ",".join(k.value for k in garble.kinds) + "]")
     if gestalt is not None:
-        flags: List[str] = []
+        flags: list[str] = []
         if gestalt.abstain:
             flags.append("abstain")
         if not gestalt.legible:
@@ -490,9 +490,9 @@ def screen_unit(
     *,
     locator: str = "",
     unit_ref: str = "",
-    page_num: Optional[int] = None,
-    bbox: Optional[Tuple[float, float, float, float]] = None,
-    gestalt_reader: Optional[GestaltRegionReader] = None,
+    page_num: int | None = None,
+    bbox: tuple[float, float, float, float] | None = None,
+    gestalt_reader: GestaltRegionReader | None = None,
 ) -> ScreenVerdict:
     """Gather suspicion EVIDENCE for one unit: always the garble scan, gestalt if wired.
 
@@ -504,7 +504,7 @@ def screen_unit(
     route.
     """
     garble = scan_garble(text)
-    gestalt: Optional[GestaltReading] = None
+    gestalt: GestaltReading | None = None
     if gestalt_reader is not None and page_num is not None and bbox is not None:
         gestalt = parse_gestalt_response(gestalt_reader(page_num, bbox))
     return ScreenVerdict(
@@ -517,9 +517,9 @@ def screen_and_route(
     *,
     locator: str = "",
     unit_ref: str = "",
-    page_num: Optional[int] = None,
-    bbox: Optional[Tuple[float, float, float, float]] = None,
-    gestalt_reader: Optional[GestaltRegionReader] = None,
+    page_num: int | None = None,
+    bbox: tuple[float, float, float, float] | None = None,
+    gestalt_reader: GestaltRegionReader | None = None,
 ) -> RoutedVerdict:
     """One-shot :func:`screen_unit` + :func:`route_screen` (evidence → route)."""
     return route_screen(

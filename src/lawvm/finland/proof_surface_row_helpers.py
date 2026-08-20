@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import importlib
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.frontier_work_item import FrontierWorkItem, frontier_work_item_with_claim_template
 from lawvm.core.projection_rows import require_mapping_rows

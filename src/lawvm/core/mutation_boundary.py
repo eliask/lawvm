@@ -4,16 +4,17 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Callable, Iterable, Sequence, Tuple, TypeAlias, cast
+from typing import TypeAlias, cast
+from collections.abc import Callable, Iterable, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.semantic_types import StructuralAction
 
-TreePathStep: TypeAlias = Tuple[str, str]
-TreePath: TypeAlias = Tuple[TreePathStep, ...]
-TreePaths: TypeAlias = Tuple[TreePath, ...]
-RenumberedTreePaths: TypeAlias = Tuple[Tuple[TreePath, TreePath], ...]
+TreePathStep: TypeAlias = tuple[str, str]
+TreePath: TypeAlias = tuple[TreePathStep, ...]
+TreePaths: TypeAlias = tuple[TreePath, ...]
+RenumberedTreePaths: TypeAlias = tuple[tuple[TreePath, TreePath], ...]
 
 
 @dataclass(frozen=True, slots=True)

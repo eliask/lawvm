@@ -60,7 +60,6 @@ See AGENTS.md §1.11/§1.13 for the regex discipline this module follows.
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import List, Dict
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.uk_legislation.source_text_normalization import normalize_uk_parser_text
@@ -85,7 +84,7 @@ from lawvm.uk_legislation.text_selectors import (
 
 # ASCII Unit Separator
 US = "\x1f"
-FragmentSubstitutionDict = Dict[str, str]
+FragmentSubstitutionDict = dict[str, str]
 
 _ORDINAL_OCCURRENCES = {
     "first": "1",
@@ -936,7 +935,7 @@ def _strip_optional_child_label(text: str, label: str) -> str:
     return m.group(1).strip()
 
 
-def _deduplicate_fragment_substitutions(subs: list[Dict[str, str]]) -> list[Dict[str, str]]:
+def _deduplicate_fragment_substitutions(subs: list[dict[str, str]]) -> list[dict[str, str]]:
     """Remove only semantically identical fragment candidates.
 
     ``original`` is a legacy selector serialization, not the complete
@@ -947,7 +946,7 @@ def _deduplicate_fragment_substitutions(subs: list[Dict[str, str]]) -> list[Dict
     prove the same rewrite still coalesce, but include every semantic optional
     field carried by :class:`UKTextRewriteFragment`.
     """
-    deduped: list[Dict[str, str]] = []
+    deduped: list[dict[str, str]] = []
     by_key: dict[tuple[str, ...], int] = {}
     for sub in subs:
         # ``rule_id`` is provenance, not semantic identity.  All remaining
@@ -983,11 +982,11 @@ def _compound_lettered_text_patch_source(text: str) -> bool:
 
 def _mark_compound_lettered_text_patches(
     text: str,
-    subs: list[Dict[str, str]],
-) -> list[Dict[str, str]]:
+    subs: list[dict[str, str]],
+) -> list[dict[str, str]]:
     if not subs or not _compound_lettered_text_patch_source(text):
         return subs
-    marked: list[Dict[str, str]] = []
+    marked: list[dict[str, str]] = []
     for sub in subs:
         original = str(sub.get("original") or "")
         rule_id = str(sub.get("rule_id") or "")
@@ -1020,10 +1019,10 @@ class UKLegalRef:
 @dataclass
 class UKAmendmentIntent:
     operation: str # 'substitution', 'omission', 'insertion'
-    scope: List[UKLegalRef]
-    targets: List[str] # literal strings or ranges like FROM_X_TO_Y
+    scope: list[UKLegalRef]
+    targets: list[str] # literal strings or ranges like FROM_X_TO_Y
 
-def parse_fragment_substitution(text: str) -> List[Dict[str, str]]:
+def parse_fragment_substitution(text: str) -> list[dict[str, str]]:
     """Parse source-carried fragment substitutions.
 
     The parser is pure but callers may mutate returned fragment dictionaries

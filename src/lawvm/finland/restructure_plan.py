@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, List, Optional, Tuple, assert_never, cast
+from typing import TYPE_CHECKING, assert_never, cast
 
 from lawvm.core.canonical_intent import Relabel
 from lawvm.core.ir import IRNode, LegalAddress
@@ -223,7 +223,7 @@ class StructuralTransformOp:
 
     kind: TransformOpKind
     target: str
-    destination: Optional[str] = None
+    destination: str | None = None
     payload_claim_ids: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
     op_id: str = ""
@@ -338,8 +338,8 @@ def build_restructure_plan(
     ops: list[AmendmentOp],
     uncov_ratio: float,
     total_units: int,
-    body_unit_ids_by_chapter: Optional[dict[tuple[str, str], list[str]]] = None,
-) -> Optional[StructuralTransformPlan]:
+    body_unit_ids_by_chapter: dict[tuple[str, str], list[str]] | None = None,
+) -> StructuralTransformPlan | None:
     """Build a StructuralTransformPlan when restructure signals are present.
 
     Returns None if no signals are detected (not a restructure amendment).
@@ -654,7 +654,7 @@ def build_restructure_plan(
 # ---------------------------------------------------------------------------
 
 
-def _parse_address(address: str) -> List[Tuple[str, str]]:
+def _parse_address(address: str) -> list[tuple[str, str]]:
     """Parse a plan address string into a path of (kind, label) pairs.
 
     Examples:
@@ -662,7 +662,7 @@ def _parse_address(address: str) -> List[Tuple[str, str]]:
         "chapter:3/section:20" → [("chapter", "3"), ("section", "20")]
         "section:5"            → [("section", "5")]
     """
-    parts: List[Tuple[str, str]] = []
+    parts: list[tuple[str, str]] = []
     for segment in address.split("/"):
         if ":" not in segment:
             continue
@@ -723,12 +723,12 @@ def _find_paths_by_structural_label(
     tree: IRNode,
     kind: str,
     label: str,
-) -> list[Tuple[Tuple[str, str], ...]]:
+) -> list[tuple[tuple[str, str], ...]]:
     """Return live paths whose structural label normalizes to the target token."""
     norm_label = _norm_num_token(label)
-    matches: list[Tuple[Tuple[str, str], ...]] = []
+    matches: list[tuple[tuple[str, str], ...]] = []
 
-    def _walk(node: IRNode, prefix: Tuple[Tuple[str, str], ...]) -> None:
+    def _walk(node: IRNode, prefix: tuple[tuple[str, str], ...]) -> None:
         for child in node.children:
             child_kind = child.kind.value
             child_label = child.label or ""
@@ -743,8 +743,8 @@ def _find_paths_by_structural_label(
 
 def _found_via_structural_label_alias(
     tree: IRNode,
-    target_path: List[Tuple[str, str]],
-    found_path: Tuple[Tuple[str, str], ...],
+    target_path: list[tuple[str, str]],
+    found_path: tuple[tuple[str, str], ...],
     *,
     lookup_cache: _RelabelLookupCache | None = None,
 ) -> bool:
@@ -767,10 +767,10 @@ def _found_via_structural_label_alias(
 
 def _find_path_by_suffix(
     tree: IRNode,
-    target_path: List[Tuple[str, str]],
+    target_path: list[tuple[str, str]],
     *,
     lookup_cache: _RelabelLookupCache | None = None,
-) -> Optional[Tuple[Tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     """Find a live tree path whose suffix matches the plan-owned target path."""
     if not target_path:
         return None
@@ -793,8 +793,8 @@ def _find_path_by_suffix(
     target_suffix = tuple(target_path)
 
     def _normalize_path(
-        path: Tuple[Tuple[str, str], ...],
-    ) -> Tuple[Tuple[str, str], ...]:
+        path: tuple[tuple[str, str], ...],
+    ) -> tuple[tuple[str, str], ...]:
         return tuple(
             (
                 kind,
@@ -877,10 +877,10 @@ def _tree_has_part_nodes(tree: IRNode) -> bool:
 
 def _find_path_in_pre_partification_frame(
     tree: IRNode,
-    target_path: List[Tuple[str, str]],
+    target_path: list[tuple[str, str]],
     *,
     lookup_cache: _RelabelLookupCache | None = None,
-) -> Optional[Tuple[Tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     """Resolve part-scoped targets against a pre-partification live tree.
 
     Some large Finland restructure waves describe targets under newly created
@@ -897,11 +897,11 @@ def _find_path_in_pre_partification_frame(
 
 def _find_path_in_loose_trailing_section_frame(
     tree: IRNode,
-    target_path: List[Tuple[str, str]],
+    target_path: list[tuple[str, str]],
     *,
     part_relabel_sources: dict[str, str] | None = None,
     lookup_cache: _RelabelLookupCache | None = None,
-) -> Optional[Tuple[Tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     """Resolve chapter-scoped section relabels against one loose trailing sibling.
 
     Some historical Finland pre-wave trees keep the last section of a chapter as
@@ -936,7 +936,7 @@ def _find_path_in_loose_trailing_section_frame(
 
     target_norm = _norm_num_token(target_path[-1][1])
     scan_index = chapter_index + 1
-    candidate_path: Optional[Tuple[Tuple[str, str], ...]] = None
+    candidate_path: tuple[tuple[str, str], ...] | None = None
     while scan_index < len(parent_container.children):
         child = parent_container.children[scan_index]
         if child.kind in {IRNodeKind.CHAPTER, IRNodeKind.PART}:
@@ -953,11 +953,11 @@ def _find_path_in_loose_trailing_section_frame(
 
 def _find_path_in_pre_part_relabel_frame(
     tree: IRNode,
-    target_path: List[Tuple[str, str]],
+    target_path: list[tuple[str, str]],
     *,
     part_relabel_sources: dict[str, str],
     lookup_cache: _RelabelLookupCache | None = None,
-) -> Optional[Tuple[Tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     """Resolve a part-scoped target against the pre-part-relabel live tree.
 
     Large Finland restructure waves such as ``2019/371`` can express section
@@ -979,7 +979,7 @@ def _find_path_in_pre_part_relabel_frame(
 
 
 def _candidate_source_paths_for_relabel_lookup(
-    target_path: List[Tuple[str, str]],
+    target_path: list[tuple[str, str]],
     *,
     part_relabel_sources: dict[str, str] | None = None,
 ) -> tuple[tuple[tuple[str, str], ...], ...]:
@@ -1005,11 +1005,11 @@ def _candidate_source_paths_for_relabel_lookup(
 
 def _resolve_relabel_lookup_path_on_tree(
     tree: IRNode,
-    target_path: List[Tuple[str, str]],
+    target_path: list[tuple[str, str]],
     *,
     part_relabel_sources: dict[str, str] | None = None,
     lookup_cache: _RelabelLookupCache | None = None,
-) -> Optional[Tuple[Tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     """Resolve one explicit address against the live tree without migration replay."""
     found_path = _find_path_by_suffix(tree, target_path, lookup_cache=lookup_cache)
     if found_path is None:
@@ -1040,13 +1040,13 @@ def _resolve_relabel_lookup_path_on_tree(
 
 def _resolve_relabel_lookup_path(
     tree: IRNode,
-    target_path: List[Tuple[str, str]],
+    target_path: list[tuple[str, str]],
     *,
     part_relabel_sources: dict[str, str] | None = None,
     migration_ledger: "MigrationLedger | None" = None,
     migration_as_of_date: str = "",
     lookup_cache: _RelabelLookupCache | None = None,
-) -> Optional[Tuple[Tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     """Resolve one relabel lookup path using the executor's bounded search rules."""
     found_path = _resolve_relabel_lookup_path_on_tree(
         tree,
@@ -1078,11 +1078,11 @@ def _resolve_relabel_lookup_path(
 
 def _restore_missing_source_part_alias(
     tree: IRNode,
-    found_path: Tuple[Tuple[str, str], ...],
+    found_path: tuple[tuple[str, str], ...],
     *,
     target_part: str,
     source_part: str,
-) -> Tuple[IRNode, Tuple[Tuple[str, str], ...]] | None:
+) -> tuple[IRNode, tuple[tuple[str, str], ...]] | None:
     """Restore a named source-part alias before a post-frame leaf relabel.
 
     A recodification plan can describe descendant relabels in the destination
@@ -1121,7 +1121,7 @@ def _restore_missing_source_part_alias(
 
 def _classify_missing_relabel_reason(
     tree: IRNode,
-    target_path: List[Tuple[str, str]],
+    target_path: list[tuple[str, str]],
     *,
     part_relabel_sources: dict[str, str] | None = None,
     consumed_source_paths: set[tuple[tuple[str, str], ...]] | None = None,
@@ -1771,7 +1771,7 @@ def _execute_same_parent_relabel_group(
     effective_date: str = "",
     source_statute: str = "",
     lookup_cache: _RelabelLookupCache | None = None,
-) -> Tuple[IRNode, List[ExecutedOp]]:
+) -> tuple[IRNode, list[ExecutedOp]]:
     """Execute a same-parent RELABEL chain atomically against one parent snapshot.
 
     GROUP-ATOMICITY (θ §5.5) IS DELIBERATELY N-A HERE. "Atomically" means every
@@ -1794,7 +1794,7 @@ def _execute_same_parent_relabel_group(
     if not ops:
         return tree, []
 
-    found_paths: dict[StructuralTransformOp, Tuple[Tuple[str, str], ...]] = {}
+    found_paths: dict[StructuralTransformOp, tuple[tuple[str, str], ...]] = {}
     via_ledger_by_op: dict[StructuralTransformOp, bool] = {}
     via_alias_by_op: dict[StructuralTransformOp, bool] = {}
     op_by_source: dict[tuple[str, str], StructuralTransformOp] = {}
@@ -2041,7 +2041,7 @@ def execute_restructure_plan(
     *,
     migration_ledger: "MigrationLedger | None" = None,
     effective_date: str = "",
-) -> Tuple[IRNode, List[ExecutedOp]]:
+) -> tuple[IRNode, list[ExecutedOp]]:
     """Execute MOVE and RELABEL ops from a StructuralTransformPlan.
 
     Other op kinds are not mutated here because they are handled by the
@@ -2056,7 +2056,7 @@ def execute_restructure_plan(
         (modified_tree, executed_ops) — the tree after applying all
         executable ops, and a list of ExecutedOp records for auditing.
     """
-    executed: List[ExecutedOp] = []
+    executed: list[ExecutedOp] = []
     part_relabel_sources: dict[str, str] = {}
     for op in plan.ops:
         if op.kind is not TransformOpKind.RELABEL:
@@ -2215,7 +2215,7 @@ def _execute_relabel(
     effective_date: str = "",
     source_statute: str = "",
     lookup_cache: _RelabelLookupCache | None = None,
-) -> Tuple[IRNode, ExecutedOp]:
+) -> tuple[IRNode, ExecutedOp]:
     """Execute a RELABEL op: find target node and change its label.
 
     The ``target`` address identifies the node to relabel.
@@ -2523,7 +2523,7 @@ def _execute_move(
     migration_ledger: "MigrationLedger | None" = None,
     effective_date: str = "",
     source_statute: str = "",
-) -> Tuple[IRNode, ExecutedOp]:
+) -> tuple[IRNode, ExecutedOp]:
     """Execute a MOVE op: remove source node and insert at destination.
 
     The ``target`` address identifies the node to move.

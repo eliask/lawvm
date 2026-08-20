@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from lxml import etree as ET
 import time
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
@@ -135,14 +135,14 @@ class _EffectTargetPrelude:
     mixed_heading_source_ref_by_target: dict[str, str]
     trailing_repeal_refs: list[str]
     typed_trailing_repeal_targets: tuple[LegalAddress, ...]
-    replacement_leaf_override: Optional[str]
-    replacement_leaf_kind: Optional[str]
+    replacement_leaf_override: str | None
+    replacement_leaf_kind: str | None
     label_changing_substitutions: tuple[UKSourceLabelChangingSubstitution, ...]
 
 
 def _trailing_repeal_collides_with_replacement(
     trailing_repeal_targets: tuple[LegalAddress, ...],
-    replacement_leaf_override: Optional[str],
+    replacement_leaf_override: str | None,
     label_changing_substitutions: tuple[UKSourceLabelChangingSubstitution, ...],
 ) -> bool:
     """Return True when a trailing repeal target label equals a new payload label.
@@ -257,9 +257,9 @@ def _savings_qualified_structural_mutation_blocks_lowering(
     effect: UKEffectRecord,
     action: str,
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     """Block lowering when a whole-target repeal is saved by an explicit schedule.
 
@@ -377,10 +377,10 @@ def _savings_qualified_structural_mutation_blocks_lowering(
 def _append_savings_qualified_repeal_block(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-    source_owned_admission_reason_code: Optional[str] = None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+    source_owned_admission_reason_code: str | None = None,
 ) -> None:
     """Emit the conservative savings-qualified repeal receipt.
 
@@ -421,11 +421,11 @@ def _prepare_effect_target_prelude(
     effect: UKEffectRecord,
     effect_type: str,
     action: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_parent_substitution_range_payload: Optional[dict[str, Any]],
-    source_parent_at_end_added_payload: Optional[dict[str, Any]],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_parent_substitution_range_payload: dict[str, Any] | None,
+    source_parent_at_end_added_payload: dict[str, Any] | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> _EffectTargetPrelude | None:
     raw_affected_provisions = effect.affected_provisions
     targets_str = _split_metadata_provisions(effect.affected_provisions)
@@ -440,8 +440,8 @@ def _prepare_effect_target_prelude(
     )
     mixed_heading_source_ref_by_target: dict[str, str] = {}
     trailing_repeal_refs: list[str] = []
-    replacement_leaf_override: Optional[str] = None
-    replacement_leaf_kind: Optional[str] = None
+    replacement_leaf_override: str | None = None
+    replacement_leaf_kind: str | None = None
     label_changing_substitutions: tuple[UKSourceLabelChangingSubstitution, ...] = ()
     if action == "replace":
         replace_prelude = plan_replace_effect_prelude(
@@ -554,9 +554,9 @@ def _withhold_repeal_table_replacement_ops(
     *,
     effect: UKEffectRecord,
     effect_type: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> list[LegalOperation]:
     """Drop whole-node structural replaces whose source is a repeal schedule table.
 
@@ -627,7 +627,7 @@ def _canonicalize_node_eid_letter_case(node: Any) -> tuple[Any, bool]:
         rebuilt_child, child_changed = _canonicalize_node_eid_letter_case(child)
         new_children.append(rebuilt_child)
         children_changed = children_changed or child_changed
-    new_attrs: Optional[dict[str, Any]] = None
+    new_attrs: dict[str, Any] | None = None
     attrs = getattr(node, "attrs", None) or {}
     for key in ("eId", "id"):
         value = attrs.get(key)
@@ -676,16 +676,16 @@ def _canonicalize_payload_eid_letter_case(ops: list[LegalOperation]) -> list[Leg
 
 def compile_effect_to_ir_ops(
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     sequence: int = 0,
     fallback_for_missing_extracted_source: bool = False,
-    lowering_rejections_out: Optional[list[dict[str, Any]]] = None,
+    lowering_rejections_out: list[dict[str, Any]] | None = None,
     allow_payload_identity_synthesis: bool = True,
-    source_root: Optional[ET._Element] = None,
+    source_root: ET._Element | None = None,
     source_authority_layer: str = "",
     source_metadata_only: bool = False,
-    lower_phase_timings_out: Optional[dict[str, float]] = None,
-    payload_extracted_el: Optional[ET._Element] = None,
+    lower_phase_timings_out: dict[str, float] | None = None,
+    payload_extracted_el: ET._Element | None = None,
 ) -> list[LegalOperation]:
     """Compile a UKEffectRecord + XML element into LawVM LegalOperations.
 
@@ -790,16 +790,16 @@ def compile_effect_to_ir_ops(
 
 def _compile_effect_to_ir_ops_impl(
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     sequence: int = 0,
     fallback_for_missing_extracted_source: bool = False,
-    lowering_rejections_out: Optional[list[dict[str, Any]]] = None,
+    lowering_rejections_out: list[dict[str, Any]] | None = None,
     allow_payload_identity_synthesis: bool = True,
-    source_root: Optional[ET._Element] = None,
+    source_root: ET._Element | None = None,
     source_authority_layer: str = "",
     source_metadata_only: bool = False,
-    lower_phase_timings_out: Optional[dict[str, float]] = None,
-    payload_extracted_el: Optional[ET._Element] = None,
+    lower_phase_timings_out: dict[str, float] | None = None,
+    payload_extracted_el: ET._Element | None = None,
     bypass_savings_guard: bool = False,
 ) -> list[LegalOperation]:
     phase_t0 = time.perf_counter()
@@ -886,8 +886,8 @@ def _compile_effect_to_ir_ops_impl(
         metadata_renumber_targets,
         extracted_text,
     )
-    source_parent_substitution_range_payload: Optional[dict[str, Any]] = None
-    source_parent_at_end_added_payload: Optional[dict[str, Any]] = None
+    source_parent_substitution_range_payload: dict[str, Any] | None = None
+    source_parent_at_end_added_payload: dict[str, Any] | None = None
 
     if nested_renumber_program is None:
         action_inference = infer_uk_effect_action_from_source(

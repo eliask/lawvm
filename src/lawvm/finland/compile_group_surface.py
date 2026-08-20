@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, cast
+from typing import cast
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode, LegalAddress
@@ -265,7 +265,7 @@ def _project_typed_descendant_item_payload(
     source_statute: str,
     target_unit_kind: str,
     target_norm: str,
-    target_chapter: Optional[str],
+    target_chapter: str | None,
 ) -> tuple[IRNode | None, Finding | None]:
     """Project one descendant-only group onto its owned source slots.
 
@@ -483,8 +483,8 @@ def _withhold_unclaimed_preceding_cross_heading(
     source_statute: str,
     target_unit_kind: str,
     target_norm: str,
-    target_chapter: Optional[str],
-    target_part: Optional[str],
+    target_chapter: str | None,
+    target_part: str | None,
 ) -> tuple[IRNode | None, Finding | None]:
     """Classify an unclaimed source sibling as context, never op payload.
 
@@ -530,7 +530,7 @@ def _withhold_unclaimed_preceding_cross_heading(
     )
 
 
-def _renumber_destination_section_label(group_ops: list[AmendmentOp]) -> Optional[str]:
+def _renumber_destination_section_label(group_ops: list[AmendmentOp]) -> str | None:
     labels = {
         dest_path["section"]
         for op in group_ops
@@ -566,8 +566,8 @@ def collect_recodification_omission_only_section_shell_pathologies(
     group_ops: list[AmendmentOp],
     target_unit_kind: str,
     target_norm: str,
-    target_chapter: Optional[str],
-    target_part: Optional[str],
+    target_chapter: str | None,
+    target_part: str | None,
     source_model: AmendmentSourceModel,
 ) -> tuple[SourcePathology, ...]:
     """Record source limits for renumber-only destination omission shells."""
@@ -707,8 +707,8 @@ def _single_conflicting_section_payload(
     source_model: AmendmentSourceModel,
     amendment_group_ops: tuple[AmendmentOp, ...],
     target_norm: str,
-    target_chapter: Optional[str],
-    target_part: Optional[str],
+    target_chapter: str | None,
+    target_part: str | None,
 ) -> tuple[str, str, IRNode, IRNode | None] | None:
     target_label = _norm_num_token(target_norm)
     units = tuple(
@@ -792,8 +792,8 @@ class BuildGroupSurfaceRequest:
     group_ops: list[AmendmentOp]
     target_unit_kind: str
     target_norm: str
-    target_chapter: Optional[str]
-    target_part: Optional[str]
+    target_chapter: str | None
+    target_part: str | None
     source_model: AmendmentSourceModel
     # ``None`` is the observation-only surface seam used by isolated source
     # projection callers.  The production compile-group owner passes the

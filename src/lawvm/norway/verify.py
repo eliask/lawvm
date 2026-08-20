@@ -5,7 +5,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.core.comparison_normalization import ComparisonNormalizationRule, normalize_comparison_text
 from lawvm.core.ir import IRNode, IRStatute
@@ -194,14 +195,14 @@ class NOVerifyResult:
     applied_amendment_count: int = 0
     replay_op_count: int = 0
     source_signal: str | None = None
-    replay: Optional[NOReplayResult] = None
+    replay: NOReplayResult | None = None
     error: str | None = None
     # Typed finding (or ``None`` when the base_id had a canonical year) emitted
     # when :func:`_no_base_year` could not extract a year from the result's
     # ``base_id``. Replaces the silent ``base_year = 0`` sentinel that used to
     # swallow ``IndexError`` / ``ValueError`` on undocumented base_id shapes
     # (§1.10 invisible-heuristic smell). ``None`` is the steady-state.
-    source_signal_diagnostic: Optional[dict[str, Any]] = None
+    source_signal_diagnostic: dict[str, Any] | None = None
 
 
 _NO_RELATION_CONTAINER_KINDS = {"part", "chapter"}
@@ -431,8 +432,8 @@ def collect_no_touched_path_counts(
     *,
     base_id: str,
     index: NOAmendmentIndex,
-    data_dir: Optional[Path] = None,
-    replayed_body: Optional[IRNode] = None,
+    data_dir: Path | None = None,
+    replayed_body: IRNode | None = None,
 ) -> tuple[Counter[TreePath], int, int]:
     from lawvm.norway.grafter import iter_no_document_change_ops
     from lawvm.norway.sources import load_no_amendment_artifact_bytes
@@ -497,7 +498,7 @@ def build_no_verify_coverage_summary(
     *,
     verify_result: NOVerifyResult,
     index: NOAmendmentIndex,
-    data_dir: Optional[Path] = None,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     # ``getattr`` defenses stay here because the test suite mocks
     # ``verify_result`` with ``types.SimpleNamespace`` call sites that do
@@ -1056,7 +1057,7 @@ def _primary_divergences(divergences: list[ConsistencyDivergence]) -> list[Consi
     return list(_partition_primary_divergences(divergences).primary)
 
 
-def load_no_current_statute(base_id: str, data_dir: Optional[Path] = None) -> IRStatute:
+def load_no_current_statute(base_id: str, data_dir: Path | None = None) -> IRStatute:
     data_dir = resolve_no_source_path(data_dir)
     current_bytes = load_no_current_bytes(base_id, data_dir)
     if current_bytes is None:
@@ -1068,10 +1069,10 @@ def verify_no_against_current(
     base_id: str,
     *,
     as_of: str,
-    data_dir: Optional[Path] = None,
-    index: Optional[NOAmendmentIndex] = None,
-    index_path: Optional[Path] = None,
-    commencement_path: Optional[Path] = None,
+    data_dir: Path | None = None,
+    index: NOAmendmentIndex | None = None,
+    index_path: Path | None = None,
+    commencement_path: Path | None = None,
 ) -> NOVerifyResult:
     data_dir = resolve_no_source_path(data_dir)
     if index is None and index_path is not None:
@@ -1199,13 +1200,13 @@ def verify_no_against_current(
 def build_no_verify_scan(
     *,
     as_of: str,
-    data_dir: Optional[Path] = None,
-    index: Optional[NOAmendmentIndex] = None,
-    index_path: Optional[Path] = None,
-    commencement_path: Optional[Path] = None,
+    data_dir: Path | None = None,
+    index: NOAmendmentIndex | None = None,
+    index_path: Path | None = None,
+    commencement_path: Path | None = None,
     limit: int = 10,
-    base_ids: Optional[list[str]] = None,
-    progress_callback: Optional[Callable[[str], None]] = None,
+    base_ids: list[str] | None = None,
+    progress_callback: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     data_dir = resolve_no_source_path(data_dir)
     if index is None and index_path is not None:
@@ -1290,13 +1291,13 @@ def build_no_verify_scan(
 def build_no_verify_partition(
     *,
     as_of: str,
-    data_dir: Optional[Path] = None,
-    index: Optional[NOAmendmentIndex] = None,
-    index_path: Optional[Path] = None,
-    commencement_path: Optional[Path] = None,
+    data_dir: Path | None = None,
+    index: NOAmendmentIndex | None = None,
+    index_path: Path | None = None,
+    commencement_path: Path | None = None,
     limit: int = 10,
-    base_ids: Optional[list[str]] = None,
-    progress_callback: Optional[Callable[[str], None]] = None,
+    base_ids: list[str] | None = None,
+    progress_callback: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     loaded_index = index if index is not None else _load_no_index(index_path=index_path, data_dir=data_dir)
     scan = build_no_verify_scan(
@@ -1375,8 +1376,8 @@ def build_no_verify_partition(
 
 def _load_no_index(
     *,
-    index_path: Optional[Path],
-    data_dir: Optional[Path],
+    index_path: Path | None,
+    data_dir: Path | None,
 ) -> NOAmendmentIndex:
     if index_path is not None:
         return load_no_amendment_index(index_path)

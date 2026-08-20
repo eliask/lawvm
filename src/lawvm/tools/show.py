@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 import sys
-from typing import Sequence
+from collections.abc import Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text

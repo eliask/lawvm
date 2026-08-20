@@ -11,7 +11,7 @@ in the report's violations instead of being repaired by a guessed row.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import ClassVar
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -27,7 +27,7 @@ PORTFOLIO_SCHEMA = "lawvm.uk.operation_account_residual_portfolio.v1"
 PORTFOLIO_RULE_ID = "audit.uk.operation_account_residual_portfolio.v1"
 
 
-class UKResidualPortfolioOwner(str, Enum):
+class UKResidualPortfolioOwner(StrEnum):
     """The next owner that can make progress on a residual row."""
 
     SOURCE_ANCHOR = "source_anchor_owner"

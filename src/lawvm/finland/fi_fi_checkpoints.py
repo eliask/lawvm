@@ -19,7 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
-from typing import TYPE_CHECKING, Callable, Mapping
+from typing import TYPE_CHECKING
+from collections.abc import Callable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir_helpers import structural_subtree_hash

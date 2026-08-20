@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from lxml import etree as ET
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -140,7 +140,7 @@ class UKSourceActionWitness:
 
 def parse_uk_source_action_instruction(
     source_text: str,
-) -> Optional[UKSourceActionWitness]:
+) -> UKSourceActionWitness | None:
     """Parse one explicit structural action production from source prose.
 
     This is the sole grammar recognizer for the missing-action lane.  A bare
@@ -169,7 +169,7 @@ def parse_uk_source_action_instruction(
     return None
 
 
-def _surface_action_candidate(source_text: str) -> Optional[str]:
+def _surface_action_candidate(source_text: str) -> str | None:
     """Return a routing-only surface candidate, never replay authority."""
     normalized = " ".join((source_text or "").split()).strip()
     if _SOURCE_ACTION_SURFACE_RE.search(normalized) is not None:
@@ -186,8 +186,8 @@ def _surface_action_candidate(source_text: str) -> Optional[str]:
 
 def _source_has_repeal_schedule_table(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     extracted_text: str,
 ) -> bool:
     """Prove that a surface mention belongs to an extracted repeal table.
@@ -195,7 +195,7 @@ def _source_has_repeal_schedule_table(
     The table-source owner supplies the semantic shape; a title/word mention
     alone is not enough to authorize a structural repeal action.
     """
-    roots: tuple[Optional[ET._Element], Optional[ET._Element]] = (
+    roots: tuple[ET._Element | None, ET._Element | None] = (
         extracted_el,
         source_root,
     )
@@ -216,10 +216,10 @@ def _source_has_repeal_schedule_table(
 
 def _parse_repeal_schedule_table_action(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     extracted_text: str,
-) -> Optional[UKSourceActionWitness]:
+) -> UKSourceActionWitness | None:
     if not _source_has_repeal_schedule_table(
         extracted_el=extracted_el,
         source_root=source_root,
@@ -247,11 +247,11 @@ def _parse_repeal_schedule_table_action(
 
 @dataclass(frozen=True)
 class UKActionInference:
-    action: Optional[str]
+    action: str | None
     blocked: bool = False
-    source_parent_substitution_range_payload: Optional[dict[str, Any]] = None
-    source_parent_at_end_added_payload: Optional[dict[str, Any]] = None
-    source_action_witness: Optional[UKSourceActionWitness] = None
+    source_parent_substitution_range_payload: dict[str, Any] | None = None
+    source_parent_at_end_added_payload: dict[str, Any] | None = None
+    source_action_witness: UKSourceActionWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,10 +265,10 @@ class _UKSourceParentDefinitionActionEvidence:
 
 def _source_parent_definition_action_evidence(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[_UKSourceParentDefinitionActionEvidence]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> _UKSourceParentDefinitionActionEvidence | None:
     """Recover an action from a source parent that owns a definition payload.
 
     A ``BlockAmendment`` often carries only the quoted definition entry while
@@ -329,9 +329,9 @@ def append_no_supported_action_rejection(
     *,
     effect: UKEffectRecord,
     effect_type: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     """Record the terminal missing-action lane after source inference fails."""
     application_formula = None
@@ -520,11 +520,11 @@ def infer_uk_effect_action_from_source(
     *,
     effect: UKEffectRecord,
     effect_type: str,
-    initial_action: Optional[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    initial_action: str | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKActionInference:
     """Infer a missing UK effect action from source-local evidence.
 
@@ -785,7 +785,7 @@ def infer_uk_effect_action_from_source(
     # observation (§1.8 conservation). The verb vocabulary is a closed
     # discriminator (``is_uk_non_textual_modification_effect_type``), not a
     # free-text surface match.
-    def _block_non_textual_overlay(action: str) -> Optional[UKActionInference]:
+    def _block_non_textual_overlay(action: str) -> UKActionInference | None:
         """If ``effect_type`` is a non-textual modification verb, emit the
         blocking ``uk_effect_applied_by_action_inference_blocked`` finding and
         return the blocked inference carrier. Returns None when the effect type

@@ -19,14 +19,14 @@ of a prospective effect becomes an owned claim rather than a silent default.
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 
 PROSPECTIVE_EFFECT_APPLIED_RULE_ID = "uk_prospective_effect_applied_to_current"
 
 
-def prospective_effect_applied_observation(effect: Any) -> Optional[dict[str, Any]]:
+def prospective_effect_applied_observation(effect: Any) -> dict[str, Any] | None:
     """Return a non-blocking observation for an applied prospective-only effect.
 
     Returns ``None`` when the effect is not a prospective-only structural effect,

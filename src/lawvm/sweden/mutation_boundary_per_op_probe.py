@@ -54,7 +54,7 @@ WHAT IT DOES NOT PROMISE (honesty boundary):
 """
 from __future__ import annotations
 
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 from lawvm.core.mutation_boundary_proof import (
     MUTATION_BOUNDARY_FINDING_AT_OP_CODE,
@@ -172,7 +172,7 @@ def project_boundary_observation(
 def drain_seam_boundary_observations(
     observations: Iterable[Finding],
     *,
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     source_statute: str = "",
     op_id: str = "",
 ) -> None:

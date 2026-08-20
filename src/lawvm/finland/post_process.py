@@ -6,7 +6,6 @@ The only dependencies are tree_ops and IRNode — no lxml, no corpus access.
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -119,7 +118,7 @@ def _consolidate_kumottu_range(ir: IRNode) -> IRNode:
     def _display_section_label(label: str) -> str:
         return re.sub(r'^(\d+)([a-z])$', r'\1 \2', label, flags=re.I)
 
-    def _parse_section_label(label: str) -> Optional[tuple[int, str]]:
+    def _parse_section_label(label: str) -> tuple[int, str] | None:
         m = re.fullmatch(r'(\d+)([a-z]?)', _norm_num_token(label), re.I)
         if not m:
             return None

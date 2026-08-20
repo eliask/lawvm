@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Literal, cast
+from typing import Any, Literal, cast
 
 from lxml import etree
 
@@ -147,7 +147,7 @@ def _present_group_for_output(group: dict[str, Any]) -> dict[str, Any]:
     return presented
 
 
-def _present_bundle_for_output(bundle: Dict[str, Any]) -> Dict[str, Any]:
+def _present_bundle_for_output(bundle: dict[str, Any]) -> dict[str, Any]:
     presented = dict(bundle)
     groups = bundle.get("groups")
     if isinstance(groups, list):
@@ -308,7 +308,7 @@ def build_amendment_bundle(
     statute_id: str,
     source_id: str,
     mode: Literal["official_consolidation", "legal_pit"],
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     before_master = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(
@@ -353,7 +353,7 @@ def build_amendment_bundle(
             or ""
         )
 
-    bundle: Dict[str, Any] = {
+    bundle: dict[str, Any] = {
         "statute_id": statute_id,
         "source_id": source_id,
         "mode": mode,
@@ -675,7 +675,7 @@ def build_amendment_bundle(
     return bundle
 
 
-def _format_text(bundle: Dict[str, Any]) -> str:
+def _format_text(bundle: dict[str, Any]) -> str:
     stage = str(bundle.get("_stage", "all") or "all")
     show_source_normalization_facts = bool(bundle.get("_show_source_normalization_facts", False))
     lines = [

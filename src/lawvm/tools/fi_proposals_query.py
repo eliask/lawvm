@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -18,20 +18,20 @@ from lawvm.tools._cli_output import emit_rows
 _DEFAULT_DATA_DIR = "data/fi/v1"
 
 
-def _find_corpus_source(data_dir: str) -> Optional[Path]:
+def _find_corpus_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_he_corpus")
 
 
 def _build_proposals_query(
     source: str,
     *,
-    ministry: Optional[str] = None,
-    year: Optional[int] = None,
-    year_range: Optional[str] = None,
-    lifecycle: Optional[str] = None,
+    ministry: str | None = None,
+    year: int | None = None,
+    year_range: str | None = None,
+    lifecycle: str | None = None,
     structured_only: bool = False,
     pdf_only: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
 ) -> str:
     source_expr = source_expr_for_path(Path(source))
 
@@ -42,7 +42,7 @@ def _build_proposals_query(
         "finlex_state", "source_zip_sha256", "ingest_timestamp",
     ]
     select_cols = ", ".join(cols)
-    conditions: List[str] = []
+    conditions: list[str] = []
 
     if ministry:
         safe = ministry.replace("'", "''")
@@ -101,13 +101,13 @@ def _print_schema() -> None:
 
 def run_fi_proposals(
     *,
-    ministry: Optional[str] = None,
-    year: Optional[int] = None,
-    year_range: Optional[str] = None,
-    lifecycle: Optional[str] = None,
+    ministry: str | None = None,
+    year: int | None = None,
+    year_range: str | None = None,
+    lifecycle: str | None = None,
     structured_only: bool = False,
     pdf_only: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",
@@ -171,7 +171,7 @@ def run_fi_proposals(
 
 def main(args: Any) -> None:
     year_raw = getattr(args, "year", None)
-    year: Optional[int] = int(year_raw) if year_raw is not None else None
+    year: int | None = int(year_raw) if year_raw is not None else None
     run_fi_proposals(
         ministry=getattr(args, "ministry", None),
         year=year,

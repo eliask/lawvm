@@ -69,7 +69,6 @@ from __future__ import annotations
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core.reference_mention import SourceSpan
 from lawvm.finland.legal_surface.definitions.shared_definition_parser import (
@@ -156,8 +155,8 @@ class DefinedTermBinding:
     """
 
     term: str
-    target_ref: Optional[str]
-    expansion: Optional[str]
+    target_ref: str | None
+    expansion: str | None
     scope: str
     source_span: SourceSpan
     binding_kind: str
@@ -458,7 +457,7 @@ _ENUM_ITEM = re.compile(
 )
 
 
-def _adessive_phrase_from_run(words: list[str]) -> Optional[list[str]]:
+def _adessive_phrase_from_run(words: list[str]) -> list[str] | None:
     """Return the leading definiendum phrase from a word run, or ``None``.
 
     The definiendum is the LEADING run of words up to and INCLUDING the last
@@ -650,7 +649,7 @@ _GUARD_TARKOITETAAN = "tarkoitetaan"
 # ---------------------------------------------------------------------------
 
 
-def _act_id_ending_before(text: str, pos: int, window: int = 90) -> Optional[str]:
+def _act_id_ending_before(text: str, pos: int, window: int = 90) -> str | None:
     """Return the act id whose cite ENDS at ``pos`` (exclusive), if any.
 
     ``pos`` is the index in ``text`` immediately AFTER the last character of a
@@ -692,7 +691,7 @@ def _act_id_ending_before(text: str, pos: int, window: int = 90) -> Optional[str
     return None
 
 
-def _first_act_id_in(text: str) -> Optional[str]:
+def _first_act_id_in(text: str) -> str | None:
     """Return the FIRST act id appearing in ``text`` (EU preferred by position).
 
     Used to resolve the act a binding construct refers to when the act cite
@@ -719,7 +718,7 @@ def _first_act_id_in(text: str) -> Optional[str]:
     return candidates[0][1]
 
 
-def _act_id_in_expansion(text: str) -> Optional[str]:
+def _act_id_in_expansion(text: str) -> str | None:
     """Return an act id if the expansion text Y is (or contains) an act cite."""
     return _first_act_id_in(text)
 
@@ -938,7 +937,7 @@ _ADVERBIAL_CLAUSE_MARKERS: frozenset[str] = frozenset(
 _TEMPORAL_INFINITIVE = re.compile(r"(ttaessa|ttäessä)$", re.IGNORECASE)
 
 
-def _trim_to_definiendum_np(words: list[str]) -> Optional[list[str]]:
+def _trim_to_definiendum_np(words: list[str]) -> list[str] | None:
     """Strip leading non-definiendum material (prior-entry connector / adverbial
     clause) from a captured definiendum run, preserving genuine coordination.
 

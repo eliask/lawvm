@@ -5,7 +5,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import TYPE_CHECKING, Dict, List, Optional, Set
+from typing import TYPE_CHECKING
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode, LegalAddress
@@ -85,27 +85,27 @@ class UncoveredRecoveryRun:
 
     state: "ReplayState"
     source_model: "AmendmentSourceModel"
-    ops: List[AmendmentOp]
+    ops: list[AmendmentOp]
     amendment_id: str
-    future_repeals: Optional[Set["RepealTargetRef"]]
-    new_chapter_labels: Optional[Set[str]]
+    future_repeals: set["RepealTargetRef"] | None
+    new_chapter_labels: set[str] | None
     has_content_ops: bool
     rstate: RecoveryState
     recovery_guards: UncoveredRecoveryGuards
     bp_assignments: object
-    johto_mentioned_labels: Set[str]
-    johto_moment_targets: Dict[str, frozenset[int]]
-    johto_numbered_table_targets: Dict[str, frozenset[str]]
-    johto_mentioned_replaced_chapters: Set[str]
-    moved_section_destinations: Dict[str, str]
-    owned_chapter_labels: Set[str]
-    source_owned_insert_chapter_labels: Set[str]
-    part_insert_labels: Set[str]
-    johto_whole_section_targets: Set[str]
-    johto_insert_section_targets: Set[str]
-    johto_named_subprovision_section_targets: Set[str]
-    johto_insert_subsection_section_targets: Set[str]
-    payload_bindings_by_target: Dict[LegalAddress, List[PayloadRealizationBinding]] = field(
+    johto_mentioned_labels: set[str]
+    johto_moment_targets: dict[str, frozenset[int]]
+    johto_numbered_table_targets: dict[str, frozenset[str]]
+    johto_mentioned_replaced_chapters: set[str]
+    moved_section_destinations: dict[str, str]
+    owned_chapter_labels: set[str]
+    source_owned_insert_chapter_labels: set[str]
+    part_insert_labels: set[str]
+    johto_whole_section_targets: set[str]
+    johto_insert_section_targets: set[str]
+    johto_named_subprovision_section_targets: set[str]
+    johto_insert_subsection_section_targets: set[str]
+    payload_bindings_by_target: dict[LegalAddress, list[PayloadRealizationBinding]] = field(
         default_factory=dict,
         repr=False,
     )
@@ -119,12 +119,12 @@ class UncoveredRecoveryRun:
         self,
         reason: str,
         label: str,
-        amend_chapter_label: Optional[str],
-        amend_part_label: Optional[str] = None,
+        amend_chapter_label: str | None,
+        amend_part_label: str | None = None,
     ) -> None:
         self.rstate.record_skip(reason, label, amend_chapter_label, amend_part_label)
 
-    def is_future_repealed(self, label: str, chapter: Optional[str]) -> bool:
+    def is_future_repealed(self, label: str, chapter: str | None) -> bool:
         """Whether a later amendment explicitly repeals this section."""
         if self.future_repeals is None:
             return False
@@ -137,8 +137,8 @@ class UncoveredRecoveryRun:
     def label_allowed_by_johto(
         self,
         label: str,
-        chapter: Optional[str] = None,
-        amend_part_label: Optional[str] = None,
+        chapter: str | None = None,
+        amend_part_label: str | None = None,
     ) -> bool:
         if not self.johto_mentioned_labels:
             return True
@@ -170,7 +170,7 @@ class UncoveredRecoveryRun:
         self,
         label: str,
         *,
-        chapter: Optional[str],
+        chapter: str | None,
     ) -> ScopeConfidence | None:
         """Return the typed scope witness for an exactly named section insert.
 
@@ -189,7 +189,7 @@ class UncoveredRecoveryRun:
             resolved_chapter=chapter,
         )
 
-    def is_declared_move_destination(self, label: str, chapter: Optional[str]) -> bool:
+    def is_declared_move_destination(self, label: str, chapter: str | None) -> bool:
         """Whether the source preamble declares this section moved to chapter."""
         if chapter is None:
             return False
@@ -503,7 +503,7 @@ class UncoveredRecoveryRun:
                 if parent is not None
                 else []
             )
-            insert_label: Optional[str] = None
+            insert_label: str | None = None
             if existing in section_siblings:
                 existing_idx = section_siblings.index(existing)
                 if existing_idx > 0:

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 from dataclasses import dataclass, replace as dc_replace
-from typing import Callable, Optional, override
+from typing import override
+from collections.abc import Callable
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
@@ -119,8 +120,8 @@ class ConsistencyDivergence:
 
     address: LegalAddress
     divergence_type: str
-    ops_text: Optional[str]
-    consolidated_text: Optional[str]
+    ops_text: str | None
+    consolidated_text: str | None
 
     @override
     def __str__(self) -> str:
@@ -135,7 +136,7 @@ def verify_consistency(
     consolidated_timelines: Timelines,
     as_of: str,
     irnode_to_text: Callable[[IRNode], str],
-    text_normalizer: Optional[Callable[[str], str]] = None,
+    text_normalizer: Callable[[str], str] | None = None,
     missing_equals_empty: bool = False,
 ) -> list[ConsistencyDivergence]:
     """Compare timelines from two sources at a point in time."""
@@ -143,21 +144,21 @@ def verify_consistency(
     divergences: list[ConsistencyDivergence] = []
 
     for address in sorted(all_addresses, key=legal_address_sort_key):
-        ops_version: Optional[ProvisionVersion] = None
+        ops_version: ProvisionVersion | None = None
         if address in ops_timelines:
             ops_version = select_active_version_ex(ops_timelines[address], as_of).version
 
-        con_version: Optional[ProvisionVersion] = None
+        con_version: ProvisionVersion | None = None
         if address in consolidated_timelines:
             con_version = select_active_version_ex(consolidated_timelines[address], as_of).version
 
-        ops_text: Optional[str] = None
+        ops_text: str | None = None
         if ops_version is not None and ops_version.content is not None:
             ops_text = irnode_to_text(ops_version.content).strip()
             if text_normalizer is not None:
                 ops_text = text_normalizer(ops_text)
 
-        con_text: Optional[str] = None
+        con_text: str | None = None
         if con_version is not None and con_version.content is not None:
             con_text = irnode_to_text(con_version.content).strip()
             if text_normalizer is not None:

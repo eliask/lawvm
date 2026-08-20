@@ -9,7 +9,6 @@ rows so replay can target them deterministically.
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional
 
 import lxml.etree as etree
 
@@ -107,8 +106,8 @@ def _image_block_ir(block: etree._Element, label: str | None) -> IRNode:
     return IRNode(kind=IRNodeKind.BLOCK, label=label, attrs=attrs)
 
 
-def _table_row_cells(tr_el: etree._Element) -> List[str]:
-    cells: List[str] = []
+def _table_row_cells(tr_el: etree._Element) -> list[str]:
+    cells: list[str] = []
     for child in tr_el:
         if _tag(child) != "td":
             continue
@@ -116,7 +115,7 @@ def _table_row_cells(tr_el: etree._Element) -> List[str]:
     return cells
 
 
-def _looks_like_header_row(cells: List[str]) -> bool:
+def _looks_like_header_row(cells: list[str]) -> bool:
     lowered = [_norm_anchor(cell) for cell in cells if cell.strip()]
     joined = " ".join(lowered)
     return any(all(token in joined for token in tokens) for tokens in _COURT_TABLE_HEADER_TOKEN_SETS)
@@ -156,7 +155,7 @@ def _source_xml_path(el: etree._Element) -> tuple[tuple[str, str], ...]:
     return tuple(reversed(parts))
 
 
-def _attrs_with_inline_text_markup(attrs: Dict[str, str], el: etree._Element) -> Dict[str, object]:
+def _attrs_with_inline_text_markup(attrs: dict[str, str], el: etree._Element) -> dict[str, object]:
     inline_tags = _inline_text_markup_tags(el)
     if not inline_tags:
         return dict(attrs)
@@ -166,10 +165,10 @@ def _attrs_with_inline_text_markup(attrs: Dict[str, str], el: etree._Element) ->
 def _parse_table_subsection(
     el: etree._Element,
     label_postprocessor=None,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     if _tag(el) != "subsection":
         return None
-    content_els: List[etree._Element] = [child for child in el if _tag(child) == "content"]
+    content_els: list[etree._Element] = [child for child in el if _tag(child) == "content"]
     for child in el:
         if _tag(child) != "paragraph":
             continue
@@ -203,8 +202,8 @@ def _parse_table_subsection(
     label = _node_label(el, "subsection", label_postprocessor)
     attrs = {k.split("}")[-1]: v for k, v in el.attrib.items()}
 
-    intro_parts: List[str] = []
-    paragraphs: List[IRNode] = []
+    intro_parts: list[str] = []
+    paragraphs: list[IRNode] = []
     para_idx = 0
 
     for content_el in content_els:
@@ -212,7 +211,7 @@ def _parse_table_subsection(
             child_tag = _tag(child)
             if _kind_for_tag(child_tag) == IRNodeKind.TABLE:
                 current_anchor = ""
-                current_parts: List[str] = []
+                current_parts: list[str] = []
                 for tr_el in child:
                     if _tag(tr_el) != "tr":
                         continue
@@ -264,7 +263,7 @@ def _parse_table_subsection(
     if not paragraphs:
         return None
 
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     intro_text = " ".join(part for part in intro_parts if part).strip()
     if intro_text:
         new_children.append(IRNode(kind=IRNodeKind.INTRO, text=intro_text))
@@ -399,43 +398,43 @@ def _fold_direct_court_table_section_ir(node: IRNode) -> IRNode | None:
 
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _recover_embedded_numbered_paragraphs(children: List[IRNode]) -> List[IRNode]:
+def _recover_embedded_numbered_paragraphs(children: list[IRNode]) -> list[IRNode]:
     return _apply_recover_embedded_numbered_paragraphs(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _recover_intro_labeled_paragraphs(children: List[IRNode]) -> List[IRNode]:
+def _recover_intro_labeled_paragraphs(children: list[IRNode]) -> list[IRNode]:
     return _apply_recover_intro_labeled_paragraphs(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _nest_lettered_subparagraphs(children: List[IRNode]) -> List[IRNode]:
+def _nest_lettered_subparagraphs(children: list[IRNode]) -> list[IRNode]:
     return _apply_nest_lettered_subparagraphs(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _nest_repeated_alpha_subparagraphs_under_alpha_parents(children: List[IRNode]) -> List[IRNode]:
+def _nest_repeated_alpha_subparagraphs_under_alpha_parents(children: list[IRNode]) -> list[IRNode]:
     return _apply_nest_repeated_alpha_subparagraphs_under_alpha_parents(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _nest_repeated_digit_subparagraphs(children: List[IRNode]) -> List[IRNode]:
+def _nest_repeated_digit_subparagraphs(children: list[IRNode]) -> list[IRNode]:
     return _apply_nest_repeated_digit_subparagraphs(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _fi_renest_flat_digit_item_subsections(children: List[IRNode]) -> List[IRNode]:
+def _fi_renest_flat_digit_item_subsections(children: list[IRNode]) -> list[IRNode]:
     return _apply_fi_renest_flat_digit_item_subsections(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _fi_renest_flat_dash_item_subsections(children: List[IRNode]) -> List[IRNode]:
+def _fi_renest_flat_dash_item_subsections(children: list[IRNode]) -> list[IRNode]:
     return _apply_fi_renest_flat_dash_item_subsections(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _fi_renest_flat_dot_item_subsections(children: List[IRNode]) -> List[IRNode]:
+def _fi_renest_flat_dot_item_subsections(children: list[IRNode]) -> list[IRNode]:
     return _apply_fi_renest_flat_dot_item_subsections(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _hoist_trailing_wrapup_paragraph(children: List[IRNode]) -> List[IRNode]:
+def _hoist_trailing_wrapup_paragraph(children: list[IRNode]) -> list[IRNode]:
     return _apply_hoist_trailing_wrapup_paragraph(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _split_trailing_content_only_paragraphs_into_subsections(children: List[IRNode]) -> List[IRNode]:
+def _split_trailing_content_only_paragraphs_into_subsections(children: list[IRNode]) -> list[IRNode]:
     return _apply_split_trailing_content_only_paragraphs_into_subsections(children)
 
 # _subsection_leaf_text is imported from lawvm.finland.profile.normalize above.
@@ -443,19 +442,19 @@ def _split_trailing_content_only_paragraphs_into_subsections(children: List[IRNo
 # _subsection_has_structured_children is imported from lawvm.finland.profile.normalize above.
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _fi_merge_split_intro_item_subsections(children: List[IRNode]) -> List[IRNode]:
+def _fi_merge_split_intro_item_subsections(children: list[IRNode]) -> list[IRNode]:
     return _apply_fi_merge_split_intro_item_subsections(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _fi_split_inner_omission_paragraph_subsections(children: List[IRNode]) -> List[IRNode]:
+def _fi_split_inner_omission_paragraph_subsections(children: list[IRNode]) -> list[IRNode]:
     return _apply_fi_split_inner_omission_paragraph_subsections(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _fi_split_subsection_at_numbered_list_restart(children: List[IRNode]) -> List[IRNode]:
+def _fi_split_subsection_at_numbered_list_restart(children: list[IRNode]) -> list[IRNode]:
     return _apply_fi_split_subsection_at_numbered_list_restart(children)
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
-def _hoist_inline_content_omissions(children: List[IRNode]) -> List[IRNode]:
+def _hoist_inline_content_omissions(children: list[IRNode]) -> list[IRNode]:
     return _apply_hoist_inline_content_omissions(children)
 
 
@@ -471,7 +470,7 @@ def _is_unlabeled_heading_section(section: IRNode) -> bool:
     return any(child.kind is IRNodeKind.HEADING and irnode_to_text(child).strip() for child in section.children)
 
 
-def _merge_unlabeled_heading_sections_into_empty_numbered_shells(children: List[IRNode]) -> List[IRNode]:
+def _merge_unlabeled_heading_sections_into_empty_numbered_shells(children: list[IRNode]) -> list[IRNode]:
     """Merge Finlex split section shells with their following unlabeled body.
 
     Some source XML encodes a numbered section as ``<section><num>11 §</num></section>``
@@ -479,7 +478,7 @@ def _merge_unlabeled_heading_sections_into_empty_numbered_shells(children: List[
     content but no ``num``.  The empty numbered shell authorizes the legal
     identity; the following unlabeled section supplies the body.
     """
-    merged: List[IRNode] = []
+    merged: list[IRNode] = []
     for child in children:
         if merged and _is_empty_numbered_section_shell(merged[-1]) and _is_unlabeled_heading_section(child):
             prev = merged[-1]
@@ -499,7 +498,7 @@ def _merge_unlabeled_heading_sections_into_empty_numbered_shells(children: List[
 def fi_xml_to_ir_node(
     el: etree._Element,
     label_postprocessor=None,
-    sink: Optional["_IngestSink"] = None,
+    sink: "_IngestSink" | None = None,
     _structural_path: tuple[tuple[str, str], ...] = (),
     *,
     preserve_positional_label_witness: bool = False,
@@ -578,11 +577,11 @@ def fi_xml_to_ir_node(
             _tag(child) == "block" and child.get("name") == "image"
             for child in el
         )
-        omission_children: List[IRNode] = []
+        omission_children: list[IRNode] = []
 
         if has_table or has_image_block:
-            text_parts: List[str] = []
-            table_children: List[IRNode] = []
+            text_parts: list[str] = []
+            table_children: list[IRNode] = []
             for child in el:
                 child_tag = _tag(child)
                 child_attrs = {k.split("}")[-1]: v for k, v in child.attrib.items()}
@@ -630,7 +629,7 @@ def fi_xml_to_ir_node(
     if tag == IRNodeKind.TABLE:
         return _xml_table_to_ir(el)
 
-    children: List[IRNode] = []
+    children: list[IRNode] = []
     for child in el:
         child_tag = _tag(child)
         child_kind, child_unknown_tag = _kind_for_tag_or_diagnostic(child_tag)
@@ -695,7 +694,7 @@ def fi_xml_to_ir_node(
             # runs, so intro-labeled paragraphs get the correct explicit label and
             # the counter does not assign them a wrong ordinal.
             children = apply_subsection_pre_rules(children)
-        counters: Dict[str | IRNodeKind, int] = {}
+        counters: dict[str | IRNodeKind, int] = {}
         for i, child in enumerate(children):
             if child.label is None and child.kind in _POSITIONAL_LABEL_KINDS:
                 counters[child.kind] = counters.get(child.kind, 0) + 1
@@ -761,7 +760,7 @@ def fi_xml_to_ir_node(
 def detect_unnumbered_paragraph_peers(
     subsection: IRNode,
     section_address: str,
-) -> List[tuple[str, str, str, str]]:
+) -> list[tuple[str, str, str, str]]:
     """Detect unnumbered paragraph peers in a subsection.
 
     Finnish legal ontology disallows unnumbered paragraph siblings of numbered
@@ -790,7 +789,7 @@ def detect_unnumbered_paragraph_peers(
         # All unnumbered or no paragraphs — not a violation
         return []
 
-    violations: List[tuple[str, str, str, str]] = []
+    violations: list[tuple[str, str, str, str]] = []
     for i, para in enumerate(paragraphs):
         if _paragraph_has_num(para):
             continue
@@ -821,7 +820,7 @@ def detect_unnumbered_paragraph_peers(
 def detect_label_eid_divergence(
     subsection: IRNode,
     section_address: str,
-) -> List[tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Detect label/eId mismatches in paragraph children of a subsection.
 
     When a paragraph's label (e.g., "2") doesn't match the numeric suffix of its eId
@@ -840,7 +839,7 @@ def detect_label_eid_divergence(
         return []
 
     paragraphs = [c for c in subsection.children if c.kind == IRNodeKind.PARAGRAPH]
-    divergences: List[tuple[str, str]] = []
+    divergences: list[tuple[str, str]] = []
 
     for para in paragraphs:
         if para.label is None:

@@ -25,7 +25,7 @@ stays byte-stable until a deliberate ramp.
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.citation_graph_totality_audit import (
     REFERENCE_UNCLASSIFIED_REFERENCE,
@@ -66,9 +66,9 @@ _PROBE_SPEC = ProbeSpec(
 def probe_uk_citation_graph_totality(
     replayed: object,
     *,
-    mentions: Optional[Sequence[ReferenceMention]] = None,
+    mentions: Sequence[ReferenceMention] | None = None,
     resolutions: Sequence[ReferenceResolution] = (),
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
 ) -> tuple[Observation, ...]:
     """Run the citation-graph totality probe, appending a non-blocking

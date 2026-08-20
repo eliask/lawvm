@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource, StructuralAction
 
 
 @dataclass(frozen=True)
 class UKApplicabilityWitness:
-    effective_date: Optional[str]
+    effective_date: str | None
     in_force_dates: tuple[str, ...]
     requires_applied: bool
     applied: bool
@@ -30,11 +29,11 @@ class UKEffectWitness:
 class UKProvisionExtractionWitness:
     effect_id: str
     authority_layer: str
-    extracted_tag: Optional[str]
+    extracted_tag: str | None
     extracted_text: str
     extracted_source_present: bool
     metadata_fallback_used: bool
-    extraction_failure_kind: Optional[str]
+    extraction_failure_kind: str | None
 
 
 @dataclass(frozen=True)
@@ -46,8 +45,8 @@ class UKTargetExpansionWitness:
 
 @dataclass(frozen=True)
 class UKTextRewriteSpec:
-    primary_match: Optional[str]
-    primary_replacement: Optional[str]
+    primary_match: str | None
+    primary_replacement: str | None
     alternatives: tuple[tuple[str, str], ...]
     occurrence: int
     rewrite_source: str
@@ -56,9 +55,9 @@ class UKTextRewriteSpec:
 
 @dataclass(frozen=True)
 class UKInsertionAnchorWitness:
-    preceding_eid: Optional[str]
+    preceding_eid: str | None
     anchor_source: str
-    following_eid: Optional[str] = None
+    following_eid: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,11 +93,11 @@ class UKLoweredOperationWitness:
     sequence: int
     action: StructuralAction
     target: LegalAddress
-    payload: Optional[IRNode]
+    payload: IRNode | None
     source: OperationSource
     effect_witness: UKEffectWitness
     extraction_witness: UKProvisionExtractionWitness
     target_expansion_witness: UKTargetExpansionWitness
-    text_rewrite_witness: Optional[UKTextRewriteSpec]
-    insertion_anchor_witness: Optional[UKInsertionAnchorWitness]
-    structured_tail_witness: Optional[UKStructuredTailSubstitutionWitness] = None
+    text_rewrite_witness: UKTextRewriteSpec | None
+    insertion_anchor_witness: UKInsertionAnchorWitness | None
+    structured_tail_witness: UKStructuredTailSubstitutionWitness | None = None

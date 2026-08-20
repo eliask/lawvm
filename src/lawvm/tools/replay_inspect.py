@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.ir_helpers import irnode_to_text
@@ -36,8 +36,8 @@ def build_replay_inspect_bundle(
     section: str,
     mode: Literal["official_consolidation", "legal_pit"],
     *,
-    chapter: Optional[str] = None,
-    part: Optional[str] = None,
+    chapter: str | None = None,
+    part: str | None = None,
 ) -> dict[str, Any]:
     """Build a replay inspection bundle for one Finnish statute section."""
     master = call_replay_xml(

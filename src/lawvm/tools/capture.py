@@ -12,7 +12,8 @@ import json
 import sys
 from contextlib import redirect_stdout
 from pathlib import Path
-from typing import Any, Iterable, Literal, Optional, cast
+from typing import Any, Literal, cast
+from collections.abc import Iterable
 
 from lxml import etree
 
@@ -49,7 +50,7 @@ def _local_name(el: etree._Element) -> str:
     return etree.QName(el).localname
 
 
-def _first(root: etree._Element, expr: str) -> Optional[etree._Element]:
+def _first(root: etree._Element, expr: str) -> etree._Element | None:
     return root.find(expr)
 
 
@@ -95,7 +96,7 @@ def _body_shape(xml_bytes: bytes) -> CaptureBodyShapeView:
     )
 
 
-def _irnode_summary(node: Optional[IRNode]) -> Optional[dict[str, Any]]:
+def _irnode_summary(node: IRNode | None) -> dict[str, Any] | None:
     if node is None:
         return None
     text = node.text or ""
@@ -111,7 +112,7 @@ def _irnode_summary(node: Optional[IRNode]) -> Optional[dict[str, Any]]:
     }
 
 
-def _serialize_source(source: Any) -> Optional[dict[str, Any]]:
+def _serialize_source(source: Any) -> dict[str, Any] | None:
     if source is None:
         return None
     return {

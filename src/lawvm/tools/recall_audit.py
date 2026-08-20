@@ -51,7 +51,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass, field
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.finland.legal_surface.bundle import decode_body_text
 from lawvm.finland.references.ref_mention_extractor import (

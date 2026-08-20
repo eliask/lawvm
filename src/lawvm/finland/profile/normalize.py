@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional
+from collections.abc import Callable
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -92,7 +92,7 @@ class NormalizationRule:
     """
 
     name: str
-    apply: Callable[[List[IRNode]], List[IRNode]]
+    apply: Callable[[list[IRNode]], list[IRNode]]
     description: str
     family: str = "ontology_normalization"
 
@@ -102,10 +102,10 @@ class NormalizationRule:
 # ---------------------------------------------------------------------------
 
 def apply_all(
-    children: List[IRNode],
-    rules: List[NormalizationRule],
-    observations_out: Optional[List[Dict[str, object]]] = None,
-) -> List[IRNode]:
+    children: list[IRNode],
+    rules: list[NormalizationRule],
+    observations_out: list[dict[str, object]] | None = None,
+) -> list[IRNode]:
     """Apply each rule in *rules* to *children* in order.
 
     When a rule fires (returns a different list object), an observation dict
@@ -187,7 +187,7 @@ def _paragraph_has_introducer_signal(para: IRNode) -> bool:
         "joilla tarkoitetaan",
         "jolla tarkoitetaan",
     )
-    parts: List[str] = []
+    parts: list[str] = []
     for child in para.children:
         if child.kind in (IRNodeKind.CONTENT, IRNodeKind.INTRO):
             t = irnode_to_text(child).strip()
@@ -209,7 +209,7 @@ def _paragraph_has_introducer_signal(para: IRNode) -> bool:
 
 def _paragraph_has_jonka_nojalla_introducer(para: IRNode) -> bool:
     """Return True for ``jonka nojalla:`` item payloads that introduce subitems."""
-    parts: List[str] = []
+    parts: list[str] = []
     for child in para.children:
         if child.kind in (IRNodeKind.CONTENT, IRNodeKind.INTRO):
             t = irnode_to_text(child).strip()
@@ -221,9 +221,9 @@ def _paragraph_has_jonka_nojalla_introducer(para: IRNode) -> bool:
     return bool(text.endswith(":") and "jonka nojalla" in text)
 
 
-def _subsection_leaf_text(node: IRNode) -> Optional[str]:
+def _subsection_leaf_text(node: IRNode) -> str | None:
     """Extract the leaf text content from a simple subsection."""
-    parts: List[str] = []
+    parts: list[str] = []
     for child in node.children:
         if child.kind in (IRNodeKind.CONTENT, IRNodeKind.INTRO):
             if child.text:
@@ -251,10 +251,10 @@ def _subsection_has_structured_children(node: IRNode) -> bool:
     return any(_has_structured_descendant(child) for child in node.children)
 
 
-def _renumber_subsections(children: List[IRNode]) -> List[IRNode]:
+def _renumber_subsections(children: list[IRNode]) -> list[IRNode]:
     """Renumber subsection labels sequentially after container-level section splitting."""
     counter = 0
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for child in children:
         if child.kind != IRNodeKind.SUBSECTION:
             rewritten.append(child)
@@ -272,7 +272,7 @@ def _renumber_subsections(children: List[IRNode]) -> List[IRNode]:
     return rewritten
 
 
-def _apply_fi_split_embedded_section_restarts(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_split_embedded_section_restarts(children: list[IRNode]) -> list[IRNode]:
     """Split a malformed section carrying later section markers into sibling sections.
 
     Historical Finlex base XML sometimes flattens multiple later sections into one
@@ -280,7 +280,7 @@ def _apply_fi_split_embedded_section_restarts(children: List[IRNode]) -> List[IR
     ``21 §.``, ``22 §.`` inside that section. Those marker subsections should
     become real sibling SECTION nodes under the enclosing chapter/body container.
     """
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     for child in children:
         if child.kind != IRNodeKind.SECTION or not child.label:
@@ -288,9 +288,9 @@ def _apply_fi_split_embedded_section_restarts(children: List[IRNode]) -> List[IR
             continue
 
         section_children = list(child.children)
-        marker_positions: List[int] = []
-        marker_labels: List[str] = []
-        marker_texts: List[str] = []
+        marker_positions: list[int] = []
+        marker_labels: list[str] = []
+        marker_texts: list[str] = []
         previous_numeric_match = re.match(r"^\d+", _norm_num_token(str(child.label)))
         if previous_numeric_match is None:
             rewritten.append(child)
@@ -322,7 +322,7 @@ def _apply_fi_split_embedded_section_restarts(children: List[IRNode]) -> List[IR
             rewritten.append(child)
             continue
 
-        split_groups: List[tuple[str, str, List[IRNode]]] = []
+        split_groups: list[tuple[str, str, list[IRNode]]] = []
         valid = marker_positions[0] > 0
         for marker_idx, marker_pos in enumerate(marker_positions):
             next_pos = marker_positions[marker_idx + 1] if marker_idx + 1 < len(marker_positions) else len(section_children)
@@ -371,9 +371,9 @@ def _apply_fi_split_embedded_section_restarts(children: List[IRNode]) -> List[IR
 # Rule implementations
 # ---------------------------------------------------------------------------
 
-def _apply_recover_embedded_numbered_paragraphs(children: List[IRNode]) -> List[IRNode]:
+def _apply_recover_embedded_numbered_paragraphs(children: list[IRNode]) -> list[IRNode]:
     """Recover malformed paragraph numbering serialized inside content text."""
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for child in children:
         if child.kind != IRNodeKind.PARAGRAPH:
             rewritten.append(child)
@@ -410,8 +410,8 @@ def _apply_recover_embedded_numbered_paragraphs(children: List[IRNode]) -> List[
 
 
 def _split_embedded_numbered_paragraph(
-    children: List[IRNode],
-) -> List[IRNode]:
+    children: list[IRNode],
+) -> list[IRNode]:
     """Split a proved inline numbered-point continuation into sibling paragraphs.
 
     Some Finlex snapshots serialize a numbered paragraph's next point inside
@@ -447,7 +447,7 @@ def _split_embedded_numbered_paragraph(
             return None
         return content_children[0]
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for index, child in enumerate(children):
         if child.kind != IRNodeKind.PARAGRAPH or not any(
             grandchild.kind == IRNodeKind.NUM for grandchild in child.children
@@ -566,9 +566,9 @@ def _split_embedded_numbered_paragraph(
     return rewritten if rewritten != children else children
 
 
-def _apply_recover_intro_labeled_paragraphs(children: List[IRNode]) -> List[IRNode]:
+def _apply_recover_intro_labeled_paragraphs(children: list[IRNode]) -> list[IRNode]:
     """Recover item labels encoded in <intro> text when a <paragraph> has no <num> child."""
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     for child in children:
         if child.kind != IRNodeKind.PARAGRAPH:
@@ -626,16 +626,16 @@ def _apply_recover_intro_labeled_paragraphs(children: List[IRNode]) -> List[IRNo
     return rewritten if changed else children
 
 
-def _apply_nest_lettered_subparagraphs(children: List[IRNode]) -> List[IRNode]:
+def _apply_nest_lettered_subparagraphs(children: list[IRNode]) -> list[IRNode]:
     """Nest letter-labeled paragraphs as subparagraph children of the correct digit paragraph."""
 
-    def _is_digit_label(lbl: Optional[str]) -> bool:
+    def _is_digit_label(lbl: str | None) -> bool:
         return bool(lbl and lbl.rstrip(".)").isdigit())
 
-    def _is_letter_label(lbl: Optional[str]) -> bool:
+    def _is_letter_label(lbl: str | None) -> bool:
         return bool(lbl and _LOWER_ALPHA_LABEL_RE.match(lbl))
 
-    para_label_counts: Dict[str, int] = {}
+    para_label_counts: dict[str, int] = {}
     for child in children:
         if child.kind == IRNodeKind.PARAGRAPH and child.label:
             para_label_counts[child.label] = para_label_counts.get(child.label, 0) + 1
@@ -662,7 +662,7 @@ def _apply_nest_lettered_subparagraphs(children: List[IRNode]) -> List[IRNode]:
     if not duplicate_labels and not can_nest_unique_letters_under_introducer:
         return children
 
-    def _is_roman_label(lbl: Optional[str]) -> bool:
+    def _is_roman_label(lbl: str | None) -> bool:
         return bool(lbl and _roman_to_arabic(lbl) is not None)
 
     if duplicate_labels and not any(_LOWER_ALPHA_LABEL_RE.match(lbl) for lbl in duplicate_labels):
@@ -690,7 +690,7 @@ def _apply_nest_lettered_subparagraphs(children: List[IRNode]) -> List[IRNode]:
             children=para.children,
         )
 
-    def _attach_subs(parent: IRNode, subs: List[IRNode]) -> IRNode:
+    def _attach_subs(parent: IRNode, subs: list[IRNode]) -> IRNode:
         return IRNode(
             kind=parent.kind,
             label=parent.label,
@@ -699,10 +699,10 @@ def _apply_nest_lettered_subparagraphs(children: List[IRNode]) -> List[IRNode]:
             children=tuple(parent.children) + tuple(subs),
         )
 
-    result: List[IRNode] = []
-    pending_parent: Optional[IRNode] = None
+    result: list[IRNode] = []
+    pending_parent: IRNode | None = None
     pending_parent_has_introducer: bool = False
-    deferred_letters: List[IRNode] = []
+    deferred_letters: list[IRNode] = []
 
     def _flush_pending_flat() -> None:
         nonlocal pending_parent, pending_parent_has_introducer, deferred_letters
@@ -778,10 +778,10 @@ def _apply_nest_lettered_subparagraphs(children: List[IRNode]) -> List[IRNode]:
 
 
 def _apply_nest_repeated_alpha_subparagraphs_under_alpha_parents(
-    children: List[IRNode],
-) -> List[IRNode]:
+    children: list[IRNode],
+) -> list[IRNode]:
     """Nest repeated alphabetic subitems under alphabetic parent items with introducers."""
-    para_label_counts: Dict[str, int] = {}
+    para_label_counts: dict[str, int] = {}
     for child in children:
         if child.kind == IRNodeKind.PARAGRAPH and child.label and _LOWER_ALPHA_LABEL_RE.match(child.label):
             para_label_counts[child.label] = para_label_counts.get(child.label, 0) + 1
@@ -800,7 +800,7 @@ def _apply_nest_repeated_alpha_subparagraphs_under_alpha_parents(
             children=para.children,
         )
 
-    def _attach_subs(parent: IRNode, subs: List[IRNode]) -> IRNode:
+    def _attach_subs(parent: IRNode, subs: list[IRNode]) -> IRNode:
         return IRNode(
             kind=parent.kind,
             label=parent.label,
@@ -809,8 +809,8 @@ def _apply_nest_repeated_alpha_subparagraphs_under_alpha_parents(
             children=tuple(parent.children) + tuple(subs),
         )
 
-    result: List[IRNode] = []
-    pending_parent: Optional[IRNode] = None
+    result: list[IRNode] = []
+    pending_parent: IRNode | None = None
 
     def _flush_pending() -> None:
         nonlocal pending_parent
@@ -843,9 +843,9 @@ def _apply_nest_repeated_alpha_subparagraphs_under_alpha_parents(
     return result
 
 
-def _apply_nest_repeated_digit_subparagraphs(children: List[IRNode]) -> List[IRNode]:
+def _apply_nest_repeated_digit_subparagraphs(children: list[IRNode]) -> list[IRNode]:
     """Nest repeated digit-labeled paragraphs as subparagraphs of the earlier item."""
-    para_label_counts: Dict[str, int] = {}
+    para_label_counts: dict[str, int] = {}
     for child in children:
         if child.kind == IRNodeKind.PARAGRAPH and child.label:
             para_label_counts[child.label] = para_label_counts.get(child.label, 0) + 1
@@ -856,11 +856,11 @@ def _apply_nest_repeated_digit_subparagraphs(children: List[IRNode]) -> List[IRN
     if not duplicate_digit_labels:
         return children
 
-    def _is_digit_label(lbl: Optional[str]) -> bool:
+    def _is_digit_label(lbl: str | None) -> bool:
         return bool(lbl and lbl.rstrip(".)").isdigit())
 
     def _body_text(para: IRNode) -> str:
-        parts: List[str] = []
+        parts: list[str] = []
         for child in para.children:
             if child.kind in (IRNodeKind.CONTENT, IRNodeKind.INTRO):
                 text = irnode_to_text(child).strip()
@@ -871,7 +871,7 @@ def _apply_nest_repeated_digit_subparagraphs(children: List[IRNode]) -> List[IRN
         return " ".join(parts).strip()
 
     def _rewrite_as_subparagraph(para: IRNode, label: str, remainder: str) -> IRNode:
-        new_children: List[IRNode] = []
+        new_children: list[IRNode] = []
         replaced_content = False
         for child in para.children:
             if child.kind == IRNodeKind.NUM:
@@ -899,7 +899,7 @@ def _apply_nest_repeated_digit_subparagraphs(children: List[IRNode]) -> List[IRN
             children=tuple(new_children),
         )
 
-    def _attach_subs(parent: IRNode, subs: List[IRNode]) -> IRNode:
+    def _attach_subs(parent: IRNode, subs: list[IRNode]) -> IRNode:
         return IRNode(
             kind=parent.kind,
             label=parent.label,
@@ -908,9 +908,9 @@ def _apply_nest_repeated_digit_subparagraphs(children: List[IRNode]) -> List[IRN
             children=tuple(parent.children) + tuple(subs),
         )
 
-    result: List[IRNode] = []
-    pending_parent: Optional[IRNode] = None
-    pending_parent_norm: Optional[str] = None
+    result: list[IRNode] = []
+    pending_parent: IRNode | None = None
+    pending_parent_norm: str | None = None
 
     def _flush_pending() -> None:
         nonlocal pending_parent, pending_parent_norm
@@ -950,7 +950,7 @@ def _apply_nest_repeated_digit_subparagraphs(children: List[IRNode]) -> List[IRN
     return result
 
 
-def _apply_fi_renest_flat_digit_item_subsections(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_renest_flat_digit_item_subsections(children: list[IRNode]) -> list[IRNode]:
     """Re-nest flat digit-item subsections as paragraph children of an intro subsection.
 
     Besides the simple source shape ``intro moment`` + ``1)``/``2)`` sibling
@@ -1017,8 +1017,8 @@ def _apply_fi_renest_flat_digit_item_subsections(children: List[IRNode]) -> List
             children=para.children,
         )
 
-    def _numeric_paragraph_labels(sub: IRNode) -> List[int]:
-        labels: List[int] = []
+    def _numeric_paragraph_labels(sub: IRNode) -> list[int]:
+        labels: list[int] = []
         for para in (child for child in sub.children if child.kind == IRNodeKind.PARAGRAPH):
             label = _digit_label_from_paragraph(para)
             if label is None:
@@ -1029,7 +1029,7 @@ def _apply_fi_renest_flat_digit_item_subsections(children: List[IRNode]) -> List
             labels.append(base)
         return labels
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     i = 0
     while i < len(children):
         child = children[i]
@@ -1049,7 +1049,7 @@ def _apply_fi_renest_flat_digit_item_subsections(children: List[IRNode]) -> List
             i += 1
             continue
 
-        digit_items: List[IRNode] = []
+        digit_items: list[IRNode] = []
         expected_next_label = existing_paragraph_labels[-1] + 1 if existing_paragraph_labels else None
         j = i + 1
         while j < len(children):
@@ -1104,7 +1104,7 @@ def _apply_fi_renest_flat_digit_item_subsections(children: List[IRNode]) -> List
     return rewritten
 
 
-def _apply_fi_renest_flat_dash_item_subsections(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_renest_flat_dash_item_subsections(children: list[IRNode]) -> list[IRNode]:
     """Re-nest flat dash-item subsections as paragraph children of an intro subsection."""
 
     def _is_dash_list_intro(text: str) -> bool:
@@ -1114,7 +1114,7 @@ def _apply_fi_renest_flat_dash_item_subsections(children: List[IRNode]) -> List[
         lowered = cleaned.lower()
         return lowered.endswith(("edellyttäen, että", "silloin, kun"))
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     i = 0
     while i < len(children):
         child = children[i]
@@ -1131,7 +1131,7 @@ def _apply_fi_renest_flat_dash_item_subsections(children: List[IRNode]) -> List[
             rewritten.append(child)
             i += 1
             continue
-        dash_items: List[IRNode] = []
+        dash_items: list[IRNode] = []
         j = i + 1
         while j < len(children):
             sib = children[j]
@@ -1148,7 +1148,7 @@ def _apply_fi_renest_flat_dash_item_subsections(children: List[IRNode]) -> List[
             rewritten.append(child)
             i += 1
             continue
-        new_children: List[IRNode] = [IRNode(kind=IRNodeKind.INTRO, text=intro_text.strip())]
+        new_children: list[IRNode] = [IRNode(kind=IRNodeKind.INTRO, text=intro_text.strip())]
         for item_index, item_sub in enumerate(dash_items, start=1):
             item_text = _subsection_leaf_text(item_sub) or ""
             new_children.append(
@@ -1172,9 +1172,9 @@ def _apply_fi_renest_flat_dash_item_subsections(children: List[IRNode]) -> List[
     return rewritten
 
 
-def _apply_fi_renest_flat_dot_item_subsections(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_renest_flat_dot_item_subsections(children: list[IRNode]) -> list[IRNode]:
     """Re-nest flat N. text subsections as paragraph children of a header subsection."""
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     i = 0
     while i < len(children):
         child = children[i]
@@ -1191,7 +1191,7 @@ def _apply_fi_renest_flat_dot_item_subsections(children: List[IRNode]) -> List[I
             rewritten.append(child)
             i += 1
             continue
-        dot_items: List[IRNode] = []
+        dot_items: list[IRNode] = []
         j = i + 1
         while j < len(children):
             sib = children[j]
@@ -1222,7 +1222,7 @@ def _apply_fi_renest_flat_dot_item_subsections(children: List[IRNode]) -> List[I
             rewritten.append(child)
             i += 1
             continue
-        new_children: List[IRNode] = [IRNode(kind=IRNodeKind.INTRO, text=intro_text.strip())]
+        new_children: list[IRNode] = [IRNode(kind=IRNodeKind.INTRO, text=intro_text.strip())]
         for item_sub in dot_items:
             item_text = _subsection_leaf_text(item_sub) or ""
             m = _FLAT_DOT_ITEM_RE.match(item_text)
@@ -1253,7 +1253,7 @@ def _apply_fi_renest_flat_dot_item_subsections(children: List[IRNode]) -> List[I
     return rewritten
 
 
-def _row_marker_and_body(row: IRNode) -> Optional[tuple[str, str]]:
+def _row_marker_and_body(row: IRNode) -> tuple[str, str] | None:
     """Split a table row into its leading ``N)`` kohta marker and body text.
 
     The marker may sit alone in the row's first cell (``"1)"``) or prefix that
@@ -1274,7 +1274,7 @@ def _row_marker_and_body(row: IRNode) -> Optional[tuple[str, str]]:
     return label, body
 
 
-def _table_kohta_items(content: IRNode) -> List[tuple[str, str]] | None:
+def _table_kohta_items(content: IRNode) -> list[tuple[str, str]] | None:
     tables = [c for c in content.children if c.kind == IRNodeKind.TABLE]
     if len(tables) != 1:
         return None
@@ -1292,7 +1292,7 @@ def _table_kohta_items(content: IRNode) -> List[tuple[str, str]] | None:
     # ``N)`` marker opens a new item; following marker-less rows are
     # continuation text appended to the current item; fully empty rows are
     # ignored (layout spacers).  Numbering must form the exact series 1..N.
-    items: List[tuple[str, str]] = []
+    items: list[tuple[str, str]] = []
     expected = 1
     for row in rows:
         parsed = _row_marker_and_body(row)
@@ -1323,8 +1323,8 @@ def _table_kohta_items(content: IRNode) -> List[tuple[str, str]] | None:
     return items
 
 
-def _kohta_item_paragraphs(items: List[tuple[str, str]]) -> List[IRNode]:
-    paragraphs: List[IRNode] = []
+def _kohta_item_paragraphs(items: list[tuple[str, str]]) -> list[IRNode]:
+    paragraphs: list[IRNode] = []
     for label, body in items:
         paragraphs.append(
             IRNode(
@@ -1357,7 +1357,7 @@ def _paragraph_table_content(para: IRNode) -> IRNode | None:
     return content
 
 
-def _apply_fi_split_inline_table_kohta_list(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_split_inline_table_kohta_list(children: list[IRNode]) -> list[IRNode]:
     """Split an inline ``N)`` kohta list table inside one moment's CONTENT.
 
     Source witness family (1991/248 §45, 2002/1126 §6): a single moment whose
@@ -1414,7 +1414,7 @@ def _apply_fi_split_inline_table_kohta_list(children: List[IRNode]) -> List[IRNo
     return children
 
 
-def _apply_hoist_trailing_wrapup_paragraph(children: List[IRNode]) -> List[IRNode]:
+def _apply_hoist_trailing_wrapup_paragraph(children: list[IRNode]) -> list[IRNode]:
     """Promote trailing prose after numbered items to wrapUp."""
     numbered_positions = [
         idx
@@ -1429,7 +1429,7 @@ def _apply_hoist_trailing_wrapup_paragraph(children: List[IRNode]) -> List[IRNod
     if not trailing:
         return children
 
-    def _trailing_starts_with_sentencing(nodes: List[IRNode]) -> bool:
+    def _trailing_starts_with_sentencing(nodes: list[IRNode]) -> bool:
         for node in nodes:
             text = (
                 _paragraph_first_text(node)
@@ -1453,7 +1453,7 @@ def _apply_hoist_trailing_wrapup_paragraph(children: List[IRNode]) -> List[IRNod
     if not all(_is_wrapup_candidate(child) for child in trailing):
         return children
 
-    rewritten: List[IRNode] = list(children[: last_numbered_idx + 1])
+    rewritten: list[IRNode] = list(children[: last_numbered_idx + 1])
     for para in trailing:
         wrap_text = irnode_to_text(para).strip()
         if not wrap_text:
@@ -1469,8 +1469,8 @@ def _apply_hoist_trailing_wrapup_paragraph(children: List[IRNode]) -> List[IRNod
 
 
 def _apply_split_trailing_content_only_paragraphs_into_subsections(
-    children: List[IRNode],
-) -> List[IRNode]:
+    children: list[IRNode],
+) -> list[IRNode]:
     """Split only the final subsection's trailing prose into standalone subsections."""
     last_subsection_idx = max(
         (i for i, child in enumerate(children) if child.kind == IRNodeKind.SUBSECTION),
@@ -1493,7 +1493,7 @@ def _apply_split_trailing_content_only_paragraphs_into_subsections(
                 return True
         return False
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for idx, child in enumerate(children):
         if child.kind != IRNodeKind.SUBSECTION:
             rewritten.append(child)
@@ -1606,9 +1606,9 @@ def _apply_split_trailing_content_only_paragraphs_into_subsections(
     return rewritten
 
 
-def _apply_fi_merge_split_intro_item_subsections(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_merge_split_intro_item_subsections(children: list[IRNode]) -> list[IRNode]:
     """Merge a content-only intro subsection with its following flattened item row."""
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     i = 0
     while i < len(children):
         child = children[i]
@@ -1658,7 +1658,7 @@ def _apply_fi_merge_split_intro_item_subsections(children: List[IRNode]) -> List
             rewritten.append(child)
             i += 1
             continue
-        new_children: List[IRNode] = [IRNode(kind=IRNodeKind.INTRO, text=intro_text.strip())]
+        new_children: list[IRNode] = [IRNode(kind=IRNodeKind.INTRO, text=intro_text.strip())]
         if next_is_lowercase_content_row:
             new_children.append(
                 IRNode(
@@ -1682,7 +1682,7 @@ def _apply_fi_merge_split_intro_item_subsections(children: List[IRNode]) -> List
     return rewritten
 
 
-def _apply_fi_split_intro_then_numbered_list_subsections(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_split_intro_then_numbered_list_subsections(children: list[IRNode]) -> list[IRNode]:
     """Split malformed subsections carrying a standalone sentence before a new item list.
 
     Source witness family:
@@ -1695,7 +1695,7 @@ def _apply_fi_split_intro_then_numbered_list_subsections(children: List[IRNode])
     2. a new subsection whose intro is the colon-ended paragraph and whose
        numbered paragraphs are the restarted list
     """
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     shift_subsection_labels_from: int | None = None
     for idx, child in enumerate(children):
         if (
@@ -1793,14 +1793,14 @@ def _apply_fi_split_intro_then_numbered_list_subsections(children: List[IRNode])
     return rewritten if rewritten != children else children
 
 
-def _apply_fi_split_inner_omission_paragraph_subsections(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_split_inner_omission_paragraph_subsections(children: list[IRNode]) -> list[IRNode]:
     """Split content-only paragraphs bracketed by omissions out of their enclosing subsection.
 
     When the split paragraph introduces numbered peers, carry those peers into
     the produced subsection.  The unnumbered paragraph is then intro text, not a
     standalone subsection body.
     """
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for child in children:
         if child.kind != IRNodeKind.SUBSECTION:
             rewritten.append(child)
@@ -1813,7 +1813,7 @@ def _apply_fi_split_inner_omission_paragraph_subsections(children: List[IRNode])
         if not any(c.kind == IRNodeKind.OMISSION for c in sub_children):
             rewritten.append(child)
             continue
-        first_omission_idx: Optional[int] = None
+        first_omission_idx: int | None = None
         for idx, c in enumerate(sub_children):
             if c.kind == IRNodeKind.OMISSION:
                 first_omission_idx = idx
@@ -1858,7 +1858,7 @@ def _apply_fi_split_inner_omission_paragraph_subsections(children: List[IRNode])
                 c.kind == IRNodeKind.PARAGRAPH and _paragraph_has_num(c)
                 for c in following
             )
-            new_sub_children: List[IRNode] = []
+            new_sub_children: list[IRNode] = []
             for c in para.children:
                 if c.kind == IRNodeKind.SUBPARAGRAPH:
                     new_sub_children.append(
@@ -1888,9 +1888,9 @@ def _apply_fi_split_inner_omission_paragraph_subsections(children: List[IRNode])
     return rewritten
 
 
-def _apply_fi_split_subsection_at_numbered_list_restart(children: List[IRNode]) -> List[IRNode]:
+def _apply_fi_split_subsection_at_numbered_list_restart(children: list[IRNode]) -> list[IRNode]:
     """Split a flat subsection into multiple subsections at internal numbered-list restarts."""
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for child in children:
         if child.kind != IRNodeKind.SUBSECTION:
             rewritten.append(child)
@@ -1912,7 +1912,7 @@ def _apply_fi_split_subsection_at_numbered_list_restart(children: List[IRNode]) 
         if not has_intermediate_split:
             rewritten.append(child)
             continue
-        groups: List[List[IRNode]] = [[]]
+        groups: list[list[IRNode]] = [[]]
         for i, c in enumerate(sub_children):
             if (
                 _paragraph_is_content_only(c)
@@ -1936,7 +1936,7 @@ def _apply_fi_split_subsection_at_numbered_list_restart(children: List[IRNode]) 
         for g_idx, group in enumerate(groups):
             if not group:
                 continue
-            group_children: List[IRNode] = []
+            group_children: list[IRNode] = []
             first_c = group[0]
             if (
                 _paragraph_is_content_only(first_c)
@@ -1983,22 +1983,22 @@ def _apply_fi_split_subsection_at_numbered_list_restart(children: List[IRNode]) 
     return rewritten
 
 
-def _apply_hoist_inline_content_omissions(children: List[IRNode]) -> List[IRNode]:
+def _apply_hoist_inline_content_omissions(children: list[IRNode]) -> list[IRNode]:
     """Hoist omission markers nested inside paragraph/content to subsection level."""
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     for child in children:
         if child.kind != IRNodeKind.PARAGRAPH:
             rewritten.append(child)
             continue
-        hoisted_omissions: List[IRNode] = []
-        new_para_children: List[IRNode] = []
+        hoisted_omissions: list[IRNode] = []
+        new_para_children: list[IRNode] = []
         para_changed = False
         for para_child in child.children:
             if para_child.kind != IRNodeKind.CONTENT or not para_child.children:
                 new_para_children.append(para_child)
                 continue
-            kept_children: List[IRNode] = []
+            kept_children: list[IRNode] = []
             for content_child in para_child.children:
                 if content_child.kind == IRNodeKind.OMISSION:
                     hoisted_omissions.append(content_child)
@@ -2039,7 +2039,7 @@ def _apply_hoist_inline_content_omissions(children: List[IRNode]) -> List[IRNode
 # ---------------------------------------------------------------------------
 
 # Applied to children of SECTION nodes, before the positional-label counter.
-SECTION_RULES: List[NormalizationRule] = [
+SECTION_RULES: list[NormalizationRule] = [
     NormalizationRule(
         name="fi.merge_split_intro_item_subsections",
         apply=_apply_fi_merge_split_intro_item_subsections,
@@ -2091,7 +2091,7 @@ SECTION_RULES: List[NormalizationRule] = [
 ]
 
 # Applied to children of SUBSECTION nodes, BEFORE the positional-label counter.
-SUBSECTION_PRE_RULES: List[NormalizationRule] = [
+SUBSECTION_PRE_RULES: list[NormalizationRule] = [
     NormalizationRule(
         name="fi.split_inline_table_kohta_list",
         apply=_apply_fi_split_inline_table_kohta_list,
@@ -2122,7 +2122,7 @@ SUBSECTION_PRE_RULES: List[NormalizationRule] = [
 # segments of the post-counter sequence.
 
 # Segment A: before _merge_split_numbered_paragraph_continuations
-SUBSECTION_POST_RULES_A: List[NormalizationRule] = [
+SUBSECTION_POST_RULES_A: list[NormalizationRule] = [
     NormalizationRule(
         name="fi.recover_embedded_numbered_paragraphs",
         apply=_apply_recover_embedded_numbered_paragraphs,
@@ -2140,7 +2140,7 @@ SUBSECTION_POST_RULES_A: List[NormalizationRule] = [
 ]
 
 # Segment B: after _merge_split_numbered_paragraph_continuations, before _rehome_orphaned_letter_paragraphs
-SUBSECTION_POST_RULES_B: List[NormalizationRule] = [
+SUBSECTION_POST_RULES_B: list[NormalizationRule] = [
     NormalizationRule(
         name="fi.hoist_trailing_wrapup_paragraph",
         apply=_apply_hoist_trailing_wrapup_paragraph,
@@ -2156,7 +2156,7 @@ SUBSECTION_POST_RULES_B: List[NormalizationRule] = [
 ]
 
 # Segment C: after _rehome_orphaned_letter_paragraphs
-SUBSECTION_POST_RULES_C: List[NormalizationRule] = [
+SUBSECTION_POST_RULES_C: list[NormalizationRule] = [
     NormalizationRule(
         name="fi.nest_repeated_alpha_subparagraphs_under_alpha_parents",
         apply=_apply_nest_repeated_alpha_subparagraphs_under_alpha_parents,
@@ -2173,7 +2173,7 @@ SUBSECTION_POST_RULES_C: List[NormalizationRule] = [
 
 # Flat view of all post-counter rules (for registry ordering tests and enumeration).
 # Does NOT include the two xml_ingest passes that interleave between segments.
-SUBSECTION_POST_RULES: List[NormalizationRule] = (
+SUBSECTION_POST_RULES: list[NormalizationRule] = (
     SUBSECTION_POST_RULES_A + SUBSECTION_POST_RULES_B + SUBSECTION_POST_RULES_C
 )
 
@@ -2183,41 +2183,41 @@ SUBSECTION_POST_RULES: List[NormalizationRule] = (
 # ---------------------------------------------------------------------------
 
 def apply_section_rules(
-    children: List[IRNode],
-    observations_out: Optional[List[Dict[str, object]]] = None,
-) -> List[IRNode]:
+    children: list[IRNode],
+    observations_out: list[dict[str, object]] | None = None,
+) -> list[IRNode]:
     """Apply all SECTION_RULES to *children* in registry order."""
     return apply_all(children, SECTION_RULES, observations_out)
 
 
 def apply_subsection_pre_rules(
-    children: List[IRNode],
-    observations_out: Optional[List[Dict[str, object]]] = None,
-) -> List[IRNode]:
+    children: list[IRNode],
+    observations_out: list[dict[str, object]] | None = None,
+) -> list[IRNode]:
     """Apply all SUBSECTION_PRE_RULES to *children* in registry order."""
     return apply_all(children, SUBSECTION_PRE_RULES, observations_out)
 
 
 def apply_subsection_post_rules_a(
-    children: List[IRNode],
-    observations_out: Optional[List[Dict[str, object]]] = None,
-) -> List[IRNode]:
+    children: list[IRNode],
+    observations_out: list[dict[str, object]] | None = None,
+) -> list[IRNode]:
     """Apply SUBSECTION_POST_RULES_A (before _merge_split_numbered_paragraph_continuations)."""
     return apply_all(children, SUBSECTION_POST_RULES_A, observations_out)
 
 
 def apply_subsection_post_rules_b(
-    children: List[IRNode],
-    observations_out: Optional[List[Dict[str, object]]] = None,
-) -> List[IRNode]:
+    children: list[IRNode],
+    observations_out: list[dict[str, object]] | None = None,
+) -> list[IRNode]:
     """Apply SUBSECTION_POST_RULES_B (after _merge_split, before _rehome_orphaned)."""
     return apply_all(children, SUBSECTION_POST_RULES_B, observations_out)
 
 
 def apply_subsection_post_rules_c(
-    children: List[IRNode],
-    observations_out: Optional[List[Dict[str, object]]] = None,
-) -> List[IRNode]:
+    children: list[IRNode],
+    observations_out: list[dict[str, object]] | None = None,
+) -> list[IRNode]:
     """Apply SUBSECTION_POST_RULES_C (after _rehome_orphaned_letter_paragraphs)."""
     return apply_all(children, SUBSECTION_POST_RULES_C, observations_out)
 

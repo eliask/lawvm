@@ -1,6 +1,6 @@
 r"""Footnote scoped collation (doc3 D4) — IR-pass over attachment IR.
 
-Scope algorithm per doc3 §invariants SDOC-08 + ``notes_internal/REMAINING_WORK.md`` D4:
+Scope algorithm per doc3 §invariants SDOC-08 +  D4:
 
 1. **Scope assignment** — each footnote belongs to the nearest
    ``APPENDIX``/``PART`` container that encloses its SCHEDULE_ENTRY body.
@@ -46,7 +46,7 @@ corpus test per meaningful change) + §2.10 (planes type-distinct).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterator
+from collections.abc import Iterator
 
 from lawvm.core.ir import IRNode
 from lawvm.core.regex_safety import compile_classifier_regex

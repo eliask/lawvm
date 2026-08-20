@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
 from importlib import resources
-from typing import Iterable
+from collections.abc import Iterable
 
 # Packaged frozen registry (built by the one-shot extractor from the OLRC USC
 # USLM short-title statements, grounded vs Table III).

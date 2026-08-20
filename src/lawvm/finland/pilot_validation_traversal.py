@@ -18,7 +18,8 @@ from __future__ import annotations
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from functools import wraps
-from typing import Callable, ParamSpec, TypeVar, cast
+from typing import ParamSpec, TypeVar, cast
+from collections.abc import Callable
 
 _Carrier = TypeVar("_Carrier")
 _Result = TypeVar("_Result")

@@ -7,7 +7,8 @@ normalization contract itself.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Mapping
+from typing import Literal
+from collections.abc import Mapping
 
 TargetUnitKind = Literal["section", "chapter", "part"]
 NeutralTargetUnitKind = Literal["", "section", "chapter", "part"]

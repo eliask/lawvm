@@ -6,7 +6,6 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Tuple
 
 from lawvm.open_law.codify import parse_open_law_codify_ops
 from lawvm.open_law.local_git import MarylandLocalRepos, maryland_repos_identity_to_jsonable
@@ -29,16 +28,16 @@ class MarylandPublicationMetadata:
     platform_reproducible: bool
     build_date: str
     codified_date: str
-    included_editorial_actions: Tuple[str, ...]
+    included_editorial_actions: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class MarylandInventory:
     """Inventory summary for public Maryland Open Law repositories."""
 
-    publication_branches: Tuple[MarylandPublicationMetadata, ...]
-    source_editorial_actions: Tuple[str, ...]
-    operation_counts: Tuple[Tuple[str, int], ...]
+    publication_branches: tuple[MarylandPublicationMetadata, ...]
+    source_editorial_actions: tuple[str, ...]
+    operation_counts: tuple[tuple[str, int], ...]
 
 
 @dataclass(frozen=True)
@@ -47,7 +46,7 @@ class MarylandTransitionPlan:
 
     before_branch: str
     after_branch: str
-    new_editorial_actions: Tuple[str, ...]
+    new_editorial_actions: tuple[str, ...]
 
 
 def build_maryland_inventory(repos: MarylandLocalRepos) -> MarylandInventory:
@@ -76,7 +75,7 @@ def build_maryland_inventory(repos: MarylandLocalRepos) -> MarylandInventory:
     )
 
 
-def plan_maryland_publication_transitions(inventory: MarylandInventory) -> Tuple[MarylandTransitionPlan, ...]:
+def plan_maryland_publication_transitions(inventory: MarylandInventory) -> tuple[MarylandTransitionPlan, ...]:
     """Plan durable publication transitions from codified branch metadata.
 
     Unsuffixed ``publication/YYYY-MM-DD`` refs can be rolling/current views.

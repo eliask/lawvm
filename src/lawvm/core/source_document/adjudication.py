@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Protocol, Tuple, cast, override
+from typing import Protocol, cast, override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.extraction import ExtractionAssertion
@@ -77,7 +77,7 @@ def assurance_for(
     return AssuranceTier.UNADJUDICATED_PROPOSAL
 
 
-def _string_tuple(field_name: str, values: object) -> Tuple[str, ...]:
+def _string_tuple(field_name: str, values: object) -> tuple[str, ...]:
     """Validate immutable provenance identifiers before they cross the waist."""
 
     if isinstance(values, str) or not isinstance(values, tuple):
@@ -86,7 +86,7 @@ def _string_tuple(field_name: str, values: object) -> Tuple[str, ...]:
         raise TypeError(f"Adjudication.{field_name} must contain strings")
     if not all(values):
         raise ValueError(f"Adjudication.{field_name} must contain non-empty strings")
-    return cast(Tuple[str, ...], values)
+    return cast(tuple[str, ...], values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,8 +104,8 @@ class Adjudication:
     node: SourceDocumentNode
     assurance: AssuranceTier
     method: AdjudicationMethod
-    source_candidate_run_ids: Tuple[str, ...]
-    corroborating_producers: Tuple[str, ...]
+    source_candidate_run_ids: tuple[str, ...]
+    corroborating_producers: tuple[str, ...]
     adjudicator_id: str
     iteration: int = 0
     rationale: str = ""
@@ -149,9 +149,9 @@ class Adjudicator(Protocol):
     def adjudicate(
         self,
         region: SourceAnchor,
-        candidates: Tuple[ExtractionAssertion, ...],
+        candidates: tuple[ExtractionAssertion, ...],
         *,
-        prior: Optional["Adjudication"] = None,
+        prior: "Adjudication" | None = None,
     ) -> "Adjudication":
         """Reconcile ``candidates`` (optionally atop ``prior``) into one ``Adjudication``."""
         ...

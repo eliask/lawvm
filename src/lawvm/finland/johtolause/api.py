@@ -18,7 +18,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Literal, Sequence, assert_never
+from typing import TYPE_CHECKING, Any, Literal, assert_never
+from collections.abc import Sequence
 
 from lawvm.core.frontend_contract import (
     DerivedCompatibilityArtifact,

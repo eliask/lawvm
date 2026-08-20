@@ -33,7 +33,7 @@ import threading
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from lawvm.ingest.parallel_text_witness import (
     ALL_KINDS,
@@ -77,7 +77,7 @@ def _pdf_text_layer(pdf_bytes: bytes) -> str:
     with _PDFIUM_LOCK:
         doc = pdfium.PdfDocument(pdf_bytes)
         try:
-            parts: List[str] = []
+            parts: list[str] = []
             for i in range(len(doc)):
                 textpage = doc[i].get_textpage()
                 try:
@@ -128,7 +128,7 @@ def _pair_by_marker(
     prefix: str,
     fin_marker: str,
     swe_marker: str,
-) -> List[LangPair]:
+) -> list[LangPair]:
     """Generic fin/swe pairing by locator marker substitution (deterministic)."""
     from farchive import Farchive
 
@@ -142,15 +142,15 @@ def _pair_by_marker(
     finally:
         fa.close()
 
-    fin: Dict[str, str] = {}
-    swe: Dict[str, str] = {}
+    fin: dict[str, str] = {}
+    swe: dict[str, str] = {}
     for loc in locs:
         if fin_marker in loc:
             fin[loc.replace(fin_marker, "/@/")] = loc
         elif swe_marker in loc:
             swe[loc.replace(swe_marker, "/@/")] = loc
 
-    pairs: List[LangPair] = []
+    pairs: list[LangPair] = []
     for key in sorted(set(fin) & set(swe)):
         pairs.append(
             LangPair(pair_id=key, fin_locator=fin[key], swe_locator=swe[key])
@@ -158,7 +158,7 @@ def _pair_by_marker(
     return pairs
 
 
-def _statute_pairs(archive_path: str) -> List[LangPair]:
+def _statute_pairs(archive_path: str) -> list[LangPair]:
     """Enumerate ``sd/<y>/<n>`` statutes present in BOTH fin and swe XML."""
     return _pair_by_marker(
         archive_path,
@@ -169,7 +169,7 @@ def _statute_pairs(archive_path: str) -> List[LangPair]:
     )
 
 
-def _he_pairs(archive_path: str) -> List[LangPair]:
+def _he_pairs(archive_path: str) -> list[LangPair]:
     """Enumerate HE proposals present in BOTH fin@ and swe@ PDF."""
     return _pair_by_marker(
         archive_path,
@@ -180,7 +180,7 @@ def _he_pairs(archive_path: str) -> List[LangPair]:
     )
 
 
-def enumerate_pairs(archive_path: str, *, source: str) -> List[LangPair]:
+def enumerate_pairs(archive_path: str, *, source: str) -> list[LangPair]:
     if source == SOURCE_STATUTE:
         return _statute_pairs(archive_path)
     if source == SOURCE_HE:
@@ -199,7 +199,7 @@ class PairRecord:
     pair_id: str
     verdict: str  # "clean" | "disagreement" | "unreadable"
     n_disagreements: int
-    result: Optional[ParallelWitnessResult]
+    result: ParallelWitnessResult | None
 
 
 def _inject_confusable_misread(text: str) -> str:
@@ -255,7 +255,7 @@ def _witness_one(
 @dataclass(frozen=True, slots=True)
 class CensusReport:
     source: str
-    records: Tuple[PairRecord, ...]
+    records: tuple[PairRecord, ...]
 
     @property
     def n_pairs(self) -> int:
@@ -274,7 +274,7 @@ class CensusReport:
         return sum(r.verdict == "unreadable" for r in self.records)
 
     @property
-    def disagreeing(self) -> Tuple[PairRecord, ...]:
+    def disagreeing(self) -> tuple[PairRecord, ...]:
         return tuple(r for r in self.records if r.verdict == "disagreement")
 
 
@@ -283,16 +283,16 @@ def census(
     archive_path: str,
     source: str,
     spec: InvariantSpec,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     workers: int = _DEFAULT_WORKERS,
-    pairs: Optional[Sequence[LangPair]] = None,
+    pairs: Sequence[LangPair] | None = None,
 ) -> CensusReport:
     """Cross-check every fin/swe pair; deterministic content-key sorted report."""
     if pairs is None:
         pairs = enumerate_pairs(archive_path, source=source)
     selected = list(pairs)[:limit] if limit is not None else list(pairs)
 
-    records: List[PairRecord] = []
+    records: list[PairRecord] = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = {
             pool.submit(
@@ -312,7 +312,7 @@ def census(
 # ---------------------------------------------------------------------------
 
 def render_text(report: CensusReport, *, show: str = "disagreement") -> str:
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(
         f"fi-parallel-witness [{report.source}] "
         f"pairs={report.n_pairs} clean={report.n_clean} "

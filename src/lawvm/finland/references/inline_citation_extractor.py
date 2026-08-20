@@ -47,7 +47,6 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
 
 from lawvm.core.inline_citation import (
     InlineCitation,
@@ -213,7 +212,7 @@ def _invert_statute_id(statute_id: str) -> str:
     return f"{number}/{year}"
 
 
-def _split_year_number(statute_id: str) -> Tuple[Optional[int], Optional[int]]:
+def _split_year_number(statute_id: str) -> tuple[int | None, int | None]:
     """Return (case_year, case_number) ints from a YEAR/NUMBER statute id.
 
     ``case_number`` is None when the number component is not a plain integer
@@ -271,8 +270,8 @@ class InlineCitationRecognizer:
         doc_id: str,
         doc_kind: str,
         context: InlineCitationContext,
-        source_span_file: Optional[str],
-    ) -> Tuple[List[InlineCitation], List[InlineCitationPatternMatch]]:
+        source_span_file: str | None,
+    ) -> tuple[list[InlineCitation], list[InlineCitationPatternMatch]]:
         """Scan text for all inline citation families. Returns (citations, pattern_matches).
 
         This method runs ALL recognizer productions over the text and collects
@@ -292,8 +291,8 @@ class InlineCitationRecognizer:
             citations: successfully typed InlineCitation records.
             pattern_matches: failed candidates per AGENTS.md §1.8.
         """
-        citations: List[InlineCitation] = []
-        pattern_matches: List[InlineCitationPatternMatch] = []
+        citations: list[InlineCitation] = []
+        pattern_matches: list[InlineCitationPatternMatch] = []
 
         if not text:
             return citations, pattern_matches
@@ -619,8 +618,8 @@ class InlineCitationExtractionResult:
                     fired but field sanity checks failed (AGENTS.md §1.8).
     """
 
-    citations: List[InlineCitation] = field(default_factory=list)
-    pattern_matches: List[InlineCitationPatternMatch] = field(default_factory=list)
+    citations: list[InlineCitation] = field(default_factory=list)
+    pattern_matches: list[InlineCitationPatternMatch] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -662,8 +661,8 @@ def _get_text_excluding_refs(elem: ET.Element[str]) -> str:
 
 
 def _determine_context_from_ancestors(
-    ancestor_names: List[str],
-    ancestor_outlines: List[str],
+    ancestor_names: list[str],
+    ancestor_outlines: list[str],
     doc_kind: str,
 ) -> InlineCitationContext:
     """Determine InlineCitationContext from ancestor hcontainer names.
@@ -694,7 +693,7 @@ def _determine_context_from_ancestors(
     return InlineCitationContext.HE_INTRODUCTION
 
 
-def _is_in_preliminary_work(ancestor_names: List[str]) -> bool:
+def _is_in_preliminary_work(ancestor_names: list[str]) -> bool:
     """True if 'preliminaryWork' appears in the ancestor hcontainer names."""
     return "preliminaryWork" in ancestor_names
 
@@ -709,7 +708,7 @@ def extract_inline_citations(
     doc_id: str,
     doc_kind: str,
     *,
-    source_span_file: Optional[str] = None,
+    source_span_file: str | None = None,
     strict: bool = False,
 ) -> InlineCitationExtractionResult:
     """Extract InlineCitation records from a statute or HE body XML.
@@ -757,7 +756,7 @@ def _walk_body(
     root: ET.Element[str],
     doc_id: str,
     doc_kind: str,
-    source_span_file: Optional[str],
+    source_span_file: str | None,
     result: InlineCitationExtractionResult,
 ) -> None:
     """Depth-first walk of the XML tree, collecting inline citations from <p> elements.
@@ -779,10 +778,10 @@ def _walk_element(
     elem: ET.Element[str],
     doc_id: str,
     doc_kind: str,
-    source_span_file: Optional[str],
+    source_span_file: str | None,
     result: InlineCitationExtractionResult,
-    ancestor_names: List[str],
-    ancestor_outlines: List[str],
+    ancestor_names: list[str],
+    ancestor_outlines: list[str],
 ) -> None:
     """Recursively walk one element, processing <p> children."""
     tag_local = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
@@ -828,10 +827,10 @@ def _process_p_element(
     p_elem: ET.Element[str],
     doc_id: str,
     doc_kind: str,
-    source_span_file: Optional[str],
+    source_span_file: str | None,
     result: InlineCitationExtractionResult,
-    ancestor_names: List[str],
-    ancestor_outlines: List[str],
+    ancestor_names: list[str],
+    ancestor_outlines: list[str],
 ) -> None:
     """Process one <p> element: extract text, determine context, run recognizer.
 
@@ -869,7 +868,7 @@ def _run_prelim_only_recognizers(
     doc_id: str,
     doc_kind: str,
     context: InlineCitationContext,
-    source_span_file: Optional[str],
+    source_span_file: str | None,
     result: InlineCitationExtractionResult,
 ) -> None:
     """Run only EK and OLD_COMMITTEE recognizers for text inside preliminaryWork.

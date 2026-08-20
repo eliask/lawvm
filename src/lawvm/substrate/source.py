@@ -27,7 +27,7 @@ code paths.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import Enum, StrEnum
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, set_root
@@ -50,7 +50,7 @@ _INITIAL_STATE_EVENT_DOMAIN = "initial_state_event"
 # ===========================================================================
 
 
-class LogicalKind(str, Enum):
+class LogicalKind(StrEnum):
     """What kind of logical source a :class:`SourceRecord` names (§1.1)."""
 
     ACT_XML = "act_xml"
@@ -60,7 +60,7 @@ class LogicalKind(str, Enum):
     GAZETTE_PDF = "gazette_pdf"
 
 
-class Availability(str, Enum):
+class Availability(StrEnum):
     """Can a checker still see the bytes a certificate committed to? (§2).
 
     A **verdict input, not a description.** ``digest_only`` / ``unknown`` / ``lost``
@@ -79,7 +79,7 @@ class Availability(str, Enum):
     LOST = "lost"
 
 
-class SourceRole(str, Enum):
+class SourceRole(StrEnum):
     """Why a byte stream exists (§3).
 
     The load-bearing distinction is whether a consolidated-view change touches
@@ -97,7 +97,7 @@ class SourceRole(str, Enum):
     PREPARATORY = "preparatory"
 
 
-class LegalEffect(str, Enum):
+class LegalEffect(StrEnum):
     """How a correction event retimes (or does not) a legal effect (§4).
 
     ``StateSelectionIndex`` consumes this directly: ``relates_back`` moves an
@@ -114,7 +114,7 @@ class LegalEffect(str, Enum):
     UNRESOLVED = "unresolved"
 
 
-class CorrigendumKind(str, Enum):
+class CorrigendumKind(StrEnum):
     """The structural shape of an official corrigendum (§4.1)."""
 
     TEXT_FIX = "text_fix"
@@ -122,7 +122,7 @@ class CorrigendumKind(str, Enum):
     REFERENCE_FIX = "reference_fix"
 
 
-class KeeperCorrectionReason(str, Enum):
+class KeeperCorrectionReason(StrEnum):
     """Why a keeper swapped bytes without a legal correction instrument (§4.2)."""
 
     METADATA_FIX = "metadata_fix"
@@ -132,7 +132,7 @@ class KeeperCorrectionReason(str, Enum):
     UNKNOWN = "unknown"
 
 
-class ExtractionCorrectionReason(str, Enum):
+class ExtractionCorrectionReason(StrEnum):
     """Why an extraction was re-asserted, raw witness unchanged (§4.3)."""
 
     OCR_FIX = "ocr_fix"
@@ -141,7 +141,7 @@ class ExtractionCorrectionReason(str, Enum):
     UNKNOWN = "unknown"
 
 
-class ManifestationDelta(str, Enum):
+class ManifestationDelta(StrEnum):
     """The cheap, observation-only manifestation-level delta (§5)."""
 
     SAME_BYTES = "same_bytes"
@@ -152,7 +152,7 @@ class ManifestationDelta(str, Enum):
     UNAVAILABLE = "unavailable"
 
 
-class SourceUnitDelta(str, Enum):
+class SourceUnitDelta(StrEnum):
     """The delta that decides legal-state recomputation (§5).
 
     **Hard rule:** ``unclassified`` → ``qualified|blocked, never clean``. An
@@ -170,7 +170,7 @@ class SourceUnitDelta(str, Enum):
     UNCLASSIFIED = "unclassified"
 
 
-class RecomputeScope(str, Enum):
+class RecomputeScope(StrEnum):
     """What recomputes when a new manifestation arrives (§5 recompute mapping)."""
 
     NONE = "none"
@@ -178,7 +178,7 @@ class RecomputeScope(str, Enum):
     LEGAL_STATE = "legal_state"
 
 
-class SourcePolicy(str, Enum):
+class SourcePolicy(StrEnum):
     """The source-selection / checkability policy (§6).
 
     THE DUALITY: a pack records two — ``built_under`` (the selection function the
@@ -194,7 +194,7 @@ class SourcePolicy(str, Enum):
     COMPARISON_ORACLE_LATEST = "comparison_oracle_latest"
 
 
-class GenesisKind(str, Enum):
+class GenesisKind(StrEnum):
     """The typed genesis of a work's history (OBJECT_MODEL §4.5; design §4)."""
 
     ORIGINAL_ENACTMENT = "original_enactment"
@@ -204,7 +204,7 @@ class GenesisKind(str, Enum):
     MANUAL_RECONSTRUCTION = "manual_reconstruction"
 
 
-class PriorHistoryStatus(str, Enum):
+class PriorHistoryStatus(StrEnum):
     """Honest status of history before a genesis checkpoint (OBJECT_MODEL §4.5)."""
 
     NONE = "none"

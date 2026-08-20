@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Tuple
 
 from lawvm.open_law.models import OpenLawFinding, OpenLawOperation
 
@@ -14,7 +13,7 @@ class OpenLawFilePlan:
 
     plan_status: str
     xml_path: str = ""
-    path_prefix: Tuple[str, ...] = ()
+    path_prefix: tuple[str, ...] = ()
     finding: OpenLawFinding | None = None
 
 

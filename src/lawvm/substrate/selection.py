@@ -32,7 +32,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from enum import Enum, StrEnum
 from itertools import combinations, product
-from typing import TYPE_CHECKING, ClassVar, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, ClassVar
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, map_root, set_root

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
-from typing import TYPE_CHECKING, Literal, Sequence
+from enum import StrEnum
+from typing import TYPE_CHECKING, Literal
+from collections.abc import Sequence
 
 from lawvm.contracts import WireValue
 from lawvm.core.payload_surface import TargetUnitKind
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
 
 
-class TimelineExportMode(str, Enum):
+class TimelineExportMode(StrEnum):
     """How a group of resolved Finland ops should be exported to timelines."""
 
     EXACT_DESCENDANT_OPS = "exact_descendant_ops"

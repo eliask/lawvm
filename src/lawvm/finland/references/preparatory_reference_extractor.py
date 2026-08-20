@@ -38,7 +38,6 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
-from typing import List, Optional, Tuple
 
 from lawvm.core.preparatory_reference import (
     CommitteeLifecycleObservation,
@@ -196,7 +195,7 @@ _DOMESTIC_SEGMENT_SPLIT_RE = re.compile(r'[,;(]')
 # ---------------------------------------------------------------------------
 
 
-def _parse_oj_date(s: str) -> Optional[date]:
+def _parse_oj_date(s: str) -> date | None:
     """Parse OJ date string "D.M.YYYY" → date object, or None on failure."""
     parts = s.split(".")
     if len(parts) != 3:
@@ -238,7 +237,7 @@ def _eu_canonical_id(
     eu_form: str,
     eu_number: int,
     eu_year: int,
-    celex: Optional[str],
+    celex: str | None,
 ) -> str:
     """Build canonical_id for EU act row."""
     if celex:
@@ -253,7 +252,7 @@ def _eu_canonical_id(
     return f"eu.{type_code}.{form_low}.{eu_number}.{eu_year}"
 
 
-def _oj_canonical_id(series: str, oj_number: int, oj_date: Optional[date]) -> str:
+def _oj_canonical_id(series: str, oj_number: int, oj_date: date | None) -> str:
     """Build canonical_id for OJ reference."""
     year = oj_date.year if oj_date else 0
     return f"eu.oj.{series.lower()}.{oj_number}.{year}"
@@ -306,8 +305,8 @@ class PreparatoryRefRecognizer:
         self,
         text: str,
         statute_id: str,
-        valid_at: Tuple[Optional[date], Optional[date]],
-    ) -> Tuple[List[PreparatoryReference], List[CommitteeLifecycleObservation]]:
+        valid_at: tuple[date | None, date | None],
+    ) -> tuple[list[PreparatoryReference], list[CommitteeLifecycleObservation]]:
         """Recognize ALL citations in normalized paragraph text.
 
         A preparatory footer paragraph packs several citations behind
@@ -332,8 +331,8 @@ class PreparatoryRefRecognizer:
             Tuple of (refs, lifecycle_observations).
             refs is empty if text was not recognized (caller emits UNRESOLVED).
         """
-        refs: List[PreparatoryReference] = []
-        obs: List[CommitteeLifecycleObservation] = []
+        refs: list[PreparatoryReference] = []
+        obs: list[CommitteeLifecycleObservation] = []
 
         text = text.strip()
         if not text:
@@ -386,9 +385,9 @@ class PreparatoryRefRecognizer:
         self,
         seg: str,
         statute_id: str,
-        valid_at: Tuple[Optional[date], Optional[date]],
-        obs: List[CommitteeLifecycleObservation],
-    ) -> Optional[PreparatoryReference]:
+        valid_at: tuple[date | None, date | None],
+        obs: list[CommitteeLifecycleObservation],
+    ) -> PreparatoryReference | None:
         """Recognize ONE domestic citation anchored at the start of ``seg``.
 
         ``seg`` is a delimiter-bounded, stripped segment.  Each pattern is
@@ -483,12 +482,12 @@ class PreparatoryRefRecognizer:
     def _domestic_ref(
         self,
         statute_id: str,
-        valid_at: Tuple[Optional[date], Optional[date]],
+        valid_at: tuple[date | None, date | None],
         *,
         kind: PreparatoryReferenceKind,
         canonical_id: str,
         token: str,
-        committee_abbrev: Optional[str] = None,
+        committee_abbrev: str | None = None,
     ) -> PreparatoryReference:
         """Build a domestic (non-EU) PreparatoryReference from a matched token."""
         return PreparatoryReference(
@@ -518,8 +517,8 @@ class PreparatoryRefRecognizer:
         self,
         text: str,
         statute_id: str,
-        valid_at: Tuple[Optional[date], Optional[date]],
-    ) -> Tuple[List[PreparatoryReference], List[CommitteeLifecycleObservation]]:
+        valid_at: tuple[date | None, date | None],
+    ) -> tuple[list[PreparatoryReference], list[CommitteeLifecycleObservation]]:
         """Recognize an EU-act paragraph that may contain EU act + CELEX + OJ.
 
         A single <p> like:
@@ -530,8 +529,8 @@ class PreparatoryRefRecognizer:
         oj_series, etc. populated), NOT separate rows per component — unless the
         paragraph contains ONLY an OJ reference.
         """
-        refs: List[PreparatoryReference] = []
-        obs: List[CommitteeLifecycleObservation] = []
+        refs: list[PreparatoryReference] = []
+        obs: list[CommitteeLifecycleObservation] = []
 
         # Extract EU act fields — recognize_eu_acts(PREPARATORY) tries the
         # modern "(EU) YEAR/SEQUENTIAL" form first, then the old
@@ -546,8 +545,8 @@ class PreparatoryRefRecognizer:
         # Extract CELEX if present (first match — prior code used search()).
         celex_matches = recognize_celex(text, dialect=DIALECT_PREPARATORY)
         celex_match = celex_matches[0] if celex_matches else None
-        celex: Optional[str] = celex_match.celex if celex_match else None
-        celex_type: Optional[str] = (
+        celex: str | None = celex_match.celex if celex_match else None
+        celex_type: str | None = (
             celex_match.celex_type if celex_match else None
         )
 
@@ -581,10 +580,10 @@ class PreparatoryRefRecognizer:
         # Extract OJ fields (first match — prior code used search()).
         oj_matches = recognize_oj_refs(text)
         m_oj = oj_matches[0] if oj_matches else None
-        oj_series: Optional[str] = None
-        oj_number_val: Optional[int] = None
-        oj_date: Optional[date] = None
-        oj_page: Optional[int] = None
+        oj_series: str | None = None
+        oj_number_val: int | None = None
+        oj_date: date | None = None
+        oj_page: int | None = None
         if m_oj:
             oj_series = m_oj.series
             oj_number_val = int(m_oj.number)
@@ -636,8 +635,8 @@ class PreparatoryRefRecognizer:
         self,
         text: str,
         statute_id: str,
-        valid_at: Tuple[Optional[date], Optional[date]],
-    ) -> Optional[PreparatoryReference]:
+        valid_at: tuple[date | None, date | None],
+    ) -> PreparatoryReference | None:
         """Extract a standalone OJ reference from text."""
         oj_matches = recognize_oj_refs(text)
         if not oj_matches:
@@ -676,7 +675,7 @@ class PreparatoryRefRecognizer:
         self,
         abbr: str,
         statute_id: str,
-    ) -> Optional[CommitteeLifecycleObservation]:
+    ) -> CommitteeLifecycleObservation | None:
         """Emit CommitteeLifecycleObservation if abbr maps to a known lifecycle event."""
         lifecycle = self._LIFECYCLE_COMMITTEES.get(abbr)
         if lifecycle is None:
@@ -712,9 +711,9 @@ class PrepRefExtractionResult:
     lifecycle_observations: CommitteeLifecycleObservation records (per AGENTS.md §1.6).
     """
 
-    refs: List[PreparatoryReference] = field(default_factory=list)
-    rejected: List[RejectedPreparatoryCandidate] = field(default_factory=list)
-    lifecycle_observations: List[CommitteeLifecycleObservation] = field(default_factory=list)
+    refs: list[PreparatoryReference] = field(default_factory=list)
+    rejected: list[RejectedPreparatoryCandidate] = field(default_factory=list)
+    lifecycle_observations: list[CommitteeLifecycleObservation] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -804,8 +803,8 @@ def _get_element_text(elem: ET.Element[str]) -> str:
 def _extract_he_ref_from_element(
     p_elem: ET.Element[str],
     statute_id: str,
-    valid_at: Tuple[Optional[date], Optional[date]],
-) -> Optional[PreparatoryReference]:
+    valid_at: tuple[date | None, date | None],
+) -> PreparatoryReference | None:
     """Extract HE reference from a <p> element that contains an AKN <ref>.
 
     Reuses the _HE_REF_HREF_RE pattern (matches cross_refs._HE_REF_PATTERN)
@@ -868,7 +867,7 @@ def extract_preparatory_refs(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
     strict: bool = False,
 ) -> PrepRefExtractionResult:
     """Extract PreparatoryReference records from a Finnish statute XML.

@@ -10,7 +10,8 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 import re
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from lxml import etree as ET
 

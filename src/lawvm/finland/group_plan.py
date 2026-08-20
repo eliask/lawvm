@@ -6,7 +6,8 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
-from typing import Callable, Dict, Iterator, List, Mapping, Optional, Protocol, Tuple, TypeVar, cast, overload
+from typing import Protocol, TypeVar, cast, overload
+from collections.abc import Callable, Iterator, Mapping
 
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.target_selector import AddressSegment, ScopeStatus, TargetScope, TargetSelector
@@ -97,9 +98,9 @@ class SectionPathLookup(Protocol):
     def find_section_path(
         self,
         target_norm: str,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
-    ) -> Tuple[Tuple[str, str], ...] | None: ...
+        target_chapter: str | None = None,
+        target_part: str | None = None,
+    ) -> tuple[tuple[str, str], ...] | None: ...
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -113,10 +114,10 @@ class GroupTargetKey:
 
     unit_kind: IRNodeKind
     target_norm: str
-    target_chapter: Optional[str]
-    target_part: Optional[str]
+    target_chapter: str | None
+    target_part: str | None
 
-    def _as_tuple(self) -> Tuple[IRNodeKind, str, Optional[str], Optional[str]]:
+    def _as_tuple(self) -> tuple[IRNodeKind, str, str | None, str | None]:
         return (self.unit_kind, self.target_norm, self.target_chapter, self.target_part)
 
     def __iter__(self) -> Iterator[IRNodeKind | str | None]:
@@ -129,14 +130,14 @@ class GroupTargetKey:
     def __getitem__(self, index: int) -> IRNodeKind | str | None: ...
 
     @overload
-    def __getitem__(self, index: slice) -> Tuple[IRNodeKind, str, Optional[str], Optional[str]]: ...
+    def __getitem__(self, index: slice) -> tuple[IRNodeKind, str, str | None, str | None]: ...
 
     def __getitem__(
         self,
         index: int | slice,
-    ) -> IRNodeKind | str | None | Tuple[IRNodeKind, str, Optional[str], Optional[str]]:
+    ) -> IRNodeKind | str | None | tuple[IRNodeKind, str, str | None, str | None]:
         if isinstance(index, slice):
-            return cast(Tuple[IRNodeKind, str, Optional[str], Optional[str]], self._as_tuple()[index])
+            return cast(tuple[IRNodeKind, str, str | None, str | None], self._as_tuple()[index])
         return self._as_tuple()[index]
 
     def __eq__(self, other: object) -> bool:
@@ -151,7 +152,7 @@ class GroupTargetKey:
 
 
 _GroupKeyType = TypeVar(
-    "_GroupKeyType", GroupTargetKey, Tuple[IRNodeKind, str, Optional[str], Optional[str]]
+    "_GroupKeyType", GroupTargetKey, tuple[IRNodeKind, str, str | None, str | None]
 )
 
 
@@ -189,7 +190,7 @@ def target_group_key(op: AmendmentOp) -> GroupTargetKey:
 
 
 def normalize_group_target_key(
-    key: GroupTargetKey | Tuple[IRNodeKind, str, Optional[str], Optional[str]],
+    key: GroupTargetKey | tuple[IRNodeKind, str, str | None, str | None],
 ) -> GroupTargetKey:
     if isinstance(key, GroupTargetKey):
         return key
@@ -197,19 +198,19 @@ def normalize_group_target_key(
     return GroupTargetKey(unit_kind, target_norm, target_chapter, target_part)
 
 
-def group_ops_by_target(ops: List[AmendmentOp]) -> Dict[GroupTargetKey, List[AmendmentOp]]:
-    section_groups: Dict[GroupTargetKey, List[AmendmentOp]] = defaultdict(list)
+def group_ops_by_target(ops: list[AmendmentOp]) -> dict[GroupTargetKey, list[AmendmentOp]]:
+    section_groups: dict[GroupTargetKey, list[AmendmentOp]] = defaultdict(list)
     for op in ops:
         section_groups[target_group_key(op)].append(op)
     return section_groups
 
 
 def coalesce_same_target_mixed_scope_section_groups(
-    section_groups: Mapping[_GroupKeyType, List[AmendmentOp]],
+    section_groups: Mapping[_GroupKeyType, list[AmendmentOp]],
     *,
     master: SectionPathLookup,
     find_body_section_chapter: Callable[[str], str | None],
-) -> Dict[GroupTargetKey, List[AmendmentOp]]:
+) -> dict[GroupTargetKey, list[AmendmentOp]]:
     """Merge mixed-scope section groups while preserving scope-upgrade evidence.
 
     A bare section group must not silently inherit scoped ownership from a
@@ -219,7 +220,7 @@ def coalesce_same_target_mixed_scope_section_groups(
     """
     merged = {normalize_group_target_key(key): value for key, value in section_groups.items()}
     section_keys = [key for key in merged if key.unit_kind is IRNodeKind.SECTION]
-    buckets: dict[tuple[str, Optional[str]], list[GroupTargetKey]] = defaultdict(list)
+    buckets: dict[tuple[str, str | None], list[GroupTargetKey]] = defaultdict(list)
 
     for key in section_keys:
         buckets[(key.target_norm, key.target_part)].append(key)

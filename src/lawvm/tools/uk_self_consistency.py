@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from dataclasses import dataclass
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 from lawvm.uk_legislation.source_adjudication import (
     classify_uk_replay_adjudication_bucket,
@@ -140,9 +140,9 @@ def _adjudication_signal_type(kind: str) -> str | None:
 
 def _project_adjudications(
     statute_id: str,
-    adjudications: List[Any],
-) -> List[Dict[str, Any]]:
-    rows: List[Dict[str, Any]] = []
+    adjudications: list[Any],
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     for adj in adjudications:
         kind = str(getattr(adj, "kind", "") or "")
         signal = _adjudication_signal_type(kind)
@@ -182,7 +182,7 @@ _BENIGN_FRONTIER_STATUSES = frozenset(
 )
 
 
-def _provision_scope(rec: Dict[str, Any]) -> str:
+def _provision_scope(rec: dict[str, Any]) -> str:
     affected = str(rec.get("affected_provisions") or "")
     affecting = str(rec.get("affecting_provisions") or "")
     if affected and affecting:
@@ -193,14 +193,14 @@ def _provision_scope(rec: Dict[str, Any]) -> str:
 def _project_compile_rejections(
     statute_id: str,
     *,
-    lowering_rejections: List[Dict[str, Any]],
-    authority_rejections: List[Dict[str, Any]],
-    effect_feed_parse_rejections: List[Dict[str, Any]],
-    source_parse_rejections: List[Dict[str, Any]],
-    effect_source_pathology_observations: List[Dict[str, Any]],
-    manual_compile_frontier_observations: List[Dict[str, Any]],
-    source_acquisition_rejections: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
+    lowering_rejections: list[dict[str, Any]],
+    authority_rejections: list[dict[str, Any]],
+    effect_feed_parse_rejections: list[dict[str, Any]],
+    source_parse_rejections: list[dict[str, Any]],
+    effect_source_pathology_observations: list[dict[str, Any]],
+    manual_compile_frontier_observations: list[dict[str, Any]],
+    source_acquisition_rejections: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     """Project the typed compile-side rejection lanes into self-consistency rows.
 
     Only *blocking* lowering/authority/feed/source-parse/acquisition rejections
@@ -214,15 +214,15 @@ def _project_compile_rejections(
     """
     from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
 
     def _row(
-        rec: Dict[str, Any],
+        rec: dict[str, Any],
         signal: str,
         *,
         category: str,
         description: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         return {
             "statute_id": statute_id,
             "amendment_id": str(
@@ -320,7 +320,7 @@ def _project_compile_rejections(
 def project_uk_self_consistency(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Replay one UK statute and project every self-consistency signal as rows.
 
     ``store`` is an open ``Farchive`` handle (from :func:`build_uk_store`).  The
@@ -373,7 +373,7 @@ def project_uk_self_consistency(
                 "error": f"enacted_not_replayable ({content_status})",
             }]
 
-        source_parse_rejections: List[Dict[str, Any]] = []
+        source_parse_rejections: list[dict[str, Any]] = []
         try:
             base_ir = parse_uk_statute_ir_bytes(
                 enacted_bytes,
@@ -396,10 +396,10 @@ def project_uk_self_consistency(
                 "error": f"enacted_xml_parse_rejected: {type(exc).__name__}",
             }]
 
-        effect_feed_parse_rejections: List[Dict[str, Any]] = []
-        effect_diagnostics: List[Dict[str, Any]] = []
-        lowering_rejections: List[Dict[str, Any]] = []
-        authority_rejections: List[Dict[str, Any]] = []
+        effect_feed_parse_rejections: list[dict[str, Any]] = []
+        effect_diagnostics: list[dict[str, Any]] = []
+        lowering_rejections: list[dict[str, Any]] = []
+        authority_rejections: list[dict[str, Any]] = []
 
         pipeline = UKReplayPipeline(_REPO_ROOT)
         ops = pipeline.compile_ops_for_statute(
@@ -427,7 +427,7 @@ def project_uk_self_consistency(
             if is_uk_affecting_act_xml_source_observation(row)
         ]
 
-        adjudications: List[Any] = []
+        adjudications: list[Any] = []
         pipeline.apply_ops(
             base_ir,
             list(ops),
@@ -474,7 +474,7 @@ def _uk_corpus_path(full: bool) -> Path:
     return tight if tight.exists() else base / "bench_corpus.csv"
 
 
-def resolve_uk_statute_ids(args) -> List[str]:
+def resolve_uk_statute_ids(args) -> list[str]:
     explicit = getattr(args, "statutes", None)
     if explicit:
         return [s.strip() for s in explicit.split(",") if s.strip()]
@@ -482,7 +482,7 @@ def resolve_uk_statute_ids(args) -> List[str]:
     import csv
 
     corpus_path = _uk_corpus_path(getattr(args, "full", False))
-    ids: List[str] = []
+    ids: list[str] = []
     if corpus_path.exists():
         with open(corpus_path, newline="") as f:
             reader = csv.DictReader(f)

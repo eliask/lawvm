@@ -57,7 +57,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Optional
 
 from lawvm.core.reference_mention import CiteKind, ReferenceMention
 from lawvm.finland.references.ref_mention_extractor import (
@@ -259,7 +258,7 @@ def census_one_statute(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    body_text: Optional[str] = None,
+    body_text: str | None = None,
 ) -> dict[str, FamilyDependence]:
     """Per-family annotation-dependence for ONE statute body.
 
@@ -419,7 +418,7 @@ def run_annotation_independence_census(
             census = result.by_source[src_name]
             census.statutes_scanned += 1
 
-            body_text: Optional[str] = None
+            body_text: str | None = None
             if cheap_signal:
                 try:
                     body_text = decode_body_text(xb)
@@ -560,7 +559,7 @@ def format_annotation_independence_report(
 # ---------------------------------------------------------------------------
 
 
-def _main(argv: Optional[list[str]] = None) -> int:
+def _main(argv: list[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(

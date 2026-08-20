@@ -33,7 +33,8 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from math import isfinite
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple, cast
+from typing import cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.source_document.adjudication import Adjudicator
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
@@ -118,11 +119,11 @@ _DEFAULT_PAGE_CONCURRENCY = int(
 def _metadata_for_text(
     text: str,
     *,
-    line: Optional[PageLine],
-    y_order: Optional[int],
-    band_count: Optional[int],
+    line: PageLine | None,
+    y_order: int | None,
+    band_count: int | None,
     furniture: bool,
-    freeform_reason: Optional[str],
+    freeform_reason: str | None,
     converged: bool,
 ) -> NodeMetadata:
     """Deterministic ``NodeMetadata`` for one node — geometry + string cues + hints.
@@ -166,7 +167,7 @@ def _metadata_for_text(
     )
 
 
-def _line_index_by_text(page_lines: Sequence[PageLine]) -> Dict[str, PageLine]:
+def _line_index_by_text(page_lines: Sequence[PageLine]) -> dict[str, PageLine]:
     """Map a page line's normalized text → its ``PageLine`` (first wins).
 
     Node text is span-copied from the reading-order lines, so a node's leading
@@ -175,7 +176,7 @@ def _line_index_by_text(page_lines: Sequence[PageLine]) -> Dict[str, PageLine]:
     (fallback) bridge only; the PRIMARY bridge is the source-line index (reading
     order rank) via ``_resolve_page_line`` — see Decision 8.
     """
-    out: Dict[str, PageLine] = {}
+    out: dict[str, PageLine] = {}
     for pl in page_lines:
         key = " ".join(pl.text.split())
         if key and key not in out:
@@ -188,7 +189,7 @@ def _resolve_page_line(
     rank: int,
     page_lines: Sequence[PageLine],
     line_index: Mapping[str, PageLine],
-) -> Optional[PageLine]:
+) -> PageLine | None:
     """Bridge a text leaf to its ``PageLine`` by SOURCE-LINE INDEX first (Decision 8).
 
     The cold read enumerates the page's reading-order lines; the Nth text-bearing
@@ -221,7 +222,7 @@ def _resolve_page_line(
 # --------------------------------------------------------------------------- #
 
 
-def band_recurrence_map(pages: Sequence[PageElements]) -> Dict[str, int]:
+def band_recurrence_map(pages: Sequence[PageElements]) -> dict[str, int]:
     """Whole-doc cross-page recurrence of a ``(band, normalized-text)`` line (§4).
 
     A line's text recurring at the SAME margin band across pages is a running
@@ -230,7 +231,7 @@ def band_recurrence_map(pages: Sequence[PageElements]) -> Dict[str, int]:
     ``12 / 13 / 14`` footer still recurs. Computed ONCE as shared context; the
     model confirms furniture across pages, never obeys the count.
     """
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for pe in pages:
         seen_on_page: set = set()
         for pl in pe.page_lines:
@@ -247,7 +248,7 @@ def band_recurrence_map(pages: Sequence[PageElements]) -> Dict[str, int]:
     return counts
 
 
-def _recurrence_key(text: str, line: Optional[PageLine]) -> Optional[str]:
+def _recurrence_key(text: str, line: PageLine | None) -> str | None:
     if line is None or line.band is None:
         return None
     if line_is_bare_page_number(line.text):
@@ -261,7 +262,7 @@ def _recurrence_key(text: str, line: Optional[PageLine]) -> Optional[str]:
 
 
 def _is_furniture_candidate(
-    text: str, line: Optional[PageLine], band_count: Optional[int], page_count: int
+    text: str, line: PageLine | None, band_count: int | None, page_count: int
 ) -> bool:
     """Is this node a likely-furniture candidate (KEPT, tagged ``hint.furniture``)?
 
@@ -287,11 +288,11 @@ def _is_furniture_candidate(
 class ConvergedPage:
     """Result of ``converge_page``: the resolved forest + convergence + freeform + assurance."""
 
-    nodes: Tuple[StructBuildNode, ...]
+    nodes: tuple[StructBuildNode, ...]
     convergence: ConvergenceInfo
-    freeform: Tuple[FreeformRegion, ...]
+    freeform: tuple[FreeformRegion, ...]
     assurance: AssuranceTier
-    raw_wire_digests: Tuple[str, ...]
+    raw_wire_digests: tuple[str, ...]
 
 
 def _resolved_tree_hash(nodes: Sequence[StructBuildNode]) -> str:
@@ -320,15 +321,15 @@ def _resolved_tree_hash(nodes: Sequence[StructBuildNode]) -> str:
     return h.hexdigest()
 
 
-def _text_leaf_paths(nodes: Sequence[StructBuildNode]) -> List[Tuple[int, ...]]:
+def _text_leaf_paths(nodes: Sequence[StructBuildNode]) -> list[tuple[int, ...]]:
     """Pre-order paths of the text-bearing leaves — the PATCH address space.
 
     Mirrors ``render_simulacrum_as_numbered_lines``: one entry per text-bearing
     node in pre-order. The refine round's numbered lines are 1:1 with these paths,
     so a PATCH on line N rewrites the node at path[N-1]."""
-    paths: List[Tuple[int, ...]] = []
+    paths: list[tuple[int, ...]] = []
 
-    def _walk(n: StructBuildNode, path: Tuple[int, ...]) -> None:
+    def _walk(n: StructBuildNode, path: tuple[int, ...]) -> None:
         if n.text.strip():
             paths.append(path)
         for i, c in enumerate(n.children):
@@ -339,7 +340,7 @@ def _text_leaf_paths(nodes: Sequence[StructBuildNode]) -> List[Tuple[int, ...]]:
     return paths
 
 
-def _node_at(nodes: Sequence[StructBuildNode], path: Tuple[int, ...]) -> StructBuildNode:
+def _node_at(nodes: Sequence[StructBuildNode], path: tuple[int, ...]) -> StructBuildNode:
     node = nodes[path[0]]
     for idx in path[1:]:
         node = node.children[idx]
@@ -347,9 +348,9 @@ def _node_at(nodes: Sequence[StructBuildNode], path: Tuple[int, ...]) -> StructB
 
 
 def _rewrite_text_at(
-    nodes: Tuple[StructBuildNode, ...],
-    replacements: Mapping[Tuple[int, ...], str],
-) -> Tuple[StructBuildNode, ...]:
+    nodes: tuple[StructBuildNode, ...],
+    replacements: Mapping[tuple[int, ...], str],
+) -> tuple[StructBuildNode, ...]:
     """Return a new forest with text-leaf substitutions applied (text-PATCH only).
 
     Only ``.text`` changes here — the tree SHAPE is invariant. Structural change
@@ -357,7 +358,7 @@ def _rewrite_text_at(
     ``_apply_structural_patches`` AFTER this, so the text delta always addresses a
     stable line-index space within one round."""
 
-    def _walk(n: StructBuildNode, path: Tuple[int, ...]) -> StructBuildNode:
+    def _walk(n: StructBuildNode, path: tuple[int, ...]) -> StructBuildNode:
         new_text = replacements.get(path, n.text)
         children = tuple(_walk(c, path + (i,)) for i, c in enumerate(n.children))
         if new_text == n.text and children == n.children:
@@ -369,7 +370,7 @@ def _rewrite_text_at(
     return tuple(_walk(n, (i,)) for i, n in enumerate(nodes))
 
 
-def _current_numbered_lines(nodes: Sequence[StructBuildNode]) -> List[str]:
+def _current_numbered_lines(nodes: Sequence[StructBuildNode]) -> list[str]:
     """The text-leaf lines (one per text-bearing node, pre-order) — PATCH targets."""
     return [
         " ".join(_node_at(nodes, p).text.split("\n"))
@@ -378,8 +379,8 @@ def _current_numbered_lines(nodes: Sequence[StructBuildNode]) -> List[str]:
 
 
 def _apply_structural_patches(
-    nodes: Tuple[StructBuildNode, ...], node_patches: Sequence[NodePatch]
-) -> Tuple[Tuple[StructBuildNode, ...], int]:
+    nodes: tuple[StructBuildNode, ...], node_patches: Sequence[NodePatch]
+) -> tuple[tuple[StructBuildNode, ...], int]:
     """Apply node-addressed structural PATCHes to the forest → (new forest, count).
 
     Milestone-2 structural PATCH in the converge refine loop (§5 Decision 1): the
@@ -397,7 +398,7 @@ def _apply_structural_patches(
     """
     paths = _text_leaf_paths(nodes)
     delete_paths: set = set()
-    relabel_by_path: Dict[Tuple[int, ...], SourceDocumentNodeKind] = {}
+    relabel_by_path: dict[tuple[int, ...], SourceDocumentNodeKind] = {}
     applied = 0
     for patch in node_patches:
         idx = patch.node_id - 1  # N<id> is the 1-based text-leaf line index
@@ -412,13 +413,13 @@ def _apply_structural_patches(
             applied += 1
 
     def _rebuild(
-        n: StructBuildNode, path: Tuple[int, ...]
-    ) -> Optional[StructBuildNode]:
+        n: StructBuildNode, path: tuple[int, ...]
+    ) -> StructBuildNode | None:
         # A deleted node (or one under a deleted ancestor) collapses to None; its
         # whole subtree goes with it.
         if path in delete_paths:
             return None
-        children: List[StructBuildNode] = []
+        children: list[StructBuildNode] = []
         for i, c in enumerate(n.children):
             kid = _rebuild(c, path + (i,))
             if kid is not None:
@@ -431,7 +432,7 @@ def _apply_structural_patches(
             kind=kind, text=n.text, image=n.image, freeform=n.freeform, children=new_children
         )
 
-    new_roots: List[StructBuildNode] = []
+    new_roots: list[StructBuildNode] = []
     for i, n in enumerate(nodes):
         kid = _rebuild(n, (i,))
         if kid is not None:
@@ -440,8 +441,8 @@ def _apply_structural_patches(
 
 
 def _apply_delta_wire(
-    nodes: Tuple[StructBuildNode, ...], delta_wire: str
-) -> Tuple[Tuple[StructBuildNode, ...], int]:
+    nodes: tuple[StructBuildNode, ...], delta_wire: str
+) -> tuple[tuple[StructBuildNode, ...], int]:
     """Parse a refine round's PATCH-delta wire and apply it → (new forest, patch count).
 
     The delta wire's PATCH commands address the CURRENT numbered lines (1:1 with
@@ -482,11 +483,11 @@ def _apply_delta_wire(
     return nodes, text_count + struct_count
 
 
-def _freeform_index(nodes: Sequence[StructBuildNode]) -> Tuple[FreeformRegion, ...]:
+def _freeform_index(nodes: Sequence[StructBuildNode]) -> tuple[FreeformRegion, ...]:
     """Index every MATH / VERBATIM region in the resolved forest as a ``FreeformRegion``."""
-    out: List[FreeformRegion] = []
+    out: list[FreeformRegion] = []
 
-    def _walk(n: StructBuildNode, path: Tuple[int, ...]) -> None:
+    def _walk(n: StructBuildNode, path: tuple[int, ...]) -> None:
         if n.freeform is not None and n.kind in (
             SourceDocumentNodeKind.MATH_REGION,
             SourceDocumentNodeKind.VERBATIM_REGION,
@@ -523,7 +524,7 @@ def _gate_reasons(
     freeform: Sequence[FreeformRegion],
     reading_order_text: str,
     suspects: Sequence[SuspectRegion] = (),
-) -> Tuple[str, ...]:
+) -> tuple[str, ...]:
     """The Decision-2 closed trigger set fired on the cold round-1 artifacts.
 
     Clean pages fire NOTHING → single-pass. Any of: >=1 freeform region; any
@@ -533,7 +534,7 @@ def _gate_reasons(
     clean, so NONE of the other signals fire; this admits the page to the re-read
     pass); (truncation is handled by the caller, which passes a ``truncated``
     reason)."""
-    reasons: List[str] = []
+    reasons: list[str] = []
     if freeform:
         reasons.append("freeform_region")
     if build.findings:
@@ -557,16 +558,16 @@ def _gate_reasons(
 
 def _text_leaves_in_order(
     nodes: Sequence[StructBuildNode],
-) -> List[Tuple[Tuple[int, ...], StructBuildNode]]:
+) -> list[tuple[tuple[int, ...], StructBuildNode]]:
     """Pre-order (path, node) of every text-bearing leaf — the reading-order rank.
 
     Same order + count as ``render_simulacrum_as_numbered_lines`` / the page's
     reading-order ``page_lines`` when the read is faithful, so the Nth text leaf
     aligns to the Nth page line positionally (the bridge that survives a GARBLED
     leaf whose text no longer matches any page line by string)."""
-    out: List[Tuple[Tuple[int, ...], StructBuildNode]] = []
+    out: list[tuple[tuple[int, ...], StructBuildNode]] = []
 
-    def _walk(n: StructBuildNode, path: Tuple[int, ...]) -> None:
+    def _walk(n: StructBuildNode, path: tuple[int, ...]) -> None:
         if (n.text or "").strip():
             out.append((path, n))
         for i, c in enumerate(n.children):
@@ -579,7 +580,7 @@ def _text_leaves_in_order(
 
 def _detect_suspects(
     nodes: Sequence[StructBuildNode], page_elements: PageElements
-) -> Tuple[SuspectRegion, ...]:
+) -> tuple[SuspectRegion, ...]:
     """Surface deterministic re-read candidates over the resolved text leaves (§8).
 
     For each text-bearing leaf (skipping freeform / image regions — those already
@@ -597,7 +598,7 @@ def _detect_suspects(
     line_index = _line_index_by_text(page_elements.page_lines)
     page_lines = page_elements.page_lines
     leaves = _text_leaves_in_order(nodes)
-    out: List[SuspectRegion] = []
+    out: list[SuspectRegion] = []
 
     for rank, (path, n) in enumerate(leaves):
         is_special = n.kind in (
@@ -619,8 +620,8 @@ def _detect_suspects(
         bbox = page_line.bbox if page_line is not None else None
         # Independent read of the region: the pdfium line at this rank/region.
         independent = page_line.text if page_line is not None else ""
-        signals: List[str] = []
-        cross: Optional[str] = None
+        signals: list[str] = []
+        cross: str | None = None
         if cross_reader_disagrees(text, independent):
             signals.append("cross_reader_disagreement")
             cross = independent
@@ -642,9 +643,9 @@ def _apply_rereads(
     vision,
     manifestation,
     page_num: int,
-    nodes: Tuple[StructBuildNode, ...],
+    nodes: tuple[StructBuildNode, ...],
     suspects: Sequence[SuspectRegion],
-) -> Tuple[Tuple[StructBuildNode, ...], int]:
+) -> tuple[tuple[StructBuildNode, ...], int]:
     """Re-read each suspect region and replace its leaf iff ≥2 independent reads AGREE.
 
     For each suspect with a renderable bbox: render a high-DPI crop + re-read JUST
@@ -663,7 +664,7 @@ def _apply_rereads(
     )
     from lawvm.ingest.suspect_region import _token_agreement
 
-    replacements: Dict[Tuple[int, ...], str] = {}
+    replacements: dict[tuple[int, ...], str] = {}
     applied = 0
     for suspect in suspects[:_MAX_REREADS_PER_PAGE]:
         if suspect.bbox is None:
@@ -696,7 +697,7 @@ def _apply_rereads(
     return _rewrite_text_at(nodes, replacements), applied
 
 
-def _cold_read_ladder(appraisal: object, requested_leaf_mode: str) -> Tuple[str, ...]:
+def _cold_read_ladder(appraisal: object, requested_leaf_mode: str) -> tuple[str, ...]:
     """The ordered cold-read rungs for a page, routed from its appraisal.
 
     The static ``patch`` default is dead (it silently empties dense pages — the
@@ -769,7 +770,7 @@ _TILED_CROP_DPI = _REREAD_DPI
 _TILED_MAX_TILES = _MAX_SUBDIVIDE_REGIONS
 
 
-def _union_bbox(lines: Sequence[PageLine]) -> Optional[BBox]:
+def _union_bbox(lines: Sequence[PageLine]) -> BBox | None:
     """The union bbox of a group of page lines (None when none carry geometry)."""
     boxes = [pl.bbox for pl in lines if pl.bbox is not None]
     if not boxes:
@@ -784,7 +785,7 @@ def _union_bbox(lines: Sequence[PageLine]) -> Optional[BBox]:
 
 def _split_contiguous(
     seq: Sequence[PageLine], k: int
-) -> List[Sequence[PageLine]]:
+) -> list[Sequence[PageLine]]:
     """Split a reading-ordered line sequence into ``k`` near-equal contiguous chunks."""
     n = len(seq)
     k = max(1, min(k, n))
@@ -794,7 +795,7 @@ def _split_contiguous(
 
 def _propose_regions(
     page_elements: PageElements, max_regions: int
-) -> Tuple[Tuple[BBox, int], ...]:
+) -> tuple[tuple[BBox, int], ...]:
     """Deterministic geometric read regions for a truncated page (§9).
 
     Subdivides by COLUMN (``geom.col``, left→right) then by vertical BAND within a
@@ -810,7 +811,7 @@ def _propose_regions(
         return ()
     # Columns: distinct ``col`` values (None → a single implicit column), ordered
     # left→right by their leftmost edge (a deterministic reading order for columns).
-    cols: Dict[int, List[PageLine]] = {}
+    cols: dict[int, list[PageLine]] = {}
     for pl in geo:
         cols.setdefault(pl.col if pl.col is not None else 0, []).append(pl)
     # Every ``pl`` here has a non-None bbox (``geo`` was filtered above); the min/sort
@@ -820,7 +821,7 @@ def _propose_regions(
     )
     n_cols = len(col_keys)
     bands_per_col = max(1, max_regions // n_cols)
-    regions: List[Tuple[Tuple[int, int], BBox, int]] = []
+    regions: list[tuple[tuple[int, int], BBox, int]] = []
     for ci, ck in enumerate(col_keys):
         # Reading order within a column: top→bottom (descending y), then left edge,
         # then the extractor's own y_order as a stable tiebreak.
@@ -848,7 +849,7 @@ def _read_regions_for(
     page_num: int,
     page_elements: PageElements,
     max_regions: int,
-) -> Tuple[Tuple[BBox, int], ...]:
+) -> tuple[tuple[BBox, int], ...]:
     """The read regions for a page (§9), shared by the per-region + batched readers.
 
     Prefers the pdfium text-layer GEOMETRY (``_propose_regions`` — column → band); a
@@ -875,7 +876,7 @@ def _subdivide_page_read(
     *,
     max_regions: int = _MAX_SUBDIVIDE_REGIONS,
     dpi: int = _SUBDIVIDE_DPI,
-) -> Tuple[Tuple[StructBuildNode, ...], int, bool]:
+) -> tuple[tuple[StructBuildNode, ...], int, bool]:
     """Read a truncated page region-by-region and stitch the trees → (nodes, regions_read, complete).
 
     §9: the whole-page read truncated (dropped the page tail), so read each geometric
@@ -901,7 +902,7 @@ def _subdivide_page_read(
         VisionProducerTruncated,
     )
 
-    nodes: List[StructBuildNode] = []
+    nodes: list[StructBuildNode] = []
     regions_read = 0
     complete = True
     for bbox, expected in regions:  # already in deterministic reading order
@@ -930,13 +931,13 @@ def _subdivide_page_read(
 
 def _stitch_region_texts(
     texts: Sequence[str],
-) -> Tuple[Tuple[StructBuildNode, ...], int]:
+) -> tuple[tuple[StructBuildNode, ...], int]:
     """Flatten per-region transcriptions → a flat PARAGRAPH forest + non-empty count.
 
     Shared by the batched reader: one PARAGRAPH node per non-blank physical line, in
     the regions' reading order (the tiled reply is parsed back into region order by
     ``I{N}`` label), NEVER completion order (determinism firewall)."""
-    nodes: List[StructBuildNode] = []
+    nodes: list[StructBuildNode] = []
     regions_read = 0
     for text in texts:
         if not text.strip():
@@ -961,7 +962,7 @@ def _subdivide_page_read_tiled(
     crop_dpi: int = _TILED_CROP_DPI,
     thumbnail_scale: float = _TILED_THUMBNAIL_SCALE,
     max_tiles: int = _TILED_MAX_TILES,
-) -> Tuple[Tuple[StructBuildNode, ...], int, bool]:
+) -> tuple[tuple[StructBuildNode, ...], int, bool]:
     """Batched "thumbnail + tiles" region read → (nodes, regions_read, complete).
 
     §9 SOTA path: ONE request per tile-chunk carrying the low-res whole-page
@@ -984,7 +985,7 @@ def _subdivide_page_read_tiled(
         VisionProducerTruncated,
     )
 
-    nodes: List[StructBuildNode] = []
+    nodes: list[StructBuildNode] = []
     regions_read = 0
     complete = True
     for start in range(0, len(regions), max_tiles):
@@ -1013,7 +1014,7 @@ def _scanned_region_read(
     manifestation,
     page_num: int,
     page_elements: PageElements,
-) -> Tuple[Tuple[StructBuildNode, ...], int, bool]:
+) -> tuple[tuple[StructBuildNode, ...], int, bool]:
     """Scanned-stratum region read: batched thumbnail+tiles FIRST, per-region fallback.
 
     The batched path (``_subdivide_page_read_tiled``) is the default (§9 SOTA) — ONE
@@ -1033,7 +1034,7 @@ def _scanned_region_read(
 
 
 def _synthetic_subdivide_build(
-    nodes: Tuple[StructBuildNode, ...]
+    nodes: tuple[StructBuildNode, ...]
 ) -> StructBuildResult:
     """A stitched-region forest as a ``StructBuildResult`` (no wire — code-assembled).
 
@@ -1070,7 +1071,7 @@ def converge_page(
     page_elements: PageElements,
     *,
     reading_order_text: str = "",
-    adjudicator: Optional[Adjudicator] = None,
+    adjudicator: Adjudicator | None = None,
     leaf_mode: str = "patch",
     max_iters: int = MAX_CONVERGE_ITERS,
 ) -> ConvergedPage:
@@ -1127,9 +1128,9 @@ def converge_page(
 
     # Cold-read ladder: climb a rung ONLY on a degenerate read (appraisal saw content
     # but the model returned no structure). The static ``patch`` default is gone.
-    raw_digests: List[str] = []
+    raw_digests: list[str] = []
     build = None
-    nodes: Tuple[StructBuildNode, ...] = ()
+    nodes: tuple[StructBuildNode, ...] = ()
     reconstructed = ""
     read_attempts = 0
     subdivided = False
@@ -1251,7 +1252,7 @@ def converge_page(
         # A subdivided page always records the §9 rung (even if no other gate fired),
         # so it enters the normal refine/re-read pass rather than single-passing.
         gate_reasons = gate_reasons + ("subdivided",)
-    round_hashes: List[str] = [_resolved_tree_hash(nodes)]
+    round_hashes: list[str] = [_resolved_tree_hash(nodes)]
     patches_total = build.patches_applied
     rereads = 0
 
@@ -1386,8 +1387,8 @@ def _lower_with_metadata(
     page_count: int,
     witness_words: set,
     converged: bool,
-    y_counter: List[int],
-    leaf_counter: List[int],
+    y_counter: list[int],
+    leaf_counter: list[int],
 ) -> SourceDocumentNode:
     """Lower one ``StructBuildNode`` subtree → a metadata-annotated ``SourceDocumentNode``.
 
@@ -1456,7 +1457,7 @@ def _lower_with_metadata(
         freeform_reason=freeform_reason,
         converged=converged,
     )
-    attrs: Dict[str, str] = dict(encode_metadata(meta))
+    attrs: dict[str, str] = dict(encode_metadata(meta))
 
     anchor = region
     if is_image and node.image is not None:
@@ -1529,7 +1530,7 @@ def build_page_simulacrum(
     page_elements: PageElements,
     *,
     reading_order_text: str = "",
-    recurrence: Optional[Mapping[str, int]] = None,
+    recurrence: Mapping[str, int] | None = None,
     page_count: int = 1,
 ) -> PageSimulacrum:
     """Produce the immutable ``PageSimulacrum`` evidence record for one converged page.
@@ -1663,7 +1664,7 @@ def _json_string_field(
 
 def _json_optional_string_field(
     raw: Mapping[str, object], field_name: str
-) -> Optional[str]:
+) -> str | None:
     if field_name not in raw or raw[field_name] is None:
         return None
     value = raw[field_name]
@@ -1704,7 +1705,7 @@ def _json_int_field(
 
 def _json_optional_int_field(
     raw: Mapping[str, object], field_name: str
-) -> Optional[int]:
+) -> int | None:
     if field_name not in raw or raw[field_name] is None:
         return None
     value = raw[field_name]
@@ -1752,11 +1753,11 @@ def _json_int_sequence(
     return tuple(out)
 
 
-def _bbox_to_json(bbox: Optional[BBox]) -> Optional[list]:
+def _bbox_to_json(bbox: BBox | None) -> list | None:
     return None if bbox is None else [bbox.x0, bbox.y0, bbox.x1, bbox.y1]
 
 
-def _bbox_from_json(raw: object) -> Optional[BBox]:
+def _bbox_from_json(raw: object) -> BBox | None:
     if raw is None:
         return None
     if not isinstance(raw, (list, tuple)) or len(raw) != 4:
@@ -1798,7 +1799,7 @@ def _anchor_to_json(anchor: SourceAnchor) -> dict:
 def _anchor_from_json(raw: object) -> SourceAnchor:
     anchor = _json_mapping(raw, field_name="anchor")
     br = anchor.get("byte_range")
-    byte_range: Optional[Tuple[int, int]]
+    byte_range: tuple[int, int] | None
     if br is None:
         byte_range = None
     elif not isinstance(br, (list, tuple)) or len(br) != 2:
@@ -1930,13 +1931,13 @@ def build_page_simulacra(
     page_element_producer,
     reading_order_pages: Sequence[str],
     *,
-    adjudicator: Optional[Adjudicator] = None,
+    adjudicator: Adjudicator | None = None,
     leaf_mode: str = "patch",
     max_iters: int = MAX_CONVERGE_ITERS,
     max_pages: int = 5000,
-    max_workers: Optional[int] = None,
+    max_workers: int | None = None,
     struct_geom: bool = False,
-) -> Tuple[PageSimulacrum, ...]:
+) -> tuple[PageSimulacrum, ...]:
     """Produce the ``Sequence[PageSimulacrum]`` for a manifestation (§1 interface out).
 
     **Born-digital fast path (``struct_geom=True``, default OFF).** When enabled,
@@ -1977,7 +1978,7 @@ def build_page_simulacra(
     page_count = min(len(reading_order_pages), max_pages)
     if page_count == 0:
         return ()
-    all_elements: List[PageElements] = [
+    all_elements: list[PageElements] = [
         page_element_producer.page_elements(manifestation.source_bytes, i + 1)
         for i in range(page_count)
     ]
@@ -2037,5 +2038,5 @@ def build_page_simulacra(
     # ran concurrently, so one bad page never prevents the others from computing.
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(_simulacrum_for_index, idx) for idx in range(page_count)]
-        out: List[PageSimulacrum] = [f.result() for f in futures]
+        out: list[PageSimulacrum] = [f.result() for f in futures]
     return tuple(out)

@@ -1,6 +1,6 @@
 """DOM-level test for INTERNAL-reference live transclusion.
 
-Run:  uv run --with playwright --with typing_extensions python viewer/test/internal_transclusion_dom.py
+Run:  uv run --with playwright python viewer/test/internal_transclusion_dom.py
 
 Mirrors semantic_refs_dom.py / overlay_layers_dom.py: DB-free. Loads the viewer
 page (which defines the global render functions at parse time), then drives the
@@ -27,7 +27,7 @@ Chromium. Not wired into ci.sh (needs Playwright); run manually after viewer
 changes touching the internal-reference transclusion path.
 """
 
-from typing_extensions import override
+from typing import override
 import glob
 import importlib
 import os

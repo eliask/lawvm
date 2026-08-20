@@ -52,7 +52,6 @@ in the forest).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +75,7 @@ class RecognizedEntry:
     term: str
     definiens: str
     scope: str
-    target_ref: Optional[str]
+    target_ref: str | None
     head_word_count: int
 
 
@@ -87,7 +86,7 @@ def enumerated_entry_from_item(
     scope: str,
     text_for_scope: str | None = None,
     scope_pos: int | None = None,
-) -> Optional[RecognizedEntry]:
+) -> RecognizedEntry | None:
     """Recognise ONE enumerated-block list item, or ``None`` (no fabrication).
 
     ``run`` is the leading word-run captured by ``_ENUM_ITEM`` (the candidate
@@ -142,7 +141,7 @@ def inline_entry_from_match(
     raw_term: str,
     expansion_text: str,
     scope: str,
-) -> Optional[RecognizedEntry]:
+) -> RecognizedEntry | None:
     """Recognise ONE inline ``X:llä tarkoitetaan Y`` definiendum, or ``None``.
 
     ``raw_term`` is the PRE-verb run captured by ``_TARKOITETAAN`` (group

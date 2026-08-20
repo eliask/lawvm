@@ -49,7 +49,8 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Mapping, Optional, Tuple, cast
+from typing import Any, Literal, cast
+from collections.abc import Mapping
 
 from lxml import etree
 
@@ -198,7 +199,7 @@ def _op_is_better_blame(candidate: dict[str, Any], existing: dict[str, Any]) -> 
 def _build_blame_map(
     compiled_ops: list[dict[str, Any]],
     apply_events: object = None,
-) -> Dict[str, dict[str, Any]]:
+) -> dict[str, dict[str, Any]]:
     """Build {norm_section_num: last_op_dict} from compiled ops list.
 
     Later ops overwrite earlier ops for the same section, giving us
@@ -209,7 +210,7 @@ def _build_blame_map(
     still accepted for older callers. When apply-event outcomes are available,
     skipped ops are not treated as modifying blame rows.
     """
-    blame: Dict[str, dict[str, Any]] = {}
+    blame: dict[str, dict[str, Any]] = {}
     event_outcomes = _apply_event_outcomes(apply_events)
 
     for op in compiled_ops:
@@ -252,11 +253,11 @@ class BlameRow:
 
     address: str
     blame_status: BlameStatus
-    last_op: Optional[dict[str, Any]] = None
+    last_op: dict[str, Any] | None = None
     broken_at: str = ""
 
-    def to_wire(self) -> Dict[str, Any]:
-        wire: Dict[str, Any] = {"address": self.address, "blame_status": self.blame_status}
+    def to_wire(self) -> dict[str, Any]:
+        wire: dict[str, Any] = {"address": self.address, "blame_status": self.blame_status}
         if self.last_op is not None:
             op = self.last_op
             wire["last_op"] = {
@@ -274,10 +275,10 @@ class BlameRow:
 def _classify_status(
     *,
     resolved: bool,
-    op: Optional[dict[str, Any]],
-    statute_break: Optional[TimelineBreak],
-    address_break: Optional[TimelineBreak],
-) -> Tuple[BlameStatus, str]:
+    op: dict[str, Any] | None,
+    statute_break: TimelineBreak | None,
+    address_break: TimelineBreak | None,
+) -> tuple[BlameStatus, str]:
     """Derive (status, broken_at) for one address. Single source of truth.
 
     Precedence: a governing break (statute-scope, or an address-scope failed
@@ -307,7 +308,7 @@ def _fmt_source(op: dict[str, Any]) -> str:
     return f"{src}  [{seq:>3}] {action:<7}  {title}"
 
 
-def _key_labels(key: str) -> Tuple[str, str]:
+def _key_labels(key: str) -> tuple[str, str]:
     """Extract (section_label, chapter_label) from a section key string."""
     section = ""
     chapter = ""
@@ -321,9 +322,9 @@ def _key_labels(key: str) -> Tuple[str, str]:
 
 def _op_for_section_key(
     key: str,
-    blame_map: Dict[str, dict[str, Any]],
+    blame_map: dict[str, dict[str, Any]],
     all_section_keys: list[str],
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Look up the blame op for one IR section key.
 
     Exact key match first. Compiled ops may carry less container context than
@@ -335,7 +336,7 @@ def _op_for_section_key(
     candidates: list[dict[str, Any]] = []
     seen: set[tuple[str, str, int]] = set()
 
-    def add_candidate(op: Optional[dict[str, Any]]) -> None:
+    def add_candidate(op: dict[str, Any] | None) -> None:
         if op is None:
             return
         dedupe_key = (
@@ -371,8 +372,8 @@ def _op_for_section_key(
 
 
 def _matching_address_break(
-    key: str, address_breaks: Tuple[TimelineBreak, ...]
-) -> Optional[TimelineBreak]:
+    key: str, address_breaks: tuple[TimelineBreak, ...]
+) -> TimelineBreak | None:
     section, chapter = _key_labels(key)
     for item in address_breaks:
         if break_matches_section(item, section_label=section, chapter_label=chapter):
@@ -381,8 +382,8 @@ def _matching_address_break(
 
 
 def _print_timeline_breaks(
-    statute_breaks: Tuple[TimelineBreak, ...],
-    address_breaks: Tuple[TimelineBreak, ...],
+    statute_breaks: tuple[TimelineBreak, ...],
+    address_breaks: tuple[TimelineBreak, ...],
 ) -> None:
     seen: set[tuple[str, str, str]] = set()
     for item in statute_breaks:
@@ -416,21 +417,21 @@ def _print_timeline_breaks(
 class _BlameResult:
     """Everything the renderers (text + JSON) need, built once."""
 
-    statute_breaks: Tuple[TimelineBreak, ...]
-    address_breaks: Tuple[TimelineBreak, ...]
+    statute_breaks: tuple[TimelineBreak, ...]
+    address_breaks: tuple[TimelineBreak, ...]
     compiled_ops_count: int
     # ordered list of (section_key, display, BlameRow) for resolved sections
-    sections: List[Tuple[str, str, BlameRow]] = field(default_factory=list)
+    sections: list[tuple[str, str, BlameRow]] = field(default_factory=list)
     # set when --address was requested but resolved to no IR section
-    unresolved: Optional[BlameRow] = None
+    unresolved: BlameRow | None = None
 
 
 def _build_blame_result(
     sid: str,
-    address_filter: Optional[Tuple[str, str]],
-    source_filter: Optional[str],
+    address_filter: tuple[str, str] | None,
+    source_filter: str | None,
     mode: Literal["official_consolidation", "legal_pit"],
-) -> Tuple[str, "_BlameResult"]:
+) -> tuple[str, "_BlameResult"]:
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 
     compiled_ops: list[dict[str, Any]] = []
@@ -531,8 +532,8 @@ def _emit_json(sid: str, title: str, result: "_BlameResult") -> None:
 
 def _blame_sync(
     sid: str,
-    address_filter: Optional[Tuple[str, str]],
-    source_filter: Optional[str],
+    address_filter: tuple[str, str] | None,
+    source_filter: str | None,
     mode: Literal["official_consolidation", "legal_pit"],
     output_format: str = "text",
 ) -> None:
@@ -559,7 +560,7 @@ def _blame_sync(
     # The human text is DERIVED from each row's typed status. The address-vs-
     # statute break wording detail is looked up from the break records (which
     # carry the diagnostic code / reason the enum deliberately abstracts away).
-    unblamed: List[Tuple[str, str]] = []
+    unblamed: list[tuple[str, str]] = []
     for key, display, row in result.sections:
         if row.last_op is None:
             unblamed.append((key, display))
@@ -621,7 +622,7 @@ def _blame_sync(
               f"{len(unblamed)} from base statute")
 
 
-def _parse_address(address: Optional[str]) -> Optional[Tuple[str, str]]:
+def _parse_address(address: str | None) -> tuple[str, str] | None:
     if not address or ":" not in address:
         return None
     if "/" in address:

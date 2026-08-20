@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, final
+from typing import final
 
 from lawvm.core.elaboration_context import TargetUnitKind
 
@@ -15,10 +15,10 @@ class RepealTargetRef:
 
     target_unit_kind: TargetUnitKind
     target_norm: str
-    target_chapter: Optional[str] = None
+    target_chapter: str | None = None
 
     @classmethod
-    def section(cls, target_norm: str, target_chapter: Optional[str] = None) -> "RepealTargetRef":
+    def section(cls, target_norm: str, target_chapter: str | None = None) -> "RepealTargetRef":
         return cls(
             target_unit_kind="section",
             target_norm=target_norm,

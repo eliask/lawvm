@@ -11,7 +11,7 @@ import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Literal, Optional
+from typing import TYPE_CHECKING, Literal
 
 import lxml.etree as etree
 
@@ -317,7 +317,7 @@ def _part_label_for_element(el: etree._Element) -> str:
 def _globally_unique_chapter_path(
     state: ReplayState,
     chapter_label: str,
-) -> Optional[tuple[tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     """Return the chapter path iff exactly one chapter carries this label tree-wide.
 
     Statutes whose chapters are numbered continuously across parts (e.g.
@@ -344,7 +344,7 @@ def _find_existing_chapter_path(
     state: ReplayState,
     chapter_label: str,
     part_label: str,
-) -> Optional[tuple[tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     if part_label:
         part_path = find_unique_part_path(
             state.ir,
@@ -845,10 +845,10 @@ def _pre_create_source_chapters(
     amendment_id: str,
     source_chapters: tuple[SourceChapter, ...],
     *,
-    required_labels: Optional[set[tuple[str, str]]] = None,
+    required_labels: set[tuple[str, str]] | None = None,
 ) -> PrecreatedChaptersResult:
     """Pre-create real chapter nodes from typed amendment source declarations."""
-    created_refs: List[ChapterRef] = []
+    created_refs: list[ChapterRef] = []
 
     for source_chapter in source_chapters:
         ch_label = source_chapter.chapter_label
@@ -861,7 +861,7 @@ def _pre_create_source_chapters(
         if _find_existing_chapter_path(state, ch_label, part_label) is not None:
             continue
         num_text = source_chapter.num_text or f"{ch_label} luku"
-        ch_children: List[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=num_text)]
+        ch_children: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=num_text)]
         if source_chapter.heading_text:
             ch_children.append(IRNode(kind=IRNodeKind.HEADING, text=source_chapter.heading_text))
         new_ch = IRNode(kind=IRNodeKind.CHAPTER, label=ch_label, children=tuple(ch_children))
@@ -882,14 +882,14 @@ def _pre_create_amendment_chapters(
     muutos_body: etree._Element,
     amendment_id: str,
     *,
-    required_labels: Optional[set[tuple[str, str]]] = None,
+    required_labels: set[tuple[str, str]] | None = None,
 ) -> PrecreatedChaptersResult:
     """Pre-create real chapter nodes from amendment body XML.
 
     Returns the updated state and created chapter refs. ``part_label`` is
     empty for body-level chapters.
     """
-    created_refs: List[ChapterRef] = []
+    created_refs: list[ChapterRef] = []
 
     for ch_el in muutos_body.findall(".//{*}chapter"):
         ch_num = ch_el.find("{*}num")
@@ -905,7 +905,7 @@ def _pre_create_amendment_chapters(
         if _find_existing_chapter_path(state, ch_label, part_label) is not None:
             continue
         ch_heading = ch_el.find("{*}heading")
-        ch_children: List[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=ch_num.text.strip())]
+        ch_children: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=ch_num.text.strip())]
         if ch_heading is not None and ch_heading.text:
             ch_children.append(IRNode(kind=IRNodeKind.HEADING, text=ch_heading.text.strip()))
         new_ch = IRNode(kind=IRNodeKind.CHAPTER, label=ch_label, children=tuple(ch_children))
@@ -927,7 +927,7 @@ def _pre_create_source_pseudo_marker_chapters(
     source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
 ) -> PrecreatedChaptersResult:
     """Pre-create pseudo-marker chapters from typed amendment source declarations."""
-    created_refs: List[ChapterRef] = []
+    created_refs: list[ChapterRef] = []
 
     for source_pseudo in source_pseudo_chapters:
         pseudo_label = source_pseudo.chapter_label
@@ -937,7 +937,7 @@ def _pre_create_source_pseudo_marker_chapters(
         if _find_existing_chapter_path(state, pseudo_label, part_label) is not None:
             continue
         raw_num = source_pseudo.num_text or f"{pseudo_label} luku"
-        ch_children: List[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=raw_num)]
+        ch_children: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=raw_num)]
         new_ch = IRNode(kind=IRNodeKind.CHAPTER, label=pseudo_label, children=tuple(ch_children))
         state = state.with_ir(
             _tops.insert_sorted(
@@ -962,7 +962,7 @@ def _pre_create_pseudo_marker_chapters(
     a ``<section><num>7 a luku</num>...</section>`` inside a regular chapter
     element rather than as a proper ``<chapter>`` element.
     """
-    created_refs: List[ChapterRef] = []
+    created_refs: list[ChapterRef] = []
 
     for ch_el in muutos_body.findall(".//{*}chapter"):
         for child in ch_el:
@@ -983,7 +983,7 @@ def _pre_create_pseudo_marker_chapters(
             part_label = _part_label_for_element(child)
             if _find_existing_chapter_path(state, pseudo_label, part_label) is not None:
                 continue
-            ch_children: List[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=raw_num)]
+            ch_children: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=raw_num)]
             new_ch = IRNode(kind=IRNodeKind.CHAPTER, label=pseudo_label, children=tuple(ch_children))
             state = state.with_ir(
                 _tops.insert_sorted(

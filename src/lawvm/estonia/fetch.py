@@ -25,7 +25,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
@@ -167,7 +167,7 @@ def normalize_aktviide(raw: str) -> str:
     return raw
 
 
-def _parse_date(s: Optional[str]) -> str:
+def _parse_date(s: str | None) -> str:
     if not s:
         return ""
     s = re.sub(r'[+\-]\d{2}:\d{2}$', '', s.strip())
@@ -182,7 +182,7 @@ def _dd_mm_yyyy_to_iso(s: str) -> str:
 
 
 def _record_rt_xml_metadata_diagnostic(
-    diagnostics_out: Optional[List[RTXmlMetadataDiagnostic]],
+    diagnostics_out: list[RTXmlMetadataDiagnostic] | None,
     *,
     rule_id: str,
     reason: str,
@@ -190,7 +190,7 @@ def _record_rt_xml_metadata_diagnostic(
     exception_type: str = "",
     element_name: str = "",
     phase: str = "extraction",
-    detail: Optional[dict[str, object]] = None,
+    detail: dict[str, object] | None = None,
 ) -> None:
     if diagnostics_out is None:
         return
@@ -238,7 +238,7 @@ def _partial_commencement_dates(muutm: ET.Element[str]) -> list[str]:
     return dates
 
 
-def open_rt_archive(db_path: Optional[Path] = None, *, readonly: bool | None = None) -> Any:
+def open_rt_archive(db_path: Path | None = None, *, readonly: bool | None = None) -> Any:
     """Open the Riigi Teataja fetch archive.
 
     By default, existing archives keep the historical writable cache behavior,
@@ -254,7 +254,7 @@ def open_rt_archive(db_path: Optional[Path] = None, *, readonly: bool | None = N
     return Farchive(path, readonly=readonly)
 
 
-def open_rt_archive_immutable(db_path: Optional[Path] = None) -> Any:
+def open_rt_archive_immutable(db_path: Path | None = None) -> Any:
     """Open the RT archive as an ``immutable`` read-only SQLite snapshot.
 
     Thin wrapper around :func:`lawvm.tools._worker_pool.open_farchive_immutable`
@@ -323,7 +323,7 @@ def _looks_like_html(data: bytes) -> bool:
     return b"<html" in prefix or b"<!doctype" in prefix
 
 
-def _curl(url: str, archive: Any) -> Optional[bytes]:
+def _curl(url: str, archive: Any) -> bytes | None:
     """Fetch URL via curl and store in archive. Returns bytes or None."""
     # ``tempfile.TemporaryDirectory`` context manager cleans up the intermediate
     # curl output file on every exit path (normal return, exception, early-
@@ -361,8 +361,8 @@ def _curl(url: str, archive: Any) -> Optional[bytes]:
 def fetch_redactions_feed(
     grupi_id: str,
     archive: Any = None,
-    diagnostics_out: Optional[List[RedactionsFeedDiagnostic]] = None,
-) -> List[RedactionInfo]:
+    diagnostics_out: list[RedactionsFeedDiagnostic] | None = None,
+) -> list[RedactionInfo]:
     """Fetch /akti_redaktsioonid.xml?grupiId=N and parse all redactions.
 
     Lists all consolidated (terviktekst) versions of an act, with effective
@@ -389,7 +389,7 @@ def fetch_redactions_feed(
         return []
 
     text = rss_bytes.decode("utf-8", errors="replace")
-    redactions: List[RedactionInfo] = []
+    redactions: list[RedactionInfo] = []
     for item in re.findall(r"<item>(.*?)</item>", text, re.DOTALL):
         title_m = re.search(r"<title>(.*?)</title>", item)
         id_m    = re.search(r"riigiteataja\.ee/akt/(\d+)", item)
@@ -411,8 +411,8 @@ def fetch_redactions_feed(
 
 def extract_grupi_id(
     xml_bytes: bytes,
-    diagnostics_out: Optional[List[RTXmlMetadataDiagnostic]] = None,
-) -> Optional[str]:
+    diagnostics_out: list[RTXmlMetadataDiagnostic] | None = None,
+) -> str | None:
     """Extract terviktekstiGrupiID from act XML."""
     try:
         root = ET.fromstring(xml_bytes)
@@ -434,7 +434,7 @@ def extract_grupi_id(
 
 def extract_effective_date(
     xml_bytes: bytes,
-    diagnostics_out: Optional[List[RTXmlMetadataDiagnostic]] = None,
+    diagnostics_out: list[RTXmlMetadataDiagnostic] | None = None,
 ) -> str:
     """Extract the effective date (kehtivuseAlgus) from act XML.
 
@@ -462,7 +462,7 @@ def extract_effective_date(
 
 def extract_tekstiliik(
     xml_bytes: bytes,
-    diagnostics_out: Optional[List[RTXmlMetadataDiagnostic]] = None,
+    diagnostics_out: list[RTXmlMetadataDiagnostic] | None = None,
 ) -> str:
     """Return tekstiliik value: 'terviktekst', 'algtekst', etc."""
     try:
@@ -489,7 +489,7 @@ def extract_tekstiliik(
 
 def extract_rt_pub_ref(
     xml_bytes: bytes,
-    diagnostics_out: Optional[List[RTXmlMetadataDiagnostic]] = None,
+    diagnostics_out: list[RTXmlMetadataDiagnostic] | None = None,
 ) -> str:
     """Extract the RT publication reference string from act XML metadata.
 
@@ -527,9 +527,9 @@ def extract_rt_pub_ref(
 def find_algtekst_aktviide(
     grupi_id: str,
     archive: Any = None,
-    probe_below: Optional[str] = None,
-    diagnostics_out: Optional[List[RTXmlMetadataDiagnostic]] = None,
-) -> Optional[str]:
+    probe_below: str | None = None,
+    diagnostics_out: list[RTXmlMetadataDiagnostic] | None = None,
+) -> str | None:
     """Try to find the original algtekst aktViide for a statute group.
 
     Strategy:
@@ -629,8 +629,8 @@ def find_algtekst_aktviide(
 
 def extract_amendment_refs(
     xml_bytes: bytes,
-    diagnostics_out: Optional[List[RTXmlMetadataDiagnostic]] = None,
-) -> List[AmendmentRef]:
+    diagnostics_out: list[RTXmlMetadataDiagnostic] | None = None,
+) -> list[AmendmentRef]:
     """Extract all muutmismarge entries from an RT act XML.
 
     Returns list sorted by joustumine ascending (chronological apply order).
@@ -651,7 +651,7 @@ def extract_amendment_refs(
 
     ns = root.tag.split("}")[0].strip("{") if root.tag.startswith("{") else _NS_BASE
 
-    refs: List[AmendmentRef] = []
+    refs: list[AmendmentRef] = []
     for muutm in root.findall(f"{{{ns}}}muutmismarge"):
         kuup_el = muutm.find(f"{{{ns}}}aktikuupaev")
         passed  = _parse_date(kuup_el.text) if kuup_el is not None else ""
@@ -715,8 +715,8 @@ def get_oracle_aktviide_for_pit(
     grupi_id: str,
     as_of: str,
     archive: Any = None,
-    diagnostics_out: Optional[List[RedactionsFeedDiagnostic]] = None,
-) -> Optional[str]:
+    diagnostics_out: list[RedactionsFeedDiagnostic] | None = None,
+) -> str | None:
     """Return aktViide of the consolidated redaction active at as_of.
 
     Picks the latest redaction whose effective date <= as_of.
@@ -724,7 +724,7 @@ def get_oracle_aktviide_for_pit(
     """
     redactions = fetch_redactions_feed(grupi_id, archive, diagnostics_out=diagnostics_out)
     ascending  = sorted(redactions, key=lambda r: r.effective)
-    result: Optional[str] = None
+    result: str | None = None
     for r in ascending:
         if r.effective and r.effective <= as_of:
             result = r.aktViide

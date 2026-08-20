@@ -25,7 +25,7 @@ import csv
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 
@@ -207,7 +207,7 @@ class EEReplayabilityState:
         )
 
 
-def _classify_replay_error(error: str) -> Optional[str]:
+def _classify_replay_error(error: str) -> str | None:
     """Map a populated ``EEPitResult.error`` banner to a structural state.
 
     Returns ``None`` when ``error`` is empty (no structural failure recorded).

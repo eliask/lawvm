@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import (
@@ -87,7 +87,7 @@ class NumericSectionInterval:
 
     start_number: int
     end_number: int
-    chapter_label: Optional[str] = None
+    chapter_label: str | None = None
 
     def __post_init__(self) -> None:
         if self.start_number >= self.end_number:
@@ -100,7 +100,7 @@ class NumericSectionInterval:
 
 def _scope_numeric_intervals(
     intervals: list[NumericSectionInterval],
-    chapter_label: Optional[str],
+    chapter_label: str | None,
 ) -> tuple[NumericSectionInterval, ...]:
     return tuple(
         NumericSectionInterval(
@@ -138,8 +138,8 @@ class ParsedSection:
     span: Span
     nums: tuple[NumSuffix, ...]
     numeric_intervals: tuple[NumericSectionInterval, ...] = ()
-    explicit_chapter: Optional[str] = None
-    explicit_part: Optional[str] = None
+    explicit_chapter: str | None = None
+    explicit_part: str | None = None
     subs: tuple[SubRef, ...] = ()
     renumber_targets: tuple[NumSuffix, ...] = ()
     # A renumber arm may carry a trailing ``(ja|,) mainitun pykälän …`` anaphoric
@@ -153,12 +153,12 @@ class ParsedSection:
     # and the back-reference nodes with the full (post-backref) span; this records
     # the split point so the emitter reproduces both byte-identically. ``None``
     # when there is no back-reference tail (base span == ``span``).
-    renumber_base_span_end: Optional[int] = None
+    renumber_base_span_end: int | None = None
     # ``_sep`` deliberately leaves the cursor past a trailing sentinel when no
     # separator follows. Retain that typed parser fact so an observation
     # recorder can account for the consumed continuation without inspecting
     # the token stream again.
-    sentinel_continuation_span: Optional[tuple[int, int]] = None
+    sentinel_continuation_span: tuple[int, int] | None = None
     # For a 2-number suffix list: whether the last separator before § is a
     # conjunction (a "parallel pair", both numbers scoped) rather than a comma
     # (leading number is whole-section). Computed at recognition time from the
@@ -224,7 +224,7 @@ class _Scan:
     def pos(self) -> int:
         return self.cur.pos
 
-    def peek(self, offset: int = 0) -> Optional[Token]:
+    def peek(self, offset: int = 0) -> Token | None:
         return self.cur.peek(offset)
 
     def advance(self, n: int = 1) -> None:
@@ -247,7 +247,7 @@ _LUKU_GEN = cat_case("LUKU", "GEN")
 _OSA_GEN = cat_case("OSA", "GEN")
 
 
-def _read(scan: _Scan, parser) -> Optional[Token]:
+def _read(scan: _Scan, parser) -> Token | None:
     """Run a single-token combinator at the scanner's position; advance on hit."""
     r = parser(scan.cur)
     if r.ok:
@@ -257,7 +257,7 @@ def _read(scan: _Scan, parser) -> Optional[Token]:
     return None
 
 
-def _read_cat(scan: _Scan, category: str) -> Optional[Token]:
+def _read_cat(scan: _Scan, category: str) -> Token | None:
     """Fast path for the scanner's single-token category reads."""
     t = scan.peek()
     if t is not None and t.cat == category:
@@ -266,7 +266,7 @@ def _read_cat(scan: _Scan, category: str) -> Optional[Token]:
     return None
 
 
-def _read_cat_case(scan: _Scan, category: str, case: str) -> Optional[Token]:
+def _read_cat_case(scan: _Scan, category: str, case: str) -> Token | None:
     """Fast path for the scanner's single-token category/case reads."""
     t = scan.peek()
     if t is not None and t.cat == category and t.case == case:
@@ -280,7 +280,7 @@ def _read_cat_case(scan: _Scan, category: str, case: str) -> Optional[Token]:
 # ---------------------------------------------------------------------------
 
 
-def _number_with_suffix(scan: _Scan) -> Optional[NumSuffix]:
+def _number_with_suffix(scan: _Scan) -> NumSuffix | None:
     n = _read_cat(scan, "NUM")
     if n is None:
         return None
@@ -288,12 +288,12 @@ def _number_with_suffix(scan: _Scan) -> Optional[NumSuffix]:
     return (n.text, sf.lemma if sf is not None else "")
 
 
-def _number(scan: _Scan) -> Optional[str]:
+def _number(scan: _Scan) -> str | None:
     n = _read_cat(scan, "NUM")
     return n.text if n is not None else None
 
 
-def _letter(scan: _Scan) -> Optional[str]:
+def _letter(scan: _Scan) -> str | None:
     t = _read_cat(scan, "LETTER")
     return t.lemma if t is not None else None
 
@@ -307,7 +307,7 @@ def _skip_sentinels(scan: _Scan) -> None:
         scan.advance()
 
 
-def _sep(scan: _Scan) -> Optional[Token]:
+def _sep(scan: _Scan) -> Token | None:
     """The list separator, a faithful port of ``surface_parse._sep``.
 
     Skips sentinel spans before the separator (a provenance/citation span may
@@ -385,8 +385,8 @@ def _sep(scan: _Scan) -> Optional[Token]:
 def _number_list(
     scan: _Scan,
     *,
-    numeric_intervals_out: Optional[list[NumericSectionInterval]] = None,
-) -> Optional[list[NumSuffix]]:
+    numeric_intervals_out: list[NumericSectionInterval] | None = None,
+) -> list[NumSuffix] | None:
     """comma/conj/dash-separated list of numbers with optional suffixes."""
     first = _number_with_suffix(scan)
     if first is None:
@@ -441,7 +441,7 @@ def _number_list(
 # ---------------------------------------------------------------------------
 
 
-def _part_ctx(scan: _Scan) -> Optional[str]:
+def _part_ctx(scan: _Scan) -> str | None:
     """Parse 'N osan' — part context in genitive."""
     saved = scan.pos
     n = _number(scan)
@@ -453,7 +453,7 @@ def _part_ctx(scan: _Scan) -> Optional[str]:
     return None
 
 
-def _chapter_ctx(scan: _Scan) -> Optional[str]:
+def _chapter_ctx(scan: _Scan) -> str | None:
     """Parse 'N luvun' — chapter context in genitive (optional letter suffix)."""
     saved = scan.pos
     n = _number(scan)
@@ -471,7 +471,7 @@ def _chapter_ctx(scan: _Scan) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
-def _same_item_alakohta_continuation(scan: _Scan, subs: list["SubRef"]) -> Optional[list["SubRef"]]:
+def _same_item_alakohta_continuation(scan: _Scan, subs: list["SubRef"]) -> list["SubRef"] | None:
     """Parse ``ja i alakohta`` as a sibling under the previous item target."""
     parent = next((sr for sr in reversed(subs) if sr.item), None)
     if parent is None:
@@ -495,7 +495,7 @@ def _same_item_alakohta_continuation(scan: _Scan, subs: list["SubRef"]) -> Optio
     return None
 
 
-def recognize_section_ref(scan: _Scan) -> Optional[ParsedSection]:
+def recognize_section_ref(scan: _Scan) -> ParsedSection | None:
     """Recognize the suffix / renumber forms: [part][chapter] numlist § [sub].
 
     Mirrors ``surface_parse._section_ref``. Returns a ``ParsedSection`` (the
@@ -566,7 +566,7 @@ def recognize_section_ref(scan: _Scan) -> Optional[ParsedSection]:
         subs = [SubRef()]  # whole section
 
     # Additional same-section sub-refs joined by separators.
-    sentinel_continuation_span: Optional[tuple[int, int]] = None
+    sentinel_continuation_span: tuple[int, int] | None = None
     while True:
         saved2 = scan.pos
         if _sep(scan) is None:
@@ -624,7 +624,7 @@ def _scan_last_sep_is_conj(tokens, pyk_pos: int) -> bool:
     return False
 
 
-def _renumber_number_with_suffix(scan: _Scan) -> Optional[tuple[NumSuffix, bool]]:
+def _renumber_number_with_suffix(scan: _Scan) -> tuple[NumSuffix, bool] | None:
     """Renumber target number + optional suffix, tracking translative closure."""
     t = scan.peek()
     if t is None or t.cat != "NUM":
@@ -635,7 +635,7 @@ def _renumber_number_with_suffix(scan: _Scan) -> Optional[tuple[NumSuffix, bool]
     return (n, sf), (t.case == "TRANS")
 
 
-def _renumber_target_list(scan: _Scan) -> Optional[list[NumSuffix]]:
+def _renumber_target_list(scan: _Scan) -> list[NumSuffix] | None:
     """Parse translative renumber targets (faithful to _renumber_target_list)."""
     saved_start = scan.pos
     first_data = _renumber_number_with_suffix(scan)
@@ -701,7 +701,7 @@ def _renumber_target_list(scan: _Scan) -> Optional[list[NumSuffix]]:
     return results
 
 
-def _parse_renumber_backref_continuation(scan: _Scan) -> Optional[list[SubRef]]:
+def _parse_renumber_backref_continuation(scan: _Scan) -> list[SubRef] | None:
     """Consume a trailing ``[sep] mainitun pykälän [sub_ref …]`` after a renumber.
 
     Faithful to ``surface_parse._parse_backref_continuation`` as invoked inline by
@@ -743,7 +743,7 @@ def _parse_renumber_backref_continuation(scan: _Scan) -> Optional[list[SubRef]]:
     return subs
 
 
-def recognize_pykala_prefix_section_ref(scan: _Scan) -> Optional[ParsedSection]:
+def recognize_pykala_prefix_section_ref(scan: _Scan) -> ParsedSection | None:
     """Recognize ``pykälien <numlist>`` (genitive-plural prefix form).
 
     Mirrors ``surface_parse._pykala_prefix_section_ref``.

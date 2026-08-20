@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 import re
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set, cast
+from typing import TYPE_CHECKING, cast
+from collections.abc import Sequence
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
@@ -309,8 +310,8 @@ _SINGLE_LETTER_ITEM_RE = re.compile(r"^[a-z]$")
 
 def _reconcile_letter_item_to_digit_index(
     item_norm: str,
-    paras: List[IRNode],
-) -> Optional[int]:
+    paras: list[IRNode],
+) -> int | None:
     """Map a single-letter kohta target onto a uniformly digit-labelled live list.
 
     Some amendments author a kohta target with a *letter* scheme (``a)``, ``e)``)
@@ -333,7 +334,7 @@ def _reconcile_letter_item_to_digit_index(
         return None
     if not paras:
         return None
-    digit_labels: List[str] = []
+    digit_labels: list[str] = []
     for para in paras:
         key = normalized_label_key(para.label) if para.label else ""
         if not key.isdigit():
@@ -359,11 +360,11 @@ def _tail_norm(text: str) -> str:
 
 def _report_item_intro_list_rebound(
     *,
-    source_pathologies_out: Optional[List[SourcePathology]],
+    source_pathologies_out: list[SourcePathology] | None,
     view: _ItemApplyView,
-    subsecs: List[IRNode],
-    amend_sub: Optional[IRNode],
-    strict_profile: Optional[StrictProfile] = None,
+    subsecs: list[IRNode],
+    amend_sub: IRNode | None,
+    strict_profile: StrictProfile | None = None,
 ) -> bool:
     if view.target_paragraph != 1 or not _has_intro_list_moment_shape_ir(subsecs):
         return False
@@ -390,10 +391,10 @@ def _report_item_intro_list_rebound(
 
 def _report_item_johd_subsection_rebound(
     *,
-    source_pathologies_out: Optional[List[SourcePathology]],
+    source_pathologies_out: list[SourcePathology] | None,
     view: _ItemApplyView,
-    subsecs: List[IRNode],
-    amend_sub: Optional[IRNode],
+    subsecs: list[IRNode],
+    amend_sub: IRNode | None,
     target_idx: int,
 ) -> None:
     if source_pathologies_out is None or view.target_paragraph is None:
@@ -422,12 +423,12 @@ def _report_item_johd_subsection_rebound(
 
 def _report_item_missing_exact_subsection_label_rebound(
     *,
-    source_pathologies_out: Optional[List[SourcePathology]],
+    source_pathologies_out: list[SourcePathology] | None,
     view: _ItemApplyView,
-    subsecs: List[IRNode],
-    amend_sub: Optional[IRNode],
+    subsecs: list[IRNode],
+    amend_sub: IRNode | None,
     target_idx: int,
-    strict_profile: Optional[StrictProfile] = None,
+    strict_profile: StrictProfile | None = None,
 ) -> bool:
     if view.target_paragraph is None:
         return False
@@ -473,8 +474,8 @@ def _collapse_absorbed_tail_subsection_ir(
     subsection_idx: int,
     merged_para: IRNode,
     source_statute: str = "",
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-) -> Optional[IRNode]:
+    source_pathologies_out: list[SourcePathology] | None = None,
+) -> IRNode | None:
     """Drop a stale carried subsection whose text was absorbed under an item tail.
 
     Some sparse item amendments move the closing sentence of a malformed
@@ -509,7 +510,7 @@ def _collapse_absorbed_tail_subsection_ir(
     removed_label_norm = normalized_label_key(stale_subsection.label)
     removed_numeric = int(removed_label_norm) if removed_label_norm.isdigit() else None
 
-    rebuilt_subsections: List[IRNode] = []
+    rebuilt_subsections: list[IRNode] = []
     for idx, subsection in enumerate(subsecs):
         if idx == subsection_idx + 1:
             continue
@@ -544,7 +545,7 @@ def _count_content_row_markers(node: IRNode) -> int:
     return len(_CONTENT_ROW_MARKER_RE.findall(text))
 
 
-def _subsection_exposes_targetable_item_structure(sub: Optional[IRNode], item_norm: str) -> bool:
+def _subsection_exposes_targetable_item_structure(sub: IRNode | None, item_norm: str) -> bool:
     """Whether a subsection exposes explicit structure for the targeted item."""
     if sub is None:
         return False
@@ -594,7 +595,7 @@ def _prune_duplicate_tail_subsection_after_sparse_item_merge(
     subsection_index: int,
     merged_para: IRNode,
     source_statute: str = "",
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
 ) -> IRNode:
     """Remove an immediately following duplicate tail subsection after item merge.
 
@@ -642,7 +643,7 @@ def _prune_duplicate_tail_subsection_after_sparse_item_merge(
     return _tops._with_children(sec, new_children)
 
 
-def _source_wrapup_tail_text(amend_sub: Optional[IRNode]) -> str:
+def _source_wrapup_tail_text(amend_sub: IRNode | None) -> str:
     if amend_sub is None:
         return ""
     pending = list(reversed(amend_sub.children))
@@ -676,8 +677,8 @@ def _content_only_tail_subsection_text(node: IRNode) -> str:
 
 
 def _source_tail_subsection_text_after_amend_sub(
-    muutos_ir: Optional[IRNode],
-    amend_sub: Optional[IRNode],
+    muutos_ir: IRNode | None,
+    amend_sub: IRNode | None,
 ) -> str:
     if muutos_ir is None or amend_sub is None:
         return ""
@@ -727,11 +728,11 @@ def _quarantine_tail_subsection_absorb_candidate_after_item_replace(
     sec: IRNode,
     subsection_index: int,
     new_sub: IRNode,
-    amend_sub: Optional[IRNode],
-    muutos_ir: Optional[IRNode],
+    amend_sub: IRNode | None,
+    muutos_ir: IRNode | None,
     item_norm: str,
     source_statute: str = "",
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
 ) -> tuple[IRNode, bool]:
     """Preserve an unproved compound-tail candidate as a typed refusal."""
 
@@ -786,7 +787,7 @@ def _quarantine_tail_subsection_absorb_candidate_after_item_replace(
     return exact_item_replace, True
 
 
-def _build_compound_item_omission_children(master_para: IRNode, amend_para_src: IRNode) -> List[IRNode]:
+def _build_compound_item_omission_children(master_para: IRNode, amend_para_src: IRNode) -> list[IRNode]:
     """Build replacement children for the compound item omission path."""
     amend_sp_children = amend_para_src.children
     omission_idx_sp = next((i for i, c in enumerate(amend_sp_children) if _is_omission_ir(c)), None)
@@ -794,14 +795,14 @@ def _build_compound_item_omission_children(master_para: IRNode, amend_para_src: 
         merged = _paragraph_to_subparagraph_ir(amend_para_src)
         return list(master_para.children) if merged is None else list(merged.children)
 
-    trailing_sp: List[IRNode] = [c for c in amend_sp_children[omission_idx_sp + 1 :] if not _is_omission_ir(c)]
-    trailing_sp_map: Dict[str, IRNode] = {
+    trailing_sp: list[IRNode] = [c for c in amend_sp_children[omission_idx_sp + 1 :] if not _is_omission_ir(c)]
+    trailing_sp_map: dict[str, IRNode] = {
         c.label: c for c in trailing_sp if c.kind == IRNodeKind.SUBPARAGRAPH and c.label
     }
     master_subparas = [c for c in master_para.children if c.kind == IRNodeKind.SUBPARAGRAPH]
     master_non_sp = [c for c in master_para.children if c.kind != IRNodeKind.SUBPARAGRAPH]
-    merged_sp: List[IRNode] = []
-    replaced_sp_labels: Set[str] = set()
+    merged_sp: list[IRNode] = []
+    replaced_sp_labels: set[str] = set()
     for sp in master_subparas:
         if sp.label and sp.label in trailing_sp_map:
             merged_sp.append(trailing_sp_map[sp.label])
@@ -847,7 +848,7 @@ def _is_standalone_tail_payload_node(node: IRNode) -> bool:
     return bool(text) and text[:1].isalpha() and text[:1].islower()
 
 
-def _has_standalone_tail_payload_after_amend_sub(muutos_ir: Optional[IRNode], amend_sub: Optional[IRNode]) -> bool:
+def _has_standalone_tail_payload_after_amend_sub(muutos_ir: IRNode | None, amend_sub: IRNode | None) -> bool:
     if muutos_ir is None:
         return False
     seen_target = amend_sub is None
@@ -867,11 +868,11 @@ def _apply_dotted_subparagraph_repeal(
     view: _ItemApplyView,
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
-    subsecs: List[IRNode],
+    subsecs: list[IRNode],
     profile: ReplayProfile,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]],
-) -> Optional["ReplayState"]:
+    source_pathologies_out: list[SourcePathology] | None,
+) -> "ReplayState" | None:
     """Apply a source-proven numeric subparagraph repeal without widening scope."""
 
     if (
@@ -986,13 +987,13 @@ def _apply_item_repeal(
     op: "_ItemApplyView | AmendmentOp | ResolvedOp",
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
-    subsecs: List[IRNode],
+    subsecs: list[IRNode],
     profile: ReplayProfile,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
     migration_ledger: "MigrationLedger | None" = None,
-) -> Optional["ReplayState"]:
+) -> "ReplayState" | None:
     """REPEAL an item (kohta) within a subsection. Returns updated state or None if not applicable."""
     sec_path = _tops._as_path(sec_path)
     view = _coerce_item_apply_view(op)
@@ -1214,13 +1215,13 @@ def _apply_item_replace(
     op: "_ItemApplyView | AmendmentOp | ResolvedOp",
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
-    subsecs: List[IRNode],
-    amend_sub: Optional[IRNode],
-    muutos_ir: Optional[IRNode],
+    subsecs: list[IRNode],
+    amend_sub: IRNode | None,
+    muutos_ir: IRNode | None,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-) -> Optional["ReplayState"]:
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
+) -> "ReplayState" | None:
     """REPLACE an item (kohta) — all variants including compound and OOR."""
     sec_path = _tops._as_path(sec_path)
     view = _coerce_item_apply_view(op)
@@ -1876,13 +1877,13 @@ def _apply_item_insert(
     op: "_ItemApplyView | AmendmentOp | ResolvedOp",
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
-    subsecs: List[IRNode],
-    amend_sub: Optional[IRNode],
-    muutos_ir: Optional[IRNode],
+    subsecs: list[IRNode],
+    amend_sub: IRNode | None,
+    muutos_ir: IRNode | None,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-) -> Optional["ReplayState"]:
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
+) -> "ReplayState" | None:
     """INSERT an item (kohta) — standard and compound variants."""
     sec_path = _tops._as_path(sec_path)
     view = _coerce_item_apply_view(op)
@@ -1914,7 +1915,7 @@ def _apply_item_insert(
                 strict_profile=strict_profile,
             ):
                 return None
-        compound_slot_collision_label: Optional[str] = None
+        compound_slot_collision_label: str | None = None
         compound_slot_collision_reported = False
         candidates = []
         if 0 <= n < len(subsecs):
@@ -2117,7 +2118,7 @@ def _apply_item_insert(
     # lawvm-regex: owning_parser static shape split of an already-normalized label token (item_norm_ci), not source text
     m_ci = _COMPOUND_LABEL_SPLIT_RE.match(item_norm_ci)
     compound_recovery_attempted = False
-    compound_slot_collision_label: Optional[str] = None
+    compound_slot_collision_label: str | None = None
     compound_slot_collision_reported = False
     if m_ci:
         para_digit_ci = m_ci.group(1)
@@ -2266,13 +2267,13 @@ def _apply_special_targets(
     op: "_ItemApplyView | AmendmentOp | ResolvedOp",
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
-    subsecs: List[IRNode],
-    amend_sub: Optional[IRNode],
-    muutos_ir: Optional[IRNode],
+    subsecs: list[IRNode],
+    amend_sub: IRNode | None,
+    muutos_ir: IRNode | None,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-) -> Optional["ReplayState"]:
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
+) -> "ReplayState" | None:
     """Apply heading, intro, and structural fallback operations."""
     sec_path = _tops._as_path(sec_path)
     view = _coerce_item_apply_view(op)

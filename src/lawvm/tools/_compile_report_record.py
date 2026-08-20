@@ -1,7 +1,8 @@
 """Shared facade-backed compile report record projection for tool readers."""
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.core.compile_result import strict_fail_reasons_from_findings_and_verdict
 from lawvm.core.compile_views import (

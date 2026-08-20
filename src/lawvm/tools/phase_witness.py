@@ -12,7 +12,8 @@ from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Iterable, Literal, Optional
+from typing import Any, Literal
+from collections.abc import Iterable
 
 from lxml import etree
 
@@ -64,7 +65,7 @@ def _build_acquisition_witness(
     source_id: str,
     source_title: str,
     xml_bytes: bytes,
-    strict_profile: Optional[StrictProfile] = None,
+    strict_profile: StrictProfile | None = None,
 ) -> dict[str, Any]:
     result = build_amendment_acquisition_result(
         xml_bytes=xml_bytes,
@@ -262,8 +263,8 @@ def _state_target_witness(state: Any, target_path: str) -> dict[str, Any]:
             "text_preview": irnode_to_text(state.ir)[:240],
         }
     leaf_kind, leaf_label = target_parts[-1]
-    scope_kind: Optional[str] = None
-    scope_label: Optional[str] = None
+    scope_kind: str | None = None
+    scope_label: str | None = None
     if len(target_parts) >= 2:
         scope_kind, scope_label = target_parts[-2]
     path = _find(

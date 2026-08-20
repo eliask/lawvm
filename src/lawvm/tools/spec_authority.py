@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Literal
+from typing import Literal
 
 # Status vocabulary mirrors the note's legend (§ "Mined rules -> LawVM
 # destinations"):  HAVE (implemented, verify), GAP (not handled / partial),
@@ -64,7 +64,7 @@ def _grounding_path() -> Path:
 
 def load_uk_authority_grounding(
     path: Path | None = None,
-) -> Dict[str, AuthorityGrounding]:
+) -> dict[str, AuthorityGrounding]:
     """Load the UK authority-grounding map keyed by ``rule_id``.
 
     Pure: no caching, no mutation of inputs, deterministic for a given file.
@@ -73,7 +73,7 @@ def load_uk_authority_grounding(
     """
     src = path or _grounding_path()
     raw = json.loads(src.read_text(encoding="utf-8"))
-    groundings: Dict[str, AuthorityGrounding] = {}
+    groundings: dict[str, AuthorityGrounding] = {}
     for row in raw["groundings"]:
         rule_id = row["rule_id"]
         if rule_id in groundings:
@@ -92,7 +92,7 @@ def load_uk_authority_grounding(
 
 def render_grounding_column(
     rule_id: str,
-    grounding: Dict[str, AuthorityGrounding] | None = None,
+    grounding: dict[str, AuthorityGrounding] | None = None,
 ) -> str:
     """Render a one-line authority-grounding column for a rule_id.
 

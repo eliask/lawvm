@@ -30,7 +30,8 @@ never list; a page Docling cannot read is a typed raise, never a silent empty.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterable, List, Optional, Protocol, Sequence, Tuple
+from typing import Protocol
+from collections.abc import Iterable, Sequence
 
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
 from lawvm.core.source_document.extraction import SourceManifestation
@@ -79,7 +80,7 @@ class DoclingBBoxView:
     page_height: float = 0.0
 
 
-def _normalized_bbox(view: Optional[DoclingBBoxView]) -> Optional[BBox]:
+def _normalized_bbox(view: DoclingBBoxView | None) -> BBox | None:
     """Normalize a native Docling bbox into the top-left ``BBox`` convention.
 
     ``anchors.py::BBox`` is PDF points, origin TOP-LEFT (y grows downward, so
@@ -115,7 +116,7 @@ class DoclingCellView:
 
     text: str
     is_header: bool = False
-    bbox: Optional[DoclingBBoxView] = None
+    bbox: DoclingBBoxView | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,16 +125,16 @@ class DoclingBlockView:
 
     label: str
     text: str
-    bbox: Optional[DoclingBBoxView] = None
+    bbox: DoclingBBoxView | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class DoclingTableView:
     """A TableFormer table as a rectangular grid of cells (rows of cells)."""
 
-    rows: Tuple[Tuple[DoclingCellView, ...], ...]
+    rows: tuple[tuple[DoclingCellView, ...], ...]
     caption: str = ""
-    bbox: Optional[DoclingBBoxView] = None
+    bbox: DoclingBBoxView | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +147,7 @@ class DoclingPageView:
     emitted node sequence preserves Docling's reading order.
     """
 
-    elements: Tuple[object, ...] = field(default_factory=tuple)
+    elements: tuple[object, ...] = field(default_factory=tuple)
 
 
 class _DoclingDocumentLike(Protocol):
@@ -157,7 +158,7 @@ class _DoclingDocumentLike(Protocol):
     concrete docling type, so this stays a minimal structural view.
     """
 
-    def iterate_items(self) -> Iterable[Tuple[object, object]]: ...
+    def iterate_items(self) -> Iterable[tuple[object, object]]: ...
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +187,7 @@ def _table_node(
     table: DoclingTableView, *, artifact_digest: str, page_num: int
 ) -> SourceDocumentNode:
     """Lower a TableFormer grid into a TABLE with TABLE_ROW/TABLE_CELL children."""
-    row_nodes: List[SourceDocumentNode] = []
+    row_nodes: list[SourceDocumentNode] = []
     for row_idx, row in enumerate(table.rows):
         cell_nodes = tuple(
             _cell_node(
@@ -251,7 +252,7 @@ def _block_node(
 
 def docling_document_to_nodes(
     page: DoclingPageView, *, artifact_digest: str, page_num: int
-) -> Tuple[SourceDocumentNode, ...]:
+) -> tuple[SourceDocumentNode, ...]:
     """Lower one page's Docling elements into typed ``SourceDocumentNode``s.
 
     PURE: takes a minimal typed VIEW of an already-parsed Docling page (no
@@ -261,7 +262,7 @@ def docling_document_to_nodes(
     Every node is ``SINGLE_WITNESS`` (one producer; corroboration is
     adjudication's job) and carries a ``docling:page={page_num}`` anchor.
     """
-    nodes: List[SourceDocumentNode] = []
+    nodes: list[SourceDocumentNode] = []
     for element in page.elements:
         if isinstance(element, DoclingTableView):
             nodes.append(
@@ -284,7 +285,7 @@ def docling_document_to_nodes(
 # ---------------------------------------------------------------------------
 
 
-def _as_float(value: object) -> Optional[float]:
+def _as_float(value: object) -> float | None:
     """A numeric ``value`` as a float, or ``None`` (bools are not coordinates)."""
     if isinstance(value, bool):
         return None
@@ -293,7 +294,7 @@ def _as_float(value: object) -> Optional[float]:
     return None
 
 
-def _bbox_view_from_docling(raw_bbox: object, page_height: float) -> Optional[DoclingBBoxView]:
+def _bbox_view_from_docling(raw_bbox: object, page_height: float) -> DoclingBBoxView | None:
     """Read a docling ``BoundingBox`` into the native ``DoclingBBoxView``.
 
     Reads ``l/t/r/b`` and the ``coord_origin`` (a docling ``CoordOrigin`` enum
@@ -321,7 +322,7 @@ def _bbox_view_from_docling(raw_bbox: object, page_height: float) -> Optional[Do
     )
 
 
-def _prov_bbox_view(item: object, page_heights: dict[int, float]) -> Optional[DoclingBBoxView]:
+def _prov_bbox_view(item: object, page_heights: dict[int, float]) -> DoclingBBoxView | None:
     """Read a docling item's first provenance bbox (``item.prov[0].bbox``)."""
     prov = getattr(item, "prov", None)
     if not prov:
@@ -334,7 +335,7 @@ def _prov_bbox_view(item: object, page_heights: dict[int, float]) -> Optional[Do
 
 def _row_cells_from_table_item(
     table_item: object, page_height: float
-) -> Tuple[Tuple[DoclingCellView, ...], ...]:
+) -> tuple[tuple[DoclingCellView, ...], ...]:
     """Read a docling ``TableItem``'s grid into rows of ``DoclingCellView``.
 
     Docling exposes a table as ``table_item.data`` with a ``grid`` (a list of
@@ -348,9 +349,9 @@ def _row_cells_from_table_item(
     grid = getattr(data, "grid", None) if data is not None else None
     if not grid:
         return ()
-    rows: List[Tuple[DoclingCellView, ...]] = []
+    rows: list[tuple[DoclingCellView, ...]] = []
     for grid_row in grid:
-        cells: List[DoclingCellView] = []
+        cells: list[DoclingCellView] = []
         for cell in grid_row:
             text = str(getattr(cell, "text", "") or "")
             is_header = bool(
@@ -388,7 +389,7 @@ def _docling_document_to_page_views(doc: _DoclingDocumentLike) -> dict[int, Docl
         if isinstance(page_no, int) and isinstance(height, (int, float)):
             page_heights[page_no] = float(height)
 
-    by_page: dict[int, List[object]] = {}
+    by_page: dict[int, list[object]] = {}
 
     def _page_of(item: object) -> int:
         prov = getattr(item, "prov", None)
@@ -475,7 +476,7 @@ class DoclingStructuralProducer:
 
     def propose_page(
         self, manifestation: SourceManifestation, page_num: int
-    ) -> Tuple[SourceDocumentNode, ...]:
+    ) -> tuple[SourceDocumentNode, ...]:
         """Return 1-indexed ``page_num``'s Docling structural nodes (empty if none).
 
         The whole document is converted once (cached per artifact digest); this
@@ -497,7 +498,7 @@ def structural_pages(
     manifestation: SourceManifestation,
     *,
     max_pages: int = 200,
-) -> Sequence[Tuple[SourceDocumentNode, ...]]:
+) -> Sequence[tuple[SourceDocumentNode, ...]]:
     """Convenience: every page's Docling nodes, ready for ``compose_pages``.
 
     A caller that wants a whole-document Docling read (instead of one page)
@@ -508,7 +509,7 @@ def structural_pages(
     """
     views = producer._page_views(manifestation)
     highest = max(views) if views else 0
-    pages: List[Tuple[SourceDocumentNode, ...]] = []
+    pages: list[tuple[SourceDocumentNode, ...]] = []
     for page_num in range(1, min(highest, max_pages) + 1):
         page = views.get(page_num)
         if page is None:
@@ -536,7 +537,7 @@ def docling_page_nodes(
     page_num: int,
     *,
     producer: DoclingStructuralProducer | None = None,
-) -> Tuple[SourceDocumentNode, ...]:
+) -> tuple[SourceDocumentNode, ...]:
     """Thin ``is_available``-gated adapter: one page's Docling structural nodes.
 
     The reader calls this to obtain Docling's structural proposal for a single

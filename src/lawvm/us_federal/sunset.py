@@ -50,7 +50,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.comparison_normalization import normalize_inline_comparison_text
 from lawvm.core.ir import ProvisionVersion
@@ -227,8 +228,8 @@ class SunsetWitness:
     note_text: str
     reverts_to_edition_year: str
     quoted_prior_text_matches: bool
-    temporary_version: Optional[ProvisionVersion]
-    permanent_version: Optional[ProvisionVersion]
+    temporary_version: ProvisionVersion | None
+    permanent_version: ProvisionVersion | None
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -310,8 +311,8 @@ class SunsetResult:
     at all (the dry-run then keeps its amendment-layer disposition unchanged).
     """
 
-    classification: Optional[SunsetClassification] = None
-    finding: Optional[SunsetFinding] = None
+    classification: SunsetClassification | None = None
+    finding: SunsetFinding | None = None
 
     @property
     def is_reversion(self) -> bool:
@@ -329,7 +330,7 @@ def _build_versions(
     sunset_date: str,
     reverts_to_year: str,
     permanent_text: str,
-) -> tuple[Optional[ProvisionVersion], Optional[ProvisionVersion]]:
+) -> tuple[ProvisionVersion | None, ProvisionVersion | None]:
     """Model the expiring temporary provision + the prior permanent it reverts to.
 
     Reuses the core :class:`ProvisionVersion`. The temporary version carries
@@ -339,8 +340,8 @@ def _build_versions(
     (the annual edition is the coarsest reliable date carrier here) — full
     day-precision commencement is the documented temporal-replay next step.
     """
-    temporary: Optional[ProvisionVersion] = None
-    permanent: Optional[ProvisionVersion] = None
+    temporary: ProvisionVersion | None = None
+    permanent: ProvisionVersion | None = None
     if reverts_to_year:
         permanent = ProvisionVersion(
             effective=f"{reverts_to_year}-01-01",
@@ -448,7 +449,7 @@ def classify_sunset_reversion(
     # claim without a prior-edition match, retain the first dated note so the
     # evidence remains tied to the source's own ordering.
     sunset_date = ""
-    sunset_note: Optional[UscSectionNote] = None
+    sunset_note: UscSectionNote | None = None
     if dated_notes:
         if channel_a:
             sunset_date, sunset_note = max(dated_notes, key=lambda item: item[0])

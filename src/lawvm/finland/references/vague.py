@@ -35,7 +35,6 @@ do a cheap substring pre-guard before invoking the matcher.
 from __future__ import annotations
 
 import re
-from typing import List
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -104,7 +103,7 @@ _alternation = "|".join(
 _VAGUE_RE = re.compile(_alternation)
 
 
-def recognize_vague_refs(text: str) -> List[ReferenceMention]:
+def recognize_vague_refs(text: str) -> list[ReferenceMention]:
     """Recognise closed-list vague catch-all references in ``text``.
 
     Returns one :class:`ReferenceMention` per matched vague marker, in document
@@ -124,7 +123,7 @@ def recognize_vague_refs(text: str) -> List[ReferenceMention]:
     """
     if not any(guard in text for guard in _VAGUE_GUARDS):
         return []
-    out: List[ReferenceMention] = []
+    out: list[ReferenceMention] = []
     for m in _VAGUE_RE.finditer(text):
         out.append(
             ReferenceMention(

@@ -89,7 +89,8 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Mapping, Optional, Sequence, cast
+from typing import cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.contracts import WireValue
 from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
@@ -311,8 +312,8 @@ class UnitResidualRecord:
     sid: str
     verdict: Mapping[str, int]
     live_state_count: int
-    structural_err: Optional[float] = None
-    text_err: Optional[float] = None
+    structural_err: float | None = None
+    text_err: float | None = None
 
     def __post_init__(self) -> None:
         unknown_families = sorted(set(self.verdict) - set(RESIDUAL_VERDICT_FAMILIES))
@@ -453,9 +454,9 @@ class ScalarTelemetry:
     the typed residuals did not convict replay.
     """
 
-    base_mean_err: Optional[float]
-    head_mean_err: Optional[float]
-    delta_err: Optional[float]
+    base_mean_err: float | None
+    head_mean_err: float | None
+    delta_err: float | None
     worsened_units: tuple[str, ...]
 
 

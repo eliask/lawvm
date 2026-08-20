@@ -49,7 +49,8 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.core.evidence_support import (
     best_section_similarity_cleaned,

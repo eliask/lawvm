@@ -42,7 +42,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_observed_pits import _pit_locator
@@ -112,7 +112,7 @@ def _sha256_hex(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _semantic_state_root(payload: bytes) -> Optional[tuple[str, dict[str, str]]]:
+def _semantic_state_root(payload: bytes) -> tuple[str, dict[str, str]] | None:
     """Return ``(content_root, per_address_root)`` for a consolidated payload.
 
     The content root is a domain-separated canonical semantic state root:
@@ -398,8 +398,8 @@ def _compile_event_proof(
 def assess(
     archive: Any,
     *,
-    limit: Optional[int] = None,
-    works: Optional[list[str]] = None,
+    limit: int | None = None,
+    works: list[str] | None = None,
     compile_events: bool = False,
 ) -> SnapshotEventAccount:
     """Run the snapshot-to-event resolver over a read-only archive.
@@ -437,7 +437,7 @@ def assess(
             if "_replay_error" in compiled:
                 deep_dive_errors.append(sid)
 
-        roots: dict[str, Optional[tuple[str, dict[str, str]]]] = {}
+        roots: dict[str, tuple[str, dict[str, str]] | None] = {}
         for version in swe_versions:
             payload = archive.get(_pit_locator(sid, "swe", version))
             if payload is None:

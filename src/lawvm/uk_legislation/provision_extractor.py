@@ -7,7 +7,7 @@ from functools import lru_cache
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from collections.abc import Sequence
-from typing import Any, NamedTuple, Optional, cast
+from typing import Any, NamedTuple, cast
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.xml_helpers import _RootScopedCache, _tag, _text_content
@@ -327,7 +327,7 @@ def _get_id_sequence(eid: str) -> tuple[str, ...]:
 
 
 @lru_cache(maxsize=131072)
-def _get_ref_sequence_cached(path: tuple[tuple[Optional[str], str], ...]) -> tuple[str, ...]:
+def _get_ref_sequence_cached(path: tuple[tuple[str | None, str], ...]) -> tuple[str, ...]:
     parts: list[str] = []
     for kind, label in path:
         if kind:
@@ -337,7 +337,7 @@ def _get_ref_sequence_cached(path: tuple[tuple[Optional[str], str], ...]) -> tup
     return _sequence_tokens_cached(tuple(parts))
 
 
-def _get_ref_sequence(path: list[tuple[Optional[str], str]] | tuple[tuple[Optional[str], str], ...]) -> tuple[str, ...]:
+def _get_ref_sequence(path: list[tuple[str | None, str]] | tuple[tuple[str | None, str], ...]) -> tuple[str, ...]:
     return _get_ref_sequence_cached(tuple(path))
 
 
@@ -388,7 +388,7 @@ def _build_extraction_context(
 
 
 @lru_cache(maxsize=65536)
-def _parse_ref(ref: str) -> tuple[tuple[Optional[str], str], ...]:
+def _parse_ref(ref: str) -> tuple[tuple[str | None, str], ...]:
     """Parse 'Sch. 2 para. 2(2)' into [('schedule', '2'), ('paragraph', '2'), (None, '2')]."""
     r = _REF_ABBREVIATION_DOT_RE.sub(r"\1. ", ref)
     for pattern, replacement in _REF_NORMALIZATION_REPLACEMENTS:
@@ -483,7 +483,7 @@ def _node_raw_number_values(el: ET._Element) -> Sequence[str]:
 def _match_node_prepared(
     el: ET._Element,
     *,
-    kind_synonyms: Optional[tuple[str, ...]],
+    kind_synonyms: tuple[str, ...] | None,
     target_num: str,
 ) -> bool:
     if kind_synonyms is not None and _tag(el).lower() not in kind_synonyms:
@@ -498,7 +498,7 @@ def _match_node_prepared(
     return False
 
 
-def _match_node(el: ET._Element, kind: Optional[str], num: str) -> bool:
+def _match_node(el: ET._Element, kind: str | None, num: str) -> bool:
     """Check if an element matches a provision kind and/or number."""
     tag = _tag(el).lower()
     if kind:
@@ -517,8 +517,8 @@ def _match_node(el: ET._Element, kind: Optional[str], num: str) -> bool:
 
 
 def _find_provision_greedy(
-    el: ET._Element, path: list[tuple[Optional[str], str]], depth: int = 0
-) -> tuple[Optional[ET._Element], int]:
+    el: ET._Element, path: list[tuple[str | None, str]], depth: int = 0
+) -> tuple[ET._Element | None, int]:
     """Recursively find a provision."""
     best_node = el if depth > 0 else None
     best_depth = depth
@@ -591,15 +591,15 @@ def _first_component_matches(
 
 def _find_provision_from_search_root(
     search_root: ET._Element,
-    path: list[tuple[Optional[str], str]],
-) -> tuple[Optional[ET._Element], int]:
+    path: list[tuple[str | None, str]],
+) -> tuple[ET._Element | None, int]:
     if path:
         target_kind, target_num = path[0]
         if target_kind and target_num:
             matches = _first_component_matches(search_root, target_kind, target_num)
             if not matches:
                 return None, 0
-            best_node: Optional[ET._Element] = None
+            best_node: ET._Element | None = None
             best_depth = 0
             for match in matches:
                 candidate_node, candidate_depth = _find_provision_greedy(match, path, 1)
@@ -633,7 +633,7 @@ def _has_block_amendment_anchor_instruction(text: str) -> bool:
 
 def _select_extracted_match(
     el: ET._Element,
-    parent_map: Optional[Mapping[ET._Element, ET._Element]] = None,
+    parent_map: Mapping[ET._Element, ET._Element] | None = None,
 ) -> ET._Element:
     """Prefer structural amendment containers, not naked inline quote nodes."""
     if _tag(el) in ("BlockAmendment", "InlineAmendment"):
@@ -696,7 +696,7 @@ def _select_extracted_match(
 def extract_provision_element(
     affecting_act_xml: Path,
     provision_ref: str,
-) -> Optional[ET._Element]:
+) -> ET._Element | None:
     """Extract the provision element from an affecting act's XML."""
     if not affecting_act_xml.exists():
         return None
@@ -720,10 +720,10 @@ def _extract_provision_element_from_root(
     root: ET._Element,
     provision_ref: str,
     *,
-    parent_map: Optional[Mapping[ET._Element, ET._Element]] = None,
-    exact_id_map: Optional[dict[str, ET._Element]] = None,
-    sequence_map: Optional[dict[tuple[str, ...], ET._Element]] = None,
-) -> Optional[ET._Element]:
+    parent_map: Mapping[ET._Element, ET._Element] | None = None,
+    exact_id_map: dict[str, ET._Element] | None = None,
+    sequence_map: dict[tuple[str, ...], ET._Element] | None = None,
+) -> ET._Element | None:
     if parent_map is None or exact_id_map is None or sequence_map is None:
         parent_map, exact_id_map, sequence_map = _build_extraction_context(root)
 
@@ -773,11 +773,11 @@ def extract_provision_element_from_bytes(
     xml_bytes: bytes,
     provision_ref: str,
     *,
-    root: Optional[ET._Element] = None,
-    parent_map: Optional[Mapping[ET._Element, ET._Element]] = None,
-    exact_id_map: Optional[dict[str, ET._Element]] = None,
-    sequence_map: Optional[dict[tuple[str, ...], ET._Element]] = None,
-) -> Optional[ET._Element]:
+    root: ET._Element | None = None,
+    parent_map: Mapping[ET._Element, ET._Element] | None = None,
+    exact_id_map: dict[str, ET._Element] | None = None,
+    sequence_map: dict[tuple[str, ...], ET._Element] | None = None,
+) -> ET._Element | None:
     """Extract a provision element from affecting act XML bytes.
 
     Archive-backed alternative to extract_provision_element() - accepts bytes

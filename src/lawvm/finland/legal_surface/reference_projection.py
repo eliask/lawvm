@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 from lawvm.core.reference_mention import ReferenceMention, SourceSpan
 from lawvm.finland.references.shared_reference_orchestrator import (

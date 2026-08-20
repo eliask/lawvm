@@ -11,7 +11,6 @@ from __future__ import annotations
 from difflib import SequenceMatcher
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
-from typing import Optional
 
 from lxml import etree
 
@@ -40,7 +39,7 @@ def norm_versioned_child_label(s: str) -> str:
     return _norm_num_token(s.replace("*", ""))
 
 
-def _oracle_eid_base(el: etree._Element) -> Optional[str]:
+def _oracle_eid_base(el: etree._Element) -> str | None:
     eid = el.get("eId", "")
     if not eid:
         return None

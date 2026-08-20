@@ -1,6 +1,6 @@
 """The neutral ``LabelAlgebra`` seam type — the jurisdiction's label calculus (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4
+Design reference:  §4.2 item 4
 ("The label algebra") and §7 delta #4 ("LabelAlgebra as a typed profile object …
 absorbing superscript-vs-letter insertion and stem families"). §4.2 names this
 "the second clearest missing seam object after MOVE".
@@ -57,7 +57,8 @@ construction).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Callable, Sequence
 
 __all__ = [
     "LabelComponent",
@@ -75,7 +76,7 @@ __all__ = [
 #: ``[('letter', 'a')]`` is exactly what the frontend's ``order`` decides, not
 #: this tuple — this datum only *carries* the decomposition; ``order`` on the
 #: algebra is authoritative).
-LabelComponent = Tuple[str, object]
+LabelComponent = tuple[str, object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,13 +100,13 @@ class ParsedLabel:
 
     raw: str
     stem: str
-    components: Tuple[LabelComponent, ...]
+    components: tuple[LabelComponent, ...]
     #: The frontend's authoritative sort key — a heterogeneous comparable tuple
     #: (EE's ``default_label_sort_key`` yields ``(int, str, int)``). Typed
     #: ``Any`` element so ``order`` can compare it (a homogeneous ``object``
     #: tuple is not orderable); the frontend guarantees a total order over the
     #: keys it produces (EE's is total by ``default_label_sort_key``).
-    sort_key: Tuple[Any, ...]
+    sort_key: tuple[Any, ...]
     collision_key: str
 
 
@@ -135,7 +136,7 @@ class LabelAlgebra:
 
     jurisdiction: str
     parse_fn: Callable[[str], ParsedLabel]
-    successor_fn: Callable[[Sequence[ParsedLabel], Optional[object]], ParsedLabel] = field(
+    successor_fn: Callable[[Sequence[ParsedLabel], object | None], ParsedLabel] = field(
         repr=False
     )
 
@@ -169,7 +170,7 @@ class LabelAlgebra:
         return 0
 
     def successor_set(
-        self, existing: Sequence[ParsedLabel], anchor: Optional[object] = None
+        self, existing: Sequence[ParsedLabel], anchor: object | None = None
     ) -> ParsedLabel:
         """The admissible fresh sibling label given the ``existing`` siblings.
 

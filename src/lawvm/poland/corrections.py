@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 from lawvm.poland.amendment_ast import PLSourceSpan
 from lawvm.poland.sources import PolandActMetadata
@@ -29,7 +29,7 @@ class PLSourceCorrection:
     correction_notice_id: str
     target_publication_id: str
     target_manifestation: PLCorrectionManifestation
-    corrected_span: Optional[PLSourceSpan]
+    corrected_span: PLSourceSpan | None
     original_content: str
     corrected_content: str
     source_text: str
@@ -204,7 +204,7 @@ def build_poland_source_correction(
     original_content: str,
     corrected_content: str,
     source_text: str,
-    corrected_span: Optional[PLSourceSpan] = None,
+    corrected_span: PLSourceSpan | None = None,
 ) -> PLSourceCorrection:
     if not original_content or not corrected_content:
         raise ValueError(

@@ -41,7 +41,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Mapping, Optional
+from collections.abc import Mapping
 
 from lawvm.core.interlinks import RenderedTextSpan, legal_interlink_to_row
 from lawvm.core.legal_surface_graph import (
@@ -128,19 +128,19 @@ class OverlayRenderedSpanContext:
       ``source_ref.address``).
     """
 
-    effective_date: Optional[str] = None
+    effective_date: str | None = None
     segment_index: int = 0
-    address: Optional[str] = None
+    address: str | None = None
 
 
 # ── Shared span machinery (reused from the interlink row projection) ──────────
 
 
 def _rendered_text_span(
-    source_ref: Optional[SourceSpanRef],
+    source_ref: SourceSpanRef | None,
     surface_text: str,
-    context: Optional[OverlayRenderedSpanContext],
-) -> Optional[RenderedTextSpan]:
+    context: OverlayRenderedSpanContext | None,
+) -> RenderedTextSpan | None:
     """Build a :class:`RenderedTextSpan` from a node's CHAR anchor, or None.
 
     Mirrors how an interlink row carries its rendered span: a node whose anchor
@@ -174,9 +174,9 @@ def _rendered_text_span(
 
 
 def _shared_span_columns(
-    source_ref: Optional[SourceSpanRef],
+    source_ref: SourceSpanRef | None,
     surface_text: str,
-    context: Optional[OverlayRenderedSpanContext],
+    context: OverlayRenderedSpanContext | None,
 ) -> dict[str, object]:
     """Emit the SAME span columns an interlink row carries for this node.
 
@@ -325,8 +325,8 @@ def _overlay_label(node: SurfaceNode, kind: str) -> str:
 def _overlay_status(
     node: SurfaceNode,
     kind: str,
-    resolution: Optional[SurfaceNode],
-) -> Optional[str]:
+    resolution: SurfaceNode | None,
+) -> str | None:
     """Resolution status for status-bearing kinds; else None.
 
     ``reference`` takes the joined ``reference_resolution``'s ``resolution_status``
@@ -396,7 +396,7 @@ def _links_json(
 def graph_to_overlay_rows(
     graph: LegalSurfaceGraph,
     *,
-    rendered_span_context: Optional[OverlayRenderedSpanContext] = None,
+    rendered_span_context: OverlayRenderedSpanContext | None = None,
 ) -> list[dict[str, object]]:
     """Project the WHOLE graph into ``lawvm_surface_overlays`` rows.
 

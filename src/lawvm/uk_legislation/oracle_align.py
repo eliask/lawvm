@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.uk_legislation.grounding_classification import (
     GROUNDING_CLASSIFICATIONS,
@@ -177,7 +177,7 @@ class UKOracleAlignmentResult:
             raise TypeError("oracle alignment result report must be UKOracleAlignmentReport")
 
 
-def _empty_alignment_report(*, enabled: bool, eid_map: Optional[dict[str, str]]) -> UKOracleAlignmentReport:
+def _empty_alignment_report(*, enabled: bool, eid_map: dict[str, str] | None) -> UKOracleAlignmentReport:
     oracle_values = set((eid_map or {}).values())
     return UKOracleAlignmentReport(
         enabled=enabled,
@@ -381,8 +381,8 @@ def _alignment_report(
 def align_uk_replay_to_oracle_with_report(
     replayed_ir: IRStatute,
     *,
-    eid_map: Optional[dict[str, str]] = None,
-    text_map: Optional[dict[str, str]] = None,
+    eid_map: dict[str, str] | None = None,
+    text_map: dict[str, str] | None = None,
     verbose: bool = False,
 ) -> UKOracleAlignmentResult:
     if not eid_map:
@@ -414,8 +414,8 @@ def align_uk_replay_to_oracle_with_report(
 def align_uk_replay_to_oracle(
     replayed_ir: IRStatute,
     *,
-    eid_map: Optional[dict[str, str]] = None,
-    text_map: Optional[dict[str, str]] = None,
+    eid_map: dict[str, str] | None = None,
+    text_map: dict[str, str] | None = None,
     verbose: bool = False,
 ) -> IRStatute:
     return align_uk_replay_to_oracle_with_report(

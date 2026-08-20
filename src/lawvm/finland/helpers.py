@@ -14,7 +14,7 @@ import functools
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 import datetime as dt
-from typing import List, Literal, Optional, Tuple
+from typing import Literal
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
@@ -141,7 +141,7 @@ def _norm_row_anchor_text(text: str) -> str:
 
 
 @functools.lru_cache(maxsize=8192)
-def _section_sort_key(text: str) -> Tuple[int, str]:
+def _section_sort_key(text: str) -> tuple[int, str]:
     """Return a sort key for a Finnish section/chapter label string.
 
     ``"5a"`` → ``(5, "a")``, ``"10"`` → ``(10, "")``.
@@ -184,8 +184,8 @@ def _normalized_node_text(node: IRNode) -> str:
     return " ".join(irnode_to_text(node).split())
 
 
-def _direct_child_text(node: IRNode, kinds: Tuple[IRNodeKind, ...]) -> str:
-    parts: List[str] = []
+def _direct_child_text(node: IRNode, kinds: tuple[IRNodeKind, ...]) -> str:
+    parts: list[str] = []
     for child in node.children:
         if child.kind in kinds:
             text = _normalized_node_text(child)
@@ -362,7 +362,7 @@ def continues_penal_block(node: IRNode) -> bool:
     return bool(_PENAL_BLOCK_CONTINUATION_RE.match(text))
 
 
-def _previous_item_token(item_norm: str) -> Optional[str]:
+def _previous_item_token(item_norm: str) -> str | None:
     """Return the label that immediately precedes *item_norm* in Finnish item sequences.
 
     Examples: ``"3"`` → ``"2"``, ``"3a"`` → ``"3"``, ``"3b"`` → ``"3a"``, ``"c"`` → ``"b"``.
@@ -388,7 +388,7 @@ def _previous_item_token(item_norm: str) -> Optional[str]:
     return None
 
 
-def _parse_iso_date(value: Optional[str]) -> Optional[dt.date]:
+def _parse_iso_date(value: str | None) -> dt.date | None:
     """Parse an ISO-8601 date string, returning ``None`` on failure."""
     if not value:
         return None
@@ -401,7 +401,7 @@ def _parse_iso_date(value: Optional[str]) -> Optional[dt.date]:
 _FI_ROMAN_RE = re.compile(r"^[ivxIVX]+$")
 
 
-def _roman_label_to_arabic(token: str) -> Optional[str]:
+def _roman_label_to_arabic(token: str) -> str | None:
     """Return the Arabic-string form of a Finnish I/V/X Roman label, or None.
 
     Used by the structural-label normalizers below.  Conservatively gated
@@ -417,7 +417,7 @@ def _roman_label_to_arabic(token: str) -> Optional[str]:
 
 
 @functools.lru_cache(maxsize=8192)
-def _roman_prefixed_label_to_arabic_suffix(token: str) -> Optional[str]:
+def _roman_prefixed_label_to_arabic_suffix(token: str) -> str | None:
     """Normalize compact Roman-prefix labels such as ``iva`` to ``4a``."""
     if not token:
         return None
@@ -677,6 +677,6 @@ def _expand_section_range_tuple(section: str) -> tuple[str, ...]:
     return (section,)
 
 
-def _expand_section_range(section: str) -> List[str]:
+def _expand_section_range(section: str) -> list[str]:
     """Expand a Finnish section range like ``'12―14'`` → ``['12', '13', '14']``."""
     return list(_expand_section_range_tuple(section))

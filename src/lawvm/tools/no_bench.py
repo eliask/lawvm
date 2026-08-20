@@ -62,7 +62,8 @@ The contract test pins the invariant: each registered mapping must produce a
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Mapping
+from typing import TYPE_CHECKING
+from collections.abc import Mapping
 
 from lawvm.core.bench_contract import BenchStatus, BenchUnitResult, check_residue_reconciliation
 from lawvm.tools.section_keys import extract_ir_sections
@@ -830,7 +831,7 @@ def _persist_history(
         history_path = repo_root / "data" / "norway_bench_history.csv"
     distribution = compute_distribution(results)
     timestamp = (
-        _datetime.datetime.now(_datetime.timezone.utc)
+        _datetime.datetime.now(_datetime.UTC)
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z")
@@ -904,7 +905,7 @@ def _run_bench_sweep(
 
     import time
     from concurrent.futures import ProcessPoolExecutor, as_completed
-    from typing import Optional, cast
+    from typing import cast
 
     # Set in the parent so the serial path (workers <= 1) can read it directly.
     _WORKER_DATA_DIR = data_dir
@@ -913,7 +914,7 @@ def _run_bench_sweep(
             return [_no_bench_score_one_worker(row) for row in rows]
 
         total = len(rows)
-        results: list[Optional[BenchUnitResult]] = [None] * total
+        results: list[BenchUnitResult | None] = [None] * total
         t0 = time.time()
         # Pass _init_no_bench_worker as the pool initializer so worker processes
         # receive the data_dir even under forkserver/spawn, where module globals

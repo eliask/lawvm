@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue
 from lawvm.core.candidate_set_coverage import candidate_set_evidence_report

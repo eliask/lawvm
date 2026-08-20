@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional, Tuple
+from typing import TYPE_CHECKING
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
@@ -18,26 +18,26 @@ if TYPE_CHECKING:
 class ElaboratedGroup:
     """Finland elaboration output, ready for frontend-local lowering."""
 
-    muutos_ir: Optional[IRNode]
-    cross_ir: Optional[IRNode]
-    group_ops: Tuple["AmendmentOp", ...]
+    muutos_ir: IRNode | None
+    cross_ir: IRNode | None
+    group_ops: tuple["AmendmentOp", ...]
     remapped_target_norm: str
     slot_assignment: "SubsectionSlotAssignmentResult | None"
-    source_pathologies: Tuple[SourcePathology, ...]
+    source_pathologies: tuple[SourcePathology, ...]
     was_filtered: bool = False
-    payload_surface: Optional["PayloadSurface"] = None
+    payload_surface: "PayloadSurface" | None = None
     payload_completeness: "PayloadCompletenessWitness | None" = None
 
 
 def build_elaborated_group(
-    muutos_ir: Optional[IRNode],
-    cross_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
+    cross_ir: IRNode | None,
     group_ops: list["AmendmentOp"],
     remapped_target_norm: str,
     slot_assignment: "SubsectionSlotAssignmentResult | None",
     source_pathologies: list[SourcePathology] | None = None,
     was_filtered: bool = False,
-    payload_surface: Optional["PayloadSurface"] = None,
+    payload_surface: "PayloadSurface" | None = None,
     payload_completeness: "PayloadCompletenessWitness | None" = None,
 ) -> ElaboratedGroup:
     """Build the Finland-local elaboration carrier from Stage-2 outputs."""

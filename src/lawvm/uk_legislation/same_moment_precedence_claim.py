@@ -46,7 +46,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.core.cross_act_same_moment import (
     BASIS_DEVOLUTION_TERRITORIAL_EXTENT_SPLIT,

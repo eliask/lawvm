@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Sequence
+from typing import ClassVar
+from collections.abc import Sequence
 
 from lawvm.core.claim_surface_manifest import ClaimSurfaceManifest
 from lawvm.core.public_claim_evaluation import (

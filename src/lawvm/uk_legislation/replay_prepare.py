@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePathStep
@@ -50,7 +51,7 @@ class _PreparedInputOperation:
     operation: LegalOperation
 
 
-def _canonicalize_uk_address_aliases(address: Optional[LegalAddress]) -> Optional[LegalAddress]:
+def _canonicalize_uk_address_aliases(address: LegalAddress | None) -> LegalAddress | None:
     """Canonicalize UK-local address aliases before crossing replay/core boundaries."""
     if address is None:
         return None
@@ -102,9 +103,9 @@ def _canonicalize_uk_operation_address_aliases(op: LegalOperation) -> LegalOpera
 def prepare_replay_uk_ops(
     ops: Sequence[LegalOperation],
     *,
-    base_executor: Optional[Any] = None,
+    base_executor: Any | None = None,
     verbose: bool = False,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
 ) -> UKReplayPrepareResult:
     """Normalize replay ops so every UK replay entry point applies the same semantics."""
     prepared_input: list[_PreparedInputOperation] = []

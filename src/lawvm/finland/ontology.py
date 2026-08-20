@@ -26,7 +26,7 @@ Usage
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, FrozenSet, Literal, Tuple
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from lawvm.core.unit_registry import UnitRegistry
@@ -49,7 +49,7 @@ FinlandUnitKind = Literal[
     "subitem",
 ]
 
-ALL_UNIT_KINDS: Tuple[str, ...] = (
+ALL_UNIT_KINDS: tuple[str, ...] = (
     "statute",
     "supplement",
     "part",
@@ -72,7 +72,7 @@ FinlandFacetKind = Literal[
     "repeal_notice",
 ]
 
-ALL_FACET_KINDS: Tuple[str, ...] = (
+ALL_FACET_KINDS: tuple[str, ...] = (
     "title",
     "heading",
     "crossheading",
@@ -109,9 +109,9 @@ class UnitOntologyEntry:
     identity_class: FinlandIdentityClass
     insertion_policy: FinlandInsertionPolicy
     repeal_compacts: bool  # always False for Finland
-    label_series: Tuple[str, ...]  # allowed label series for this kind
-    allowed_parents: Tuple[str, ...]
-    allowed_facets: Tuple[str, ...]
+    label_series: tuple[str, ...]  # allowed label series for this kind
+    allowed_parents: tuple[str, ...]
+    allowed_facets: tuple[str, ...]
     is_amendable: bool
     hierarchy_depth: int
     can_have_heading: bool = False
@@ -122,7 +122,7 @@ class UnitOntologyEntry:
 # UNIT_ONTOLOGY: the canonical table
 # ---------------------------------------------------------------------------
 
-_UNIT_ENTRIES: Tuple[UnitOntologyEntry, ...] = (
+_UNIT_ENTRIES: tuple[UnitOntologyEntry, ...] = (
     UnitOntologyEntry(
         kind="statute",
         fi_name="saados",
@@ -270,7 +270,7 @@ UNIT_ONTOLOGY: dict[str, UnitOntologyEntry] = {e.kind: e for e in _UNIT_ENTRIES}
 # HIERARCHY_ORDER: canonical depth ordering
 # ---------------------------------------------------------------------------
 
-HIERARCHY_ORDER: Tuple[str, ...] = tuple(e.kind for e in _UNIT_ENTRIES)
+HIERARCHY_ORDER: tuple[str, ...] = tuple(e.kind for e in _UNIT_ENTRIES)
 
 
 # ---------------------------------------------------------------------------
@@ -282,7 +282,7 @@ def is_legal_unit(kind: str) -> bool:
     return kind in UNIT_ONTOLOGY
 
 
-def parent_kinds(kind: str) -> Tuple[str, ...]:
+def parent_kinds(kind: str) -> tuple[str, ...]:
     """Return the allowed parent unit kinds for *kind*.
 
     Returns an empty tuple for ``statute`` or unknown kinds.
@@ -309,7 +309,7 @@ def hierarchy_depth(kind: str) -> int:
     return entry.hierarchy_depth if entry is not None else -1
 
 
-def allowed_label_series(kind: str) -> Tuple[str, ...]:
+def allowed_label_series(kind: str) -> tuple[str, ...]:
     """Return the label series allowed for *kind*."""
     entry = UNIT_ONTOLOGY.get(kind)
     return entry.label_series if entry is not None else ()
@@ -340,7 +340,7 @@ def to_unit_registry() -> "UnitRegistry":
     }
 
     # Only emit kinds present in the current FINLAND_REGISTRY
-    _EMIT_KINDS: FrozenSet[str] = frozenset({
+    _EMIT_KINDS: frozenset[str] = frozenset({
         "part", "chapter", "section", "subsection",
         "item", "subitem", "supplement",
     })

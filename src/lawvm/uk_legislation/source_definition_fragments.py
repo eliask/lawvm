@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -145,8 +145,8 @@ _SOURCE_DEFINITION_CONTEXT_RE = compile_classifier_regex(
 def _has_definition_entry_context(
     *,
     text: str,
-    source_root: Optional[ET._Element],
-    extracted_el: Optional[ET._Element],
+    source_root: ET._Element | None,
+    extracted_el: ET._Element | None,
 ) -> bool:
     """Require source-owned definition-list context for a bare entry repeal.
 
@@ -169,9 +169,9 @@ def _has_definition_entry_context(
 def source_definition_entry_text_fragments(
     *,
     effect_type: str,
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element] = None,
-    extracted_el: Optional[ET._Element] = None,
+    extracted_text: str | None,
+    source_root: ET._Element | None = None,
+    extracted_el: ET._Element | None = None,
 ) -> tuple[dict[str, str], ...]:
     """Parse direct source formulas that edit a named definition entry.
 
@@ -504,7 +504,7 @@ def source_definition_entry_text_fragments(
 
 def _source_definition_parent_prefix_before_payload(
     parent: ET._Element,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> str:
     """Collect the parent instruction without prior carried payload rows.
 
@@ -584,7 +584,7 @@ _UK_DEFINITION_CHILD_TEXT_OMISSION_RE = re.compile(
 def _has_following_words_repeal_instruction(
     normalized_text: str,
     *,
-    lowered_text: Optional[str] = None,
+    lowered_text: str | None = None,
 ) -> bool:
     """Match the fixed parent instruction without scanning large text by regex."""
     lowered = normalized_text.lower() if lowered_text is None else lowered_text
@@ -614,10 +614,10 @@ def _has_following_words_repeal_instruction(
 class UKDefinitionTextPatchLowering:
     target: LegalAddress
     curr_action: str
-    content_ir: Optional[dict[str, Any]]
-    fragment_subs: Optional[list[dict[str, str]]]
-    op_text_match: Optional[str]
-    op_text_replacement: Optional[str]
+    content_ir: dict[str, Any] | None
+    fragment_subs: list[dict[str, str]] | None
+    op_text_match: str | None
+    op_text_replacement: str | None
 
 
 @dataclass(frozen=True)
@@ -657,10 +657,10 @@ def _source_definition_child_range_payloads(payload: str) -> tuple[dict[str, str
 
 def source_definition_child_range_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Parse same-label definition-child range substitutions into text patches."""
     if extracted_el is None or _tag(extracted_el) not in {"P1", "P2", "P3", "P4"}:
         return None
@@ -758,7 +758,7 @@ def _clean_pseudo_definition_target_label(label: str) -> str:
     return str(label or "").strip().strip("\"'“”‘’").strip()
 
 
-def _pseudo_definition_base_target(target: LegalAddress) -> Optional[LegalAddress]:
+def _pseudo_definition_base_target(target: LegalAddress) -> LegalAddress | None:
     pseudo_index = next(
         (
             index
@@ -792,7 +792,7 @@ class _PseudoDefinitionChildTargetParts(NamedTuple):
 
 def _pseudo_definition_child_target_parts(
     target: LegalAddress,
-) -> Optional[_PseudoDefinitionChildTargetParts]:
+) -> _PseudoDefinitionChildTargetParts | None:
     pseudo_index = next(
         (
             index
@@ -881,7 +881,7 @@ def _source_range_definition_entry_insert_fragment(
     row_text: str,
     *,
     metadata_terms: tuple[str, ...],
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     normalized = " ".join(str(row_text or "").split()).strip()
     if not normalized:
         return None
@@ -911,7 +911,7 @@ def _source_range_definition_entry_list_end_fragment(
     metadata_terms: tuple[str, ...],
     source_row_id: str,
     rule_id: str = UK_SOURCE_RANGE_DEFINITION_ENTRY_LIST_END_INSERT_RULE_ID,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     normalized = " ".join(str(row_text or "").split()).strip()
     if not normalized:
         return None
@@ -938,7 +938,7 @@ def direct_definition_entry_list_end_fragment(
     *,
     row_text: str,
     source_row_id: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Parse a direct source row that inserts definition entries at list end."""
     return _source_range_definition_entry_list_end_fragment(
         row_text,
@@ -952,7 +952,7 @@ def _metadata_pseudo_definition_entry_insert_fragment(
     row_text: str,
     *,
     metadata_terms: tuple[str, ...],
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     normalized = " ".join(str(row_text or "").split()).strip()
     if not normalized:
         return None
@@ -985,10 +985,10 @@ def lower_metadata_pseudo_definition_entry_insertions(
     action: str,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[UKPseudoDefinitionEntryRangeTextPatches]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> UKPseudoDefinitionEntryRangeTextPatches | None:
     """Lower one pseudo-definition entry target with an explicit source anchor."""
     if action != "insert":
         return None
@@ -1061,10 +1061,10 @@ def lower_metadata_pseudo_definition_entry_range_insertions(
     action: str,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[UKPseudoDefinitionEntryRangeTextPatches]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> UKPseudoDefinitionEntryRangeTextPatches | None:
     """Lower source-range pseudo-definition inserts with explicit row anchors."""
     if action != "insert":
         return None
@@ -1227,10 +1227,10 @@ def lower_metadata_pseudo_definition_child_substitution(
     action: str,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[UKPseudoDefinitionChildTextPatch]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> UKPseudoDefinitionChildTextPatch | None:
     """Lower feed pseudo-definition child replacements into bounded text patches."""
     if action != "replace":
         return None
@@ -1294,9 +1294,9 @@ def refine_source_definition_child_target(
     target: LegalAddress,
     fragment: dict[str, str],
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalAddress:
     refined_target = _source_definition_child_refined_target(
         target=target,
@@ -1335,14 +1335,14 @@ def append_source_definition_fragment_observations(
     effect: UKEffectRecord,
     target: LegalAddress,
     target_ref: str,
-    fragment_subs: Optional[list[dict[str, Any]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    fragment_subs: list[dict[str, Any]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
     op_text_end_occurrence: int,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     for source_definition_fragment in fragment_subs or []:
         source_definition_rule_id = str(source_definition_fragment.get("rule_id") or "")
@@ -1645,7 +1645,7 @@ def _is_appropriate_place_instruction_prefix_token(token: str) -> bool:
     )
 
 
-def _strip_appropriate_place_definition_entry_instruction(text: str) -> Optional[str]:
+def _strip_appropriate_place_definition_entry_instruction(text: str) -> str | None:
     """Return body when a child payload embeds an unsupported appropriate-place instruction."""
     normalized = " ".join((text or "").split()).strip()
     if not normalized:
@@ -1709,7 +1709,7 @@ _UK_MULTIPLE_DEFINITION_ENTRY_TAIL_RE = compile_classifier_regex(
 
 def parse_uk_appropriate_place_definition_entry(
     text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Parse one complete UK appropriate-place definition insertion.
 
     The source formula supplies the definition payload but deliberately omits
@@ -1952,10 +1952,10 @@ def _looks_like_appropriate_place_definition_entry_insert_text(text: str) -> boo
 
 def _source_parent_appropriate_place_definition_entry_insert_context(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Detect parent-owned appropriate-place definition entry insertions.
 
     The extracted payload may be only the definition entry, while the parent
@@ -2005,10 +2005,10 @@ def _source_parent_appropriate_place_definition_entry_insert_context(
 
 def _source_parent_definition_entry_insert_fragment(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     inserted: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Parse an appropriate-place definition entry from a carried payload.
 
     CLML often puts the operative formula on the parent ``P1para`` and leaves
@@ -2166,7 +2166,7 @@ def _source_definition_term_from_substitution_formula(text: str) -> str:
         start = formula_index + 1
 
 
-def _previous_same_parent_structural_sibling(el: ET._Element) -> Optional[ET._Element]:
+def _previous_same_parent_structural_sibling(el: ET._Element) -> ET._Element | None:
     parent = el.getparent()
     if parent is None:
         return None
@@ -2181,7 +2181,7 @@ def _previous_same_parent_structural_sibling(el: ET._Element) -> Optional[ET._El
 
 
 def _nearest_id_bearing_ancestor(el: ET._Element) -> str:
-    current: Optional[ET._Element] = el.getparent()
+    current: ET._Element | None = el.getparent()
     while current is not None:
         source_id = current.get("id")
         if source_id:
@@ -2192,8 +2192,8 @@ def _nearest_id_bearing_ancestor(el: ET._Element) -> str:
 
 def _source_carried_deictic_definition_entry_insert(
     *,
-    extracted_el: Optional[ET._Element],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+) -> dict[str, str] | None:
     """Resolve ``after that definition`` from an immediate same-parent sibling."""
     if extracted_el is None:
         return None
@@ -2234,10 +2234,10 @@ def _source_carried_deictic_definition_entry_insert(
 
 def _fragment_substitution_source_carried_definition_child_at_end_insert(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve BlockAmendment payloads inserted at the end of a carried definition child."""
     if extracted_el is None or _tag(extracted_el) not in {"BlockAmendment", "InlineAmendment"}:
         return None
@@ -2274,7 +2274,7 @@ def _fragment_substitution_source_carried_definition_child_at_end_insert(
 def _previous_source_sibling_label(
     *,
     parent: ET._Element,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> str:
     children = list(parent)
     extracted_id = extracted_el.get("id") if extracted_el is not None else None
@@ -2288,10 +2288,10 @@ def _previous_source_sibling_label(
 
 def _fragment_substitution_source_carried_definition_child_insert(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve definition-child insertions whose child row says only "that paragraph"."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -2334,10 +2334,10 @@ def _fragment_substitution_source_carried_definition_child_insert(
 
 def _fragment_substitution_source_carried_definition_child_text_omission(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve definition-child word omissions whose parent supplies the term."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -2381,16 +2381,16 @@ def lower_source_carried_definition_child_text_omission(
     *,
     effect: UKEffectRecord,
     curr_action: str,
-    content_ir: Optional[dict[str, Any]],
-    fragment_subs: Optional[list[dict[str, str]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    content_ir: dict[str, Any] | None,
+    fragment_subs: list[dict[str, str]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKDefinitionTextPatchLowering:
     detail = (
         _fragment_substitution_source_carried_definition_child_text_omission(
@@ -2452,16 +2452,16 @@ def lower_source_carried_definition_child_at_end_insert(
     *,
     effect: UKEffectRecord,
     curr_action: str,
-    content_ir: Optional[dict[str, Any]],
-    fragment_subs: Optional[list[dict[str, str]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    content_ir: dict[str, Any] | None,
+    fragment_subs: list[dict[str, str]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKDefinitionTextPatchLowering:
     detail = (
         _fragment_substitution_source_carried_definition_child_at_end_insert(
@@ -2532,10 +2532,10 @@ def lower_source_carried_definition_child_at_end_insert(
 
 def _fragment_substitution_source_carried_definition_entry_insert(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve definition-entry insertions whose payload omits the parent anchor."""
     inserted = " ".join((extracted_text or "").split()).strip()
     payload_rule_ids: list[str] = []
@@ -2614,10 +2614,10 @@ def _fragment_substitution_source_carried_definition_entry_insert(
 
 def _fragment_substitution_source_carried_definition_entry_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve definition substitutions whose block payload omits the old term."""
     replacement = " ".join((extracted_text or "").split()).strip()
     if _looks_like_appropriate_place_definition_entry_insert_text(replacement):
@@ -2668,10 +2668,10 @@ def _fragment_substitution_source_carried_definition_entry_substitution(
 
 def _fragment_substitution_source_carried_following_words_repeal(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve block payloads whose parent says the following words are repealed."""
     original = " ".join((extracted_text or "").split()).strip()
     if not original or _SOURCE_CARRIED_FRAGMENT_ACTION_RE.search(original):
@@ -2705,10 +2705,10 @@ def _fragment_substitution_source_carried_following_words_repeal(
 
 def _fragment_substitution_source_carried_after_quoted_anchor_insert(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve block payloads whose parent instruction gives the after-anchor."""
     inserted = " ".join((extracted_text or "").split()).strip()
     if not inserted:
@@ -2762,10 +2762,10 @@ def _fragment_substitution_source_carried_after_quoted_anchor_insert(
 
 def _fragment_substitution_source_carried_quoted_text_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve block payloads whose parent instruction gives the quoted preimage."""
     if extracted_el is None or _tag(extracted_el) not in {"BlockAmendment", "InlineAmendment"}:
         return None

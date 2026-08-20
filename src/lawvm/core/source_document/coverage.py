@@ -18,7 +18,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping, Tuple, override
+from typing import override
+from collections.abc import Mapping
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
@@ -159,9 +160,9 @@ class CoverageReport:
     """
 
     scope_pages: int
-    owned_pages: Tuple[int, ...]
-    residual_pages: Tuple[int, ...]
-    blocked_pages: Tuple[int, ...]
+    owned_pages: tuple[int, ...]
+    residual_pages: tuple[int, ...]
+    blocked_pages: tuple[int, ...]
     residual_count_by_family: Mapping[str, int]
     page_coverage_ratio: float
     owned_node_count: int
@@ -170,9 +171,9 @@ class CoverageReport:
 
 def coverage_report(
     root: SourceDocumentNode,
-    residuals: Tuple[Residual, ...],
+    residuals: tuple[Residual, ...],
     page_count: int,
-    quality_issues: Tuple[QualityIssue, ...] = (),
+    quality_issues: tuple[QualityIssue, ...] = (),
 ) -> CoverageReport:
     """Compute the coverage + partition metric over one ingest result."""
     residual_rows = require_typed_sequence(
@@ -242,7 +243,7 @@ def _looks_like_footnote_marker_leak(text: str) -> bool:
     return bool(prefix) and prefix[:-1].isdigit() and prefix[-1].isalpha()
 
 
-def detect_quality_issues(root: SourceDocumentNode) -> Tuple[QualityIssue, ...]:
+def detect_quality_issues(root: SourceDocumentNode) -> tuple[QualityIssue, ...]:
     """Scan owned body content for low-fidelity deterministic-extraction artifacts.
 
     Findings only (§1.11): never authorize state. String-based detectors (§2.4)

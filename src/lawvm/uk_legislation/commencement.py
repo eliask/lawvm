@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import IRNode, IRStatute
@@ -158,8 +159,8 @@ def _nodes_matching_address(
     path: TreePath,
     depth: int = 0,
     *,
-    observations_out: Optional[list[dict[str, Any]]] = None,
-    effect: Optional["UKEffectRecord"] = None,
+    observations_out: list[dict[str, Any]] | None = None,
+    effect: "UKEffectRecord" | None = None,
     source_ref: str = "",
 ) -> list[IRNode]:
     """Walk an IR node list and return nodes that match the LegalAddress path.
@@ -180,7 +181,7 @@ def _nodes_matching_address(
     # Remove transparent kinds from accepted set: a p1group with label=None
     # should never match an addr_label like '1'.
     non_transparent_accepted = _non_transparent_commencement_kinds(addr_kind)
-    unique_unnumbered_schedule: Optional[IRNode] = None
+    unique_unnumbered_schedule: IRNode | None = None
     if addr_kind == "schedule" and not str(addr_label or "").strip():
         schedule_candidates = [
             node
@@ -295,7 +296,7 @@ def commencement_eid_set(
     statute_ir: IRStatute,
     *,
     applicability_mode: str = "effective_date_plus_feed_applied",
-    observations_out: Optional[list[dict[str, Any]]] = None,
+    observations_out: list[dict[str, Any]] | None = None,
 ) -> set[str]:
     """Return the set of EIDs that have been brought into force.
 

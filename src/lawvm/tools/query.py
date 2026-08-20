@@ -18,7 +18,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import argparse
@@ -32,24 +32,24 @@ if TYPE_CHECKING:
 class ArtifactGraph:
     """Lightweight in-memory view of a serialized lawvm build artifact."""
     meta: dict[str, Any]
-    statute_meta: Dict[str, dict[str, Any]]
-    amendment_index: Dict[str, List[str]]
+    statute_meta: dict[str, dict[str, Any]]
+    amendment_index: dict[str, list[str]]
     citations: list[dict[str, Any]]         # raw dicts from citations.jsonl
     delegations: list[dict[str, Any]]       # raw dicts from delegations.jsonl
 
-    def reverse_citations(self, sid: str) -> List[dict[str, Any]]:
+    def reverse_citations(self, sid: str) -> list[dict[str, Any]]:
         return [c for c in self.citations if c.get("target_statute_id") == sid]
 
-    def delegations_for(self, sid: str, section: str = "") -> List[dict[str, Any]]:
+    def delegations_for(self, sid: str, section: str = "") -> list[dict[str, Any]]:
         edges = [d for d in self.delegations if d.get("statute_id") == sid]
         if section:
             edges = [d for d in edges if d.get("section") == section]
         return edges
 
-    def affecting_acts(self, sid: str) -> List[str]:
+    def affecting_acts(self, sid: str) -> list[str]:
         return list(self.amendment_index.get(sid, []))
 
-    def silent_breakage(self, sid: str, target_section: str = "") -> List[dict[str, Any]]:
+    def silent_breakage(self, sid: str, target_section: str = "") -> list[dict[str, Any]]:
         edges = [c for c in self.citations
                  if c.get("target_statute_id") == sid and c.get("edge_type") == "CITES"]
         if target_section:
@@ -66,28 +66,28 @@ class ArtifactGraph:
             for e in edges
         ]
 
-    def breakage_report(self, changed_statutes: List[str]) -> List[dict[str, Any]]:
+    def breakage_report(self, changed_statutes: list[str]) -> list[dict[str, Any]]:
         """Push-based: given a list of recently-changed statute IDs, return all
         citation edges potentially invalidated by those changes."""
-        results: List[dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         for sid in changed_statutes:
             for row in self.silent_breakage(sid):
                 results.append({"changed_statute": sid, **row})
         return results
 
-    def targets_of_act(self, act_id: str) -> List[str]:
+    def targets_of_act(self, act_id: str) -> list[str]:
         """Return all statute IDs that act_id has amended (reverse amendment_index)."""
         return sorted(
             parent for parent, amenders in self.amendment_index.items()
             if act_id in amenders
         )
 
-    def issued_under(self, sid: str) -> List[dict[str, Any]]:
+    def issued_under(self, sid: str) -> list[dict[str, Any]]:
         """Return decrees (asetukset) issued under sid (ISSUED_UNDER edges targeting sid)."""
         return [c for c in self.citations
                 if c.get("target_statute_id") == sid and c.get("edge_type") == "ISSUED_UNDER"]
 
-    def eu_refs(self, sid: str) -> List[dict[str, Any]]:
+    def eu_refs(self, sid: str) -> list[dict[str, Any]]:
         """Return EU cross-reference edges sourced from sid (FI→EU)."""
         return [c for c in self.citations
                 if c.get("source_statute_id") == sid
@@ -99,7 +99,7 @@ class ArtifactGraph:
         text = (clause.get("match_text", "") + " " + clause.get("quote", "")).lower()
         return any(p in text for p in ["voidaan", " voi ", " saa ", "tarvittaessa"])
 
-    def missing_decrees(self, sids: List[str]) -> List[dict[str, Any]]:
+    def missing_decrees(self, sids: list[str]) -> list[dict[str, Any]]:
         """For each statute in sids, return mandatory delegation clauses with no ISSUED_UNDER decree.
 
         "Mandatory" = not permissive (no voidaan/voi/saa/tarvittaessa in clause text).
@@ -249,7 +249,7 @@ def _print_meta(ag: ArtifactGraph) -> None:
           f"amendment_links={sum(len(v) for v in ag.amendment_index.values())}")
 
 
-def _parse_year(sid: str) -> Optional[int]:
+def _parse_year(sid: str) -> int | None:
     """Extract enactment year from statute ID like '2002/738-000' or '1734/1-000'."""
     try:
         return int(sid.split("/")[0])
@@ -278,10 +278,10 @@ def _print_corpus_stats(ag: ArtifactGraph) -> None:
     from collections import defaultdict
 
     # statute_id → amendment count
-    amend_count: Dict[str, int] = {sid: len(v) for sid, v in ag.amendment_index.items()}
+    amend_count: dict[str, int] = {sid: len(v) for sid, v in ag.amendment_index.items()}
 
     # Group by (decade, type)
-    by_decade_type: Dict[str, Dict[str, List[int]]] = defaultdict(lambda: defaultdict(list))
+    by_decade_type: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
     for sid, info in ag.statute_meta.items():
         year = _parse_year(sid)
         if year is None:
@@ -292,7 +292,7 @@ def _print_corpus_stats(ag: ArtifactGraph) -> None:
         by_decade_type[decade][stype].append(n_amend)
 
     # Aggregate across all types for totals
-    totals: Dict[str, List[int]] = defaultdict(list)
+    totals: dict[str, list[int]] = defaultdict(list)
     for decade, by_type in by_decade_type.items():
         for counts in by_type.values():
             totals[decade].extend(counts)
@@ -316,7 +316,7 @@ def _print_corpus_stats(ag: ArtifactGraph) -> None:
         print(f"{decade:<8}  {n:>6}  {zero:>7} ({zero*100//n:>2}%)  {avg:>9.1f}  {mx:>9}")
 
     # Type breakdown across all decades
-    all_by_type: Dict[str, List[int]] = defaultdict(list)
+    all_by_type: dict[str, list[int]] = defaultdict(list)
     for by_type in by_decade_type.values():
         for stype, counts in by_type.items():
             all_by_type[stype].extend(counts)

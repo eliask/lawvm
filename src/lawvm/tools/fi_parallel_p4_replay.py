@@ -32,7 +32,7 @@ import json
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_address_align import _normalize_label
@@ -125,7 +125,7 @@ def _resolve_normalized_path(ir_root: Any, target_address: str) -> tuple[tuple[s
     ]
     target = [(k, _normalize_label(l)) for k, l in parts]
 
-    def _walk(node: Any, depth: int, path: list[tuple[str, str]]) -> Optional[list[tuple[str, str]]]:
+    def _walk(node: Any, depth: int, path: list[tuple[str, str]]) -> list[tuple[str, str]] | None:
         if depth >= len(target):
             return list(path)
         want_kind, want_label = target[depth]
@@ -148,10 +148,10 @@ def _resolve_normalized_path(ir_root: Any, target_address: str) -> tuple[tuple[s
     return tuple(found) if found else ()
 
 
-def _node_at(ir_root: Any, path: tuple[tuple[str, str], ...]) -> Optional[Any]:
+def _node_at(ir_root: Any, path: tuple[tuple[str, str], ...]) -> Any | None:
     node: Any = ir_root
     for kind, label in path:
-        match: Optional[Any] = None
+        match: Any | None = None
         for child in node.children:
             if str(child.kind) == kind and (child.label or "") == label:
                 match = child
@@ -162,7 +162,7 @@ def _node_at(ir_root: Any, path: tuple[tuple[str, str], ...]) -> Optional[Any]:
     return node
 
 
-def _resolve_payload_node(ir_root: Any, kind: str, normalized_label: str) -> Optional[Any]:
+def _resolve_payload_node(ir_root: Any, kind: str, normalized_label: str) -> Any | None:
     """Find the payload node for the target's final part anywhere in the tree.
 
     The amender's payload section lives in the amendment act's OWN drafting
@@ -171,7 +171,7 @@ def _resolve_payload_node(ir_root: Any, kind: str, normalized_label: str) -> Opt
     any depth — never by assuming the target's chapter context.
     """
 
-    def _find(node: Any) -> Optional[Any]:
+    def _find(node: Any) -> Any | None:
         for child in node.children:
             if str(child.kind) == kind and _normalize_label(child.label or "") == normalized_label:
                 return child

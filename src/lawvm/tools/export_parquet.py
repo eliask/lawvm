@@ -26,7 +26,7 @@ import warnings
 from collections import Counter
 from concurrent.futures import as_completed
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple, cast
+from typing import Any, Literal, cast
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 # Suppress chatty projection warnings during bulk export
@@ -47,7 +47,7 @@ def _oracle_lookup_failed_finding(
     statute_id: str,
     rule_id: str,
     exc: Exception,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Retain an oracle lookup failure instead of treating it as empty text."""
     return {
         "statute_id": statute_id,
@@ -78,7 +78,7 @@ def _projection_failure_result(
     statute_id: str,
     amendment_count: int,
     exc: Exception,
-) -> Dict[str, List[Dict[str, Any]]]:
+) -> dict[str, list[dict[str, Any]]]:
     """Retain a failed statute as a typed projection result.
 
     A projection worker is a reporting lane, not a license to drop its input.
@@ -136,7 +136,7 @@ def _default_corpus_path() -> str:
     return str(lawvm_dir / ".tmp" / "batch_test_list.csv")
 
 
-def _load_corpus(corpus_path: str) -> List[Tuple[int, str]]:
+def _load_corpus(corpus_path: str) -> list[tuple[int, str]]:
     """Load corpus CSV. Format: N,YEAR/NUM (N = amendment count).
 
     Special value ``corpus_path == "all"`` bypasses the CSV file and
@@ -167,7 +167,7 @@ def _load_corpus(corpus_path: str) -> List[Tuple[int, str]]:
     return result
 
 
-def _section_diff_failed_finding(statute_id: str, exc: Exception) -> Dict[str, Any]:
+def _section_diff_failed_finding(statute_id: str, exc: Exception) -> dict[str, Any]:
     """Diagnostic row for section projection failures.
 
     Export projection is a reporting phase: a section diff failure should not
@@ -193,7 +193,7 @@ def _section_diff_failed_finding(statute_id: str, exc: Exception) -> Dict[str, A
 def _projection_finding_emission_failed_finding(
     statute_id: str,
     exc: Exception,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Keep a section-finding emission failure visible in the evidence lane."""
     return {
         "statute_id": statute_id,
@@ -213,10 +213,10 @@ def _projection_finding_emission_failed_finding(
 
 def _emit_section_diff_findings(
     statute_id: str,
-    section_rows: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
+    section_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     """Derive lightweight section findings from already-projected rows."""
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     for sec_row in section_rows:
         diff_kind = sec_row.get("diff_kind", "")
         if diff_kind in ("identical", "missing", "unknown"):
@@ -243,7 +243,7 @@ def _project_one_statute(
     statute_id: str,
     amendment_count: int,
     mode: str = "official_consolidation",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Compute all projection rows for one statute.
 
     Returns a dict with keys: statute, sections, findings, ops.
@@ -260,7 +260,7 @@ def _project_one_statute(
         reconcile_unique_unscoped_aliases,
     )
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "statute": [],
         "sections": [],
         "findings": [],
@@ -386,7 +386,7 @@ def _project_one_statute(
                 else None
             )
             is_purpose_section = bool(telos_result and telos_result.is_purpose_section)
-            purpose_text_snippet: Optional[str] = (
+            purpose_text_snippet: str | None = (
                 telos_result.purpose_text_snippet if telos_result is not None else None
             )
 
@@ -456,7 +456,7 @@ def _project_one_statute(
     return result
 
 
-def _project_worker(args: Tuple[int, str, str]) -> Tuple[str, Dict[str, Any], float]:
+def _project_worker(args: tuple[int, str, str]) -> tuple[str, dict[str, Any], float]:
     """Worker for parallel projection — takes (amendment_count, statute_id, mode)."""
     amendment_count, statute_id, mode = args
     t0 = time.time()
@@ -476,7 +476,7 @@ def _project_worker(args: Tuple[int, str, str]) -> Tuple[str, Dict[str, Any], fl
 # JSONL writer
 # ---------------------------------------------------------------------------
 
-def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
     """Write rows as JSONL, return count written."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -507,9 +507,9 @@ def _attach_compile_metadata(table: Any, compile_metadata: Any) -> Any:
 def _projection_coverage(
     *,
     table_name: str,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     corpus_size: int,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build the ``projection_coverage`` leaf for one projection table.
 
     Rank-21 fix (projection plane, silent_drop): the export shipped parquet
@@ -530,7 +530,7 @@ def _projection_coverage(
     """
     distinct_statutes = {r.get("statute_id", "") for r in rows}
     distinct_statutes.discard("")
-    leaf: Dict[str, Any] = {
+    leaf: dict[str, Any] = {
         "universe_kind": "corpus_statute_set",
         "address_source": "export_projections.corpus",
         "corpus_size": corpus_size,
@@ -548,7 +548,7 @@ def _projection_coverage(
     return leaf
 
 
-def _attach_projection_coverage(table: Any, coverage: Dict[str, Any]) -> Any:
+def _attach_projection_coverage(table: Any, coverage: dict[str, Any]) -> Any:
     """Attach the ``projection_coverage`` leaf to a pyarrow Table's metadata.
 
     Written under the ``lawvm.projection_coverage`` schema-metadata key as JSON
@@ -639,8 +639,8 @@ def _projection_arrow_schema(pa: Any, table_name: str) -> Any:
 
 
 def _rows_for_projection_schema(
-    rows: List[Dict[str, Any]], schema: Any, *, table_name: str
-) -> List[Dict[str, Any]]:
+    rows: list[dict[str, Any]], schema: Any, *, table_name: str
+) -> list[dict[str, Any]]:
     """Validate row keys and fill declared nullable fields before serialization."""
     expected = {field.name for field in schema}
     optional = (
@@ -656,7 +656,7 @@ def _rows_for_projection_schema(
         if table_name == "findings"
         else set()
     )
-    normalized: List[Dict[str, Any]] = []
+    normalized: list[dict[str, Any]] = []
     for index, row in enumerate(rows):
         actual = set(row)
         extra = sorted(actual - expected)
@@ -682,10 +682,10 @@ def _rows_for_projection_schema(
 
 def _try_write_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     compile_metadata: Any = None,
     *,
-    coverage: Optional[Dict[str, Any]] = None,
+    coverage: dict[str, Any] | None = None,
 ) -> bool:
     """Try to write rows as Parquet with optional compile metadata. Returns True if ok.
 
@@ -730,11 +730,11 @@ def _try_write_parquet(
 
 def export_projections(
     *,
-    corpus_path: Optional[str] = None,
+    corpus_path: str | None = None,
     data_dir: str = ".tmp/projections",
     workers: int = 0,
     mode: str = "official_consolidation",
-    limit: Optional[int] = None,
+    limit: int | None = None,
     use_parquet: bool = True,
     include_refs: bool = False,
     include_actors: bool = False,
@@ -746,13 +746,13 @@ def export_projections(
     include_sections_text: bool = False,
     include_repealed_by_candidates: bool = False,
     include_reference_successors: bool = False,
-    reference_successor_edges_path: Optional[str] = None,
-    reference_successor_promotion_claims_path: Optional[str] = None,
-    reference_successor_as_of: Optional[str] = None,
-    he_farchive: Optional[str] = None,
-    he_data_dir: Optional[str] = None,
-    compile_metadata: Optional[Any] = None,
-) -> Dict[str, int]:
+    reference_successor_edges_path: str | None = None,
+    reference_successor_promotion_claims_path: str | None = None,
+    reference_successor_as_of: str | None = None,
+    he_farchive: str | None = None,
+    he_data_dir: str | None = None,
+    compile_metadata: Any | None = None,
+) -> dict[str, int]:
     """Export corpus projections to JSONL (and optionally Parquet).
 
     Returns dict of table name to row count.
@@ -775,10 +775,10 @@ def export_projections(
     print(f"Exporting projections for {total} statutes to {out}/")
 
     # Collect all rows
-    all_statutes: List[Dict[str, Any]] = []
-    all_sections: List[Dict[str, Any]] = []
-    all_findings: List[Dict[str, Any]] = []
-    all_ops: List[Dict[str, Any]] = []
+    all_statutes: list[dict[str, Any]] = []
+    all_sections: list[dict[str, Any]] = []
+    all_findings: list[dict[str, Any]] = []
+    all_ops: list[dict[str, Any]] = []
 
     if workers <= 0:
         import os
@@ -848,7 +848,7 @@ def export_projections(
                 print(f"  [{i}/{total}] last: {sid} ({elapsed:.1f}s)")
 
     # Write JSONL (always — DuckDB can read JSONL via read_json_auto)
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     counts["statutes"] = _write_jsonl(out / "statutes.jsonl", all_statutes)
     counts["sections"] = _write_jsonl(out / "sections.jsonl", all_sections)
     counts["findings"] = _write_jsonl(out / "findings.jsonl", all_findings)
@@ -859,7 +859,7 @@ def export_projections(
     # all-provision clean. Written both into the parquet schema metadata (below)
     # and as a ``{name}.coverage.json`` sidecar so it is visible even for the
     # always-written JSONL bodies (and when pyarrow is absent).
-    coverage_by_table: Dict[str, Dict[str, Any]] = {}
+    coverage_by_table: dict[str, dict[str, Any]] = {}
     for name, rows in [
         ("statutes", all_statutes),
         ("sections", all_sections),

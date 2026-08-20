@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, Optional, cast
+from typing import cast
 
 from lawvm.core.ir import (
     IRNode,
@@ -54,8 +54,8 @@ class ChapterPayloadOwnershipRequest:
     """Inputs for the chapter-payload-owned section disposition decision."""
 
     label: str
-    amend_chapter_label: Optional[str]
-    amend_part_label: Optional[str]
+    amend_chapter_label: str | None
+    amend_part_label: str | None
     guards: UncoveredRecoveryGuards
     section_present_in_chapter: bool
     future_repealed: bool
@@ -93,7 +93,7 @@ class PreGuardVerdict:
     """Outcome of the uncovered-candidate pre-guard filter phase."""
 
     proceed: bool
-    skip_reason: Optional[str]
+    skip_reason: str | None
     with_part: bool
 
     def __post_init__(self) -> None:
@@ -108,11 +108,11 @@ class PreGuardRequest:
     """Inputs for the uncovered-candidate pre-resolution guard phase."""
 
     label: str
-    amend_chapter_label: Optional[str]
-    amend_part_label: Optional[str]
+    amend_chapter_label: str | None
+    amend_part_label: str | None
     guards: UncoveredRecoveryGuards
     already_recovered: bool
-    moved_section_destinations: Dict[str, str]
+    moved_section_destinations: dict[str, str]
     bp_assignments: object
 
 
@@ -154,8 +154,8 @@ class UncoveredRopDraft:
 
     op_type: OpType
     target_label: str
-    target_chapter: Optional[str]
-    target_part: Optional[str]
+    target_chapter: str | None
+    target_part: str | None
     muutos_ir: IRNode
     op_id: str
     cross_ir: IRNode | None = None
@@ -173,8 +173,8 @@ class ExistingSectionCandidate:
     sec_ir: IRNode
     cross_ir: IRNode | None
     label: str
-    amend_chapter_label: Optional[str]
-    amend_part_label: Optional[str]
+    amend_chapter_label: str | None
+    amend_part_label: str | None
     cross_chapter: bool
 
 
@@ -185,15 +185,15 @@ class NewSectionCandidate:
     sec_ir: IRNode
     cross_ir: IRNode | None
     label: str
-    amend_chapter_label: Optional[str]
-    amend_part_label: Optional[str]
+    amend_chapter_label: str | None
+    amend_part_label: str | None
 
 
 def build_uncovered_rop(
     draft: UncoveredRopDraft,
     *,
     amendment_id: str,
-    op_source: Optional[OperationSource],
+    op_source: OperationSource | None,
 ) -> ResolvedOp:
     """Build a ResolvedOp for an uncovered-body section operation."""
     target_address = LegalAddress(
@@ -295,7 +295,7 @@ def section_heading_text(node: IRNode) -> str:
     return " ".join(irnode_to_text(heading).split()).strip().lower() if heading is not None else ""
 
 
-def next_letter_label(label: str) -> Optional[str]:
+def next_letter_label(label: str) -> str | None:
     """Next letter-suffixed sibling label, e.g. ``18`` -> ``18a``."""
     norm = _norm_num_token(label)
     match = re.fullmatch(r"(\d+)([a-z]?)", norm)
@@ -309,7 +309,7 @@ def next_letter_label(label: str) -> Optional[str]:
     return f"{base}{chr(ord(suffix) + 1)}"
 
 
-def part_label_from_path(path: tuple[tuple[str, str], ...] | None) -> Optional[str]:
+def part_label_from_path(path: tuple[tuple[str, str], ...] | None) -> str | None:
     """First part label in a resolved provision path, if any."""
     if not path:
         return None
@@ -320,8 +320,8 @@ def section_scoped_group_ops(
     ops: list[AmendmentOp],
     *,
     label: str,
-    amend_chapter_label: Optional[str],
-    amend_part_label: Optional[str],
+    amend_chapter_label: str | None,
+    amend_part_label: str | None,
 ) -> list[AmendmentOp]:
     """Return paragraph-scoped compiled ops owned by one uncovered section."""
     label_norm = _norm_num_token(label)
@@ -364,8 +364,8 @@ def section_scoped_group_ops(
 def synthetic_moment_group_ops(
     *,
     label: str,
-    amend_chapter_label: Optional[str],
-    amend_part_label: Optional[str],
+    amend_chapter_label: str | None,
+    amend_part_label: str | None,
     johto_moment_targets: dict[str, frozenset[int]],
 ) -> list[AmendmentOp]:
     """Synthesize paragraph-scoped REPLACE ops from johto moment mentions."""
@@ -390,8 +390,8 @@ def merge_group_ops_for_section(
     ops: list[AmendmentOp],
     *,
     label: str,
-    amend_chapter_label: Optional[str],
-    amend_part_label: Optional[str],
+    amend_chapter_label: str | None,
+    amend_part_label: str | None,
     johto_moment_targets: dict[str, frozenset[int]],
 ) -> list[AmendmentOp]:
     """Choose paragraph-scoped ops that steer section-level omission merges."""

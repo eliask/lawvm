@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
-from typing import Optional
 
 from lxml import etree as ET
 
@@ -69,7 +68,7 @@ def has_schedule_savings_reference(effect: UKEffectRecord) -> bool:
 
 def is_source_owned_savings_repeal_candidate(
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> bool:
     """Return whether the row is eligible for the source-owned dry-run lane.
 
@@ -125,8 +124,8 @@ def validate_source_owned_savings_repeal(
     effect: UKEffectRecord,
     operations: Sequence[LegalOperation],
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     diagnostics: Sequence[Mapping[str, object]] = (),
 ) -> UKSavingsRepealAdmission:
     """Validate a source-owned savings repeal candidate.

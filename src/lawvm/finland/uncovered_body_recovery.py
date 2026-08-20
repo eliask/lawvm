@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING
 
 from lawvm.core.ir import OperationSource
 from lawvm.core.phase_result import Finding
@@ -46,12 +46,12 @@ class UncoveredBodyRecoveryRequest:
 
     state: "ReplayState"
     ctx: "StatuteContext"
-    ops: List[AmendmentOp]
+    ops: list[AmendmentOp]
     source_model: AmendmentSourceModel
     amendment_id: str
-    future_repeals: Optional[Set[RepealTargetRef]] = None
-    op_source: Optional[OperationSource] = None
-    new_chapter_labels: Optional[Set[str]] = None
+    future_repeals: set[RepealTargetRef] | None = None
+    op_source: OperationSource | None = None
+    new_chapter_labels: set[str] | None = None
     target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
         default_factory=TargetVersionRecoveryBindingSet,
     )
@@ -61,18 +61,18 @@ class UncoveredBodyRecoveryRequest:
 class UncoveredBodyRecoverySinks:
     """Mutable evidence/output channels for uncovered-body recovery."""
 
-    failed_ops_out: Optional[List[FailedOp]] = None
-    restructure_plans_out: Optional[List[StructuralTransformPlan]] = None
-    observations_out: Optional[List[Dict[str, object]]] = None
-    findings_out: Optional[List[Finding]] = None
+    failed_ops_out: list[FailedOp] | None = None
+    restructure_plans_out: list[StructuralTransformPlan] | None = None
+    observations_out: list[dict[str, object]] | None = None
+    findings_out: list[Finding] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class UncoveredBodyRecoveryResult:
     """Recovered operations plus the per-candidate audit trail that produced them."""
 
-    recovered_ops: Tuple[ResolvedOp, ...]
-    candidate_audits: Tuple[UncoveredCandidateAudit, ...]
+    recovered_ops: tuple[ResolvedOp, ...]
+    candidate_audits: tuple[UncoveredCandidateAudit, ...]
 
 
 def _expand_johto_section_label_range(start: str, end: str) -> tuple[str, ...]:
@@ -89,7 +89,7 @@ def _collect_johto_mentioned_section_labels_frozenset(johto_text: str) -> frozen
 
 def recover_uncovered_body_ops(
     request: UncoveredBodyRecoveryRequest,
-    sinks: Optional[UncoveredBodyRecoverySinks] = None,
+    sinks: UncoveredBodyRecoverySinks | None = None,
 ) -> UncoveredBodyRecoveryResult:
     """Collect body-driven ResolvedOps for sections not covered by parsed ops."""
     sinks = sinks or UncoveredBodyRecoverySinks()

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.norway.commencement import (
@@ -158,10 +158,10 @@ class NOInventory:
 
 
 def build_no_inventory(
-    data_dir: Optional[Path] = None,
-    index: Optional[NOAmendmentIndex] = None,
-    index_path: Optional[Path] = None,
-    commencement_path: Optional[Path] = None,
+    data_dir: Path | None = None,
+    index: NOAmendmentIndex | None = None,
+    index_path: Path | None = None,
+    commencement_path: Path | None = None,
 ) -> NOInventory:
     data_dir = resolve_no_source_path(data_dir)
     if index is None and index_path is not None:
@@ -215,7 +215,7 @@ def build_no_inventory(
 def build_no_missing_base_report(
     inventory: NOInventory,
     *,
-    current_law_titles: Optional[dict[str, str]] = None,
+    current_law_titles: dict[str, str] | None = None,
     base_id: str | None = None,
     min_amendments: int = 1,
 ) -> dict[str, Any]:

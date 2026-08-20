@@ -35,7 +35,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools.export_persistence import write_jsonl
@@ -166,7 +166,7 @@ def classify_collision_shape(raw_labels: list[str]) -> str:
 def assess(
     archive: Any,
     *,
-    limit: Optional[int] = None,
+    limit: int | None = None,
 ) -> CollisionInventory:
     """Classify the version-stacked collisions over shared PIT pairs (read-only)."""
     buckets = _bucket_sources(archive)

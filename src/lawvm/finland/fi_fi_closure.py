@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from collections import Counter
 import json
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.finland.fi_fi_attribution import FiFiCause, FiFiCorpusLedger

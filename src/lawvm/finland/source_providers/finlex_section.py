@@ -35,7 +35,6 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from lawvm.core.manual_claims.primitive import ClaimScope, SourceLocator
 from lawvm.core.manual_claims.source_provider import FetchedSource, make_fetched_source
@@ -45,7 +44,7 @@ def _resolve_provision_ref_to_section_key(
     provision_ref: str,
     oracle_bytes: bytes,
     statute_id: str,
-) -> Optional[str]:
+) -> str | None:
     """Convert a provision_ref (either format) to a section_key string.
 
     Accepts:
@@ -93,7 +92,7 @@ class FinlexSectionSourceProvider:
     the corpus store factory uses its default (data/finlex.farchive).
     """
 
-    corpus_root: Optional[Path] = None
+    corpus_root: Path | None = None
 
     def _get_store(self):
         """Return a corpus store, applying corpus_root as LAWVM_FARCHIVE_DB if set."""
@@ -112,7 +111,7 @@ class FinlexSectionSourceProvider:
             return store
         return get_corpus_store(readonly=True)
 
-    def fetch(self, scope: ClaimScope) -> Optional[FetchedSource]:
+    def fetch(self, scope: ClaimScope) -> FetchedSource | None:
         """Fetch section bytes for *scope.statute_id* + *scope.provision_ref*.
 
         Returns None if:

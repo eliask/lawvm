@@ -27,7 +27,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
-from typing import Optional
 
 from lawvm.corpus_store import CorpusStore, get_corpus_store
 from lawvm.finland.corpus import (
@@ -60,7 +59,7 @@ def _make_corpus_store() -> CorpusStore:
 class CoverageEntry:
     sid: str
     has_xml: bool = False           # fin@ main.xml exists
-    content_absent: Optional[bool] = None  # None = not checked (fast scan)
+    content_absent: bool | None = None  # None = not checked (fast scan)
     gif_count: int = 0              # .gif files in any lang version
     corrigendum_count: int = 0      # corrigendum PDFs
     corrigendum_pdfs: list[str] = field(default_factory=list)
@@ -93,7 +92,7 @@ class CoverageEntry:
 # Scan
 # ---------------------------------------------------------------------------
 
-def _extract_sid_from_locator(locator: str) -> Optional[str]:
+def _extract_sid_from_locator(locator: str) -> str | None:
     parts = parse_consolidated_locator(locator)
     if parts is None:
         return None
@@ -185,7 +184,7 @@ def enrich_with_content_absent(
 # Cache
 # ---------------------------------------------------------------------------
 
-def _load_cache() -> Optional[dict[str, CoverageEntry]]:
+def _load_cache() -> dict[str, CoverageEntry] | None:
     if not _CACHE_PATH.exists():
         return None
     try:

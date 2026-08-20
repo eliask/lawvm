@@ -24,7 +24,7 @@ silent-drop tail.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.sentinels import SKIP_CATS
@@ -150,7 +150,7 @@ def audit_token_coverage(
     tokens: list[Token],
     clause: SurfaceClause,
     *,
-    source_text: Optional[str] = None,
+    source_text: str | None = None,
 ) -> list[UnconsumedSpan]:
     """Report maximal runs of non-sentinel, non-glue tokens covered by no node.
 

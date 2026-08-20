@@ -30,7 +30,8 @@ and remain the cross-cutting witness contract.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Tuple, TypedDict
+from typing import Any, TypedDict
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_mapping_string
@@ -61,8 +62,8 @@ class ParseWitness:
                      anaphoric), records the resolution rule and context.
     """
     rule_id: str
-    source_span: Optional[Tuple[int, int]] = None
-    resolution: Optional[ResolutionWitness] = None
+    source_span: tuple[int, int] | None = None
+    resolution: ResolutionWitness | None = None
 
     def __post_init__(self) -> None:
         if not self.rule_id:
@@ -87,8 +88,8 @@ class ResolutionWitness:
     context:          Optional structured context (e.g. {"is_singular": True}).
     """
     resolver_rule_id: str
-    antecedent_span: Optional[Tuple[int, int]] = None
-    context: Optional[Mapping[str, Any]] = None
+    antecedent_span: tuple[int, int] | None = None
+    context: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if not self.resolver_rule_id:

@@ -47,7 +47,7 @@ from __future__ import annotations
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Optional, Protocol
+from typing import Any, Protocol
 
 from lawvm.finland.references.eu_reference import (
     DIALECT_CROSS_REF,
@@ -66,12 +66,12 @@ _SCHEMA_EU_REF_REPORT = "lawvm.eu_reference_report.v1"
 
 class _StoreLike(Protocol):
     def list_statute_ids(self) -> list[str]: ...
-    def read_oracle(self, sid: str, /) -> Optional[bytes]: ...
-    def read_source(self, sid: str, /) -> Optional[bytes]: ...
-    def read_amendment(self, sid: str, /) -> Optional[bytes]: ...
+    def read_oracle(self, sid: str, /) -> bytes | None: ...
+    def read_source(self, sid: str, /) -> bytes | None: ...
+    def read_amendment(self, sid: str, /) -> bytes | None: ...
 
 
-def _read_body(store: _StoreLike, sid: str) -> Optional[bytes]:
+def _read_body(store: _StoreLike, sid: str) -> bytes | None:
     """Best-available body for a statute (oracle > source > amendment).
 
     Mirrors the corpus surface build's body preference so the EU scan reads the
@@ -93,10 +93,10 @@ class TranspositionWitness:
     """One FI act DECLARING it transposes a named directive (CELEX where bound)."""
 
     citing_statute_id: str
-    directive_celex: Optional[str]
+    directive_celex: str | None
     directive_surface: str
     binding_status: str
-    transposition_deadline: Optional[str]
+    transposition_deadline: str | None
     claim_surface: str
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
@@ -115,8 +115,8 @@ class EuCitationWitness:
     """One FI act citing an EU instrument in its body (general cross-reference)."""
 
     citing_statute_id: str
-    celex: Optional[str]
-    eu_form: Optional[str]
+    celex: str | None
+    eu_form: str | None
     eu_number: str
     eu_year: str
     raw: str
@@ -367,10 +367,10 @@ def main(args: Any) -> None:
     import json
     import os
 
-    out_path: Optional[str] = getattr(args, "out", None)
+    out_path: str | None = getattr(args, "out", None)
     as_json: bool = bool(getattr(args, "json", False))
     top: int = int(getattr(args, "top", 20) or 20)
-    limit: Optional[int] = getattr(args, "limit", None)
+    limit: int | None = getattr(args, "limit", None)
 
     store = _resolve_store()
     ids = store.list_statute_ids()

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
@@ -175,8 +175,8 @@ def _adjudication_row(adjudication: Any) -> dict[str, Any]:
 
 def _ops_sync(
     sid: str,
-    source_filter: Optional[str],
-    target_filter: Optional[str],
+    source_filter: str | None,
+    target_filter: str | None,
     mode: Literal["official_consolidation", "legal_pit"],
 ) -> None:
     compiled_ops: list[dict[str, Any]] = []
@@ -248,8 +248,8 @@ def _resolve_ee_as_of(*, oracle_id: str, explicit_as_of: str) -> str:
 
 def _ops_ee_sync(
     base_id: str,
-    source_filter: Optional[str],
-    target_filter: Optional[str],
+    source_filter: str | None,
+    target_filter: str | None,
     *,
     oracle_id: str,
     as_of: str,
@@ -342,8 +342,8 @@ def _ops_ee_sync(
 
 def _ops_uk_sync(
     sid: str,
-    source_filter: Optional[str],
-    target_filter: Optional[str],
+    source_filter: str | None,
+    target_filter: str | None,
     emit_json: bool,
 ) -> None:
     from collections import Counter

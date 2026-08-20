@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import Callable
+from collections.abc import Callable
 
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 

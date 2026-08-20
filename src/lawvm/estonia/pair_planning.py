@@ -5,7 +5,7 @@ import re
 import sqlite3
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
-from typing import Any, Optional
+from typing import Any
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 # A best-effort RT fetch probe can fail in exactly two expected ways: the act
@@ -357,9 +357,9 @@ class EEOraclePairPlan:
 
     base_id: str
     as_of: str
-    grupi_id: Optional[str]
-    oracle_id: Optional[str]
-    oracle_grupi_id: Optional[str]
+    grupi_id: str | None
+    oracle_id: str | None
+    oracle_grupi_id: str | None
     base_is_consolidated: bool
     oracle_is_base: bool
     source_basis: EESourceBasis
@@ -386,7 +386,7 @@ def plan_ee_oracle_pair(
     as_of: str,
     base_xml: bytes,
     archive: Any = None,
-    oracle_id: Optional[str] = None,
+    oracle_id: str | None = None,
 ) -> EEPairPlanningResult:
     """Plan the EE replay/oracle pair before amendment replay begins."""
     grupi_id = extract_grupi_id(base_xml)

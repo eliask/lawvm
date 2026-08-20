@@ -13,7 +13,8 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
-from typing import ClassVar, Sequence
+from typing import ClassVar
+from collections.abc import Sequence
 
 from lawvm.japan.dossier import (
     JPDossierCertificateLeaf,

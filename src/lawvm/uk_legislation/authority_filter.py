@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple, Optional, Sequence
+from typing import Any, NamedTuple
+from collections.abc import Sequence
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import FilterResult, RejectedItem, filter_result_from_parts
@@ -13,7 +14,7 @@ from lawvm.uk_legislation.witness_sidecars import _witness_for_op
 
 class UKAuthorityModeDecision(NamedTuple):
     allowed: bool
-    rejection_reason: Optional[str]
+    rejection_reason: str | None
 
 
 def _uk_op_allowed_by_authority_mode(
@@ -145,14 +146,14 @@ def _apply_uk_authority_mode(
     return list(partition.accepted_items)
 
 
-def _preceding_eid(op: LegalOperation) -> Optional[str]:
+def _preceding_eid(op: LegalOperation) -> str | None:
     witness = _witness_for_op(op)
     if witness is None or witness.insertion_anchor_witness is None:
         return None
     return witness.insertion_anchor_witness.preceding_eid or None
 
 
-def _following_eid(op: LegalOperation) -> Optional[str]:
+def _following_eid(op: LegalOperation) -> str | None:
     witness = _witness_for_op(op)
     if witness is None or witness.insertion_anchor_witness is None:
         return None

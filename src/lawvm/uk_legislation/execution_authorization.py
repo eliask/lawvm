@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -526,7 +526,7 @@ _UK_EXECUTION_AUTHORIZATION_RULE = "uk_affecting_act_authorizes_apply"
 
 def _mint_uk_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Mint a typed ``ExecutionAuthorization`` from a UK op's affecting-act identity.
 
     The authority a UK op carries is its source affecting act: the act whose
@@ -574,7 +574,7 @@ def _mint_uk_execution_authorization(
 
 def _uk_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """UK ``authorization_resolver``: read a minted proof, else mint from source.
 
     Prefers an ``ExecutionAuthorization`` already minted onto the op's

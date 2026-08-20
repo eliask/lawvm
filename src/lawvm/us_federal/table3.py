@@ -39,7 +39,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.core.ir import LegalAddress
 from lawvm.us_federal.import_table3 import (

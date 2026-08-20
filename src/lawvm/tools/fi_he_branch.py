@@ -19,7 +19,6 @@ import argparse
 import json
 import re
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
 
 from lawvm.core.source_document import (
     ProposalAuthorityStatus,
@@ -46,9 +45,9 @@ class HeBranchResult:
 
     proposal_id: str
     package: ProposalPackage
-    materialized: Tuple[dict, ...]  # one per resolved provision: statute/section/diff/findings
-    findings: Tuple[str, ...]
-    failures: Tuple["HeBranchFailure", ...] = ()
+    materialized: tuple[dict, ...]  # one per resolved provision: statute/section/diff/findings
+    findings: tuple[str, ...]
+    failures: tuple["HeBranchFailure", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,8 +89,8 @@ def load_he_manifestation(
     *,
     lang: str = "fin",
     farchive_path: str = _DEFAULT_FARCHIVE,
-    failure_sink: Optional[List[HeBranchFailure]] = None,
-) -> Optional[SourceManifestation]:
+    failure_sink: list[HeBranchFailure] | None = None,
+) -> SourceManifestation | None:
     """Load an HE ``main.pdf`` from the gov-proposal farchive, or ``None`` if absent."""
     locator = he_locator(year, number, lang, "main.pdf")
     try:
@@ -121,8 +120,8 @@ def run_he_branch(
 ) -> HeBranchResult:
     """Lower one farchive HE PDF to conditional branches (+ optional materialization)."""
     proposal_id = f"fi:he:{year}/{number}"
-    findings: List[str] = []
-    failures: List[HeBranchFailure] = []
+    findings: list[str] = []
+    failures: list[HeBranchFailure] = []
 
     manifestation = load_he_manifestation(
         year,
@@ -163,7 +162,7 @@ def run_he_branch(
 
     package = he_pdf_to_proposal(manifestation, proposal_id, adjudicator=adjudicator)
 
-    materialized: List[dict] = []
+    materialized: list[dict] = []
     if materialize:
         import asyncio
 
@@ -228,7 +227,7 @@ def run_he_branch(
 
 def _render_text(result: HeBranchResult) -> str:
     pkg = result.package
-    out: List[str] = []
+    out: list[str] = []
     out.append(f"HE {result.proposal_id}  (effect_execution_authorization={pkg.effect_execution_authorization})")
     out.append(f"  branches: {len(pkg.branches)}   candidate ops: {sum(len(b.candidate_ops) for b in pkg.branches)}")
     for br in pkg.branches:

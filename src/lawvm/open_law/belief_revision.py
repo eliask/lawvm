@@ -50,7 +50,6 @@ import json
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
-from typing import Tuple
 
 from lawvm.core.ir import IRNode
 from lawvm.open_law.audit import (
@@ -74,7 +73,7 @@ class DeclaredEditorialCause:
 
     source_id: str
     action: str
-    codify_path: Tuple[str, ...]
+    codify_path: tuple[str, ...]
     applicability: str
     expire_date: str
     effective: str
@@ -93,7 +92,7 @@ class CrossBranchDocumentFinding:
 
     kind: str
     xml_path: str
-    comar_locator: Tuple[str, ...]
+    comar_locator: tuple[str, ...]
     publication_slice: str
     earlier_branch: str
     later_branch: str
@@ -102,7 +101,7 @@ class CrossBranchDocumentFinding:
     earlier_belief_sha256: str
     later_belief_sha256: str
     explained: bool
-    declared_causes: Tuple[DeclaredEditorialCause, ...]
+    declared_causes: tuple[DeclaredEditorialCause, ...]
     message: str
     blocking: bool
 
@@ -119,14 +118,14 @@ class CrossBranchPairReport:
     same_source_commit: bool
     documents_compared: int
     documents_diverged: int
-    findings: Tuple[CrossBranchDocumentFinding, ...]
+    findings: tuple[CrossBranchDocumentFinding, ...]
 
 
 @dataclass(frozen=True)
 class CrossBranchBeliefReport:
     """Full cross-branch belief-revision report over all same-slice pairs."""
 
-    pair_reports: Tuple[CrossBranchPairReport, ...]
+    pair_reports: tuple[CrossBranchPairReport, ...]
     summary: dict[str, int]
 
 
@@ -157,8 +156,8 @@ def audit_maryland_belief_revisions(
 
 
 def _same_slice_pairs(
-    branches: Tuple[MarylandPublicationMetadata, ...],
-) -> Tuple[Tuple[MarylandPublicationMetadata, MarylandPublicationMetadata], ...]:
+    branches: tuple[MarylandPublicationMetadata, ...],
+) -> tuple[tuple[MarylandPublicationMetadata, MarylandPublicationMetadata], ...]:
     """Group branches by published legal slice and order each pair by observer time.
 
     Two branches "cover overlapping legal time" when they publish the same
@@ -171,7 +170,7 @@ def _same_slice_pairs(
     for item in branches:
         slice_key = item.publication or item.branch
         by_slice.setdefault(slice_key, []).append(item)
-    pairs: list[Tuple[MarylandPublicationMetadata, MarylandPublicationMetadata]] = []
+    pairs: list[tuple[MarylandPublicationMetadata, MarylandPublicationMetadata]] = []
     for members in by_slice.values():
         if len(members) < 2:
             continue
@@ -238,7 +237,7 @@ def _adjudicate_document(
     xml_path: str,
     *,
     same_source: bool,
-    causes_index: dict[Tuple[str, ...], Tuple[DeclaredEditorialCause, ...]],
+    causes_index: dict[tuple[str, ...], tuple[DeclaredEditorialCause, ...]],
     strict: bool,
 ) -> CrossBranchDocumentFinding | None:
     earlier_belief = _render_belief(repos, earlier.branch, xml_path)
@@ -322,7 +321,7 @@ def _belief_sha256(node: IRNode) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _changed_comar_documents(repos: MarylandLocalRepos, earlier_branch: str, later_branch: str) -> Tuple[str, ...]:
+def _changed_comar_documents(repos: MarylandLocalRepos, earlier_branch: str, later_branch: str) -> tuple[str, ...]:
     """COMAR documents whose git blob differs between the two branches.
 
     Uses the read-only ``list_tree`` blob SHAs, so identical content -> identical
@@ -358,7 +357,7 @@ def _declared_editorial_causes(
     repos: MarylandLocalRepos,
     earlier_source_commit: str,
     later_source_commit: str,
-) -> dict[Tuple[str, ...], Tuple[DeclaredEditorialCause, ...]]:
+) -> dict[tuple[str, ...], tuple[DeclaredEditorialCause, ...]]:
     """Index source-lane editorial actions *introduced* between the two commits.
 
     An editorial action can explain a belief revision only if it is present in
@@ -373,7 +372,7 @@ def _declared_editorial_causes(
         return {}
     earlier_actions = _editorial_action_blobs(repos, earlier_source_commit)
     later_actions = _editorial_action_blobs(repos, later_source_commit)
-    index: dict[Tuple[str, ...], list[DeclaredEditorialCause]] = {}
+    index: dict[tuple[str, ...], list[DeclaredEditorialCause]] = {}
     for path, sha in later_actions.items():
         if earlier_actions.get(path) == sha:
             continue  # unchanged action: already reflected in the earlier belief
@@ -405,7 +404,7 @@ def _editorial_action_blobs(repos: MarylandLocalRepos, source_commit: str) -> di
     }
 
 
-def _codify_chapter_locator(op: OpenLawOperation) -> Tuple[str, ...] | None:
+def _codify_chapter_locator(op: OpenLawOperation) -> tuple[str, ...] | None:
     # An editorial action targets `title|subtitle|chapter|...`; the codified
     # document is one chapter file, so we adjudicate at chapter granularity. A
     # `title|heading` or `title|subtitle|heading` action targets an index file
@@ -420,9 +419,9 @@ def _codify_chapter_locator(op: OpenLawOperation) -> Tuple[str, ...] | None:
 
 
 def _causes_for_locator(
-    causes_index: dict[Tuple[str, ...], Tuple[DeclaredEditorialCause, ...]],
-    locator: Tuple[str, ...],
-) -> Tuple[DeclaredEditorialCause, ...]:
+    causes_index: dict[tuple[str, ...], tuple[DeclaredEditorialCause, ...]],
+    locator: tuple[str, ...],
+) -> tuple[DeclaredEditorialCause, ...]:
     matched: list[DeclaredEditorialCause] = []
     for cause_locator, causes in causes_index.items():
         # A chapter-file delta is explained by an action on that chapter, or by
@@ -432,11 +431,11 @@ def _causes_for_locator(
     return tuple(matched)
 
 
-def _locator_covers(prefix: Tuple[str, ...], candidate: Tuple[str, ...]) -> bool:
+def _locator_covers(prefix: tuple[str, ...], candidate: tuple[str, ...]) -> bool:
     return len(prefix) <= len(candidate) and candidate[: len(prefix)] == prefix
 
 
-def _comar_locator(xml_path: str) -> Tuple[str, ...]:
+def _comar_locator(xml_path: str) -> tuple[str, ...]:
     remainder = xml_path[len(_COMAR_PREFIX):].removesuffix(".xml")
     return tuple(part for part in remainder.split("/") if part)
 
@@ -451,7 +450,7 @@ def _short(commit: str) -> str:
     return commit[:10] if commit else "-"
 
 
-def _report(pair_reports: Tuple[CrossBranchPairReport, ...]) -> CrossBranchBeliefReport:
+def _report(pair_reports: tuple[CrossBranchPairReport, ...]) -> CrossBranchBeliefReport:
     silent_findings = [
         finding
         for report in pair_reports

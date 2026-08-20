@@ -26,7 +26,7 @@ UNCHANGED — this only fills the reserved slots.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Optional
+from collections.abc import Mapping
 
 META_VERSION = 1
 
@@ -118,33 +118,33 @@ class NodeMetadata:
     """
 
     # geometry
-    band: Optional[str] = None  # top|body|bottom
-    col: Optional[int] = None
-    indent: Optional[int] = None
-    y_order: Optional[int] = None
+    band: str | None = None  # top|body|bottom
+    col: int | None = None
+    indent: int | None = None
+    y_order: int | None = None
     # typography (v1: text-derivable caps only)
     caps: bool = False
     # typography v2 (pdfplumber char lane; all OPTIONAL — absent when unalignable)
-    font: Optional[str] = None  # font family literal (e.g. "Times New Roman")
-    size_class: Optional[str] = None  # heading|body|caption (relative to median)
+    font: str | None = None  # font family literal (e.g. "Times New Roman")
+    size_class: str | None = None  # heading|body|caption (relative to median)
     bold: bool = False
     italic: bool = False
     # continuation cues
     ends_terminal: bool = False
     starts_lower: bool = False
     hyphen_tail: bool = False
-    list_marker: Optional[str] = None
-    section_number: Optional[str] = None
+    list_marker: str | None = None
+    section_number: str | None = None
     # recurrence
-    band_count: Optional[int] = None
+    band_count: int | None = None
     # content hints
     numeric: bool = False
     section_ref: bool = False
     furniture: bool = False
     # freeform escape hatch
-    freeform_reason: Optional[str] = None
+    freeform_reason: str | None = None
     # provenance
-    producer: Optional[str] = None
+    producer: str | None = None
     converged: bool = False
 
     def __post_init__(self) -> None:
@@ -235,7 +235,7 @@ def decode_metadata(attrs: Mapping[str, str]) -> NodeMetadata:
             f"in the closed v1 vocabulary (nor a reserved v2 key)"
         )
 
-    def _int(key: str) -> Optional[int]:
+    def _int(key: str) -> int | None:
         v = attrs.get(key)
         return int(v) if v is not None else None
 

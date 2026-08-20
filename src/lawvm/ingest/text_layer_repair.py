@@ -62,7 +62,7 @@ from __future__ import annotations
 import difflib
 import re
 from dataclasses import dataclass
-from typing import Callable, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 from lawvm.ingest.suspect_region import more_plausible
 
@@ -281,7 +281,7 @@ class TokenSubstitution:
 
     geom_token: str
     vision_token: str
-    corroborating_lineages: Tuple[str, ...] = ()
+    corroborating_lineages: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,12 +289,12 @@ class ReconcileResult:
     """The outcome of reconciling a geom span against independent, lineage-typed witnesses."""
 
     repaired_text: str
-    substitutions: Tuple[TokenSubstitution, ...]
+    substitutions: tuple[TokenSubstitution, ...]
     #: Shape-admissible proposals that AGREED only WITHIN a single independence class (e.g.
     #: two same-lineage Qwen reads at different scales) — recorded for telemetry but NOT
     #: applied and NOT graduated to a ``corroborated`` substitution (they fail the
     #: cross-class independence guard). ``repaired_text`` leaves these tokens byte-identical.
-    same_lineage_flags: Tuple[TokenSubstitution, ...] = ()
+    same_lineage_flags: tuple[TokenSubstitution, ...] = ()
 
     @property
     def changed(self) -> bool:
@@ -430,7 +430,7 @@ def _shape_admits(
     return _high_char_similarity(geom_tok, repl_tok)
 
 
-def _independent_pair(backers: "Sequence[Tuple[str, str]]") -> bool:
+def _independent_pair(backers: "Sequence[tuple[str, str]]") -> bool:
     """Do the ``(lineage, prior)`` signatures contain a genuinely INDEPENDENT PAIR?
 
     ``True`` iff some pair of backing witnesses differs in LINEAGE (axis 1) AND does not share
@@ -456,7 +456,7 @@ def reconcile_vision_tokens(
     geom_text: str,
     witnesses: Sequence[VisionWitness],
     *,
-    is_glyph_confusion: Optional[Callable[[str, str], bool]] = None,
+    is_glyph_confusion: Callable[[str, str], bool] | None = None,
 ) -> ReconcileResult:
     """Reconcile a geom span against INDEPENDENCE-TYPED vision witnesses.
 
@@ -504,12 +504,12 @@ def reconcile_vision_tokens(
     same_lineage: list[TokenSubstitution] = []
     for i, geom_tok in enumerate(geom_tokens):
         # Gather every proposed replacement at this position → the signatures backing it.
-        proposals: dict[str, list[Tuple[str, str]]] = {}
+        proposals: dict[str, list[tuple[str, str]]] = {}
         for sig, cand in live:
             repl = cand.get(i)
             if repl is not None:
                 proposals.setdefault(repl, []).append(sig)
-        chosen: Optional[Tuple[str, Tuple[str, ...]]] = None
+        chosen: tuple[str, tuple[str, ...]] | None = None
         for repl_tok in sorted(proposals):  # deterministic across equal-standing proposals
             if not _shape_admits(gate, geom_tok, repl_tok):
                 continue

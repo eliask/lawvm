@@ -17,7 +17,7 @@ import hashlib
 from dataclasses import dataclass
 from dataclasses import replace as dataclass_replace
 from enum import StrEnum
-from typing import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
 

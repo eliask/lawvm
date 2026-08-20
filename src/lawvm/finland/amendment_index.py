@@ -21,7 +21,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Set, cast
+from typing import Any, cast
 
 import lxml.etree as etree
 from functools import lru_cache
@@ -69,8 +69,8 @@ class _AmendmentIndexMappings:
     both the child list and edge-kind view.
     """
 
-    children_by_parent: Dict[str, List[str]]
-    child_edges_by_parent: Dict[str, List[Tuple[str, str]]]
+    children_by_parent: dict[str, list[str]]
+    child_edges_by_parent: dict[str, list[tuple[str, str]]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,7 +188,7 @@ def _extract_explicit_cross_statute_vts_parents(
     *,
     parent_title_date_candidates: dict[dt.date, tuple[_ParentTitleDateCandidate, ...]] | None = None,
     diagnostics_out: list[dict[str, object]] | None = None,
-) -> Set[str]:
+) -> set[str]:
     """Extract explicit parent statute IDs mentioned in VTS cross-statute clauses.
 
     This supplements the direct ``amendedBy``-based index with explicit source
@@ -222,10 +222,10 @@ def _extract_explicit_cross_statute_vts_parents(
     except (ValueError, IndexError):
         return set()
 
-    cited_ids: Set[str] = set()
+    cited_ids: set[str] = set()
     dated_parent_candidates: dict[str, _ParentTitleDateCandidate] = {}
     elements = tree.findall(".//{*}section") + tree.findall('.//{*}hcontainer[@eId="entryIntoForce"]')
-    seen_texts: Set[str] = set()
+    seen_texts: set[str] = set()
     for el in elements:
         text = re.sub(r"\s+", " ", etree.tostring(el, method="text", encoding="unicode")).strip()
         if not text or text in seen_texts:
@@ -258,7 +258,7 @@ def _extract_explicit_cross_statute_vts_parents(
                     if candidate.statute_id != amendment_id:
                         dated_parent_candidates.setdefault(candidate.statute_id, candidate)
 
-    candidates: Set[str] = set()
+    candidates: set[str] = set()
     for parent_id in cited_ids:
         try:
             if extract_voimaantulo_repeals(xml_data, parent_id):
@@ -338,7 +338,7 @@ def _parent_title_date_candidate(
         issue_date=issue_date,
     )
 
-def _johtolause_cited_parents(xml_data: bytes, amendment_id: str) -> Set[str]:
+def _johtolause_cited_parents(xml_data: bytes, amendment_id: str) -> set[str]:
     """Target statute IDs named by an amendment's johtolause (enacting clause).
 
     An amendment's enacting clause names the statute it operates on, e.g.
@@ -368,7 +368,7 @@ def _johtolause_cited_parents(xml_data: bytes, amendment_id: str) -> Set[str]:
         johtolause = get_johtolause(xml_data)
     except etree.XMLSyntaxError:
         return set()
-    cited: Set[str] = set()
+    cited: set[str] = set()
     for target_id in johtolause_cited_target_ids(johtolause, source_year):
         if target_id and target_id != amendment_id:
             cited.add(target_id)
@@ -376,9 +376,9 @@ def _johtolause_cited_parents(xml_data: bytes, amendment_id: str) -> Set[str]:
 
 
 def _johtolause_contradicts_parent(
-    cited_parents: Set[str],
+    cited_parents: set[str],
     parent_id: str,
-    candidate_parents: Set[str],
+    candidate_parents: set[str],
 ) -> bool:
     """True when a johtolause names another corroborated parent, not ``parent_id``.
 
@@ -407,7 +407,7 @@ def build_amendment_index(
     cs: CorpusStore | None = None,
     consolidated_zip_path: Path | None = None,
     diagnostics_out: list[dict[str, object]] | None = None,
-) -> List[Tuple[str, str, str]]:
+) -> list[tuple[str, str, str]]:
     """Scan consolidated statutes and extract (amendment_id, parent_id) pairs.
 
     ``cs`` may be a CorpusStore or None (auto-detects via get_corpus_store()).
@@ -420,11 +420,11 @@ def build_amendment_index(
     if cs is None:
         cs = get_corpus_store()
 
-    edges: Set[Tuple[str, str, str]] = set()
+    edges: set[tuple[str, str, str]] = set()
     # Candidate oracle edges, gated below by the amendment's johtolause-cited
     # parent so an over-broad ``amendedBy`` entry cannot attach an amendment to
     # a statute its enacting clause never names.
-    oracle_candidates: Set[Tuple[str, str]] = set()
+    oracle_candidates: set[tuple[str, str]] = set()
     parent_title_date_candidates: dict[dt.date, list[_ParentTitleDateCandidate]] = {}
 
     # Use oracle_path_index() to enumerate sids, then read each statute via
@@ -435,7 +435,7 @@ def build_amendment_index(
     # Normalized-id → locator map so the johtolause gate can resolve an
     # amendment by its REF_PATTERN-normalized id (e.g. ``1889/39-001``) even when
     # the oracle index key uses a different spelling.
-    normalized_locator_index: Dict[str, str] = {}
+    normalized_locator_index: dict[str, str] = {}
     for raw_sid, locator in oracle_index.items():
         sid_parts = raw_sid.split("/", 1)
         if len(sid_parts) != 2:
@@ -512,11 +512,11 @@ def build_amendment_index(
     # An empty/uncorroborated cited set falls back to the oracle edge so a
     # correct edge is never dropped merely because the clause is sparse or its
     # parent is named only by name/date.
-    candidate_parents_by_amend: Dict[str, Set[str]] = {}
+    candidate_parents_by_amend: dict[str, set[str]] = {}
     for amend_id, parent_id in oracle_candidates:
         candidate_parents_by_amend.setdefault(amend_id, set()).add(parent_id)
 
-    johtolause_cited_cache: Dict[str, Set[str]] = {}
+    johtolause_cited_cache: dict[str, set[str]] = {}
     for amend_id, parent_id in oracle_candidates:
         cited = johtolause_cited_cache.get(amend_id)
         if cited is None:
@@ -630,7 +630,7 @@ def _fingerprint_int(value: object) -> int:
 def _corpus_source_fingerprint(
     cs: CorpusStore | None,
     *,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> dict[str, object] | None:
     """Return the backing farchive DB fingerprint, or None for unknown stores.
 
@@ -709,7 +709,7 @@ def _fingerprints_equivalent(
         return True
     if not isinstance(stored, dict) or not isinstance(current, dict):
         return False
-    stored_map = cast(Dict[str, object], stored)
+    stored_map = cast(dict[str, object], stored)
     if stored_map.get("size") != current.get("size"):
         return False
     if stored_map.get("mtime_ns") != current.get("mtime_ns"):
@@ -769,7 +769,7 @@ def _write_cache_meta_atomic(
 
 def _write_amendment_index_cache(
     csv_path: Path,
-    edges: List[Tuple[str, str, str]],
+    edges: list[tuple[str, str, str]],
     source_fingerprint: dict[str, object] | None,
 ) -> None:
     meta_path = csv_path.with_suffix(".meta.json")
@@ -923,8 +923,8 @@ def _get_amendment_mappings_for_source_key(
     """Read both parent views once, keyed on the farchive fingerprint."""
     csv_path = _cache_csv_for_source_key(source_key)
     ensure_amendment_index(cs=None, csv_path=csv_path)
-    children_by_parent: Dict[str, List[str]] = {}
-    child_edges_by_parent: Dict[str, List[Tuple[str, str]]] = {}
+    children_by_parent: dict[str, list[str]] = {}
+    child_edges_by_parent: dict[str, list[tuple[str, str]]] = {}
     with open(csv_path, "r", encoding="utf-8") as f:
         for row in csv.reader(f):
             if len(row) < 2 or row[0] == "amendment_id":
@@ -941,7 +941,7 @@ def _get_amendment_mappings_for_source_key(
 @lru_cache(maxsize=256)
 def _get_amendment_children_for_source_key(
     source_key: _AmendmentIndexSourceKey | None,
-) -> Dict[str, List[str]]:
+) -> dict[str, list[str]]:
     """Return children from the shared source-fingerprinted CSV read."""
     return _get_amendment_mappings_for_source_key(source_key).children_by_parent
 
@@ -949,12 +949,12 @@ def _get_amendment_children_for_source_key(
 @lru_cache(maxsize=256)
 def _get_amendment_child_edges_for_source_key(
     source_key: _AmendmentIndexSourceKey | None,
-) -> Dict[str, List[Tuple[str, str]]]:
+) -> dict[str, list[tuple[str, str]]]:
     """Return edges from the shared source-fingerprinted CSV read."""
     return _get_amendment_mappings_for_source_key(source_key).child_edges_by_parent
 
 
-def get_amendment_children() -> Dict[str, List[str]]:
+def get_amendment_children() -> dict[str, list[str]]:
     """Return {parent_statute_id: [amendment_id, ...]} mapping.
 
     Transparent caching: on-disk CSV rebuilt from the corpus store's farchive
@@ -965,7 +965,7 @@ def get_amendment_children() -> Dict[str, List[str]]:
     return _get_amendment_children_for_source_key(_default_source_cache_key())
 
 
-def get_amendment_child_edges() -> Dict[str, List[Tuple[str, str]]]:
+def get_amendment_child_edges() -> dict[str, list[tuple[str, str]]]:
     """Return {parent_statute_id: [(amendment_id, edge_kind), ...]} mapping."""
     return _get_amendment_child_edges_for_source_key(_default_source_cache_key())
 

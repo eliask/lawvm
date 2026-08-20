@@ -38,11 +38,12 @@ once per worker, not once per statute.
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Callable, Sequence
 
 # A per-statute projector: (statute_id, store) -> (rows, diag_rows).
 # Must be a module-level callable so it is picklable for the process pool.
-StatuteProjector = Callable[[str, Any], Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]]
+StatuteProjector = Callable[[str, Any], tuple[list[dict[str, Any]], list[dict[str, Any]]]]
 
 # Hard pool-size ceiling. Each worker holds a full corpus store, so this bounds
 # resident memory under the local Linux environment ceiling regardless of host core count or an
@@ -55,8 +56,8 @@ MAX_WORKERS = 8
 # ---------------------------------------------------------------------------
 
 _WORKER_STORE: Any = None
-_WORKER_PROJECTOR: Optional[StatuteProjector] = None
-_WORKER_PROJECTOR_REF: Optional[Tuple[str, str]] = None
+_WORKER_PROJECTOR: StatuteProjector | None = None
+_WORKER_PROJECTOR_REF: tuple[str, str] | None = None
 
 
 def _default_finland_store_factory() -> Any:
@@ -72,8 +73,8 @@ def _default_finland_store_factory() -> Any:
 
 
 def _worker_init(
-    projector_ref: Tuple[str, str],
-    store_factory_ref: Optional[Tuple[str, str]] = None,
+    projector_ref: tuple[str, str],
+    store_factory_ref: tuple[str, str] | None = None,
 ) -> None:
     """Process-pool initializer: build the per-worker store + resolve the projector.
 
@@ -104,8 +105,8 @@ def _worker_init(
 
 
 def _worker_run_shard(
-    task: Tuple[int, Sequence[str]],
-) -> Tuple[int, List[Dict[str, Any]], List[Dict[str, Any]]]:
+    task: tuple[int, Sequence[str]],
+) -> tuple[int, list[dict[str, Any]], list[dict[str, Any]]]:
     """Project one shard of statute IDs; return (shard_index, rows, diag_rows).
 
     Rows are accumulated in the shard's own statute order, so the serial row
@@ -113,8 +114,8 @@ def _worker_run_shard(
     """
     shard_index, statute_ids = task
     assert _WORKER_PROJECTOR is not None, "worker projector not initialized"
-    rows: List[Dict[str, Any]] = []
-    diag_rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
     for statute_id in statute_ids:
         r, d = _WORKER_PROJECTOR(statute_id, _WORKER_STORE)
         rows.extend(r)
@@ -127,7 +128,7 @@ def _worker_run_shard(
 # ---------------------------------------------------------------------------
 
 
-def _make_shards(statute_ids: Sequence[str], workers: int) -> List[Tuple[int, List[str]]]:
+def _make_shards(statute_ids: Sequence[str], workers: int) -> list[tuple[int, list[str]]]:
     """Split ``statute_ids`` into contiguous, order-preserving shards.
 
     Contiguous shards (not round-robin) keep each shard's statutes in the
@@ -144,7 +145,7 @@ def _make_shards(statute_ids: Sequence[str], workers: int) -> List[Tuple[int, Li
     target_shards = max(workers, min(n, workers * 8))
     # Ceil-division chunk size.
     chunk = (n + target_shards - 1) // target_shards
-    shards: List[Tuple[int, List[str]]] = []
+    shards: list[tuple[int, list[str]]] = []
     idx = 0
     start = 0
     while start < n:
@@ -162,12 +163,12 @@ def _make_shards(statute_ids: Sequence[str], workers: int) -> List[Tuple[int, Li
 def project_corpus_parallel(
     *,
     statute_ids: Sequence[str],
-    projector_ref: Tuple[str, str],
+    projector_ref: tuple[str, str],
     serial_projector: StatuteProjector,
     store: Any,
     workers: int,
-    store_factory_ref: Optional[Tuple[str, str]] = None,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    store_factory_ref: tuple[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Project every statute, returning (rows, diag_rows) in corpus order.
 
     Args:
@@ -202,8 +203,8 @@ def project_corpus_parallel(
     # Serial fast path: identical to the original loop. Also the safe fallback
     # for tiny corpora where process startup would dominate.
     if workers <= 1 or n <= 1:
-        rows: List[Dict[str, Any]] = []
-        diag_rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
+        diag_rows: list[dict[str, Any]] = []
         for statute_id in statute_ids:
             r, d = serial_projector(statute_id, store)
             rows.extend(r)
@@ -217,8 +218,8 @@ def project_corpus_parallel(
     shards = _make_shards(statute_ids, workers)
 
     # Collect shard outputs keyed by shard index for stable reassembly.
-    shard_rows: Dict[int, List[Dict[str, Any]]] = {}
-    shard_diags: Dict[int, List[Dict[str, Any]]] = {}
+    shard_rows: dict[int, list[dict[str, Any]]] = {}
+    shard_diags: dict[int, list[dict[str, Any]]] = {}
 
     with managed_executor(
         workers,
@@ -232,8 +233,8 @@ def project_corpus_parallel(
             shard_diags[shard_index] = diag_part
 
     # Reassemble in ascending shard order == original corpus order.
-    all_rows: List[Dict[str, Any]] = []
-    all_diags: List[Dict[str, Any]] = []
+    all_rows: list[dict[str, Any]] = []
+    all_diags: list[dict[str, Any]] = []
     for shard_index, _ in shards:
         all_rows.extend(shard_rows[shard_index])
         all_diags.extend(shard_diags[shard_index])

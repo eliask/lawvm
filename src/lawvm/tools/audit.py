@@ -24,7 +24,6 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from lxml import etree
 
@@ -91,7 +90,7 @@ def _human_to_eid(label: str) -> str:
 # XML section extraction
 # ---------------------------------------------------------------------------
 
-def _extract_sections_xml(data: bytes) -> List[str]:
+def _extract_sections_xml(data: bytes) -> list[str]:
     """Return list of eIds for all <section> elements in AKN XML bytes."""
     try:
         root = etree.fromstring(data)
@@ -101,7 +100,7 @@ def _extract_sections_xml(data: bytes) -> List[str]:
     return [s.get("eId", "") for s in sections if s.get("eId")]
 
 
-def _get_date_consolidated(data: bytes) -> Optional[str]:
+def _get_date_consolidated(data: bytes) -> str | None:
     """Extract dateConsolidated from AKN XML metadata."""
     try:
         root = etree.fromstring(data)
@@ -113,7 +112,7 @@ def _get_date_consolidated(data: bytes) -> Optional[str]:
     return None
 
 
-def _get_date_issued(data: bytes) -> Optional[str]:
+def _get_date_issued(data: bytes) -> str | None:
     """Extract dateIssued from AKN XML metadata."""
     try:
         root = etree.fromstring(data)
@@ -133,7 +132,7 @@ def _structured_html_section_labels(
     sid: str,
     *,
     force_refresh: bool = False,
-) -> tuple[List[str], str]:
+) -> tuple[list[str], str]:
     """Fetch section labels from the structured Finlex HTML heading tree."""
     try:
         year, num = sid.split("/", 1)
@@ -143,7 +142,7 @@ def _structured_html_section_labels(
     labels = html_section_labels(year, num, force_refresh=force_refresh)
     if labels is None:
         return [], f"fetch/parse failed ({_finlex_html_url(sid)})"
-    cleaned: List[str] = []
+    cleaned: list[str] = []
     seen: set[str] = set()
     for label in labels:
         normalized = re.sub(r"\s+", " ", label).strip()
@@ -165,10 +164,10 @@ def _html_section_key(label: str) -> str:
 
 def _compare_html_vs_xml_sections(
     cons_data: bytes | None,
-    html_labels: List[str],
-) -> tuple[List[str], List[str], List[str], str]:
+    html_labels: list[str],
+) -> tuple[list[str], list[str], list[str], str]:
     """Return (cons_eids, missing_from_xml, extra_in_xml, noncommensurable_reason)."""
-    cons_eids: List[str] = []
+    cons_eids: list[str] = []
     if not cons_data:
         return cons_eids, list(html_labels), [], ""
     try:
@@ -182,7 +181,7 @@ def _compare_html_vs_xml_sections(
         for el in oracle_sections.values()
         if isinstance(el, etree._Element) and el.get("eId")
     ]
-    unscoped_counts: Dict[str, int] = {}
+    unscoped_counts: dict[str, int] = {}
     for key in oracle_sections:
         label = leaf_section_label(key)
         if label:
@@ -216,12 +215,12 @@ def _compare_html_vs_xml_sections(
     return cons_eids, missing_from_xml, extra_in_xml, ""
 
 
-def _html_has_presentation_range_heading(html_labels: List[str]) -> bool:
+def _html_has_presentation_range_heading(html_labels: list[str]) -> bool:
     """Return True when the HTML side contains a merged/range presentation label."""
     return any(_HTML_PRESENTATION_RANGE_RE.match(label or "") for label in html_labels)
 
 
-def _html_presentation_range_labels(html_labels: List[str]) -> List[str]:
+def _html_presentation_range_labels(html_labels: list[str]) -> list[str]:
     """Return merged/range HTML labels that justify range-heading exclusion."""
     return [label for label in html_labels if _HTML_PRESENTATION_RANGE_RE.match(label or "")]
 
@@ -257,7 +256,7 @@ def _corrigendum_count(sid: str) -> int:
 # LawVM diff parsing
 # ---------------------------------------------------------------------------
 
-def _run_lawvm_diff(sid: str) -> Optional[Dict]:
+def _run_lawvm_diff(sid: str) -> dict | None:
     """Run lawvm diff for sid and parse its output.
 
     Returns dict with:
@@ -302,7 +301,7 @@ def _run_lawvm_diff(sid: str) -> Optional[Dict]:
 # API XML fetch
 # ---------------------------------------------------------------------------
 
-def _fetch_api_xml(sid: str) -> Optional[bytes]:
+def _fetch_api_xml(sid: str) -> bytes | None:
     """Fetch the latest consolidated PIT XML for a statute from the API."""
     year, num = sid.split("/")
     xml, _pit_version = fetch_latest_pit_xml(year, num)
@@ -320,34 +319,34 @@ class FormatAuditResult:
 
     # Original XML (source corpus)
     orig_sections: int = 0
-    orig_eids: List[str] = field(default_factory=list)
+    orig_eids: list[str] = field(default_factory=list)
     orig_date: str = ""
     orig_error: str = ""
 
     # Consolidated XML (consolidated corpus)
     cons_sections: int = 0
-    cons_eids: List[str] = field(default_factory=list)
+    cons_eids: list[str] = field(default_factory=list)
     cons_date: str = ""
     cons_error: str = ""
 
     # API XML
     api_sections: int = 0
-    api_eids: List[str] = field(default_factory=list)
+    api_eids: list[str] = field(default_factory=list)
     api_date: str = ""
     api_error: str = ""
 
     # HTML
     html_sections: int = 0
-    html_labels: List[str] = field(default_factory=list)
+    html_labels: list[str] = field(default_factory=list)
     html_error: str = ""
 
     # LawVM replay
     replay_sections: int = 0
-    replay_extra: List[str] = field(default_factory=list)
+    replay_extra: list[str] = field(default_factory=list)
     replay_error: str = ""
 
     # Context
-    amendments: List[str] = field(default_factory=list)
+    amendments: list[str] = field(default_factory=list)
     corrigenda_count: int = 0
 
 
@@ -486,8 +485,8 @@ def _print_formats_report(r: FormatAuditResult, skip_api: bool = False, skip_htm
     print()
 
     # Divergence analysis
-    issues: List[str] = []
-    ok_notes: List[str] = []
+    issues: list[str] = []
+    ok_notes: list[str] = []
 
     xml_sections = r.cons_sections  # primary oracle reference
 
@@ -630,7 +629,7 @@ class StalenessScanResult:
     failures: tuple[StalenessScanFailure, ...] = ()
 
 
-def _latest_amendment_year(amendments: List[str]) -> int:
+def _latest_amendment_year(amendments: list[str]) -> int:
     years = []
     for a in amendments:
         parts = a.split("/")
@@ -657,7 +656,7 @@ def _corpus_staleness_scan(
     cs = _make_corpus_store()
 
     # Load amendments index
-    amendments_index: Dict[str, List[str]] = {}
+    amendments_index: dict[str, list[str]] = {}
     failures: list[StalenessScanFailure] = []
     amend_path = graph_dir / "amendments.json"
     if amend_path.exists():
@@ -687,7 +686,7 @@ def _corpus_staleness_scan(
 
     # Build orig section counts from source corpus
     print("  Pass 1: reading source corpus for original section counts...")
-    orig_counts: Dict[str, int] = {}
+    orig_counts: dict[str, int] = {}
     for sid in cs.list_statute_ids():
         try:
             data = cs.read_source(sid)
@@ -708,7 +707,7 @@ def _corpus_staleness_scan(
 
     # Build consolidated section counts from consolidated corpus
     print("  Pass 2: reading consolidated corpus for consolidated section counts...")
-    cons_counts: Dict[str, int] = {}
+    cons_counts: dict[str, int] = {}
     for sid in cs.oracle_path_index():
         try:
             data = cs.read_oracle(sid)
@@ -729,7 +728,7 @@ def _corpus_staleness_scan(
     print()
 
     # Compute staleness flags
-    entries: List[StalenessEntry] = []
+    entries: list[StalenessEntry] = []
     for sid in sorted(cons_counts):
         orig_n = orig_counts.get(sid, -1)
         cons_n = cons_counts[sid]
@@ -862,17 +861,17 @@ def cmd_staleness(args) -> None:
 class HtmlAuditResult:
     sid: str
     cons_sections: int
-    cons_eids: List[str]
+    cons_eids: list[str]
     html_sections: int
-    html_labels: List[str]
+    html_labels: list[str]
     html_error: str = ""
     cons_error: str = ""
-    missing_from_xml: List[str] = field(default_factory=list)  # in HTML, not in XML
-    extra_in_xml: List[str] = field(default_factory=list)      # in XML, not in HTML
+    missing_from_xml: list[str] = field(default_factory=list)  # in HTML, not in XML
+    extra_in_xml: list[str] = field(default_factory=list)      # in XML, not in HTML
     noncommensurable_reason: str = ""
 
 def _audit_html_one(sid: str) -> HtmlAuditResult:
-    cons_eids: List[str] = []
+    cons_eids: list[str] = []
     cons_n = 0
     cons_data: bytes | None = None
     cons_error = ""
@@ -889,7 +888,7 @@ def _audit_html_one(sid: str) -> HtmlAuditResult:
     except Exception as exc:
         cons_error = f"{type(exc).__name__}: {str(exc)[:360]}"
 
-    html_labels: List[str] = []
+    html_labels: list[str] = []
     html_n = 0
     html_error = ""
     if _AUDIT_HTML_FORCE_REFRESH:

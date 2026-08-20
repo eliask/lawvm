@@ -25,7 +25,6 @@ For §1 with no heading match: do NOT flag, no observation.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -116,8 +115,8 @@ class TelosExtractionResult:
     """
 
     is_purpose_section: bool
-    purpose_text_snippet: Optional[str]
-    borderline_candidate: Optional[BorderlineTelosCandidate]
+    purpose_text_snippet: str | None
+    borderline_candidate: BorderlineTelosCandidate | None
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +160,7 @@ def _extract_body_text_from_section(section_node: IRNode) -> str:
     return " ".join(parts)
 
 
-def _normalize_section_label(label: Optional[str]) -> str:
+def _normalize_section_label(label: str | None) -> str:
     """Return a normalized section label string.
 
     Strips "§", spaces, dots, and trailing noise from a raw section label.
@@ -188,7 +187,7 @@ def _normalize_section_label(label: Optional[str]) -> str:
 
 def classify_telos_section(
     section_node: IRNode,
-    section_label: Optional[str],
+    section_label: str | None,
     statute_id: str,
 ) -> TelosExtractionResult:
     """Classify one section node as a telos section.

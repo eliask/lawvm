@@ -49,7 +49,7 @@ produces.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Protocol, TypeAlias, TypeVar, overload
+from typing import Protocol, TypeAlias, TypeVar, overload
 
 from lawvm.core.ir import LegalOperation
 
@@ -87,7 +87,7 @@ class CharSpanState:
     """
 
     section_text: str
-    located_node_text: Optional[str] = None
+    located_node_text: str | None = None
 
 
 # The metric's standalone audit API historically accepts raw strings, while the
@@ -125,7 +125,7 @@ class _RegionMetricProtocol(Protocol[Region]):
 
     def declared_region(
         self, op: LegalOperation | None, state: CharSpanState
-    ) -> Optional[Region]: ...
+    ) -> Region | None: ...
 
     def observed_region(
         self, before: _CharSpanMetricInput, after: _CharSpanMetricInput
@@ -179,7 +179,7 @@ def _minimal_changed_span(before: str, after: str) -> Span:
     return (start, end)
 
 
-def _locate_span_in(blob: str, fragment: str) -> Optional[Span]:
+def _locate_span_in(blob: str, fragment: str) -> Span | None:
     """First-occurrence ``(start, end)`` of ``fragment`` inside ``blob``.
 
     Returns ``None`` when the fragment is absent (the node text was located in a
@@ -226,7 +226,7 @@ class CharSpanRegionMetric:
 
     def declared_region(
         self, op: LegalOperation | None, state: CharSpanState
-    ) -> Optional[Span]:
+    ) -> Span | None:
         """The located target span: the node text's offset, or the whole blob.
 
         ``op`` is carried for metric-protocol symmetry; the standalone audit
@@ -343,7 +343,7 @@ class CharSpanBoundaryVerdict:
 
     op_id: str
     within_boundary: bool
-    declared_span: Optional[Span]
+    declared_span: Span | None
     observed_span: Span
     unresolved_declared: bool
 

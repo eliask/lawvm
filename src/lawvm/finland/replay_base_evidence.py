@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterable, Mapping, Protocol, cast
+from typing import Protocol, cast
+from collections.abc import Iterable, Mapping
 
 from lawvm.finland.replay_findings import xml_ingest_observation_finding
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers

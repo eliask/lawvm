@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field, replace as dataclass_replace
 from enum import StrEnum
-from typing import Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.apply_seam import (
     ApplyInvariantAccount,

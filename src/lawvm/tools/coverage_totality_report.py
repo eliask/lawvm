@@ -43,7 +43,7 @@ import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from lawvm.core.coverage import CoverageClaim, CoverageUnit
 from lawvm.core.coverage_totality import (

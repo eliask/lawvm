@@ -37,24 +37,23 @@ Coverage scope (kept honest; see ``tests/test_spec_ledger_uk_catalog.py``):
 """
 from __future__ import annotations
 
-from typing import Dict, Tuple
 
 # Dynamically constructed rule-id families that cannot be statically enumerated
 # (prefix + runtime suffix). The guard excludes any discovered id matching a
 # prefix here from the coverage requirement, and asserts the prefix is real.
-_UK_DYNAMIC_RULE_ID_PREFIXES: Tuple[str, ...] = (
+_UK_DYNAMIC_RULE_ID_PREFIXES: tuple[str, ...] = (
     "uk_execution_authorization_",
     "uk_repeal_semantics_",
 )
 
 # Suffix appended at emission time to a cataloged base rule id when a lowered
 # text/structural op could not be resolved against the live tree.
-_UK_DYNAMIC_RULE_ID_SUFFIXES: Tuple[str, ...] = (
+_UK_DYNAMIC_RULE_ID_SUFFIXES: tuple[str, ...] = (
     "_unresolved",
 )
 
 
-_UK_RULE_SPECS: Dict[str, str] = {
+_UK_RULE_SPECS: dict[str, str] = {
     "uk_fixed_term_expiry.explicit_date_v1":
         "A UK whole-law clause that names this Act, Order, instrument, or regulation and gives exactly one explicit calendar date after an owned expiry marker emits a proof-carrying statute validity bound; scoped, duration, event-relative, bare-date, invalid, and conflicting forms remain typed residuals.",
     "uk_replay_text_patch_preimage_chain_blocked":

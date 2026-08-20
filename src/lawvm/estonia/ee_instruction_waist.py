@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from enum import Enum
-from typing import Optional, Sequence
+from enum import StrEnum
+from collections.abc import Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.mutation_boundary import TreePath, TreePaths, TreePathStep
@@ -25,14 +25,14 @@ from lawvm.core.semantic_types import StructuralAction
 from lawvm.estonia.peg import extract_ee_ops
 
 
-class EEInstructionFamily(str, Enum):
+class EEInstructionFamily(StrEnum):
     structural = "structural"
     text_replace = "text_replace"
     wrapper_quoted_payload = "wrapper_quoted_payload"
     other = "other"
 
 
-class EETextReplaceMode(str, Enum):
+class EETextReplaceMode(StrEnum):
     replace = "replace"
     delete = "delete"
     insert_before = "insert_before"
@@ -97,8 +97,8 @@ class EESectionSelectionMeta:
 class EEPayloadRewriteMeta:
     """Typed payload-level rewrite metadata parsed from ``IRNode.attrs``."""
 
-    rewrite: Optional[EETextRewrite] = None
-    rewrite_witness: Optional[EETextRewriteWitness] = None
+    rewrite: EETextRewrite | None = None
+    rewrite_witness: EETextRewriteWitness | None = None
     persistent_postpass: bool = False
 
 
@@ -111,17 +111,17 @@ class EEParsedInstruction:
     source_title: str
     source_raw_text: str
     source_rule: str
-    payload_text: Optional[str] = None
-    rewrite: Optional[EETextRewrite] = None
-    rewrite_witness: Optional[EETextRewriteWitness] = None
-    sentence_target_meta: Optional[EESentenceTargetMeta] = None
-    section_selection_meta: Optional[EESectionSelectionMeta] = None
-    subsection_selection_meta: Optional[EESubsectionSelectionMeta] = None
-    item_selection_meta: Optional[EEItemSelectionMeta] = None
-    subsection_text_scope_meta: Optional[EESubsectionTextScopeMeta] = None
+    payload_text: str | None = None
+    rewrite: EETextRewrite | None = None
+    rewrite_witness: EETextRewriteWitness | None = None
+    sentence_target_meta: EESentenceTargetMeta | None = None
+    section_selection_meta: EESectionSelectionMeta | None = None
+    subsection_selection_meta: EESubsectionSelectionMeta | None = None
+    item_selection_meta: EEItemSelectionMeta | None = None
+    subsection_text_scope_meta: EESubsectionTextScopeMeta | None = None
     persistent_postpass: bool = False
     is_wrapper_payload: bool = False
-    wrapper_source_text: Optional[str] = None
+    wrapper_source_text: str | None = None
     provenance_tags: tuple[str, ...] = ()
 
 
@@ -143,7 +143,7 @@ def _normalize_paths(raw_paths: object) -> TreePaths:
     return tuple(normalized)
 
 
-def _to_text_replace(payload: IRNode | None) -> Optional[EETextRewrite]:
+def _to_text_replace(payload: IRNode | None) -> EETextRewrite | None:
     if payload is None:
         return None
     old_surface = str(payload.attrs.get("old_text") or "").strip()
@@ -254,7 +254,7 @@ def make_sentence_target_meta(
     return EESentenceTargetMeta(sentence_indexes=tuple(normalized), mode=str(mode or ""))
 
 
-def read_sentence_target_meta(payload: IRNode | None) -> Optional[EESentenceTargetMeta]:
+def read_sentence_target_meta(payload: IRNode | None) -> EESentenceTargetMeta | None:
     if payload is None:
         return None
     raw_meta = payload.attrs.get("sentence_target_meta")
@@ -287,7 +287,7 @@ def make_section_selection_meta(
     )
 
 
-def read_section_selection_meta(payload: IRNode | None) -> Optional[EESectionSelectionMeta]:
+def read_section_selection_meta(payload: IRNode | None) -> EESectionSelectionMeta | None:
     if payload is None:
         return None
     raw_meta = payload.attrs.get("section_selection_meta")
@@ -330,7 +330,7 @@ def make_subsection_selection_meta(
     )
 
 
-def read_subsection_selection_meta(payload: IRNode | None) -> Optional[EESubsectionSelectionMeta]:
+def read_subsection_selection_meta(payload: IRNode | None) -> EESubsectionSelectionMeta | None:
     if payload is None:
         return None
     raw_meta = payload.attrs.get("subsection_selection_meta")
@@ -429,7 +429,7 @@ def decode_ee_selection_meta_note(
     raise EESelectionMetaCarrierError(f"Unknown selection-meta kind {kind!r}: {note!r}")
 
 
-def _selection_meta_note(op: LegalOperation) -> Optional[str]:
+def _selection_meta_note(op: LegalOperation) -> str | None:
     """Return the single selection-meta note on an op, or None; raise if >1."""
     notes = [
         tag
@@ -445,7 +445,7 @@ def _selection_meta_note(op: LegalOperation) -> Optional[str]:
     return notes[0]
 
 
-def read_op_section_selection_meta(op: LegalOperation) -> Optional[EESectionSelectionMeta]:
+def read_op_section_selection_meta(op: LegalOperation) -> EESectionSelectionMeta | None:
     """Read section selection meta off an op (note carrier first, payload fallback)."""
     note = _selection_meta_note(op)
     if note is not None:
@@ -456,7 +456,7 @@ def read_op_section_selection_meta(op: LegalOperation) -> Optional[EESectionSele
     return read_section_selection_meta(op.payload)
 
 
-def read_op_subsection_selection_meta(op: LegalOperation) -> Optional[EESubsectionSelectionMeta]:
+def read_op_subsection_selection_meta(op: LegalOperation) -> EESubsectionSelectionMeta | None:
     """Read subsection selection meta off an op (note carrier first, payload fallback)."""
     note = _selection_meta_note(op)
     if note is not None:
@@ -484,7 +484,7 @@ def encode_ee_diagnostic_clause_note(diag: EEUnparsedClauseDiagnostic) -> str:
     )
 
 
-def read_ee_unparsed_clause_diagnostic(op: LegalOperation) -> Optional[EEUnparsedClauseDiagnostic]:
+def read_ee_unparsed_clause_diagnostic(op: LegalOperation) -> EEUnparsedClauseDiagnostic | None:
     """Read the single unparsed-clause diagnostic note off an op, or None; raise if >1."""
     notes = [
         tag
@@ -541,7 +541,7 @@ def make_item_selection_meta(
     )
 
 
-def read_item_selection_meta(payload: IRNode | None) -> Optional[EEItemSelectionMeta]:
+def read_item_selection_meta(payload: IRNode | None) -> EEItemSelectionMeta | None:
     if payload is None:
         return None
     raw_meta = payload.attrs.get("item_selection_meta")
@@ -567,7 +567,7 @@ def make_subsection_text_scope_meta(*, intro_only: bool = False) -> EESubsection
     return EESubsectionTextScopeMeta(intro_only=bool(intro_only))
 
 
-def read_subsection_text_scope_meta(payload: IRNode | None) -> Optional[EESubsectionTextScopeMeta]:
+def read_subsection_text_scope_meta(payload: IRNode | None) -> EESubsectionTextScopeMeta | None:
     if payload is None:
         return None
     raw_meta = payload.attrs.get("subsection_text_scope_meta")
@@ -636,7 +636,7 @@ def to_ee_parsed_instructions(
     ops: Sequence[LegalOperation],
     *,
     source_rule: str = "estonia/peg:extract_ee_ops",
-    wrapper_source_text: Optional[str] = None,
+    wrapper_source_text: str | None = None,
 ) -> list[EEParsedInstruction]:
     """Convert parser-local `LegalOperation` into typed parsed instructions."""
     instructions: list[EEParsedInstruction] = []

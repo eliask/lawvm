@@ -27,7 +27,7 @@ from __future__ import annotations
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -39,15 +39,15 @@ from lawvm.tools._cli_output import emit_rows
 _DEFAULT_DATA_DIR = "data/fi/v1"
 
 
-def _find_corpus_source(data_dir: str) -> Optional[Path]:
+def _find_corpus_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_he_corpus")
 
 
-def _find_law_refs_source(data_dir: str) -> Optional[Path]:
+def _find_law_refs_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_he_law_refs")
 
 
-def _lifecycle_condition(window: str, as_of_date: str) -> tuple[str, List[Any]]:
+def _lifecycle_condition(window: str, as_of_date: str) -> tuple[str, list[Any]]:
     """Return (sql_condition, params) for the lifecycle window.
 
     Parameters
@@ -73,10 +73,10 @@ def _lifecycle_condition(window: str, as_of_date: str) -> tuple[str, List[Any]]:
 def run_fi_proposals_competing(
     *,
     statute: str,
-    as_of: Optional[str] = None,
+    as_of: str | None = None,
     lifecycle_window: str = "pending",
     provision_overlap: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",
@@ -151,7 +151,7 @@ def run_fi_proposals_competing(
         f"GROUP BY c.he_id, c.he_year, c.ministry_show_as, c.finlex_state "
         f"ORDER BY c.he_year DESC, c.he_id"
     )
-    he_params: List[Any] = [statute] + lifecycle_params
+    he_params: list[Any] = [statute] + lifecycle_params
 
     con = duckdb.connect(":memory:")
     result = con.execute(he_query, he_params)
@@ -205,11 +205,11 @@ def run_fi_proposals_competing(
     he_id_idx = he_cols.index("he_id")
     prov_idx = he_cols.index("provisions_touched")
 
-    he_to_provisions: Dict[str, Set[str]] = {}
+    he_to_provisions: dict[str, set[str]] = {}
     for row in he_rows:
         he_id = str(row[he_id_idx])
         prov_raw = str(row[prov_idx]) if row[prov_idx] else ""
-        provisions: Set[str] = set()
+        provisions: set[str] = set()
         for p in prov_raw.split(","):
             p = p.strip()
             if p and p != "None":
@@ -218,17 +218,17 @@ def run_fi_proposals_competing(
 
     # For each row, compute conflict_provisions = provisions it shares with any other HE
     # that also touches those provisions.
-    all_provision_to_hes: Dict[str, List[str]] = {}
+    all_provision_to_hes: dict[str, list[str]] = {}
     for he_id, provs in he_to_provisions.items():
         for p in provs:
             all_provision_to_hes.setdefault(p, []).append(he_id)
 
     # conflict_provisions for a given HE = provisions where multiple HEs overlap
-    rows_with_overlap: List[tuple[Any, ...]] = []
+    rows_with_overlap: list[tuple[Any, ...]] = []
     for row in he_rows:
         he_id = str(row[he_id_idx])
         my_provs = he_to_provisions.get(he_id, set())
-        conflict_provs: Set[str] = set()
+        conflict_provs: set[str] = set()
         for p in my_provs:
             competing = [h for h in all_provision_to_hes.get(p, []) if h != he_id]
             if competing:

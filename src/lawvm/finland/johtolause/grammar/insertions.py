@@ -60,7 +60,7 @@ rather than miscompiling it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import Span
@@ -106,7 +106,7 @@ class InsSubTarget:
     momentti: int = 0
     item: str = ""
     subitem: str = ""  # alakohta — a distinct level under the kohta
-    facet: Optional[FacetKind] = None
+    facet: FacetKind | None = None
     momentti_suffix: str = ""
 
 
@@ -133,7 +133,7 @@ class InsNode:
     label: str
     chapter: str = ""
     part: str = ""
-    sub_target: Optional[InsSubTarget] = None
+    sub_target: InsSubTarget | None = None
     witness_rule_id: str = ""
 
 
@@ -395,7 +395,7 @@ def _skip_doc_reinst_preamble(scan: _Scan) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _recognize_sub_target(scan: _Scan, sec: str, chapter: str, part: str, mom_ctx: int) -> Optional[list[InsNode]]:
+def _recognize_sub_target(scan: _Scan, sec: str, chapter: str, part: str, mom_ctx: int) -> list[InsNode] | None:
     """After ``uusi``, recognize a momentti/kohta sub-target. None if not clean.
 
     Faithful to ``_insertion_sub_target`` restricted to the in-scope arms:
@@ -532,7 +532,7 @@ def _recognize_alakohta_insert_into_item(
     part: str,
     mom: int,
     item: str,
-) -> Optional[list[InsNode]]:
+) -> list[InsNode] | None:
     """Recognize ``K kohtaan uusi c alakohta`` with the alakohta as its own level.
 
     The kohta (``K``) and alakohta (``c``) are distinct hierarchy levels
@@ -666,7 +666,7 @@ class ParsedAnaphoricSubTarget:
 
 def recognize_bare_anaphoric_sub_target(
     scan: _Scan,
-) -> Optional[ParsedAnaphoricSubTarget]:
+) -> ParsedAnaphoricSubTarget | None:
     """Recognize ``[§:ILL | §:GEN M momenttiin | momenttiin] uusi <sub>`` at cursor.
 
     The anaphoric determiner (``sanottuun`` / ``mainittuun`` / …) has ALREADY been
@@ -760,7 +760,7 @@ def recognize_bare_anaphoric_sub_target(
 
 def recognize_numbered_bare_anaphoric_momentti_insert(
     scan: _Scan,
-) -> Optional[ParsedAnaphoricSubTarget]:
+) -> ParsedAnaphoricSubTarget | None:
     """Recognize ``N momenttiin uusi <sub>`` with the section supplied by context."""
     saved = scan.pos
     mom_nums = _number_list(scan)
@@ -790,8 +790,8 @@ def recognize_numbered_bare_anaphoric_momentti_insert(
 
 
 def recognize_bare_anaphoric_chapter_insert(
-    scan: _Scan, verb: Optional[SourceVerb]
-) -> Optional[list[InsNode]]:
+    scan: _Scan, verb: SourceVerb | None
+) -> list[InsNode] | None:
     """Recognize a bare ``lukuun [reinst] uusi numlist (§ | luku)`` chapter insert.
 
     The anaphoric determiner (``mainittuun`` / ``samaan`` / …) has ALREADY been
@@ -855,8 +855,8 @@ def recognize_bare_anaphoric_chapter_insert(
 def recognize_inverted_lukuun_chapter_insert_batch(
     scan: _Scan,
     effective_part: str,
-    verb: Optional[SourceVerb],
-) -> Optional[list[InsNode]]:
+    verb: SourceVerb | None,
+) -> list[InsNode] | None:
     """Recognize ``lukuun N uuden/uudet section-list [§]`` insert batches.
 
     Real witness: 1998/958 over 1992/1715 spells the destination chapter after
@@ -950,7 +950,7 @@ class ParsedCrossVerbAnaphoricInsert:
 
 def recognize_cross_verb_anaphoric_insert(
     scan: _Scan, prev_mom: int
-) -> Optional[ParsedCrossVerbAnaphoricInsert]:
+) -> ParsedCrossVerbAnaphoricInsert | None:
     """Recognize a cross-verb-group anaphoric insert at a verb-group's first target.
 
     The cursor sits at the group's post-sentinel first-target position. ``prev_mom``
@@ -1020,7 +1020,7 @@ def recognize_cross_verb_anaphoric_insert(
 
 def _recognize_whole_target_list(
     scan: _Scan, chapter: str, part: str
-) -> Optional[list[InsNode]]:
+) -> list[InsNode] | None:
     """Recognize ``numlist (§ | luku | osa)`` after ``uusi`` (whole-target inserts).
 
     Faithful to the old Pattern D structural-noun dispatch (lines 2910-2960):
@@ -1337,7 +1337,7 @@ def _anaphoric_heading_continuation_start(scan: _Scan, hard: int) -> int | None:
 
 def recognize_bare_uusi_whole_target(
     scan: _Scan, chapter: str, part: str
-) -> Optional[list[InsNode]]:
+) -> list[InsNode] | None:
     """Recognize the citation-stripped bare-``uusi`` whole-target insert (old Pattern D).
 
     The cursor sits ON the ``uusi`` opening a LISATA/SIIRTAA whole-target insertion
@@ -1518,10 +1518,10 @@ def recognize_insertion(
     scan: _Scan,
     chapter: str = "",
     part: str = "",
-    verb: Optional[SourceVerb] = None,
+    verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
-) -> Optional[ParsedInsertion]:
+) -> ParsedInsertion | None:
     """Recognize a clean insertion batch at the cursor.
 
     Mirrors the in-scope arms of ``surface_parse._insertion`` (Patterns A, A-1,
@@ -1854,8 +1854,8 @@ def _dispatch(
     effective_chapter: str,
     inherited_chapter: str = "",
     inherited_part: str = "",
-    verb: Optional[SourceVerb] = None,
-) -> Optional[list[InsNode]]:
+    verb: SourceVerb | None = None,
+) -> list[InsNode] | None:
     """Try each in-scope insertion arm in the old parser's priority order.
 
     ``effective_part`` / ``effective_chapter`` are the resolved container scope
@@ -2088,7 +2088,7 @@ def _dispatch(
 # ---------------------------------------------------------------------------
 
 
-def _try_osa_scoped(scan: _Scan, effective_part: str) -> Optional[list[InsNode]]:
+def _try_osa_scoped(scan: _Scan, effective_part: str) -> list[InsNode] | None:
     """``[N] OSA:ILL [,] uusi numlist (§ | luku)`` — part-scoped insertion.
 
     Covers the clean ``V osaan uusi 2 ja 3 luku`` form (explicit part numeral)
@@ -2125,7 +2125,7 @@ def _try_osa_scoped(scan: _Scan, effective_part: str) -> Optional[list[InsNode]]
     return None
 
 
-def _try_appendix_ill_item_insert(scan: _Scan) -> Optional[list[InsNode]]:
+def _try_appendix_ill_item_insert(scan: _Scan) -> list[InsNode] | None:
     """``LIITE:ILL num uusi KOHTA numlist`` — insertion into an appendix list.
 
     The grammar owns the full source shape, including the inserted item labels,
@@ -2230,8 +2230,8 @@ def _try_section_ill_sub_target(
     chapter: str,
     part: str,
     *,
-    verb: Optional[SourceVerb] = None,
-) -> Optional[list[InsNode]]:
+    verb: SourceVerb | None = None,
+) -> list[InsNode] | None:
     """``numlist §:ILL [,] [uusi] sub_target`` — heading/momentti/kohta insertion.
 
     The §:ILL has already been peeked (not consumed). Consumes it, the old
@@ -2294,8 +2294,8 @@ def _try_section_gen_sub_target(
     chapter: str,
     part: str,
     *,
-    verb: Optional[SourceVerb] = None,
-) -> Optional[list[InsNode]]:
+    verb: SourceVerb | None = None,
+) -> list[InsNode] | None:
     """``numlist §:GEN [M MOMENTTI:ILL/GEN] [uusi] sub_target``.
 
     ``lisätään`` clauses historically omit ``uusi`` when enumerating new
@@ -2405,8 +2405,8 @@ def _try_luku_scoped(
     scan: _Scan,
     nums: list[NumSuffix],
     effective_part: str,
-    verb: Optional[SourceVerb] = None,
-) -> Optional[list[InsNode]]:
+    verb: SourceVerb | None = None,
+) -> list[InsNode] | None:
     """``N LUKU:ILL [reinst preamble] uusi numlist (§ | luku)`` — chapter-scoped insert.
 
     Faithful to the old Pattern F (lines 2550-2610). Between ``N lukuun`` and
@@ -2997,7 +2997,7 @@ def _foldable_anaphoric_heading_arm_end(scan: _Scan, start: int) -> int | None:
     return None
 
 
-def _try_doc_ill_liite(scan: _Scan) -> Optional[list[InsNode]]:
+def _try_doc_ill_liite(scan: _Scan) -> list[InsNode] | None:
     """``DOC:ILL [,] uusi liite [numlist]`` — appendix (liite) insertion.
 
     Faithful to the old appendix arm (surface_parse lines 2664-2670): after the
@@ -3034,8 +3034,8 @@ def _try_doc_ill_liite(scan: _Scan) -> Optional[list[InsNode]]:
 
 
 def _try_doc_ill_no_uusi(
-    scan: _Scan, saved: int, verb: Optional[SourceVerb]
-) -> Optional[list[InsNode]]:
+    scan: _Scan, saved: int, verb: SourceVerb | None
+) -> list[InsNode] | None:
     """No-``uusi`` DOC:ILL insert fallback (old Pattern C, surface_parse 2828).
 
     ``lisätään … lakiin N §`` leaves the ``uusi`` implicit. Faithful to the old
@@ -3099,8 +3099,8 @@ def _bare_doc_section_insert_is_closed(scan: _Scan) -> bool:
 
 
 def _try_doc_ill(
-    scan: _Scan, part: str, verb: Optional[SourceVerb] = None
-) -> Optional[list[InsNode]]:
+    scan: _Scan, part: str, verb: SourceVerb | None = None
+) -> list[InsNode] | None:
     """``DOC:ILL [N LUKU:ILL] uusi numlist (§ | luku | osa)`` — doc-level insert.
 
     Covers the dominant ``lakiin uusi N §`` form, the whole-part/whole-chapter

@@ -40,7 +40,8 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal, Mapping, Optional
+from typing import Any, Literal
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (
@@ -497,12 +498,12 @@ class TemporalEvent:
     scope: TemporalScope
     effective: str = ""
     expires: str = ""
-    source: Optional["OperationSource"] = None
-    activation_rule: Optional[ActivationRule] = None
-    group_id: Optional[str] = None
-    derived_from_effect_intent: Optional[str] = None
-    target_operation: Optional[TemporalOperationSelector] = None
-    binding_mode: Optional[TemporalEventBindingMode] = None
+    source: "OperationSource" | None = None
+    activation_rule: ActivationRule | None = None
+    group_id: str | None = None
+    derived_from_effect_intent: str | None = None
+    target_operation: TemporalOperationSelector | None = None
+    binding_mode: TemporalEventBindingMode | None = None
 
     def __post_init__(self) -> None:
         if not self.event_id:

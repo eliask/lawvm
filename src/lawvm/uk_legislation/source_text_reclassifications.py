@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -37,21 +37,21 @@ class QuoteOnlyDefinitionListOmissionPayload(NamedTuple):
 @dataclass(frozen=True)
 class UKTextReclassificationResult:
     curr_action: str
-    content_ir: Optional[dict[str, Any]]
-    detail: Optional[dict[str, str]]
-    target: Optional[LegalAddress] = None
+    content_ir: dict[str, Any] | None
+    detail: dict[str, str] | None
+    target: LegalAddress | None = None
 
 
 @dataclass(frozen=True)
 class UKQuoteOnlyOmissionLowering:
     applied: bool
     curr_action: str
-    content_ir: Optional[dict[str, Any]]
-    fragment_subs: Optional[list[dict[str, str]]]
-    op_text_match: Optional[str]
-    op_text_replacement: Optional[str]
-    op_text_occurrence: Optional[int] = None
-    target: Optional[LegalAddress] = None
+    content_ir: dict[str, Any] | None
+    fragment_subs: list[dict[str, str]] | None
+    op_text_match: str | None
+    op_text_replacement: str | None
+    op_text_occurrence: int | None = None
+    target: LegalAddress | None = None
 
 
 UK_EFFECT_WORD_SUBSTITUTION_STRUCTURAL_CHILD_REPLACEMENT_RULE_ID = (
@@ -66,9 +66,9 @@ _DEFINITION_CONTEXT_RE = re.compile(r"\bin\s+the\s+definition\s+of\b", flags=re.
 def _word_level_structural_subsection_omission(
     *,
     effect_type: str,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Identify word-level feed rows whose source explicitly repeals a subsection."""
     effect_type_norm = (effect_type or "").strip().lower()
     if effect_type_norm not in {"words omitted", "word omitted", "words repealed", "word repealed"}:
@@ -107,12 +107,12 @@ def reclassify_word_level_structural_subsection_omission(
     *,
     effect: UKEffectRecord,
     curr_action: str,
-    content_ir: Optional[dict[str, Any]],
+    content_ir: dict[str, Any] | None,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTextReclassificationResult:
     detail = _word_level_structural_subsection_omission(
         effect_type=effect.effect_type,
@@ -162,9 +162,9 @@ def _normalize_child_substitution_source_kind(text: str) -> str:
 def _word_level_structural_child_substitution(
     *,
     effect_type: str,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[tuple[dict[str, str], Optional[LegalAddress]]]:
+) -> tuple[dict[str, str], LegalAddress | None] | None:
     """Identify word-level feed rows whose source replaces the exact child unit."""
     effect_type_norm = (effect_type or "").strip().lower()
     if effect_type_norm not in {"words substituted", "word substituted"}:
@@ -219,12 +219,12 @@ def reclassify_word_level_structural_child_substitution(
     *,
     effect: UKEffectRecord,
     curr_action: str,
-    content_ir: Optional[dict[str, Any]],
+    content_ir: dict[str, Any] | None,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTextReclassificationResult:
     if curr_action != "replace":
         return UKTextReclassificationResult(curr_action=curr_action, content_ir=content_ir, detail=None)
@@ -364,7 +364,7 @@ UK_EFFECT_CHILD_QUALIFIED_FINAL_WORD_OMISSION_TARGET_REFINED_RULE_ID = (
 )
 
 
-def _quote_only_omission_payload_match(extracted_text: str) -> Optional[str]:
+def _quote_only_omission_payload_match(extracted_text: str) -> str | None:
     """Return a quoted deletion fragment when the payload contains no instruction text."""
     normalized = " ".join((extracted_text or "").split())
     if not normalized:
@@ -385,9 +385,9 @@ def _quote_only_omission_payload_match(extracted_text: str) -> Optional[str]:
 def _child_qualified_word_omission_payload_match(
     *,
     effect_type: str,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Return a deletion fragment when source names the exact affected child."""
     effect_type_norm = (effect_type or "").strip().lower()
     if effect_type_norm not in {"words omitted", "word omitted", "words repealed", "word repealed"}:
@@ -535,9 +535,9 @@ def _child_qualified_word_omission_payload_match(
 def _child_qualified_final_word_omission_payload_match(
     *,
     effect_type: str,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Return a final-occurrence deletion when source names the exact affected child."""
     effect_type_norm = (effect_type or "").strip().lower()
     if effect_type_norm not in {"words omitted", "word omitted", "words repealed", "word repealed"}:
@@ -595,7 +595,7 @@ def _refine_child_qualified_final_word_omission_target(
     *,
     target: LegalAddress,
     omission: dict[str, str],
-) -> Optional[LegalAddress]:
+) -> LegalAddress | None:
     """Refine a one-parenthetical section target when source names a paragraph.
 
     UK section bodies commonly carry lettered paragraphs directly under the
@@ -636,7 +636,7 @@ def _source_child_label(label: str) -> str:
 def source_claims_child_qualified_word_omission(
     *,
     effect_type: str,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> bool:
     """Return true when source text explicitly scopes a word omission to a child."""
     effect_type_norm = (effect_type or "").strip().lower()
@@ -717,10 +717,10 @@ _DEFINITION_LIST_OMISSION_CONTEXT_RE = re.compile(
 
 def _quote_only_definition_list_omission_payload_match(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[QuoteOnlyDefinitionListOmissionPayload]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> QuoteOnlyDefinitionListOmissionPayload | None:
     """Return a definition term inherited from a parent definition-list omission."""
     fragment = _quote_only_omission_payload_match(extracted_text or "")
     if not fragment:
@@ -747,15 +747,15 @@ def lower_quote_only_word_omission(
     effect: UKEffectRecord,
     effect_type: str,
     curr_action: str,
-    content_ir: Optional[dict[str, Any]],
+    content_ir: dict[str, Any] | None,
     is_word_level: bool,
     targets_str: list[str],
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKQuoteOnlyOmissionLowering:
     if not (
         is_word_level
@@ -993,8 +993,8 @@ _SHALL_APPLY_MODIFICATION_THAT_RE = re.compile(
 
 def _source_parent_application_modification_context(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> str:
     if extracted_el is None or _tag(extracted_el) not in {"BlockAmendment", "InlineAmendment"}:
         return ""
@@ -1056,7 +1056,7 @@ _PARTIAL_WHOLE_ACT_REPEAL_RE = re.compile(
 )
 
 
-def _external_act_target_from_source_text(extracted_text: Optional[str]) -> str:
+def _external_act_target_from_source_text(extracted_text: str | None) -> str:
     """Return an external Act title named as the amendment target, if obvious."""
     text = " ".join((extracted_text or "").split())
     if not text:
@@ -1070,7 +1070,7 @@ def _external_act_target_from_source_text(extracted_text: Optional[str]) -> str:
     return title
 
 
-def _partial_whole_act_repeal_exceptions(extracted_text: Optional[str]) -> str:
+def _partial_whole_act_repeal_exceptions(extracted_text: str | None) -> str:
     """Return exception text for unsupported whole-Act partial repeal, if explicit."""
     text = " ".join((extracted_text or "").split())
     if not text:

@@ -42,7 +42,8 @@ positions, never reconstructed from ``op_id``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, List, Mapping, Optional, Sequence
+from typing import Any
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.filter_result import (
     FilterConservationReport,
@@ -158,21 +159,21 @@ def replay_uk_ops_conserved(
     base: IRStatute,
     ops: list[LegalOperation] | tuple["LegalOperation", ...],
     *,
-    eid_map: Optional[dict[str, str]] = None,
-    text_map: Optional[dict[str, str]] = None,
+    eid_map: dict[str, str] | None = None,
+    text_map: dict[str, str] | None = None,
     allow_oracle_alignment: bool = True,
     verbose: bool = False,
-    lo_ops_out: Optional[List[LegalOperation]] = None,
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
-    mutation_events_out: Optional[list[MutationEvent]] = None,
-    migration_events_out: Optional[list[MigrationEvent]] = None,
-    replay_phase_timings_out: Optional[dict[str, float]] = None,
+    lo_ops_out: list[LegalOperation] | None = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
+    mutation_events_out: list[MutationEvent] | None = None,
+    migration_events_out: list[MigrationEvent] | None = None,
+    replay_phase_timings_out: dict[str, float] | None = None,
     emit_receipts: bool = False,
-    apply_terminals_out: Optional[list[UKApplyTerminal]] = None,
-    effect_records: Optional[Sequence[UKEffectRecord]] = None,
-    effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
-    operation_account_out: Optional[list[UKOperationAccountEvidence]] = None,
-    effect_raw_by_artifact: Optional[Mapping[str, bytes]] = None,
+    apply_terminals_out: list[UKApplyTerminal] | None = None,
+    effect_records: Sequence[UKEffectRecord] | None = None,
+    effect_diagnostics: Sequence[Mapping[str, Any]] | None = None,
+    operation_account_out: list[UKOperationAccountEvidence] | None = None,
+    effect_raw_by_artifact: Mapping[str, bytes] | None = None,
 ) -> UKApplyResult:
     """Apply a UK op set with a typed conservation receipt (§1.8).
 
@@ -297,7 +298,7 @@ def replay_uk_ops_conserved(
             "UK replay conservation received a seam outcome count that does "
             "not match preparation-accepted input positions"
         )
-    outcomes_by_input_index: list[Optional[bool]] = [None] * len(ops_list)
+    outcomes_by_input_index: list[bool | None] = [None] * len(ops_list)
     for input_index, landed in zip(
         prepared.accepted_input_indices,
         applied_op_outcomes,
@@ -399,10 +400,10 @@ def uk_replay_write_receipts(
     base: IRStatute,
     ops: list[LegalOperation] | tuple[LegalOperation, ...],
     *,
-    eid_map: Optional[dict[str, str]] = None,
-    text_map: Optional[dict[str, str]] = None,
+    eid_map: dict[str, str] | None = None,
+    text_map: dict[str, str] | None = None,
     allow_oracle_alignment: bool = True,
-    write_audits_out: Optional[list[ObservedWriteAudit]] = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
 ) -> tuple[IRStatute, tuple[WriteReceipt, ...]]:
     """Apply ops one at a time and emit per-op :class:`WriteReceipt` records (§2.3).
 

@@ -6,7 +6,8 @@ import json
 import sys
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable
+from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.ir import IRNode, IRStatute

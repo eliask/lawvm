@@ -19,7 +19,7 @@ Chromium. Not wired into ci.sh (needs Playwright); run manually after viewer
 changes touching the semantic-reference layer.
 """
 
-from typing_extensions import override
+from typing import override
 import glob
 import importlib
 import os

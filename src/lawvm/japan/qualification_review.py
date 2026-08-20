@@ -14,7 +14,8 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
-from typing import Literal, Mapping
+from typing import Literal
+from collections.abc import Mapping
 
 from lawvm.japan.models import content_digest
 from lawvm.japan.transition_census import JPQualificationMatrix

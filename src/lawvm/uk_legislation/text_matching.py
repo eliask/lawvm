@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 import re
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import IRNode
 
@@ -314,7 +314,7 @@ def _node_text_patch_preimage_present(
     return re.search(pattern, text, flags=re.I) is not None
 
 
-def _rotated_trailing_comma_omission_match(match: str, node: Any) -> Optional[str]:
+def _rotated_trailing_comma_omission_match(match: str, node: Any) -> str | None:
     """Return a unique `X` preimage for a quoted omission selector shaped as `X,`.
 
     Some UK effect/source surfaces quote the logical omitted phrase with a

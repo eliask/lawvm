@@ -39,7 +39,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any, Iterable, Optional
+from typing import Any
+from collections.abc import Iterable
 
 from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
 from lawvm.core.mutation_events import MutationEvent
@@ -765,7 +766,7 @@ def validated_oracle_suspect_eids(
     repeal_op_target_eids: Iterable[str],
     repeal_effect_ids_applied: Iterable[str],
     oracle_eids: Iterable[str],
-    validations_out: Optional[list[dict[str, Any]]] = None,
+    validations_out: list[dict[str, Any]] | None = None,
 ) -> set[str]:
     """Return the union of normalized suspect eIds across VALIDATED claims.
 

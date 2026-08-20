@@ -55,7 +55,8 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional, Sequence, cast
+from typing import Any, cast
+from collections.abc import Sequence
 
 from lawvm.uk_legislation.appropriate_place_claim import (
     AppropriatePlaceInsertClaim,
@@ -168,7 +169,7 @@ def _statute_file_stem(statute_id: str) -> str:
     return str(statute_id or "").replace("/", "__")
 
 
-def statute_claim_path(statute_id: str, *, store_dir: Optional[Path] = None) -> Path:
+def statute_claim_path(statute_id: str, *, store_dir: Path | None = None) -> Path:
     """Path to the authored-claim file for *statute_id*."""
     directory = store_dir if store_dir is not None else default_store_dir()
     return directory / f"{_statute_file_stem(statute_id)}.json"
@@ -262,7 +263,7 @@ class ManualClaimStoreResidual:
     source_path: str
     reason_code: str
     raw_preview: str
-    row_index: Optional[int] = None
+    row_index: int | None = None
     detail: str = ""
 
     def to_diagnostic(self) -> dict[str, object]:
@@ -357,7 +358,7 @@ def buckets_from_rows(
     statute_id: str,
     rows: Sequence[object],
     *,
-    source_path: Optional[Path] = None,
+    source_path: Path | None = None,
 ) -> LoadedManualClaims:
     """Route raw claim rows into typed buckets by ``claim_kind``.
 
@@ -427,8 +428,8 @@ def buckets_from_rows(
 def load_manual_claims_for_statute(
     statute_id: str,
     *,
-    store_dir: Optional[Path] = None,
-    enabled: Optional[bool] = None,
+    store_dir: Path | None = None,
+    enabled: bool | None = None,
 ) -> LoadedManualClaims:
     """Load authored claims for *statute_id*, bucketed for the pipeline.
 
@@ -506,7 +507,7 @@ def write_manual_claims_for_statute(
     statute_id: str,
     claim_dicts: list[dict[str, Any]],
     *,
-    store_dir: Optional[Path] = None,
+    store_dir: Path | None = None,
 ) -> Path:
     """Persist *claim_dicts* for *statute_id* as a diffable JSON file.
 

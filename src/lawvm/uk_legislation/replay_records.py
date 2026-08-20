@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.adjudication_evidence import adjudication_diagnostic_detail
 from lawvm.core.diagnostic_records import diagnostic_detail
@@ -132,7 +132,7 @@ def _build_uk_replay_adjudication(
     kind: str,
     message: str,
     op: LegalOperation,
-    detail: Optional[dict[str, Any]] = None,
+    detail: dict[str, Any] | None = None,
 ) -> CompileAdjudication:
     """Build a typed UK replay adjudication without requiring an output sink."""
     detail_payload: dict[str, Any] = dict(detail or {})
@@ -173,12 +173,12 @@ def _prepare_rejection_reason(adjudication: CompileAdjudication) -> str:
 
 
 def _append_uk_replay_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     kind: str,
     message: str,
     op: LegalOperation,
-    detail: Optional[dict[str, Any]] = None,
+    detail: dict[str, Any] | None = None,
 ) -> CompileAdjudication:
     """Append a UK replay adjudication when a sink list is available."""
     adjudication = _build_uk_replay_adjudication(
@@ -271,7 +271,7 @@ def uk_replay_recovery_action_target_detail(
 
 
 def append_schedule_entry_repeal_granularity_blocked_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
 ) -> CompileAdjudication:
@@ -296,7 +296,7 @@ def append_schedule_entry_repeal_granularity_blocked_adjudication(
 
 
 def append_untyped_whole_container_structural_blocked_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
 ) -> CompileAdjudication:
@@ -324,7 +324,7 @@ def append_untyped_whole_container_structural_blocked_adjudication(
 
 
 def append_ordering_cycle_blocked_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
     cycle_operation_ids: tuple[str, ...],
@@ -354,7 +354,7 @@ def append_ordering_cycle_blocked_adjudication(
 
 
 def append_text_patch_preimage_chain_blocked_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
     chain_operation_ids: tuple[str, ...],
@@ -388,7 +388,7 @@ def append_text_patch_preimage_chain_blocked_adjudication(
 
 
 def append_same_source_text_patch_overlap_disjoint_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
     ordered_before_op_ids: tuple[str, ...],
@@ -420,7 +420,7 @@ def append_same_source_text_patch_overlap_disjoint_adjudication(
 
 
 def append_same_source_text_patch_overlap_blocked_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
 ) -> CompileAdjudication:
@@ -449,7 +449,7 @@ def append_same_source_text_patch_overlap_blocked_adjudication(
 
 
 def append_unsupported_whole_act_prepare_filter_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
 ) -> CompileAdjudication:

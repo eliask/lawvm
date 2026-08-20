@@ -30,7 +30,7 @@ import argparse
 import json
 import random
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 from lawvm.finland.he_johtolause_tagger import FI_HE_JOHTOLAUSE_TAG_STORE
 from lawvm.ingest.corroboration import (
@@ -76,23 +76,23 @@ class HEDiffRow:
     compare_status: str
     exact_equivalent: bool
     typed_divergence_count: int
-    counts: Dict[str, int]
+    counts: dict[str, int]
     xml_op_count: int
     pdf_op_count: int
     detail: str
-    divergences: Tuple[OpDivergence, ...]
+    divergences: tuple[OpDivergence, ...]
     payload_compared: int = 0
     payload_deferred: int = 0
     payload_skipped: int = 0
     #: The CORROBORATE edge, populated ONLY when a vision witness was injected (the free
     #: offline sweep leaves both ``None``). Emitted in ``to_json`` ONLY when present, so a
     #: witness-less row is byte-identical to the pre-corroboration JSONL.
-    escalation_pending: Optional[EscalationPending] = None
-    corroboration_receipt: Optional[CorroborationReceipt] = None
+    escalation_pending: EscalationPending | None = None
+    corroboration_receipt: CorroborationReceipt | None = None
     #: PAYLOAD corroborations (0 / () offline). Emitted in ``to_json`` ONLY when nonzero, so
     #: a witness-less row stays byte-identical to the pre-corroboration JSONL.
     corroborated: int = 0
-    payload_receipts: Tuple[CorroborationReceipt, ...] = ()
+    payload_receipts: tuple[CorroborationReceipt, ...] = ()
     #: Two-independent-paths census (T3.2), nonzero ONLY when the sweep ran with
     #: ``--independent-census``. Emitted in ``to_json`` ONLY when any is nonzero, so the default
     #: (no-independent) JSONL row stays byte-identical.
@@ -103,8 +103,8 @@ class HEDiffRow:
     #: the promotable set, never a false independent exact). Nonzero only under --independent-census.
     independent_within_source_contradiction: int = 0
 
-    def to_json(self) -> Dict[str, object]:
-        payload: Dict[str, object] = {
+    def to_json(self) -> dict[str, object]:
+        payload: dict[str, object] = {
             "he_id": self.he_id,
             "branch_id": self.branch_id,
             "compare_status": self.compare_status,
@@ -180,12 +180,12 @@ class HECorpusReport:
     """The folded corpus-wide HE proposed-effect divergence distribution."""
 
     n_attempted: int
-    status_counts: Dict[str, int]
+    status_counts: dict[str, int]
     n_compared: int
     n_exact: int
     total_typed_divergences: int
-    bucket_counts: Dict[str, int]
-    worst: Tuple[HEDiffRow, ...]
+    bucket_counts: dict[str, int]
+    worst: tuple[HEDiffRow, ...]
     payload_compared: int = 0
     payload_deferred: int = 0
     payload_skipped: int = 0
@@ -197,8 +197,8 @@ class HECorpusReport:
     n_benign: int = 0
     n_escalation_pending: int = 0
     n_pathology: int = 0
-    escalation_counts: Dict[str, int] = field(default_factory=dict)
-    pathology_counts: Dict[str, int] = field(default_factory=dict)
+    escalation_counts: dict[str, int] = field(default_factory=dict)
+    pathology_counts: dict[str, int] = field(default_factory=dict)
     #: CORROBORATE-edge receipt statistics (0 / empty on the free witness-less sweep).
     #: ``n_escalation_resolved`` = escalation-pending units a vision witness produced a
     #: receipt for; ``n_agreed`` / ``n_verdict_changed`` fold the receipts' verdicts. The
@@ -206,7 +206,7 @@ class HECorpusReport:
     n_escalation_resolved: int = 0
     n_agreed: int = 0
     n_verdict_changed: int = 0
-    receipts: Tuple[CorroborationReceipt, ...] = ()
+    receipts: tuple[CorroborationReceipt, ...] = ()
     #: PAYLOAD corroborations (ops a vision witness reconciled ``payload_mismatch`` →
     #: ``payload_corroborated``). 0 on the free offline lane. NEVER folded into ``n_exact``
     #: (a vision recovery is a receipted candidate, not a deterministic-exact certification).
@@ -219,7 +219,7 @@ class HECorpusReport:
     #: count maps to ``unresolved:independent_path_unavailable`` (Sol ruling §4.1 — shared-parser
     #: agreement is NOT ``reference_exact``); ``unresolved:source_semantic_split`` == the
     #: sandwich-split HE count, etc.
-    payload_disposition_census: Dict[str, int] = field(default_factory=dict)
+    payload_disposition_census: dict[str, int] = field(default_factory=dict)
     #: ADDITIVE two-independent-paths census (T3.2), nonzero ONLY when the sweep ran with
     #: ``--independent-census``. ``n_independent_exact`` = matched ops that ALSO promote to an
     #: INDEPENDENT ``ReferenceExact`` (shared-parser source read AND the trusted XML re-lowered
@@ -240,7 +240,7 @@ class HECorpusReport:
         return (self.n_exact / self.n_compared) if self.n_compared else 0.0
 
 
-def payload_status_counts(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
+def payload_status_counts(rows: Sequence[HEDiffRow]) -> dict[str, int]:
     """Per-status counts of the PAYLOAD claim family over the corpus rows (read-only derivation).
 
     A payload claim exists for every matched op that reached the payload comparison stage, plus
@@ -258,7 +258,7 @@ def payload_status_counts(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
     §4.1). It is NO LONGER equated with ``ReferenceExact``: a shared-parser exact maps to
     ``unresolved:independent_path_unavailable`` in :func:`payload_disposition_census`.
     """
-    counts: Dict[str, int] = {
+    counts: dict[str, int] = {
         _PAYLOAD_STATUS_EXACT: 0,
         _PDF_PAYLOAD_MISMATCH: 0,
         _PDF_PAYLOAD_CORROBORATED: 0,
@@ -281,7 +281,7 @@ def payload_status_counts(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
     return counts
 
 
-def payload_disposition_census(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
+def payload_disposition_census(rows: Sequence[HEDiffRow]) -> dict[str, int]:
     """Project the payload status counts through :func:`payload_disposition` → counts by KIND.
 
     The ADDITIVE Disposition census for the payload claim family: each payload status is mapped
@@ -300,14 +300,14 @@ def payload_disposition_census(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
     count.
     """
     status_counts = payload_status_counts(rows)
-    census: Dict[str, int] = {}
+    census: dict[str, int] = {}
     for status, n in status_counts.items():
         key = census_key(payload_disposition(status))
         census[key] = census.get(key, 0) + n
     return census
 
 
-def _rank_worst(rows: Sequence[HEDiffRow], limit: int) -> Tuple[HEDiffRow, ...]:
+def _rank_worst(rows: Sequence[HEDiffRow], limit: int) -> tuple[HEDiffRow, ...]:
     """Compared rows with typed divergences, worst-first (deterministic)."""
     hot = [
         r for r in rows if r.compare_status == "compared" and r.typed_divergence_count > 0
@@ -318,8 +318,8 @@ def _rank_worst(rows: Sequence[HEDiffRow], limit: int) -> Tuple[HEDiffRow, ...]:
 
 def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECorpusReport:
     """Fold the per-HE rows into the corpus divergence distribution."""
-    status_counts: Dict[str, int] = {}
-    bucket_counts: Dict[str, int] = {
+    status_counts: dict[str, int] = {}
+    bucket_counts: dict[str, int] = {
         "op_missing_in_pdf": 0,
         "op_extra_in_pdf": 0,
         "kind_mismatch": 0,
@@ -336,11 +336,11 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
     n_compared = n_exact = total_typed = 0
     payload_compared = payload_deferred = payload_skipped = 0
     n_benign = n_escalation = n_pathology = 0
-    escalation_counts: Dict[str, int] = {}
-    pathology_counts: Dict[str, int] = {}
+    escalation_counts: dict[str, int] = {}
+    pathology_counts: dict[str, int] = {}
     n_resolved = n_agreed = n_verdict_changed = n_corroborated = 0
     n_ind_exact = n_ind_unavailable = n_ind_disagreement = n_ind_contradiction = 0
-    receipts: List[CorroborationReceipt] = []
+    receipts: list[CorroborationReceipt] = []
     for r in rows:
         status_counts[r.compare_status] = status_counts.get(r.compare_status, 0) + 1
         # CORROBORATE-edge receipts (present only when a witness was injected). A resolved
@@ -422,8 +422,8 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
 class _JsonlSink:
     """Append-only JSONL sink; a ``None`` path buffers rows in memory (tests)."""
 
-    path: Optional[str]
-    rows: List[Dict[str, object]] = field(default_factory=list)
+    path: str | None
+    rows: list[dict[str, object]] = field(default_factory=list)
 
     def write(self, row: HEDiffRow) -> None:
         payload = row.to_json()
@@ -437,11 +437,11 @@ def run_he_corpus(
     units: Sequence[HEUnit],
     comparer: Callable[[HEUnit], HECompareResult],
     *,
-    out_path: Optional[str] = None,
+    out_path: str | None = None,
     worst_limit: int = 15,
-    progress: Optional[Callable[[int, int, HEDiffRow], None]] = None,
-    accepted_out: Optional[List[AcceptedPayloadUnit]] = None,
-    accepted_residual_out: Optional[List[int]] = None,
+    progress: Callable[[int, int, HEDiffRow], None] | None = None,
+    accepted_out: list[AcceptedPayloadUnit] | None = None,
+    accepted_residual_out: list[int] | None = None,
 ) -> HECorpusReport:
     """Drive the HE proposed-op diff over ``units`` and fold the distribution.
 
@@ -455,7 +455,7 @@ def run_he_corpus(
     (fail-closed), surfaced in the manifest diagnostics.
     """
     sink = _JsonlSink(out_path)
-    rows: List[HEDiffRow] = []
+    rows: list[HEDiffRow] = []
     total = len(units)
     for i, unit in enumerate(units):
         try:
@@ -489,8 +489,8 @@ def run_he_corpus(
 
 
 def enumerate_he_units(
-    farchive: str, *, sample: Optional[int] = None, seed: int = 0
-) -> List[HEUnit]:
+    farchive: str, *, sample: int | None = None, seed: int = 0
+) -> list[HEUnit]:
     """Enumerate HE units that have BOTH a fin@ main.xml and main.pdf, optionally sampled.
 
     A deterministic ``seed`` makes the random sample reproducible; without ``sample`` the
@@ -507,8 +507,8 @@ def enumerate_he_units(
         ]
     finally:
         fa.close()
-    xml_keys: set[Tuple[int, int]] = set()
-    pdf_keys: set[Tuple[int, int]] = set()
+    xml_keys: set[tuple[int, int]] = set()
+    pdf_keys: set[tuple[int, int]] = set()
     for loc in locs:
         rest = loc[len(_AKN_PATH_PREFIX):].split("/")
         if len(rest) < 4:
@@ -530,9 +530,9 @@ def enumerate_he_units(
 
 def build_llm_johtolause_classify_fn(
     *,
-    base_url: Optional[str] = None,
+    base_url: str | None = None,
     store_path: str = FI_HE_JOHTOLAUSE_TAG_STORE,
-) -> Tuple[Callable[[str], object], Callable[[], None]]:
+) -> tuple[Callable[[str], object], Callable[[], None]]:
     """Build the LLM johtolause ``classify_fn`` + a ``close`` for its cache store.
 
     Wires the determinism-firewall cache (:class:`JohtolauseTagStore` at ``store_path``) to a
@@ -573,9 +573,9 @@ def make_comparer(
     max_pages: int = 5000,
     llm_johtolause: bool = False,
     johtolause_cache: str = FI_HE_JOHTOLAUSE_TAG_STORE,
-    base_url: Optional[str] = None,
-    vision_reader: Optional[VisionReader] = None,
-    vision_reader_2: Optional[VisionReader] = None,
+    base_url: str | None = None,
+    vision_reader: VisionReader | None = None,
+    vision_reader_2: VisionReader | None = None,
     witness_prompt: str = "",
     witness_model: str = "",
     independent: bool = False,
@@ -598,7 +598,7 @@ def make_comparer(
     the multi-character pixel-consensus payload gate (both reads must AGREE on the
     replacement token) — ``None`` keeps the single-letter-only behaviour.
     """
-    classify_fn: Optional[Callable[[str], object]] = None
+    classify_fn: Callable[[str], object] | None = None
     if llm_johtolause:
         classify_fn, _close = build_llm_johtolause_classify_fn(
             base_url=base_url, store_path=johtolause_cache
@@ -636,7 +636,7 @@ def render_report(
     ``include_independent_census`` (the ``--independent-census`` opt-in) appends the additive
     two-independent-paths (T3.2) block; OFF by default so the render is byte-identical.
     """
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("# fi-he-ir-corpus — HE proposed-effect IR op-diff distribution (phase 2)")
     lines.append(f"# attempted={report.n_attempted}")
     lines.append("")
@@ -739,8 +739,8 @@ def report_to_json(
     *,
     include_disposition_census: bool = False,
     include_independent_census: bool = False,
-) -> Dict[str, object]:
-    out: Dict[str, object] = {
+) -> dict[str, object]:
+    out: dict[str, object] = {
         "n_attempted": report.n_attempted,
         "status_counts": report.status_counts,
         "n_compared": report.n_compared,
@@ -832,8 +832,8 @@ def main(args: argparse.Namespace) -> None:
             flush=True,
         )
 
-    accepted_out: Optional[List[AcceptedPayloadUnit]] = [] if collect_accepted else None
-    accepted_residual_out: Optional[List[int]] = [] if collect_accepted else None
+    accepted_out: list[AcceptedPayloadUnit] | None = [] if collect_accepted else None
+    accepted_residual_out: list[int] | None = [] if collect_accepted else None
     report = run_he_corpus(
         units,
         comparer,

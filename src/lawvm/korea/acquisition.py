@@ -35,7 +35,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Callable, Protocol, cast, runtime_checkable
+from typing import Any, Protocol, cast, runtime_checkable
+from collections.abc import Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen

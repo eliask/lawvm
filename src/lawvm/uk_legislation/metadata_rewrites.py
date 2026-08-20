@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, replace as dc_replace
-from typing import Optional
 
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.addressing import (
@@ -39,7 +38,7 @@ class UKMetadataRenumberTargets:
     rule_id: str
     reason_code: str
     reason: str
-    metadata_destination: Optional[LegalAddress] = None
+    metadata_destination: LegalAddress | None = None
 
 
 @dataclass(frozen=True)
@@ -54,8 +53,8 @@ class UKUnsupportedMetadataRenumber:
 def _renumbered_descendant_text(
     text: str,
     *,
-    source_label: Optional[str],
-    destination_label: Optional[str],
+    source_label: str | None,
+    destination_label: str | None,
 ) -> str:
     source_clean = _clean_num(source_label or "")
     destination_clean = _clean_num(destination_label or "")
@@ -91,7 +90,7 @@ def _is_uk_parent_sibling_promotion_renumber_shape(
     )
 
 
-def _uk_metadata_renumber_targets(effect: UKEffectRecord) -> Optional[UKMetadataRenumberTargets]:
+def _uk_metadata_renumber_targets(effect: UKEffectRecord) -> UKMetadataRenumberTargets | None:
     """Return source/destination targets for an explicit UK metadata renumber row.
 
     This is deliberately narrow: supported shapes are a provision becoming its
@@ -158,7 +157,7 @@ def _uk_metadata_renumber_targets(effect: UKEffectRecord) -> Optional[UKMetadata
 
 def _uk_unsupported_metadata_renumber_rejection(
     effect: UKEffectRecord,
-) -> Optional[UKUnsupportedMetadataRenumber]:
+) -> UKUnsupportedMetadataRenumber | None:
     """Return a specific blocker for explicit metadata renumber rows outside replay support."""
     if _uk_metadata_renumber_targets(effect) is not None:
         return None
@@ -200,9 +199,9 @@ def _uk_unsupported_metadata_renumber_rejection(
 
 
 def _uk_source_text_corrected_renumber_targets(
-    metadata_targets: Optional[UKMetadataRenumberTargets],
-    extracted_text: Optional[str],
-) -> Optional[UKMetadataRenumberTargets]:
+    metadata_targets: UKMetadataRenumberTargets | None,
+    extracted_text: str | None,
+) -> UKMetadataRenumberTargets | None:
     if metadata_targets is None:
         return None
     text = " ".join(str(extracted_text or "").replace("\u00a0", " ").split())
@@ -251,8 +250,8 @@ def _uk_source_text_corrected_renumber_targets(
 
 def _uk_affected_target_corrected_renumber_targets(
     effect: UKEffectRecord,
-    extracted_text: Optional[str],
-) -> Optional[UKMetadataRenumberTargets]:
+    extracted_text: str | None,
+) -> UKMetadataRenumberTargets | None:
     """Correct apparent effect-type destination drift using source text plus affected target.
 
     Some UK effect rows display a renumber destination that disagrees with the
@@ -297,9 +296,9 @@ def _uk_affected_target_corrected_renumber_targets(
 
 
 def _select_whole_schedule_element(
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     target: LegalAddress,
-) -> Optional[ET._Element]:
+) -> ET._Element | None:
     """Return the whole Schedule node for a schedule-level target when present."""
     if extracted_el is None:
         return None

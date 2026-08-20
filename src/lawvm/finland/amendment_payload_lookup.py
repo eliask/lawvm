@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass
-from typing import Optional, Tuple, cast
+from typing import cast
 
 import lxml.etree as etree
 
@@ -173,7 +173,7 @@ def _tag(el: etree._Element) -> str:
     return str(el.tag).split("}")[-1]
 
 
-def _subsection_intro_numeric_label_ir(sub_ir: IRNode) -> Optional[str]:
+def _subsection_intro_numeric_label_ir(sub_ir: IRNode) -> str | None:
     for child in sub_ir.children:
         if child.kind not in {IRNodeKind.INTRO, IRNodeKind.CONTENT}:
             continue
@@ -244,7 +244,7 @@ def _embedded_letter_suffix_section_ir(
     target_unit_kind: str,
     target_norm: str,
     preserve_positional_label_witness: bool = False,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     if target_unit_kind != "section":
         return None
     num_el = sec_el.find("{*}num")
@@ -333,7 +333,7 @@ def _with_payload_normalization_rule(node: IRNode, rule_id: str) -> IRNode:
     )
 
 
-def _next_numeric_subsection_label(children: list[IRNode]) -> Optional[str]:
+def _next_numeric_subsection_label(children: list[IRNode]) -> str | None:
     numeric_labels = [
         int(child.label)
         for child in children
@@ -481,11 +481,11 @@ def _find_muutos_ir(
     muutos_tree: etree._Element,
     target_unit_kind: str,
     target_norm: str,
-    target_chapter: Optional[str] = None,
-    target_part: Optional[str] = None,
+    target_chapter: str | None = None,
+    target_part: str | None = None,
     *,
     preserve_positional_label_witness: bool = False,
-) -> Tuple[Optional[IRNode], Optional[IRNode]]:
+) -> tuple[IRNode | None, IRNode | None]:
     """Find amendment section and preceding cross-heading as IRNodes.
 
     Returns (muutos_ir, cross_ir). Encapsulates all lxml-to-IRNode conversion
@@ -514,7 +514,7 @@ def _payload_ir_from_muutos_node(
     target_unit_kind: str,
     target_norm: str,
     preserve_positional_label_witness: bool = False,
-) -> Tuple[Optional[IRNode], Optional[IRNode]]:
+) -> tuple[IRNode | None, IRNode | None]:
     """Convert one selected amendment-body XML node into payload/cross-heading IR."""
 
     muutos_ir = _embedded_letter_suffix_section_ir(
@@ -616,7 +616,7 @@ def _sectionless_body_root_payload_ir(
     *,
     target_unit_kind: str,
     target_norm: str,
-) -> Tuple[Optional[IRNode], Optional[IRNode]]:
+) -> tuple[IRNode | None, IRNode | None]:
     """Project one sectionless statute-text wrapper into a section payload.
 
     A small historical Finlex family publishes a whole-section amendment as a
@@ -693,7 +693,7 @@ def _flat_dotted_body_payload_ir(
     *,
     target_section: str,
     target_addresses: tuple[LegalAddress, ...],
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Project exact dotted descendants from a flat Finlex body wrapper.
 
     A small historical source family publishes a partial section as a flat

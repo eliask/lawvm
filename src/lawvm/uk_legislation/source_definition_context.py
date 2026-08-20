@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace as dc_replace
 import re
 from lxml import etree as ET
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -90,7 +90,7 @@ def _source_definition_term_from_local_ancestor_context(
     ancestors: tuple[ET._Element, ...],
     *,
     start_index: int,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> str:
     """Find a definition term only in local instruction context for a child row.
 
@@ -184,9 +184,9 @@ def refine_source_definition_entry_target(
     target: LegalAddress,
     fragment: dict[str, str],
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalAddress:
     """Bind a source-proved broad schedule target to one definition entry.
 
@@ -281,10 +281,10 @@ def refine_source_definition_entry_target(
 
 def source_definition_child_range_to_end_fragment(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Lower a term-less child row using its immediate definition parent.
 
     The affecting source can split ``in the definition of “X”`` into a parent
@@ -384,9 +384,9 @@ def _source_row_names_explicit_target_context(row_text: str) -> bool:
 def _scope_fragment_substitutions_to_source_definition_parent(
     *,
     fragments: list[dict[str, str]],
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     target: LegalAddress,
 ) -> list[dict[str, str]]:
     """Scope generic child-row text patches when the source parent names a definition."""
@@ -605,7 +605,7 @@ def _source_definition_child_refined_target(
     *,
     target: LegalAddress,
     fragment: dict[str, str],
-) -> Optional[LegalAddress]:
+) -> LegalAddress | None:
     fragment_rule_id = str(fragment.get("rule_id") or "")
     if fragment_rule_id not in {
         "uk_effect_source_parent_definition_child_after_quoted_anchor_insert_text_patch",

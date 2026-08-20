@@ -82,7 +82,7 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 
 # ---------------------------------------------------------------------------
@@ -204,7 +204,7 @@ def _classify_failed_reason(reason: str) -> str:
     return "unhandled_op"
 
 
-def _parse_replay_log(statute_id: str, log: str) -> List[Dict[str, Any]]:
+def _parse_replay_log(statute_id: str, log: str) -> list[dict[str, Any]]:
     """Recover signals from the per-op replay log that no typed sink carries.
 
     The cumulative ``official_consolidation`` replay silently swallows
@@ -212,7 +212,7 @@ def _parse_replay_log(statute_id: str, log: str) -> List[Dict[str, Any]]:
     place they surface is this log.  We also pick up unhandled ops, skipped
     amendments, and per-amendment coverage gaps.
     """
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for raw in log.splitlines():
         line = raw.rstrip()
         if not line:
@@ -302,12 +302,12 @@ def _scope_str(unit_kind: Any, chapter: Any, section: Any, part: Any = "") -> st
 
 def _project_structured(
     statute_id: str,
-    failed: List[Any],
-    pathologies: List[Any],
-    meta: Dict[str, Any],
-) -> List[Dict[str, Any]]:
+    failed: list[Any],
+    pathologies: list[Any],
+    meta: dict[str, Any],
+) -> list[dict[str, Any]]:
     """Project the typed replay sinks into self-consistency rows."""
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
 
     # 1. Apply failures (typed FailedOp records).
     for fo in failed:
@@ -415,7 +415,7 @@ class _OccupancyObservation:
 
     __slots__ = ("kind", "source_statute", "detail")
 
-    def __init__(self, source_statute: str, detail: Dict[str, Any]) -> None:
+    def __init__(self, source_statute: str, detail: dict[str, Any]) -> None:
         self.kind = _OCCUPANCY_FINDING_KIND
         self.source_statute = source_statute
         self.detail = detail
@@ -423,8 +423,8 @@ class _OccupancyObservation:
 
 def _project_occupancy_observations(
     statute_id: str,
-    meta: Dict[str, Any],
-) -> List[Dict[str, Any]]:
+    meta: dict[str, Any],
+) -> list[dict[str, Any]]:
     """Project the full replay's occupancy observations into occupancy rows.
 
     These come from the AUTHORITATIVE cumulative ``official_consolidation``
@@ -437,7 +437,7 @@ def _project_occupancy_observations(
     a lightweight-fold seeding artifact.  Only the non-benign disposition (not
     ``allowed_non_primary``) is reported, via ``_occupancy_rows_from_findings``.
     """
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for obs in meta.get("occupancy_observations") or []:
         if not isinstance(obs, dict):
             continue
@@ -459,8 +459,8 @@ def _occupancy_rows_from_findings(
     statute_id: str,
     amendment_id: str,
     findings: Any,
-) -> List[Dict[str, Any]]:
-    rows: List[Dict[str, Any]] = []
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     for finding in findings:
         if finding.kind != _OCCUPANCY_FINDING_KIND:
             continue
@@ -499,9 +499,9 @@ def _occupancy_rows_from_findings(
 
 def _project_invariant_signals(
     statute_id: str,
-    meta: Dict[str, Any],
+    meta: dict[str, Any],
     findings: Any,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Project tree/product invariant violations and lint warnings as rows."""
     from lawvm.tools.invariant_harvest import (
         harvest_replay_invariants,
@@ -515,7 +515,7 @@ def _project_invariant_signals(
 def _project_self_consistency(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Replay one statute and project every self-consistency signal as rows.
 
     Returns ``(signal_rows, error_rows)``.  ``error_rows`` carries replay
@@ -529,9 +529,9 @@ def _project_self_consistency(
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 
-    failed: List[Any] = []
-    pathologies: List[Any] = []
-    meta: Dict[str, Any] = {}
+    failed: list[Any] = []
+    pathologies: list[Any] = []
+    meta: dict[str, Any] = {}
     log_buf = io.StringIO()
     replay_result: Any = None
     try:
@@ -571,7 +571,7 @@ def _project_self_consistency(
 # Corpus selection
 # ---------------------------------------------------------------------------
 
-def _load_statute_ids_from_path(corpus_path: str) -> List[str]:
+def _load_statute_ids_from_path(corpus_path: str) -> list[str]:
     """Load statute ids from a bench CSV or plain-text id list."""
     from pathlib import Path
 
@@ -581,7 +581,7 @@ def _load_statute_ids_from_path(corpus_path: str) -> List[str]:
     if path.suffix.lower() == ".csv":
         return [sid for _, sid in _load_corpus(corpus_path)]
 
-    ids: List[str] = []
+    ids: list[str] = []
     seen: set[str] = set()
     with path.open(encoding="utf-8") as handle:
         for line in handle:
@@ -598,7 +598,7 @@ def _load_statute_ids_from_path(corpus_path: str) -> List[str]:
     return ids
 
 
-def _resolve_statute_ids(args) -> List[str]:
+def _resolve_statute_ids(args) -> list[str]:
     explicit = getattr(args, "statutes", None)
     if explicit:
         return [s.strip() for s in explicit.split(",") if s.strip()]
@@ -831,9 +831,9 @@ def _main_nz(args) -> None:
 
 
 def _print_report(
-    rows: List[Dict[str, Any]],
-    error_rows: List[Dict[str, Any]],
-    statute_ids: List[str],
+    rows: list[dict[str, Any]],
+    error_rows: list[dict[str, Any]],
+    statute_ids: list[str],
     elapsed: float,
 ) -> None:
     by_type = Counter(r["signal_type"] for r in rows)
@@ -860,8 +860,8 @@ def _print_report(
         sig_rows = [r for r in rows if r["signal_type"] == sig]
         print(f"=== {sig} ({len(sig_rows):,}) ===")
         by_cat = Counter(r["category"] for r in sig_rows)
-        cat_statutes: Dict[str, set] = defaultdict(set)
-        samples: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        cat_statutes: dict[str, set] = defaultdict(set)
+        samples: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for r in sig_rows:
             cat_statutes[r["category"]].add(r["statute_id"])
             if len(samples[r["category"]]) < 3:

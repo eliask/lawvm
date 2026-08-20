@@ -13,7 +13,6 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import Optional
 
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 from lawvm.poland.amendment_ast import PLSourceSpan
@@ -48,7 +47,7 @@ class PLTemporalEffect:
 
     kind: PLTemporalEffectKind
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     rule_id: str
     start_date: str = ""
     end_date: str = ""
@@ -97,7 +96,7 @@ class PLTemporalEffect:
 @dataclass(frozen=True, slots=True)
 class PLTemporalEffectResidual:
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     rule_id: str
     reason: str
     maximum_claim: str = "no temporal state transition authorized"
@@ -125,8 +124,8 @@ class PLTemporalEffectResidual:
 
 @dataclass(frozen=True, slots=True)
 class PLTemporalEffectResult:
-    effect: Optional[PLTemporalEffect]
-    residual: Optional[PLTemporalEffectResidual]
+    effect: PLTemporalEffect | None
+    residual: PLTemporalEffectResidual | None
     disposition: PLTemporalEffectDisposition
 
     def __post_init__(self) -> None:
@@ -214,7 +213,7 @@ def _parse_date(value: str) -> str:
 
 def _residual(
     text: str,
-    source_span: Optional[PLSourceSpan],
+    source_span: PLSourceSpan | None,
     *,
     rule_id: str,
     reason: str,
@@ -253,7 +252,7 @@ def _scan_temporal_effect(clause: str) -> tuple[str, re.Match[str]] | None:
 def parse_poland_temporal_effect(
     text: str,
     *,
-    source_span: Optional[PLSourceSpan] = None,
+    source_span: PLSourceSpan | None = None,
     metadata_candidate_date: str = "",
 ) -> PLTemporalEffectResult:
     """Recognize one advanced temporal formula and preserve its source span."""

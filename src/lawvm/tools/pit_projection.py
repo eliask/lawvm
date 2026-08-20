@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import replace as dc_replace
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
+from collections.abc import Mapping
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline
 from lawvm.core.semantic_types import IRNodeKind

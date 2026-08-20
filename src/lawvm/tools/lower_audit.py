@@ -16,7 +16,6 @@ Usage:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 from lawvm.core.semantic_types import FacetKind
 
@@ -45,8 +44,8 @@ class LoweringAuditResult:
     legal_op_count: int
     actions_preserved: int = 0
     targets_preserved: int = 0
-    actions_lost: List[str] = field(default_factory=list)
-    targets_lost: List[str] = field(default_factory=list)
+    actions_lost: list[str] = field(default_factory=list)
+    targets_lost: list[str] = field(default_factory=list)
 
     @property
     def losses(self) -> int:
@@ -85,7 +84,7 @@ def _parsed_op_to_expected_path(op) -> list[tuple[str, str]]:
     return path
 
 
-def _parsed_op_expected_special(op) -> Optional[str]:
+def _parsed_op_expected_special(op) -> str | None:
     """Return expected LegalAddress.special from ParsedOp.facet or ParsedOp.special.
 
     Checks facet first (typed enum), falls back to legacy special string.
@@ -102,7 +101,7 @@ def _parsed_op_expected_special(op) -> Optional[str]:
     return {"o": "heading", "j": "intro"}.get(op.special[0], op.special)
 
 
-def _compare_target(parsed_op, legal_op) -> Optional[str]:
+def _compare_target(parsed_op, legal_op) -> str | None:
     """Compare a ParsedOp's target fields against a LegalOperation's target.
 
     Returns None if they match, or a description of the mismatch.
@@ -186,7 +185,7 @@ def audit_lowering_preservation(
 
 def _run_for_statute(
     sid: str,
-    source_filter: Optional[str] = None,
+    source_filter: str | None = None,
 ) -> int:
     """Run lower-audit for a statute's amendments. Returns exit code."""
     import sys

@@ -4,7 +4,8 @@ import functools
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Iterable, NamedTuple, Optional, cast
+from typing import Any, NamedTuple, cast
+from collections.abc import Iterable
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
@@ -476,7 +477,7 @@ _NORMALIZED_ELEMENT_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
 _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE: _RootScopedCache = _RootScopedCache()
 
 
-def evict_table_selector_caches(root: Optional[ET._Element]) -> None:
+def evict_table_selector_caches(root: ET._Element | None) -> None:
     if root is None:
         return
     _NORMALIZED_ELEMENT_TEXT_CACHE.evict_root(root)
@@ -660,7 +661,7 @@ def _normalized_element_text(el: ET._Element) -> str:
         return text
 
 
-def _inserted_table_payload_rows(extracted_el: Optional[ET._Element]) -> tuple[tuple[str, ...], ...]:
+def _inserted_table_payload_rows(extracted_el: ET._Element | None) -> tuple[tuple[str, ...], ...]:
     """Return row/cell text from a source-carried inserted table payload."""
     if extracted_el is None:
         return ()
@@ -682,7 +683,7 @@ def _inserted_table_payload_rows(extracted_el: Optional[ET._Element]) -> tuple[t
     return tuple(rows)
 
 
-def _inserted_ordered_list_units(extracted_el: Optional[ET._Element]) -> tuple[dict[str, str], ...]:
+def _inserted_ordered_list_units(extracted_el: ET._Element | None) -> tuple[dict[str, str], ...]:
     """Return source-owned ordered-list items carried by a table-cell child insertion."""
     if extracted_el is None:
         return ()
@@ -716,8 +717,8 @@ def _inserted_ordered_list_units(extracted_el: Optional[ET._Element]) -> tuple[d
 
 def _source_parent_table_instruction_text(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> tuple[str, str]:
     """Return nearest source-local table instruction context for a carried child row.
 
@@ -758,8 +759,8 @@ def _source_parent_table_instruction_text(
 
 def _source_table_context_boundary_detail_uncached(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> dict[str, str] | None:
     """Compute the blocked outer table context for one source pair."""
     carried_text = ""
@@ -813,8 +814,8 @@ def _source_table_context_boundary_detail_uncached(
 
 def source_table_context_boundary_detail(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> dict[str, str] | None:
     """Report a blocked outer table context for an ordinary child instruction.
 
@@ -847,9 +848,9 @@ def source_table_context_boundary_detail(
 
 def _source_parent_deictic_table_witness(
     *,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_text: str | None,
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> dict[str, Any] | None:
     """Choose the source-local deictic witness matching the carried reference.
 
@@ -882,9 +883,9 @@ def _source_parent_deictic_table_witness(
 
 def _uk_table_child_structural_insert_detail(
     *,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_text: str | None,
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> dict[str, Any]:
     """Extract non-executable evidence for table-cell nested child insertions."""
     child_text = " ".join((extracted_text or "").split()).strip()
@@ -1077,8 +1078,8 @@ def _source_or_parent_names_containing_target_for_table_cell(
     *,
     text: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> _TableCellSourceTargetContext:
     section_label = _table_cell_source_carrier_section_label(target)
     if not section_label:
@@ -1108,7 +1109,7 @@ def _source_or_parent_names_containing_target_for_table_cell(
     )
 
 
-def _relating_cell_for_substitute_fragment(text: str) -> Optional[dict[str, str]]:
+def _relating_cell_for_substitute_fragment(text: str) -> dict[str, str] | None:
     """Return the clean ``for "PRE" substitute "POST"`` cell fragment.
 
     Relating-cell instructions read ``in the entry for "LABEL", in the Nth
@@ -1316,7 +1317,7 @@ def _uk_table_entry_relating_cells_text_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     source_names_containing_target: bool,
 ) -> dict[str, Any] | None:
     """Recognize a source-owned multi-cell column substitution.
@@ -1359,9 +1360,9 @@ def _uk_table_entry_inline_text_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_text: str | None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
 ) -> dict[str, Any] | None:
     """Extract a deterministic base-table cell selector from inline table-entry wording."""
     text = " ".join((extracted_text or "").split())
@@ -1742,9 +1743,9 @@ def _uk_table_column_entry_text_patch_claim(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_text: str | None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
 ) -> dict[str, Any] | None:
     """Extract quoted table-column entry text patches without inventing rows."""
     text = " ".join((extracted_text or "").split())
@@ -1814,9 +1815,9 @@ def _uk_table_column_entry_omission_text_patch_claim(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_text: str | None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
 ) -> dict[str, Any] | None:
     """Extract direct single-cell table-entry omissions without deleting rows."""
     text = " ".join((extracted_text or "").split())
@@ -1987,8 +1988,8 @@ def _uk_source_previous_table_column_entry_omission_text_patch_claim(
     target_ref: str,
     target: LegalAddress,
     extracted_text: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     target_names_table: bool,
     source_names_containing_target: bool,
     source_parent_id: str,
@@ -2038,8 +2039,8 @@ def _uk_source_previous_table_column_entry_omission_text_patch_claim(
 
 def _source_previous_table_column_context(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     rule_id: str,
 ) -> UKSourcePreviousTableColumnContext | None:
     """Return an explicit table column from a previous sibling source row."""
@@ -2085,8 +2086,8 @@ def _uk_source_parent_single_table_column_entry_omission_text_patch_claim(
     target_ref: str,
     target: LegalAddress,
     extracted_text: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     target_names_table: bool,
     source_names_containing_target: bool,
     source_parent_id: str,
@@ -2176,8 +2177,8 @@ def _uk_source_parent_table_entry_relating_substitution_text_patch_claim(
     target_ref: str,
     target: LegalAddress,
     extracted_text: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     target_names_table: bool,
     source_names_containing_target: bool,
     source_parent_id: str,
@@ -2337,8 +2338,8 @@ def _uk_source_parent_table_column_entry_omission_text_patch_claim(
     target_ref: str,
     target: LegalAddress,
     extracted_text: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     target_names_table: bool,
     source_names_containing_target: bool,
     source_parent_id: str,
@@ -2431,8 +2432,8 @@ def _uk_source_parent_table_column_entry_omitted_child_fragment_claim(
     target_ref: str,
     target: LegalAddress,
     extracted_text: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     target_names_table: bool,
     source_names_containing_target: bool,
     source_parent_id: str,
@@ -2600,7 +2601,7 @@ def _uk_table_entry_text_patch_claim(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> dict[str, Any] | None:
     """Extract a quoted table-entry replacement without assuming a column."""
     text = " ".join((extracted_text or "").split())
@@ -2643,9 +2644,9 @@ def _uk_table_target_column_text_patch_claim(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_text: str | None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
 ) -> dict[str, Any] | None:
     """Extract quoted text patches scoped only to one named table column."""
     text = " ".join((extracted_text or "").split())
@@ -2877,8 +2878,8 @@ def _source_parent_table_end_insert_context(
 
 def _source_parent_deictic_act_witness(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> dict[str, str] | None:
     """Return a direct preceding sibling that resolves ``that Act``.
 
@@ -2921,8 +2922,8 @@ def _source_parent_deictic_act_witness(
 
 def _source_parent_deictic_schedule_witness(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> dict[str, str] | None:
     """Return a preceding sibling that resolves ``that Schedule``.
 
@@ -2963,8 +2964,8 @@ def bind_uk_table_row_selector_source_witness(
     selector: dict[str, Any],
     *,
     effect_target_title: str = "",
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
 ) -> dict[str, Any]:
     """Bind source-local citation witnesses onto a typed row selector.
 
@@ -3378,9 +3379,9 @@ def _uk_table_entry_row_insert_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_text: str | None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
     source_reference: str = "",
     source_title: str = "",
     _allow_source_parent_table_context: bool = True,
@@ -4484,8 +4485,8 @@ def _uk_table_entry_row_insert_selector(
 
 def _source_prior_inserted_words_anchor_context(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     source_parent_label: str,
     source_label: str,
     rule_id: str,
@@ -4576,9 +4577,9 @@ def _uk_table_entry_row_replace_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_text: str | None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
     source_context: UKSourceTableEntryFollowingReplacementContext | None = None,
 ) -> dict[str, Any] | None:
     """Extract a source-owned table-entry replacement selector."""
@@ -4668,7 +4669,7 @@ def _uk_table_column_text_patch_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> dict[str, Any] | None:
     """Extract a unique-column preimage selector for broad schedule/part table text patches."""
     text = " ".join((extracted_text or "").split())
@@ -4711,9 +4712,9 @@ def _uk_broad_table_entry_instruction(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_text: str | None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
     effect_type: str = "",
 ) -> dict[str, Any] | None:
     """Detect table-entry instructions that are unsafe as broad host mutations."""
@@ -4843,7 +4844,7 @@ def _uk_embedded_table_payload_structural_substitution(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> dict[str, Any] | None:
     """Detect structural substitution sources whose payload embeds a table.
 
@@ -4879,7 +4880,7 @@ def _uk_embedded_table_payload_structural_insertion(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> dict[str, Any] | None:
     """Detect structural insertion sources whose payload embeds table vocabulary.
 
@@ -4943,7 +4944,7 @@ def _uk_schedule_table_end_rows_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> dict[str, Any] | None:
     """Detect source-owned table rows inserted at the end of a schedule table."""
     if _addr_container(target) != "schedule" or _addr_leaf_kind(target) != "schedule":
@@ -4970,7 +4971,7 @@ def _uk_schedule_table_end_rows_selector(
     }
 
 
-def _uk_schedule_list_entry_table_payload(extracted_el: Optional[ET._Element]) -> IRNode | None:
+def _uk_schedule_list_entry_table_payload(extracted_el: ET._Element | None) -> IRNode | None:
     amendment = _first_amendment_container(extracted_el)
     if amendment is None or _tag(amendment) != "BlockAmendment":
         return None
@@ -4995,9 +4996,9 @@ def _uk_schedule_list_entry_table_payload(extracted_el: Optional[ET._Element]) -
 
 
 def _source_root_element_by_id(
-    source_root: Optional[ET._Element],
-    extracted_el: Optional[ET._Element],
-) -> Optional[ET._Element]:
+    source_root: ET._Element | None,
+    extracted_el: ET._Element | None,
+) -> ET._Element | None:
     if source_root is None or extracted_el is None:
         return extracted_el
     extracted_id = str(extracted_el.get("id") or "")
@@ -5018,8 +5019,8 @@ def _source_root_element_by_id(
 def _uk_source_parent_table_entry_following_replacement_context(
     *,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> UKSourceTableEntryFollowingReplacementContext | None:
     """Recognize a carried direct-text ``following entries`` substitution.
 
@@ -5196,9 +5197,9 @@ def _uk_source_parent_table_entry_following_replacement_payload(
 
 
 def _uk_column_entry_list_row_payload(
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     *,
-    source_root: Optional[ET._Element] = None,
+    source_root: ET._Element | None = None,
     column_index: int = 0,
     column_indices: tuple[int, ...] = (),
     allow_direct_text: bool = False,
@@ -5362,7 +5363,7 @@ def _column_end_payload_needs_owned_list(inserted_text: str) -> bool:
     )
 
 
-def _uk_single_table_row_payload(extracted_el: Optional[ET._Element]) -> IRNode | None:
+def _uk_single_table_row_payload(extracted_el: ET._Element | None) -> IRNode | None:
     table_node = _uk_schedule_list_entry_table_payload(extracted_el)
     if table_node is None:
         return None
@@ -5376,7 +5377,7 @@ def _uk_single_table_row_payload(extracted_el: Optional[ET._Element]) -> IRNode 
     return rows[0]
 
 
-def _uk_single_logical_table_entry_group_payload(extracted_el: Optional[ET._Element]) -> IRNode | None:
+def _uk_single_logical_table_entry_group_payload(extracted_el: ET._Element | None) -> IRNode | None:
     """Return one logical table entry encoded as multiple source rows via rowspan."""
     table_node = _uk_schedule_list_entry_table_payload(extracted_el)
     if table_node is None:
@@ -5417,7 +5418,7 @@ def _uk_single_logical_table_entry_group_payload(extracted_el: Optional[ET._Elem
     return table_node
 
 
-def _uk_single_table_column_payload(extracted_el: Optional[ET._Element]) -> IRNode | None:
+def _uk_single_table_column_payload(extracted_el: ET._Element | None) -> IRNode | None:
     """Return a source-owned one-column table payload, if exactly one is present."""
     table_node = _uk_schedule_list_entry_table_payload(extracted_el)
     if table_node is None:
@@ -5440,8 +5441,8 @@ def _uk_table_column_insert_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element],
+    extracted_text: str | None,
+    extracted_el: ET._Element | None,
 ) -> dict[str, Any] | None:
     """Extract a source-owned ``between columns`` table-column insert selector."""
     target_surface = f"{target_ref} {target}".lower()

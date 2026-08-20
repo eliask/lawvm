@@ -75,7 +75,7 @@ import json
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Optional, Protocol
+from typing import Any, Protocol
 
 from lawvm.core.locator import HierarchicalLocator, LocatorSegment
 from lawvm.substrate.canonical_json import JsonValue, nfc
@@ -167,8 +167,8 @@ class DanglingReferenceRow:
     cite_kind: str
     existence_status: str
     reason: str
-    valid_at_start: Optional[str] = None
-    valid_at_end: Optional[str] = None
+    valid_at_start: str | None = None
+    valid_at_end: str | None = None
 
     def __post_init__(self) -> None:
         if self.existence_status not in DANGLING_STATUSES:
@@ -265,7 +265,7 @@ class DanglingReferenceReport:
 
 def _provision_ref_to_locator(
     target_statute_id: str, target_provision_ref_str: str
-) -> Optional[HierarchicalLocator]:
+) -> HierarchicalLocator | None:
     """Parse a ``target_provision_ref_str`` into a section/chapter locator.
 
     ``target_provision_ref_str`` is the ``ProvisionRef.serialized()`` form:
@@ -662,7 +662,7 @@ def _render_cause_text(cause_report: Any, top: int) -> str:
 
 def main(args: argparse.Namespace) -> None:
     fi_refs_path: str = getattr(args, "fi_refs", None) or _default_fi_refs_path()
-    out_path: Optional[str] = getattr(args, "out", None)
+    out_path: str | None = getattr(args, "out", None)
     as_json: bool = bool(getattr(args, "json", False))
     top: int = int(getattr(args, "top", 20) or 20)
     temporal_cause: bool = bool(getattr(args, "temporal_cause", False))

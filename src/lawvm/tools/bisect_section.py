@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from lawvm.finland.amendment_selection import resolve_applicable_amendment_records as _resolve_applicable_amendment_records
 from lawvm.finland.corpus import get_corpus, get_ground_truth_tree
@@ -30,9 +30,9 @@ def build_bisect_bundle(
     threshold: float,
     top: int,
     *,
-    oracle_root: Optional[Any] = None,
-    corpus: Optional[Any] = None,
-) -> Dict[str, Any]:
+    oracle_root: Any | None = None,
+    corpus: Any | None = None,
+) -> dict[str, Any]:
     if oracle_root is None:
         oracle_root = get_ground_truth_tree(statute_id)
     if oracle_root is None:
@@ -53,7 +53,7 @@ def build_bisect_bundle(
     baseline_text = _section_text_from_state(state, target_key)
     baseline_score = score_text_pair(baseline_text, oracle_text)
     prev_score = baseline_score
-    steps: List[Dict[str, Any]] = []
+    steps: list[dict[str, Any]] = []
 
     for index, record in enumerate(records, start=1):
         source_id = str(record["statute_id"])
@@ -118,14 +118,14 @@ def build_bisect_bundle(
 
 def build_bisect_bundles_batch(
     statute_id: str,
-    sections: List[str],
+    sections: list[str],
     mode: Literal["official_consolidation", "legal_pit"],
     threshold: float,
     top: int,
     *,
-    oracle_root: Optional[Any] = None,
-    corpus: Optional[Any] = None,
-) -> Dict[str, Dict[str, Any]]:
+    oracle_root: Any | None = None,
+    corpus: Any | None = None,
+) -> dict[str, dict[str, Any]]:
     """Bisect multiple sections with a single replay pass.
 
     Returns {section_key: bisect_bundle} for each requested section.
@@ -140,7 +140,7 @@ def build_bisect_bundles_batch(
     oracle_sections = extract_oracle_sections(oracle_root)
 
     # Resolve all target keys and oracle texts upfront
-    targets: Dict[str, str] = {}  # key -> oracle_text
+    targets: dict[str, str] = {}  # key -> oracle_text
     for section in sections:
         try:
             target_key = resolve_section_key(oracle_sections, section)
@@ -160,7 +160,7 @@ def build_bisect_bundles_batch(
     state = ReplayState(ir=ctx.base_ir)
     records, _, _ = _resolve_applicable_amendment_records(statute_id, mode)
 
-    def _section_text_from_ir_sections(ir_sections: Dict[str, Any], target_key: str) -> str:
+    def _section_text_from_ir_sections(ir_sections: dict[str, Any], target_key: str) -> str:
         """Look up section text from a pre-extracted IR sections dict.
 
         Uses direct key lookup (O(1)) instead of calling extract_ir_sections
@@ -172,7 +172,7 @@ def build_bisect_bundles_batch(
 
     # Initialize per-section tracking — extract IR sections once for baseline
     baseline_ir_sections = extract_ir_sections(state.ir)
-    per_section: Dict[str, Dict[str, Any]] = {}
+    per_section: dict[str, dict[str, Any]] = {}
     for key, oracle_text in targets.items():
         baseline_text = _section_text_from_ir_sections(baseline_ir_sections, key)
         baseline_score = score_text_pair(baseline_text, oracle_text)
@@ -215,7 +215,7 @@ def build_bisect_bundles_batch(
             tracker["prev_text"] = current_text
 
     # Build output bundles
-    result: Dict[str, Dict[str, Any]] = {}
+    result: dict[str, dict[str, Any]] = {}
     for key, tracker in per_section.items():
         steps = tracker["steps"]
         first_bad = next((s for s in steps if s["score_after"] < threshold), None)
@@ -254,7 +254,7 @@ def build_bisect_bundles_batch(
     return result
 
 
-def _format_text(bundle: Dict[str, Any], verbose: bool) -> str:
+def _format_text(bundle: dict[str, Any], verbose: bool) -> str:
     lines = [
         f"Statute       : {bundle['statute_id']}",
         f"Mode          : {bundle['mode']}",

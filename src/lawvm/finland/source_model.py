@@ -15,7 +15,7 @@ import re
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Literal, Optional
+from typing import TYPE_CHECKING, Literal
 
 import lxml.etree as etree
 
@@ -296,8 +296,8 @@ class SourceUnitLookup:
 
     unit_kind: str
     label: str
-    chapter: Optional[str] = None
-    part: Optional[str] = None
+    chapter: str | None = None
+    part: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2857,8 +2857,8 @@ class AmendmentSourceModel:
     def _lookup_effect_target(
         target_unit_kind: TargetUnitKind | str,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
     ) -> LegalAddress:
         """Build the explicit FI legal target used by a payload lookup.
 
@@ -3807,8 +3807,8 @@ class AmendmentSourceModel:
         self,
         target_unit_kind: TargetUnitKind | str,
         target_norm: str,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> PayloadRealizationBinding:
         """Prove the payload selector for one FI-derived target.
 
@@ -4277,8 +4277,8 @@ class AmendmentSourceModel:
         self,
         target_unit_kind: TargetUnitKind | str,
         target_norm: str,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> bool:
         """Return whether the source body contains the normalized target."""
         lookup = self.lookup_body_unit(
@@ -4295,8 +4295,8 @@ class AmendmentSourceModel:
         self,
         target_unit_kind: TargetUnitKind | str,
         target_norm: str,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> SourcePayloadLookupResult:
         """Return cached typed payload lookup for a source-body target."""
         key = SourceUnitLookup(
@@ -4608,8 +4608,8 @@ class AmendmentSourceModel:
         self,
         target_norm: str,
         *,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
     ) -> PayloadRealizationBinding | None:
         """Return the already-proved paired payload selector, if any.
 
@@ -4799,8 +4799,8 @@ class AmendmentSourceModel:
         self,
         *,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         target_subsection: str,
         operation_address: LegalAddress,
         fi_target_proof: _FIEffectTargetProof,
@@ -5151,8 +5151,8 @@ class AmendmentSourceModel:
         self,
         *,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         operation_address: LegalAddress,
         fi_target_proof: _FIEffectTargetProof,
         operation_ir: IRNode,
@@ -5416,8 +5416,8 @@ class AmendmentSourceModel:
         self,
         *,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         target_subsection: str,
         operation_address: LegalAddress,
         fi_target_proof: _FIEffectTargetProof,
@@ -5789,8 +5789,8 @@ class AmendmentSourceModel:
         self,
         *,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         target_subsection: str,
         operation_address: LegalAddress,
         fi_target_proof: _FIEffectTargetProof,
@@ -6252,8 +6252,8 @@ class AmendmentSourceModel:
         self,
         *,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         operation_address: LegalAddress,
         fi_target_proof: _FIEffectTargetProof,
         operation_ir: IRNode,
@@ -6523,8 +6523,8 @@ class AmendmentSourceModel:
         self,
         *,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         target_subsection: str,
         operation_address: LegalAddress,
         fi_target_proof: _FIEffectTargetProof,
@@ -6830,8 +6830,8 @@ class AmendmentSourceModel:
         self,
         *,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         operation_address: LegalAddress,
         fi_target_proof: _FIEffectTargetProof,
         operation_ir: IRNode,
@@ -7112,8 +7112,8 @@ class AmendmentSourceModel:
         self,
         *,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         target_subsection: str,
         operation_address: LegalAddress,
         fi_target_proof: _FIEffectTargetProof,
@@ -7512,8 +7512,8 @@ class AmendmentSourceModel:
         self,
         target_unit_kind: TargetUnitKind | str,
         target_norm: str,
-        target_chapter: Optional[str],
-        target_part: Optional[str],
+        target_chapter: str | None,
+        target_part: str | None,
         target_subsection: str,
         payload_ir: IRNode | None,
     ) -> ExpressionPayloadStructureProjection:
@@ -8191,8 +8191,8 @@ class AmendmentSourceModel:
         self,
         target_unit_kind: TargetUnitKind | str,
         target_norm: str,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> tuple[ExpressionRowAnchorAlias, ...]:
         """Return uniquely witnessed FI→payload row-anchor aliases.
 
@@ -8579,8 +8579,8 @@ class AmendmentSourceModel:
         self,
         target_unit_kind: TargetUnitKind | str,
         target_norm: str,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> tuple[IRNode | None, IRNode | None]:
         """Return payload and cross-heading IR for legacy adapter callers."""
         result = self.lookup_payload_ir(
@@ -8595,8 +8595,8 @@ class AmendmentSourceModel:
         self,
         section_label: str,
         *,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> SourcePayloadTextLookupResult:
         """Return typed source-body payload text for a section target."""
         key = SourceUnitLookup(
@@ -8638,8 +8638,8 @@ class AmendmentSourceModel:
         section_label: str,
         fragment: str,
         *,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> bool | None:
         """Return whether a unique observed section's source text contains a fragment.
 

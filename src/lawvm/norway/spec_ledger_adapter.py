@@ -38,7 +38,7 @@ Run:  uv run python -m lawvm.tools.spec_ledger -j no no/lov/2008-05-15-35
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+from collections.abc import Iterator, Sequence
 
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
@@ -57,7 +57,7 @@ from lawvm.tools.spec_ledger import (
 # own rule first" stance — over-attributing to ourselves is the safe direction; the
 # ``structural`` disposition owns a pure present/absent node mismatch (no text to
 # adjudicate as our bug yet).
-_NO_DIAGNOSIS_DISPOSITION: Dict[str, WitnessDisposition] = {
+_NO_DIAGNOSIS_DISPOSITION: dict[str, WitnessDisposition] = {
     # both sides carry the address but the text differs — a real replay/consolidation
     # divergence to type (never auto-repaired): humbly "our bug first".
     "MISMATCH": "lawvm_wrong",
@@ -73,7 +73,7 @@ _NO_DIAGNOSIS_DISPOSITION: Dict[str, WitnessDisposition] = {
 # Believed-spec catalog authored by a sibling agent in
 # ``lawvm.tools.spec_ledger_no_catalog``; import if present, else fall back to {} so the
 # adapter works whether or not that module exists yet.
-def _load_no_rule_specs() -> Dict[str, str]:
+def _load_no_rule_specs() -> dict[str, str]:
     try:
         from lawvm.tools.spec_ledger_no_catalog import _NO_RULE_SPECS
     except ImportError:
@@ -81,11 +81,11 @@ def _load_no_rule_specs() -> Dict[str, str]:
     return dict(_NO_RULE_SPECS)
 
 
-_NO_RULE_SPECS: Dict[str, str] = _load_no_rule_specs()
+_NO_RULE_SPECS: dict[str, str] = _load_no_rule_specs()
 
 # The receipt rule-id facets, in attribution-preference order (a landed named rule is a
 # stronger owner than a fallback).
-_NO_RECEIPT_RULE_FIELDS: Tuple[str, ...] = (
+_NO_RECEIPT_RULE_FIELDS: tuple[str, ...] = (
     "named_rule_ids",
     "migration_rule_ids",
     "recovery_rule_ids",
@@ -93,9 +93,9 @@ _NO_RECEIPT_RULE_FIELDS: Tuple[str, ...] = (
 )
 
 
-def _receipt_paths(receipt: object) -> List[Tuple[Tuple[str, str], ...]]:
+def _receipt_paths(receipt: object) -> list[tuple[tuple[str, str], ...]]:
     """Every address a write receipt touched (landed / created / renumbered)."""
-    paths: List[Tuple[Tuple[str, str], ...]] = []
+    paths: list[tuple[tuple[str, str], ...]] = []
     for attr in ("landed_primary_path", "bound_target_path"):
         value = getattr(receipt, attr, None)
         if value:
@@ -107,8 +107,8 @@ def _receipt_paths(receipt: object) -> List[Tuple[Tuple[str, str], ...]]:
     return paths
 
 
-def _receipt_rule_ids(receipt: object) -> List[str]:
-    ids: List[str] = []
+def _receipt_rule_ids(receipt: object) -> list[str]:
+    ids: list[str] = []
     for field in _NO_RECEIPT_RULE_FIELDS:
         for rid in getattr(receipt, field, None) or ():
             if rid:
@@ -116,7 +116,7 @@ def _receipt_rule_ids(receipt: object) -> List[str]:
     return ids
 
 
-def _path_covers(owner: Tuple[Tuple[str, str], ...], target: Tuple[Tuple[str, str], ...]) -> bool:
+def _path_covers(owner: tuple[tuple[str, str], ...], target: tuple[tuple[str, str], ...]) -> bool:
     """True when ``owner`` is a prefix-or-equal of ``target`` (owner owns target)."""
     if not owner or len(owner) > len(target):
         return False
@@ -124,16 +124,16 @@ def _path_covers(owner: Tuple[Tuple[str, str], ...], target: Tuple[Tuple[str, st
 
 
 def _attribute_divergence(
-    div_path: Tuple[Tuple[str, str], ...],
-    receipt_index: Sequence[Tuple[Tuple[Tuple[str, str], ...], str]],
-) -> Optional[str]:
+    div_path: tuple[tuple[str, str], ...],
+    receipt_index: Sequence[tuple[tuple[tuple[str, str], ...], str]],
+) -> str | None:
     """Owning rule id of the receipt whose touched path best covers ``div_path``.
 
     Prefers the longest (most specific) covering owner path; returns ``None`` when no
     receipt op owns the divergence address — an unattributed blind spot.
     """
     best_len = -1
-    best_rid: Optional[str] = None
+    best_rid: str | None = None
     for owner_path, rid in receipt_index:
         if _path_covers(owner_path, div_path) and len(owner_path) > best_len:
             best_len = len(owner_path)
@@ -141,7 +141,7 @@ def _attribute_divergence(
     return best_rid
 
 
-def no_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
+def no_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
     """Turn Norway's ``verify_no_against_current`` surface into neutral ledger inputs.
 
     ``sids`` are Norway ``base_id``s (``no/lov/YYYY-MM-DD-N``). ``mode`` is accepted for
@@ -156,8 +156,8 @@ def no_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         if result.error or result.replay is None:
             continue  # caller counts errors separately via the sentinel in run_ledger
 
-        firings: Dict[str, int] = defaultdict(int)
-        receipt_index: List[Tuple[Tuple[Tuple[str, str], ...], str]] = []
+        firings: dict[str, int] = defaultdict(int)
+        receipt_index: list[tuple[tuple[tuple[str, str], ...], str]] = []
         for receipt in getattr(result.replay, "write_receipts", None) or ():
             rule_ids = _receipt_rule_ids(receipt)
             for rid in rule_ids:
@@ -170,7 +170,7 @@ def no_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
             if kind:
                 firings[kind] += 1
 
-        divergences: List[DivergenceRow] = []
+        divergences: list[DivergenceRow] = []
         for div in result.divergences or ():
             diagnosis = str(div.divergence_type)
             div_path = tuple(div.address.path)
@@ -198,7 +198,7 @@ def no_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
 _NO_COMPARE_AS_OF = "2024-01-01"
 
 
-def _load_no_bench_ids() -> List[str]:
+def _load_no_bench_ids() -> list[str]:
     """Norway ``base_id``s for the smoke corpus.
 
     NO has no committed bench CSV; the corpus is the set of amended, fully-replayable

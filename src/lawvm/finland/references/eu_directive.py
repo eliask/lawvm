@@ -64,7 +64,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -319,7 +319,7 @@ def _normalize_eu_year(year: int) -> int:
     return year
 
 
-def _celex_type_for_head(head: str) -> Optional[str]:
+def _celex_type_for_head(head: str) -> str | None:
     """CELEX type letter (L/R/D) implied by an instrument-head surface, or None.
 
     Delegates to the shared, M1-backed
@@ -332,7 +332,7 @@ def _celex_type_for_head(head: str) -> Optional[str]:
     return eu_celex_type_for_head(head, default=None)
 
 
-def _celex_from_formal_cite(window: str, head: str) -> Optional[str]:
+def _celex_from_formal_cite(window: str, head: str) -> str | None:
     """Resolve an adjacent formal EU cite in ``window`` to a CELEX, or None.
 
     An EU-by-nickname head with NO registry hit is only resolvable when the same
@@ -454,7 +454,7 @@ class _KohtaTail:
     end: int
 
 
-def _parse_kohta_tail(remainder: str) -> Optional[_KohtaTail]:
+def _parse_kohta_tail(remainder: str) -> _KohtaTail | None:
     """Parse an intra-article ``kohta``/``alakohta`` tail at the start of ``remainder``.
 
     ``remainder`` is the text immediately AFTER a genitive ``N artiklan`` match.
@@ -497,8 +497,8 @@ def _parse_kohta_tail(remainder: str) -> Optional[_KohtaTail]:
 def _find_nickname(
     text: str,
     before_idx: int,
-    local_aliases: Optional["StatuteLocalNicknames"] = None,
-) -> Optional[tuple[str, eu_nickname.RegistryResult]]:
+    local_aliases: "StatuteLocalNicknames" | None = None,
+) -> tuple[str, eu_nickname.RegistryResult] | None:
     """Find the nickname head governing an article phrase ending before ``before_idx``.
 
     Scans the lookbehind window for nickname-shaped heads, preferring the one
@@ -515,7 +515,7 @@ def _find_nickname(
     """
     window_start = max(0, before_idx - _NICKNAME_LOOKBEHIND)
     window = text[window_start:before_idx]
-    best: Optional[tuple[int, str, eu_nickname.RegistryResult]] = None
+    best: tuple[int, str, eu_nickname.RegistryResult] | None = None
     for m in _NICKNAME_RE.finditer(window):
         # Try progressively wider surfaces (head only, m1+head, m2+m1+head) so a
         # multi-word nickname (yleisen tietosuoja-asetuksen) resolves while a
@@ -532,7 +532,7 @@ def _find_nickname(
         for k in range(len(parts)):
             surface = " ".join(parts[k:])
             candidates_surfaces.append((m.start(), surface))
-        resolved: Optional[tuple[int, str, eu_nickname.RegistryResult]] = None
+        resolved: tuple[int, str, eu_nickname.RegistryResult] | None = None
         for start, surface in candidates_surfaces:
             res = eu_nickname.lookup(surface)
             if res.registry_status is not eu_nickname.RegistryStatus.NONE:
@@ -617,7 +617,7 @@ def recognize_eu_directive_refs(
     *,
     source_statute_id: str = "",
     source_provision_path: str = "",
-    local_aliases: Optional["StatuteLocalNicknames"] = None,
+    local_aliases: "StatuteLocalNicknames" | None = None,
 ) -> list[EuDirectiveRef]:
     """Recognise EU directive/regulation article references in ``text``.
 
@@ -707,7 +707,7 @@ def recognize_eu_directive_refs(
         # article coordination does (one kohta per coordinated number). When no
         # tail is present (a bare ``N artiklassa`` / article-only cite), the
         # reference stays at article level exactly as before.
-        kohta_tail: Optional[_KohtaTail] = None
+        kohta_tail: _KohtaTail | None = None
         surface_end = am.end()
         if (am.group("artcase") or "").lower() == _ARTIKLA_GENITIVE_CASE:
             kohta_tail = _parse_kohta_tail(text[am.end() :])
@@ -720,10 +720,10 @@ def recognize_eu_directive_refs(
         # followed (article+kohta only). The reference set is the cartesian product
         # article × kohta × alakohta — exactly the enumeration a written
         # coordination spells out.
-        kohta_values: tuple[Optional[int], ...] = (
+        kohta_values: tuple[int | None, ...] = (
             kohta_tail.kohdat if kohta_tail is not None else (None,)
         )
-        alakohta_values: tuple[Optional[str], ...] = (
+        alakohta_values: tuple[str | None, ...] = (
             kohta_tail.alakohdat
             if kohta_tail is not None and kohta_tail.alakohdat
             else (None,)

@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode

@@ -9,7 +9,7 @@ observed_adjudication`` from the harness; the per-finding tail
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.commencement_totality_audit import (
     COMMENCEMENT_OP_WITHOUT_TEMPORAL_AUTHORIZATION,
@@ -48,9 +48,9 @@ _PROBE_SPEC = ProbeSpec(
 
 
 def probe_uk_commencement_effect_totality(
-    ops: Optional[Sequence[LegalOperation]],
+    ops: Sequence[LegalOperation] | None,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
 ) -> tuple[Observation, ...]:
     """Run the commencement-effect totality probe, appending a non-blocking

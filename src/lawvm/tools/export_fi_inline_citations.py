@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.inline_citation import inline_citation_to_row
 
@@ -32,7 +32,7 @@ def _load_corpus_store() -> Any:
     return get_corpus_store()
 
 
-def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
+def _get_statute_xml(statute_id: str, store: Any) -> bytes | None:
     """Get XML bytes for a statute from the corpus store. Returns None if unavailable."""
     return store.read_oracle(statute_id)
 
@@ -40,7 +40,7 @@ def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
 def _project_inline_citations_for_statute(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Project InlineCitation rows for one enacted statute.
 
     Returns (citation_rows, diagnostic_rows).
@@ -60,7 +60,7 @@ def _project_inline_citations_for_statute(
 
     citation_rows = [inline_citation_to_row(c) for c in extraction.citations]
 
-    diag_rows: List[Dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
     for pm in extraction.pattern_matches:
         diag_rows.append({
             "doc_id": statute_id,
@@ -81,7 +81,7 @@ def _project_inline_citations_for_he(
     xml_bytes: bytes,
     he_id: str,
     locator: str,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Project InlineCitation rows for one HE body.
 
     Args:
@@ -106,7 +106,7 @@ def _project_inline_citations_for_he(
 
     citation_rows = [inline_citation_to_row(c) for c in extraction.citations]
 
-    diag_rows: List[Dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
     for pm in extraction.pattern_matches:
         diag_rows.append({
             "doc_id": short_id,
@@ -123,7 +123,7 @@ def _project_inline_citations_for_he(
     return citation_rows, diag_rows
 
 
-def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
     from lawvm.tools.export_persistence import write_jsonl
 
     return write_jsonl(path, rows)
@@ -146,7 +146,7 @@ def _attach_compile_metadata(table: Any, compile_metadata: Any) -> Any:
 
 def _try_write_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     compile_metadata: Any = None,
 ) -> bool:
     """Try to write rows as Parquet with optional compile metadata. Returns True if ok."""
@@ -185,13 +185,13 @@ def _try_write_parquet(
 
 
 def export_fi_inline_citations(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    he_farchive_path: Optional[str] = None,
-    limit: Optional[int] = None,
-    compile_metadata: Optional[Any] = None,
+    he_farchive_path: str | None = None,
+    limit: int | None = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Export fi_inline_citations.parquet projection.
@@ -221,8 +221,8 @@ def export_fi_inline_citations(
         corpus = corpus[:limit]
 
     total_statutes = len(corpus)
-    all_citation_rows: List[Dict[str, Any]] = []
-    all_diag_rows: List[Dict[str, Any]] = []
+    all_citation_rows: list[dict[str, Any]] = []
+    all_diag_rows: list[dict[str, Any]] = []
 
     # --- Phase 1: Enacted statutes (parallel, corpus-ordered) ---
     print(f"  inline_citations: processing {total_statutes:,} statutes...")
@@ -299,9 +299,9 @@ def export_fi_inline_citations(
 
 def _project_from_he_farchive(
     he_farchive_path: str,
-    all_citation_rows: List[Dict[str, Any]],
-    all_diag_rows: List[Dict[str, Any]],
-    limit: Optional[int],
+    all_citation_rows: list[dict[str, Any]],
+    all_diag_rows: list[dict[str, Any]],
+    limit: int | None,
 ) -> int:
     """Extract inline citations from HE farchive. Returns count of HE citation rows added."""
     try:

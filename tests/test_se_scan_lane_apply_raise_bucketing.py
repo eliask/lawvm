@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing_extensions import override
+from typing import override
 
 
 from lawvm.core.bench_contract import BenchStatus, BenchUnitResult

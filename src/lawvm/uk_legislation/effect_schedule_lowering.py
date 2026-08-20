@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 import json
 from lxml import etree as ET
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
@@ -95,7 +95,7 @@ _UK_DIRECT_DEFINITION_LIST_END_PLACEMENT_FAMILY = (
 @dataclass(frozen=True)
 class UKScheduleLoweringResult:
     handled: bool
-    op: Optional[LegalOperation] = None
+    op: LegalOperation | None = None
 
 
 @dataclass(frozen=True)
@@ -107,7 +107,7 @@ class UKScheduleBatchLoweringResult:
 def lower_source_range_definition_list_end_schedule_entries(
     *,
     effect: UKEffectRecord,
-    metadata_pseudo_definition_range: Optional[UKPseudoDefinitionEntryRangeTextPatches],
+    metadata_pseudo_definition_range: UKPseudoDefinitionEntryRangeTextPatches | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
@@ -181,13 +181,13 @@ def try_lower_schedule_table_end_rows_insert(
     t_str: str,
     target: LegalAddress,
     heading_facet_target: bool,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKScheduleLoweringResult:
     schedule_table_end_rows_selector = (
         _uk_schedule_table_end_rows_selector(
@@ -273,13 +273,13 @@ def try_lower_direct_definition_list_end_schedule_entry(
     t_str: str,
     target: LegalAddress,
     heading_facet_target: bool,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKScheduleBatchLoweringResult:
     if action != "insert" or heading_facet_target:
         return UKScheduleBatchLoweringResult(handled=False)
@@ -379,13 +379,13 @@ def _try_lower_schedule_words_before_table_substitution(
     effect_type: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKScheduleBatchLoweringResult:
     """Lower a schedule paragraph "words before the table substitute" formula.
 
@@ -405,7 +405,7 @@ def _try_lower_schedule_words_before_table_substitution(
     if "for the words before the table substitute" not in text:
         return UKScheduleBatchLoweringResult(handled=False)
 
-    block_amendment: Optional[ET._Element] = None
+    block_amendment: ET._Element | None = None
     for el in extracted_el.iter():
         if _tag(el) == "BlockAmendment":
             block_amendment = el
@@ -507,7 +507,7 @@ def _try_lower_schedule_words_before_table_substitution(
 
     schedule_root = f"schedule-{schedule_label}"
 
-    def _build_payload_node(p1_el: ET._Element, para_label: str) -> Optional[IRNode]:
+    def _build_payload_node(p1_el: ET._Element, para_label: str) -> IRNode | None:
         para_addr = LegalAddress(
             path=(*target.path[:-1], ("paragraph", para_label)),
             special=None,
@@ -686,14 +686,14 @@ def try_lower_schedule_list_entry_mutation(
     t_str: str,
     target: LegalAddress,
     heading_facet_target: bool,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKScheduleBatchLoweringResult:
     def _reject_selector_shape(
         selector: object,
@@ -723,7 +723,7 @@ def try_lower_schedule_list_entry_mutation(
 
     def _validate_selector(
         selector: object,
-    ) -> Optional[UKScheduleBatchLoweringResult]:
+    ) -> UKScheduleBatchLoweringResult | None:
         if not isinstance(selector, Mapping):
             return _reject_selector_shape(
                 selector,
@@ -769,7 +769,7 @@ def try_lower_schedule_list_entry_mutation(
 
     def _validate_repeal_selector(
         selector: object,
-    ) -> Optional[UKScheduleBatchLoweringResult]:
+    ) -> UKScheduleBatchLoweringResult | None:
         if not isinstance(selector, Mapping):
             return _reject_selector_shape(
                 selector,
@@ -813,7 +813,7 @@ def try_lower_schedule_list_entry_mutation(
 
     def _validate_replace_selector(
         selector: object,
-    ) -> Optional[UKScheduleBatchLoweringResult]:
+    ) -> UKScheduleBatchLoweringResult | None:
         if not isinstance(selector, Mapping):
             return _reject_selector_shape(
                 selector,
@@ -1433,7 +1433,7 @@ def _build_schedule_payload_op(
     sequence: int,
     action: StructuralAction,
     target: LegalAddress,
-    payload: Optional[IRNode],
+    payload: IRNode | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],

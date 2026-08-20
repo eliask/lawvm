@@ -28,7 +28,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Callable
 
 from lawvm.tools.spec_ledger import SpecLedger
 
@@ -62,7 +63,7 @@ except ImportError:
 # of HAVE / GAP / SPEC.  We accept either a real ``AuthorityGrounding`` object
 # (queried via a small duck-typed adapter) or a plain dict so tests can inject a
 # fake without depending on Stream A's concrete shape.
-GroundingRow = Tuple[str, str]  # (authority_tier, status)
+GroundingRow = tuple[str, str]  # (authority_tier, status)
 _VALID_STATUS = ("HAVE", "GAP", "SPEC")
 
 
@@ -72,7 +73,7 @@ _VALID_STATUS = ("HAVE", "GAP", "SPEC")
 
 def _normalize_grounding(
     grounding: object,
-) -> Optional[Dict[str, GroundingRow]]:
+) -> dict[str, GroundingRow] | None:
     """Coerce a grounding source into ``rule_id -> (tier, status)`` or None.
 
     Accepts:
@@ -90,8 +91,8 @@ def _normalize_grounding(
     if not isinstance(grounding, dict):
         return None
 
-    raw = cast(Dict[object, object], grounding)
-    out: Dict[str, GroundingRow] = {}
+    raw = cast(dict[object, object], grounding)
+    out: dict[str, GroundingRow] = {}
     for rule_id, value in raw.items():
         tier, status = _coerce_grounding_value(value)
         out[str(rule_id)] = (tier, status)
@@ -110,7 +111,7 @@ def _coerce_grounding_value(value: object) -> GroundingRow:
         tier = str(row.authority_tier)
         status = str(row.authority_status)
     elif isinstance(value, dict):
-        vd = cast(Dict[object, object], value)
+        vd = cast(dict[object, object], value)
         tier = str(vd.get("authority_tier") or vd.get("tier") or "")
         status = str(vd.get("status") or "")
     elif isinstance(value, (tuple, list)) and len(value) >= 2:
@@ -126,7 +127,7 @@ def _coerce_grounding_value(value: object) -> GroundingRow:
     return tier, status
 
 
-def _load_grounding_for(jurisdiction: str) -> Optional[Dict[str, GroundingRow]]:
+def _load_grounding_for(jurisdiction: str) -> dict[str, GroundingRow] | None:
     """Best-effort load of authority grounding for a jurisdiction, or None.
 
     Only UK has a loader in Stream C's first cut.  Absence degrades to None so
@@ -144,7 +145,7 @@ def _load_grounding_for(jurisdiction: str) -> Optional[Dict[str, GroundingRow]]:
 # Deterministic dict builder for the persisted artifact
 # ---------------------------------------------------------------------------
 
-def _ranked_rule_rows(ledger: SpecLedger) -> List[Dict[str, object]]:
+def _ranked_rule_rows(ledger: SpecLedger) -> list[dict[str, object]]:
     """Rule rows sorted by a *total* key, each with nested collections stabilized.
 
     contradicted desc, divergences desc, then rule_id asc to break ties — so the
@@ -154,7 +155,7 @@ def _ranked_rule_rows(ledger: SpecLedger) -> List[Dict[str, object]]:
         ledger.rules.values(),
         key=lambda e: (-e.contradicted, -e.divergences, e.rule_id),
     )
-    rule_rows: List[Dict[str, object]] = []
+    rule_rows: list[dict[str, object]] = []
     for e in rules:
         d = e.to_dict()
         # Stabilize nested collections that defaultdict/list insertion order touch.
@@ -171,7 +172,7 @@ def _ranked_rule_rows(ledger: SpecLedger) -> List[Dict[str, object]]:
     return rule_rows
 
 
-def _deterministic_payload(ledger: SpecLedger) -> Dict[str, object]:
+def _deterministic_payload(ledger: SpecLedger) -> dict[str, object]:
     """A fully sort-stable view of the ledger for byte-identical persistence.
 
     ``SpecLedger.to_dict`` already ranks rules and top-statutes, but ranking ties
@@ -294,7 +295,7 @@ def render_p_rule_density(ledger: SpecLedger) -> str:
     hottest coverage gaps surface first. Also prints the S vs P vs uncataloged counts.
     """
     rc = ledger.role_counts()
-    lines: List[str] = [
+    lines: list[str] = [
         "## P-rule firing density — the undiscovered-spec heatmap",
         "",
         f"catalogued S-rules (law-hypotheses)={rc['S']} "
@@ -315,7 +316,7 @@ def render_p_rule_density(ledger: SpecLedger) -> str:
     return "\n".join(lines)
 
 
-def _grounding_cell(grounding: Dict[str, GroundingRow], rule_id: str) -> str:
+def _grounding_cell(grounding: dict[str, GroundingRow], rule_id: str) -> str:
     row = grounding.get(rule_id)
     if row is None:
         return "—/GAP"
@@ -342,7 +343,7 @@ def render_blind_spot_frontier(ledger: SpecLedger) -> str:
 
     Both are grouped/sorted deterministically (count desc, then id asc).
     """
-    lines: List[str] = ["## Blind-spot frontier (next-work queue)"]
+    lines: list[str] = ["## Blind-spot frontier (next-work queue)"]
 
     # 1. Statutes where real bugs concentrate.
     statute_rows = sorted(
@@ -363,7 +364,7 @@ def render_blind_spot_frontier(ledger: SpecLedger) -> str:
 
     # 2. Unattributed divergences (blind spots), grouped by diagnosis so the
     #    most-contradicted shape surfaces first, with concrete exemplars.
-    by_diagnosis: Dict[str, List[Dict[str, str]]] = {}
+    by_diagnosis: dict[str, list[dict[str, str]]] = {}
     for u in ledger.unattributed:
         by_diagnosis.setdefault(str(u.get("diagnosis", "")), []).append(u)
     grouped = sorted(
@@ -430,7 +431,7 @@ def persist_ledger(ledger: SpecLedger, out_dir: Path) -> Path:
 # Regression guard: catalog-coverage drift
 # ---------------------------------------------------------------------------
 
-def diff_catalog_coverage(prev: dict, cur: dict) -> List[str]:
+def diff_catalog_coverage(prev: dict, cur: dict) -> list[str]:
     """Flag catalog drift between a previous and current persisted ledger dict.
 
     Both arguments are persisted payloads (as written by ``persist_ledger`` /
@@ -451,7 +452,7 @@ def diff_catalog_coverage(prev: dict, cur: dict) -> List[str]:
     prev_rules = _index_rules(prev)
     cur_rules = _index_rules(cur)
 
-    messages: List[str] = []
+    messages: list[str] = []
 
     for rule_id, cur_row in cur_rules.items():
         cur_cataloged = _is_cataloged(cur_row)
@@ -470,9 +471,9 @@ def diff_catalog_coverage(prev: dict, cur: dict) -> List[str]:
     return sorted(messages)
 
 
-def _index_rules(payload: dict) -> Dict[str, dict]:
+def _index_rules(payload: dict) -> dict[str, dict]:
     rows = payload.get("rules") or []
-    out: Dict[str, dict] = {}
+    out: dict[str, dict] = {}
     for row in rows:
         if isinstance(row, dict) and row.get("rule_id"):
             out[str(row["rule_id"])] = row

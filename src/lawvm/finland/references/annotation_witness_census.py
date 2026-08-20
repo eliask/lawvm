@@ -55,7 +55,6 @@ Requires the canonical corpus (``LAWVM_CANONICAL_DATA_ROOT`` / ``LAWVM_FARCHIVE_
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 from lawvm.core.reference_mention import ReferenceMention
 from lawvm.finland.references.annotation_independence_census import (
@@ -87,7 +86,7 @@ class WitnessCensusResidual:
     source_snippet: str
 
 
-def _grammar_byte_span(m: ReferenceMention) -> Optional[tuple[int, int]]:
+def _grammar_byte_span(m: ReferenceMention) -> tuple[int, int] | None:
     """The grammar mention's authoritative byte span (offset, end), or None."""
     sp = m.source_span
     if sp is None:
@@ -95,7 +94,7 @@ def _grammar_byte_span(m: ReferenceMention) -> Optional[tuple[int, int]]:
     return (sp.byte_offset, sp.byte_offset + sp.byte_len)
 
 
-def _witness_byte_span(rec: AnnotationRefRecord) -> Optional[tuple[int, int]]:
+def _witness_byte_span(rec: AnnotationRefRecord) -> tuple[int, int] | None:
     if rec.source_byte_offset is None:
         return None
     return (rec.source_byte_offset, rec.source_byte_offset + rec.source_byte_len)
@@ -115,14 +114,14 @@ def _overlap(a: tuple[int, int], b: tuple[int, int]) -> bool:
 TargetKey = tuple[str, str]
 
 
-def _grammar_target_key(m: ReferenceMention) -> Optional[TargetKey]:
+def _grammar_target_key(m: ReferenceMention) -> TargetKey | None:
     tgt = m.target_provision_ref
     if tgt is None or not tgt.statute_id:
         return None
     return (tgt.statute_id, tgt.provision_path or "")
 
 
-def _witness_target_key(rec: AnnotationRefRecord) -> Optional[TargetKey]:
+def _witness_target_key(rec: AnnotationRefRecord) -> TargetKey | None:
     if not rec.parsed_ok or not rec.target_statute_id:
         return None
     # ``target_section`` is the raw AKN provision path — the SAME coordinate the
@@ -339,11 +338,11 @@ def census_one_statute(xml_bytes: bytes, statute_id: str) -> dict[str, FamilyCom
     #   phase 1 — byte-span overlap (the precise, span-aware match);
     #   phase 2 — target-key fallback for spanless grammar mentions (same target,
     #             span not comparable → both_same_target_diff_span).
-    g_items: list[tuple[Optional[tuple[int, int]], ReferenceMention]] = []
+    g_items: list[tuple[tuple[int, int] | None, ReferenceMention]] = []
     for m in grammar_res.mentions:
         fc(family_of(m)).grammar_mentions += 1
         g_items.append((_grammar_byte_span(m), m))
-    w_items: list[tuple[Optional[tuple[int, int]], AnnotationRefRecord]] = []
+    w_items: list[tuple[tuple[int, int] | None, AnnotationRefRecord]] = []
     for rec in witnesses:
         fc(_witness_family(rec)).annotation_witnesses += 1
         w_items.append((_witness_byte_span(rec), rec))
@@ -360,8 +359,8 @@ def census_one_statute(xml_bytes: bytes, statute_id: str) -> dict[str, FamilyCom
 
     def _record_pair(
         fam: str,
-        gkey: Optional[TargetKey],
-        wkey: Optional[TargetKey],
+        gkey: TargetKey | None,
+        wkey: TargetKey | None,
         same_span: bool,
     ) -> None:
         if gkey is None or wkey is None:
@@ -657,7 +656,7 @@ def format_witness_census_report(census: WitnessCensus) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _main(argv: Optional[list[str]] = None) -> int:
+def _main(argv: list[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(

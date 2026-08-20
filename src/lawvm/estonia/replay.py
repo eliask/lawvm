@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import FilterResult, RejectedItem, filter_result_from_parts
@@ -1476,26 +1476,26 @@ class EEPitResult:
 
     # Replayed state
     base_title: str = ""
-    replayed: Optional[IRStatute] = None
+    replayed: IRStatute | None = None
     n_ops: int = 0
 
     # Amendment discovery
-    grupi_id: Optional[str] = None
-    amendments_total: List[str]  = field(default_factory=list)
-    amendments_applied: List[str] = field(default_factory=list)
-    amendments_skipped: List[str] = field(default_factory=list)
-    amendments_failed: List[str]  = field(default_factory=list)
+    grupi_id: str | None = None
+    amendments_total: list[str]  = field(default_factory=list)
+    amendments_applied: list[str] = field(default_factory=list)
+    amendments_skipped: list[str] = field(default_factory=list)
+    amendments_failed: list[str]  = field(default_factory=list)
 
     # Oracle
-    oracle: Optional[IRStatute] = None
-    oracle_id: Optional[str] = None
-    pair_plan: Optional[EEOraclePairPlan] = None
+    oracle: IRStatute | None = None
+    oracle_id: str | None = None
+    pair_plan: EEOraclePairPlan | None = None
     source_basis: str = ""
     comparison_class: str = ""
-    source_adjudication: Optional[SourceAdjudication] = None
+    source_adjudication: SourceAdjudication | None = None
 
     # Timelines (populated after timeline-primary flip)
-    timelines: Optional[dict[LegalAddress, ProvisionTimeline]] = None
+    timelines: dict[LegalAddress, ProvisionTimeline] | None = None
     temporal_events: tuple[TemporalEvent, ...] = ()
     compiled_ops: tuple[LegalOperation, ...] = ()
     applied_snapshot_ops: tuple[LegalOperation, ...] = ()
@@ -1507,7 +1507,7 @@ class EEPitResult:
     n_con_missing: int = 0    # in replay but not in oracle
 
     # Error
-    error: Optional[str] = None
+    error: str | None = None
 
     # Optional replay-adjudication stream from operation application.
     adjudications: list[CompileAdjudication] = field(default_factory=list)
@@ -1521,7 +1521,7 @@ class EEPitResult:
     # this field the conserved wrapper exists but is unreachable from
     # production — the §2.9 worst-class silent failure (a guard that exists
     # but is unreachable from the production lane).
-    apply_filter_result: Optional[FilterResult[LegalOperation]] = None
+    apply_filter_result: FilterResult[LegalOperation] | None = None
 
     # B-enforcement increment 4 (LS-03): the universal apply seam's OBSERVE-lane
     # findings drained from the production apply fold (``AppliedOp.observations``).
@@ -1655,7 +1655,7 @@ def replay_ee_to_pit(
     as_of: str,
     archive: Any = None,
     verbose: bool = False,
-    oracle_id: Optional[str] = None,
+    oracle_id: str | None = None,
     temporal_events: tuple[TemporalEvent, ...] = (),
 ) -> EEPitResult:
     """Full e2e Estonia PIT replay.
@@ -1827,7 +1827,7 @@ def replay_ee_to_pit(
     _log(f"Apply: {len(to_apply)} | Skip: {len(to_skip)}")
 
     # ── Step 4: Fetch + parse ops ─────────────────────────────────────────────
-    all_ops: List[LegalOperation] = []
+    all_ops: list[LegalOperation] = []
     global_seq = 1
     amendment_xml_by_ref: dict[str, bytes] = {}
     slice_filter_adjudications: list[CompileAdjudication] = []

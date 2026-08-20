@@ -5,7 +5,8 @@ Report/read-model adapters only; no replay authorization semantics.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping
 
 from lawvm.core.branch_authority import (
     UNKNOWN_STATUS,

@@ -37,7 +37,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Dict, List, Mapping, Sequence, Tuple
+from collections.abc import Mapping, Sequence
 
 from lawvm.tools.fi_appendix_vision_eval import clopper_pearson_upper
 
@@ -187,7 +187,7 @@ class AuditStratum:
 
 #: The composite SAMPLING / BOUNDS cell — a content stratum crossed with the acceptance
 #: strength. Per-cell bounds are computed and aggregated population-weighted over these.
-StratumCell = Tuple[str, str]
+StratumCell = tuple[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,7 +226,7 @@ class BlindAuditRow:
     source_locator: str
     candidate_op: str
 
-    def to_json(self) -> Dict[str, str]:
+    def to_json(self) -> dict[str, str]:
         # EXACTLY these three keys — the leak-free contract (see test_accepted_unit_audit).
         return {
             "audit_id": self.audit_id,
@@ -290,7 +290,7 @@ class StratumBound:
     def false_accepts(self) -> int:
         return self.false_accept_n + self.source_indeterminate_n
 
-    def to_json(self) -> Dict[str, object]:
+    def to_json(self) -> dict[str, object]:
         return {
             "population_n": self.population_n,
             "selected_sample_n": self.selected_sample_n,
@@ -332,7 +332,7 @@ def stratified_sample(
     per_stratum_sizes: Mapping[StratumCell, int],
     *,
     seed: int,
-) -> Tuple[AcceptedAuditUnit, ...]:
+) -> tuple[AcceptedAuditUnit, ...]:
     """Draw a deterministic per-cell sample of the accepted units.
 
     Groups ``units`` by :meth:`AcceptedAuditUnit.cell`, and from each cell selects the
@@ -341,10 +341,10 @@ def stratified_sample(
     ``per_stratum_sizes`` contribute nothing. The result is returned sorted by
     ``(cell, claim_id)`` so the queue bytes are stable regardless of input order.
     """
-    by_cell: Dict[StratumCell, List[AcceptedAuditUnit]] = {}
+    by_cell: dict[StratumCell, list[AcceptedAuditUnit]] = {}
     for u in units:
         by_cell.setdefault(u.cell(), []).append(u)
-    chosen: List[AcceptedAuditUnit] = []
+    chosen: list[AcceptedAuditUnit] = []
     for cell, members in by_cell.items():
         k = per_stratum_sizes.get(cell, 0)
         if k <= 0:
@@ -355,7 +355,7 @@ def stratified_sample(
     return tuple(chosen)
 
 
-def build_blind_queue(sample: Sequence[AcceptedAuditUnit]) -> Tuple[BlindAuditRow, ...]:
+def build_blind_queue(sample: Sequence[AcceptedAuditUnit]) -> tuple[BlindAuditRow, ...]:
     """Project a sample into the LEAK-FREE blind queue (audit_id == claim_id).
 
     The row keeps ONLY the source locator + candidate op; the acceptance strength and the
@@ -385,7 +385,7 @@ def compute_stratum_bounds(
     adjudications: Sequence[Adjudication],
     *,
     confidence_level: float,
-) -> Dict[StratumCell, StratumBound]:
+) -> dict[StratumCell, StratumBound]:
     """Per-cell report-only false-accept bounds from a blind adjudication set (review B2).
 
     ``population`` supplies the per-cell ``population_n`` (coverage reporting ONLY). ``sample`` is
@@ -418,31 +418,31 @@ def compute_stratum_bounds(
         raise ValueError("confidence_level must be a level in (0, 1), e.g. 0.95")
     alpha = 1.0 - confidence_level
 
-    population_n: Dict[StratumCell, int] = {}
+    population_n: dict[StratumCell, int] = {}
     for u in population:
         population_n[u.cell()] = population_n.get(u.cell(), 0) + 1
 
     # Only SAMPLED units may count — the audit_id→cell map is built from the SAMPLE, so a
     # population-but-not-sampled id is FOREIGN (excluded), never a denominator inflation.
-    cell_of: Dict[str, StratumCell] = {}
+    cell_of: dict[str, StratumCell] = {}
     for u in sample:
         cell_of.setdefault(u.claim_id, u.cell())  # first-wins; claim_id is content-addressed
-    selected_by_cell: Dict[StratumCell, int] = {cell: 0 for cell in population_n}
+    selected_by_cell: dict[StratumCell, int] = {cell: 0 for cell in population_n}
     for cell in cell_of.values():
         selected_by_cell[cell] = selected_by_cell.get(cell, 0) + 1
 
     # A DUPLICATE audit_id is ambiguous → it does NOT terminally adjudicate its unit (the unit
     # stays "missing"); a single valid adjudication per sampled id is the terminal datum.
-    seen: Dict[str, int] = {}
+    seen: dict[str, int] = {}
     for a in adjudications:
         seen[a.audit_id] = seen.get(a.audit_id, 0) + 1
     duplicates = {aid for aid, c in seen.items() if c > 1}
 
     # Per-cell per-disposition tallies over the SAMPLED, non-duplicate adjudications.
-    tally: Dict[StratumCell, Dict[Verdict, int]] = {
+    tally: dict[StratumCell, dict[Verdict, int]] = {
         cell: {v: 0 for v in Verdict} for cell in population_n
     }
-    adjudicated_ids: Dict[StratumCell, set] = {cell: set() for cell in population_n}
+    adjudicated_ids: dict[StratumCell, set] = {cell: set() for cell in population_n}
     for a in adjudications:
         if a.audit_id in duplicates:
             continue  # ambiguous → not a terminal datum; the unit falls to "missing"
@@ -452,7 +452,7 @@ def compute_stratum_bounds(
         tally[cell][a.verdict] = tally[cell].get(a.verdict, 0) + 1
         adjudicated_ids[cell].add(a.audit_id)
 
-    bounds: Dict[StratumCell, StratumBound] = {}
+    bounds: dict[StratumCell, StratumBound] = {}
     for cell, pop_n in population_n.items():
         sel = selected_by_cell.get(cell, 0)
         t = tally[cell]

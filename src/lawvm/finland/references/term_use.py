@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Optional
 
 from lawvm.core.reference_mention import SourceSpan
 from lawvm.finland.morphology import (
@@ -103,7 +102,7 @@ class TermUse:
 
     term_surface: str
     lemma: str
-    binding: Optional[DefinedTermBinding]
+    binding: DefinedTermBinding | None
     source_span: SourceSpan
     use_status: str
     rule_id: str
@@ -128,7 +127,7 @@ _WORD = re.compile(
 # ---------------------------------------------------------------------------
 
 
-def _entry_for_term(term: str) -> Optional[MorphEntry]:
+def _entry_for_term(term: str) -> MorphEntry | None:
     """Build a :class:`MorphEntry` for ``term`` if the M1 engine can inflect it.
 
     Two paths, both fail-loud:
@@ -152,7 +151,7 @@ def _entry_for_term(term: str) -> Optional[MorphEntry]:
     # (The modifier prefix is invariant and re-attached by the caller.)  Longest
     # matching head wins so e.g. ``…oikeus`` is not mis-split on a shorter head.
     low = t.lower()
-    best_head: Optional[str] = None
+    best_head: str | None = None
     for head in _KNOWN_HEADS:
         if low.endswith(head):
             if best_head is None or len(head) > len(best_head):
@@ -172,7 +171,7 @@ def _entry_for_term(term: str) -> Optional[MorphEntry]:
     return None
 
 
-def _generated_surfaces(term: str) -> Optional[frozenset[str]]:
+def _generated_surfaces(term: str) -> frozenset[str] | None:
     """Return the lowercased generated case-form set for ``term``, or ``None``.
 
     ``None`` signals "morphology unsupported for this term" -> caller falls back
@@ -256,7 +255,7 @@ def _build_matchers(
         term = b.term.strip()
         if not term:
             continue
-        gen: Optional[frozenset[str]] = None
+        gen: frozenset[str] | None = None
         # The binder may have already declared the term morphologically
         # unsupported; honour that and do not attempt generation.
         if b.binding_status != STATUS_UNSUPPORTED_MORPHOLOGY:

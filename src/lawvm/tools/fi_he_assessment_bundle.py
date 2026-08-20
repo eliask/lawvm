@@ -6,7 +6,6 @@ import hashlib
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from lawvm.finland.he_disposition_adapter import (
     PRODUCER_ID,
@@ -105,9 +104,9 @@ def run_from_farchive(
     xml_locator: str,
     he_year: int,
     he_number: int,
-    he_id: Optional[str] = None,
-    out_path: Optional[Path] = None,
-    reading_text: Optional[str] = None,
+    he_id: str | None = None,
+    out_path: Path | None = None,
+    reading_text: str | None = None,
 ) -> tuple[HEOpDispositionReport, FrozenIntegrationIdentity]:
     """Assess one REAL HE straight from the farchive via the PRODUCTION reader, freeze its identity.
 

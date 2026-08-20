@@ -22,8 +22,9 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass
-from enum import Enum
-from typing import ClassVar, Mapping, Sequence, cast
+from enum import StrEnum
+from typing import ClassVar, cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePaths
@@ -39,7 +40,7 @@ from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.uk_legislation.effects import UKEffectRecord
 
 
-class UKEffectBindingStatus(str, Enum):
+class UKEffectBindingStatus(StrEnum):
     """Closed result set for an independently checked effect/op relation."""
 
     BOUND = "bound"
@@ -49,7 +50,7 @@ class UKEffectBindingStatus(str, Enum):
     UNVERIFIED = "unverified"
 
 
-class UKApplyTerminalStatus(str, Enum):
+class UKApplyTerminalStatus(StrEnum):
     """Actual result of one normal-batch apply attempt."""
 
     LANDED = "landed"
@@ -202,7 +203,7 @@ class UKApplyTerminalAccount:
         return self.input_count == len(self.terminals) and not self.violations
 
 
-class UKOperationAccountRowStatus(str, Enum):
+class UKOperationAccountRowStatus(StrEnum):
     """Status of one composed UK operation/effect/terminal evidence row."""
 
     QUALIFIED = "qualified"

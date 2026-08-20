@@ -20,7 +20,8 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional, Sequence, Set
+from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 if TYPE_CHECKING:
@@ -45,10 +46,10 @@ _LEG_BASE = "https://www.legislation.gov.uk"
 
 def _get_all_eids(
     nodes: Sequence[IRNode],
-    pit_date: Optional[str] = None,
-) -> Set[str]:
+    pit_date: str | None = None,
+) -> set[str]:
     """Collect all eId/id attributes from a list of IRNode trees."""
-    eids: Set[str] = set()
+    eids: set[str] = set()
     for n in nodes:
         if is_zombie(n, pit_date):
             continue
@@ -59,7 +60,7 @@ def _get_all_eids(
     return eids
 
 
-def _archive_url_for_statute(statute_id: str, *, pit_date: Optional[str], enacted: bool) -> str:
+def _archive_url_for_statute(statute_id: str, *, pit_date: str | None, enacted: bool) -> str:
     if enacted:
         return f"{_LEG_BASE}/{statute_id}/enacted/data.xml"
     if pit_date:
@@ -73,19 +74,19 @@ def _source_sha256(blob: bytes | None) -> str | None:
     return hashlib.sha256(blob).hexdigest()
 
 
-def _score_eids(left_eids: Set[str], right_eids: Set[str]) -> float:
+def _score_eids(left_eids: set[str], right_eids: set[str]) -> float:
     common = left_eids & right_eids
     denom = max(len(left_eids), len(right_eids), 1)
     return len(common) / denom
 
 
-def _score_commenced_eids(left_eids: Set[str], right_eids: Set[str]) -> float:
+def _score_commenced_eids(left_eids: set[str], right_eids: set[str]) -> float:
     if not left_eids:
         return -1.0
     return _score_eids(left_eids, right_eids)
 
 
-def _commenced_oracle_eids(oracle_eids: Set[str], commenced_eids: Set[str]) -> Set[str]:
+def _commenced_oracle_eids(oracle_eids: set[str], commenced_eids: set[str]) -> set[str]:
     if not commenced_eids:
         return set()
     return oracle_eids & commenced_eids
@@ -97,11 +98,11 @@ def _uk_commencement_score_summary(
     applicability_mode: str,
     observations: Sequence[dict[str, Any]] = (),
     unavailable_reason: str = "",
-    commenced_eids: Set[str] | None = None,
-    commenced_enacted_eids: Set[str] | None = None,
-    commenced_replayed_eids: Set[str] | None = None,
-    commenced_oracle_eids: Set[str] | None = None,
-    replay_commencement_oracle_eids: Set[str] | None = None,
+    commenced_eids: set[str] | None = None,
+    commenced_enacted_eids: set[str] | None = None,
+    commenced_replayed_eids: set[str] | None = None,
+    commenced_oracle_eids: set[str] | None = None,
+    replay_commencement_oracle_eids: set[str] | None = None,
 ) -> dict[str, object]:
     commenced_eids = set(commenced_eids or set())
     commenced_enacted_eids = set(commenced_enacted_eids or set())
@@ -193,7 +194,7 @@ def _uk_replay_executor_oracle_alignment_summary(
     *,
     enabled: bool,
     events: Sequence[dict[str, Any]],
-    oracle_eids: Set[str],
+    oracle_eids: set[str],
     unavailable_reason: str = "",
     sample_limit: int = 20,
 ) -> dict[str, object]:
@@ -709,7 +710,7 @@ def main(args: "argparse.Namespace") -> None:
     from lawvm.tools.uk_replay_regime import normalize_uk_replay_regime
 
     statute_id: str = args.statute_id
-    pit_date: Optional[str] = getattr(args, "pit_date", None)
+    pit_date: str | None = getattr(args, "pit_date", None)
     enacted_only: bool = getattr(args, "enacted_only", False)
     verbose: bool = getattr(args, "verbose", False)
     fetch_missing: bool = getattr(args, "fetch_missing", False)
@@ -730,7 +731,7 @@ def main(args: "argparse.Namespace") -> None:
         sys.exit(2)
     as_json: bool = getattr(args, "json", False)
     witness_attribution_json: bool = getattr(args, "witness_attribution_json", False)
-    db_arg: Optional[str] = getattr(args, "db", None)
+    db_arg: str | None = getattr(args, "db", None)
     use_timeline: bool = getattr(args, "timeline", False)
     score_commencement: bool = getattr(args, "commencement", False)
     _out = (lambda *a, **k: None) if as_json else print
@@ -749,7 +750,7 @@ def main(args: "argparse.Namespace") -> None:
     timelines = {}
     n_ops = 0
     ops: Sequence[object] = ()
-    similarity: Optional[float] = None
+    similarity: float | None = None
     replay_compare_eid_count: int | None = None
     oracle_compare_eid_count: int | None = None
     common_eid_count: int | None = None
@@ -965,7 +966,7 @@ def main(args: "argparse.Namespace") -> None:
         oracle_physical_eid_aliases: dict[str, str] = {}
         oracle_visible_number_eid_aliases: dict[str, str] = {}
         current_ir = None
-        current_eids: Set[str] = set()
+        current_eids: set[str] = set()
         effect_count_parse_rejections: list[dict[str, object]] = []
         n_effects = len(
             load_effects_for_statute_from_archive(

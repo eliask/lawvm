@@ -24,7 +24,7 @@ import hashlib
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
-from typing import Callable, Mapping, Optional
+from collections.abc import Callable, Mapping
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
@@ -148,7 +148,7 @@ _COMMENCEMENT_CONTEXT_RE = compile_classifier_regex(r"(?:tulee|tuli|astuu|astui)
 _VOIMAANTULO_HEADING_RE = compile_classifier_regex(r"(?:^\s*|§\s+)voimaantulo", re.IGNORECASE, classifier_id="fi.fixed_term_expiry.voimaantulo_heading_re")
 
 
-def _whole_law_expiry_clause_text(normalized_text: str) -> Optional[str]:
+def _whole_law_expiry_clause_text(normalized_text: str) -> str | None:
     """The clause text when the typed meta-clause lane classifies
     ``normalized_text`` as a whole-law expiry clause ("Tämä laki ... on
     voimassa ..."), else None."""
@@ -299,11 +299,11 @@ class _ComputedClauseBound:
     rule_id: str
     bound_kind: BoundKind
     epistemic_status: EpistemicStatus
-    arithmetic_authority: Optional[str]
-    authority_scope_caveat: Optional[str]
+    arithmetic_authority: str | None
+    authority_scope_caveat: str | None
     commencement_date: str
     commencement_source_kind: str
-    duration_spec: Optional[str]
+    duration_spec: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +326,7 @@ def _sentence_containing(text: str, pos: int) -> str:
     return text[start:]
 
 
-def _parse_commencement_date(sentence: str) -> Optional[dt.date]:
+def _parse_commencement_date(sentence: str) -> dt.date | None:
     """A concrete commencement date stated in ``sentence``, or None.
 
     The ``tulee/tuli/astuu/astui voimaan`` context regexes remain the owning
@@ -663,7 +663,7 @@ def extract_fixed_term_bounds(
     # Lazy statute-wide whole-law commencement scan, shared across duration
     # clauses (only computed when a duration form lacks a same-sentence
     # commencement date).
-    scanned_commencements: Optional[tuple[str, ...]] = None
+    scanned_commencements: tuple[str, ...] | None = None
 
     def statute_commencements() -> tuple[str, ...]:
         nonlocal scanned_commencements
@@ -762,7 +762,7 @@ def extract_fixed_term_bounds(
                 # The same clause already owned by a shallower (or equal) address.
                 continue
 
-            computed: Optional[_ComputedClauseBound] = None
+            computed: _ComputedClauseBound | None = None
             if valid_until is None:
                 if parse is not None and parse.ambiguous_years:
                     # Anaphoric "sanotun vuoden loppuun" with more than one

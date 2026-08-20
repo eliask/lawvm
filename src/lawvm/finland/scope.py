@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
 from enum import StrEnum
 from functools import lru_cache
-from typing import TYPE_CHECKING, List, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING
+from collections.abc import Sequence
 
 import lxml.etree as etree
 
@@ -292,7 +293,7 @@ def fi_statute_citation_spans(text: str, parent_id: str) -> tuple[tuple[int, int
     return tuple((match.start(), match.end()) for match in ref_re.finditer(text))
 
 
-def duplicate_section_labels_across_chapters(master_ir: IRNode) -> Set[str]:
+def duplicate_section_labels_across_chapters(master_ir: IRNode) -> set[str]:
     counts: dict[str, set[str]] = {}
 
     def _collect(node: IRNode) -> None:
@@ -323,7 +324,7 @@ def _same_label_move_sections_for_chapter_cached(
     # upstream, but retain the incumbent normalization for direct callers.
     cleaned = re.sub(r"\s+", " ", johto or "").lower()
     wanted_chapter = _norm_num_token(str(chapter)).removesuffix("luku")
-    matches: Set[str] = set()
+    matches: set[str] = set()
     mentions = collect_johto_chapter_scope_mentions(johto or "")
     for moved in mentions.moved_section_destinations:
         if _norm_num_token(moved.destination_chapter_label).removesuffix("luku") == wanted_chapter:
@@ -335,17 +336,17 @@ def _same_label_move_sections_for_chapter_cached(
     return tuple(sorted(matches))
 
 
-def _same_label_move_sections_for_chapter(johto: str, chapter: str) -> Set[str]:
+def _same_label_move_sections_for_chapter(johto: str, chapter: str) -> set[str]:
     """Return same-label move sections without exposing mutable cache state."""
 
     return set(_same_label_move_sections_for_chapter_cached(johto, chapter))
 
 
-def _duplicate_section_labels(master: "ReplayState") -> Set[str]:
+def _duplicate_section_labels(master: "ReplayState") -> set[str]:
     return master.duplicate_section_labels
 
 
-def chapter_chunks_from_johtolause(johto: str) -> List[Tuple[str, str]]:
+def chapter_chunks_from_johtolause(johto: str) -> list[tuple[str, str]]:
     # johto is already Zs-normalized by _normalize_fi_parse_text upstream.
     text = re.sub(r"\s+", " ", johto or "")
     matches = list(
@@ -362,7 +363,7 @@ def chapter_chunks_from_johtolause(johto: str) -> List[Tuple[str, str]]:
             flags=re.I,
         )
     )
-    chunks: List[Tuple[str, str]] = []
+    chunks: list[tuple[str, str]] = []
     for idx, match in enumerate(matches):
         cluster = match.group(1)
         labels = [
@@ -2121,11 +2122,11 @@ def _johtolause_explicitly_mentions_chaptered_section_target(
 
 
 def strip_unjustified_chapter_scope_from_unique_sections(
-    los: List[_LegalOperation],
+    los: list[_LegalOperation],
     johto: str,
     master: "ReplayState",
     source_model: object | None = None,
-) -> List[_LegalOperation]:
+) -> list[_LegalOperation]:
     explicit_scope_notes = {
         "renumber_clause",
         "renumber_backref_clause",
@@ -2392,20 +2393,20 @@ def strip_unjustified_chapter_scope_from_unique_sections(
 
 
 def assign_chapter_scope_from_johtolause(
-    los: List[_LegalOperation],
+    los: list[_LegalOperation],
     johto: str,
     master: "ReplayState",
     *,
     base_ir: IRNode | None = None,
-) -> List[_LegalOperation]:
+) -> list[_LegalOperation]:
     duplicate_labels = _duplicate_section_labels(master)
     chapter_section_index = _chapter_section_index(master)
     chunks = chapter_chunks_from_johtolause(johto)
 
     result = list(los)
     cursor = 0
-    last_section_norm: Optional[str] = None
-    last_section_chapter: Optional[str] = None
+    last_section_norm: str | None = None
+    last_section_chapter: str | None = None
     for i, lo in enumerate(los):
         section_seen = False
         section_label: str | None = None
@@ -2775,8 +2776,8 @@ def assign_chapter_scope_from_johtolause(
 
 
 def assign_scope_from_renumber_destinations(
-    los: List[_LegalOperation],
-) -> List[_LegalOperation]:
+    los: list[_LegalOperation],
+) -> list[_LegalOperation]:
     """Carry section scope from immediately preceding renumber destinations.
 
     This handles clauses that first rename a section and then target the new
@@ -2787,7 +2788,7 @@ def assign_scope_from_renumber_destinations(
     result = list(los)
     _assign_explicit_jolloin_target_scope(result)
     _assign_jolloin_renumber_scope_from_companion_targets(result)
-    pending_section_destination: tuple[str, Optional[str], Optional[str]] | None = None
+    pending_section_destination: tuple[str, str | None, str | None] | None = None
 
     for i, lo in enumerate(los):
         section: str | None = None
@@ -2859,7 +2860,7 @@ def assign_scope_from_renumber_destinations(
 
 
 def _assign_explicit_jolloin_target_scope(
-    los: List[_LegalOperation],
+    los: list[_LegalOperation],
 ) -> None:
     """Bind exact target scope proved by a typed ``jolloin`` renumber pair.
 
@@ -2910,7 +2911,7 @@ def _assign_explicit_jolloin_target_scope(
 
 
 def _assign_jolloin_renumber_scope_from_companion_targets(
-    los: List[_LegalOperation],
+    los: list[_LegalOperation],
 ) -> None:
     """Repair ``jolloin`` companion renumber scope from its resolved insert.
 
@@ -2922,7 +2923,7 @@ def _assign_jolloin_renumber_scope_from_companion_targets(
     companion; do not consult raw prose or global live uniqueness here.
     """
 
-    source_counts: dict[tuple[object | None, Optional[str]], int] = {}
+    source_counts: dict[tuple[object | None, str | None], int] = {}
     for lo in los:
         lo_prov = provenance_from_witness_and_tags(lo.witness_rule_id, lo.provenance_tags)
         if lo.action is StructuralAction.RENUMBER and _is_jolloin_renumber_operation(
@@ -3014,14 +3015,14 @@ def _jolloin_companion_scope(
     *,
     section: str,
     subsection: str,
-    current_chapter: Optional[str],
-    current_part: Optional[str],
+    current_chapter: str | None,
+    current_part: str | None,
     source: object | None,
-    group_id: Optional[str],
-) -> tuple[Optional[str], Optional[str]] | None:
+    group_id: str | None,
+) -> tuple[str | None, str | None] | None:
     """Return the same-source same-leaf insert container scope for a jolloin pair."""
 
-    matches: list[tuple[Optional[str], Optional[str]]] = []
+    matches: list[tuple[str | None, str | None]] = []
     for candidate in later_ops:
         if source is not None and candidate.source is not None and candidate.source != source:
             break
@@ -3077,7 +3078,7 @@ def restrict_sec1_fallback_to_parent(sec1_text: str, parent_id: str) -> str:
     # items won't themselves carry the statute reference but still belong to
     # the same kumotaan clause.  Collect all following numbered list items
     # (those matching "^\d+\)\s*") that follow a ":" intro.
-    expanded: List[str] = list(matched)
+    expanded: list[str] = list(matched)
     for i, part in enumerate(parts):
         if part not in expanded:
             continue
@@ -3093,7 +3094,7 @@ def restrict_sec1_fallback_to_parent(sec1_text: str, parent_id: str) -> str:
             expanded.append(following)
     matched = expanded
 
-    trimmed: List[str] = []
+    trimmed: list[str] = []
     for part in matched:
         cut = _FI_CUT_RE.search(part)
         piece = part[:cut.start()].strip() if cut else part.strip()

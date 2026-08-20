@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 
-class EEBenchmarkReportingStratum(str, Enum):
+class EEBenchmarkReportingStratum(StrEnum):
     CORE_COMMENSURABLE = "EE_CORE_COMMENSURABLE"
     BASE_IS_ORACLE = "EE_BASE_IS_ORACLE"
     FORWARD_LOOKING_ORACLE = "EE_FORWARD_LOOKING_ORACLE"

@@ -5,7 +5,8 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from dataclasses import dataclass
-from typing import Callable, Optional, cast
+from typing import cast
+from collections.abc import Callable
 
 from lawvm.core.temporal import ActivationRule
 from lawvm.core.phase_result import Finding
@@ -72,9 +73,9 @@ def _activation_semantic_key(rule: ActivationRule) -> tuple[str, str, str]:
 
 @dataclass(frozen=True, slots=True)
 class AmendmentTemporalAuthority:
-    effective_date: Optional[dt.date]
-    expiry_date: Optional[dt.date]
-    issue_date: Optional[dt.date]
+    effective_date: dt.date | None
+    expiry_date: dt.date | None
+    issue_date: dt.date | None
     effective_step: str
     primary_activation_rule: ActivationRule
     typed_contingent: bool

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -195,7 +195,7 @@ def _definition_child_structural_substitution_payload(
     payload_text: str,
     *,
     child_label: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     payload = " ".join((payload_text or "").split()).strip()
     payload = re.sub(r"\s+\.\s*$", "", payload).strip()
     child_label = _clean_num(child_label)
@@ -242,10 +242,10 @@ def _definition_child_structural_substitution_payload(
 
 def source_definition_child_structural_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Parse source-owned definition child substitutions with structural payloads."""
     if extracted_el is None or _tag(extracted_el) not in {"P1", "P2", "P3", "P4"}:
         return None
@@ -294,11 +294,11 @@ def source_definition_child_structural_substitution(
 
 def source_definition_child_structural_sibling_insert(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Parse a source-local definition child sibling insertion.
 
     This handles rows where the immediate source parent supplies the definition

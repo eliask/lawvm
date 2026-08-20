@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace as dc_replace
-from typing import Any, Optional, Protocol, cast
+from typing import Any, Protocol, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.replay_adjudication import CompileAdjudication
@@ -46,7 +46,7 @@ class _RepealReplaySelf(Protocol):
         self,
         target: LegalAddress,
         node: IRNode,
-        parent: Optional[IRNode],
+        parent: IRNode | None,
         op: LegalOperation,
         selector: dict[str, Any],
     ) -> bool: ...
@@ -84,8 +84,8 @@ class _RepealReplaySelf(Protocol):
     def _remove_node(
         self,
         node: IRNode,
-        parent: Optional[IRNode],
-        idx: Optional[int],
+        parent: IRNode | None,
+        idx: int | None,
     ) -> bool: ...
 
     def _record_repealed_target(self, target: LegalAddress) -> None: ...

@@ -4,7 +4,8 @@ from dataclasses import replace as dc_replace
 import re
 from functools import lru_cache
 from lxml import etree as ET
-from typing import Any, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -342,7 +343,7 @@ _UK_INLINE_LABELLED_SERIES_FIRST_ITEM_RE = re.compile(
 
 def _source_previous_that_entry_insert_context(
     *,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> dict[str, str] | None:
     """Resolve "that entry" from the immediately preceding source sibling.
 
@@ -605,12 +606,12 @@ def _could_match_source_parent_schedule_entry_insert(text: str) -> bool:
 
 def _source_parent_instruction_with_payload(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     instruction_pattern: re.Pattern[str],
     stop_at_nearest_non_table_provision: bool = False,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Combine a payload-only extracted amendment with its parent instruction."""
     payload_text = " ".join((extracted_text or "").split()).strip()
     if not payload_text or extracted_el is None or _tag(extracted_el) not in {"BlockAmendment", "InlineAmendment"}:
@@ -668,12 +669,12 @@ def _source_parent_instruction_with_payload(
 
 def _source_parent_prefix_with_child_text(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     instruction_pattern: re.Pattern[str],
     stop_at_nearest_non_table_provision: bool = False,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Combine a source-local parent lead-in with only the current child text."""
     child_text = " ".join((extracted_text or "").split()).strip()
     if not child_text or extracted_el is None:
@@ -762,11 +763,11 @@ def _replace_last_parenthetical_label(ref: str, old_label: str, new_label: str) 
 
 def _source_parent_substitution_range_payload(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     target_refs: Sequence[str],
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Prove a payload-only BlockAmendment from its source-local range formula."""
     payload_text = " ".join((extracted_text or "").split()).strip()
     if not payload_text or not target_refs:
@@ -862,11 +863,11 @@ def _source_parent_substitution_range_payload(
 
 def _source_parent_at_end_added_payload(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     target_refs: Sequence[str],
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Prove a payload-only BlockAmendment insertion from its parent formula."""
     payload_text = " ".join((extracted_text or "").split()).strip()
     if not payload_text or len(target_refs) != 1:
@@ -928,11 +929,11 @@ def _source_parent_at_end_added_payload(
 
 def _source_parent_whole_schedule_insert_payload(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     target_refs: Sequence[str],
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Prove an empty-type whole Schedule insert from its parent formula."""
     payload_text = " ".join((extracted_text or "").split()).strip()
     if not payload_text or len(target_refs) != 1:
@@ -986,10 +987,10 @@ def _source_parent_whole_schedule_insert_payload(
 
 def _source_after_paragraph_insert_labelled_series(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Lower `after paragraph (b), insert ; c ...; d ...; or e ...` rows."""
     if extracted_el is None or _tag(extracted_el) not in {"P3", "P4"}:
         if extracted_el is None or _tag(extracted_el) != "P2":
@@ -1130,10 +1131,10 @@ def _source_after_paragraph_insert_labelled_series(
 
 def _source_after_paragraph_insert_connector_sibling(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Lower `after paragraph (b) insert , or c ...` parent-target rows."""
     if extracted_el is None or _tag(extracted_el) not in {"P3", "P4"}:
         return None
@@ -1221,10 +1222,10 @@ def _source_after_paragraph_insert_connector_sibling(
 
 def _source_after_paragraph_insert_single_label(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Lower `after paragraph (aa) insert- ab ...` rows to a sibling insert."""
     if extracted_el is None or _tag(extracted_el) not in {"P3", "P4"}:
         return None
@@ -1291,9 +1292,9 @@ def _source_after_paragraph_insert_single_label(
 
 def _source_after_paragraph_insert_block_amendment(
     *,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Lower `after paragraph (d) insert— <BlockAmendment>` rows."""
     if extracted_el is None or _tag(extracted_el) not in {"P2", "P3", "P4"}:
         return None
@@ -1382,9 +1383,9 @@ def _source_after_paragraph_insert_block_amendment(
 
 def _source_after_section_subsection_range_insert_block_amendment(
     *,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Lower `After section N(M) insert <BlockAmendment>` subsection ranges."""
     if extracted_el is None or _tag(extracted_el) not in {"P1", "P2"}:
         return None
@@ -1445,9 +1446,9 @@ def _source_after_section_subsection_range_insert_block_amendment(
 
 def _source_at_end_section_subsection_insert_block_amendment(
     *,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Lower `At the end of section N(M) insert <BlockAmendment>` rows."""
     if extracted_el is None or _tag(extracted_el) not in {"P1", "P2"}:
         return None
@@ -1508,12 +1509,12 @@ def _source_at_end_section_subsection_insert_block_amendment(
 
 def _source_carried_structured_tail_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     affected_provisions: str,
     affecting_provisions: str = "",
-    source_root: Optional[ET._Element] = None,
-) -> Optional[dict[str, Any]]:
+    source_root: ET._Element | None = None,
+) -> dict[str, Any] | None:
     """Lower parent-tail substitutions carrying visible child labels.
 
     The accepted productions are deliberately tight: subsection → paragraph
@@ -1768,10 +1769,10 @@ def _source_carried_structured_tail_substitution(
 
 def _source_carried_parent_quoted_child_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Recognize a parent quoted substitution carrying labelled child paragraphs."""
     if extracted_el is None or _tag(extracted_el) not in {"P1", "P2", "P3", "P4"}:
         return None
@@ -1827,10 +1828,10 @@ def _source_carried_parent_quoted_child_substitution(
 
 def _source_carried_inserted_subsection_child_range_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     affected_provisions: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Recognize flattened text substituting a child range in an inserted subsection."""
     if extracted_el is None or _tag(extracted_el) not in {"P1", "P2", "P3", "P4"}:
         return None

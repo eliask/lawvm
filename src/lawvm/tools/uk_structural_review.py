@@ -28,7 +28,8 @@ import re
 import hashlib
 from dataclasses import dataclass, field, replace as dc_replace
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
+from collections.abc import Callable
 
 from lawvm.tools.uk_divergence_account import (
     UKDivergenceAccount,

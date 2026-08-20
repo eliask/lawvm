@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace as dc_replace
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import (
@@ -141,7 +141,7 @@ def _lowered_witness_from_payload_data(data: dict[str, Any]) -> UKLoweredOperati
             for index, ordinal in (target_data.get("ordinals", []) or [])
         ),
     )
-    root = cast(Optional[str], target_data.get("root"))
+    root = cast(str | None, target_data.get("root"))
     return UKLoweredOperationWitness(
         op_id=str(data.get("op_id", "") or ""),
         sequence=int(data.get("sequence", 0) or 0),
@@ -223,7 +223,7 @@ def _lowered_witness_from_payload_data(data: dict[str, Any]) -> UKLoweredOperati
 _WITNESS_REQUIRED_KEYS = frozenset({"effect_witness", "extraction_witness", "target_expansion_witness"})
 
 
-def _witness_for_op(op: LegalOperation) -> Optional[UKLoweredOperationWitness]:
+def _witness_for_op(op: LegalOperation) -> UKLoweredOperationWitness | None:
     """Return the typed witness for a UK lowered operation, or None.
 
     Prefer the payload-sidecar witness when present so sidecar-backed lanes
@@ -258,9 +258,9 @@ def _witness_for_op(op: LegalOperation) -> Optional[UKLoweredOperationWitness]:
 
 
 def _payload_with_rewrite_witness(
-    payload: Optional[IRNode],
+    payload: IRNode | None,
     witness: UKLoweredOperationWitness,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Attach a sidecar witness to a payload node without creating a cycle."""
     if payload is None:
         return None

@@ -65,7 +65,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import asdict
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.finland.johtolause.surface_model import (
     ScopeKind,
@@ -132,7 +132,7 @@ def _enum_name(v: Any) -> Any:
     return v.name if isinstance(v, Enum) else v
 
 
-def _node_witness(node: Any) -> tuple[Optional[str], Optional[tuple[int, int]]]:
+def _node_witness(node: Any) -> tuple[str | None, tuple[int, int] | None]:
     w = getattr(node, "witness", None)
     if w is None:
         return (None, None)
@@ -188,10 +188,10 @@ def _is_real_node(node: Any) -> bool:
 # sub-ref OLD captured; the recovering NEW insertion carries the same target with
 # a refined (item-suffix-extended) sub-target. ``None`` means the node is not a
 # single-target ref/insertion (coordination, scope wrapper, tail, backref).
-RefinementTarget = tuple[Any, str, str, int, str, Optional[str], str]
+RefinementTarget = tuple[Any, str, str, int, str, str | None, str]
 
 
-def _subref_fields(sub: Any) -> tuple[int, str, Optional[str], str]:
+def _subref_fields(sub: Any) -> tuple[int, str, str | None, str]:
     if sub is None:
         return (0, "", None, "")
     return (
@@ -202,7 +202,7 @@ def _subref_fields(sub: Any) -> tuple[int, str, Optional[str], str]:
     )
 
 
-def _ref_refinement_target(node: Any) -> Optional[RefinementTarget]:
+def _ref_refinement_target(node: Any) -> RefinementTarget | None:
     """The RefinementTarget for an OLD ``SurfaceTargetRef`` (<=1 sub_ref)."""
     if not isinstance(node, SurfaceTargetRef):
         return None
@@ -213,7 +213,7 @@ def _ref_refinement_target(node: Any) -> Optional[RefinementTarget]:
     return (_enum_name(node.kind), node.label, node.chapter, m, item, facet, special)
 
 
-def _insertion_refinement_target(node: Any) -> Optional[RefinementTarget]:
+def _insertion_refinement_target(node: Any) -> RefinementTarget | None:
     """The RefinementTarget for a NEW ``SurfaceInsertion``."""
     if not isinstance(node, SurfaceInsertion):
         return None
@@ -251,7 +251,7 @@ def _new_insertion_satisfies_old_ref(
 
 
 def _span_within_bounds(
-    span: Optional[tuple[int, int]], consumed_count: int
+    span: tuple[int, int] | None, consumed_count: int
 ) -> bool:
     if span is None:
         return False
@@ -467,7 +467,7 @@ def is_source_witnessed_additive_recovery(
         ]
         # Prefer an exact-signature match (a byte-identical group); else any verb
         # match that genuinely preserves all OLD real nodes.
-        chosen: Optional[int] = None
+        chosen: int | None = None
         for i in candidates:
             if _group_match_signature(new_groups[i]) == og_sig:
                 chosen = i

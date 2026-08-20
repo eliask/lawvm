@@ -35,7 +35,7 @@ import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any
 
 # Serialized journal schema tag — versioned so a format change is a conscious,
 # diffable event rather than a silent reinterpretation of old journals.
@@ -49,7 +49,7 @@ _DEFAULT_CHUNK_SIZE = 64
 # ---------------------------------------------------------------------------
 
 
-def partition_chunks(sids: List[str], chunk_size: int) -> List[List[str]]:
+def partition_chunks(sids: list[str], chunk_size: int) -> list[list[str]]:
     """Partition *sids* into contiguous chunks of at most *chunk_size*.
 
     Deterministic: input order is preserved and chunk boundaries depend only on
@@ -75,8 +75,8 @@ class ChunkRecord:
     """
 
     chunk_index: int
-    sids: Tuple[str, ...]
-    results: Tuple[dict, ...]
+    sids: tuple[str, ...]
+    results: tuple[dict, ...]
 
     def to_dict(self) -> dict:
         return {
@@ -106,7 +106,7 @@ def write_chunk_record(run_dir: Path, record: ChunkRecord) -> None:
     tmp.replace(path)
 
 
-def read_chunk_record(run_dir: Path, chunk_index: int) -> Optional[ChunkRecord]:
+def read_chunk_record(run_dir: Path, chunk_index: int) -> ChunkRecord | None:
     """Read a persisted chunk, or ``None`` if absent/malformed.
 
     A malformed/partial chunk (e.g. a crash mid-write that somehow survived the
@@ -133,7 +133,7 @@ def read_chunk_record(run_dir: Path, chunk_index: int) -> Optional[ChunkRecord]:
 
 
 def _write_run_manifest(
-    run_dir: Path, *, sids: List[str], chunk_size: int, workers: int, n_chunks: int
+    run_dir: Path, *, sids: list[str], chunk_size: int, workers: int, n_chunks: int
 ) -> None:
     """Persist the run's identity so resume can verify corpus/chunking match."""
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -154,13 +154,13 @@ def _write_run_manifest(
     )
 
 
-def _corpus_digest(sids: List[str]) -> str:
+def _corpus_digest(sids: list[str]) -> str:
     import hashlib
 
     return hashlib.sha256("\n".join(sids).encode("utf-8")).hexdigest()
 
 
-def _read_run_manifest(run_dir: Path) -> Optional[dict]:
+def _read_run_manifest(run_dir: Path) -> dict | None:
     path = _run_manifest_path(run_dir)
     if not path.exists():
         return None
@@ -246,7 +246,7 @@ def _prewarm_parent_caches() -> None:
     _latest_consolidated_path_by_statute()
 
 
-def _run_chunk(chunk_sids: List[str], *, workers: int) -> List[Any]:
+def _run_chunk(chunk_sids: list[str], *, workers: int) -> list[Any]:
     """Score one chunk with a FRESH bounded pool that is torn down on return.
 
     Peak in-flight tasks ≤ ``len(chunk_sids)``; the pool's context manager joins
@@ -262,7 +262,7 @@ def _run_chunk(chunk_sids: List[str], *, workers: int) -> List[Any]:
     from concurrent.futures import ProcessPoolExecutor
 
     pool_workers = max(1, min(workers, total))
-    results: List[Any] = [None] * total  # type: ignore[list-item]
+    results: list[Any] = [None] * total  # type: ignore[list-item]
     # Keep the chunked driver on the same explicit inherited-cache context as
     # the single-shot FI runner; otherwise Python 3.14's forkserver path can
     # fail in constrained user sessions and defeats the parent prewarm.
@@ -289,14 +289,14 @@ def _default_run_dir() -> Path:
 
 
 def run_all_pit_chunked(
-    sids: List[str],
+    sids: list[str],
     *,
     workers: int,
     chunk_size: int = _DEFAULT_CHUNK_SIZE,
-    run_dir: Optional[Path] = None,
+    run_dir: Path | None = None,
     resume: bool = True,
     verbose: bool = True,
-) -> List[Any]:
+) -> list[Any]:
     """Chunked, resumable all_pit sweep. Returns the same ``_AllPitStatuteResult``
     list the single-shot ``_run_all_pit`` returns (in corpus order).
 
@@ -346,7 +346,7 @@ def run_all_pit_chunked(
     if workers > 1:
         _prewarm_parent_caches()
 
-    all_results: List[Any] = []
+    all_results: list[Any] = []
     running_scored = 0
     running_perfect = 0
     t0 = time.monotonic()

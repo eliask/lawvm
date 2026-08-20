@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Sequence, Set, cast
+from typing import TYPE_CHECKING, Literal, cast
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.compile_result import (
@@ -326,10 +327,10 @@ def _finding_from_compile_signal(
     kind: str,
     message: str,
     source_statute: str = "",
-    detail: Optional[dict[str, object]] = None,
+    detail: dict[str, object] | None = None,
     op_id: str = "",
 ) -> Finding | None:
-    resolved_detail: Dict[str, object] = dict(detail or {})
+    resolved_detail: dict[str, object] = dict(detail or {})
     resolved_detail.setdefault("message", str(message))
     if op_id:
         resolved_detail.setdefault("op_id", str(op_id))
@@ -385,8 +386,8 @@ def _finding_from_compile_signal(
 
 def _compile_findings(
     *,
-    compiled_ops: List[Dict[str, object]],
-    canonical_ops: List[_LegalOperation],
+    compiled_ops: list[dict[str, object]],
+    canonical_ops: list[_LegalOperation],
     replay_meta: FiReplayCompileMetadata,
     source_adjudication: SourceAdjudication | None = None,
     existing_findings: Sequence[Finding] = (),
@@ -419,7 +420,7 @@ def _compile_findings(
         kind: str,
         message: str,
         source_statute: str = "",
-        detail: Optional[dict[str, object]] = None,
+        detail: dict[str, object] | None = None,
         op_id: str = "",
     ) -> None:
         finding = _finding_from_compile_signal(
@@ -455,7 +456,7 @@ def _compile_findings(
     target_guessing_hint_to_kind = {
         "normalize_item_like_target": "PARSE.TARGET_GUESSING",
     }
-    seen_hints: Set[tuple[str, str, NeutralTargetUnitKind | str | object, str, str]] = set()
+    seen_hints: set[tuple[str, str, NeutralTargetUnitKind | str | object, str, str]] = set()
     for row in compiled_ops:
         source_statute = str(row.get("source_statute") or "")
         target_scope = _CompiledOpTargetScope._from_row(row)
@@ -564,8 +565,8 @@ def _compile_findings(
             ),
         )
 
-    seen_elaboration: Set[tuple[str, str, str, str, str, str]] = set()
-    seen_payload_completeness: Set[tuple[str, str, str, str, str, str]] = set()
+    seen_elaboration: set[tuple[str, str, str, str, str, str]] = set()
+    seen_payload_completeness: set[tuple[str, str, str, str, str, str]] = set()
     for _obs in replay_meta.elaboration_observations:
         obs = _ReplayElaborationObservation._from_row(_obs)
         obs_kind = obs.kind
@@ -625,7 +626,7 @@ def _compile_findings(
         )
         seen_elaboration.add(key)
 
-    seen_sparse_leftovers: Set[tuple[str, str, str, str, tuple[str, ...]]] = set()
+    seen_sparse_leftovers: set[tuple[str, str, str, str, tuple[str, ...]]] = set()
     for _lo in replay_meta.sparse_leftovers:
         leftover = _ReplaySparsePayloadLeftover._from_row(_lo)
         source_statute = leftover.source_statute
@@ -649,7 +650,7 @@ def _compile_findings(
         )
         seen_sparse_leftovers.add(key)
 
-    seen_sparse_bindings: Set[tuple[str, str, str, str, str, int, str]] = set()
+    seen_sparse_bindings: set[tuple[str, str, str, str, str, int, str]] = set()
     for _bi in replay_meta.sparse_slot_bindings:
         binding = _ReplaySparseSlotBinding._from_row(_bi)
         source_statute = binding.source_statute
@@ -745,12 +746,12 @@ def _compile_artifacts_from_replay(
     replay_result: ReplayResult,
     replay_mode: Literal["official_consolidation", "legal_pit"] = "legal_pit",
     compile_mode: Literal["strict", "quirks"] = "strict",
-    strict_profile: Optional[StrictProfile] = None,
-    compiled_ops: Optional[List[Dict[str, object]]] = None,
-    replay_meta: Optional[FiReplayCompileMetadata] = None,
-    canonical_ops: Optional[Sequence[_LegalOperation]] = None,
-    failed_ops: Optional[Sequence[FailedOp]] = None,
-    extra_findings: Optional[Sequence[Finding]] = None,
+    strict_profile: StrictProfile | None = None,
+    compiled_ops: list[dict[str, object]] | None = None,
+    replay_meta: FiReplayCompileMetadata | None = None,
+    canonical_ops: Sequence[_LegalOperation] | None = None,
+    failed_ops: Sequence[FailedOp] | None = None,
+    extra_findings: Sequence[Finding] | None = None,
 ) -> _ReplayCompileArtifacts:
     """Derive Finland compile dossier artifacts from replay-owned state."""
     profile = strict_profile or default_finland_strict_profile()
@@ -868,12 +869,12 @@ def compile_fi_facade_from_replay(
     replay_result: ReplayResult,
     replay_mode: Literal["official_consolidation", "legal_pit"],
     compile_mode: Literal["strict", "quirks"] = "strict",
-    strict_profile: Optional[StrictProfile] = None,
-    compiled_ops: List[Dict[str, object]],
+    strict_profile: StrictProfile | None = None,
+    compiled_ops: list[dict[str, object]],
     replay_meta: FiReplayCompileMetadata | Mapping[str, object],
-    canonical_ops: List[_LegalOperation],
-    failed_ops: List[FailedOp],
-    extra_findings: Optional[List[Finding]] = None,
+    canonical_ops: list[_LegalOperation],
+    failed_ops: list[FailedOp],
+    extra_findings: list[Finding] | None = None,
 ):
     """Build Finland's native CompileFacade from an already-executed replay."""
     from lawvm.core.compile_facade import CompileFacade
@@ -972,7 +973,7 @@ def compile_fi_facade(
     *,
     replay_mode: Literal["official_consolidation", "legal_pit"] = "legal_pit",
     compile_mode: Literal["strict", "quirks"] = "strict",
-    strict_profile: Optional[StrictProfile] = None,
+    strict_profile: StrictProfile | None = None,
 ):
     """Compile one Finnish statute into the newer CompileFacade surface.
 
@@ -983,10 +984,10 @@ def compile_fi_facade(
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 
-    compiled_ops: List[Dict[str, object]] = []
+    compiled_ops: list[dict[str, object]] = []
     replay_meta_sink: dict[str, object] = {}
-    canonical_ops: List[_LegalOperation] = []
-    failed_ops_list: List[FailedOp] = []
+    canonical_ops: list[_LegalOperation] = []
+    failed_ops_list: list[FailedOp] = []
     master = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(

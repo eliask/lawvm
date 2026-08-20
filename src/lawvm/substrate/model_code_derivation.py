@@ -51,7 +51,8 @@ import difflib
 import math
 import re
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Sequence
+from typing import TYPE_CHECKING
+from collections.abc import Sequence
 
 if TYPE_CHECKING:
     from lawvm.substrate.locus import LocusRow

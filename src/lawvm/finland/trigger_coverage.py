@@ -29,7 +29,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, final
+from typing import final
 
 from lawvm.contracts import WireValue
 from lawvm.core.temporal import (
@@ -241,7 +241,7 @@ class DecreeSearchResult:
     """The statute whose commencement was searched."""
     search_performed: bool
     """Whether acquisition was attempted (True = PENDING_NEGATIVE/SATISFIED possible)."""
-    matching_decree_id: Optional[str]
+    matching_decree_id: str | None
     """The statute_id of the matching decree if found, else None."""
     search_summary: str
     """Human-readable description of the search."""
@@ -303,7 +303,7 @@ def search_commencement_decrees(
     # For now: accept any amendment child that has a title fragment match.
     # If no title fragments are specified, search_performed=True but
     # we return PENDING_NEGATIVE (no matching decree confirmed).
-    matching: Optional[str] = None
+    matching: str | None = None
     for child_id in amendment_children:
         if not vn_asetus_title_fragments:
             # No title fragment filter: we cannot confirm any decree without

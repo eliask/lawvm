@@ -47,7 +47,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Literal
 
 from lawvm.core.timeline_plan import TimelineDiagnosticExplanation
 
@@ -60,7 +60,7 @@ def _run_tree_detector(
     ir: Any,
     detector: str,
     target_path: str = "",
-) -> List[str]:
+) -> list[str]:
     """Run the named structural detector on an IRNode tree.
 
     Returns a list of violation strings.  If *target_path* is given, only
@@ -90,7 +90,7 @@ def _phase_result(
     detector: str,
     target_path: str,
     cap: int = 20,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     violations = _run_tree_detector(ir, detector, target_path)
     return {
         "clean": len(violations) == 0,
@@ -104,8 +104,8 @@ def _phase_result(
 # ---------------------------------------------------------------------------
 
 def _attribute(
-    first_bad_phase: Optional[str],
-) -> Tuple[str, str]:
+    first_bad_phase: str | None,
+) -> tuple[str, str]:
     """Return (confidence, explanation) for the given first_bad_phase."""
     if first_bad_phase is None:
         return "high", "all phases clean — no violation detected at this amendment"
@@ -250,7 +250,7 @@ def build_diagnose_phase_bundle(
     mode: Literal["official_consolidation", "legal_pit"],
     target_path: str = "",
     detector: str = "duplicate_label",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Produce a phase-by-phase diagnostic bundle for one statute+amendment."""
     from lawvm.finland.amendment_selection import resolve_applicable_amendment_records as _resolve_applicable_amendment_records
     from lawvm.finland.corpus import get_corpus
@@ -387,7 +387,7 @@ def build_diagnose_phase_bundle(
         ("materialized_after_A", materialized_result),
     ]
 
-    first_bad_phase: Optional[str] = None
+    first_bad_phase: str | None = None
     for phase_name, result in phase_sequence:
         if not result["clean"]:
             first_bad_phase = phase_name
@@ -421,9 +421,9 @@ def build_diagnose_phase_bundle(
 # ---------------------------------------------------------------------------
 
 def build_certificate(
-    bundle: Dict[str, Any],
+    bundle: dict[str, Any],
     first_bad_amendment: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build a compact machine-readable certificate from a phase-diagnosis bundle.
 
     The certificate is suitable for manual review ledger inputs and handoff notes.
@@ -438,7 +438,7 @@ def build_certificate(
         the amendment that was diagnosed (source_id) as the candidate.
     """
     phases = bundle["phases"]
-    evidence: List[str] = []
+    evidence: list[str] = []
     for phase_name, result in phases.items():
         if result["clean"]:
             evidence.append(f"{phase_name} clean")
@@ -485,7 +485,7 @@ _PHASE_LABELS = {
 _VIOLATION_CAP_DISPLAY = 5
 
 
-def _format_text(bundle: Dict[str, Any]) -> str:
+def _format_text(bundle: dict[str, Any]) -> str:
     lines = [
         f"Statute    : {bundle['statute_id']}",
         f"Amendment  : {bundle['source_id']}  "

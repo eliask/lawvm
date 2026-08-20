@@ -20,7 +20,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, replace as dataclass_replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.elaboration_context import TargetUnitKind
@@ -80,7 +80,7 @@ def _lawvm_dir() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def _load_bench_sids() -> List[str]:
+def _load_bench_sids() -> list[str]:
     """Load bench corpus statute IDs using same priority as bench.py."""
     d = _lawvm_dir()
     # Same priority as bench.py _default_corpus_path:
@@ -101,7 +101,7 @@ def _load_bench_sids() -> List[str]:
     return []
 
 
-def _load_imperfect_sids_from_bench(label: str) -> Optional[List[str]]:
+def _load_imperfect_sids_from_bench(label: str) -> list[str] | None:
     """Load statute IDs that scored below 1.0 from a bench run.
 
     Returns None if the labeled run cannot be found.
@@ -133,7 +133,7 @@ def _load_imperfect_sids_from_bench(label: str) -> Optional[List[str]]:
 # Failure cache (sidecar JSON alongside bench runs)
 # ---------------------------------------------------------------------------
 
-def _cache_path(label: str) -> Optional[Path]:
+def _cache_path(label: str) -> Path | None:
     """Return path to failures cache sidecar for a bench label."""
     runs_dir = _lawvm_dir() / "data" / "bench_runs"
     if not runs_dir.exists():
@@ -141,7 +141,7 @@ def _cache_path(label: str) -> Optional[Path]:
     return runs_dir / f"failures_{label}.json"
 
 
-def _save_failure_cache(label: str, failures: List[FailedOp]) -> Path:
+def _save_failure_cache(label: str, failures: list[FailedOp]) -> Path:
     """Serialize FailedOp list to a JSON sidecar file."""
     p = _cache_path(label)
     if p is None:
@@ -167,7 +167,7 @@ def _save_failure_cache(label: str, failures: List[FailedOp]) -> Path:
     return p
 
 
-def _load_failure_cache(label: str) -> Optional[List[FailedOp]]:
+def _load_failure_cache(label: str) -> list[FailedOp] | None:
     """Load FailedOp list from a JSON sidecar file, if it exists."""
     p = _cache_path(label)
     if p is None or not p.exists():
@@ -194,7 +194,7 @@ def _load_failure_cache(label: str) -> Optional[List[FailedOp]]:
     return failures
 
 
-def _failure_target_unit_kind(record: Dict[str, Any]) -> TargetUnitKind:
+def _failure_target_unit_kind(record: dict[str, Any]) -> TargetUnitKind:
     target_unit_kind = record.get("target_unit_kind")
     if target_unit_kind:
         return target_unit_kind
@@ -214,12 +214,12 @@ def _failure_target_unit_kind(record: Dict[str, Any]) -> TargetUnitKind:
 
 def _replay_one_for_failures(
     sid: str,
-) -> List[Dict[str, Any] | FailureReplayDiagnostic]:
+) -> list[dict[str, Any] | FailureReplayDiagnostic]:
     """Replay one statute, return serializable failure dicts.
 
     Designed for use with ProcessPoolExecutor (no unpicklable objects).
     """
-    failed: List[FailedOp] = []
+    failed: list[FailedOp] = []
     try:
         call_replay_xml(
             replay_xml,
@@ -252,11 +252,11 @@ def _replay_one_for_failures(
 
 
 def _collect_failures(
-    sids: List[str],
+    sids: list[str],
     verbose: bool = False,
     need_masters: bool = False,
     parallel: int = 1,
-) -> Tuple[List[FailedOp], Dict[str, XMLStatute], Dict[str, Set[tuple[str, str, str]]]]:
+) -> tuple[list[FailedOp], dict[str, XMLStatute], dict[str, set[tuple[str, str, str]]]]:
     """Replay each statute and collect FailedOp records.
 
     Returns (all_failures, masters_by_sid).
@@ -269,9 +269,9 @@ def _collect_failures(
         return _collect_failures_parallel(sids, verbose, parallel)
 
     # Sequential path (original behavior, needed for --detail which uses masters)
-    all_failures: List[FailedOp] = []
-    masters_by_sid: Dict[str, XMLStatute] = {}
-    pathologies_by_sid: Dict[str, Set[tuple[str, str, str]]] = {}
+    all_failures: list[FailedOp] = []
+    masters_by_sid: dict[str, XMLStatute] = {}
+    pathologies_by_sid: dict[str, set[tuple[str, str, str]]] = {}
     ok = 0
     for i, sid in enumerate(sids):
         if verbose and (i + 1) % 50 == 0:
@@ -283,8 +283,8 @@ def _collect_failures(
                 file=sys.stderr,
             )
         try:
-            failed: List[FailedOp] = []
-            source_pathologies: List[SourcePathology] = []
+            failed: list[FailedOp] = []
+            source_pathologies: list[SourcePathology] = []
             master = call_replay_xml(
                 replay_xml,
                 request=ReplayXmlRequest(parent_id=sid, quiet=True),
@@ -318,15 +318,15 @@ def _collect_failures(
 
 
 def _collect_failures_parallel(
-    sids: List[str],
+    sids: list[str],
     verbose: bool,
     workers: int,
-) -> Tuple[List[FailedOp], Dict[str, XMLStatute], Dict[str, Set[tuple[str, str, str]]]]:
+) -> tuple[list[FailedOp], dict[str, XMLStatute], dict[str, set[tuple[str, str, str]]]]:
     """Parallel failure collection using ProcessPoolExecutor."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
     t0 = time.time()
-    all_failures: List[FailedOp] = []
+    all_failures: list[FailedOp] = []
     done = 0
 
     with ProcessPoolExecutor(max_workers=workers) as pool:
@@ -385,8 +385,8 @@ def _collect_failures_parallel(
 
 
 def _source_pathology_keys(
-    pathologies: List[SourcePathology],
-) -> Set[tuple[str, str, str]]:
+    pathologies: list[SourcePathology],
+) -> set[tuple[str, str, str]]:
     return {
         (
             pathology.source_statute,
@@ -398,9 +398,9 @@ def _source_pathology_keys(
 
 
 def _collect_detail_masters(
-    failures: List[FailedOp],
+    failures: list[FailedOp],
     verbose: bool = False,
-) -> Tuple[Dict[str, XMLStatute], Dict[str, Set[tuple[str, str, str]]]]:
+) -> tuple[dict[str, XMLStatute], dict[str, set[tuple[str, str, str]]]]:
     """Replay only statutes needed to categorize already-collected failures.
 
     ``--detail`` used to force the full failure collection pass down the
@@ -411,8 +411,8 @@ def _collect_detail_masters(
     statutes need masters and source-pathology context.
     """
     target_sids = sorted({f.target_statute_id for f in failures if f.target_statute_id})
-    masters_by_sid: Dict[str, XMLStatute] = {}
-    pathologies_by_sid: Dict[str, Set[tuple[str, str, str]]] = {}
+    masters_by_sid: dict[str, XMLStatute] = {}
+    pathologies_by_sid: dict[str, set[tuple[str, str, str]]] = {}
     if verbose and target_sids:
         print(
             f"Replaying {len(target_sids)} failed target statutes for detail context",
@@ -420,7 +420,7 @@ def _collect_detail_masters(
         )
     for sid in target_sids:
         try:
-            source_pathologies: List[SourcePathology] = []
+            source_pathologies: list[SourcePathology] = []
             master = call_replay_xml(
                 replay_xml,
                 request=ReplayXmlRequest(parent_id=sid, quiet=True),
@@ -480,7 +480,7 @@ def _failure_target_label(f: FailedOp) -> str:
     return f"{f.target_section} §"
 
 
-def _parse_desc_fields(desc: str) -> Tuple[Optional[int], Optional[str]]:
+def _parse_desc_fields(desc: str) -> tuple[int | None, str | None]:
     """Extract (target_paragraph, target_item) from a description string.
 
     AmendmentOp.description() appends:
@@ -488,8 +488,8 @@ def _parse_desc_fields(desc: str) -> Tuple[Optional[int], Optional[str]]:
       " X kohta" when target_item is set
     Returns (paragraph_int_or_None, item_str_or_None).
     """
-    paragraph: Optional[int] = None
-    item: Optional[str] = None
+    paragraph: int | None = None
+    item: str | None = None
     m_mom = re.search(r'\b(\d+)\s+mom\b', desc)
     if m_mom:
         paragraph = int(m_mom.group(1))
@@ -499,7 +499,7 @@ def _parse_desc_fields(desc: str) -> Tuple[Optional[int], Optional[str]]:
     return paragraph, item
 
 
-def _failure_reason_category(f: FailedOp) -> Optional[str]:
+def _failure_reason_category(f: FailedOp) -> str | None:
     """Return a replay-time category carried by the FailedOp itself.
 
     Detail mode also inspects the final replay tree, but final-tree shape is
@@ -523,7 +523,7 @@ def _node_kind_value(node: object) -> str:
 def _categorize_failure(
     f: FailedOp,
     master: XMLStatute,
-    source_pathologies: Optional[Set[tuple[str, str, str]]] = None,
+    source_pathologies: set[tuple[str, str, str]] | None = None,
 ) -> str:
     """Categorize one FailedOp into a replay/frontier label.
 
@@ -632,7 +632,7 @@ def _frontier_projection_for_failure_category(category: str) -> FailureFrontierP
 
 def _materialization_probe_for_failure(
     failure: FailedOp,
-    master: Optional[XMLStatute],
+    master: XMLStatute | None,
 ) -> FailureMaterializationProbe:
     if master is None:
         return FailureMaterializationProbe(
@@ -688,8 +688,8 @@ def _materialization_probe_for_failure(
 
 def _find_master_for_failure(
     failure: FailedOp,
-    masters_by_sid: Dict[str, XMLStatute],
-) -> Optional[XMLStatute]:
+    masters_by_sid: dict[str, XMLStatute],
+) -> XMLStatute | None:
     # FailedOp.amendment_id is the amending statute, not the bench statute being
     # amended. New failure rows carry target_statute_id, so prefer that exact
     # master. Keep the section scan as a compatibility fallback for old caches.
@@ -704,16 +704,16 @@ def _find_master_for_failure(
 
 
 def _detail_rows(
-    failures: List[FailedOp],
-    masters_by_sid: Dict[str, XMLStatute],
-    pathologies_by_sid: Dict[str, Set[tuple[str, str, str]]],
-    pattern: Optional[str],
-) -> List[FailureDetailRow]:
+    failures: list[FailedOp],
+    masters_by_sid: dict[str, XMLStatute],
+    pathologies_by_sid: dict[str, set[tuple[str, str, str]]],
+    pattern: str | None,
+) -> list[FailureDetailRow]:
     """Build typed detail rows for human and JSON report surfaces."""
     if pattern:
         failures = [f for f in failures if re.search(pattern, f.description, re.I)]
 
-    rows: List[FailureDetailRow] = []
+    rows: list[FailureDetailRow] = []
     for fo in failures:
         master = _find_master_for_failure(fo, masters_by_sid)
         if master is not None:
@@ -743,7 +743,7 @@ def _detail_rows(
     return rows
 
 
-def _detail_row_record(row: FailureDetailRow) -> Dict[str, Any]:
+def _detail_row_record(row: FailureDetailRow) -> dict[str, Any]:
     failure = row.failure
     projection = row.frontier_projection
     return {
@@ -767,7 +767,7 @@ def _detail_row_record(row: FailureDetailRow) -> Dict[str, Any]:
     }
 
 
-def _print_detail_json(rows: List[FailureDetailRow]) -> None:
+def _print_detail_json(rows: list[FailureDetailRow]) -> None:
     records = [_detail_row_record(row) for row in rows]
     materialization_counts: Counter[str] = Counter(
         row.materialization_probe.probe_status for row in rows
@@ -788,7 +788,7 @@ def _print_detail_json(rows: List[FailureDetailRow]) -> None:
     )
 
 
-def _print_detail_rows(rows: List[FailureDetailRow]) -> None:
+def _print_detail_rows(rows: list[FailureDetailRow]) -> None:
     """Print per-failure root-cause categorization with a summary table."""
 
     cat_counts: Counter[str] = Counter(row.category for row in rows)
@@ -844,10 +844,10 @@ def _print_detail_rows(rows: List[FailureDetailRow]) -> None:
 
 
 def _print_detail(
-    failures: List[FailedOp],
-    masters_by_sid: Dict[str, XMLStatute],
-    pathologies_by_sid: Dict[str, Set[tuple[str, str, str]]],
-    pattern: Optional[str],
+    failures: list[FailedOp],
+    masters_by_sid: dict[str, XMLStatute],
+    pathologies_by_sid: dict[str, set[tuple[str, str, str]]],
+    pattern: str | None,
     top: int,
     *,
     json_output: bool = False,
@@ -859,7 +859,7 @@ def _print_detail(
         _print_detail_rows(rows)
 
 
-def _print_summary(failures: List[FailedOp], pattern: Optional[str], top: int) -> None:
+def _print_summary(failures: list[FailedOp], pattern: str | None, top: int) -> None:
     """Print structured failure analysis."""
     if pattern:
         failures = [f for f in failures if re.search(pattern, f.description, re.I)]
@@ -917,17 +917,17 @@ def _print_summary(failures: List[FailedOp], pattern: Optional[str], top: int) -
 
 
 def main(
-    statute_id: Optional[str] = None,
-    pattern: Optional[str] = None,
+    statute_id: str | None = None,
+    pattern: str | None = None,
     top: int = 15,
     verbose: bool = False,
     detail: bool = False,
-    from_bench: Optional[str] = None,
+    from_bench: str | None = None,
     parallel: int = 1,
-    save_cache: Optional[str] = None,
+    save_cache: str | None = None,
     json_output: bool = False,
 ) -> int:
-    cached: Optional[List[FailedOp]] = None
+    cached: list[FailedOp] | None = None
     if statute_id:
         sids = [statute_id]
     elif from_bench:

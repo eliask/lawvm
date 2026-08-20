@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-from typing import List
 
 from lawvm.tools.bench import _warm_oracle, _warm_sources
 
@@ -24,8 +23,8 @@ def _default_corpus_path() -> Path:
     return _lawvm_dir() / "data" / "finland" / "bench_pending.csv"
 
 
-def _load_sids(path: Path) -> List[str]:
-    sids: List[str] = []
+def _load_sids(path: Path) -> list[str]:
+    sids: list[str] = []
     with path.open(newline="", encoding="utf-8") as f:
         for row in csv.reader(f):
             if len(row) < 2:

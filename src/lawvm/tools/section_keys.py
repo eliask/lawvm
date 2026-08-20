@@ -9,7 +9,8 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, Optional, Tuple, cast
+from typing import Any, cast
+from collections.abc import Callable, Iterable
 
 from lxml import etree
 
@@ -73,7 +74,7 @@ def normalize_address_filter(address: str) -> str:
     return "/".join(parts)
 
 
-def section_key_from_path(path: Iterable[Tuple[str, str]]) -> str:
+def section_key_from_path(path: Iterable[tuple[str, str]]) -> str:
     parts = []
     for kind, label in path:
         if kind not in (*_CONTAINER_KINDS, "section"):
@@ -159,9 +160,9 @@ def section_key_from_compile_failure(failure: Any) -> str:
     return "/".join(parts)
 
 
-def extract_ir_sections(root: Any) -> Dict[str, Any]:
+def extract_ir_sections(root: Any) -> dict[str, Any]:
     body = root.body if hasattr(root, "body") else root
-    sections: Dict[str, Any] = {}
+    sections: dict[str, Any] = {}
     for address, node in _iter_nodes_with_address(body):
         if not address.path or address.path[-1][0] != "section":
             continue
@@ -303,7 +304,7 @@ _VALIAIKAISESTI_TOMBSTONE_RE = re.compile(
 )
 
 
-def _extract_tombstone_content_text(sec: etree._Element) -> Optional[str]:
+def _extract_tombstone_content_text(sec: etree._Element) -> str | None:
     """Extract the content text from a potential tombstone section, or None if structure doesn't match.
 
     A tombstone has exactly one non-``<num>`` child — either a bare
@@ -386,14 +387,14 @@ def _group_oracle_section_candidates(
     *,
     exclude_kumottu_stubs: bool = True,
     exclude_valiaikaisesti_stubs: bool = True,
-) -> Dict[str, list[etree._Element]]:
+) -> dict[str, list[etree._Element]]:
     """Group oracle ``<section>`` elements by their container-path section key.
 
     Shared by :func:`extract_oracle_sections` (which picks one candidate per key)
     and :func:`extract_oracle_section_alternates` (which keeps the discarded
     same-key siblings as ``amb`` candidates), so both see the IDENTICAL key space.
     """
-    candidates: Dict[str, list[etree._Element]] = {}
+    candidates: dict[str, list[etree._Element]] = {}
     single_future_repeal_overlay_versions = (
         _single_future_repeal_overlay_versions(root) if exclude_kumottu_stubs else set()
     )
@@ -438,13 +439,13 @@ def extract_oracle_sections(
     *,
     exclude_kumottu_stubs: bool = True,
     exclude_valiaikaisesti_stubs: bool = True,
-) -> Dict[str, etree._Element]:
+) -> dict[str, etree._Element]:
     candidates = _group_oracle_section_candidates(
         root,
         exclude_kumottu_stubs=exclude_kumottu_stubs,
         exclude_valiaikaisesti_stubs=exclude_valiaikaisesti_stubs,
     )
-    sections: Dict[str, etree._Element] = {}
+    sections: dict[str, etree._Element] = {}
     for key, secs in candidates.items():
         chosen = _choose_oracle_section_candidate(secs)
         sections[key] = _normalize_oracle_section(chosen)
@@ -471,7 +472,7 @@ class OracleAmbCandidates:
     """The chosen version label plus the discarded same-slot alternates."""
 
     chosen_version: int
-    alternates: Tuple[OracleAmbAlternate, ...]
+    alternates: tuple[OracleAmbAlternate, ...]
 
 
 # Bound on alternates retained per section key (fails safe to "penalized" beyond).
@@ -483,7 +484,7 @@ def extract_oracle_section_alternates(
     *,
     exclude_kumottu_stubs: bool = True,
     exclude_valiaikaisesti_stubs: bool = True,
-) -> Dict[str, OracleAmbCandidates]:
+) -> dict[str, OracleAmbCandidates]:
     """Per section key, the oracle version renderings ``extract_oracle_sections``
     DISCARDED — the ``amb`` (nondeterministic) candidate set.
 
@@ -505,7 +506,7 @@ def extract_oracle_section_alternates(
         exclude_kumottu_stubs=exclude_kumottu_stubs,
         exclude_valiaikaisesti_stubs=exclude_valiaikaisesti_stubs,
     )
-    out: Dict[str, OracleAmbCandidates] = {}
+    out: dict[str, OracleAmbCandidates] = {}
     for key, secs in candidates.items():
         if len(secs) < 2:
             continue  # single candidate — no alternates to forgive against
@@ -533,9 +534,9 @@ def extract_oracle_section_alternates(
 def oracle_amb_alternate_match(
     section_key: str,
     replay_text_clean: str,
-    candidates: Optional[OracleAmbCandidates],
+    candidates: OracleAmbCandidates | None,
     oracle_clean: Callable[[str], str],
-) -> Optional[str]:
+) -> str | None:
     """``amb`` match: a witness string iff replay's text equals a NON-chosen
     oracle version of THIS EXACT slot, else None.
 
@@ -573,11 +574,11 @@ def _section_text(node: Any) -> str:
 
 
 def reconcile_unique_unscoped_aliases(
-    replay_sections: Dict[str, Any],
-    oracle_sections: Dict[str, Any],
+    replay_sections: dict[str, Any],
+    oracle_sections: dict[str, Any],
     *,
-    text_getter: Optional[Callable[[Any], str]] = None,
-) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    text_getter: Callable[[Any], str] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Align safe scoped-vs-unscoped section aliases between replay and oracle.
 
     Finlex sometimes nests a section under deeper container paths in the
@@ -611,8 +612,8 @@ def reconcile_unique_unscoped_aliases(
     if not replay_only or not oracle_only:
         return replay, oracle
 
-    replay_by_leaf: Dict[str, list[str]] = {}
-    oracle_by_leaf: Dict[str, list[str]] = {}
+    replay_by_leaf: dict[str, list[str]] = {}
+    oracle_by_leaf: dict[str, list[str]] = {}
     for key in replay_only:
         replay_by_leaf.setdefault(leaf_section_label(key), []).append(key)
     for key in oracle_only:
@@ -688,7 +689,7 @@ def leaf_section_label(key: str) -> str:
 
 def section_key_matches_filter(
     key: str,
-    address_filter: Optional[Tuple[str, str]],
+    address_filter: tuple[str, str] | None,
 ) -> bool:
     if address_filter is None:
         return True
@@ -701,7 +702,7 @@ def section_key_matches_filter(
     return f"{kind}:{value_norm}" in key.split("/")
 
 
-def _label_sort_key(label: str) -> Tuple[int, str]:
+def _label_sort_key(label: str) -> tuple[int, str]:
     m = re.match(r"^(\d+)([a-z]*)$", label)
     if m:
         return (int(m.group(1)), m.group(2))
@@ -742,7 +743,7 @@ def section_key_sort_text(key: str) -> str:
     return "/".join(parts) if parts else "~"
 
 
-def display_section_key(key: str, el: Optional[etree._Element] = None) -> str:
+def display_section_key(key: str, el: etree._Element | None = None) -> str:
     if "/" not in key and isinstance(el, etree._Element):
         raw = _num_text(el) or leaf_section_label(key)
         if raw.endswith("§"):

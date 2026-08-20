@@ -21,9 +21,8 @@ parse-witness rule-id surface by AST and asserts ``_FI_RULE_SPECS`` ∪
 
 from __future__ import annotations
 
-from typing import Dict
 
-_FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
+_FI_RULE_SPECS_SUPPLEMENT: dict[str, str] = {
     # --- fallback-extraction lane (frontend_compile.py) ---
     "fi.fallback_extraction_recovery": (
         "Heuristic #29 fallback extraction recovers structural ops from a johtolause "

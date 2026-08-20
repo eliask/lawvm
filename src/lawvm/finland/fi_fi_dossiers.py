@@ -14,7 +14,7 @@ from enum import StrEnum
 import hashlib
 import json
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.finland.fi_fi_attribution import FiFiCause, FiFiCorpusLedger, FiFiEventRow
 from lawvm.substrate.canonical_json import JsonValue

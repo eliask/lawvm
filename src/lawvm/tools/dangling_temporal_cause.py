@@ -50,7 +50,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Optional, Protocol
+from typing import Protocol
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.tools.dangling_references import (
@@ -121,7 +121,7 @@ class RepealNoteEvidence:
     amending_act: str
 
 
-def _split_alnum(token: str) -> Optional[tuple[int, str]]:
+def _split_alnum(token: str) -> tuple[int, str] | None:
     """Parse a section token (``"10a"`` / ``"10 a"`` / ``"84"``) into ``(num, letter)``.
 
     Returns ``None`` for a token that is not a leading-number-plus-optional-letter
@@ -193,7 +193,7 @@ def parse_repeal_notes(xml_text: str) -> tuple[RepealNoteEvidence, ...]:
     return tuple(out)
 
 
-def _cited_section_label(target_statute_id: str, target_provision_ref_str: str) -> Optional[str]:
+def _cited_section_label(target_statute_id: str, target_provision_ref_str: str) -> str | None:
     """The section-granularity label of the cited provision, or ``None``.
 
     Mirrors the parent tool's locator stripping (the statute id may itself carry a
@@ -208,7 +208,7 @@ def _cited_section_label(target_statute_id: str, target_provision_ref_str: str) 
         rest = rest[len(prefix) :]
     elif rest == target_statute_id:
         return None
-    section: Optional[str] = None
+    section: str | None = None
     for tok in (t for t in rest.split("/") if t):
         if tok.startswith("ch"):
             continue
@@ -228,7 +228,7 @@ def _cited_section_label(target_statute_id: str, target_provision_ref_str: str) 
 
 
 class _StoreLike(Protocol):
-    def read_oracle(self, sid: str, /) -> Optional[bytes]: ...
+    def read_oracle(self, sid: str, /) -> bytes | None: ...
 
 
 class RepealNoteCauseOracle:
@@ -263,7 +263,7 @@ class RepealNoteCauseOracle:
 
     def classify(
         self, target_statute_id: str, target_provision_ref_str: str
-    ) -> tuple[str, Optional[RepealNoteEvidence]]:
+    ) -> tuple[str, RepealNoteEvidence | None]:
         """Return ``(cause, evidence_or_None)`` for one DANGLING target.
 
         Tag-don't-guess: a covered repeal note is REPEALED with evidence; anything
@@ -293,9 +293,9 @@ class DanglingCauseRow:
     target_statute_id: str
     target_provision_ref_str: str
     cause: str
-    repeal_spec: Optional[str] = None
-    repeal_unit: Optional[str] = None
-    amending_act: Optional[str] = None
+    repeal_spec: str | None = None
+    repeal_unit: str | None = None
+    amending_act: str | None = None
 
     def __post_init__(self) -> None:
         if self.cause not in DANGLING_CAUSES:

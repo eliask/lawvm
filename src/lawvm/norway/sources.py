@@ -19,7 +19,8 @@ import tarfile
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Iterator, Optional, cast
+from typing import Any, cast
+from collections.abc import Iterator
 
 from lxml import etree
 
@@ -296,7 +297,7 @@ class NOBackfillPlanStatus(StrEnum):
 @dataclass(frozen=True)
 class NOEffectiveDate:
     effective_status: NOEffectiveStatus
-    effective_date: Optional[str] = None
+    effective_date: str | None = None
     raw_text: str = ""
 
 
@@ -429,7 +430,7 @@ def effective_date_from_amendment(html_bytes: bytes, source_date: str = "") -> N
     )
 
 
-def archive_year_span(archive_path: Path) -> Optional[tuple[int, int]]:
+def archive_year_span(archive_path: Path) -> tuple[int, int] | None:
     match = ARCHIVE_SPAN_RE.match(archive_path.name)
     if not match:
         return None

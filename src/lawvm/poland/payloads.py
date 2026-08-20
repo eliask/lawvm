@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -58,8 +57,8 @@ class PLPayloadResidual:
 @dataclass(frozen=True, slots=True)
 class PLPayloadResult:
     disposition: PLPayloadDisposition
-    payload: Optional[IRNode]
-    residual: Optional[PLPayloadResidual]
+    payload: IRNode | None
+    residual: PLPayloadResidual | None
     rule_id: str
 
     def __post_init__(self) -> None:

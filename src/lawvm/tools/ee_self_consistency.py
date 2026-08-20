@@ -48,7 +48,8 @@ import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.tools.self_consistency import _category
 
@@ -72,7 +73,7 @@ EE_SIGNAL_TYPES = (
 # denote *successful* handling of a tricky surface and are NOT signals.
 
 # Exact-kind → signal-type overrides (checked first).
-_KIND_SIGNAL: Dict[str, str] = {
+_KIND_SIGNAL: dict[str, str] = {
     "ee_replay_target_not_found": "target_absent",
     "ee_replay_unsupported_action": "unhandled_op",
     "ee_replay_unsupported_heading_target": "unhandled_op",
@@ -151,7 +152,7 @@ def _detail_str(detail: Any, key: str) -> str:
     return ""
 
 
-def _classify_adjudication_kind(kind: str, detail: Any) -> Optional[str]:
+def _classify_adjudication_kind(kind: str, detail: Any) -> str | None:
     """Map a ``CompileAdjudication`` to an EE self-consistency signal, or None.
 
     Returns ``None`` for recovery/normalisation adjudications that do not denote
@@ -204,7 +205,7 @@ def _project_ee_pair(
     base_id: str,
     oracle_id: str,
     archive: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Replay one EE pair and project every self-consistency signal as rows.
 
     Returns ``(signal_rows, error_rows)``.  A replay crash is recorded both as a
@@ -218,7 +219,7 @@ def _project_ee_pair(
     from lawvm.estonia.fetch import extract_effective_date, fetch_rt_xml
     from lawvm.estonia.replay import replay_ee_to_pit
 
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     try:
         oracle_xml = fetch_rt_xml(oracle_id, archive=archive)
         as_of = extract_effective_date(oracle_xml) or "2026-03-24"
@@ -315,7 +316,7 @@ _LAW_SCHEMAS = frozenset({"tyviseadus", "muutmisseadus"})
 _DECREE_SCHEMAS = frozenset({"maarus", "muutmismaarus", "juurakt"})
 
 
-def _resolve_pairs(args) -> List[Tuple[str, str, str]]:
+def _resolve_pairs(args) -> list[tuple[str, str, str]]:
     """Resolve the (grupi_id, base_id, oracle_id) pairs to sweep."""
     corpus_path = Path(getattr(args, "ee_corpus", "") or _DEFAULT_CORPUS)
     if not corpus_path.exists():
@@ -325,7 +326,7 @@ def _resolve_pairs(args) -> List[Tuple[str, str, str]]:
     laws_only = getattr(args, "laws_only", False)
     allowed = _LAW_SCHEMAS | (frozenset() if laws_only else _DECREE_SCHEMAS)
 
-    pairs: List[Tuple[str, str, str]] = []
+    pairs: list[tuple[str, str, str]] = []
     with open(corpus_path, newline="") as f:
         for row in csv.DictReader(f):
             schema = (row.get("schema") or "").strip()
@@ -364,7 +365,7 @@ def _resolve_signal_filter(args) -> set[str]:
 _WORKER_DB_PATH: str = ""
 
 
-def _worker_project(item: Tuple[int, str, str, str]) -> Tuple[int, List[Dict[str, Any]], List[Dict[str, Any]]]:
+def _worker_project(item: tuple[int, str, str, str]) -> tuple[int, list[dict[str, Any]], list[dict[str, Any]]]:
     """Top-level picklable worker: open a per-process archive, project one pair."""
     from lawvm.estonia.fetch import open_rt_archive
 
@@ -380,15 +381,15 @@ def _worker_project(item: Tuple[int, str, str, str]) -> Tuple[int, List[Dict[str
 
 
 def _sweep(
-    pairs: Sequence[Tuple[str, str, str]],
+    pairs: Sequence[tuple[str, str, str]],
     db_path: Path,
     workers: int,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     from lawvm.estonia.fetch import open_rt_archive
 
     if workers <= 1 or len(pairs) <= 1:
-        rows: List[Dict[str, Any]] = []
-        errs: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
+        errs: list[dict[str, Any]] = []
         archive = open_rt_archive(db_path)
         try:
             for gid, base_id, oracle_id in pairs:
@@ -408,8 +409,8 @@ def _sweep(
     global _WORKER_DB_PATH
     _WORKER_DB_PATH = str(db_path)
 
-    shard_rows: Dict[int, List[Dict[str, Any]]] = {}
-    shard_errs: Dict[int, List[Dict[str, Any]]] = {}
+    shard_rows: dict[int, list[dict[str, Any]]] = {}
+    shard_errs: dict[int, list[dict[str, Any]]] = {}
     tasks = [(i, gid, base_id, oracle_id) for i, (gid, base_id, oracle_id) in enumerate(pairs)]
 
     def _init(db: str) -> None:
@@ -483,9 +484,9 @@ def main(args) -> None:
 
 
 def _print_report(
-    rows: List[Dict[str, Any]],
-    error_rows: List[Dict[str, Any]],
-    pairs: Sequence[Tuple[str, str, str]],
+    rows: list[dict[str, Any]],
+    error_rows: list[dict[str, Any]],
+    pairs: Sequence[tuple[str, str, str]],
     elapsed: float,
 ) -> None:
     by_type = Counter(r["signal_type"] for r in rows)
@@ -508,8 +509,8 @@ def _print_report(
         sig_rows = [r for r in rows if r["signal_type"] == sig]
         print(f"=== {sig} ({len(sig_rows):,}) ===")
         by_cat = Counter(r["category"] for r in sig_rows)
-        cat_statutes: Dict[str, set] = defaultdict(set)
-        samples: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        cat_statutes: dict[str, set] = defaultdict(set)
+        samples: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for r in sig_rows:
             cat_statutes[r["category"]].add(r["statute_id"])
             if len(samples[r["category"]]) < 3:

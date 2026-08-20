@@ -13,7 +13,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Iterable
+from collections.abc import Iterable
 from xml.parsers import expat
 
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord

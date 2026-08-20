@@ -59,7 +59,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Sequence
+from collections.abc import Sequence
 
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.lexicon import Token

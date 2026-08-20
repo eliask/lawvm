@@ -35,7 +35,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from lawvm.core.op_equivalence import (
     DEFAULT_FOLD_PROFILE,
@@ -64,11 +64,11 @@ class SuspectRegion:
     prefer a re-read that AGREES with it.
     """
 
-    node_path: Tuple[int, ...]
-    bbox: Optional[BBox]
+    node_path: tuple[int, ...]
+    bbox: BBox | None
     vision_text: str
-    signals: Tuple[str, ...]
-    cross_reader: Optional[str] = None
+    signals: tuple[str, ...]
+    cross_reader: str | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -104,7 +104,7 @@ GARBLE_MOJIBAKE = "mojibake_signature"
 
 # BMP + supplementary Private-Use-Area ranges (inclusive). Plane-15/16 PUA are the
 # supplementary blocks fonts stash custom glyphs in when the CMap is broken.
-_PUA_RANGES: Tuple[Tuple[int, int], ...] = (
+_PUA_RANGES: tuple[tuple[int, int], ...] = (
     (0xE000, 0xF8FF),
     (0xF0000, 0xFFFFD),
     (0x100000, 0x10FFFD),
@@ -138,7 +138,7 @@ def _is_bad_control(ch: str) -> bool:
     return not ch.isspace()  # str.isspace() covers \t \n \v \f \r and NEL (U+0085)
 
 
-def scan_char_class_garble(text: str) -> Tuple[CharClassHit, ...]:
+def scan_char_class_garble(text: str) -> tuple[CharClassHit, ...]:
     """Scan a text run for deterministic corruption signatures (free, no vision, no lib).
 
     The SINGLE authority for the char-class garble signature: a PUA codepoint, a
@@ -148,7 +148,7 @@ def scan_char_class_garble(text: str) -> Tuple[CharClassHit, ...]:
     rather than re-implementing it.
     """
     src = text or ""
-    hits: List[CharClassHit] = []
+    hits: list[CharClassHit] = []
     for i, ch in enumerate(src):
         cp = ord(ch)
         if ch == "�":
@@ -229,7 +229,7 @@ DEFAULT_LEXICAL_PROFILE = FI_EN_LEXICAL_PROFILE
 # --------------------------------------------------------------------------- #
 
 
-def _vowel_ratio(text: str, profile: LexicalProfile) -> Optional[float]:
+def _vowel_ratio(text: str, profile: LexicalProfile) -> float | None:
     """Vowel fraction over the alphabetic characters (``None`` if too few letters)."""
     letters = [c for c in text if c.isalpha()]
     if len(letters) < 8:
@@ -254,7 +254,7 @@ def _bigram_plausibility(run: str, profile: LexicalProfile) -> float:
 
 def lexical_implausibility(
     text: str, *, profile: LexicalProfile = DEFAULT_LEXICAL_PROFILE
-) -> Tuple[str, ...]:
+) -> tuple[str, ...]:
     """Deterministic implausibility signals for a text leaf (closed vocab, may be empty).
 
     Returns the set of fired sub-signals (``vowel_degenerate`` /
@@ -335,8 +335,8 @@ class GarbleSignature:
     apply the density thresholds a caller needs.
     """
 
-    char_class_hits: Tuple[CharClassHit, ...]
-    lexical_signals: Tuple[str, ...]
+    char_class_hits: tuple[CharClassHit, ...]
+    lexical_signals: tuple[str, ...]
     scanned_chars: int
 
     @property
@@ -344,7 +344,7 @@ class GarbleSignature:
         return not self.char_class_hits and not self.lexical_signals
 
     @property
-    def char_class_kinds(self) -> Tuple[str, ...]:
+    def char_class_kinds(self) -> tuple[str, ...]:
         seen = {h.kind for h in self.char_class_hits}
         order = (
             GARBLE_PRIVATE_USE_AREA,
@@ -362,7 +362,7 @@ class GarbleSignature:
         return len(self.char_class_hits) / self.scanned_chars
 
     @property
-    def signals(self) -> Tuple[str, ...]:
+    def signals(self) -> tuple[str, ...]:
         """All fired signal names (char-class kinds + lexical), stable order."""
         return self.char_class_kinds + self.lexical_signals
 
@@ -572,7 +572,7 @@ class AgreementResult:
 
     verdict: AgreementVerdict
     equivalence_id: str
-    folds: Tuple[str, ...] = ()
+    folds: tuple[str, ...] = ()
 
     @property
     def agreed(self) -> bool:
@@ -633,7 +633,7 @@ def classify_reads(
 # default, always-available independent reader — its per-line geometry lets a
 # region be matched by bbox overlap. docling / nemotron plug in via the same
 # ``region_text`` shape when available (they read the same page independently).
-def pdfium_region_text(bbox: Optional[BBox], page_lines: Sequence[object]) -> str:
+def pdfium_region_text(bbox: BBox | None, page_lines: Sequence[object]) -> str:
     """Independent read of a region from the pdfium text layer (``PageLine``s).
 
     Concatenates the text of every ``PageLine`` whose bbox VERTICALLY overlaps the

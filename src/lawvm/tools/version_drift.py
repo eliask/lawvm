@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any
 
 import Levenshtein
 
@@ -48,10 +48,10 @@ class VersionDriftCollector:
 
     oracle_text: str
     _clean_oracle: str = field(init=False, repr=False)
-    _scores: Dict[int, float] = field(default_factory=dict)
+    _scores: dict[int, float] = field(default_factory=dict)
     _amendment_ids: list[str] = field(default_factory=list)
     _total_steps: int = 0
-    _best_match_idx: Optional[int] = None
+    _best_match_idx: int | None = None
     _best_match_score: float = 0.0
 
     def __post_init__(self) -> None:
@@ -81,7 +81,7 @@ class VersionDriftCollector:
             self._best_match_score = score
             self._best_match_idx = idx
 
-    def result(self, final_score: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    def result(self, final_score: float | None = None) -> dict[str, Any] | None:
         """Return drift proof if detected, else None.
 
         Parameters
@@ -129,7 +129,7 @@ def detect_content_version_drift(
     full_score: float,
     *,
     corpus: Any = None,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Detect oracle version drift via checkpoint-based replay.
 
     Drop-in replacement for the old re-replay approach.  Runs a single

@@ -15,7 +15,6 @@ finding-kind codes from a single walk.
 """
 from __future__ import annotations
 
-from typing import Optional
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.identity_intrinsic_audit import (
@@ -65,9 +64,9 @@ _FINDING_KIND_TO_SPEC: dict[str, ProbeSpec] = {
 
 
 def probe_uk_identity_intrinsic(
-    replayed: Optional[IRStatute],
+    replayed: IRStatute | None,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
 ) -> list[CompileAdjudication]:
     """Run the identity-intrinsic sweep over the materialized ``replayed``

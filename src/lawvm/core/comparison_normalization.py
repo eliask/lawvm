@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Any, Callable, Literal, Mapping, Optional, cast
+from typing import Any, Literal, cast
+from collections.abc import Callable, Mapping
 
 from lawvm.core.ir import IRNode
 
@@ -22,8 +23,8 @@ class ComparisonNormalizationRule:
     rule_class: str
     kind: ComparisonRuleKind
     description: str
-    translation: Optional[TranslationTable] = None
-    pattern: Optional[re.Pattern[str]] = None
+    translation: TranslationTable | None = None
+    pattern: re.Pattern[str] | None = None
     replacement: str | Callable[[re.Match[str]], str] = ""
     transform: Callable[[str], str] | None = None
     required_substring: str = ""

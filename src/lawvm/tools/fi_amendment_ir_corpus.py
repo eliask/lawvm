@@ -37,7 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 from lawvm.tools.fi_amendment_ir_compare import (
     CompareResult,
@@ -79,7 +79,7 @@ class Route:
 
     sid: str
     lane: str
-    text_fn: Optional[Callable[[], str]]
+    text_fn: Callable[[], str] | None
     born_digital_fraction: float
     page_count: int
     detail: str = ""
@@ -152,7 +152,7 @@ def make_router(
 
 def make_comparer(
     farchive: str = _FINLEX_FARCHIVE, *, max_pages: int = 20
-) -> Callable[[str, str, Optional[Callable[[], str]]], CompareResult]:
+) -> Callable[[str, str, Callable[[], str] | None], CompareResult]:
     """Build the farchive-backed ``comparer`` (sid, lane, text_fn → result).
 
     Geom-routed statutes inject the free reading text via ``pdf_text_fn`` (the
@@ -161,7 +161,7 @@ def make_comparer(
     """
 
     def comparer(
-        sid: str, lane: str, text_fn: Optional[Callable[[], str]]
+        sid: str, lane: str, text_fn: Callable[[], str] | None
     ) -> CompareResult:
         loc = StatuteLocator(sid=sid, lang="fin")
         if lane == LANE_GEOM:
@@ -188,13 +188,13 @@ class StatuteDiffRow:
     compare_status: str
     exact_equivalent: bool
     typed_divergence_count: int
-    counts: Dict[str, int]
+    counts: dict[str, int]
     xml_op_count: int
     pdf_op_count: int
     born_digital_fraction: float
     page_count: int
     detail: str
-    divergences: Tuple[OpDivergence, ...]
+    divergences: tuple[OpDivergence, ...]
     #: Payload-stage census over the MATCHED ops (0 unless compared): body actually
     #: compared on both witnesses / type-deferred (body absent on ≥1 witness) / REPEAL
     #: tombstone (no payload). Carried so the corpus report can surface the PAYLOAD
@@ -203,7 +203,7 @@ class StatuteDiffRow:
     payload_deferred: int = 0
     payload_skipped: int = 0
 
-    def to_json(self) -> Dict[str, object]:
+    def to_json(self) -> dict[str, object]:
         return {
             "sid": self.sid,
             "lang": self.lang,
@@ -302,12 +302,12 @@ class CorpusDiffReport:
     n_vision: int
     n_cap_skipped: int
     n_load_error: int
-    status_counts: Dict[str, int]
+    status_counts: dict[str, int]
     n_compared: int
     n_exact: int
     total_typed_divergences: int
-    bucket_counts: Dict[str, int]
-    worst: Tuple[StatuteDiffRow, ...]
+    bucket_counts: dict[str, int]
+    worst: tuple[StatuteDiffRow, ...]
     #: Corpus-wide payload-stage coverage over the compared set (folded from rows):
     #: matched-op bodies actually compared / type-deferred / REPEAL-skipped.
     payload_compared: int = 0
@@ -317,7 +317,7 @@ class CorpusDiffReport:
     #: source defects), keyed by status; ``n_pathology`` is their total.  NEVER
     #: part of the benign count — a "0 divergences" pass with a nonzero pathology
     #: surface is NOT a clean certification.
-    pathology_counts: Dict[str, int] = field(default_factory=dict)
+    pathology_counts: dict[str, int] = field(default_factory=dict)
     n_pathology: int = 0
 
     @property
@@ -325,7 +325,7 @@ class CorpusDiffReport:
         return (self.n_exact / self.n_compared) if self.n_compared else 0.0
 
 
-def _rank_worst(rows: Sequence[StatuteDiffRow], limit: int) -> Tuple[StatuteDiffRow, ...]:
+def _rank_worst(rows: Sequence[StatuteDiffRow], limit: int) -> tuple[StatuteDiffRow, ...]:
     """Compared rows with typed divergences, worst-first (deterministic)."""
     hot = [
         r
@@ -340,8 +340,8 @@ def aggregate_rows(
     rows: Sequence[StatuteDiffRow], *, worst_limit: int = 15
 ) -> CorpusDiffReport:
     """Fold the per-statute rows into the corpus divergence distribution."""
-    status_counts: Dict[str, int] = {}
-    bucket_counts: Dict[str, int] = {
+    status_counts: dict[str, int] = {}
+    bucket_counts: dict[str, int] = {
         "op_missing_in_pdf": 0,
         "op_extra_in_pdf": 0,
         "kind_mismatch": 0,
@@ -350,7 +350,7 @@ def aggregate_rows(
     n_geom = n_vision = n_cap_skipped = n_load_error = 0
     n_compared = n_exact = total_typed = 0
     payload_compared = payload_deferred = payload_skipped = 0
-    pathology_counts: Dict[str, int] = {}
+    pathology_counts: dict[str, int] = {}
 
     for r in rows:
         status_counts[r.compare_status] = status_counts.get(r.compare_status, 0) + 1
@@ -407,8 +407,8 @@ def aggregate_rows(
 class _JsonlSink:
     """Append-only JSONL sink; a ``None`` path buffers rows in memory (tests)."""
 
-    path: Optional[str]
-    rows: List[Dict[str, object]] = field(default_factory=list)
+    path: str | None
+    rows: list[dict[str, object]] = field(default_factory=list)
 
     def write(self, row: StatuteDiffRow) -> None:
         payload = row.to_json()
@@ -421,12 +421,12 @@ class _JsonlSink:
 def run_corpus_diff(
     sids: Sequence[str],
     router: Callable[[str], Route],
-    comparer: Callable[[str, str, Optional[Callable[[], str]]], CompareResult],
+    comparer: Callable[[str, str, Callable[[], str] | None], CompareResult],
     *,
     vision_cap: int = _DEFAULT_VISION_CAP,
-    out_path: Optional[str] = None,
+    out_path: str | None = None,
     worst_limit: int = 15,
-    progress: Optional[Callable[[int, int, StatuteDiffRow], None]] = None,
+    progress: Callable[[int, int, StatuteDiffRow], None] | None = None,
 ) -> CorpusDiffReport:
     """Drive the op-diff over ``sids``, VoI-routing lanes and capping vision cost.
 
@@ -437,7 +437,7 @@ def run_corpus_diff(
     as a JSONL row and folded into the returned :class:`CorpusDiffReport`.
     """
     sink = _JsonlSink(out_path)
-    rows: List[StatuteDiffRow] = []
+    rows: list[StatuteDiffRow] = []
     vision_used = 0
     total = len(sids)
 
@@ -465,7 +465,7 @@ def run_corpus_diff(
 # --------------------------------------------------------------------------- #
 
 
-def load_corpus_sids(path: str) -> List[str]:
+def load_corpus_sids(path: str) -> list[str]:
     """Read the precomputed amendment-corpus sid list (a JSON array of strings)."""
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
@@ -476,7 +476,7 @@ def load_corpus_sids(path: str) -> List[str]:
 
 def render_report(report: CorpusDiffReport) -> str:
     """Deterministic text render of the corpus divergence distribution."""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("# fi-amendment-ir-corpus — corpus-wide amendment-IR op-diff distribution")
     lines.append(
         f"# attempted={report.n_attempted}  geom(free)={report.n_geom}  "
@@ -530,7 +530,7 @@ def render_report(report: CorpusDiffReport) -> str:
     return "\n".join(lines)
 
 
-def report_to_json(report: CorpusDiffReport) -> Dict[str, object]:
+def report_to_json(report: CorpusDiffReport) -> dict[str, object]:
     return {
         "n_attempted": report.n_attempted,
         "n_geom": report.n_geom,

@@ -5,7 +5,8 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
+from collections.abc import Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport

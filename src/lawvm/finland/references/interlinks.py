@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Optional, Tuple
 
 from lawvm.core.interlinks import (
     InterlinkConfidence,
@@ -64,7 +63,7 @@ _EU_NICKNAME_PLACEHOLDER_PREFIX = "eu-nickname:"
 _MAX_DISAMBIGUATION_CANDIDATES = 4
 
 
-def _eu_nickname_disambiguation_candidates(target_statute_id: str) -> Tuple[str, ...]:
+def _eu_nickname_disambiguation_candidates(target_statute_id: str) -> tuple[str, ...]:
     """Recover the small discrete CELEX candidate set for an ambiguous EU nickname.
 
     ``target_statute_id`` is the mention's target id. When it is an
@@ -101,7 +100,7 @@ def eu_work_ref(local_id: str) -> LegalWorkRef:
     return LegalWorkRef("eu", "eu_act", local_id, f"eu:eu_act:{local_id}")
 
 
-def fi_work_ref_from_canonical_id(canonical_id: str) -> Optional[LegalWorkRef]:
+def fi_work_ref_from_canonical_id(canonical_id: str) -> LegalWorkRef | None:
     value = str(canonical_id or "").strip()
     if not value:
         return None
@@ -122,7 +121,7 @@ def fi_work_ref_from_canonical_id(canonical_id: str) -> Optional[LegalWorkRef]:
     return fi_work_ref(value)
 
 
-def _locator_from_reference_provision(provision_ref: ProvisionRef) -> Optional[LegalLocatorRef]:
+def _locator_from_reference_provision(provision_ref: ProvisionRef) -> LegalLocatorRef | None:
     section_label = provision_ref.section_label
     subsection_num = provision_ref.subsection_num
     item_label = provision_ref.item_label
@@ -152,7 +151,7 @@ def _locator_from_reference_provision(provision_ref: ProvisionRef) -> Optional[L
     return None
 
 
-def _locator_from_akn_provision_path(provision_path: str) -> Optional[HierarchicalLocator]:
+def _locator_from_akn_provision_path(provision_path: str) -> HierarchicalLocator | None:
     if "_" not in provision_path:
         return None
     segments: list[LocatorSegment] = []
@@ -167,8 +166,8 @@ def _locator_from_akn_provision_path(provision_path: str) -> Optional[Hierarchic
 
 def _reference_mention_detail_json(
     *,
-    source_locator: Optional[LegalLocatorRef],
-    target_locator: Optional[LegalLocatorRef],
+    source_locator: LegalLocatorRef | None,
+    target_locator: LegalLocatorRef | None,
 ) -> str:
     detail: dict[str, str] = {}
     if source_locator is not None and source_locator.raw_locator:
@@ -182,7 +181,7 @@ def _reference_mention_detail_json(
     return json.dumps(detail, ensure_ascii=False, sort_keys=True) if detail else "{}"
 
 
-def _source_span_from_reference_span(span: SourceSpan | None) -> Optional[InterlinkSourceSpan]:
+def _source_span_from_reference_span(span: SourceSpan | None) -> InterlinkSourceSpan | None:
     if span is None:
         return None
     source_artifact_id = span.source_file
@@ -199,7 +198,7 @@ def _source_span_from_flat_fields(
     source_artifact_id: str | None,
     byte_offset: int | None,
     byte_len: int | None,
-) -> Optional[InterlinkSourceSpan]:
+) -> InterlinkSourceSpan | None:
     if not source_artifact_id:
         return None
     return InterlinkSourceSpan(
@@ -215,7 +214,7 @@ def fi_interlink_from_reference_mention(
     interlink_id: str,
     surface_text: str | None = None,
     rendered_span: RenderedTextSpan | None = None,
-    candidate_work_ids: Tuple[str, ...] = (),
+    candidate_work_ids: tuple[str, ...] = (),
 ) -> LegalInterlink:
     """Adapt a Finnish ReferenceMention-like object into the neutral contract.
 

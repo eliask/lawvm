@@ -40,7 +40,8 @@ import os
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, cast
+from typing import Any, cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
@@ -87,7 +88,7 @@ US_LEGACY_UNKNOWN = "legacy_unknown"
 # faithfully and never flatter a rule. ``sunset_reversion`` is an EXPLAINED change owned
 # by the temporal layer, so it is dispositioned ``oracle_suspect`` (a finding about the
 # source/window, not a lowering bug). Anything unmapped falls to "unknown" (loud).
-_US_DISPOSITION: Dict[str, WitnessDisposition] = {
+_US_DISPOSITION: dict[str, WitnessDisposition] = {
     DISPOSITION_LAWVM_WRONG: "lawvm_wrong",
     # An over-materialized mis-route is a LawVM-side wrong materialization, so its
     # neutral witness disposition is ``lawvm_wrong`` (never ``oracle_suspect``).
@@ -104,7 +105,7 @@ def _disposition_for(raw: str) -> WitnessDisposition:
 
 def _amendatory_witness_firings(
     archive: UsArchiveReader, window: BenchWindow
-) -> Dict[str, int]:
+) -> dict[str, int]:
     """Tally the window's *compiled-op* witness firings (``us_amend_*`` /
     ``us_amendatory_*``).
 
@@ -128,7 +129,7 @@ def _amendatory_witness_firings(
         before_year=window.before_year,
         after_year=window.after_year,
     )
-    firings: Dict[str, int] = defaultdict(int)
+    firings: dict[str, int] = defaultdict(int)
     if not locators:
         return dict(firings)
     for statute_id, locator in sorted(locators.items()):
@@ -145,7 +146,7 @@ def _amendatory_witness_firings(
     return dict(firings)
 
 
-def _amendatory_report_witness_firings(report: USAmendatoryReport) -> Dict[str, int]:
+def _amendatory_report_witness_firings(report: USAmendatoryReport) -> dict[str, int]:
     """Count one witness firing for every emitted op member.
 
     A source instruction can own a primary operation plus ``extra_operations``
@@ -154,7 +155,7 @@ def _amendatory_report_witness_firings(report: USAmendatoryReport) -> Dict[str, 
     primary witness under-reports the evidence stream. Instructions with no
     operation remain visible through their typed instruction witness.
     """
-    firings: Dict[str, int] = defaultdict(int)
+    firings: dict[str, int] = defaultdict(int)
     for instruction in report.instructions:
         operations = (
             (instruction.operation,)
@@ -174,10 +175,10 @@ def _amendatory_report_witness_firings(report: USAmendatoryReport) -> Dict[str, 
 
 
 def us_ledger_inputs_from_reports(
-    results: List[WindowResult],
+    results: list[WindowResult],
     *,
     amendatory_firings: Mapping[str, Mapping[str, int]] | None = None,
-) -> List[StatuteLedgerInput]:
+) -> list[StatuteLedgerInput]:
     """Turn per-window dry-run reports into neutral per-window ledger inputs.
 
     For each evaluated window's :class:`USDryRunReport`:
@@ -216,14 +217,14 @@ def us_ledger_inputs_from_reports(
     """
     supplied_amendatory_firings = amendatory_firings
     amendatory_firings = amendatory_firings or {}
-    inputs: List[StatuteLedgerInput] = []
+    inputs: list[StatuteLedgerInput] = []
     for result in results:
         report = result.report
         if result.window_status != "evaluated" or report is None:
             continue
         sid = result.window.key
-        firings: Dict[str, int] = defaultdict(int)
-        divergences: List[DivergenceRow] = []
+        firings: dict[str, int] = defaultdict(int)
+        divergences: list[DivergenceRow] = []
 
         # 0. Compiled-op witness firings (us_amend_* / us_amendatory_*), if supplied.
         for rid, count in amendatory_firings.get(sid, {}).items():
@@ -314,7 +315,7 @@ def us_ledger_inputs_from_reports(
     return inputs
 
 
-def _synthetic_residuals(report: USDryRunReport) -> List[tuple[str, str, str]]:
+def _synthetic_residuals(report: USDryRunReport) -> list[tuple[str, str, str]]:
     """Derive the (rule_id, section_key, disposition) of each north-star residual.
 
     The report's ``north_star()`` partitions the oracle-changed sections the kernel did
@@ -327,7 +328,7 @@ def _synthetic_residuals(report: USDryRunReport) -> List[tuple[str, str, str]]:
     from lawvm.us_federal.sunset import US_SUNSET_REVERSION_RULE_ID
 
     ns = report.north_star()
-    out: List[tuple[str, str, str]] = []
+    out: list[tuple[str, str, str]] = []
     for section_key in ns.get("missing_source_sections", ()):
         out.append(
             (
@@ -364,7 +365,7 @@ def _window_ledger_input(
 
 def build_us_spec_ledger(
     archive: UsArchiveReader,
-    windows: List[BenchWindow],
+    windows: list[BenchWindow],
 ) -> SpecLedger:
     """Build the US discovered-spec ledger across the bench corpus windows.
 
@@ -475,7 +476,7 @@ def _make_spec_shards(
 
 
 def build_us_spec_ledger_parallel(
-    windows: List[BenchWindow],
+    windows: list[BenchWindow],
     *,
     workers: int,
 ) -> SpecLedger:
@@ -528,7 +529,7 @@ def build_us_spec_ledger_parallel(
         collected[i] for i in range(len(included)) if collected[i] is not None
     ]
     ledger = build_ledger(
-        cast(List[StatuteLedgerInput], inputs),
+        cast(list[StatuteLedgerInput], inputs),
         jurisdiction="us",
         mode="dry_run_section_text_vs_usc_after_edition",
         catalog=_US_RULE_SPECS,
@@ -538,7 +539,7 @@ def build_us_spec_ledger_parallel(
     return ledger
 
 
-def _load_us_bench_window_keys() -> List[str]:
+def _load_us_bench_window_keys() -> list[str]:
     """Return shared-dispatch SIDs for included US bench windows.
 
     The shared ``spec-ledger`` CLI speaks in ``sids``. For US the natural unit is a
@@ -549,7 +550,7 @@ def _load_us_bench_window_keys() -> List[str]:
     return [window.key for window in load_corpus(DEFAULT_CORPUS_PATH) if window.include]
 
 
-def us_ledger_inputs(sids: List[str], mode: Mode) -> List[StatuteLedgerInput]:
+def us_ledger_inputs(sids: list[str], mode: Mode) -> list[StatuteLedgerInput]:
     """Shared-registry adapter: selected US bench-window keys -> neutral inputs.
 
     ``mode`` is accepted for signature parity with the neutral registry; the US witness
@@ -582,7 +583,7 @@ def us_ledger_inputs(sids: List[str], mode: Mode) -> List[StatuteLedgerInput]:
     )
 
 
-def ledger_to_dict(ledger: SpecLedger) -> Dict[str, Any]:
+def ledger_to_dict(ledger: SpecLedger) -> dict[str, Any]:
     """Project the ledger to a JSON artifact, enriched with US confidence tiers.
 
     Re-uses the neutral core's ``to_dict`` and folds in the per-rule confidence tier and
@@ -590,7 +591,7 @@ def ledger_to_dict(ledger: SpecLedger) -> Dict[str, Any]:
     ``legacy_unknown`` blind spot).
     """
     base = ledger.to_dict()
-    rules = cast(List[Dict[str, Any]], base["rules"])
+    rules = cast(list[dict[str, Any]], base["rules"])
     for rule in rules:
         rid = rule["rule_id"]
         rule["confidence"] = (
@@ -607,7 +608,7 @@ def ledger_to_dict(ledger: SpecLedger) -> Dict[str, Any]:
 def render_text(ledger: SpecLedger) -> str:
     """Human-readable US discovered-spec ledger: rules ranked by contradiction."""
     art = ledger_to_dict(ledger)
-    lines: List[str] = [
+    lines: list[str] = [
         "US discovered-spec ledger (witness = published USC after-edition, dry-run)",
         f"windows_evaluated={art['statutes']} skipped={art['statute_errors']} "
         f"rules={art['n_rules']} unattributed_divergences={art['n_unattributed']}",
@@ -616,7 +617,7 @@ def render_text(ledger: SpecLedger) -> str:
         f"{'contra':>6}  dispositions",
         "-" * 120,
     ]
-    rules = cast(List[Dict[str, Any]], art["rules"])
+    rules = cast(list[dict[str, Any]], art["rules"])
     for rule in rules:
         disp = " ".join(f"{k}:{v}" for k, v in sorted(rule["by_disposition"].items()))
         cataloged = "" if rule["cataloged"] else " [UNCATALOGED!]"
@@ -635,7 +636,7 @@ def render_text(ledger: SpecLedger) -> str:
             top = _top_contradicting_windows(rule["exemplars"])
             if top:
                 lines.append(f"      top contradicting windows: {', '.join(top)}")
-    legacy = cast(List[str], art["legacy_unknown_rules"])
+    legacy = cast(list[str], art["legacy_unknown_rules"])
     if legacy:
         lines.append("")
         lines.append("LEGACY_UNKNOWN (fired US rule_ids with no catalog entry):")
@@ -647,8 +648,8 @@ def render_text(ledger: SpecLedger) -> str:
     return "\n".join(lines)
 
 
-def _top_contradicting_windows(exemplars: List[Mapping[str, str]]) -> List[str]:
-    seen: List[str] = []
+def _top_contradicting_windows(exemplars: list[Mapping[str, str]]) -> list[str]:
+    seen: list[str] = []
     for ex in exemplars:
         statute = str(ex.get("statute") or "")
         if statute and statute not in seen:
@@ -705,7 +706,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: List[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     corpus_path: Path = args.corpus
     if not corpus_path.exists():

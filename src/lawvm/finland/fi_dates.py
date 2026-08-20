@@ -8,8 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass
-from enum import Enum
-from typing import Optional
+from enum import StrEnum
 
 FI_MONTH_PARTITIVE_TO_NUMBER: dict[str, int] = {
     "tammikuuta": 1,
@@ -60,7 +59,7 @@ def parse_fi_day_month_year(
     year: str | None,
     *,
     tolerate_finlex_typos: bool = False,
-) -> Optional[dt.date]:
+) -> dt.date | None:
     """Parse ``N päivänä/päivään <month> YYYY`` captures into a date."""
     if not day or not month_name or not year:
         return None
@@ -76,7 +75,7 @@ def parse_fi_day_month_year(
         return None
 
 
-class FiDateForm(str, Enum):
+class FiDateForm(StrEnum):
     """The morphological form a Finnish date was lexed in.
 
     The form is semantically load-bearing for the lifecycle-minting callers:
@@ -147,7 +146,7 @@ _YEAR_END_RE = re.compile(
 
 def _essive_candidate(
     text: str, *, tolerate_finlex_typos: bool, tolerate_dotted_day: bool
-) -> Optional[FiDateMatch]:
+) -> FiDateMatch | None:
     pattern = _ESSIVE_DATE_DOTTED_DAY_RE if tolerate_dotted_day else _ESSIVE_DATE_RE
     m = pattern.search(text)
     if m is None:
@@ -165,7 +164,7 @@ def _essive_candidate(
 
 def _allative_candidate(
     text: str, *, tolerate_finlex_typos: bool, tolerate_dotted_day: bool
-) -> Optional[FiDateMatch]:
+) -> FiDateMatch | None:
     pattern = _ALLATIVE_DATE_DOTTED_DAY_RE if tolerate_dotted_day else _ALLATIVE_DATE_RE
     m = pattern.search(text)
     if m is None:
@@ -181,7 +180,7 @@ def _allative_candidate(
     return FiDateMatch(value, FiDateForm.ALLATIVE, m.start(), m.end())
 
 
-def _dotted_candidate(text: str) -> Optional[FiDateMatch]:
+def _dotted_candidate(text: str) -> FiDateMatch | None:
     m = _DOTTED_DATE_RE.search(text)
     if m is None:
         return None
@@ -192,7 +191,7 @@ def _dotted_candidate(text: str) -> Optional[FiDateMatch]:
     return FiDateMatch(value, FiDateForm.DOTTED, m.start(), m.end())
 
 
-def _year_end_candidate(text: str) -> Optional[FiDateMatch]:
+def _year_end_candidate(text: str) -> FiDateMatch | None:
     m = _YEAR_END_RE.search(text)
     if m is None:
         return None
@@ -212,7 +211,7 @@ def match_fi_date(
     forms: frozenset[FiDateForm] | set[FiDateForm] | None = None,
     tolerate_finlex_typos: bool = False,
     tolerate_dotted_day: bool = False,
-) -> Optional[FiDateMatch]:
+) -> FiDateMatch | None:
     """Lex the first Finnish date out of ``text``, returning value AND form.
 
     This is the single shared owner of "what is a Finnish date in legislative

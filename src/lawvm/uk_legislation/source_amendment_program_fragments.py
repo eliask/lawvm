@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -98,8 +98,8 @@ UK_AMENDMENT_PROGRAM_INSERTED_ANCHOR_STRUCTURAL_INSERT_RULE_ID = (
 @dataclass(frozen=True)
 class UKAmendmentProgramInsertedAnchorLowering:
     target: LegalAddress
-    content_ir: Optional[dict[str, Any]]
-    detail: Optional[dict[str, Any]]
+    content_ir: dict[str, Any] | None
+    detail: dict[str, Any] | None
 
     @property
     def applied(self) -> bool:
@@ -108,9 +108,9 @@ class UKAmendmentProgramInsertedAnchorLowering:
 
 def _fragment_substitution_source_carried_multi_subunit_repeal(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Resolve explicit section-level rows that name child subsection text targets."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -141,9 +141,9 @@ def _fragment_substitution_source_carried_multi_subunit_repeal(
 
 def _fragment_substitution_source_carried_multi_subunit_substitution(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Resolve source rows that rewrite quoted text in explicitly named child subsections."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -193,9 +193,9 @@ def _fragment_substitution_source_carried_multi_subunit_substitution(
 
 def _fragment_substitution_amendment_inserted_text_substitution(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Resolve source rows that amend text inserted by a targeted amendment instruction."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -230,9 +230,9 @@ def _fragment_substitution_amendment_inserted_text_substitution(
 
 def _amendment_program_inserted_parent_structural_insert(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Identify structural inserts into a prior amendment instruction's inserted payload."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text or _addr_container(target) != "schedule":
@@ -267,9 +267,9 @@ def _amendment_program_inserted_parent_structural_insert(
 
 def _amendment_program_inserted_section_structural_insert(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Identify structural inserts into a section carried by an amendment payload."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text or _addr_container(target) != "schedule":
@@ -299,9 +299,9 @@ def _amendment_program_inserted_section_structural_insert(
 
 def _amendment_program_inserted_anchor_structural_insert(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Identify inserts after an anchor created by a prior amendment instruction."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text or "inserted" not in text.lower():
@@ -445,11 +445,11 @@ def lower_amendment_program_inserted_anchor_structural_insert(
     effect: UKEffectRecord,
     curr_action: str,
     target: LegalAddress,
-    content_ir: Optional[dict[str, Any]],
+    content_ir: dict[str, Any] | None,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKAmendmentProgramInsertedAnchorLowering:
     detail = (
         _amendment_program_inserted_anchor_structural_insert(
@@ -545,9 +545,9 @@ def lower_amendment_program_inserted_anchor_structural_insert(
 
 def _fragment_substitution_amendment_program_inserted_parent_child_insert(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Lower a child insert into text created by a prior amendment instruction."""
     detail = _amendment_program_inserted_parent_structural_insert(
         extracted_text=extracted_text,
@@ -577,9 +577,9 @@ def reject_amendment_program_inserted_parent_structural_insert(
     curr_action: str,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     detail = (
         _amendment_program_inserted_parent_structural_insert(

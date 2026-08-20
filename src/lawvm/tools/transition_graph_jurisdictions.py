@@ -4,7 +4,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 
 from lawvm.tools.transition_graph_interlinks import LawvmInterlinkExportProvider
 from lawvm.tools.transition_graph_overlays import LawvmSurfaceOverlayExportProvider

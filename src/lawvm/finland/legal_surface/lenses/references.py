@@ -36,7 +36,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 from types import ModuleType
-from typing import Optional, cast
+from typing import cast
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
 from lawvm.core.legal_surface_lens import (
@@ -128,7 +128,7 @@ def _status_for_confidence(confidence: CiteConfidence) -> str:
         ) from exc
 
 
-def _parse_iso_date(value: str | None) -> Optional[dt.date]:
+def _parse_iso_date(value: str | None) -> dt.date | None:
     """Parse an ISO ``YYYY-MM-DD`` (date or datetime) bound to a ``date``.
 
     Returns ``None`` for an empty / unparseable bound — an unknown bound stays
@@ -168,7 +168,7 @@ def _successor_edges_option(value: object) -> tuple[StatuteSuccessorEdge, ...]:
     return tuple(edges)
 
 
-def _successor_as_of_option(value: object) -> Optional[dt.date]:
+def _successor_as_of_option(value: object) -> dt.date | None:
     """Read the optional dated successor-resolution instant from context."""
     if value is None:
         return None
@@ -184,7 +184,7 @@ def _successor_as_of_option(value: object) -> Optional[dt.date]:
 
 def _unit_validity_interval(
     unit: SourceSurfaceUnit,
-) -> tuple[Optional[dt.date], Optional[dt.date]]:
+) -> tuple[dt.date | None, dt.date | None]:
     """The validity window of this unit's consolidated text as a date interval.
 
     Sourced from :attr:`SourceSurfaceUnit.effective_interval` (ISO strings). This

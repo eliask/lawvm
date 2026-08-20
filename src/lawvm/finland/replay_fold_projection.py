@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import MutableMapping
 from dataclasses import dataclass
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.invariant_profiles import collect_tree_invariant_violations
@@ -39,7 +39,7 @@ class ReplayFoldProjectionRequest:
     state: ReplayState
     parent_id: str
     replay_findings: list[Finding]
-    replay_meta_out: Optional[MutableMapping[str, object]]
+    replay_meta_out: MutableMapping[str, object] | None
     replay_print: Callable[[str], None]
     # Normalized labels of base-authored final-provisions sections (from
     # ``base_final_provisions_section_labels`` over the base IR).  Used only to

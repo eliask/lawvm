@@ -46,7 +46,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -221,7 +221,7 @@ def claim_from_dict(row: Any) -> SavingsScopedOmissionClaim:
 
 
 def _effect_savings_omission_source_text(
-    effect: Any, extracted_source_text: Optional[str] = None
+    effect: Any, extracted_source_text: str | None = None
 ) -> str:
     """Best-effort source-text surface for an effect's savings-omission binding.
 
@@ -300,8 +300,8 @@ def _scope_consistency_error(claim: SavingsScopedOmissionClaim) -> str:
 def validate_savings_scoped_omission_claim(
     claim: SavingsScopedOmissionClaim,
     *,
-    effect: Optional[Any] = None,
-    extracted_source_text: Optional[str] = None,
+    effect: Any | None = None,
+    extracted_source_text: str | None = None,
 ) -> SavingsScopedOmissionClaimValidation:
     """Deterministically validate one savings-scoped omission claim.
 
@@ -493,7 +493,7 @@ class SavingsScopedOmissionGateResult:
     emitted: bool
     rule_id: str
     reason: str
-    finding: Optional[SavingsScopedOmissionFinding] = None
+    finding: SavingsScopedOmissionFinding | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Literal, Mapping, Sequence
+from typing import Literal
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text

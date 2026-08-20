@@ -16,7 +16,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar, Mapping, Sequence, cast
+from typing import ClassVar, cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.switzerland.acquisition import (

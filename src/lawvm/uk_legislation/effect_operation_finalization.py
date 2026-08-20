@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from lxml import etree as ET
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -27,7 +27,7 @@ from lawvm.uk_legislation.witnesses import UKEffectWitness, UKProvisionExtractio
 @dataclass(frozen=True)
 class UKFinalizedTargetOperation:
     ops: list[LegalOperation]
-    chained_insert_preceding_eid: Optional[str]
+    chained_insert_preceding_eid: str | None
     chained_insert_preceding_eid_source: str
     skip_effect: bool = False
 
@@ -38,36 +38,36 @@ class UKFinalizeTargetOperationInput:
     existing_ops_count: int
     sequence: int
     curr_action: str
-    content_ir: Optional[dict[str, Any]]
+    content_ir: dict[str, Any] | None
     target: LegalAddress
     payload_match_target: LegalAddress
-    target_replacement_leaf_override: Optional[str]
-    target_replacement_leaf_kind: Optional[str]
-    actual_el: Optional[ET._Element]
+    target_replacement_leaf_override: str | None
+    target_replacement_leaf_kind: str | None
+    actual_el: ET._Element | None
     target_ref: str
     original_targets_str: list[str]
     targets_str: list[str]
-    fragment_subs: Optional[list[dict[str, Any]]]
-    op_text_match: Optional[str]
-    op_text_replacement: Optional[str]
+    fragment_subs: list[dict[str, Any]] | None
+    op_text_match: str | None
+    op_text_replacement: str | None
     op_text_occurrence: int
     op_text_end_occurrence: int
-    chained_insert_preceding_eid: Optional[str]
+    chained_insert_preceding_eid: str | None
     chained_insert_preceding_eid_source: str
     effect_witness: UKEffectWitness
     extraction_witness: UKProvisionExtractionWitness
-    table_cell_selector: Optional[dict[str, Any]]
-    crossheading_group_repeal_selector: Optional[dict[str, Any]]
-    label_changing_substitution: Optional[UKSourceLabelChangingSubstitution]
+    table_cell_selector: dict[str, Any] | None
+    crossheading_group_repeal_selector: dict[str, Any] | None
+    label_changing_substitution: UKSourceLabelChangingSubstitution | None
     flat_p1para_schedule_insert_lowered: bool
-    source_parent_substitution_range_payload: Optional[dict[str, Any]]
-    source_parent_at_end_added_payload: Optional[dict[str, Any]]
-    substituted_payload_insert_rule_id: Optional[str]
+    source_parent_substitution_range_payload: dict[str, Any] | None
+    source_parent_at_end_added_payload: dict[str, Any] | None
+    substituted_payload_insert_rule_id: str | None
     target_index: int
-    extracted_el: Optional[ET._Element]
-    extracted_text: Optional[str]
+    extracted_el: ET._Element | None
+    extracted_text: str | None
     allow_payload_identity_synthesis: bool
-    lowering_rejections_out: Optional[list[dict[str, Any]]]
+    lowering_rejections_out: list[dict[str, Any]] | None
 
 
 def finalize_uk_target_operation(

@@ -4,7 +4,8 @@ from __future__ import annotations
 import copy
 from lxml import etree as ET
 from functools import lru_cache
-from typing import Any, Iterable, Sequence, cast
+from typing import Any, cast
+from collections.abc import Iterable, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.uk_legislation.uk_grafter import _LEG_NS

@@ -22,14 +22,14 @@ Usage:
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Literal, Tuple
+from typing import Any, Literal
 
 
 # ---------------------------------------------------------------------------
 # Address helpers
 # ---------------------------------------------------------------------------
 
-def _parse_target_path(target_path: str) -> Tuple[Tuple[str, str], ...]:
+def _parse_target_path(target_path: str) -> tuple[tuple[str, str], ...]:
     """Parse 'chapter:4/section:20' into (('chapter','4'),('section','20'))."""
     parts = []
     for seg in target_path.split("/"):
@@ -40,7 +40,7 @@ def _parse_target_path(target_path: str) -> Tuple[Tuple[str, str], ...]:
     return tuple(parts)
 
 
-def _address_matches_target(address: Any, target_tuples: Tuple[Tuple[str, str], ...]) -> bool:
+def _address_matches_target(address: Any, target_tuples: tuple[tuple[str, str], ...]) -> bool:
     """True if address.path contains target_tuples as a contiguous suffix or subsequence."""
     if not target_tuples:
         return True
@@ -52,7 +52,7 @@ def _address_matches_target(address: Any, target_tuples: Tuple[Tuple[str, str], 
     return False
 
 
-def _addr_str(path: Tuple[Tuple[str, str], ...]) -> str:
+def _addr_str(path: tuple[tuple[str, str], ...]) -> str:
     return "/".join(f"{k}:{v}" for k, v in path)
 
 
@@ -65,7 +65,7 @@ def build_product_debug_bundle(
     source_id: str,
     mode: Literal["official_consolidation", "legal_pit"],
     target_path: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Produce a timeline+materialization diagnostic bundle for one amendment."""
     from lawvm.finland.amendment_selection import resolve_applicable_amendment_records as _resolve_applicable_amendment_records
     from lawvm.finland.replay_entrypoint import replay_xml
@@ -110,20 +110,20 @@ def build_product_debug_bundle(
     target_tuples = _parse_target_path(target_path)
 
     # Find all timeline entries matching the target
-    matched_timelines: List[Dict[str, Any]] = []
+    matched_timelines: list[dict[str, Any]] = []
     for addr, tl in timelines.items():
         if not _address_matches_target(addr, target_tuples):
             continue
         addr_str = _addr_str(addr.path)
 
         # Serialize versions
-        versions_info: List[Dict[str, Any]] = []
+        versions_info: list[dict[str, Any]] = []
         for v in tl.versions:
             text_preview = ""
             if v.content is not None:
                 full_text = irnode_to_text(v.content)
                 text_preview = full_text[:150]
-            source_info: Dict[str, Any] = {}
+            source_info: dict[str, Any] = {}
             if v.source is not None:
                 source_info = {
                     "statute_id": v.source.statute_id or "",
@@ -162,7 +162,7 @@ def build_product_debug_bundle(
         })
 
     # Find migration events affecting the target
-    migration_info: List[Dict[str, Any]] = []
+    migration_info: list[dict[str, Any]] = []
     for event in migration_events:
         from_matches = _address_matches_target(event.from_address, target_tuples)
         to_matches = _address_matches_target(event.to_address, target_tuples)
@@ -214,7 +214,7 @@ def build_product_debug_bundle(
 # Text formatter
 # ---------------------------------------------------------------------------
 
-def _format_text(bundle: Dict[str, Any]) -> str:
+def _format_text(bundle: dict[str, Any]) -> str:
     lines = [
         f"Statute    : {bundle['statute_id']}",
         f"Amendment  : {bundle['source_id']}  "

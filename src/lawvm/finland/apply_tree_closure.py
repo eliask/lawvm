@@ -39,7 +39,8 @@ Markers (IR ``attrs`` keys) the sweep recognizes:
 
 from __future__ import annotations
 
-from typing import Any, Iterator, Mapping
+from typing import Any
+from collections.abc import Iterator, Mapping
 
 from lawvm.core.ir import IRNode
 

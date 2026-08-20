@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -104,13 +104,13 @@ def _print_schema() -> None:
 
 def _build_keyword_query(
     *,
-    sections_text_path: Optional[Path],
-    sections_path: Optional[Path],
-    atoms_path: Optional[Path],
+    sections_text_path: Path | None,
+    sections_path: Path | None,
+    atoms_path: Path | None,
     topic: str,
-    statute_filter: Optional[str] = None,
-    as_of: Optional[str] = None,
-    limit: Optional[int] = None,
+    statute_filter: str | None = None,
+    as_of: str | None = None,
+    limit: int | None = None,
     source_filter_kind: str = "both",
 ) -> str:
     """Build UNION ALL DuckDB SQL for keyword mode search.
@@ -126,7 +126,7 @@ def _build_keyword_query(
     """
     # Escape single-quotes in user-supplied topic for SQL safety
     safe_topic = topic.replace("'", "''")
-    parts: List[str] = []
+    parts: list[str] = []
 
     include_statutes = source_filter_kind in ("both", "statutes")
     include_hes = source_filter_kind in ("both", "hes")
@@ -134,7 +134,7 @@ def _build_keyword_query(
     # ---- fi_sections_text side (primary enacted-statute source) ----
     if include_statutes and sections_text_path is not None:
         src_st = source_expr_for_path(sections_text_path)
-        cond_st: List[str] = [f"body_text ILIKE '%{safe_topic}%'"]
+        cond_st: list[str] = [f"body_text ILIKE '%{safe_topic}%'"]
         if statute_filter:
             safe_sf = statute_filter.replace("'", "''")
             sql_pattern = safe_sf.replace("*", "%")
@@ -153,7 +153,7 @@ def _build_keyword_query(
     # Only add if fi_sections_text is NOT available and statutes are requested
     if include_statutes and sections_text_path is None and sections_path is not None:
         src = source_expr_for_path(sections_path)
-        conditions: List[str] = [f"replay_text ILIKE '%{safe_topic}%'"]
+        conditions: list[str] = [f"replay_text ILIKE '%{safe_topic}%'"]
         if statute_filter:
             safe_sf = statute_filter.replace("'", "''")
             sql_pattern = safe_sf.replace("*", "%")
@@ -171,7 +171,7 @@ def _build_keyword_query(
     # ---- fi_he_atoms side ----
     if include_hes and atoms_path is not None:
         src_a = source_expr_for_path(atoms_path)
-        cond_a: List[str] = [f"text_content ILIKE '%{safe_topic}%'"]
+        cond_a: list[str] = [f"text_content ILIKE '%{safe_topic}%'"]
         if statute_filter:
             safe_sf = statute_filter.replace("'", "''")
             sql_pattern = safe_sf.replace("*", "%")
@@ -211,8 +211,8 @@ def _run_fts_query(
     *,
     db_path: str,
     topic: str,
-    statute_filter: Optional[str] = None,
-    limit: Optional[int] = None,
+    statute_filter: str | None = None,
+    limit: int | None = None,
     source_filter_kind: str = "both",
 ) -> None:
     """Run FTS query against a pre-built DuckDB .db file.
@@ -233,8 +233,8 @@ def _run_fts_query(
 
     safe_topic = topic.replace("'", "''")
     con = duckdb.connect(str(db), read_only=True)
-    results: List[tuple[object, ...]] = []
-    columns: List[str] = []
+    results: list[tuple[object, ...]] = []
+    columns: list[str] = []
 
     include_statutes = source_filter_kind in ("both", "statutes")
     include_hes = source_filter_kind in ("both", "hes")
@@ -322,9 +322,9 @@ def run_topic(
     *,
     topic: str,
     mode: str = "keyword",
-    statute_filter: Optional[str] = None,
-    as_of: Optional[str] = None,
-    limit: Optional[int] = None,
+    statute_filter: str | None = None,
+    as_of: str | None = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     db_path: str = _DEFAULT_DB_PATH,
     output_format: str = "table",

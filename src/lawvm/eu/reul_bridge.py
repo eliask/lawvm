@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Any, Dict, Optional
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import IRStatute, IRNode
@@ -16,7 +16,7 @@ class _CelexParsed:
     number: str
 
 
-_EU_PATH_KIND_ALIAS: Dict[str, str] = {
+_EU_PATH_KIND_ALIAS: dict[str, str] = {
     "art": "article",
     "article": "article",
     "sec": "section",
@@ -33,7 +33,7 @@ _EU_PATH_KIND_ALIAS: Dict[str, str] = {
     "division": "division",
 }
 
-_EU_IR_KIND_ALIAS: Dict[str, str] = {
+_EU_IR_KIND_ALIAS: dict[str, str] = {
     "article": "section",
     "section": "section",
     "sec": "section",
@@ -52,7 +52,7 @@ _EU_IR_KIND_ALIAS: Dict[str, str] = {
     "division": "division",
 }
 
-def _parse_celex(celex: str) -> Optional[_CelexParsed]:
+def _parse_celex(celex: str) -> _CelexParsed | None:
     celex = celex.strip()
     m = re.match(
         r"^\d(?P<year>\d{4})(?P<kind>[A-Za-z])(?P<number>\d+)$",
@@ -69,7 +69,7 @@ def _parse_celex(celex: str) -> Optional[_CelexParsed]:
 
 class REULBridge:
     def __init__(self):
-        self.celex_to_reul: Dict[str, str] = {}
+        self.celex_to_reul: dict[str, str] = {}
 
     def map_celex_to_uk_eid(self, celex: str, eu_path: str) -> str:
         """Map CELEX and EU path into a UK REUL-compatible stable identifier.
@@ -126,7 +126,7 @@ class REULBridge:
         uri: str,
         eu_statute: IRStatute,
         diagnostics_out: list[dict[str, Any]] | None = None,
-    ) -> Optional[IRNode]:
+    ) -> IRNode | None:
         """
         Resolve a retained-law:// URI against an EU IRStatute.
         e.g. retained-law://celex/32016R0679/article/1

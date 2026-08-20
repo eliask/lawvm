@@ -59,7 +59,7 @@ authority. Corpus selection and reporting are not owned here.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Observation
@@ -75,7 +75,7 @@ _PROVENANCE_AUDIT_OWNER = "provenance_totality_audit"
 _PROVENANCE_AUDIT_REASON = "op_carries_no_typed_source_anchor"
 
 
-def _format_address(address: Optional[LegalAddress]) -> str:
+def _format_address(address: LegalAddress | None) -> str:
     if address is None:
         return ""
     formatted = str(address)

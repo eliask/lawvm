@@ -42,7 +42,7 @@ MATCHING DISCIPLINE
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence, Tuple
+from collections.abc import Sequence
 
 from lawvm.core.legal_surface_tokens import Token
 
@@ -107,8 +107,8 @@ class TokenActorMatcher:
         self._max_token_span = _max_phrase_token_len(phrases)
 
     def _match_at(
-        self, tokens: Tuple[Token, ...], i: int, hi: int
-    ) -> Tuple[int, str] | None:
+        self, tokens: tuple[Token, ...], i: int, hi: int
+    ) -> tuple[int, str] | None:
         """Longest phrase matching tokens starting at index ``i`` within [i, hi).
 
         Returns (end_index_exclusive, surface) for the longest phrase whose
@@ -116,7 +116,7 @@ class TokenActorMatcher:
         """
         n = min(hi, i + self._max_token_span)
         acc = ""
-        best: Tuple[int, str] | None = None
+        best: tuple[int, str] | None = None
         for j in range(i, n):
             acc += tokens[j].text
             if acc in self._phrase_set:
@@ -124,7 +124,7 @@ class TokenActorMatcher:
         return best
 
     def find_in_window(
-        self, tokens: Tuple[Token, ...], lo: int, hi: int
+        self, tokens: tuple[Token, ...], lo: int, hi: int
     ) -> list[ActorMatch]:
         """Non-overlapping longest-first actor matches over tokens[lo:hi).
 
@@ -156,6 +156,6 @@ class TokenActorMatcher:
             i = end_index
         return out
 
-    def find_all(self, tokens: Tuple[Token, ...]) -> list[ActorMatch]:
+    def find_all(self, tokens: tuple[Token, ...]) -> list[ActorMatch]:
         """All non-overlapping actor matches over the whole token sequence."""
         return self.find_in_window(tokens, 0, len(tokens))

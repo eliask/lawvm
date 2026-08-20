@@ -9,7 +9,7 @@ import importlib
 import importlib.util
 import sys
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 
 # ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ def require_duckdb() -> Any:
 # ---------------------------------------------------------------------------
 
 
-def find_source_file(data_dir: str, stem: str) -> Optional[Path]:
+def find_source_file(data_dir: str, stem: str) -> Path | None:
     """Return path to {stem}.parquet or {stem}.jsonl in data_dir, preferring Parquet.
 
     Args:

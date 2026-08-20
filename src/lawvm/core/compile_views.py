@@ -8,7 +8,8 @@ owns the semantic center (bundle, verdicts, strictness derivation).
 from __future__ import annotations
 
 from math import inf
-from typing import Any, Iterable, Mapping
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import (

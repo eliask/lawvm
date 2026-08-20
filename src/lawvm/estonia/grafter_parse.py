@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import TYPE_CHECKING, AbstractSet, List, Optional
+from collections.abc import Set as AbstractSet
+from typing import TYPE_CHECKING
 import xml.etree.ElementTree as ET
 
 if TYPE_CHECKING:
@@ -35,7 +36,7 @@ from lawvm.estonia.text_morphology import (
 )
 
 
-def _try_parse_int(s: str) -> Optional[int]:
+def _try_parse_int(s: str) -> int | None:
     """Parse a string as int, returning None if not purely numeric."""
     try:
         return int(s)
@@ -51,7 +52,7 @@ def _parse_inline_item_children(
     *,
     require_first_label_one: bool = True,
     ignored_marker_rules_out: list[str] | None = None,
-) -> tuple[str, List[IRNode]]:
+) -> tuple[str, list[IRNode]]:
     """Split inline numbered item lists without breaking compound labels like ``8 1)``."""
     matches: list[re.Match[str]] = []
     segment_start = 0
@@ -67,7 +68,7 @@ def _parse_inline_item_children(
         return _strip_rt_editorial_parentheticals(raw_text.strip()), []
 
     intro_text = _strip_rt_editorial_parentheticals(raw_text[: matches[0].start()].strip())
-    item_children: List[IRNode] = []
+    item_children: list[IRNode] = []
     for idx, match in enumerate(matches):
         next_start = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw_text)
         item_text = _strip_rt_editorial_parentheticals(raw_text[match.end() : next_start].strip())
@@ -96,7 +97,7 @@ def _ns(ns_str: str, tag: str) -> str:
     return f"{{{ns_str}}}{tag}"
 
 
-def _find(el: XmlElement, ns_str: str, *tags: str) -> Optional[XmlElement]:
+def _find(el: XmlElement, ns_str: str, *tags: str) -> XmlElement | None:
     """Traverse a sequence of namespace-qualified tags from el."""
     cur = el
     for tag in tags:
@@ -106,7 +107,7 @@ def _find(el: XmlElement, ns_str: str, *tags: str) -> Optional[XmlElement]:
     return cur
 
 
-def _text(el: Optional[XmlElement]) -> str:
+def _text(el: XmlElement | None) -> str:
     """Return stripped text content of an element, or empty string.
 
     Normalizes non-breaking spaces (\xa0) to regular spaces so that
@@ -118,7 +119,7 @@ def _text(el: Optional[XmlElement]) -> str:
     return (el.text or "").replace("\xa0", " ").strip()
 
 
-def _title_text(el: Optional[XmlElement]) -> str:
+def _title_text(el: XmlElement | None) -> str:
     """Extract full section title text, including text inside inline child tags.
 
     <paragrahvPealkiri> elements often contain <sup>/<sub> children for
@@ -132,7 +133,7 @@ def _title_text(el: Optional[XmlElement]) -> str:
     """
     if el is None:
         return ""
-    parts: List[str] = []
+    parts: list[str] = []
     if el.text:
         parts.append(el.text)
     for child in el:
@@ -678,7 +679,7 @@ def _parse_item(el: XmlElement, ns_str: str) -> IRNode:
     return IRNode(kind=IRNodeKind.ITEM, label=nr, text=item_text, children=tuple(children))
 
 
-def _extract_reavahetus_items(el: XmlElement, ns_str: str) -> List[IRNode]:
+def _extract_reavahetus_items(el: XmlElement, ns_str: str) -> list[IRNode]:
     """Extract list items from <tavatekst> elements whose items are separated
     by <reavahetus/> line-break elements (old tyviseadus format).
 
@@ -731,10 +732,10 @@ def _extract_reavahetus_items(el: XmlElement, ns_str: str) -> List[IRNode]:
             walk(child)
         return [re.sub(r"\s+", " ", segment).strip() for segment in segments]
 
-    items: List[IRNode] = []
+    items: list[IRNode] = []
 
-    cur_label: Optional[str] = None
-    cur_parts: List[str] = []
+    cur_label: str | None = None
+    cur_parts: list[str] = []
     for st in el.findall(_ns(ns_str, "sisuTekst")):
         for segment in _segments(st):
             if not segment:
@@ -920,7 +921,7 @@ def _attach_unlabeled_loige_continuation(previous: IRNode, continuation: IRNode)
     )
 
 
-def _parse_subsection_nodes(el: XmlElement, ns_str: str, default_nr: int = 1) -> List[IRNode]:
+def _parse_subsection_nodes(el: XmlElement, ns_str: str, default_nr: int = 1) -> list[IRNode]:
     """Parse one loige into one or more subsection nodes.
 
     Old EE source sometimes embeds appendix material inside a single subsection:
@@ -934,7 +935,7 @@ def _parse_subsection_nodes(el: XmlElement, ns_str: str, default_nr: int = 1) ->
         return [base]
 
     sisu_blocks = el.findall(_ns(ns_str, "sisuTekst"))
-    appendix_start: Optional[int] = None
+    appendix_start: int | None = None
     appendix_marker = ""
     for idx, st in enumerate(sisu_blocks[1:], start=1):
         marker = _leading_appendix_marker(st)
@@ -985,7 +986,7 @@ def _parse_subsection_nodes(el: XmlElement, ns_str: str, default_nr: int = 1) ->
     ]
 
 
-def _extract_superscript_label(el: XmlElement, ns_str: str) -> Optional[str]:
+def _extract_superscript_label(el: XmlElement, ns_str: str) -> str | None:
     """Extract label from kuvatavNr, handling <sup> superscript suffixes.
 
     Works for sections, subsections, and items.
@@ -1080,7 +1081,7 @@ def _parse_section(el: XmlElement, ns_str: str) -> IRNode:
     if title == "Paragrahvi pealkiri":
         title = ""
 
-    children: List[IRNode] = []
+    children: list[IRNode] = []
     dropped_repealed_residues: list[str] = []
     loige_els = el.findall(_ns(ns_str, "loige"))
     loige_has_explicit_labels = [
@@ -1274,9 +1275,9 @@ def _parse_division(el: XmlElement, ns_str: str, phantoms: AbstractSet[XmlElemen
         or _text(_find(el, ns_str, "jaguNr"))
         or _extract_heading_ordinal_label(title)
     )
-    children: List[IRNode] = []
+    children: list[IRNode] = []
 
-    def _make_section(para_el: XmlElement, *, jaotis_label: str = "", alljaotis_label: str = "") -> Optional[IRNode]:
+    def _make_section(para_el: XmlElement, *, jaotis_label: str = "", alljaotis_label: str = "") -> IRNode | None:
         if para_el in phantoms:
             return None
         section = _parse_section(para_el, ns_str)
@@ -1305,7 +1306,7 @@ def _parse_division(el: XmlElement, ns_str: str, phantoms: AbstractSet[XmlElemen
                 or _text(_find(child, ns_str, "jaotisNr"))
                 or _extract_heading_ordinal_label(jaotis_title)
             )
-            sub_children: List[IRNode] = []
+            sub_children: list[IRNode] = []
             for para_el in child.findall(_ns(ns_str, "paragrahv")):
                 section = _make_section(para_el, jaotis_label=jaotis_label)
                 if section is not None:
@@ -1338,7 +1339,7 @@ def _parse_chapter(el: XmlElement, ns_str: str, phantoms: AbstractSet[XmlElement
     nr = _extract_superscript_label(el, ns_str) or _text(_find(el, ns_str, "peatykkNr"))
     title = _title_text(_find(el, ns_str, "peatykkPealkiri"))
 
-    children: List[IRNode] = []
+    children: list[IRNode] = []
     for child in el:
         local_tag = child.tag.split("}")[-1]
         if local_tag == "jagu":
@@ -1354,7 +1355,7 @@ def _parse_chapter(el: XmlElement, ns_str: str, phantoms: AbstractSet[XmlElement
 _RANGE_LABEL_RE = re.compile(r"^(\d+)–(\d+)$")
 
 
-def _expand_range_sections(children: List[IRNode]) -> List[IRNode]:
+def _expand_range_sections(children: list[IRNode]) -> list[IRNode]:
     """Expand range-label sections (e.g. section:3–4) into individual sections.
 
     Old tyviseadus base statutes sometimes encode repealed section ranges as a
@@ -1365,7 +1366,7 @@ def _expand_range_sections(children: List[IRNode]) -> List[IRNode]:
     Only operates on top-level section nodes; chapter/division children are
     handled recursively via _parse_chapter.
     """
-    result: List[IRNode] = []
+    result: list[IRNode] = []
     for node in children:
         if node.kind == IRNodeKind.SECTION and node.label is not None:
             m = _RANGE_LABEL_RE.match(node.label)
@@ -1421,7 +1422,7 @@ def parse_ee_statute(xml_bytes: bytes, statute_id: str = "") -> IRStatute:
 
     # Body: sisu → peatykk (chapters), osa (parts), or flat paragrahv (decrees)
     sisu = root.find(_ns(ns_str, "sisu"))
-    body_children: List[IRNode] = []
+    body_children: list[IRNode] = []
     if sisu is not None:
         # Pre-scan: identify phantom placeholder sections (empty duplicate-nr rows).
         # Must be done before structural parsing so _parse_chapter/_parse_division
@@ -1500,7 +1501,7 @@ def _parse_subsection_item_payload(
     raw_text: str,
     *,
     require_first_label_one: bool = True,
-) -> tuple[str, List[IRNode]]:
+) -> tuple[str, list[IRNode]]:
     """Split a subsection payload into intro text plus numbered item children."""
     return _parse_inline_item_children(
         raw_text,
@@ -1508,7 +1509,7 @@ def _parse_subsection_item_payload(
     )
 
 
-def _parse_inline_subsection_payload_nodes(raw_text: str) -> List[IRNode]:
+def _parse_inline_subsection_payload_nodes(raw_text: str) -> list[IRNode]:
     """Parse payload text that inlines one or more numbered subsections.
 
     Some EE subsection-level ``replace`` ops carry the full replacement for the
@@ -1518,7 +1519,7 @@ def _parse_inline_subsection_payload_nodes(raw_text: str) -> List[IRNode]:
     the same instead of discarding everything after the first label.
     """
     parts = re.split(r"(?=\(\s*\d{1,3}(?:[\s_]\d{1,3})?\s*\)\s)", raw_text.strip())
-    nodes: List[IRNode] = []
+    nodes: list[IRNode] = []
     for part in parts:
         match = re.match(r"^\(\s*(\d{1,3}(?:\s\d{1,3})?)\s*\)\s*(.*)$", part.strip(), re.DOTALL)
         if match is None:

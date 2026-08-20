@@ -105,7 +105,7 @@ import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -1217,8 +1217,8 @@ def _merge_table_continuation_subsection(
 def _reclassify_item_style_subsection(
     node: IRNode,
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
 ) -> IRNode:
     """Reclassify a mislabelled subsection->paragraph, emitting a witness fact."""
     parent_kind = ""
@@ -1274,7 +1274,7 @@ def _reclassify_item_style_subsection(
     )
 
     # Reclassify direct letter-labeled PARAGRAPH children as SUBPARAGRAPH (alakohta)
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     for child in node.children:
         if (
             child.kind == IRNodeKind.PARAGRAPH
@@ -1326,7 +1326,7 @@ def _section_item_style_subsection_continues_previous(
     return bool(paragraph_values) and max(paragraph_values) + 1 == item_value
 
 
-def _section_item_style_subsection_payload_nodes(node: IRNode) -> Tuple[IRNode, ...]:
+def _section_item_style_subsection_payload_nodes(node: IRNode) -> tuple[IRNode, ...]:
     """Convert a section-scoped item-style subsection into paragraph siblings.
 
     The leading ``NUM``/``INTRO`` plus letter-labelled paragraphs become one
@@ -1334,8 +1334,8 @@ def _section_item_style_subsection_payload_nodes(node: IRNode) -> Tuple[IRNode, 
     the same malformed source block are trailing sibling kohdat, not children
     of the converted paragraph.
     """
-    item_children: List[IRNode] = []
-    trailing_siblings: List[IRNode] = []
+    item_children: list[IRNode] = []
+    trailing_siblings: list[IRNode] = []
     in_trailing_siblings = False
 
     for child in node.children:
@@ -1455,11 +1455,11 @@ def _with_dotted_intro_subsection_label(subsection: IRNode, label: int) -> IRNod
 
 
 def _promote_dotted_paragraph_subsections(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Promote old dotted-number paragraph rows into peer momentti subsections.
 
     Historical decision-style Finnish source XML may encode printed moments as
@@ -1469,7 +1469,7 @@ def _promote_dotted_paragraph_subsections(
     if len(children) < 1:
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     expected_next: int | None = None
     for idx, child in enumerate(children):
@@ -1582,13 +1582,13 @@ def _first_tail_has_peer_moment_signal(
 
 
 def _split_intro_list_tail_moment_subsections(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
     *,
     allow_expression_marker: bool = False,
-) -> List[IRNode]:
+) -> list[IRNode]:
     """Split multi-moment tail prose after a one-moment intro-list section payload.
 
     Some Finlex section payloads encode the first moment's intro and numbered
@@ -1694,11 +1694,11 @@ _TREATY_PROTOCOL_SPLIT_MARKER = "2 momentissa tarkoitetulla tarkistuspöytäkirj
 
 
 def _split_treaty_protocol_self_referenced_moment(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Split a treaty protocol paragraph that explicitly references its own second moment.
 
     Witness family: one section-local subsection contains a single content
@@ -1789,11 +1789,11 @@ def _split_treaty_protocol_self_referenced_moment(
 
 
 def _fold_penal_sentencing_wrapup_subsection(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold a stray penal sentencing clause back into its offence frame.
 
     Finnish rangaistussäännös provisions are drafted as one momentti:
@@ -1819,7 +1819,7 @@ def _fold_penal_sentencing_wrapup_subsection(
     if not any(child.kind == IRNodeKind.SUBSECTION for child in children):
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     label_decrement_active = False
     i = 0
@@ -1928,16 +1928,16 @@ def _fold_penal_sentencing_wrapup_subsection(
 
 
 def _fold_section_scoped_item_style_subsections(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold section-scoped item-style subsection continuations into prior momentti."""
     if len(children) < 2:
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     for child in children:
         if (
@@ -2022,11 +2022,11 @@ def _subsection_paragraph_list_payload(node: IRNode) -> tuple[tuple[IRNode, ...]
 
 
 def _fold_unlabelled_paragraph_list_subsection_wrappers(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold an unlabelled paragraph-list wrapper into a preceding momentti.
 
     Finlex amendment XML sometimes splits one changed subsection into a
@@ -2143,11 +2143,11 @@ def _relabel_formula_terminal(node: IRNode, marker: int) -> IRNode:
 
 
 def _fold_formula_continuation_subsections(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold a numbered formula split across subsection transport slots.
 
     A small source grammar proves this repair: a slot begins with ``N.``;
@@ -2251,11 +2251,11 @@ def _fold_formula_continuation_subsections(
 
 
 def _fold_unlabelled_numeric_list_continuation_subsections(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold a transport subsection that split a numeric kohta list.
 
     Some source XML wraps an unnumbered continuation paragraph and the
@@ -2519,11 +2519,11 @@ def _fold_unlabelled_numeric_list_continuation_subsections(
 
 
 def _fold_dash_only_subsection_into_previous_item(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold a dash-only synthetic subsection into the previous numbered item."""
     if len(children) < 2:
         return children
@@ -2712,11 +2712,11 @@ def _direct_section_item_carrier_label(node: IRNode) -> str | None:
 
 
 def _fold_sparse_section_item_subsection_payload(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold sparse section-level item carriers into the first moment wrapper."""
     subsections = [child for child in children if child.kind == IRNodeKind.SUBSECTION]
     if not subsections:
@@ -2738,7 +2738,7 @@ def _fold_sparse_section_item_subsection_payload(
         payload_nodes.extend(_section_item_style_subsection_payload_nodes(subsection))
         consumed_paths.append(_node_path_label(subsection))
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     inserted = False
     for child in children:
         if child.kind == IRNodeKind.SUBSECTION:
@@ -2793,16 +2793,16 @@ def _append_to_last_numbered_paragraph(
 
 
 def _fold_section_content_item_subsection_run(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold content-only ``1)``/``2)`` subsection siblings into their intro moment."""
     if len(children) < 3:
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     i = 0
     while i < len(children):
@@ -3175,7 +3175,7 @@ def _paragraph_labels_are_consecutive(paragraphs: list[IRNode]) -> bool:
     return values == list(range(1, len(values) + 1))
 
 
-def _subsection_is_intro_only_open_list_host(subsection: IRNode, parent_path: Tuple[str, ...]) -> bool:
+def _subsection_is_intro_only_open_list_host(subsection: IRNode, parent_path: tuple[str, ...]) -> bool:
     if subsection.kind != IRNodeKind.SUBSECTION:
         return False
     if _is_item_style_subsection(subsection):
@@ -3239,16 +3239,16 @@ def _subsection_item_num_paragraph_run(subsection: IRNode) -> tuple[list[IRNode]
 
 
 def _fold_intro_only_subsection_item_list_wrapper(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold an intro-only moment plus sibling 1..N paragraph wrapper."""
     if len(children) < 3:
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     i = 0
     while i < len(children):
@@ -3330,16 +3330,16 @@ def _fold_intro_only_subsection_item_list_wrapper(
 
 
 def _fold_section_item_subsection_run(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold a section-level item run misencoded as sibling subsections."""
     if len(children) < 3:
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     i = 0
     while i < len(children):
@@ -3542,11 +3542,11 @@ def _starts_numeric_table_note_run(table_host: IRNode, node: IRNode) -> bool:
 
 
 def _fold_table_note_subsections_into_previous_moment(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Fold synthetic table-note subsection wrappers into a table-bearing moment.
 
     Some amendment payload XML encodes one targeted moment as a table-bearing
@@ -3557,7 +3557,7 @@ def _fold_table_note_subsections_into_previous_moment(
     if len(children) < 2:
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
     i = 0
     while i < len(children):
@@ -3643,11 +3643,11 @@ def _fold_table_note_subsections_into_previous_moment(
 
 
 def _split_digit_reset_subparagraph_runs(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Split malformed paragraph-local subparagraph runs when numbering resets to a digit.
 
     Source pathology example:
@@ -3704,7 +3704,7 @@ def _split_digit_reset_subparagraph_runs(
             and next_sibling_value == reset_value + 1
         )
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for child_pos, child in enumerate(children):
         if child.kind != IRNodeKind.PARAGRAPH:
             rewritten.append(child)
@@ -3744,7 +3744,7 @@ def _split_digit_reset_subparagraph_runs(
         new_label = str(reset_node.label).strip().rstrip(".)")
         reset_num = next((gc for gc in reset_node.children if gc.kind == IRNodeKind.NUM), None)
         reset_payload = tuple(gc for gc in reset_node.children if gc.kind != IRNodeKind.NUM)
-        new_para_children: List[IRNode] = []
+        new_para_children: list[IRNode] = []
         if reset_num is not None:
             new_para_children.append(reset_num)
         new_para_children.extend(reset_payload)
@@ -3824,11 +3824,11 @@ def _find_glued_coordinator_item_split(text: str, expected_label: int) -> tuple[
 
 
 def _split_glued_coordinator_item_paragraphs(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Split a source-transport-glued item marker out of paragraph content."""
     rewritten: list[IRNode] = []
     changed = False
@@ -3975,11 +3975,11 @@ def _relabel_subsection(node: IRNode, label: int) -> IRNode:
 
 
 def _split_unnumbered_subparagraph_moment_payloads(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Split a peer moment misnested as an unnumbered subparagraph under an item.
 
     Finlex AKN sometimes places a later momentti under the final numbered kohta
@@ -4179,18 +4179,18 @@ def _is_editorial_block(node: IRNode) -> bool:
 
 
 def _strip_editorial_blocks(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Remove editorial block children, emitting an EDITORIAL_STRIP fact per removal.
 
     Strips BLOCK(name=image), BLOCK(name=note), BLOCK(name=footnote), and
     HCONTAINER(name=authorialNote).  These carry editorial apparatus, not
     enacted law text.
     """
-    kept: List[IRNode] = []
+    kept: list[IRNode] = []
     for child in children:
         if _is_editorial_block(child):
             block_name = child.attrs.get("name", "unknown")
@@ -4225,8 +4225,8 @@ _MULTI_WS_RE = re.compile(r"\s+")
 def _normalize_whitespace(
     node: IRNode,
     statute_id: str,
-    node_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
+    node_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
 ) -> IRNode:
     """Collapse multi-whitespace runs in text content to single spaces.
 
@@ -4269,7 +4269,7 @@ def _node_has_heading_child(node: IRNode) -> bool:
 
 def _attach_heading_child(node: IRNode, heading_text: str, heading_attrs: dict[str, object]) -> IRNode:
     heading = IRNode(kind=IRNodeKind.HEADING, text=heading_text, attrs=heading_attrs)
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     inserted = False
     for child in node.children:
         if not inserted and child.kind != IRNodeKind.NUM:
@@ -4288,14 +4288,14 @@ def _attach_heading_child(node: IRNode, heading_text: str, heading_attrs: dict[s
 
 
 def _hoist_cross_heading_siblings(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Attach standalone crossHeading siblings to the following structural node."""
     hoistable_kinds = {IRNodeKind.SECTION, IRNodeKind.CHAPTER, IRNodeKind.PART}
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     i = 0
     while i < len(children):
         child = children[i]
@@ -4328,16 +4328,16 @@ def _hoist_cross_heading_siblings(
 
 
 def _reparent_trailing_chapters_into_preceding_part(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Reparent trailing body-scope chapters under the immediately preceding part."""
     if not any(child.kind == IRNodeKind.PART for child in children):
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     current_part: IRNode | None = None
     current_part_index = -1
     last_chapter_key: DefaultLabelSortKey | None = None
@@ -4394,13 +4394,13 @@ def _reparent_trailing_chapters_into_preceding_part(
 
 
 def _split_intro_then_numbered_list_subsections(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
     *,
     allow_unpunctuated_list_lead: bool = False,
-) -> List[IRNode]:
+) -> list[IRNode]:
     """Split malformed subsection pairs encoded as one intro-bearing subsection.
 
     Witness family:
@@ -4415,7 +4415,7 @@ def _split_intro_then_numbered_list_subsections(
     authority for this bounded shape; punctuation is only a source encoding
     cue, not a language-specific semantic test.
     """
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
 
     shift_subsection_labels_from: int | None = None
@@ -4636,7 +4636,7 @@ def _repeated_num_content_match(node: IRNode) -> re.Match[str] | None:
 
 
 def _repeated_num_parent_label(
-    parent_path: Tuple[str, ...], spec: _RepeatedNumRecoverySpec
+    parent_path: tuple[str, ...], spec: _RepeatedNumRecoverySpec
 ) -> str:
     wanted_prefix = "paragraph:" if spec.hierarchical else "subsection:"
     parent = next(
@@ -4782,7 +4782,7 @@ def _infer_repeated_num_witness(
 
 def _has_repeated_num_content_witness(
     children: list[IRNode],
-    parent_path: Tuple[str, ...],
+    parent_path: tuple[str, ...],
 ) -> bool:
     """Return whether paragraph siblings have a complete source-order witness.
 
@@ -4809,14 +4809,14 @@ def _has_repeated_num_content_witness(
 
 
 def _recover_repeated_num_content_labels(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
     *,
     spec: _RepeatedNumRecoverySpec,
     allow_proven_dotted_peer: bool = False,
-) -> List[IRNode]:
+) -> list[IRNode]:
     """Recover one typed repeated-``<num>`` family before duplicate pruning.
 
     Paragraph runs are homogeneous at the current container.  Subparagraph
@@ -4926,11 +4926,11 @@ def _recover_repeated_num_content_labels(
 
 
 def _recover_duplicate_num_content_labels(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     allow_proven_dotted_peer = any(
         child.attrs.get("lawvm_source_normalization_rule")
         == DOTTED_NUM_IN_SUBPARAGRAPH_PEER_RULE_ATTR
@@ -4947,22 +4947,22 @@ def _recover_duplicate_num_content_labels(
 
 
 def _recover_duplicate_subnum_content_labels(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     return _recover_repeated_num_content_labels(
         children, statute_id, parent_path, facts, spec=_SUBPARAGRAPH_NUM_RECOVERY
     )
 
 
 def _detect_numbering_anomalies(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Detect non-monotonic numbering among sibling items.
 
     For each contiguous run of numbered siblings of the same kind:
@@ -5069,11 +5069,11 @@ def _detect_numbering_anomalies(
 
 
 def _reclassify_leading_unnumbered_item_intro(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Convert a malformed leading paragraph into an INTRO before an item run."""
     if len(children) < 3:
         return children
@@ -5163,8 +5163,8 @@ def _with_paragraph_label(node: IRNode, label: str) -> IRNode:
 def _repair_terminal_duplicate_item_label(
     node: IRNode,
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
 ) -> IRNode:
     """Relabel a terminal duplicate item when local list grammar proves a typo.
 
@@ -5236,8 +5236,8 @@ def _repair_terminal_duplicate_item_label(
 def _split_nonpenal_trailing_duplicate_paragraph(
     node: IRNode,
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
 ) -> IRNode:
     """Split a non-penal trailing duplicate paragraph into its own sibling subsection.
 
@@ -5253,7 +5253,7 @@ def _split_nonpenal_trailing_duplicate_paragraph(
     if len(semantic_children) < 2:
         return node
 
-    rebuilt_children: List[IRNode] = []
+    rebuilt_children: list[IRNode] = []
     changed = False
 
     for child in semantic_children:
@@ -5432,11 +5432,11 @@ def _paragraph_intro_text(para: IRNode) -> str:
 
 
 def _reparent_sub_clause_with_list_peers(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Reparent unnumbered paragraph peers that carry subparagraph children.
 
     Detects unnumbered paragraphs that:
@@ -5461,9 +5461,9 @@ def _reparent_sub_clause_with_list_peers(
 
     # Scan for unnumbered-with-subparagraphs pattern
     # We need to track the last numbered paragraph seen.
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     last_numbered_idx: int = -1
-    last_numbered_para: Optional[IRNode] = None
+    last_numbered_para: IRNode | None = None
 
     for i, child in enumerate(children):
         if child.kind != IRNodeKind.PARAGRAPH:
@@ -5632,11 +5632,11 @@ def _content_continuation_from_paragraph(paragraph: IRNode) -> tuple[IRNode, ...
 
 
 def _absorb_tail_prose_peers(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Absorb tail_prose unnumbered paragraph peers into the preceding kohta wrapUp.
 
     Detects unnumbered paragraphs that:
@@ -5661,9 +5661,9 @@ def _absorb_tail_prose_peers(
     if not has_numbered:
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     last_numbered_idx: int = -1
-    last_numbered_para: Optional[IRNode] = None
+    last_numbered_para: IRNode | None = None
 
     for child in children:
         if child.kind != IRNodeKind.PARAGRAPH:
@@ -5739,7 +5739,7 @@ def _absorb_tail_prose_peers(
             continue
 
         # Check if the preceding kohta already has a tail_prose WRAP_UP.
-        existing_tail_wu_idx: Optional[int] = None
+        existing_tail_wu_idx: int | None = None
         for ki, kc in enumerate(last_numbered_para.children):
             if kc.kind == IRNodeKind.WRAP_UP and kc.attrs.get("__tail_prose__"):
                 existing_tail_wu_idx = ki
@@ -5840,7 +5840,7 @@ def _absorb_tail_prose_peers(
 _NUM_IN_INTRO_CAPTURE_RE = re.compile(r"^\s*(\d+|[a-z])\s*([)\.])\s+(.*)$", re.DOTALL)
 
 
-def _label_to_int(label: str) -> Optional[int]:
+def _label_to_int(label: str) -> int | None:
     """Convert a digit-only label to int, or None if non-numeric."""
     try:
         return int(label)
@@ -5848,14 +5848,14 @@ def _label_to_int(label: str) -> Optional[int]:
         return None
 
 
-def _letter_to_ord(label: str) -> Optional[int]:
+def _letter_to_ord(label: str) -> int | None:
     """Convert a single lowercase letter to its ordinal (a=1, b=2, ...), or None."""
     if len(label) == 1 and label.islower():
         return ord(label) - ord("a") + 1
     return None
 
 
-def _infer_separator_from_siblings(numbered_siblings: List[IRNode]) -> str:
+def _infer_separator_from_siblings(numbered_siblings: list[IRNode]) -> str:
     """Infer the num-separator style ('N)' or 'N.') used by existing siblings."""
     for sib in numbered_siblings:
         num_child = next((c for c in sib.children if c.kind == IRNodeKind.NUM), None)
@@ -5869,11 +5869,11 @@ def _infer_separator_from_siblings(numbered_siblings: List[IRNode]) -> str:
 
 
 def _recover_num_in_intro_peers(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Recover unnumbered paragraph peers whose content begins with a leading N)/N. token.
 
     For each unnumbered PARAGRAPH child (no NUM child, no label):
@@ -5897,7 +5897,7 @@ def _recover_num_in_intro_peers(
     if not has_numbered:
         return children
 
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     changed = False
 
     for i, child in enumerate(children):
@@ -5928,11 +5928,11 @@ def _recover_num_in_intro_peers(
         remaining_text = m.group(3).strip()
 
         # Gather surrounding numbered siblings for sequence consistency check
-        prev_numbered: List[IRNode] = [
+        prev_numbered: list[IRNode] = [
             c for c in children[:i]
             if c.kind == IRNodeKind.PARAGRAPH and _paragraph_has_num_child(c)
         ]
-        next_numbered: List[IRNode] = [
+        next_numbered: list[IRNode] = [
             c for c in children[i + 1:]
             if c.kind == IRNodeKind.PARAGRAPH and _paragraph_has_num_child(c)
         ]
@@ -6025,7 +6025,7 @@ def _recover_num_in_intro_peers(
             c for c in child.children
             if c.kind not in (IRNodeKind.CONTENT, IRNodeKind.INTRO)
         ]
-        new_para_children: List[IRNode] = [
+        new_para_children: list[IRNode] = [
             IRNode(kind=IRNodeKind.NUM, text=num_text),
             leading_content,
         ]
@@ -6076,11 +6076,11 @@ def _recover_num_in_intro_peers(
 
 
 def _recover_expression_dotted_subparagraph_peers(
-    children: List[IRNode],
+    children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
-) -> List[IRNode]:
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
     """Recover one dotted paragraph peer in an expression payload.
 
     A parallel Finlex expression can retain a paragraph whose printed ordinal
@@ -6546,8 +6546,8 @@ def project_source_semantic_resolved_op(
 def _clear_parallel_payload_label_collisions(
     children: list[IRNode],
     statute_id: str,
-    parent_path: Tuple[str, ...],
-    facts: List[SourceNormalizationFact],
+    parent_path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
 ) -> list[IRNode]:
     """Clear only positional paragraph labels colliding with explicit items.
 
@@ -6660,11 +6660,11 @@ def normalize_source_ir(
     ir: IRNode,
     statute_id: str,
     *,
-    _parent_path: Optional[Tuple[str, ...]] = None,
+    _parent_path: tuple[str, ...] | None = None,
     allow_dotted_paragraph_subsection_promotion: bool = True,
     preserve_explicit_subsection_boundaries: bool = False,
     profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
-) -> Tuple[IRNode, List[SourceNormalizationFact]]:
+) -> tuple[IRNode, list[SourceNormalizationFact]]:
     """Apply source normalization to an already-parsed IR tree.
 
     This is a separate phase from XML parsing (``fi_xml_to_ir_node``).  It
@@ -6730,8 +6730,8 @@ def normalize_source_ir(
             "profile must be SourceNormalizationProfile; "
             f"got {type(profile).__name__}"
         )
-    parent_path: Tuple[str, ...] = _parent_path if _parent_path is not None else ()
-    facts: List[SourceNormalizationFact] = []
+    parent_path: tuple[str, ...] = _parent_path if _parent_path is not None else ()
+    facts: list[SourceNormalizationFact] = []
 
     current_path = parent_path + (_node_path_label(ir),)
     # Step 0: section-local shape repair before child recursion.
@@ -6739,7 +6739,7 @@ def normalize_source_ir(
     # Some malformed section shapes must be split before subsection-local
     # numbering cleanup runs; otherwise the child subsection loses real items as
     # apparent duplicates before the moment boundary is restored.
-    initial_children: List[IRNode] = list(ir.children)
+    initial_children: list[IRNode] = list(ir.children)
     if ir.kind == IRNodeKind.SECTION and allow_dotted_paragraph_subsection_promotion:
         initial_children = _promote_dotted_paragraph_subsections(
             initial_children, statute_id, current_path, facts
@@ -6814,7 +6814,7 @@ def normalize_source_ir(
         )
 
     # Step 1: recurse into children first (bottom-up), collecting child facts.
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     children_changed = False
     for child in initial_children:
         normalized_child, child_facts = normalize_source_ir(

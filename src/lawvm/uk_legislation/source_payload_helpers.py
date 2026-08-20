@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import re
 from lxml import etree as ET
-from typing import Any, Callable, Optional
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.core.ir import IRNodeKind, LegalAddress
 from lawvm.uk_legislation.addressing import (
@@ -32,7 +33,7 @@ UK_NONADDRESSABLE_SCHEDULE_PART_INSERT_TARGET_RULE_ID = (
 def infer_source_payload_from_target(
     *,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     effect_id: str,
     use_metadata_fallback: bool,
 ) -> dict[str, Any]:
@@ -45,9 +46,9 @@ def infer_source_payload_from_target(
     schedule_paragraph = None
     schedule_subparagraph = None
     schedule_items: list[str] = []
-    target_subsection: Optional[str] = None
-    target_subparagraph: Optional[str] = None
-    target_item: Optional[str] = None
+    target_subsection: str | None = None
+    target_subparagraph: str | None = None
+    target_item: str | None = None
     if container == "schedule":
         schedule_levels = _schedule_target_levels(target)
         schedule_paragraph = schedule_levels.paragraph
@@ -187,7 +188,7 @@ def _inserted_section_p1group_heading_text(
     actual_el: ET._Element,
     extracted_el: ET._Element,
     target: LegalAddress,
-) -> Optional[str]:
+) -> str | None:
     """Return a source-owned P1group title for an inserted provision payload.
 
     UK affecting XML often encodes an inserted section as:
@@ -245,11 +246,11 @@ def _prepend_inserted_section_heading_carrier(
 
 
 def _flat_p1para_schedule_paragraph_insert_payload(
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     target: LegalAddress,
     *,
     fallback_target_eid: Callable[[LegalAddress], str],
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Return a source-owned paragraph payload from a flat BlockAmendment/P1para.
 
     Some UK affecting XML encodes ``after paragraph X insert`` payloads as a

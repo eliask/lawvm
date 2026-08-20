@@ -9,7 +9,7 @@ Correctness story under test:
   - default-off human output is byte-identical to the pre-feature renderer.
 """
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 import io
 import json

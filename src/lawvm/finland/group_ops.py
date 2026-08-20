@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, replace as dc_replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, Dict, List, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -49,8 +49,8 @@ _ITEM_TARGET_ALPHA_RE = re.compile(r"[a-z]", flags=re.I)
 
 
 def normalize_group_ops_for_repeal_reenact(
-    group_ops: List[AmendmentOp],
-) -> List[AmendmentOp]:
+    group_ops: list[AmendmentOp],
+) -> list[AmendmentOp]:
     """Collapse a REPEAL + non-repeal group into a single REPLACE op.
 
     Only applies when there is exactly one whole-section repeal and other ops
@@ -114,8 +114,8 @@ class BodyRootReplaceGroupRemap:
 def remap_body_root_replace_group_before_terminal_voimaantulo(
     target_ctx: TargetContext,
     lookups: ReplayLookups,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
 ) -> BodyRootReplaceGroupRemap:
     """Turn malformed body-root ``REPLACE 4 §`` into ``INSERT 3a §`` before terminal voimaantulo.
 
@@ -132,13 +132,13 @@ def remap_body_root_replace_group_before_terminal_voimaantulo(
     target_norm = target_ctx.target_norm
     target_chapter = target_ctx.target_chapter
 
-    def _heading_text(node: Optional[IRNode]) -> str:
+    def _heading_text(node: IRNode | None) -> str:
         if node is None:
             return ""
         heading = next((c for c in node.children if c.kind == IRNodeKind.HEADING), None)
         return " ".join(irnode_to_text(heading).split()).strip().lower() if heading is not None else ""
 
-    def _next_letter_label(label: str) -> Optional[str]:
+    def _next_letter_label(label: str) -> str | None:
         norm = _norm_num_token(label)
         m = re.fullmatch(r"(\d+)([a-z]?)", norm)
         if not m:
@@ -254,7 +254,7 @@ class CompiledOpTargetScope:
         )
 
 
-def _item_target_sort_key(item: Optional[str]) -> tuple[int, int, str]:
+def _item_target_sort_key(item: str | None) -> tuple[int, int, str]:
     """Natural sort key for Finland item labels within one subsection.
 
     Keeps legal insertion order stable for targets like ``5a``, ``5b``, ``9``,
@@ -340,8 +340,8 @@ def _op_apply_sort_key(op: AmendmentOp) -> tuple[int, tuple[int, int, str]]:
 
 def sort_group_ops_for_apply(
     target_ctx: TargetContext,
-    group_ops: List[AmendmentOp],
-) -> List[AmendmentOp]:
+    group_ops: list[AmendmentOp],
+) -> list[AmendmentOp]:
     """Sort *group_ops* so that INSERT ops land after REPLACEs when needed.
 
     Reads from ``target_ctx.live_node`` to inspect subsection children.
@@ -455,7 +455,7 @@ def sort_group_ops_for_apply(
 
 
 def mixed_subsection_group_requires_insert_first(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     target_ctx: TargetContext,
 ) -> bool:
     """Return true when mixed subsection ops become valid only after inserts."""
@@ -548,7 +548,7 @@ def mixed_subsection_group_requires_insert_first(
     return False
 
 
-def stabilize_insert_order(ops: List[AmendmentOp], target_ctx: TargetContext) -> List[AmendmentOp]:
+def stabilize_insert_order(ops: list[AmendmentOp], target_ctx: TargetContext) -> list[AmendmentOp]:
     """Stabilize mixed subsection apply order using the live target snapshot."""
     subsec_inserts = [
         o
@@ -640,8 +640,8 @@ def stabilize_insert_order(ops: List[AmendmentOp], target_ctx: TargetContext) ->
 
 
 def append_compiled_group_ops(
-    compiled_ops_out: Optional[List[Dict[str, object]]],
-    resolved_ops: List[ResolvedOp],
+    compiled_ops_out: list[dict[str, object]] | None,
+    resolved_ops: list[ResolvedOp],
 ) -> None:
     """Append *resolved_ops* as serialised dicts into *compiled_ops_out* (in-place)."""
     if compiled_ops_out is None:
@@ -649,7 +649,7 @@ def append_compiled_group_ops(
     for rop in resolved_ops:
         sequence = len(compiled_ops_out) + 1
         target_scope = CompiledOpTargetScope.from_resolved_op(rop)
-        row: Dict[str, object] = {
+        row: dict[str, object] = {
             "sequence": sequence,
             "op_id": rop.op_id or "",
             "action": rop.resolved_action_type.lower(),

@@ -26,7 +26,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence, cast
+from typing import cast
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.evidence_contracts import (
     CorpusFindingEvidenceRow,

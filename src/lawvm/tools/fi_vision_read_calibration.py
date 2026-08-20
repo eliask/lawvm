@@ -46,7 +46,8 @@ import io
 import json
 import statistics
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING
+from collections.abc import Callable, Sequence
 
 from lawvm.core.source_document.anchors import BBox
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
@@ -75,7 +76,7 @@ _SYSTEM_PROMPT = (
 )
 
 #: The USER prompt variants (the ``prompt`` config axis).
-PROMPT_VARIANTS: Dict[str, str] = {
+PROMPT_VARIANTS: dict[str, str] = {
     "minimal_transcribe": "Transcribe this image verbatim.",
     "line_by_line": (
         "Transcribe every line of text in this image verbatim, in reading order, one "
@@ -109,7 +110,7 @@ class PageTextLine:
 
     text: str
     bbox: BBox
-    word_gap_x: Tuple[float, ...]
+    word_gap_x: tuple[float, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,20 +124,20 @@ class GTItem:
     he_id: str
     page_index: int
     kind: str  # "line" | "band" | "page"
-    bbox: Optional[BBox]  # None ⇒ whole page
+    bbox: BBox | None  # None ⇒ whole page
     text: str
-    lines: Tuple[PageTextLine, ...]  # constituent lines (for reflow/aspect geometry)
+    lines: tuple[PageTextLine, ...]  # constituent lines (for reflow/aspect geometry)
     render_page: int = 0
 
 
-def _median_char_height(boxes: Sequence[Tuple[float, float, float, float]]) -> float:
+def _median_char_height(boxes: Sequence[tuple[float, float, float, float]]) -> float:
     heights = [t - b for (l, b, r, t) in boxes if t > b]
     return statistics.median(heights) if heights else 0.0
 
 
 def _line_word_gaps(
-    char_boxes: Sequence[Tuple[float, float, float, float]],
-) -> Tuple[float, ...]:
+    char_boxes: Sequence[tuple[float, float, float, float]],
+) -> tuple[float, ...]:
     """PDF-point x centres of the inter-word gaps in a line (from its char boxes).
 
     A gap is a horizontal run of whitespace between two glyph boxes wider than ~0.3× the
@@ -150,14 +151,14 @@ def _line_word_gaps(
     if ch <= 0:
         return ()
     threshold = 0.25 * ch
-    gaps: List[float] = []
+    gaps: list[float] = []
     for (l0, b0, r0, t0), (l1, b1, r1, t1) in zip(ink, ink[1:], strict=False):
         if l1 - r0 > threshold:
             gaps.append((r0 + l1) / 2.0)
     return tuple(gaps)
 
 
-def extract_page_lines(pdf_bytes: bytes, page_index: int) -> Tuple[PageTextLine, ...]:
+def extract_page_lines(pdf_bytes: bytes, page_index: int) -> tuple[PageTextLine, ...]:
     """Reading-order text lines (+ geometry + word gaps) of a born-digital page.
 
     Uses the pypdfium2 textpage rect API — ``count_rects`` / ``get_rect`` gives each
@@ -180,7 +181,7 @@ def extract_page_lines(pdf_bytes: bytes, page_index: int) -> Tuple[PageTextLine,
                 except (AttributeError, TypeError, ValueError):
                     return ()
                 # All glyph boxes once (flip y into bottom-left origin already native).
-                char_boxes: List[Tuple[float, float, float, float]] = []
+                char_boxes: list[tuple[float, float, float, float]] = []
                 try:
                     nchars = int(tp.count_chars())
                     for i in range(nchars):
@@ -191,7 +192,7 @@ def extract_page_lines(pdf_bytes: bytes, page_index: int) -> Tuple[PageTextLine,
                                 char_boxes.append((l, b, r, t))
                 except (AttributeError, TypeError, ValueError, IndexError):
                     char_boxes = []
-                rows: List[PageTextLine] = []
+                rows: list[PageTextLine] = []
                 for i in range(count):
                     try:
                         left, bottom, right, top = tp.get_rect(i)
@@ -247,7 +248,7 @@ def page_is_corrupt(lines: Sequence[PageTextLine]) -> bool:
     return is_pervasively_garbled(joined)
 
 
-def band_bbox(lines: Sequence[PageTextLine]) -> Optional[BBox]:
+def band_bbox(lines: Sequence[PageTextLine]) -> BBox | None:
     """Union bbox of a run of lines (None if empty)."""
     if not lines:
         return None
@@ -264,10 +265,10 @@ def build_gt_items(
     page_index: int,
     lines: Sequence[PageTextLine],
     *,
-    render_page: Optional[int] = None,
+    render_page: int | None = None,
     lines_per_page: int = 3,
     band_sizes: Sequence[int] = (2, 4, 8),
-) -> List[GTItem]:
+) -> list[GTItem]:
     """Build validated LINE / BAND / PAGE scoring units from a page's clean lines.
 
     LINE items are ``lines_per_page`` evenly-spaced substantial lines; BAND items are
@@ -276,7 +277,7 @@ def build_gt_items(
     unclean line is dropped (never scored against dirty GT)."""
     rp = page_index if render_page is None else render_page
     clean = [ln for ln in lines if is_gt_text_clean(ln.text)]
-    items: List[GTItem] = []
+    items: list[GTItem] = []
     # LINE items — prefer WIDE, MULTI-WORD prose lines (the thin-strip / reflow aspect
     # question): substantial, and ranked by word-gap count then pixel width so the picks are
     # realistic wide lines (not a single long compound), letting the reflow/tile aspects apply.
@@ -309,7 +310,7 @@ def build_gt_items(
 # --------------------------------------------------------------------------- #
 
 
-def _norm_words(text: str) -> List[str]:
+def _norm_words(text: str) -> list[str]:
     return dehyphenate(text).lower().split()
 
 
@@ -335,7 +336,7 @@ def hallucination_rate(gold: str, hyp: str) -> float:
     return absent / len(h)
 
 
-def summarize(values: Sequence[float]) -> Dict[str, float]:
+def summarize(values: Sequence[float]) -> dict[str, float]:
     """Distribution summary (median / p90 / max / mean / n) — never a bare mean."""
     xs = sorted(values)
     n = len(xs)
@@ -408,7 +409,7 @@ def pad_to_square(pil: "PILImage", background: int = 255) -> "PILImage":
     return canvas
 
 
-def reflow_cut_pixels(line: PageTextLine, scale: float, k: int) -> Optional[List[int]]:
+def reflow_cut_pixels(line: PageTextLine, scale: float, k: int) -> list[int] | None:
     """The ``k-1`` reflow cut x-pixels (snapped to WORD GAPS), or None if not cuttable.
 
     Ideal cuts sit at ``i/k`` of the line width; each is SNAPPED to the nearest text-layer
@@ -425,7 +426,7 @@ def reflow_cut_pixels(line: PageTextLine, scale: float, k: int) -> Optional[List
     gap_px = [g for g in gap_px if 0 < g < int(width_pt * scale)]
     if len(gap_px) < k - 1:
         return None
-    cuts: List[int] = []
+    cuts: list[int] = []
     for i in range(1, k):
         ideal = int((i / k) * width_pt * scale)
         nearest = min(gap_px, key=lambda g: abs(g - ideal))
@@ -461,7 +462,7 @@ def reflow_stack(line_pil: "PILImage", cut_px: Sequence[int], gap_px: int, backg
     return canvas
 
 
-def overlap_tiles(line_pil: "PILImage", n: int, overlap_frac: float = 0.15) -> List["PILImage"]:
+def overlap_tiles(line_pil: "PILImage", n: int, overlap_frac: float = 0.15) -> list["PILImage"]:
     """Split a wide line into ``n`` horizontally-overlapping tiles (aspect ``overlap_tiles``).
 
     Each tile is read independently and the reads are concatenated by the runner. The
@@ -472,7 +473,7 @@ def overlap_tiles(line_pil: "PILImage", n: int, overlap_frac: float = 0.15) -> L
         return [line_pil]
     step = w / n
     ov = int(step * overlap_frac)
-    tiles: List["PILImage"] = []
+    tiles: list["PILImage"] = []
     for i in range(n):
         left = max(0, int(i * step) - ov)
         right = min(w, int((i + 1) * step) + ov)
@@ -535,7 +536,7 @@ class PngReadCache:
 
         self._store = RecoveredTextStore(path)
 
-    def get(self, img_sha: str, fingerprint: str) -> Optional[str]:
+    def get(self, img_sha: str, fingerprint: str) -> str | None:
         return self._store.get(img_sha, 0, fingerprint)
 
     def put(self, img_sha: str, fingerprint: str, text: str) -> None:
@@ -593,7 +594,7 @@ def call_vision_backend(
 
 def make_read_fn(
     *,
-    cache: Optional[PngReadCache],
+    cache: PngReadCache | None,
     model: str,
     base_url: str,
     live: bool,
@@ -622,14 +623,14 @@ def make_read_fn(
 # --------------------------------------------------------------------------- #
 
 #: Crop level → constituent GT item kind.
-CROP_KINDS: Dict[str, str] = {
+CROP_KINDS: dict[str, str] = {
     "full_page": "page",
     "band_8_lines": "band",
     "band_4_lines": "band",
     "band_2_lines": "band",
     "single_line": "line",
 }
-_CROP_BAND_SIZE: Dict[str, int] = {"band_8_lines": 8, "band_4_lines": 4, "band_2_lines": 2}
+_CROP_BAND_SIZE: dict[str, int] = {"band_8_lines": 8, "band_4_lines": 4, "band_2_lines": 2}
 
 
 @dataclass(frozen=True, slots=True)
@@ -652,11 +653,11 @@ class Config:
 def _render_item_images(
     item: GTItem,
     cfg: Config,
-    page_pil_cache: Dict[Tuple[int, float], "PILImage"],
+    page_pil_cache: dict[tuple[int, float], "PILImage"],
     page_h: float,
     pdf_bytes: bytes,
     scale: float,
-) -> Tuple[List[bytes], Optional[str]]:
+) -> tuple[list[bytes], str | None]:
     """Render an item under a config into a list of PNGs (usually 1), + an optional failure note.
 
     Returns ``([], note)`` when the render/aspect cannot be produced (e.g. reflow with too
@@ -718,7 +719,7 @@ class ItemResult:
     cer: float
     wer: float
     halluc: float
-    agreement: Optional[float]  # mean pairwise 1-CER across witnesses (multi-read only)
+    agreement: float | None  # mean pairwise 1-CER across witnesses (multi-read only)
     n_reads: int
     read_text: str
     note: str
@@ -728,7 +729,7 @@ def _pairwise_agreement(reads: Sequence[str]) -> float:
     """Mean pairwise agreement (1 - CER) across witnesses (1.0 = identical)."""
     if len(reads) < 2:
         return 1.0
-    sims: List[float] = []
+    sims: list[float] = []
     for i in range(len(reads)):
         for j in range(i + 1, len(reads)):
             sims.append(1.0 - char_error_rate(reads[i], reads[j]))
@@ -753,13 +754,13 @@ def score_item(
     item: GTItem,
     cfg: Config,
     read_fn: ReadFn,
-    page_pil_cache: Dict[Tuple[int, float], "PILImage"],
+    page_pil_cache: dict[tuple[int, float], "PILImage"],
     page_h: float,
     pdf_bytes: bytes,
 ) -> ItemResult:
     """Render → read (single or multi-witness) → score one item under one config."""
     # Independence source → the per-witness (scale, seed) tuples.
-    witnesses: List[Tuple[float, int]] = []
+    witnesses: list[tuple[float, int]] = []
     n = max(1, cfg.n_reads)
     if cfg.independence == "scale" and n > 1:
         base = cfg.scale
@@ -770,8 +771,8 @@ def score_item(
     else:
         witnesses = [(cfg.scale, 1) for _ in range(n)]
 
-    reads: List[str] = []
-    notes: List[str] = []
+    reads: list[str] = []
+    notes: list[str] = []
     for (scale, seed) in witnesses:
         pngs, note = _render_item_images(
             item, cfg, page_pil_cache, page_h, pdf_bytes, scale
@@ -806,7 +807,7 @@ def score_item(
     )
 
 
-def items_for_config(cfg: Config, items_by_kind: Dict[str, List[GTItem]]) -> List[GTItem]:
+def items_for_config(cfg: Config, items_by_kind: dict[str, list[GTItem]]) -> list[GTItem]:
     """The GT items a config applies to (crop level → kind, with band-size filtering)."""
     kind = CROP_KINDS.get(cfg.crop, "line")
     pool = items_by_kind.get(kind, [])
@@ -821,13 +822,13 @@ def items_for_config(cfg: Config, items_by_kind: Dict[str, List[GTItem]]) -> Lis
 # Default config grid (one variable isolated per cell; the rest at baseline).    #
 # --------------------------------------------------------------------------- #
 
-def default_grid() -> List[Config]:
+def default_grid() -> list[Config]:
     """The isolated-axis config grid (§ A/B/C of the calibration mission).
 
     Each cell varies ONE axis and holds the rest at the baseline (single-line crop, scale 3,
     minimal prompt, temp 0, one read), so a difference in the scored distribution is
     attributable to that axis alone."""
-    grid: List[Config] = []
+    grid: list[Config] = []
     # A. RENDER — scale sweep (single-line baseline).
     for s in (1.5, 2.0, 2.5, 3.0, 4.0, 5.0):
         grid.append(Config(name=f"scale_{s}", variable="scale", scale=s))
@@ -869,27 +870,27 @@ class ConfigSummary:
     variable: str
     n_items: int
     failures: int
-    cer: Dict[str, float]
-    wer: Dict[str, float]
-    halluc: Dict[str, float]
+    cer: dict[str, float]
+    wer: dict[str, float]
+    halluc: dict[str, float]
 
 
 @dataclass
 class SweepResult:
     """Folded sweep output: per-item rows + per-config distributions + agreement correlation."""
 
-    rows: List[ItemResult] = field(default_factory=list)
-    per_config: Dict[str, ConfigSummary] = field(default_factory=dict)
-    agreement_correlation: Optional[float] = None
-    sanity_floor_ok: Optional[bool] = None
+    rows: list[ItemResult] = field(default_factory=list)
+    per_config: dict[str, ConfigSummary] = field(default_factory=dict)
+    agreement_correlation: float | None = None
+    sanity_floor_ok: bool | None = None
     sanity_floor_detail: str = ""
 
 
-def _fold_per_config(rows: Sequence[ItemResult]) -> Dict[str, ConfigSummary]:
-    by: Dict[str, List[ItemResult]] = {}
+def _fold_per_config(rows: Sequence[ItemResult]) -> dict[str, ConfigSummary]:
+    by: dict[str, list[ItemResult]] = {}
     for r in rows:
         by.setdefault(r.config, []).append(r)
-    out: Dict[str, ConfigSummary] = {}
+    out: dict[str, ConfigSummary] = {}
     for name, rs in by.items():
         out[name] = ConfigSummary(
             config=name,
@@ -903,13 +904,13 @@ def _fold_per_config(rows: Sequence[ItemResult]) -> Dict[str, ConfigSummary]:
     return out
 
 
-def _agreement_vs_error_corr(rows: Sequence[ItemResult]) -> Optional[float]:
+def _agreement_vs_error_corr(rows: Sequence[ItemResult]) -> float | None:
     """Pearson correlation of (agreement, CER) over multi-read rows (want strongly NEGATIVE).
 
     A strong negative correlation = high multi-read agreement PREDICTS low error (the
     Lane-1b non-masking premise: consensus is a real signal, not self-agreeing garbage)."""
-    ag: List[float] = []
-    ce: List[float] = []
+    ag: list[float] = []
+    ce: list[float] = []
     for r in rows:
         if r.agreement is not None:
             ag.append(r.agreement)
@@ -923,20 +924,20 @@ def _agreement_vs_error_corr(rows: Sequence[ItemResult]) -> Optional[float]:
 
 
 def run_sweep(
-    items_by_kind: Dict[str, List[GTItem]],
+    items_by_kind: dict[str, list[GTItem]],
     configs: Sequence[Config],
     read_fn: ReadFn,
-    pdf_by_page: Dict[int, bytes],
-    page_heights: Dict[int, float],
+    pdf_by_page: dict[int, bytes],
+    page_heights: dict[int, float],
     *,
-    row_sink: Optional[Callable[[ItemResult], None]] = None,
+    row_sink: Callable[[ItemResult], None] | None = None,
 ) -> SweepResult:
     """Run the config grid over the GT items, emitting per-item rows + folded distributions.
 
     ``pdf_by_page`` maps page_index → the PDF bytes it belongs to (so a multi-HE corpus
     renders the right document). ``row_sink`` streams each row (e.g. to JSONL) as it lands."""
-    page_pil_cache: Dict[Tuple[int, float], "PILImage"] = {}
-    rows: List[ItemResult] = []
+    page_pil_cache: dict[tuple[int, float], "PILImage"] = {}
+    rows: list[ItemResult] = []
     for cfg in configs:
         for item in items_for_config(cfg, items_by_kind):
             pdf_bytes = pdf_by_page[item.page_index]
@@ -957,7 +958,7 @@ def run_sweep(
     return result
 
 
-def row_to_dict(r: ItemResult) -> Dict[str, object]:
+def row_to_dict(r: ItemResult) -> dict[str, object]:
     return {
         "config": r.config,
         "variable": r.variable,
@@ -986,7 +987,7 @@ def load_corpus_items(
     seed: int,
     max_pages: int = 12,
     lines_per_page: int = 3,
-) -> Tuple[Dict[str, List[GTItem]], Dict[int, bytes], Dict[int, float]]:
+) -> tuple[dict[str, list[GTItem]], dict[int, bytes], dict[int, float]]:
     """Sample K clean born-digital HE pages → validated GT items (live path).
 
     Skips corrupt-font pages (pervasive garble) and pages with too little clean text. Returns
@@ -997,9 +998,9 @@ def load_corpus_items(
     from farchive import Farchive
 
     units = enumerate_he_units(farchive, sample=sample, seed=seed)
-    items_by_kind: Dict[str, List[GTItem]] = {"line": [], "band": [], "page": []}
-    pdf_by_page: Dict[int, bytes] = {}
-    page_heights: Dict[int, float] = {}
+    items_by_kind: dict[str, list[GTItem]] = {"line": [], "band": [], "page": []}
+    pdf_by_page: dict[int, bytes] = {}
+    page_heights: dict[int, float] = {}
     gp = 0  # global page index
     fa = Farchive(farchive)
     try:
@@ -1036,7 +1037,7 @@ def load_corpus_items(
 
 
 def _rank_report(result: SweepResult) -> str:
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("# fi-vision-read-calibration")
     lines.append("")
     lines.append(f"sanity_floor: {result.sanity_floor_ok}  ({result.sanity_floor_detail})")

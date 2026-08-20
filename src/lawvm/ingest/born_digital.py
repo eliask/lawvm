@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
 from lawvm.core.source_document.ir import (
@@ -142,10 +142,10 @@ class GeomFallbackRegion:
     ``reason`` is a short closed tag (``table_grid`` / ``no_geometry``).
     """
 
-    node_path: Tuple[int, ...]
+    node_path: tuple[int, ...]
     reason: str
-    bbox: Optional[BBox]
-    line_indexes: Tuple[int, ...]
+    bbox: BBox | None
+    line_indexes: tuple[int, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,8 +159,8 @@ class _GeomRegion:
     """
 
     kind: SourceDocumentNodeKind
-    line_indexes: Tuple[int, ...] = ()
-    image: Optional[EmbeddedImage] = None
+    line_indexes: tuple[int, ...] = ()
+    image: EmbeddedImage | None = None
     low_confidence: bool = False
     reason: str = ""
 
@@ -176,7 +176,7 @@ class BornDigitalPage:
     """
 
     simulacrum: PageSimulacrum
-    fallbacks: Tuple[GeomFallbackRegion, ...] = ()
+    fallbacks: tuple[GeomFallbackRegion, ...] = ()
 
 
 # --------------------------------------------------------------------------- #
@@ -192,7 +192,7 @@ def _col_of(line: PageLine, page_width: float) -> int:
     return 1 if x_centre > page_width / 2.0 else 0
 
 
-def _column_ordered_indexes(page_elements: PageElements) -> List[int]:
+def _column_ordered_indexes(page_elements: PageElements) -> list[int]:
     """Reading-order page-line indexes, regrouped left-then-right for a 2-column page.
 
     A single-column page keeps the pdfium reading order (``page_lines`` order). A
@@ -280,7 +280,7 @@ def _paragraph_breaks_before(prev: PageLine, cur: PageLine, median_h: float) -> 
     return False
 
 
-def _segment_lines(page_elements: PageElements, ordered: Sequence[int]) -> List[_GeomRegion]:
+def _segment_lines(page_elements: PageElements, ordered: Sequence[int]) -> list[_GeomRegion]:
     """Classify + segment the ordered page lines into flat governed regions.
 
     Headings become one-line HEADING regions; leading-list-marker lines become ITEM
@@ -290,9 +290,9 @@ def _segment_lines(page_elements: PageElements, ordered: Sequence[int]) -> List[
     """
     lines = page_elements.page_lines
     median_h = _median_line_height(lines)
-    regions: List[_GeomRegion] = []
-    buf: List[int] = []
-    buf_kind: Optional[SourceDocumentNodeKind] = None
+    regions: list[_GeomRegion] = []
+    buf: list[int] = []
+    buf_kind: SourceDocumentNodeKind | None = None
 
     def _flush() -> None:
         nonlocal buf, buf_kind
@@ -301,7 +301,7 @@ def _segment_lines(page_elements: PageElements, ordered: Sequence[int]) -> List[
         buf = []
         buf_kind = None
 
-    prev_idx: Optional[int] = None
+    prev_idx: int | None = None
     for idx in ordered:
         if idx >= len(lines):
             continue
@@ -342,7 +342,7 @@ def _segment_lines(page_elements: PageElements, ordered: Sequence[int]) -> List[
 
 def _mark_table_candidates(
     page_elements: PageElements, regions: Sequence[_GeomRegion]
-) -> List[_GeomRegion]:
+) -> list[_GeomRegion]:
     """Flag PARAGRAPH regions that are dense numeric-heavy runs as table candidates.
 
     Whole-line bboxes carry no intra-line column geometry, so a genuine table's grid
@@ -352,7 +352,7 @@ def _mark_table_candidates(
     route it to a vision structure confirm. The text is UNTOUCHED (still faithful).
     """
     lines = page_elements.page_lines
-    out: List[_GeomRegion] = []
+    out: list[_GeomRegion] = []
     for reg in regions:
         if (
             reg.kind is not SourceDocumentNodeKind.PARAGRAPH
@@ -384,9 +384,9 @@ def _mark_table_candidates(
 # --------------------------------------------------------------------------- #
 
 
-def _region_bbox(page_elements: PageElements, line_indexes: Sequence[int]) -> Optional[BBox]:
-    xs: List[float] = []
-    ys: List[float] = []
+def _region_bbox(page_elements: PageElements, line_indexes: Sequence[int]) -> BBox | None:
+    xs: list[float] = []
+    ys: list[float] = []
     for i in line_indexes:
         if i < len(page_elements.page_lines):
             b = page_elements.page_lines[i].bbox
@@ -410,10 +410,10 @@ def _region_text(page_elements: PageElements, line_indexes: Sequence[int]) -> st
 def _geom_metadata(
     text: str,
     *,
-    first_line: Optional[PageLine],
-    col: Optional[int],
+    first_line: PageLine | None,
+    col: int | None,
     y_order: int,
-    band_count: Optional[int],
+    band_count: int | None,
     furniture: bool,
 ) -> NodeMetadata:
     """Deterministic ``NodeMetadata`` for a geom node — geometry + string cues + typo.
@@ -466,8 +466,8 @@ def _lower_region(
     recurrence: Mapping[str, int],
     page_count: int,
     col_by_index: Mapping[int, int],
-    y_counter: List[int],
-) -> Tuple[SourceDocumentNode, Optional[Tuple[str, Optional[BBox], Tuple[int, ...]]]]:
+    y_counter: list[int],
+) -> tuple[SourceDocumentNode, tuple[str, BBox | None, tuple[int, ...]] | None]:
     """Lower one geom region → a metadata-annotated ``SourceDocumentNode`` (+ a fallback).
 
     Returns the node plus an optional ``(reason, bbox, line_indexes)`` when the
@@ -489,7 +489,7 @@ def _lower_region(
         meta = _geom_metadata(
             "", first_line=None, col=None, y_order=y_order, band_count=None, furniture=False
         )
-        attrs: Dict[str, str] = dict(encode_metadata(meta))
+        attrs: dict[str, str] = dict(encode_metadata(meta))
         attrs.update(
             {
                 "image_digest": el.digest,
@@ -577,7 +577,7 @@ def born_digital_page(
     page_num: int,
     page_elements: PageElements,
     *,
-    recurrence: Optional[Mapping[str, int]] = None,
+    recurrence: Mapping[str, int] | None = None,
     page_count: int = 1,
     assurance: AssuranceTier = AssuranceTier.SINGLE_WITNESS,
 ) -> BornDigitalPage:
@@ -594,7 +594,7 @@ def born_digital_page(
     rec = recurrence if recurrence is not None else {}
 
     ordered = _column_ordered_indexes(page_elements)
-    col_by_index: Dict[int, int] = {
+    col_by_index: dict[int, int] = {
         i: _col_of(page_elements.page_lines[i], page_elements.page_width)
         for i in range(len(page_elements.page_lines))
         if page_elements.page_lines[i].bbox is not None
@@ -605,8 +605,8 @@ def born_digital_page(
         regions.append(_GeomRegion(kind=SourceDocumentNodeKind.IMAGE_REGION, image=img))
 
     y_counter = [0]
-    nodes: List[SourceDocumentNode] = []
-    fallbacks: List[GeomFallbackRegion] = []
+    nodes: list[SourceDocumentNode] = []
+    fallbacks: list[GeomFallbackRegion] = []
     for reg in regions:
         node, fallback = _lower_region(
             reg,
@@ -668,10 +668,10 @@ def build_born_digital_simulacra(
     manifestation,
     page_element_producer,
     *,
-    page_count: Optional[int] = None,
+    page_count: int | None = None,
     max_pages: int = 5000,
     min_chars: int = _BORN_DIGITAL_MIN_CHARS_PER_PAGE,
-) -> Tuple[Optional[BornDigitalPage], ...]:
+) -> tuple[BornDigitalPage | None, ...]:
     """Geom-lane simulacra for a manifestation — ``None`` for a non-born-digital page.
 
     Runs the recurrence pre-pass over ALL pages (whole-doc furniture affordance),
@@ -680,7 +680,7 @@ def build_born_digital_simulacra(
     caller routes it to the vision lane. Pure + deterministic — no model, no network.
     """
     limit = min(page_count if page_count is not None else 10_000, max_pages)
-    all_elements: List[PageElements] = []
+    all_elements: list[PageElements] = []
     idx = 0
     while idx < limit:
         pe = page_element_producer.page_elements(manifestation.source_bytes, idx + 1)
@@ -690,7 +690,7 @@ def build_born_digital_simulacra(
         idx += 1
     recurrence = band_recurrence_map(all_elements)
     total = len(all_elements)
-    out: List[Optional[BornDigitalPage]] = []
+    out: list[BornDigitalPage | None] = []
     for i, pe in enumerate(all_elements):
         if not page_is_born_digital(pe, min_chars=min_chars):
             out.append(None)
@@ -710,9 +710,9 @@ def build_born_digital_simulacra(
 def census_born_digital_coverage(
     manifestation,
     page_elements: Sequence[PageElements],
-    born_pages: Sequence[Optional[BornDigitalPage]],
+    born_pages: Sequence[BornDigitalPage | None],
     *,
-    recurrence: Optional[Mapping[str, int]] = None,
+    recurrence: Mapping[str, int] | None = None,
 ):
     """OPT-IN omission verify pass over the born-digital lane's output (ADDITIVE).
 

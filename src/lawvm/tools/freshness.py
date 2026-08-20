@@ -30,7 +30,7 @@ import urllib.request
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Protocol, cast
+from typing import Protocol, cast
 
 from lxml import etree
 
@@ -215,7 +215,7 @@ def _discover_pit_versions_fallback(year: str, num: str) -> list[str]:
     return sorted(set(versions))
 
 
-def _fetch_pit_xml_fallback(year: str, num: str, pit_version: str) -> Optional[bytes]:
+def _fetch_pit_xml_fallback(year: str, num: str, pit_version: str) -> bytes | None:
     """Fetch PIT XML from opendata.finlex.fi. Returns bytes or None."""
     url = (
         f"https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/"
@@ -285,7 +285,7 @@ def _finlex_html_url(sid: str) -> str:
     return f"https://www.finlex.fi/fi/laki/ajantasa/{year}/{year}{int(base_num):04d}"
 
 
-def _fetch_html_raw(url: str, timeout: int = 20) -> Optional[bytes]:
+def _fetch_html_raw(url: str, timeout: int = 20) -> bytes | None:
     """Fetch HTML bytes using a realistic User-Agent. Returns None on failure."""
     req = urllib.request.Request(url, headers={"User-Agent": _UA})
     try:
@@ -414,7 +414,7 @@ def _classify(rec: FreshnessRecord) -> str:
 # Corpus loading
 # ---------------------------------------------------------------------------
 
-def _load_corpus(corpus_path: Optional[str] = None) -> list[str]:
+def _load_corpus(corpus_path: str | None = None) -> list[str]:
     """Load statute IDs from CSV. Returns list of IDs."""
     if corpus_path:
         p = Path(corpus_path)
@@ -438,7 +438,7 @@ def _load_corpus(corpus_path: Optional[str] = None) -> list[str]:
     return sids
 
 
-def _load_source_incomplete_set(strict_label: Optional[str] = None) -> set[str]:
+def _load_source_incomplete_set(strict_label: str | None = None) -> set[str]:
     """Load statute IDs flagged source_incomplete from a strict run CSV.
 
     Used to bias sample selection toward stale statutes.
@@ -750,14 +750,14 @@ def _save_csv(records: list[FreshnessRecord], label: str) -> Path:
 # ---------------------------------------------------------------------------
 
 def main(args: object) -> None:
-    sample: Optional[int] = getattr(args, "sample", None)
+    sample: int | None = getattr(args, "sample", None)
     corpus_mode: bool = getattr(args, "corpus", False)
     label: str = getattr(args, "label", "fresh_v1") or "fresh_v1"
     check_api: bool = not getattr(args, "no_api", False)
     check_html: bool = not getattr(args, "no_html", False)
     check_replay: bool = getattr(args, "replay", False)
     verbose: bool = getattr(args, "verbose", False)
-    corpus_path: Optional[str] = getattr(args, "corpus_path", None)
+    corpus_path: str | None = getattr(args, "corpus_path", None)
     import os as _os
     max_workers: int = getattr(args, "workers", None) or max(8, _os.cpu_count() or 4)
 

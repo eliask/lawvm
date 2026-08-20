@@ -17,7 +17,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.tools.oracle_defect_confirmation import (
     OracleDefectExternalConfirmation,

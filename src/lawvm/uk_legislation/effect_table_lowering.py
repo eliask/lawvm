@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 import json
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
@@ -154,9 +154,9 @@ def _uk_table_row_insert_surface_prefilter(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
-    source_text: Optional[str],
-    extracted_el: Optional[ET._Element],
+    extracted_text: str | None,
+    source_text: str | None,
+    extracted_el: ET._Element | None,
 ) -> bool:
     """Route plausible table-row shapes to the canonical selector only.
 
@@ -199,8 +199,8 @@ _TABLE_NOTE_CLOSE_QUOTES = frozenset({'"', "”", "’", "'"})
 
 
 def _table_note_after_final_paragraph_payload(
-    extracted_text: Optional[str],
-) -> Optional[str]:
+    extracted_text: str | None,
+) -> str | None:
     """Return the quoted payload for the exact table-note instruction shell."""
     text = " ".join(str(extracted_text or "").split()).strip()
     if not text:
@@ -265,7 +265,7 @@ def _uk_target_is_descendant_of_broad_container(
 @dataclass(frozen=True)
 class UKTableLoweringResult:
     handled: bool
-    op: Optional[LegalOperation] = None
+    op: LegalOperation | None = None
 
 
 @dataclass(frozen=True)
@@ -278,9 +278,9 @@ class UKTableBatchLoweringResult:
 class UKTableCellContext:
     handled: bool
     target: LegalAddress
-    table_cell_selector: Optional[dict[str, Any]] = None
+    table_cell_selector: dict[str, Any] | None = None
     selector_rule_id: str = ""
-    source_carried_table_entry_paragraph_substitution: Optional[dict[str, Any]] = None
+    source_carried_table_entry_paragraph_substitution: dict[str, Any] | None = None
 
 
 _UK_TABLE_CELL_CHILD_LIST_INSERT_RULE_ID = "uk_effect_table_cell_child_list_insert"
@@ -356,12 +356,12 @@ def _uk_table_selector_raw_detail(raw: Any) -> str:
 def _reject_table_selector_numeric_witness(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     selector: dict[str, Any],
     field: str,
     raw: Any,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableLoweringResult:
     """Own malformed row-selector geometry before payload construction."""
     _append_uk_effect_lowering_rejection(
@@ -391,10 +391,10 @@ def _reject_table_selector_numeric_witness(
 def _reject_malformed_source_table_geometry(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     selector: dict[str, Any],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     """Block table lowering before malformed source geometry becomes payload.
 
@@ -439,13 +439,13 @@ def try_lower_table_note_after_final_paragraph_insert(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableLoweringResult:
     """Lower the bounded ``after the paragraph at the end of the Table`` form.
 
@@ -544,7 +544,7 @@ def try_lower_table_note_after_final_paragraph_insert(
     )
 
 
-def _uk_definition_pseudo_parent_target(target: LegalAddress) -> Optional[LegalAddress]:
+def _uk_definition_pseudo_parent_target(target: LegalAddress) -> LegalAddress | None:
     """Return the owning provision for feed pseudo-targets like s.167(1) defn."""
     for index, (kind, label) in enumerate(target.path):
         if kind.lower() == "paragraph" and label.strip().lower() == "defn":
@@ -569,14 +569,14 @@ def try_lower_table_column_insert(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableLoweringResult:
     table_column_insert_selector = (
         _uk_table_column_insert_selector(
@@ -696,14 +696,14 @@ def try_lower_table_row_insert(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableLoweringResult:
     selector_text = extracted_text
     if extracted_el is not None and _tag(extracted_el) in {"BlockAmendment", "InlineAmendment"}:
@@ -1628,14 +1628,14 @@ def try_lower_table_row_replace(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableLoweringResult:
     source_following_context = (
         _uk_source_parent_table_entry_following_replacement_context(
@@ -1792,14 +1792,14 @@ def try_lower_table_cell_child_list_insert(
     action: str,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableLoweringResult:
     if action != "insert":
         return UKTableLoweringResult(handled=False)
@@ -1965,14 +1965,14 @@ def try_lower_repeal_table_effect(
     effect: UKEffectRecord,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableBatchLoweringResult:
     if not _is_repeal_table_effect_type_candidate(effect.effect_type):
         return UKTableBatchLoweringResult(handled=False)
@@ -2659,14 +2659,14 @@ def try_lower_table_column_entry_omission(
     effect: UKEffectRecord,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableBatchLoweringResult:
     effect_type_lower = str(effect.effect_type or "").lower()
     extracted_text_lower = str(extracted_text or "").lower()
@@ -2774,10 +2774,10 @@ def prepare_table_cell_text_patch_context(
     effect: UKEffectRecord,
     t_str: str,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_root: Optional[ET._Element],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_root: ET._Element | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTableCellContext:
     table_cell_selector = _uk_table_entry_inline_text_selector(
         target_ref=t_str,
@@ -3055,7 +3055,7 @@ def prepare_table_cell_text_patch_context(
 
 def _source_parent_flat_block_text_table_row_insert(
     selector: dict[str, Any],
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> bool:
     """Return true when source-parent table lowering would invent row structure."""
     if "source_parent_id" not in selector or extracted_el is None:
@@ -3145,11 +3145,11 @@ def _coordinated_first_second_columns_direct_text_payload(
 def _table_row_insert_payload(
     *,
     selector: dict[str, Any],
-    source_row_payload: Optional[IRNode],
-    source_table_payload: Optional[IRNode],
-    source_column_entry_list_payload: Optional[IRNode],
-    source_selected_columns_entry_list_payload: Optional[IRNode],
-    source_logical_entry_group_payload: Optional[IRNode],
+    source_row_payload: IRNode | None,
+    source_table_payload: IRNode | None,
+    source_column_entry_list_payload: IRNode | None,
+    source_selected_columns_entry_list_payload: IRNode | None,
+    source_logical_entry_group_payload: IRNode | None,
     logical_entry_group_payload: bool,
 ) -> IRNode:
     if str(selector.get("source_payload_mode") or "") == "table_rows":

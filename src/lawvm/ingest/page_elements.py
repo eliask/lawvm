@@ -32,7 +32,8 @@ import hashlib
 import io
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple, cast
+from typing import cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.source_document.anchors import BBox
 from lawvm.ingest.struct_wire import ImageElement
@@ -103,13 +104,13 @@ class PageLine:
 
     text: str
     y_order: int
-    bbox: Optional[BBox] = None
-    band: Optional[str] = None  # top | body | bottom
-    indent: Optional[int] = None
-    col: Optional[int] = None
+    bbox: BBox | None = None
+    band: str | None = None  # top | body | bottom
+    indent: int | None = None
+    col: int | None = None
     # typography v2 (pdfplumber char lane, aligned by geometry; all OPTIONAL)
-    font: Optional[str] = None
-    size_class: Optional[str] = None  # heading | body | caption
+    font: str | None = None
+    size_class: str | None = None  # heading | body | caption
     bold: bool = False
     italic: bool = False
 
@@ -178,10 +179,10 @@ class PageElements:
     """
 
     page_num: int
-    lines: Tuple[str, ...]
-    images: Tuple["EmbeddedImage", ...] = ()
-    notes: Tuple[str, ...] = ()
-    page_lines: Tuple["PageLine", ...] = field(default_factory=tuple)
+    lines: tuple[str, ...]
+    images: tuple["EmbeddedImage", ...] = ()
+    notes: tuple[str, ...] = ()
+    page_lines: tuple["PageLine", ...] = field(default_factory=tuple)
     page_width: float = 0.0
     page_height: float = 0.0
 
@@ -261,12 +262,12 @@ _REAL_HYPHEN_LEFT_RE = re.compile(r"(\w+)-")
 #: object). Tier-1 bit-exact extraction runs first and is geometry-free, so an embedded
 #: image with real bytes is still captured; only a positionless, byteless object is
 #: dropped when this sentinel reaches the rasterize path.
-_ZERO_BBOX: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+_ZERO_BBOX: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
 
-def _trailing_word(out: List[str]) -> str:
+def _trailing_word(out: list[str]) -> str:
     """The trailing alphanumeric run already emitted (the hyphen's left-member)."""
-    chars: List[str] = []
+    chars: list[str] = []
     for ch in reversed(out):
         if len(ch) == 1 and ch.isalnum():
             chars.append(ch)
@@ -341,7 +342,7 @@ def dehyphenate(text: str) -> str:
         return text
     # Corroboration alphabet: left-members that appear before a REAL hyphen anywhere.
     lefts = {m.group(1).lower() for m in _REAL_HYPHEN_LEFT_RE.finditer(text)}
-    out: List[str] = []
+    out: list[str] = []
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
@@ -405,7 +406,7 @@ def line_has_hyphen_tail(text: str) -> bool:
     return s.endswith(_DISCRETIONARY_HYPHENS) or s.endswith("-")
 
 
-def line_list_marker(text: str) -> Optional[str]:
+def line_list_marker(text: str) -> str | None:
     """Leading list-marker literal (``1)`` ``a)`` ``12.`` ``(iv)`` ``•``) or None.
 
     Pure prefix recognition: an enumerated/bulleted line surfaces its marker so
@@ -433,7 +434,7 @@ def line_list_marker(text: str) -> Optional[str]:
     return None
 
 
-def line_section_number(text: str) -> Optional[str]:
+def line_section_number(text: str) -> str | None:
     """Leading section-number label (``4 §`` / ``§ 4`` / ``Article 5``) or None.
 
     A section-number line is a heading/boundary candidate — Level 2 uses it for
@@ -558,7 +559,7 @@ def _font_is_italic(fontname: str) -> bool:
     return any(m in low for m in _ITALIC_MARKERS)
 
 
-def _page_median_size(spans: Sequence[TypographySpan]) -> Optional[float]:
+def _page_median_size(spans: Sequence[TypographySpan]) -> float | None:
     """Median span size — the document-adaptive BODY reference for ``size_class``.
 
     Returns ``None`` when there are no spans (no reference → no size_class). Uses
@@ -575,7 +576,7 @@ def _page_median_size(spans: Sequence[TypographySpan]) -> Optional[float]:
     return (sizes[mid - 1] + sizes[mid]) / 2.0
 
 
-def size_class_for(size: float, median: Optional[float]) -> Optional[str]:
+def size_class_for(size: float, median: float | None) -> str | None:
     """Classify a span size RELATIVE to the page median → heading|body|caption.
 
     Document-adaptive (Decision 7): ``>=`` 1.15× median is a ``heading``, ``<=``
@@ -611,8 +612,8 @@ def align_typography_to_lines(
     page_lines: Sequence["PageLine"],
     spans: Sequence[TypographySpan],
     *,
-    median: Optional[float] = None,
-) -> Tuple["PageLine", ...]:
+    median: float | None = None,
+) -> tuple["PageLine", ...]:
     """Attach font/size_class/bold/italic to each ``PageLine`` by GEOMETRY overlap.
 
     pdfplumber chars/words do NOT map 1:1 to pypdfium2 lines, so we align by
@@ -623,12 +624,12 @@ def align_typography_to_lines(
     (the page's median span size) if given, else the median OF ``spans``.
     """
     med = median if median is not None else _page_median_size(spans)
-    out: List[PageLine] = []
+    out: list[PageLine] = []
     for pl in page_lines:
         if pl.bbox is None or not spans:
             out.append(pl)
             continue
-        best: Optional[TypographySpan] = None
+        best: TypographySpan | None = None
         best_score = 0.0
         for sp in spans:
             y_ov = _overlap_fraction(pl.bbox.y0, pl.bbox.y1, sp.bbox.y0, sp.bbox.y1)
@@ -681,7 +682,7 @@ def _char_str(ch: object, key: str) -> str:
     return str(val) if val is not None else ""
 
 
-def _spans_from_chars(chars: Sequence[object], page_h: float) -> Tuple[TypographySpan, ...]:
+def _spans_from_chars(chars: Sequence[object], page_h: float) -> tuple[TypographySpan, ...]:
     """Group pdfplumber chars into per-visual-line ``TypographySpan``s.
 
     Chars carry ``x0/x1`` and ``y0/y1`` (PDF points, bottom-left origin — the same
@@ -691,8 +692,8 @@ def _spans_from_chars(chars: Sequence[object], page_h: float) -> Tuple[Typograph
     the majority bold/italic — a robust single span per visual line. Lines are
     returned top-to-bottom (descending y) to mirror reading order.
     """
-    rows: List[List[object]] = []
-    row_centres: List[float] = []
+    rows: list[list[object]] = []
+    row_centres: list[float] = []
     for ch in chars:
         if not _char_str(ch, "text").strip():
             continue
@@ -711,7 +712,7 @@ def _spans_from_chars(chars: Sequence[object], page_h: float) -> Tuple[Typograph
         if not placed:
             rows.append([ch])
             row_centres.append(centre)
-    spans: List[Tuple[float, TypographySpan]] = []
+    spans: list[tuple[float, TypographySpan]] = []
     for row in rows:
         span = _collapse_row(row)
         if span is not None:
@@ -720,7 +721,7 @@ def _spans_from_chars(chars: Sequence[object], page_h: float) -> Tuple[Typograph
     return tuple(s for _c, s in spans)
 
 
-def _collapse_row(row: Sequence[object]) -> Optional[TypographySpan]:
+def _collapse_row(row: Sequence[object]) -> TypographySpan | None:
     """Collapse one line's chars to a single dominant-font/size ``TypographySpan``."""
     if not row:
         return None
@@ -731,8 +732,8 @@ def _collapse_row(row: Sequence[object]) -> Optional[TypographySpan]:
     if x1 < x0 or y1 < y0:
         return None
     # Dominant fontname by char count (ties broken by first-seen order).
-    font_counts: Dict[str, int] = {}
-    order: List[str] = []
+    font_counts: dict[str, int] = {}
+    order: list[str] = []
     for ch in row:
         fn = _char_str(ch, "fontname")
         if fn not in font_counts:
@@ -806,7 +807,7 @@ def numbered_page_text(
     return "\n".join(parts)
 
 
-def _fmt_bbox(bbox: Tuple[float, float, float, float]) -> str:
+def _fmt_bbox(bbox: tuple[float, float, float, float]) -> str:
     return ",".join(f"{v:.1f}" for v in bbox)
 
 
@@ -817,8 +818,8 @@ def _norm_line_text(text: str) -> str:
 
 def _align_lines_to_geom(
     lines: Sequence[str],
-    geom: Sequence[Tuple[str, Optional[BBox]]],
-) -> List[Tuple[str, Optional[BBox]]]:
+    geom: Sequence[tuple[str, BBox | None]],
+) -> list[tuple[str, BBox | None]]:
     """Bind model-facing ``lines`` to geometry rows by ORDER-PRESERVING text overlap.
 
     The pypdfium2 text-range splitter and the rect API enumerate the SAME visual
@@ -836,7 +837,7 @@ def _align_lines_to_geom(
     mismatch, so a faithful page is unchanged.
     """
     g_norm = [_norm_line_text(t) for t, _ in geom]
-    out: List[Tuple[str, Optional[BBox]]] = []
+    out: list[tuple[str, BBox | None]] = []
     gi = 0
     n_geom = len(geom)
     # Bounded look-ahead: how far past the current cursor we scan for a text match
@@ -845,7 +846,7 @@ def _align_lines_to_geom(
     _WINDOW = 3
     for line in lines:
         ln = _norm_line_text(line)
-        best_j: Optional[int] = None
+        best_j: int | None = None
         # Prefer an exact normalized-text hit within the forward window; fall back
         # to a containment hit (a merged/split rect) at the same cursor.
         for j in range(gi, min(gi + _WINDOW + 1, n_geom)):
@@ -897,7 +898,7 @@ class PageElementProducer:
         self._typography_failures: list[TypographyReadFailure] = []
 
     @property
-    def typography_failures(self) -> Tuple[TypographyReadFailure, ...]:
+    def typography_failures(self) -> tuple[TypographyReadFailure, ...]:
         """Typed failures retained by the optional typography side lane."""
         return tuple(self._typography_failures)
 
@@ -949,8 +950,8 @@ class PageElementProducer:
                 doc.close()
 
     def _attach_typography(
-        self, pdf_bytes: bytes, page_num: int, page_lines: Tuple["PageLine", ...]
-    ) -> Tuple[Tuple["PageLine", ...], Tuple[str, ...]]:
+        self, pdf_bytes: bytes, page_num: int, page_lines: tuple["PageLine", ...]
+    ) -> tuple[tuple["PageLine", ...], tuple[str, ...]]:
         """Overlay pdfplumber typography spans onto the pypdfium2 lines (meta.v2).
 
         A separate pdfplumber char pass yields per-line ``TypographySpan``s; they
@@ -967,7 +968,7 @@ class PageElementProducer:
 
     def _typography_spans(
         self, pdf_bytes: bytes, page_num: int
-    ) -> Tuple[Tuple[TypographySpan, ...], Optional[str]]:
+    ) -> tuple[tuple[TypographySpan, ...], str | None]:
         """Per-visual-line typography spans from a pdfplumber char pass, or ().
 
         pdfplumber (the ``pdf`` extra) groups chars into lines; we collapse each
@@ -1003,7 +1004,7 @@ class PageElementProducer:
             return (), f"page {page_num}: no typography chars extracted"
         return spans, None
 
-    def _page_dims(self, page: object) -> Tuple[float, float]:
+    def _page_dims(self, page: object) -> tuple[float, float]:
         try:
             return (
                 float(page.get_width()),  # ty: ignore[unresolved-attribute]
@@ -1014,7 +1015,7 @@ class PageElementProducer:
 
     def _extract_lines_with_geometry(
         self, textpage: object, page_h: float
-    ) -> Tuple[Tuple[str, ...], Tuple["PageLine", ...], Tuple[str, ...]]:
+    ) -> tuple[tuple[str, ...], tuple["PageLine", ...], tuple[str, ...]]:
         """Extract reading-order lines + per-line geometry from a pypdfium2 textpage.
 
         The whole-page text (dehyphenated) gives the model-facing lines; the
@@ -1039,7 +1040,7 @@ class PageElementProducer:
         # keeps ``bbox=None`` (typed, never a WRONG bbox) but the page still yields
         # usable per-line geometry for every line that DOES align.
         aligned = _align_lines_to_geom(lines, geom)
-        page_lines: List["PageLine"] = [
+        page_lines: list["PageLine"] = [
             self._page_line(line_text, y_order, bbox, page_h)
             for y_order, (line_text, bbox) in enumerate(aligned)
         ]
@@ -1054,7 +1055,7 @@ class PageElementProducer:
 
     def _line_rects(
         self, textpage: object, page_h: float
-    ) -> Optional[List[Tuple[str, Optional[BBox]]]]:
+    ) -> list[tuple[str, BBox | None]] | None:
         """Per-visual-line ``(text, bbox)`` from the textpage rect API, or None.
 
         pypdfium2's textpage exposes ``count_rects()`` + ``get_rect(i)`` (a visual
@@ -1066,7 +1067,7 @@ class PageElementProducer:
             count = int(textpage.count_rects())  # ty: ignore[unresolved-attribute]
         except (AttributeError, TypeError, ValueError, _PdfiumError()):
             return None
-        rows: List[Tuple[str, Optional[BBox]]] = []
+        rows: list[tuple[str, BBox | None]] = []
         for i in range(count):
             try:
                 left, bottom, right, top = textpage.get_rect(i)  # ty: ignore[unresolved-attribute]
@@ -1085,11 +1086,11 @@ class PageElementProducer:
         return rows or None
 
     def _page_line(
-        self, text: str, y_order: int, bbox: Optional[BBox], page_h: float
+        self, text: str, y_order: int, bbox: BBox | None, page_h: float
     ) -> "PageLine":
         """Assemble a ``PageLine`` — bbox + margin band + quantized indent + y-order."""
-        band: Optional[str] = None
-        indent: Optional[int] = None
+        band: str | None = None
+        indent: int | None = None
         if bbox is not None:
             indent = int(bbox.x0 // _INDENT_QUANTUM_PT)
             if page_h > 0:
@@ -1107,10 +1108,10 @@ class PageElementProducer:
 
     def _enumerate_images(
         self, page: object, page_num: int
-    ) -> Tuple[Tuple[EmbeddedImage, ...], Tuple[str, ...]]:
+    ) -> tuple[tuple[EmbeddedImage, ...], tuple[str, ...]]:
         """Enumerate a page's image XObjects; degrade to () + a note on any failure."""
-        out: List[EmbeddedImage] = []
-        notes: List[str] = []
+        out: list[EmbeddedImage] = []
+        notes: list[str] = []
         index = 1
         try:
             objects = list(page.get_objects())  # ty: ignore[unresolved-attribute]
@@ -1151,7 +1152,7 @@ class PageElementProducer:
                 continue
         return tuple(out), tuple(notes)
 
-    def _object_bbox(self, obj: object) -> Tuple[float, float, float, float]:
+    def _object_bbox(self, obj: object) -> tuple[float, float, float, float]:
         # pypdfium2 renamed the page-object geometry accessor across majors: <5.x
         # exposed ``get_pos()`` (left, bottom, right, top); 5.x drops it for
         # ``get_bounds()`` (same 4-tuple). Try both before degrading to the zero
@@ -1174,8 +1175,8 @@ class PageElementProducer:
         self,
         obj: object,
         page: object,
-        bbox: Tuple[float, float, float, float],
-    ) -> Tuple[Optional[bytes], str, Optional[Tuple[int, int]], bool]:
+        bbox: tuple[float, float, float, float],
+    ) -> tuple[bytes | None, str, tuple[int, int] | None, bool]:
         """Prefer the bit-exact embedded XObject bytes; fall back to a rasterized crop.
 
         Returns ``(raw_bytes, media_type, (w,h), bit_exact_source)``. A truly
@@ -1202,7 +1203,7 @@ class PageElementProducer:
             return raw, "image/png", dims, False
         return None, "application/octet-stream", None, False
 
-    def _read_image_stream(self, extract: object) -> Optional[bytes]:
+    def _read_image_stream(self, extract: object) -> bytes | None:
         """Read the RAW stored image stream, tolerating pypdfium2 kwarg drift.
 
         ``PdfImage.get_data`` renamed its "return the undecoded stored bytes" flag
@@ -1223,7 +1224,7 @@ class PageElementProducer:
                 continue
         return None
 
-    def _bitmap_dims(self, get_bitmap: object) -> Optional[Tuple[int, int]]:
+    def _bitmap_dims(self, get_bitmap: object) -> tuple[int, int] | None:
         try:
             if get_bitmap is None:
                 return None
@@ -1236,8 +1237,8 @@ class PageElementProducer:
             return None
 
     def _rasterize_region(
-        self, page: object, bbox: Tuple[float, float, float, float]
-    ) -> Tuple[Optional[bytes], Optional[Tuple[int, int]]]:
+        self, page: object, bbox: tuple[float, float, float, float]
+    ) -> tuple[bytes | None, tuple[int, int] | None]:
         """Render the page at the fixed DPI and crop the bbox → a content-addressed PNG.
 
         pypdfium2 renders whole pages; we crop the region in PIL. Coordinates are

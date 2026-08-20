@@ -11,7 +11,8 @@ import json
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.evidence_contracts import (
     CorpusFindingEvidenceRow,

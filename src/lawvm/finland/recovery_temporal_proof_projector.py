@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.source_completeness import source_completeness_status_from_mapping

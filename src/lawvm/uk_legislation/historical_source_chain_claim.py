@@ -25,7 +25,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lxml import etree as ET
 
@@ -441,7 +441,7 @@ def _source_provision_number(provision: str) -> str:
 def _validate_secondary_commencement_witness(
     claim: HistoricalSourceChainInsertionClaim,
     *,
-    commencement_source_bytes: Optional[bytes],
+    commencement_source_bytes: bytes | None,
 ) -> tuple[bool, str, dict[str, Any]]:
     """Validate a delegated appointed-day source without granting mutation."""
 
@@ -529,9 +529,9 @@ def _validate_secondary_commencement_witness(
 def validate_historical_source_chain_insertion_claim(
     claim: HistoricalSourceChainInsertionClaim,
     *,
-    source_bytes: Optional[bytes],
-    commencement_source_bytes: Optional[bytes] = None,
-    expected_statute_id: Optional[str] = None,
+    source_bytes: bytes | None,
+    commencement_source_bytes: bytes | None = None,
+    expected_statute_id: str | None = None,
 ) -> HistoricalSourceChainClaimValidation:
     """Validate a source-chain claim against the exact archived source bytes."""
 

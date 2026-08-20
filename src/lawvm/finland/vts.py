@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
-from typing import List, Literal, Optional, Set, TYPE_CHECKING, final
+from typing import Literal, TYPE_CHECKING, final
 
 import lxml.etree as etree
 
@@ -255,7 +255,7 @@ _VTS_OP_KEYWORDS = {
 }
 
 
-def _parent_title_variants(parent_title: str) -> List[str]:
+def _parent_title_variants(parent_title: str) -> list[str]:
     """Return normalized title forms that may appear in repeal prose.
 
     Finnish legal prose may refer to a statute either by its canonical title
@@ -318,7 +318,7 @@ def _vts_parent_citation_re(parent_id: str) -> "re.Pattern[str] | None":
     )
 
 
-def _find_parent_title_span(text: str, title_variants: List[str]) -> tuple[int, int]:
+def _find_parent_title_span(text: str, title_variants: list[str]) -> tuple[int, int]:
     """Return the earliest matching bare-title span in *text*.
 
     Supports both exact normalized title mentions and dated enactment phrases
@@ -351,7 +351,7 @@ def _find_parent_title_span(text: str, title_variants: List[str]) -> tuple[int, 
     return best_start, best_end
 
 
-def _vts_candidate_containers(tree: etree._Element) -> List[etree._Element]:
+def _vts_candidate_containers(tree: etree._Element) -> list[etree._Element]:
     """Return trailing XML containers that may carry VTS repeal prose.
 
     Most amendments encode voimaantulo repeal clauses in a trailing section or
@@ -368,7 +368,7 @@ def _vts_candidate_containers(tree: etree._Element) -> List[etree._Element]:
 
 
 def _record_vts_skipped_target(
-    skipped_targets_out: Optional[List[VtsSkippedTarget]],
+    skipped_targets_out: list[VtsSkippedTarget] | None,
     *,
     reason_code: VtsSkippedTargetReason,
     source_reason: str,
@@ -753,7 +753,7 @@ def _vts_extract_after_citation(text: str, citation_re: "re.Pattern[str]") -> st
     return after[:cut_pos].strip()
 
 
-def _vts_extract_after_parent_title(text: str, title_variants: List[str]) -> str:
+def _vts_extract_after_parent_title(text: str, title_variants: list[str]) -> str:
     """Extract repeal-target fragment that follows a bare parent-title mention."""
     norm_text = re.sub(r"\s+", " ", text).strip()
     start, end = _find_parent_title_span(norm_text, title_variants)
@@ -876,7 +876,7 @@ def _voimaantulo_force_except_fragment_for_parent(
     return ""
 
 
-def _expand_section_range_vts(start: str, end: str) -> List[str]:
+def _expand_section_range_vts(start: str, end: str) -> list[str]:
     """Expand a section range for voimaantulo repeal extraction.
 
     Handles both numeric ranges (``"12"`` – ``"14"`` → ``["12","13","14"]``)
@@ -910,9 +910,9 @@ def extract_voimaantulo_repeals(
     xml_bytes: bytes,
     parent_id: str,
     parent_title: str = "",
-    skipped_targets_out: Optional[List[VtsSkippedTarget]] = None,
-    source_diagnostics_out: Optional[List[VtsSourceDiagnostic]] = None,
-) -> List[AmendmentOp]:
+    skipped_targets_out: list[VtsSkippedTarget] | None = None,
+    source_diagnostics_out: list[VtsSourceDiagnostic] | None = None,
+) -> list[AmendmentOp]:
     """Extract repeal operations from voimaantulosäännös (transitional provisions).
 
     Back-compat shim over :func:`extract_voimaantulo_repeals_partition`. The
@@ -963,8 +963,8 @@ def extract_voimaantulo_repeals_partition(
     (typed ``VtsSourceDiagnostic``), instead of disappearing silently. The
     accepted op set is byte-identical to the previous return value.
     """
-    skipped_targets: List[VtsSkippedTarget] = []
-    source_diagnostics: List[VtsSourceDiagnostic] = []
+    skipped_targets: list[VtsSkippedTarget] = []
+    source_diagnostics: list[VtsSourceDiagnostic] = []
     skipped_targets_out = skipped_targets
     source_diagnostics_out = source_diagnostics
 
@@ -983,15 +983,15 @@ def extract_voimaantulo_repeals_partition(
             source_diagnostics_out.append(diagnostic)
         return _vts_partition([], skipped_targets, source_diagnostics)
 
-    ops: List[AmendmentOp] = []
-    seen_labels: Set[tuple[str, int | None, str | None, str | None] | str] = set()
+    ops: list[AmendmentOp] = []
+    seen_labels: set[tuple[str, int | None, str | None, str | None] | str] = set()
 
-    def _chapter_scoped_address_blocks(text: str) -> List[tuple[str | None, List[ParsedLegalAddress]]]:
+    def _chapter_scoped_address_blocks(text: str) -> list[tuple[str | None, list[ParsedLegalAddress]]]:
         markers = list(_CHAPTER_MARKER_RE.finditer(text))
         if not markers:
             return [(None, scan_legal_addresses(text))]
 
-        blocks: List[tuple[str | None, str]] = []
+        blocks: list[tuple[str | None, str]] = []
         if markers[0].start() > 0:
             preamble = text[:markers[0].start()]
             blocks.append((None, preamble))
@@ -1001,9 +1001,9 @@ def extract_voimaantulo_repeals_partition(
             block_end = markers[i + 1].start() if i + 1 < len(markers) else len(text)
             blocks.append((chapter_label, text[block_start:block_end]))
 
-        out: List[tuple[str | None, List[ParsedLegalAddress]]] = []
+        out: list[tuple[str | None, list[ParsedLegalAddress]]] = []
         for chapter_label, block_text in blocks:
-            parsed: List[ParsedLegalAddress] = []
+            parsed: list[ParsedLegalAddress] = []
             for addr in scan_legal_addresses(block_text):
                 if chapter_label is not None and addr.chapter is None and addr.section:
                     parsed.append(dc_replace(addr, chapter=chapter_label))
@@ -1163,9 +1163,9 @@ def extract_voimaantulo_repeals_partition(
 
 
 def _vts_partition(
-    ops: List[AmendmentOp],
-    skipped_targets: List[VtsSkippedTarget],
-    source_diagnostics: List[VtsSourceDiagnostic],
+    ops: list[AmendmentOp],
+    skipped_targets: list[VtsSkippedTarget],
+    source_diagnostics: list[VtsSourceDiagnostic],
 ) -> VtsRepealPartition:
     """Assemble the conserving VTS partition from the accumulated lanes."""
     residuals = tuple(
@@ -1205,9 +1205,9 @@ def extract_vts_cross_statute_repeals(
     xml_bytes: bytes,
     parent_id: str,
     parent_title: str,
-    strict_profile: "Optional[StrictProfile]",
-    skipped_targets_out: Optional[List[VtsSkippedTarget]] = None,
-) -> Optional[List[AmendmentOp]]:
+    strict_profile: "StrictProfile | None",
+    skipped_targets_out: list[VtsSkippedTarget] | None = None,
+) -> list[AmendmentOp] | None:
     """Heuristic #38: VTS cross-statute repeal.
 
     This is source-local repeal recovery, so it is safe in both strict and
@@ -1228,9 +1228,9 @@ def extract_vts_repeals_fallback(
     xml_bytes: bytes,
     parent_id: str,
     parent_title: str,
-    strict_profile: "Optional[StrictProfile]",
-    skipped_targets_out: Optional[List[VtsSkippedTarget]] = None,
-) -> Optional[List[AmendmentOp]]:
+    strict_profile: "StrictProfile | None",
+    skipped_targets_out: list[VtsSkippedTarget] | None = None,
+) -> list[AmendmentOp] | None:
     """Heuristic #37: voimaantulosäännös repeal extraction.
 
     This handles section 1 / entry-into-force repeal clauses that do not use a

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from dataclasses import replace
-from typing import Optional
 
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
@@ -89,7 +88,7 @@ def _finding(
     )
 
 
-def _replace_text_once(node: IRNode, op: LegalOperation) -> tuple[IRNode, Optional[PLReplayFinding]]:
+def _replace_text_once(node: IRNode, op: LegalOperation) -> tuple[IRNode, PLReplayFinding | None]:
     patch = op.text_patch
     if patch is None:
         return node, _finding(
@@ -498,7 +497,7 @@ def _materialize_poland_one(before: IRNode, op: LegalOperation) -> MaterializeRe
     )
 
 
-def _poland_authorization(op: LegalOperation) -> Optional[ExecutionAuthorization]:
+def _poland_authorization(op: LegalOperation) -> ExecutionAuthorization | None:
     """Return a non-granting assessment for a typed lowerer product."""
 
     if op.source is None or not op.raw_text or op.parse_witness is None:
@@ -545,7 +544,7 @@ def replay_poland_operations(
     residuals: list[PLReplayFinding] = []
     applied_repeal_paths: set[tuple[tuple[str, str], ...]] = set()
     for operation in operations:
-        recovery_finding: Optional[PLReplayFinding] = None
+        recovery_finding: PLReplayFinding | None = None
         replay_operation = operation
         if operation.action is StructuralAction.INSERT and operation.anchor is not None:
             target_parent = operation.target.parent()

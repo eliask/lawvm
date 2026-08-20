@@ -8,7 +8,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Optional, final
+from typing import final
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import irnode_to_text
@@ -178,9 +178,9 @@ class ExecuteRestructurePlanRequest:
     plan: StructuralTransformPlan
     amendment_id: str
     source_title: str
-    amendment_issue_date: Optional[dt.date]
-    amendment_effective_date: Optional[dt.date]
-    migration_ledger: Optional[MigrationLedger]
+    amendment_issue_date: dt.date | None
+    amendment_effective_date: dt.date | None
+    migration_ledger: MigrationLedger | None
     log_label: str
     source_model: AmendmentSourceModel | None = None
 
@@ -189,8 +189,8 @@ class ExecuteRestructurePlanRequest:
 class ExecuteRestructurePlanSinks:
     """Mutable evidence/artifact channels for restructure-plan execution."""
 
-    lo_ops_out: Optional[list[LegalOperation]] = None
-    findings_out: Optional[list[Finding]] = None
+    lo_ops_out: list[LegalOperation] | None = None
+    findings_out: list[Finding] | None = None
 
 
 @final
@@ -204,8 +204,8 @@ class ExecuteRestructurePlanResult:
 
 def _restructure_lineage_date(
     *,
-    amendment_issue_date: Optional[dt.date],
-    amendment_effective_date: Optional[dt.date],
+    amendment_issue_date: dt.date | None,
+    amendment_effective_date: dt.date | None,
 ) -> str:
     """Date used to anchor restructure migration lineage.
 
@@ -345,12 +345,12 @@ def _resolve_live_section_tree_path(
 
 def emit_restructure_plan_renumber_legal_operations(
     *,
-    lo_ops_out: Optional[list[LegalOperation]],
+    lo_ops_out: list[LegalOperation] | None,
     migration_events: tuple[MigrationEvent, ...],
     amendment_id: str,
     source_title: str,
-    amendment_issue_date: Optional[dt.date],
-    amendment_effective_date: Optional[dt.date],
+    amendment_issue_date: dt.date | None,
+    amendment_effective_date: dt.date | None,
     executed_ops: Iterable[ExecutedOp] = (),
     source_model: AmendmentSourceModel | None = None,
 ) -> int:
@@ -506,15 +506,15 @@ def emit_restructure_plan_renumber_legal_operations(
 
 def emit_restructure_plan_section_snapshot_legal_operations(
     *,
-    lo_ops_out: Optional[list[LegalOperation]],
+    lo_ops_out: list[LegalOperation] | None,
     state_ir: IRNode,
     executed_ops: Iterable[ExecutedOp],
     amendment_id: str,
     source_title: str,
-    amendment_issue_date: Optional[dt.date],
-    amendment_effective_date: Optional[dt.date],
+    amendment_issue_date: dt.date | None,
+    amendment_effective_date: dt.date | None,
     source_model: AmendmentSourceModel | None = None,
-    findings_out: Optional[list[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> int:
     """Emit payload snapshots for successful section relabels at their live paths.
 
@@ -635,7 +635,7 @@ def emit_restructure_plan_section_snapshot_legal_operations(
 
 def emit_restructure_skip_findings(
     exec_ops: Iterable[ExecutedOp],
-    findings_out: Optional[list[Finding]],
+    findings_out: list[Finding] | None,
     amendment_id: str,
 ) -> None:
     """Emit skip findings for restructure-plan ops that did not execute."""

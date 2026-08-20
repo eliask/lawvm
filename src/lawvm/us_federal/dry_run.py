@@ -51,7 +51,8 @@ from dataclasses import replace as _dc_replace
 from datetime import date
 from functools import lru_cache
 from enum import StrEnum
-from typing import Any, Iterable, Mapping, Sequence, assert_never, cast
+from typing import Any, assert_never, cast
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,

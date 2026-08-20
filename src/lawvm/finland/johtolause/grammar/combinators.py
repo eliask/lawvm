@@ -26,7 +26,8 @@ Design (per the rewrite contract):
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Callable, Optional, Sequence, TypeVar, cast
+from typing import TypeVar, cast
+from collections.abc import Callable, Sequence
 
 from lawvm.finland.johtolause.lexicon import Token
 
@@ -91,7 +92,7 @@ class Cursor:
     def at_end(self) -> bool:
         return self.pos >= len(self.tokens)
 
-    def peek(self, offset: int = 0) -> Optional[Token]:
+    def peek(self, offset: int = 0) -> Token | None:
         i = self.pos + offset
         if 0 <= i < len(self.tokens):
             return self.tokens[i]
@@ -121,15 +122,15 @@ class ParseResult[T]:
 
     ok: bool
     committed: bool = False
-    value: Optional[T] = None
-    next: Optional[Cursor] = None
-    expectation: Optional[Expectation] = None
-    furthest: Optional[Expectation] = None
+    value: T | None = None
+    next: Cursor | None = None
+    expectation: Expectation | None = None
+    furthest: Expectation | None = None
 
     # -- constructors --
     @staticmethod
     def success(value: T, next: Cursor, *, committed: bool = False,
-                furthest: Optional[Expectation] = None) -> "ParseResult[T]":
+                furthest: Expectation | None = None) -> "ParseResult[T]":
         # cast: ``value: Optional[T] = None`` makes the checker bind T=None through
         # the dataclass constructor; the value passed IS the T this result carries.
         return cast(
@@ -139,14 +140,14 @@ class ParseResult[T]:
 
     @staticmethod
     def failure(pos: int, expected: str, *, committed: bool = False,
-                furthest: Optional[Expectation] = None) -> "ParseResult[T]":
+                furthest: Expectation | None = None) -> "ParseResult[T]":
         exp = Expectation(pos=pos, expected=expected)
         return ParseResult(
             ok=False, committed=committed, expectation=exp,
             furthest=_deeper(furthest, exp),
         )
 
-    def with_furthest(self, other: Optional[Expectation]) -> "ParseResult[T]":
+    def with_furthest(self, other: Expectation | None) -> "ParseResult[T]":
         return replace(self, furthest=_deeper(self.furthest, other))
 
     def unwrap(self) -> T:
@@ -160,7 +161,7 @@ class ParseResult[T]:
         return cast(T, self.value)
 
 
-def _deeper(a: Optional[Expectation], b: Optional[Expectation]) -> Optional[Expectation]:
+def _deeper(a: Expectation | None, b: Expectation | None) -> Expectation | None:
     """Keep the expectation that reached furthest into the stream."""
     if a is None:
         return b
@@ -223,7 +224,7 @@ def seq(*parsers: Parser) -> Parser[list]:
         values: list = []
         cur = c
         committed = False
-        furthest: Optional[Expectation] = None
+        furthest: Expectation | None = None
         for p in parsers:
             r = p(cur)
             furthest = _deeper(furthest, r.furthest)
@@ -248,7 +249,7 @@ def choice(*parsers: Parser[T]) -> Parser[T]:
     """
 
     def run(c: Cursor) -> ParseResult[T]:
-        furthest: Optional[Expectation] = None
+        furthest: Expectation | None = None
         for p in parsers:
             r = p(c)
             furthest = _deeper(furthest, r.furthest)
@@ -262,10 +263,10 @@ def choice(*parsers: Parser[T]) -> Parser[T]:
     return run
 
 
-def optional(parser: Parser[T]) -> Parser[Optional[T]]:
+def optional(parser: Parser[T]) -> Parser[T | None]:
     """Succeed with the value or with None; a committed failure still propagates."""
 
-    def run(c: Cursor) -> ParseResult[Optional[T]]:
+    def run(c: Cursor) -> ParseResult[T | None]:
         r = parser(c)
         if r.ok:
             assert r.next is not None
@@ -288,7 +289,7 @@ def many(parser: Parser[T], *, min_count: int = 0) -> Parser[list[T]]:
     def run(c: Cursor) -> ParseResult[list[T]]:
         values: list[T] = []
         cur = c
-        furthest: Optional[Expectation] = None
+        furthest: Expectation | None = None
         while True:
             r = parser(cur)
             furthest = _deeper(furthest, r.furthest)

@@ -53,7 +53,7 @@ import importlib
 import io
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 
 # ---------------------------------------------------------------------------
@@ -126,9 +126,9 @@ class UKPdfLayout:
     section as a heading.
     """
 
-    body_lines: Tuple[str, ...] = ()
-    positioned_body_lines: Tuple[BodyLine, ...] = ()
-    marginal_notes: Tuple[MarginalNote, ...] = ()
+    body_lines: tuple[str, ...] = ()
+    positioned_body_lines: tuple[BodyLine, ...] = ()
+    marginal_notes: tuple[MarginalNote, ...] = ()
     body_font_size: float = 0.0
     margin_x_threshold: float = 0.0
     page_count: int = 0
@@ -140,7 +140,7 @@ class UKPdfLayout:
 # ---------------------------------------------------------------------------
 
 
-def _modal_body_height(words: List[Dict[str, Any]]) -> float:
+def _modal_body_height(words: list[dict[str, Any]]) -> float:
     """Modal (most common) word height rounded to the nearest point.
 
     The body face dominates the page, so its height is the mode. Side-notes,
@@ -153,8 +153,8 @@ def _modal_body_height(words: List[Dict[str, Any]]) -> float:
 
 
 def _cluster_marginal_notes(
-    marginal_words: List[Dict[str, Any]],
-) -> List[MarginalNote]:
+    marginal_words: list[dict[str, Any]],
+) -> list[MarginalNote]:
     """Cluster right-margin words into per-section notes by vertical run.
 
     Words are grouped page-by-page; within a page, a vertical gap larger than
@@ -164,18 +164,18 @@ def _cluster_marginal_notes(
     if not marginal_words:
         return []
     ordered = sorted(marginal_words, key=lambda w: (w["_page"], w["top"], w["x0"]))
-    notes: List[MarginalNote] = []
-    run: List[Dict[str, Any]] = []
+    notes: list[MarginalNote] = []
+    run: list[dict[str, Any]] = []
 
     def _flush() -> None:
         if not run:
             return
         # Assemble the note text: order by line (top), then x0 within a line.
-        by_line: Dict[float, List[Dict[str, Any]]] = {}
+        by_line: dict[float, list[dict[str, Any]]] = {}
         for w in run:
             key = round(w["top"] / _BODY_LINE_TOL) * _BODY_LINE_TOL
             by_line.setdefault(key, []).append(w)
-        parts: List[str] = []
+        parts: list[str] = []
         for key in sorted(by_line):
             line_words = sorted(by_line[key], key=lambda w: w["x0"])
             parts.append(" ".join(w["text"] for w in line_words))
@@ -201,7 +201,7 @@ def _cluster_marginal_notes(
     return notes
 
 
-def _assemble_body_lines(body_words: List[Dict[str, Any]]) -> List[BodyLine]:
+def _assemble_body_lines(body_words: list[dict[str, Any]]) -> list[BodyLine]:
     """Join non-marginal words back into ordered, y-anchored body text lines.
 
     Groups by (page, rounded top), orders words left-to-right within a line, and
@@ -211,11 +211,11 @@ def _assemble_body_lines(body_words: List[Dict[str, Any]]) -> List[BodyLine]:
     """
     if not body_words:
         return []
-    buckets: Dict[Tuple[int, float], List[Dict[str, Any]]] = {}
+    buckets: dict[tuple[int, float], list[dict[str, Any]]] = {}
     for w in body_words:
         key = (w["_page"], round(w["top"] / _BODY_LINE_TOL) * _BODY_LINE_TOL)
         buckets.setdefault(key, []).append(w)
-    lines: List[BodyLine] = []
+    lines: list[BodyLine] = []
     for key in sorted(buckets):
         line_words = sorted(buckets[key], key=lambda w: w["x0"])
         text = " ".join(w["text"] for w in line_words).strip()
@@ -235,7 +235,7 @@ def segment_uk_pdf_layout(
     *,
     skip_leading_pages: int = 2,
     max_pages: int = 5000,
-) -> Optional[UKPdfLayout]:
+) -> UKPdfLayout | None:
     """Segment a C19 UK PDF into marginal-free body lines + positioned side-notes.
 
     Returns ``None`` if pdfplumber is unavailable or the PDF cannot be opened
@@ -255,8 +255,8 @@ def segment_uk_pdf_layout(
     except Exception:  # lawvm-failloud: optional layout extraction degrades to text path
         return None
 
-    all_words: List[Dict[str, Any]] = []
-    substantive_words: List[Dict[str, Any]] = []
+    all_words: list[dict[str, Any]] = []
+    substantive_words: list[dict[str, Any]] = []
     try:
         page_count = len(pdf.pages)
         for page_idx, page in enumerate(pdf.pages[:max_pages]):

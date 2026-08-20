@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -47,21 +47,21 @@ from lawvm.uk_legislation.whole_act_text_patch import (
 
 class UKLoweredOperationProvenance(NamedTuple):
     provenance_tags: tuple[str, ...]
-    witness_rule_id: Optional[str]
+    witness_rule_id: str | None
 
 
 def build_lowered_operation_provenance(
     *,
     lowered_witness: UKLoweredOperationWitness,
-    table_cell_selector: Optional[dict[str, Any]],
-    crossheading_group_repeal_selector: Optional[dict[str, Any]],
+    table_cell_selector: dict[str, Any] | None,
+    crossheading_group_repeal_selector: dict[str, Any] | None,
     curr_action: str,
     target: LegalAddress,
-    label_changing_substitution: Optional[UKSourceLabelChangingSubstitution],
+    label_changing_substitution: UKSourceLabelChangingSubstitution | None,
     flat_p1para_schedule_insert_lowered: bool,
-    source_parent_substitution_range_payload: Optional[dict[str, Any]],
-    source_parent_at_end_added_payload: Optional[dict[str, Any]],
-    substituted_payload_insert_rule_id: Optional[str],
+    source_parent_substitution_range_payload: dict[str, Any] | None,
+    source_parent_at_end_added_payload: dict[str, Any] | None,
+    substituted_payload_insert_rule_id: str | None,
     target_index: int,
 ) -> UKLoweredOperationProvenance:
     provenance_tags = _uk_lowered_op_provenance_tags(lowered_witness)
@@ -141,28 +141,28 @@ def build_lowered_operations_for_text_patches(
     sequence: int,
     curr_action: str,
     target: LegalAddress,
-    payload_node: Optional[IRNode],
+    payload_node: IRNode | None,
     target_ref: str,
     original_targets_str: list[str],
     targets_str: list[str],
     text_patch_items: list[UKTextPatchItem],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
     op_text_end_occurrence: int,
-    preceding_eid: Optional[str],
+    preceding_eid: str | None,
     preceding_eid_source: str,
-    following_eid: Optional[str],
-    following_eid_source: Optional[str],
+    following_eid: str | None,
+    following_eid_source: str | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    table_cell_selector: Optional[dict[str, Any]],
-    crossheading_group_repeal_selector: Optional[dict[str, Any]],
-    label_changing_substitution: Optional[UKSourceLabelChangingSubstitution],
+    table_cell_selector: dict[str, Any] | None,
+    crossheading_group_repeal_selector: dict[str, Any] | None,
+    label_changing_substitution: UKSourceLabelChangingSubstitution | None,
     flat_p1para_schedule_insert_lowered: bool,
-    source_parent_substitution_range_payload: Optional[dict[str, Any]],
-    source_parent_at_end_added_payload: Optional[dict[str, Any]],
-    substituted_payload_insert_rule_id: Optional[str],
+    source_parent_substitution_range_payload: dict[str, Any] | None,
+    source_parent_at_end_added_payload: dict[str, Any] | None,
+    substituted_payload_insert_rule_id: str | None,
     target_index: int,
 ) -> list[LegalOperation]:
     src = OperationSource(

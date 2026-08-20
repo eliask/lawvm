@@ -29,7 +29,7 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
 from __future__ import annotations
 
 import sys
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -56,9 +56,9 @@ def _build_timeline_query(
     *,
     ops_expr: str,
     provision_ref: str,
-    since: Optional[str] = None,
-    until: Optional[str] = None,
-    limit: Optional[int] = None,
+    since: str | None = None,
+    until: str | None = None,
+    limit: int | None = None,
 ) -> str:
     """Build DuckDB SQL for ops history of a provision.
 
@@ -71,7 +71,7 @@ def _build_timeline_query(
       - chapter:N/section:M notation → filter on target_kind/target_section
     """
     safe_ref = provision_ref.replace("'", "''")
-    conditions: List[str] = []
+    conditions: list[str] = []
 
     # Parse provision_ref into statute + section component
     parts = safe_ref.split("/")
@@ -119,10 +119,10 @@ def _build_timeline_query(
 def run_pit_timeline(
     *,
     provision: str,
-    since: Optional[str] = None,
-    until: Optional[str] = None,
+    since: str | None = None,
+    until: str | None = None,
     include_amendments: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",

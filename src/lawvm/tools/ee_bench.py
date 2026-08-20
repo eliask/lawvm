@@ -22,7 +22,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, List, Optional, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchUnitResult
@@ -545,7 +545,7 @@ def _run_bench(
         if callable(close):
             close()
 
-        results: list[Optional[_BenchResult]] = [None] * total
+        results: list[_BenchResult | None] = [None] * total
         with ProcessPoolExecutor(
             max_workers=workers,
             initializer=_init_worker,
@@ -567,7 +567,7 @@ def _run_bench(
                         f"  [{done}/{total}] {elapsed:.0f}s  {rate:.1f}/s",
                         file=sys.stderr,
                     )
-        return cast(List[_BenchResult], results)
+        return cast(list[_BenchResult], results)
 
     # Sequential fallback.
     results_seq = []

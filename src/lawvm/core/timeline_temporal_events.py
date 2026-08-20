@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import StrEnum
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.core.branch_authority import BranchContext, branch_context_from_source
 from lawvm.core.ir import (

@@ -23,7 +23,7 @@ words, not the container — so they are out of scope here.
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.semantic_types import StructuralAction
@@ -33,7 +33,7 @@ REPEAL_SOURCE_WARRANT_RULE_ID = "uk_repeal_target_not_source_warranted"
 _WHOLE_PROVISION_TARGET_RE = re.compile(r"(section|schedule):([0-9]+[A-Za-z]*)\Z")
 
 
-def _whole_provision_repeal_label(op: Any) -> Optional[tuple[str, str]]:
+def _whole_provision_repeal_label(op: Any) -> tuple[str, str] | None:
     """Return ``(kind, label)`` for a whole-section/schedule REPEAL op, else None."""
     if getattr(op, "action", None) is not StructuralAction.REPEAL:
         return None
@@ -43,7 +43,7 @@ def _whole_provision_repeal_label(op: Any) -> Optional[tuple[str, str]]:
     return match.group(1), match.group(2)
 
 
-def repeal_op_target_in_source(op: Any) -> Optional[bool]:
+def repeal_op_target_in_source(op: Any) -> bool | None:
     """Tri-state warrant for a repeal op.
 
     - ``True``  — whole-provision repeal whose target label appears in the source

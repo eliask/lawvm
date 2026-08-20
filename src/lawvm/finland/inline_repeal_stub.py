@@ -18,7 +18,7 @@ path must ensure this module is imported before oracle projection runs.
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
+from typing import Any
 
 from lxml import etree
 
@@ -90,7 +90,7 @@ def _is_paragraph_level_kumottu_stub(para: etree._Element) -> bool:
     return True
 
 
-def extract_paragraph_stub_amendment_id(para: etree._Element) -> Optional[str]:
+def extract_paragraph_stub_amendment_id(para: etree._Element) -> str | None:
     """Extract the amendment id (e.g. '2021/1030') from an inline repeal stub.
 
     Looks for a ``<ref>`` child whose text matches ``DD.MM.YYYY/NNNN``.  If not

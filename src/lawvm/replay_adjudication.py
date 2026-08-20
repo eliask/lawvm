@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 import re
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 

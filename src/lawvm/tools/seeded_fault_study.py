@@ -60,7 +60,8 @@ import dataclasses
 import json
 import random
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -100,15 +101,15 @@ ABSORBING_DIAGNOSES = frozenset(
 # ---------------------------------------------------------------------------
 
 
-def _iter_sections(root: IRNode) -> List[Tuple[IRNode, Tuple[int, ...]]]:
+def _iter_sections(root: IRNode) -> list[tuple[IRNode, tuple[int, ...]]]:
     """Return (section_node, index_path) for every SECTION node, in tree order.
 
     ``index_path`` is the tuple of child indices from ``root`` to the section,
     used for deterministic, position-addressed rewrites.
     """
-    out: List[Tuple[IRNode, Tuple[int, ...]]] = []
+    out: list[tuple[IRNode, tuple[int, ...]]] = []
 
-    def _walk(node: IRNode, path: Tuple[int, ...]) -> None:
+    def _walk(node: IRNode, path: tuple[int, ...]) -> None:
         if node.kind == IRNodeKind.SECTION:
             out.append((node, path))
         for i, child in enumerate(node.children):
@@ -120,7 +121,7 @@ def _iter_sections(root: IRNode) -> List[Tuple[IRNode, Tuple[int, ...]]]:
 
 def _iter_sections_with_keys(
     root: IRNode,
-) -> List[Tuple[IRNode, Tuple[int, ...], str]]:
+) -> list[tuple[IRNode, tuple[int, ...], str]]:
     """Like ``_iter_sections`` but also returns each section's comparison key.
 
     The key matches ``section_keys.extract_ir_sections`` so callers can align a
@@ -131,13 +132,13 @@ def _iter_sections_with_keys(
     from lawvm.core.timeline_addresses import _iter_nodes_with_address
     from lawvm.tools.section_keys import section_key_from_path
 
-    key_by_id: Dict[int, str] = {}
+    key_by_id: dict[int, str] = {}
     for address, node in _iter_nodes_with_address(root):
         if not address.path or address.path[-1][0] != "section":
             continue
         key_by_id[id(node)] = section_key_from_path(address.path)
 
-    out: List[Tuple[IRNode, Tuple[int, ...], str]] = []
+    out: list[tuple[IRNode, tuple[int, ...], str]] = []
     for node, path in _iter_sections(root):
         out.append((node, path, key_by_id.get(id(node), "")))
     return out
@@ -145,7 +146,7 @@ def _iter_sections_with_keys(
 
 def _ordered_sections(
     root: IRNode, clean_keys: frozenset[str]
-) -> List[Tuple[IRNode, Tuple[int, ...], str]]:
+) -> list[tuple[IRNode, tuple[int, ...], str]]:
     """Sections ordered so CLEAN (currently-agreeing) sections come first.
 
     Preferring a clean target means an injected corruption is a genuinely NEW
@@ -156,13 +157,13 @@ def _ordered_sections(
     return sorted(secs, key=lambda t: (0 if t[2] in clean_keys else 1,))
 
 
-def _first_text_descendant_path(node: IRNode) -> Optional[Tuple[int, ...]]:
+def _first_text_descendant_path(node: IRNode) -> tuple[int, ...] | None:
     """Return the index path (relative to ``node``) of the first substantive
     text-bearing descendant, or None."""
     if node.text and node.text.strip() and node.kind not in (IRNodeKind.NUM,):
         return ()
 
-    def _walk(n: IRNode, path: Tuple[int, ...]) -> Optional[Tuple[int, ...]]:
+    def _walk(n: IRNode, path: tuple[int, ...]) -> tuple[int, ...] | None:
         for i, child in enumerate(n.children):
             if (
                 child.text
@@ -179,7 +180,7 @@ def _first_text_descendant_path(node: IRNode) -> Optional[Tuple[int, ...]]:
 
 
 def _rebuild_with_child_replaced(
-    node: IRNode, path: Tuple[int, ...], transform: Callable[[IRNode], IRNode]
+    node: IRNode, path: tuple[int, ...], transform: Callable[[IRNode], IRNode]
 ) -> IRNode:
     """Return a copy of ``node`` with the descendant at ``path`` transformed.
 
@@ -193,7 +194,7 @@ def _rebuild_with_child_replaced(
     return dataclasses.replace(node, children=tuple(children))
 
 
-def _rebuild_with_child_removed(node: IRNode, path: Tuple[int, ...]) -> IRNode:
+def _rebuild_with_child_removed(node: IRNode, path: tuple[int, ...]) -> IRNode:
     """Return a copy of ``node`` with the descendant at ``path`` removed."""
     idx = path[0]
     children = list(node.children)
@@ -205,7 +206,7 @@ def _rebuild_with_child_removed(node: IRNode, path: Tuple[int, ...]) -> IRNode:
 
 
 def _rebuild_with_child_inserted(
-    node: IRNode, path: Tuple[int, ...], new_child: IRNode
+    node: IRNode, path: tuple[int, ...], new_child: IRNode
 ) -> IRNode:
     """Insert ``new_child`` as a child of the node at ``path`` (append)."""
     if not path:
@@ -224,7 +225,7 @@ def _rebuild_with_child_inserted(
 @dataclass
 class FaultOutcome:
     applied: bool
-    body: Optional[IRNode] = None
+    body: IRNode | None = None
     note: str = ""
     # Section comparison key(s) the perturbation targets. Scoring inspects the
     # rail-1 diagnosis delta AT THESE KEYS to isolate the injected fault from
@@ -232,7 +233,7 @@ class FaultOutcome:
     # single-section change shifts the body text score and can flip diagnoses on
     # unrelated sections). ``None`` => structural fault with no single owning
     # key; scoring falls back to the whole-body delta plus rail-2.
-    target_keys: Optional[Tuple[str, ...]] = None
+    target_keys: tuple[str, ...] | None = None
 
 
 def _fault_wrong_section_content(
@@ -368,9 +369,9 @@ def _fault_mis_nested_insert(
     """Move a section from its chapter to a different chapter — models a
     mis-nested INSERT (section materialized under the wrong container)."""
     # Find two distinct chapters, each with >=1 section child.
-    chapters: List[Tuple[IRNode, Tuple[int, ...]]] = []
+    chapters: list[tuple[IRNode, tuple[int, ...]]] = []
 
-    def _walk(node: IRNode, path: Tuple[int, ...]) -> None:
+    def _walk(node: IRNode, path: tuple[int, ...]) -> None:
         if node.kind == IRNodeKind.CHAPTER:
             chapters.append((node, path))
         for i, child in enumerate(node.children):
@@ -396,7 +397,7 @@ def _fault_mis_nested_insert(
     return FaultOutcome(True, body3, f"section={moved_section.label} chapter-moved")
 
 
-FAULT_TAXONOMY: Dict[
+FAULT_TAXONOMY: dict[
     str, Callable[[IRNode, random.Random, "frozenset[str]"], FaultOutcome]
 ] = {
     "wrong_section_content": _fault_wrong_section_content,
@@ -465,13 +466,13 @@ def _perturbed_replay(master: Any, new_body: IRNode) -> Any:
 @dataclass
 class RailSnapshot:
     # Per-section-key rail-1 diagnosis (only divergent sections appear).
-    diag_by_key: Dict[str, str] = field(default_factory=dict)
+    diag_by_key: dict[str, str] = field(default_factory=dict)
     invariant_violations: int = 0
-    invariant_sample: List[str] = field(default_factory=list)
+    invariant_sample: list[str] = field(default_factory=list)
 
 
-def _classify_diag_by_key(result: Any) -> Dict[str, str]:
-    out: Dict[str, str] = {}
+def _classify_diag_by_key(result: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
     if result is None or result.has_error:
         return out
     for s in result.section_results:
@@ -502,7 +503,7 @@ def _snapshot(statute_id: str, master: Any) -> RailSnapshot:
     )
 
 
-def _diag_delta(base: Dict[str, str], pert: Dict[str, str]) -> Dict[str, str]:
+def _diag_delta(base: dict[str, str], pert: dict[str, str]) -> dict[str, str]:
     """Return {section_key: new_diagnosis} for every section whose diagnosis
     APPEARED or CHANGED in the perturbed run.
 
@@ -511,7 +512,7 @@ def _diag_delta(base: Dict[str, str], pert: Dict[str, str]) -> Dict[str, str]:
     diagnosis changed — is where the fault surfaced. Sections that were already
     divergent and stayed the diagnosis are ignored (pre-existing account state).
     """
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     for key, diag in pert.items():
         if base.get(key) != diag:
             out[key] = diag
@@ -525,13 +526,13 @@ class InjectionResult:
     applied: bool
     outcome: str  # CAUGHT / ABSORBED / MASKED / INAPPLICABLE / ERROR
     # {section_key: diagnosis} for sections that newly diverged as a bug
-    new_bug_diags: Dict[str, str] = field(default_factory=dict)
+    new_bug_diags: dict[str, str] = field(default_factory=dict)
     # {section_key: diagnosis} for sections that newly diverged as a non-bug
-    new_absorbing_diags: Dict[str, str] = field(default_factory=dict)
+    new_absorbing_diags: dict[str, str] = field(default_factory=dict)
     rail2_new_violations: int = 0
     note: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
 
 
@@ -541,8 +542,8 @@ def _score_injection(
     applied: bool,
     note: str,
     base: RailSnapshot,
-    pert: Optional[RailSnapshot],
-    target_keys: Optional[Tuple[str, ...]] = None,
+    pert: RailSnapshot | None,
+    target_keys: tuple[str, ...] | None = None,
 ) -> InjectionResult:
     if not applied or pert is None:
         return InjectionResult(
@@ -557,8 +558,8 @@ def _score_injection(
     if target_keys is not None:
         wanted = set(target_keys)
         delta = {k: v for k, v in delta.items() if k in wanted}
-    new_bug: Dict[str, str] = {}
-    new_absorb: Dict[str, str] = {}
+    new_bug: dict[str, str] = {}
+    new_absorb: dict[str, str] = {}
     for key, diag in delta.items():
         if diag in ABSORBING_DIAGNOSES:
             new_absorb[key] = diag
@@ -588,12 +589,12 @@ def _score_injection(
 
 
 def run_statute(
-    statute_id: str, faults: Tuple[str, ...], seed: int = 0
-) -> List[InjectionResult]:
+    statute_id: str, faults: tuple[str, ...], seed: int = 0
+) -> list[InjectionResult]:
     """Inject every requested fault class into one statute and score each."""
     from lawvm.tools.oracle_check import _classify_statute
 
-    results: List[InjectionResult] = []
+    results: list[InjectionResult] = []
     try:
         base_classify = _classify_statute(statute_id, "official_consolidation")
     # lawvm-failloud: seeded_fault_baseline_classify_failed is preserved in InjectionResult.note.
@@ -711,7 +712,7 @@ def run_statute(
 # small and hardcoded so the module is self-contained (no dependency on the
 # corpus-index lane) and the default run is bounded — the study is a spot-check,
 # not a corpus sweep (that would trip the watchdog; see the report).
-_CURATED_SAMPLE: Tuple[str, ...] = (
+_CURATED_SAMPLE: tuple[str, ...] = (
     "1958/370",  # multi-chapter, heavily amended
     "1978/38",
     "1999/731",  # perustuslaki
@@ -721,7 +722,7 @@ _CURATED_SAMPLE: Tuple[str, ...] = (
 )
 
 
-def _default_sample(n: int, seed: int) -> List[str]:
+def _default_sample(n: int, seed: int) -> list[str]:
     """Return a bounded, deterministic sample of curated, resolvable FI IDs.
 
     Draws from ``_CURATED_SAMPLE``.  ``n <= 0`` or ``n >= len(pool)`` returns the
@@ -762,8 +763,8 @@ class ClassSummary:
         return self.absorbed / self.applied if self.applied else 0.0
 
 
-def summarize(results: List[InjectionResult]) -> Dict[str, ClassSummary]:
-    by_fault: Dict[str, ClassSummary] = {f: ClassSummary(fault=f) for f in FAULT_ORDER}
+def summarize(results: list[InjectionResult]) -> dict[str, ClassSummary]:
+    by_fault: dict[str, ClassSummary] = {f: ClassSummary(fault=f) for f in FAULT_ORDER}
     for r in results:
         cs = by_fault.setdefault(r.fault, ClassSummary(fault=r.fault))
         if r.outcome == "INAPPLICABLE":
@@ -783,11 +784,11 @@ def summarize(results: List[InjectionResult]) -> Dict[str, ClassSummary]:
 
 
 def _format_report(
-    statutes: List[str],
-    results: List[InjectionResult],
-    summaries: Dict[str, ClassSummary],
+    statutes: list[str],
+    results: list[InjectionResult],
+    summaries: dict[str, ClassSummary],
 ) -> str:
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(
         f"Seeded-fault absorption study — {len(statutes)} statutes, "
         f"{len(FAULT_ORDER)} fault classes, {len(results)} injections"
@@ -839,10 +840,10 @@ def _format_report(
 
 
 def _run_sample(
-    statutes: List[str], faults: Tuple[str, ...], workers: int, seed: int
-) -> List[InjectionResult]:
+    statutes: list[str], faults: tuple[str, ...], workers: int, seed: int
+) -> list[InjectionResult]:
     if workers <= 1 or len(statutes) <= 1:
-        out: List[InjectionResult] = []
+        out: list[InjectionResult] = []
         for sid in statutes:
             out.extend(run_statute(sid, faults, seed=seed))
         return out
@@ -951,7 +952,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
-def cli_main(argv: Optional[List[str]] = None) -> None:
+def cli_main(argv: list[str] | None = None) -> None:
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
     main(args)

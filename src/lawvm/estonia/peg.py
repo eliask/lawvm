@@ -50,7 +50,6 @@ import sys
 import unicodedata
 from dataclasses import replace
 from functools import lru_cache
-from typing import List, Optional, Tuple
 
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.ir import (
@@ -162,7 +161,7 @@ _EE_STRUCTURAL_FAMILY_WITNESS: dict[StructuralAction, str] = {
 }
 
 
-def _structural_family_witness_rule_id(op: LegalOperation) -> Optional[str]:
+def _structural_family_witness_rule_id(op: LegalOperation) -> str | None:
     """Return the generic-family witness rule-id for `op`, or None.
 
     Used to back-fill `witness_rule_id` on generic structural ops minted
@@ -182,7 +181,7 @@ def _structural_family_witness_rule_id(op: LegalOperation) -> Optional[str]:
     return _EE_STRUCTURAL_FAMILY_WITNESS.get(op.action)
 
 
-def _attribute_generic_structural_ops(ops: List[LegalOperation]) -> List[LegalOperation]:
+def _attribute_generic_structural_ops(ops: list[LegalOperation]) -> list[LegalOperation]:
     """Back-fill family `witness_rule_id` on otherwise-unattributed generic ops.
 
     ADDITIVE METADATA ONLY: an op already carrying a `witness_rule_id` (e.g. a
@@ -193,7 +192,7 @@ def _attribute_generic_structural_ops(ops: List[LegalOperation]) -> List[LegalOp
     on recursive/nested op streams.
     """
     changed = False
-    out: List[LegalOperation] = []
+    out: list[LegalOperation] = []
     for op in ops:
         if op.witness_rule_id:
             out.append(op)
@@ -303,7 +302,7 @@ def _strip_embedded_reference_wrapper(text: str) -> str:
     )
 
 
-def parse_target(text: str) -> Optional[LegalAddress]:
+def parse_target(text: str) -> LegalAddress | None:
     """Extract a LegalAddress from an Estonian amendment target reference string.
 
     Handles the genitive/locative case forms of provision hierarchy terms.
@@ -520,7 +519,7 @@ def parse_target(text: str) -> Optional[LegalAddress]:
     return LegalAddress(path=tuple(path), special=special)
 
 
-def _extract_multiple_explicit_targets(text: str) -> List[LegalAddress]:
+def _extract_multiple_explicit_targets(text: str) -> list[LegalAddress]:
     """Extract multiple explicit provision targets from one instruction preamble.
 
     This is narrower than full target parsing and is used for shared
@@ -558,7 +557,7 @@ def _extract_multiple_explicit_targets(text: str) -> List[LegalAddress]:
         preamble,
         flags=re.IGNORECASE,
     )
-    targets: List[LegalAddress] = []
+    targets: list[LegalAddress] = []
     seen: set[tuple[tuple[str, str], ...]] = set()
     for chunk in chunks:
         if re.match(
@@ -590,7 +589,7 @@ def _extract_multiple_explicit_targets(text: str) -> List[LegalAddress]:
         if m_same_section_mixed:
             sect_label = _normalize_num(m_same_section_mixed.group(1))
             remainder = chunk[m_same_section_mixed.end():]
-            mixed_targets: List[LegalAddress] = []
+            mixed_targets: list[LegalAddress] = []
             mixed_seen: set[tuple[tuple[str, str], ...]] = set()
             subsection_intro_item_spans: list[tuple[int, int]] = []
 
@@ -980,7 +979,7 @@ def _is_mixed_subsection_and_item_replace_scope(clean: str, target: LegalAddress
     ) is not None
 
 
-def _extract_explicit_heading_targets(text: str) -> List[LegalAddress]:
+def _extract_explicit_heading_targets(text: str) -> list[LegalAddress]:
     """Extract explicit heading targets from one instruction preamble."""
     preamble = _strip_embedded_reference_wrapper(_instruction_preamble(text))
     heading_match = re.search(r'\bpealkir(?:i|ja(?:s|st)?)\b', preamble, re.IGNORECASE)
@@ -1586,9 +1585,9 @@ def _extract_clause_local_effective_date(text: str) -> str:
 _EE_OPEN_QUOTE = '\u201e'   # „
 _EE_CLOSE_QUOTE = '\u201c'  # "
 
-def _extract_balanced_quoted_contents(text: str, open_quote: str, close_quote: str) -> List[str]:
+def _extract_balanced_quoted_contents(text: str, open_quote: str, close_quote: str) -> list[str]:
     """Extract outermost balanced quoted spans for an asymmetric quote pair."""
-    contents: List[str] = []
+    contents: list[str] = []
     i = 0
     while i < len(text):
         start = text.find(open_quote, i)
@@ -1656,12 +1655,12 @@ def _extract_quoted_contents_cached(text: str) -> tuple[str, ...]:
     return ()
 
 
-def _extract_quoted_contents(text: str) -> List[str]:
+def _extract_quoted_contents(text: str) -> list[str]:
     """Extract one or more payload blocks between quotation marks."""
     return list(_extract_quoted_contents_cached(text))
 
 
-def _extract_payload_after_marker(text: str) -> Optional[str]:
+def _extract_payload_after_marker(text: str) -> str | None:
     """Fallback payload extraction when RT nesting leaves an unbalanced open quote."""
     matches = list(re.finditer(
         r'(?:järgmises\s+sõnastuses|järgnevas\s+sõnastuses|järgmiselt)\s*:\s*',
@@ -1900,7 +1899,7 @@ def _payload_marker_has_preceding_quoted_title(text: str) -> bool:
     ))
 
 
-def _extract_quoted_content(text: str) -> Optional[str]:
+def _extract_quoted_content(text: str) -> str | None:
     """Extract quoted payload text, joining multiple payload blocks when present."""
     matches = _extract_quoted_contents(text)
     if not matches:
@@ -1963,7 +1962,7 @@ def _split_plural_subsection_replace_payload(
     content: str,
     *,
     expected_labels: set[str] | None = None,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Split a shared replace payload into subsection-specific payloads.
 
     Example:
@@ -2003,7 +2002,7 @@ def _split_plural_subsection_replace_payload(
     return chunks or None
 
 
-def _split_plural_section_replace_payload(content: str) -> Optional[dict[str, str]]:
+def _split_plural_section_replace_payload(content: str) -> dict[str, str] | None:
     """Split a shared replace payload into section-specific payloads."""
     stripped = content.strip()
     if not stripped:
@@ -2074,7 +2073,7 @@ def _strip_plural_item_payload_outer_quote_tail(piece: str) -> tuple[str, bool]:
     return piece, False
 
 
-def _split_plural_item_payload(content: str) -> Optional[dict[str, tuple[str, bool]]]:
+def _split_plural_item_payload(content: str) -> dict[str, tuple[str, bool]] | None:
     """Split a shared payload into item-specific payloads by item label."""
     stripped = content.strip()
     if not stripped:
@@ -2100,7 +2099,7 @@ def _split_plural_item_payload(content: str) -> Optional[dict[str, tuple[str, bo
     return chunks or None
 
 
-def _extract_text_replace_args(text: str) -> Tuple[Optional[str], Optional[str]]:
+def _extract_text_replace_args(text: str) -> tuple[str | None, str | None]:
     """For text_replace, extract (old_text, new_text) from the op text.
 
     Pattern: asendatakse sõnad „OLD" sõnadega „NEW"
@@ -2318,7 +2317,7 @@ def _has_insert_after_terminal_punctuation_boundary(
     )
 
 
-def _extract_text_replace_pairs(text: str) -> List[Tuple[str, str]]:
+def _extract_text_replace_pairs(text: str) -> list[tuple[str, str]]:
     """Extract all quoted OLD→NEW pairs from a text_replace clause."""
     text = html.unescape(text)
     after_anchor_pair = _extract_after_anchor_text_replace_pair(text)
@@ -2394,7 +2393,7 @@ def _pair_ordered_text_replace_quotes(
     ]
 
 
-def _extract_many_old_single_new_text_replace_pairs(text: str) -> List[Tuple[str, str]]:
+def _extract_many_old_single_new_text_replace_pairs(text: str) -> list[tuple[str, str]]:
     """Extract ``sõnad A, B ja C asendatakse sõnaga D`` as A→D, B→D, C→D."""
     normalized = html.unescape(text)
 
@@ -2777,7 +2776,7 @@ def _extract_mixed_replace_and_insert_after_segments(text: str) -> list[tuple[st
     return segments
 
 
-def _extract_mixed_delete_replace_segments(text: str) -> List[tuple[str, str, str]]:
+def _extract_mixed_delete_replace_segments(text: str) -> list[tuple[str, str, str]]:
     """Extract segment-local pairs from clauses that mix delete and replace verbs."""
     if not (
         re.search(r'\bj[aä]etakse\s+v[aä]lja\b', text, re.IGNORECASE)
@@ -2881,7 +2880,7 @@ def _should_case_inflect_text_replace(
     return True
 
 
-def _extract_global_text_replace_chapter_scope(text: str) -> List[str]:
+def _extract_global_text_replace_chapter_scope(text: str) -> list[str]:
     """Extract a chapter scope for statute-wide text_replace clauses when present."""
     num_pat = r'\d+(?:\s+\d+)?'
     m_range = re.search(
@@ -2930,7 +2929,7 @@ from lawvm.roman import roman_to_arabic as _roman_to_int
 # Helper: extract §-d section numbers from compound repeal clauses
 # ---------------------------------------------------------------------------
 
-def _extract_sd_section_nums(clean: str) -> List[str]:
+def _extract_sd_section_nums(clean: str) -> list[str]:
     """Extract section numbers from secondary repeal patterns after conjunctions.
 
     In compound repeal clauses like "paragrahvi 7 lõige 3 ning §-d 7 1 ja 33
@@ -2940,7 +2939,7 @@ def _extract_sd_section_nums(clean: str) -> List[str]:
     """
     clean = _normalize_ee_parse_text(clean)
     _NUM_PAT = _EE_NUM_ATOM
-    result: List[str] = []
+    result: list[str] = []
     for match in re.finditer(
         r'(?:\bning\b|\bja\b|,)\s+§[' + _EE_DASH_CLASS + r']d\s+(.+?)(?=(?:\s+(?:\bning\b|\bja\b)\s+|,\s*)§|\s+tunnistatakse\b|;|$)',
         clean,
@@ -2976,11 +2975,11 @@ def _extract_sd_section_nums(clean: str) -> List[str]:
     return result
 
 
-def _expand_ee_numeric_list(raw_group: str) -> List[str]:
+def _expand_ee_numeric_list(raw_group: str) -> list[str]:
     """Expand a bounded numeric list with commas, `ja`, en-dash, and `kuni` ranges."""
     raw_group = _normalize_ee_parse_text(raw_group)
     _NUM_PAT = _EE_NUM_ATOM
-    expanded: List[str] = []
+    expanded: list[str] = []
 
     def _range_labels(start: str, end: str) -> list[str]:
         if start == end:
@@ -3128,7 +3127,7 @@ def _strip_leading_quoted_act_reference(text: str) -> str:
     return f"{stripped_preamble}{text[len(preamble):]}".strip()
 
 
-def _extract_secondary_subsection_repeals(clean: str) -> List[tuple[str, str]]:
+def _extract_secondary_subsection_repeals(clean: str) -> list[tuple[str, str]]:
     """Extract subsection repeals that appear after a leading section list.
 
     Example:
@@ -3144,7 +3143,7 @@ def _extract_secondary_subsection_repeals(clean: str) -> List[tuple[str, str]]:
 
 def _extract_secondary_subsection_repeal_groups(
     clean: str,
-) -> List[tuple[str, tuple[str, ...], tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]]:
+) -> list[tuple[str, tuple[str, ...], tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]]:
     """Extract grouped mixed subsection repeals with their source range witness."""
     clean = _normalize_ee_parse_text(clean)
     _NUM_PAT = _EE_NUM_ATOM
@@ -3188,11 +3187,11 @@ def _extract_secondary_subsection_repeal_groups(
     return groups
 
 
-def _extract_trailing_section_subsection_repeals(clean: str) -> List[tuple[str, str]]:
+def _extract_trailing_section_subsection_repeals(clean: str) -> list[tuple[str, str]]:
     """Extract mixed repeal tails like ``§ 27 ja § 28 lõige 2``."""
     clean = _normalize_ee_parse_text(clean)
     _NUM_PAT = _EE_NUM_ATOM
-    results: List[tuple[str, str]] = []
+    results: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for match in re.finditer(
         r'(?:\bning\b|\bja\b|,)\s+§\s+(' + _NUM_PAT + r')\s+'
@@ -3211,10 +3210,10 @@ def _extract_trailing_section_subsection_repeals(clean: str) -> List[tuple[str, 
     return results
 
 
-def _extract_trailing_section_item_repeals(clean: str) -> List[tuple[str, str, str]]:
+def _extract_trailing_section_item_repeals(clean: str) -> list[tuple[str, str, str]]:
     """Extract mixed repeal tails like ``§ 37 lõike 1 punkt 4`` after a subsection list."""
     _NUM_PAT = r'\d+(?:\s+\d+)?'
-    results: List[tuple[str, str, str]] = []
+    results: list[tuple[str, str, str]] = []
     seen: set[tuple[str, str, str]] = set()
     for match in re.finditer(
         r'(?:\bning\b|\bja\b|,)\s+§\s+(' + _NUM_PAT + r')\s+'
@@ -3237,7 +3236,7 @@ def _extract_trailing_section_item_repeals(clean: str) -> List[tuple[str, str, s
 
 def _extract_trailing_section_item_companion_subsection_repeals(
     clean: str,
-) -> List[tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Extract subsection tails owned by later explicit section-item segments.
 
     Example:
@@ -3249,7 +3248,7 @@ def _extract_trailing_section_item_companion_subsection_repeals(
     section-item segments so the tail is not silently dropped.
     """
     _NUM_PAT = r'\d+(?:\s+\d+)?'
-    results: List[tuple[str, str]] = []
+    results: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for match in re.finditer(
         r'(?:\bning\b|\bja\b|,)\s+§\s*(' + _NUM_PAT + r')',
@@ -3286,7 +3285,7 @@ def _extract_trailing_section_item_companion_subsection_repeals(
 def _extract_same_section_extra_subsection_repeals_after_items(
     clean: str,
     sect_label: str,
-) -> List[tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Extract subsection repeals that trail a leading plural-item repeal.
 
     Example:
@@ -3296,7 +3295,7 @@ def _extract_same_section_extra_subsection_repeals_after_items(
     _NUM_PAT = r'\d+(?:\s+\d+)?'
     next_section = re.search(r'(?:\bning\b|\bja\b|,)\s+§(?:-d)?\s+\d', clean, re.IGNORECASE)
     local_clean = clean[: next_section.start()] if next_section else clean
-    results: List[tuple[str, str]] = []
+    results: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for match in re.finditer(
         r'(?:\bning\b|\bja\b|,)\s+l[oõ]ige\s+(' + _NUM_PAT + r')'
@@ -3341,7 +3340,7 @@ def _extract_same_section_extra_subsection_repeals_after_items(
 def _extract_same_section_extra_item_repeals_after_items(
     clean: str,
     sect_label: str,
-) -> List[tuple[str, str, str]]:
+) -> list[tuple[str, str, str]]:
     """Extract same-section item repeals after a leading singular item target.
 
     Example:
@@ -3351,7 +3350,7 @@ def _extract_same_section_extra_item_repeals_after_items(
     _NUM_PAT = r'\d+(?:\s+\d+)?'
     next_section = re.search(r'(?:\bning\b|\bja\b|,)\s+§(?:-d)?\s+\d', clean, re.IGNORECASE)
     local_clean = clean[: next_section.start()] if next_section else clean
-    results: List[tuple[str, str, str]] = []
+    results: list[tuple[str, str, str]] = []
     seen: set[tuple[str, str, str]] = set()
     for match in re.finditer(
         r'(?:,\s*|\b(?:ning|ja)\b\s+)l[oõ]ike(?:te|tes|st|s|t|ga)?\s+('
@@ -3410,7 +3409,7 @@ def _extract_same_section_extra_subsection_label_ranges_after_items(
 
 def _extract_secondary_sentence_and_subsection_repeals(
     clean: str,
-) -> tuple[List[tuple[str, str, str]], List[tuple[str, str]]]:
+) -> tuple[list[tuple[str, str, str]], list[tuple[str, str]]]:
     """Extract later sentence/subsection repeals from a mixed compound clause.
 
     Example:
@@ -3418,8 +3417,8 @@ def _extract_secondary_sentence_and_subsection_repeals(
       ning §-d 27 1–29 tunnistatakse kehtetuks``
     """
     _NUM_PAT = r'\d+(?:\s+\d+)?'
-    sentence_repeals: List[tuple[str, str, str]] = []
-    subsection_repeals: List[tuple[str, str]] = []
+    sentence_repeals: list[tuple[str, str, str]] = []
+    subsection_repeals: list[tuple[str, str]] = []
     seen_sentences: set[tuple[str, str, str]] = set()
     seen_subsections: set[tuple[str, str]] = set()
 
@@ -3473,7 +3472,7 @@ def _extract_secondary_sentence_and_subsection_repeals(
     return sentence_repeals, subsection_repeals
 
 
-def _extract_sentence_repeal_note(clean: str) -> Optional[str]:
+def _extract_sentence_repeal_note(clean: str) -> str | None:
     """Extract a normalized sentence-repeal note from one clause when present.
 
     Supports both phrase orders:
@@ -3502,7 +3501,7 @@ def _extract_sentence_repeal_note(clean: str) -> Optional[str]:
     return None
 
 
-def _extract_division_repeals(clean: str) -> List[tuple[str, str]]:
+def _extract_division_repeals(clean: str) -> list[tuple[str, str]]:
     """Extract repealed chapter/division pairs from repeal clauses."""
     clean = _normalize_ee_parse_text(clean)
     _NUM_PAT = _EE_NUM_ATOM
@@ -3574,26 +3573,26 @@ def _extract_section_repeals_before_chapter_repeal(clean: str) -> list[str]:
     return seen
 
 
-def _extract_appendix_table_categories(text: str) -> List[str]:
+def _extract_appendix_table_categories(text: str) -> list[str]:
     """Extract appendix table category labels from a clause like B- ja BE-kategooria."""
     m = re.search(r'\bmuudetakse\s+(.+?)\s+veerg\b', text, re.IGNORECASE)
     if not m:
         return []
     cats = re.findall(r'\b([A-Z][A-Z]?\d?)\b', m.group(1))
-    deduped: List[str] = []
+    deduped: list[str] = []
     for cat in cats:
         if cat not in deduped:
             deduped.append(cat)
     return deduped
 
 
-def _extract_global_text_replace_exclusions(text: str) -> List[tuple[tuple[str, str], ...]]:
+def _extract_global_text_replace_exclusions(text: str) -> list[tuple[tuple[str, str], ...]]:
     """Extract explicit provision exclusions from statute-wide replace clauses."""
     m = re.search(r'\bvälja\s+arvatud\s+(.+?)\s*,\s*asendatakse\b', text, re.IGNORECASE)
     if not m:
         return []
 
-    exclusions: List[tuple[tuple[str, str], ...]] = []
+    exclusions: list[tuple[tuple[str, str], ...]] = []
     excluded_clause = m.group(1).strip()
     consumed_spans: list[tuple[int, int]] = []
 
@@ -3644,7 +3643,7 @@ def _extract_global_text_replace_exclusions(text: str) -> List[tuple[tuple[str, 
     return sorted(deduped, key=lambda path: (len(path), path))
 
 
-def _extract_global_text_replace_heading_exclusions(text: str) -> List[tuple[tuple[str, str], ...]]:
+def _extract_global_text_replace_heading_exclusions(text: str) -> list[tuple[tuple[str, str], ...]]:
     """Extract heading-only exclusions from statute-wide replace clauses."""
     m = re.search(r'\bvälja\s+arvatud\s+(.+?)\s*,\s*asendatakse\b', text, re.IGNORECASE)
     if not m:
@@ -4062,12 +4061,12 @@ def _mint_ee_op(
     op_id: str,
     sequence: int,
     target: LegalAddress,
-    payload: Optional[IRNode] = None,
-    destination: Optional[LegalAddress] = None,
-    source: Optional[OperationSource] = None,
-    provenance_tags: Tuple[str, ...] = (),
-    text_patch: Optional[TextPatchSpec] = None,
-    witness_rule_id: Optional[str] = None,
+    payload: IRNode | None = None,
+    destination: LegalAddress | None = None,
+    source: OperationSource | None = None,
+    provenance_tags: tuple[str, ...] = (),
+    text_patch: TextPatchSpec | None = None,
+    witness_rule_id: str | None = None,
 ) -> LegalOperation:
     """Single construction point for Estonian LegalOperations.
 
@@ -4104,7 +4103,7 @@ def _handle_ee_chapter_heading_insert_after_section(
     clean: str,
     source: OperationSource,
     seq: int,
-) -> Optional[List[LegalOperation]]:
+) -> list[LegalOperation] | None:
     """``seadust täiendatakse pärast § N peatüki pealkirjaga ...``"""
     m_chapter_heading_after_section = re.search(
         r'\b(?:seadust|seadustikku|määrust)\s+täiendatakse\s+pärast\s+§\s*'
@@ -4152,8 +4151,8 @@ def _handle_ee_chapter_level_replace(
     clean: str,
     source: OperationSource,
     seq: int,
-    ops: List[LegalOperation],
-) -> Optional[List[LegalOperation]]:
+    ops: list[LegalOperation],
+) -> list[LegalOperation] | None:
     """``seaduse N. peatükk muudetakse ja sõnastatakse järgmiselt: ...``"""
     _NUM_CH = r'\d+(?:\s+\d+)?'
     m_ch_replace = re.search(
@@ -4185,8 +4184,8 @@ def _handle_ee_division_level_replace(
     clean: str,
     source: OperationSource,
     seq: int,
-    ops: List[LegalOperation],
-) -> Optional[List[LegalOperation]]:
+    ops: list[LegalOperation],
+) -> list[LegalOperation] | None:
     """``seaduse N. peatüki M. jagu muudetakse ja sõnastatakse järgmiselt: ...``
 
     Returns ``ops`` whenever the division-replace shape matches even if the
@@ -4222,8 +4221,8 @@ def _handle_ee_lahter_text_replace(
     clean: str,
     source: OperationSource,
     seq: int,
-    ops: List[LegalOperation],
-) -> Optional[List[LegalOperation]]:
+    ops: list[LegalOperation],
+) -> list[LegalOperation] | None:
     """``paragrahvi N lahtri M tekst sõnastatakse järgmiselt: ...`` (field text)."""
     m_lahter_text = re.search(
         r'\bparagrahvi\s+(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\s+'
@@ -4258,7 +4257,7 @@ def _handle_ee_item_renumber_before_replace(
     clean: str,
     source: OperationSource,
     seq: int,
-) -> Optional[List[LegalOperation]]:
+) -> list[LegalOperation] | None:
     """``§ N lõike M punkt K loetakse punktiks L ja senine punkt K sõnastatakse ...``
 
     Caller gates on ``action == "replace"``; this handler only inspects the
@@ -4339,7 +4338,7 @@ def _handle_ee_textosa_heading_relabel(
     clean: str,
     source: OperationSource,
     seq: int,
-) -> Optional[List[LegalOperation]]:
+) -> list[LegalOperation] | None:
     """``tekstiosa „N. peatükk X” asendatakse tekstiosaga „M. peatükk Y”``."""
     heading_relabel = re.search(
         r"\btekstiosa[a-z]*\s+[„\"“](?P<old>[^”\"]+)[”\"]\s+"
@@ -4389,7 +4388,7 @@ def _handle_ee_statute_title_text_delete(
     source: OperationSource,
     seq: int,
     title_delete_global: "re.Match[str]",
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """``seaduse pealkirjast jäetakse välja sõna/tekstiosa „X”`` (title text delete)."""
     rule_id = "ee_statute_title_text_delete"
     old_t = re.sub(r"\s+", " ", title_delete_global.group("old")).strip()
@@ -4428,7 +4427,7 @@ def extract_ee_ops(
     op_text: str,
     source: OperationSource,
     seq_start: int = 1,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Parse one Estonian amendment op text → List[LegalOperation].
 
     `op_text` is the stripped text of a single numbered item (e.g. "1) paragrahvi 26...").
@@ -4518,11 +4517,11 @@ def reset_ee_raw_source_context(
 
 
 def _fill_ee_op_provenance(
-    ops: List[LegalOperation],
+    ops: list[LegalOperation],
     *,
     source: OperationSource,
     clause_text: str,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Additively stamp the available provenance footing on every emitted op.
 
     Idempotent and non-overwriting: an op that already carries a ``source`` keeps
@@ -4539,7 +4538,7 @@ def _fill_ee_op_provenance(
     if not ops:
         return ops
     clause = clause_text[:200]
-    filled: List[LegalOperation] = []
+    filled: list[LegalOperation] = []
     for op in ops:
         changes: dict[str, object] = {}
         if op.source is None:
@@ -4555,7 +4554,7 @@ def _fill_ee_op_provenance(
     return filled
 
 
-def mint_ee_source_anchors(ops: List[LegalOperation]) -> List[LegalOperation]:
+def mint_ee_source_anchors(ops: list[LegalOperation]) -> list[LegalOperation]:
     """Stamp a TRUE byte-span :class:`SourceAnchor` on every anchorable op.
 
     Final, uniform post-pass over the WHOLE emitted op stream (every mint path,
@@ -4582,7 +4581,7 @@ def mint_ee_source_anchors(ops: List[LegalOperation]) -> List[LegalOperation]:
     if raw_ctx is None or not ops:
         return ops
     artifact_id, raw_bytes = raw_ctx
-    anchored: List[LegalOperation] = []
+    anchored: list[LegalOperation] = []
     for op in ops:
         src = op.source
         if src is None or src.source_anchor is not None:
@@ -4609,13 +4608,13 @@ def _extract_ee_ops_inner(
     op_text: str,
     source: OperationSource,
     seq_start: int = 1,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Inner lowerer for :func:`extract_ee_ops` (see that function's docstring).
 
     Returns ops exactly as the per-instruction mint sites build them; the public
     wrapper applies the uniform provenance-totality post-pass.
     """
-    ops: List[LegalOperation] = []
+    ops: list[LegalOperation] = []
     seq = seq_start
 
     # Normalize non-breaking spaces to regular spaces.  \xa0 in amendment
@@ -4926,7 +4925,7 @@ def _extract_ee_ops_inner(
     # Handles ranges: "4. ja 5. peatükk", "4.–5. peatükk", "4. peatükk"
     if action == "repeal":
         _NUM_CH = _EE_NUM_ATOM
-        _ch_repeal_labels: List[str] = []
+        _ch_repeal_labels: list[str] = []
         _CH_LIST_PAT = (
             _NUM_CH
             + r'\s*[.]?(?:\s*[' + _EE_DASH_CLASS + r']\s*'
@@ -5100,7 +5099,7 @@ def _extract_ee_ops_inner(
         for addr in target_addrs:
             payload = None
             _rewrite_witness = None
-            _selection_meta_note: Optional[str] = None
+            _selection_meta_note: str | None = None
             if action == "text_replace" and new_t:
                 payload = IRNode(kind=IRNodeKind.CONTENT, text=new_t)
                 payload, _rewrite_witness = _set_text_replace_payload_attrs(
@@ -5467,7 +5466,7 @@ def _extract_ee_ops_inner(
                 r'täiendatakse\s+(' + _CH_SEQ + r')peatükiga',
                 clean, re.IGNORECASE,
             )
-            ch_labels: List[str] = []
+            ch_labels: list[str] = []
             if m_ch_all:
                 raw_ch_group = m_ch_all.group(1)
                 # Split on " ja " and strip trailing "." from each part
@@ -5505,13 +5504,13 @@ def _extract_ee_ops_inner(
                 ch_blocks = re.split(split_pat, content, flags=re.IGNORECASE)
 
                 # Pair up chapter labels with content blocks
-                paired: List[Tuple[str, str]] = []
+                paired: list[tuple[str, str]] = []
                 for block in ch_blocks:
                     block = block.strip()
                     if not block:
                         continue
                     # Identify which chapter label this block corresponds to
-                    matched_label: Optional[str] = None
+                    matched_label: str | None = None
                     for lbl in ch_labels:
                         pat = _ch_label_to_pat(lbl)
                         if re.match(pat, block, re.IGNORECASE):
@@ -5857,7 +5856,7 @@ def _extract_ee_ops_inner(
         for addr in target_addrs:
             payload = None
             _rewrite_witness = None
-            _selection_meta_note: Optional[str] = None
+            _selection_meta_note: str | None = None
             if action == "text_replace" and new_t:
                 payload = IRNode(kind=IRNodeKind.CONTENT, text=new_t)
                 payload, _rewrite_witness = _set_text_replace_payload_attrs(payload, clean, old_t, new_t)
@@ -6891,8 +6890,8 @@ def _extract_ee_ops_inner(
                 return explicit_ops
 
     # Build payload
-    payload: Optional[IRNode] = None
-    old_text: Optional[str] = None
+    payload: IRNode | None = None
+    old_text: str | None = None
     _rewrite_witness: object | None = None
 
     if (
@@ -7959,7 +7958,7 @@ def _extract_ee_ops_inner(
     return ops
 
 
-def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = False) -> List[str]:
+def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = False) -> list[str]:
     """Split an HTMLKonteiner CDATA block into individual numbered op texts.
 
     Each item starts with <b>N)</b> or <p><b>N)</b>.

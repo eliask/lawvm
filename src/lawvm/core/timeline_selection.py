@@ -6,7 +6,7 @@ import datetime as dt
 import json
 import re
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Literal
 
 from lawvm.core.ir import (
     IRNode,
@@ -128,7 +128,7 @@ class VersionSelectionCoverage:
     address: LegalAddress
     as_of: str
     query_type: str
-    territory: Optional[str] = None
+    territory: str | None = None
     selected_rail: VersionSelectionRail = "absent"
     candidate_count: int = 0
     selected_effective: str = ""
@@ -225,10 +225,10 @@ class VersionSelectionResult:
     """Explicit selection result that preserves every known ambiguity."""
 
     selection_status: VersionSelectionStatus
-    version: Optional[ProvisionVersion] = None
+    version: ProvisionVersion | None = None
     required_dimensions: tuple[str, ...] = ()
     precedence_conflicts: tuple[VersionSelectionConflict, ...] = ()
-    certificate: Optional[VersionSelectionCoverage] = None
+    certificate: VersionSelectionCoverage | None = None
 
     def __post_init__(self) -> None:
         if self.selection_status not in _VERSION_SELECTION_STATUSES:
@@ -326,7 +326,7 @@ class VersionSelectionResult:
 class VersionSelectionCandidateState:
     """Legal-state and provenance dimensions one selection candidate carries."""
 
-    source: Optional[OperationSource]
+    source: OperationSource | None
     operation_sequence: int
     content_hash: str
     expires: str
@@ -584,7 +584,7 @@ def _content_hash(version: ProvisionVersion) -> str:
     return irnode_content_hash(version.content)
 
 
-def _operation_source_sort_key(source: Optional[OperationSource]) -> str:
+def _operation_source_sort_key(source: OperationSource | None) -> str:
     """Return a deterministic total-order key for a complete source witness."""
     if source is None:
         return "null"
@@ -767,7 +767,7 @@ def _selection_conflicts(
     return tuple(conflicts)
 
 
-def _pick_proven_candidate(candidates: list[ProvisionVersion]) -> Optional[ProvisionVersion]:
+def _pick_proven_candidate(candidates: list[ProvisionVersion]) -> ProvisionVersion | None:
     """Return a candidate only after the caller proved the frontier unambiguous."""
     if not candidates:
         return None
@@ -797,7 +797,7 @@ def equal_rank_same_source_conflicts(
     *,
     as_of: str,
     query_type: str = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
 ) -> tuple[VersionSelectionConflict, ...]:
     """Return active same-source ties with distinct legal-state/provenance state.
@@ -824,7 +824,7 @@ def equal_rank_same_source_conflicts_prevalidated(
     *,
     as_of: str,
     query_type: str = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
 ) -> tuple[VersionSelectionConflict, ...]:
     """Return active same-source ties after caller has validated the query."""
@@ -855,7 +855,7 @@ def equal_rank_same_source_conflicts_prevalidated(
 def applicability_matches(
     version: ProvisionVersion,
     *,
-    territory: Optional[str] = None,
+    territory: str | None = None,
 ) -> bool:
     """Return True when a version's applicability allows the requested scope."""
     if not version.applicability:
@@ -904,7 +904,7 @@ def _background_candidates_from_eligible(
     versions: list[ProvisionVersion],
     *,
     as_of: str,
-    territory: Optional[str],
+    territory: str | None,
     expires_as_of: str = "",
 ) -> list[ProvisionVersion]:
     expiry_horizon = expires_as_of or as_of
@@ -938,7 +938,7 @@ def _background_candidates_from_eligible(
 def _temporary_candidates_from_eligible(
     versions: list[ProvisionVersion],
     *,
-    territory: Optional[str],
+    territory: str | None,
 ) -> list[ProvisionVersion]:
     return _latest_candidates(
         [
@@ -999,7 +999,7 @@ def _ambiguous_precedence_result(
     conflicts: tuple[VersionSelectionConflict, ...],
     as_of: str,
     query_type: str,
-    territory: Optional[str],
+    territory: str | None,
 ) -> VersionSelectionResult:
     return VersionSelectionResult(
         selection_status="ambiguous_equal_rank",
@@ -1021,7 +1021,7 @@ def _select_single_active_version(
     *,
     as_of: str,
     query_type: str,
-    territory: Optional[str],
+    territory: str | None,
     expires_as_of: str,
 ) -> VersionSelectionResult | None:
     """Fast path for one-version timelines, preserving selector certificates."""
@@ -1117,9 +1117,9 @@ def select_background_version(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: str = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
-) -> Optional[ProvisionVersion]:
+) -> ProvisionVersion | None:
     """Select the best non-temporary (permanent/background) version at as_of."""
     _validate_selection_query(
         as_of=as_of,
@@ -1147,9 +1147,9 @@ def select_temporary_version(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: str = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
-) -> Optional[ProvisionVersion]:
+) -> ProvisionVersion | None:
     """Select the best temporary overlay version active at as_of."""
     _validate_selection_query(
         as_of=as_of,
@@ -1175,7 +1175,7 @@ def select_active_version_ex(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: str = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
 ) -> VersionSelectionResult:
     """Return an explicit active-version selection result."""
@@ -1199,7 +1199,7 @@ def select_active_version_ex_prevalidated(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: str = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
 ) -> VersionSelectionResult:
     """Return active-version selection after caller has validated the query."""
@@ -1338,8 +1338,8 @@ def select_active_version(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: str = "governing",
-    territory: Optional[str] = None,
-) -> Optional[ProvisionVersion]:
+    territory: str | None = None,
+) -> ProvisionVersion | None:
     """Return the most recent active ProvisionVersion at date as_of."""
     if not as_of:
         raise ValueError("as_of must be non-empty")

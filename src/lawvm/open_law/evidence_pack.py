@@ -8,7 +8,8 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Tuple, TypedDict, cast
+from typing import TypedDict, cast
+from collections.abc import Mapping
 
 from lawvm.open_law.corpus_audit import (
     OpenLawCorpusAuditReport,
@@ -101,7 +102,7 @@ def write_maryland_evidence_pack(
     )
 
 
-def _pick_exemplars(rows: Tuple[OpenLawOperationAuditRow, ...]) -> dict[str, EvidenceRowSummary]:
+def _pick_exemplars(rows: tuple[OpenLawOperationAuditRow, ...]) -> dict[str, EvidenceRowSummary]:
     exemplars: dict[str, EvidenceRowSummary] = {}
     wanted = (
         ("clean_replace", lambda row: row.audit_status == "matched" and row.action == "replace"),
@@ -240,7 +241,7 @@ def _summary_markdown(
     return "\n".join(lines)
 
 
-def _write_artifact_manifest(out_dir: Path, file_names: Tuple[str, ...], *, generator: dict[str, object]) -> Path:
+def _write_artifact_manifest(out_dir: Path, file_names: tuple[str, ...], *, generator: dict[str, object]) -> Path:
     """Write checksums for generated evidence-pack artifacts."""
 
     files: list[dict[str, object]] = []

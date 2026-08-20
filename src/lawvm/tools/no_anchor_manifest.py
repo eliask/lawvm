@@ -96,7 +96,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any
+from collections.abc import Iterable
 
 from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
 from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
@@ -199,7 +200,7 @@ class Anchor:
 
     base_id: str
     version_tag: str
-    as_of: Optional[str]
+    as_of: str | None
     artifact_hash: str
     cnf_hash: str
     n_sections: int = 0
@@ -338,7 +339,7 @@ def build_manifest(
 # documented data ceilings (see no_bench.py + notes/NORWAY_LAWVM_STATUS.md). An
 # anchor scored on such a replay is commensurability-suspect: its divergences type
 # to temporal_mismatch, never a replay bug (the oracle-suspect discipline).
-def _no_oracle_suspect(result: Any) -> Optional[str]:
+def _no_oracle_suspect(result: Any) -> str | None:
     """NO's per-anchor commensurability witness (None when the anchor is core).
 
     Non-empty iff Norway's own bench would NOT score this replay as SCORED: a
@@ -419,7 +420,7 @@ def _oracle_editorial_reconciles(
     section_key: str,
     replay_text: str,
     oracle_text: str,
-) -> Optional[str]:
+) -> str | None:
     """Confirmed oracle-editorial-correction witness for a penalized section (else None).
 
     Returns a non-empty witness string iff ``(base_id, section_key)`` carries a curated
@@ -465,7 +466,7 @@ class _NOReplayScore:
     # (family ``oracle_editorial_pathology`` — the non-billable WARN lane).
     oracle_editorial_keys: frozenset[str]
     n_oracle_sections: int
-    oracle_suspect: Optional[str]
+    oracle_suspect: str | None
     status: str
 
 
@@ -671,11 +672,11 @@ class StatuteAttribution:
         return [a for a in self.anchors if a.struct_sim >= 0.0]
 
     @property
-    def min_over_life(self) -> Optional[float]:
+    def min_over_life(self) -> float | None:
         return min((a.struct_sim for a in self.scored), default=None)
 
     @property
-    def latest_scored(self) -> Optional[float]:
+    def latest_scored(self) -> float | None:
         for a in reversed(self.anchors):
             if a.struct_sim >= 0.0:
                 return a.struct_sim

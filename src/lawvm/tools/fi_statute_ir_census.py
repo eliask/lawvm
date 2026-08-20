@@ -27,7 +27,6 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 from lawvm.finland import statute_seqA_slice as slice_mod
 from lawvm.finland.statute_disposition_adapter import run_from_farchive
@@ -89,9 +88,9 @@ class SliceCensus:
 def assess_slice(
     farchive_path: str,
     *,
-    emit_dir: Optional[Path] = None,
+    emit_dir: Path | None = None,
     verify_rx: bool = True,
-    members: Optional[tuple[tuple[int, int], ...]] = None,
+    members: tuple[tuple[int, int], ...] | None = None,
 ) -> SliceCensus:
     """Run the universal Sequence-A statute census over a slice and aggregate every unit.
 

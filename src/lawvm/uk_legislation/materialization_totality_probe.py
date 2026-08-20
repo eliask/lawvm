@@ -9,7 +9,7 @@ without a defined core-registered finding code. The ProbeSpec
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.mutation_events import MutationEvent
@@ -92,10 +92,10 @@ _PROBE_SPEC = ProbeSpec(
 
 
 def probe_uk_materialization_totality(
-    base: Optional[IRStatute],
-    replayed: Optional[IRStatute],
+    base: IRStatute | None,
+    replayed: IRStatute | None,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
     mutation_events: Sequence[MutationEvent] = (),
 ) -> list[CompileAdjudication]:

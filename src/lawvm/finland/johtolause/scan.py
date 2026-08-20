@@ -31,7 +31,7 @@ Design:
 from __future__ import annotations
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.lexicon import Token
 
@@ -81,7 +81,7 @@ class Annotation:
     kind: str
     span: Span
     sentinel_cat: str
-    detail: Optional[dict[str, object]] = None
+    detail: dict[str, object] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -113,10 +113,10 @@ class AnnotatedStream:
     tokens: list[Token]
     annotations: list[Annotation] = field(default_factory=list)
 
-    def _build_covered_mask(self) -> list[Optional[Annotation]]:
+    def _build_covered_mask(self) -> list[Annotation | None]:
         """Build per-position annotation mask (outer-wins for overlaps)."""
         n = len(self.tokens)
-        covered: list[Optional[Annotation]] = [None] * n
+        covered: list[Annotation | None] = [None] * n
         sorted_anns = sorted(self.annotations, key=lambda a: -(a.span.end - a.span.start))
         for ann in sorted_anns:
             for i in range(ann.span.start, min(ann.span.end, n)):

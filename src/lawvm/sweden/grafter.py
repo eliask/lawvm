@@ -46,13 +46,13 @@ from __future__ import annotations
 from collections import Counter
 import contextvars
 from dataclasses import asdict, dataclass, field, replace
-from enum import Enum
+from enum import StrEnum
 import json
 from pathlib import Path
 import re
 import subprocess
 import tempfile
-from typing import Any, List, Optional, cast
+from typing import Any, cast
 from urllib.parse import quote, urljoin
 
 from lawvm.contracts import WireValue
@@ -303,7 +303,7 @@ class _SEMutableNode:
         )
 
 
-class SESourceConfidence(str, Enum):
+class SESourceConfidence(StrEnum):
     OFFICIAL_PDF_ONLY = "OFFICIAL_PDF_ONLY"
     CURRENT_TEXT_ONLY = "CURRENT_TEXT_ONLY"
     CURRENT_TEXT_PLUS_REGISTER = "CURRENT_TEXT_PLUS_REGISTER"
@@ -314,13 +314,13 @@ class SESourceConfidence(str, Enum):
 
 @dataclass(frozen=True)
 class SESourceUrls:
-    official_sfs_doc_url: Optional[str] = None
-    official_sfs_pdf_url: Optional[str] = None
-    rk_sfst_url: Optional[str] = None
-    rk_beta_base_url: Optional[str] = None
-    rk_beta_current_url: Optional[str] = None
-    rk_sfsr_url: Optional[str] = None
-    riksdagen_sfs_url: Optional[str] = None
+    official_sfs_doc_url: str | None = None
+    official_sfs_pdf_url: str | None = None
+    rk_sfst_url: str | None = None
+    rk_beta_base_url: str | None = None
+    rk_beta_current_url: str | None = None
+    rk_sfsr_url: str | None = None
+    riksdagen_sfs_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -727,7 +727,7 @@ def _se_optional_iso_date(value: str) -> _dt.date | None:
 
 
 def se_temporal_events_for_ops(
-    ops: "List[LegalOperation]", *, base_statute_id: str = ""
+    ops: "list[LegalOperation]", *, base_statute_id: str = ""
 ) -> tuple[TemporalEvent, ...]:
     """Project the EXPIRY temporal events for every expiry-repeal op in ``ops``.
 
@@ -1390,7 +1390,7 @@ def se_official_doc_url(sfs_id: str) -> str:
     return _build_rk_urls(sfs_id).official_sfs_doc_url or ""
 
 
-def parse_se_official_pdf_url(doc_html: bytes | str, doc_url: str) -> Optional[str]:
+def parse_se_official_pdf_url(doc_html: bytes | str, doc_url: str) -> str | None:
     """Extract the official PDF URL from an SFS document page HTML blob."""
     if isinstance(doc_html, bytes):
         doc_html = doc_html.decode("utf-8", errors="replace")
@@ -1403,7 +1403,7 @@ def parse_se_official_pdf_url(doc_html: bytes | str, doc_url: str) -> Optional[s
 def enrich_se_source_record_with_doc_page(
     source_record: SESourceRecord,
     doc_html: bytes | str,
-    doc_url: Optional[str] = None,
+    doc_url: str | None = None,
 ) -> SESourceRecord:
     """Attach official SFS page-derived URLs to an existing source record."""
     resolved_doc_url = (
@@ -1425,8 +1425,8 @@ def se_pdf_bytes_to_text(
     *,
     pdftotext_bin: str = "pdftotext",
     timeout: int = 30,
-    findings_out: Optional[List[Finding]] = None,
-) -> Optional[str]:
+    findings_out: list[Finding] | None = None,
+) -> str | None:
     """Extract plain text from PDF bytes using `pdftotext` subprocess.
 
     Unexpected failures (any exception other than ``FileNotFoundError`` /
@@ -1440,7 +1440,7 @@ def se_pdf_bytes_to_text(
     (AGENTS.md §1.10). The ``cleanup_unlink`` swallow inside ``finally``
     shares the same sink-dispatch (it inherits ``findings_out``).
     """
-    tmp_path: Optional[str] = None
+    tmp_path: str | None = None
     try:
         # ``tempfile.TemporaryDirectory`` context manager cleans up the
         # intermediate PDF on every exit path (normal return, exception,
@@ -1763,7 +1763,7 @@ def _append_subsection(section: _SEMutableNode, text: str) -> _SEMutableNode:
     return node
 
 
-def _last_subsection(section: _SEMutableNode) -> Optional[_SEMutableNode]:
+def _last_subsection(section: _SEMutableNode) -> _SEMutableNode | None:
     for child in reversed(section.children):
         if child.kind == "subsection":
             return child
@@ -1777,7 +1777,7 @@ def _append_item(section: _SEMutableNode, label: str, text: str) -> None:
     subsection.children.append(_SEMutableNode(kind="item", label=label, text=text))
 
 
-def _container_last_subsection(container: _SEMutableNode) -> Optional[_SEMutableNode]:
+def _container_last_subsection(container: _SEMutableNode) -> _SEMutableNode | None:
     for child in reversed(container.children):
         if child.kind == "subsection":
             return child
@@ -1910,7 +1910,7 @@ def _is_lowercase_wrapped_cross_reference(tail: str) -> bool:
     )
 
 
-def parse_se_statute(payload: bytes | str | dict[str, Any], statute_id: Optional[str] = None) -> IRStatute:
+def parse_se_statute(payload: bytes | str | dict[str, Any], statute_id: str | None = None) -> IRStatute:
     """Parse Sweden current-text JSON into the shared IRStatute tree.
 
     The parser is intentionally deterministic and conservative:
@@ -1932,10 +1932,10 @@ def parse_se_statute(payload: bytes | str | dict[str, Any], statute_id: Optional
 
     body_children: list[_SEMutableNode] = []
     supplements: list[_SEMutableNode] = []
-    current_chapter: Optional[_SEMutableNode] = None
-    current_section: Optional[_SEMutableNode] = None
-    current_transition: Optional[_SEMutableNode] = None
-    current_schedule: Optional[_SEMutableNode] = None
+    current_chapter: _SEMutableNode | None = None
+    current_section: _SEMutableNode | None = None
+    current_transition: _SEMutableNode | None = None
+    current_schedule: _SEMutableNode | None = None
     pending_section_attrs: dict[str, str] = {}
     pending_section_markers: list[str] = []
 
@@ -2221,7 +2221,7 @@ def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
 
     provisions: list[SEOfficialProvisionText] = []
     inserted_headings: list[SEOfficialHeadingText] = []
-    current_label: Optional[str] = None
+    current_label: str | None = None
     current_lines: list[str] = []
 
     def _flush_current() -> None:
@@ -3350,7 +3350,7 @@ def _extract_footnotes(lines: list[str]) -> tuple[list[str], tuple[str, ...]]:
 def _parse_se_official_appendices(lines: list[str]) -> tuple[SEOfficialAppendixText, ...]:
     blocks = _text_blocks("\n".join(lines))
     appendices: list[SEOfficialAppendixText] = []
-    current_label: Optional[str] = None
+    current_label: str | None = None
     current_title = ""
     current_blocks: list[str] = []
 
@@ -3425,7 +3425,7 @@ def _parse_embedded_se_official_appendices(lines: list[str]) -> tuple[SEOfficial
 
 def _parse_se_official_provision_payload(provision: SEOfficialProvisionText) -> IRNode:
     section = _SEMutableNode(kind="section", label=_label_norm(provision.label))
-    current_subsection: Optional[_SEMutableNode] = None
+    current_subsection: _SEMutableNode | None = None
     subsection_count = 0
     for block in _text_blocks(provision.text):
         item_match = _ITEM_RE.match(block)
@@ -4129,7 +4129,7 @@ _SE_EXECUTION_AUTHORIZATION_RULE = "se_affecting_act_authorizes_apply"
 
 def _mint_se_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Mint a typed ``ExecutionAuthorization`` from an SE op's affecting-act identity.
 
     The authority an SE op carries is its source affecting act: the official SFS
@@ -4177,7 +4177,7 @@ def _mint_se_execution_authorization(
 
 def _se_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """SE ``authorization_resolver``: read a minted proof, else mint from source.
 
     Prefers an ``ExecutionAuthorization`` already minted onto the op's
@@ -4196,7 +4196,7 @@ def apply_se_ops(
     statute: IRStatute,
     ops: list[LegalOperation],
     adjudications_out: list[CompileAdjudication] | None = None,
-    seam_observations_out: Optional[list[Finding]] = None,
+    seam_observations_out: list[Finding] | None = None,
 ) -> IRStatute:
     """Apply the currently supported Sweden op subset to an IRStatute."""
     # Unified ordering kernel (Wave 0). ``order_ops`` composes the temporal +

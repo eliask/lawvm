@@ -25,11 +25,12 @@ import json
 import os
 import threading
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any
+from collections.abc import Mapping, Sequence
 
 from lawvm.ingest.llm_backends.token_meter import current_unit
 
-_LOG_PATH: Optional[str] = os.environ.get("LAWVM_MODEL_IO_LOG") or None
+_LOG_PATH: str | None = os.environ.get("LAWVM_MODEL_IO_LOG") or None
 _LOCK = threading.Lock()
 
 
@@ -79,7 +80,7 @@ def _sanitize_content(content: Any) -> Any:
         return content
     if not isinstance(content, Sequence):
         return content
-    out: List[Any] = []
+    out: list[Any] = []
     for part in content:
         if not isinstance(part, Mapping):
             out.append(part)
@@ -105,8 +106,8 @@ def _sanitize_content(content: Any) -> Any:
     return out
 
 
-def _sanitize_messages(messages: Any) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
+def _sanitize_messages(messages: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     if not isinstance(messages, Sequence):
         return out
     for m in messages:

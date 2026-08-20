@@ -29,7 +29,6 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-from typing import Optional, Tuple
 
 from lawvm.core.source_document.adjudication import (
     Adjudication,
@@ -103,7 +102,7 @@ def _producer_of(run_id: str) -> str:
 
 def _build_user_message(
     region: SourceAnchor,
-    candidates: Tuple[ExtractionAssertion, ...],
+    candidates: tuple[ExtractionAssertion, ...],
     prior_text: str,
 ) -> str:
     parts = [f"Region: {region.locator}"]
@@ -122,7 +121,7 @@ def _build_user_message(
     return "\n\n".join(parts)
 
 
-def _parse_reconcile(content: str, known_producers: frozenset[str]) -> Tuple[str, Tuple[str, ...]]:
+def _parse_reconcile(content: str, known_producers: frozenset[str]) -> tuple[str, tuple[str, ...]]:
     """Parse the sentinel-delimited reply into (composed_text, corroborating_producers).
 
     Robust to whitespace and to a missing header: the text after ``TEXT:`` is the
@@ -160,7 +159,7 @@ class LlmWorkflowAdjudicator:
         self,
         *,
         base_url: str = DEFAULT_BASE_URL,
-        model: Optional[str] = None,
+        model: str | None = None,
         temperature: float = 0.0,
         max_tokens: int = 2048,
         timeout: float = 180.0,
@@ -252,9 +251,9 @@ class LlmWorkflowAdjudicator:
     def adjudicate(
         self,
         region: SourceAnchor,
-        candidates: Tuple[ExtractionAssertion, ...],
+        candidates: tuple[ExtractionAssertion, ...],
         *,
-        prior: Optional[Adjudication] = None,
+        prior: Adjudication | None = None,
     ) -> Adjudication:
         valid = tuple(c for c in candidates if is_structurally_valid(c))
         run_ids = tuple(c.run_id for c in valid)

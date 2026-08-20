@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -65,7 +65,7 @@ UK_SUBSTITUTED_SOURCE_OWNED_INSERT_RULE_IDS = frozenset(
 _LETTER_SUFFIX_LABEL_RE = re.compile(r"^(\d+)([A-Za-z]+)$")
 
 
-def _letter_suffix_anchor_label(label: str) -> Optional[str]:
+def _letter_suffix_anchor_label(label: str) -> str | None:
     """Return the numeric-stem anchor label for a letter-suffix UK provision label.
 
     For label '3A' returns '3'; for '6ZA' returns '6'; for '11ZF' returns '11'.
@@ -82,7 +82,7 @@ def _letter_suffix_anchor_label(label: str) -> Optional[str]:
     return m.group(1)
 
 
-def _letter_suffix_anchor_address(target: LegalAddress) -> Optional[LegalAddress]:
+def _letter_suffix_anchor_address(target: LegalAddress) -> LegalAddress | None:
     """Return the anchor address (preceding sibling's numeric stem) for a letter-suffix target.
 
     For target section:19/subsection:3a, returns section:19/subsection:3.
@@ -109,10 +109,10 @@ def _letter_suffix_anchor_address(target: LegalAddress) -> Optional[LegalAddress
 
 def _explicit_after_anchor_insert_witness(
     *,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[UKInsertionAnchorResult]:
+) -> UKInsertionAnchorResult | None:
     """Return the typed source anchor only for an explicit ``after … insert`` clause.
 
     A letter-suffix label is not, by itself, authority to change a ``REPLACE``
@@ -139,9 +139,9 @@ def _block_substitution_tail_insert_detail(
     original_target_refs: list[str],
     target_index: int,
     target: LegalAddress,
-    content_ir: Optional[dict[str, Any]],
-    source_payload_actual_el: Optional[ET._Element],
-) -> Optional[dict[str, Any]]:
+    content_ir: dict[str, Any] | None,
+    source_payload_actual_el: ET._Element | None,
+) -> dict[str, Any] | None:
     """Return promotion detail when this op is a block-substitution letter-suffix tail.
 
     Pattern B: an effect whose affected_provisions is a range like
@@ -213,9 +213,9 @@ def _block_substitution_tail_insert_detail(
 @dataclass(frozen=True)
 class UKSubstitutedPayloadInsertNormalization:
     curr_action: str
-    anchor_preceding_eid: Optional[str] = None
+    anchor_preceding_eid: str | None = None
     anchor_preceding_eid_source: str = "effect_comments_after_clause"
-    witness_rule_id: Optional[str] = None
+    witness_rule_id: str | None = None
 
 
 def lower_substituted_payload_insert_normalization(
@@ -226,12 +226,12 @@ def lower_substituted_payload_insert_normalization(
     target_index: int,
     target_ref: str,
     target: LegalAddress,
-    content_ir: Optional[dict[str, Any]],
-    source_replaced_sibling_count: Optional[int],
-    source_payload_actual_el: Optional[ET._Element],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    content_ir: dict[str, Any] | None,
+    source_replaced_sibling_count: int | None,
+    source_payload_actual_el: ET._Element | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKSubstitutedPayloadInsertNormalization:
     substituted_series_insert_detail = _substituted_series_new_sibling_insert_detail(
         effect_type=effect.effect_type,

@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Optional
+from typing import Any
 
 from lxml import etree as ET
 
@@ -182,7 +182,7 @@ def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[s
     }
 
 
-def _provision_kind_for_id(id_uri: str) -> Optional[tuple[str, str]]:
+def _provision_kind_for_id(id_uri: str) -> tuple[str, str] | None:
     """Map a provision IdURI tail to ``(kind, label)`` for supported provisions."""
     m = _SECTION_ID_RE.search(id_uri)
     if m:
@@ -284,7 +284,7 @@ def _local_tag(element: ET._Element) -> str:
 
 def affecting_provision_start_date_witnesses(
     affecting_provisions: str,
-    affecting_act_xml: Optional[bytes],
+    affecting_act_xml: bytes | None,
 ) -> tuple[AffectingProvisionStartDateWitness, ...]:
     """Return typed exact/inherited start-date witnesses for cited provisions."""
     if not affecting_act_xml:
@@ -302,7 +302,7 @@ def affecting_provision_start_date_witnesses(
 
 def affecting_provision_start_dates(
     affecting_provisions: str,
-    affecting_act_xml: Optional[bytes],
+    affecting_act_xml: bytes | None,
 ) -> list[str]:
     """Return the resolved ``RestrictStartDate`` values for the cited provisions."""
     return [
@@ -315,10 +315,10 @@ def affecting_provision_start_dates(
 
 def affecting_provision_in_force(
     affecting_provisions: str,
-    affecting_act_xml: Optional[bytes],
+    affecting_act_xml: bytes | None,
     *,
     as_of: str,
-) -> Optional[bool]:
+) -> bool | None:
     """Tri-state: are the cited affecting provisions in force as of ``as_of``?
 
     - ``True``  — every resolved affecting provision has a start date ≤ ``as_of``.
@@ -331,7 +331,7 @@ def affecting_provision_in_force(
     return all(date <= as_of for date in dates)
 
 
-def get_affecting_act_xml(affecting_act_id: str, archive: Any) -> Optional[bytes]:
+def get_affecting_act_xml(affecting_act_id: str, archive: Any) -> bytes | None:
     """Fetch the affecting act's current XML bytes from the archive, if present."""
     if not affecting_act_id:
         return None

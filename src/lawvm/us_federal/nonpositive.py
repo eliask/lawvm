@@ -46,7 +46,8 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.regex_safety import compile_classifier_regex

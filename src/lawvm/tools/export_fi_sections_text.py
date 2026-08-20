@@ -26,7 +26,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.section_text import section_text_to_row
 
@@ -66,7 +66,7 @@ class FISectionsTextExportFailure:
         object.__setattr__(self, "detail", self.detail[:400])
         object.__setattr__(self, "rule_id", self.rule_id[:120])
 
-    def to_dict(self) -> Dict[str, str]:
+    def to_dict(self) -> dict[str, str]:
         return {
             "rule_id": self.rule_id,
             "statute_id": self.statute_id,
@@ -118,8 +118,8 @@ def _load_corpus_store() -> Any:
 def _get_oracle_xml(
     statute_id: str,
     store: Any,
-    diagnostics: Optional[List[Dict[str, Any]]] = None,
-) -> Optional[bytes]:
+    diagnostics: list[dict[str, Any]] | None = None,
+) -> bytes | None:
     """Return oracle XML bytes for a statute, or None if unavailable."""
     try:
         return store.read_oracle(statute_id)
@@ -138,14 +138,14 @@ def _get_oracle_xml(
 def _project_sections_for_statute(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Project SectionText rows for one statute.
 
     Returns (section_rows, diagnostic_rows).
     """
     from lawvm.finland.section_text_extractor import extract_sections_text
 
-    diag_rows: List[Dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
     xml_bytes = _get_oracle_xml(statute_id, store, diag_rows)
     if xml_bytes is None:
         if not diag_rows:
@@ -163,7 +163,7 @@ def _project_sections_for_statute(
 
     section_rows = [section_text_to_row(s) for s in result.sections]
 
-    diag_rows: List[Dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
     for diag in result.diagnostics:
         diag_rows.append({
             "statute_id": statute_id,
@@ -176,7 +176,7 @@ def _project_sections_for_statute(
     return section_rows, diag_rows
 
 
-def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
     from lawvm.tools.export_persistence import write_jsonl
 
     return write_jsonl(path, rows)
@@ -199,7 +199,7 @@ def _attach_compile_metadata(table: Any, compile_metadata: Any) -> Any:
 
 def _try_write_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     compile_metadata: Any = None,
 ) -> bool:
     """Try to write rows as Parquet with zstd compression and optional compile metadata.
@@ -236,12 +236,12 @@ def _try_write_parquet(
 
 
 def export_fi_sections_text(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    limit: Optional[int] = None,
-    compile_metadata: Optional[Any] = None,
+    limit: int | None = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Export fi_sections_text.parquet projection for a corpus of Finnish statutes.

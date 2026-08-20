@@ -17,7 +17,8 @@ from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from logging import getLogger
 from pathlib import Path
-from typing import Any, Callable, Iterator, Optional, cast
+from typing import Any, cast
+from collections.abc import Callable, Iterator
 
 from lawvm.core.named_swallow import named_swallow
 
@@ -96,7 +97,7 @@ def open_farchive_immutable(db_path: Path) -> Any:
 @contextmanager
 def managed_executor(
     workers: int,
-    initializer: Optional[Any] = None,
+    initializer: Any | None = None,
     initargs: tuple[Any, ...] = (),
 ) -> Iterator[ProcessPoolExecutor]:
     """Context manager wrapping ProcessPoolExecutor with guaranteed cleanup.
@@ -163,7 +164,7 @@ def managed_executor(
 
     # getsignal() returns Handlers | Callable | None; we preserve the raw value
     # for signal.signal() but use a typed alias when calling it.
-    _SigHandler = Callable[[int, Optional[types.FrameType]], Any]
+    _SigHandler = Callable[[int, types.FrameType | None], Any]
     old_sigterm = signal.getsignal(signal.SIGTERM)
     old_sigint = signal.getsignal(signal.SIGINT)
 

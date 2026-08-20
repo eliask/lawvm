@@ -38,7 +38,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional, Sequence
+from typing import TYPE_CHECKING
+from collections.abc import Sequence
 
 from lawvm.core.write_receipt import DivergenceKind, _paths_consistent_under_prefix
 
@@ -432,10 +433,10 @@ def assess_apply_outcome_consistency(
 
 def assess_apply_outcome_consistency_or_none(
     *,
-    write_receipts: Optional[Sequence["WriteReceipt"]],
-    findings: Optional[Sequence["Finding"]],
+    write_receipts: Sequence["WriteReceipt"] | None,
+    findings: Sequence["Finding"] | None,
     landed_write_dispositions: Sequence[str] = (),
-) -> Optional[ApplyOutcomeConsistency]:
+) -> ApplyOutcomeConsistency | None:
     """Assess, or ``None`` when no apply pass ran.
 
     A replay that never took an apply pass has no landed-apply outcome to assess;

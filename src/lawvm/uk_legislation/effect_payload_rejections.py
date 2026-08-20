@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -24,10 +24,10 @@ def reject_mixed_heading_structural_insert_missing_payload(
     effect: UKEffectRecord,
     t_str: str,
     mixed_heading_source_ref_by_target: dict[str, str],
-    content_ir: Optional[dict[str, Any]],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    content_ir: dict[str, Any] | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     if content_ir is not None or t_str not in mixed_heading_source_ref_by_target:
         return False
@@ -59,11 +59,11 @@ def reject_missing_structural_payload(
     effect: UKEffectRecord,
     action: str,
     t_str: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     use_metadata_fallback: bool,
     source_metadata_only: bool = False,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     if not (
         extracted_el is None
@@ -123,12 +123,12 @@ def reject_missing_structural_payload(
 def reject_non_substantive_structural_payload(
     *,
     effect: UKEffectRecord,
-    curr_action: Optional[str],
+    curr_action: str | None,
     t_str: str,
     payload_node_mut: Any,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     if not (curr_action in ("insert", "replace") and _is_non_substantive_structural_payload(payload_node_mut)):
         return False
@@ -157,14 +157,14 @@ def reject_non_substantive_structural_payload(
 def reject_broad_schedule_flat_replace_payload(
     *,
     effect: UKEffectRecord,
-    curr_action: Optional[str],
+    curr_action: str | None,
     t_str: str,
     target: LegalAddress,
     payload_node_mut: Any,
-    actual_el: Optional[ET._Element],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    actual_el: ET._Element | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     if not (
         curr_action == "replace"
@@ -221,9 +221,9 @@ def reject_untyped_foreign_payload_whole_provision_replace(
     structural_extraction_found_source_node: bool,
     source_structural_payload_matches_target: bool,
     source_routes_to_text_patch: bool = False,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     """Block untyped foreign-payload whole-provision REPLACE clobbers (D1).
 
@@ -316,14 +316,14 @@ def reject_untyped_foreign_payload_whole_provision_replace(
 def reject_body_section_replace_with_unmatched_schedule_payload(
     *,
     effect: UKEffectRecord,
-    curr_action: Optional[str],
+    curr_action: str | None,
     t_str: str,
     target: LegalAddress,
     payload_node_mut: Any,
-    actual_el: Optional[ET._Element],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    actual_el: ET._Element | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     """Reject replacing a body section with a schedule that does not contain it.
 

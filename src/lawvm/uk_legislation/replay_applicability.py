@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
@@ -49,7 +49,7 @@ def should_replay_nonstructural_ops(
     compiled_ops: Sequence[LegalOperation],
     *,
     applicability_mode: str = "effective_date_plus_feed_applied",
-    lowering_observations_out: Optional[list[dict[str, Any]]] = None,
+    lowering_observations_out: list[dict[str, Any]] | None = None,
 ) -> bool:
     """Admit narrow false-negative nonstructural effect-feed rows into replay."""
     if not effect.is_applicable_for_replay(applicability_mode=applicability_mode):

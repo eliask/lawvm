@@ -49,7 +49,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import re
-from typing import FrozenSet, Optional, Protocol, Tuple, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from lawvm.core.manual_claims.kind_registry import (
     ClaimKindSpec,
@@ -60,9 +60,9 @@ from lawvm.core.manual_claims.kind_registry import (
 
 @runtime_checkable
 class _InlineStatuteResolutionClaim(Protocol):
-    cited_source_span: Tuple[int, int]
+    cited_source_span: tuple[int, int]
     cited_source_hash: str
-    value: Tuple[Tuple[str, object], ...]
+    value: tuple[tuple[str, object], ...]
 
 
 def _as_inline_statute_resolution_claim(claim: object) -> _InlineStatuteResolutionClaim:
@@ -82,7 +82,7 @@ _DEFAULT_STATUTES_PARQUET = "data/fi/v1/statutes.parquet"
 
 
 @functools.lru_cache(maxsize=1)
-def _load_statute_ids_from_parquet(parquet_path: str) -> FrozenSet[str]:
+def _load_statute_ids_from_parquet(parquet_path: str) -> frozenset[str]:
     """Load the set of known statute_ids from statutes.parquet.
 
     Cached after first load (one read per process). The parquet stores IDs in
@@ -112,7 +112,7 @@ def _load_statute_ids_from_parquet(parquet_path: str) -> FrozenSet[str]:
     return frozenset(ids)
 
 
-def _number_year_to_year_number(resolved_id: str) -> Optional[str]:
+def _number_year_to_year_number(resolved_id: str) -> str | None:
     """Convert claim's NNNN/YYYY format to corpus's YYYY/N format.
 
     Finnish statute IDs in claims: number/year (e.g. '434/2003').
@@ -130,7 +130,7 @@ def _statute_exists_in_corpus(
     resolved_statute_id: str,
     *,
     statutes_parquet: str = _DEFAULT_STATUTES_PARQUET,
-) -> Optional[bool]:
+) -> bool | None:
     """Check if resolved_statute_id maps to a known Finnish statute.
 
     resolved_statute_id is in NNNN/YYYY (number/year) format.
@@ -205,7 +205,7 @@ def _expand_year(raw_year: int) -> int:
     return raw_year
 
 
-def _canonicalize_finnish_statute_id(raw: str) -> Optional[str]:
+def _canonicalize_finnish_statute_id(raw: str) -> str | None:
     """Expand a legacy 2-digit-year Finnish statute ID to canonical form.
 
     Accepted input forms:
@@ -228,7 +228,7 @@ def _canonicalize_finnish_statute_id(raw: str) -> Optional[str]:
     return None
 
 
-def _extract_year_number(citation_form: str) -> Optional[Tuple[int, int]]:
+def _extract_year_number(citation_form: str) -> tuple[int, int] | None:
     """Try to extract (year, statute_number) from a citation form string.
 
     Finnish statute IDs are NNNN/YYYY (e.g. '1234/2020' = statute 1234 of 2020).
@@ -282,7 +282,7 @@ def _validate_span(
     claim_target: object,
     claim_value: object,
     source_bytes: bytes,
-    cited_span: Tuple[int, int],
+    cited_span: tuple[int, int],
     cited_hash: str,
 ) -> ValidationResult:
     """Span validator: verify that cited_source_span exists at cited_source_hash.

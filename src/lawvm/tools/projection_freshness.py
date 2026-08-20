@@ -28,7 +28,6 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional
 
 from lawvm.tools.tier2_state import read_state
 
@@ -182,7 +181,7 @@ def _source_age_threshold_days() -> int:
         return 30
 
 
-def farchive_age_days(data_root: str, farchive_name: str) -> Optional[float]:
+def farchive_age_days(data_root: str, farchive_name: str) -> float | None:
     """Return the backing farchive's age in days (by mtime), or None if absent."""
     import time
 
@@ -374,7 +373,7 @@ def warn_if_stale(
     return verdict
 
 
-def _truthy(value: Optional[str]) -> bool:
+def _truthy(value: str | None) -> bool:
     return bool(value) and value.strip().lower() not in ("", "0", "false", "no")
 
 
@@ -388,14 +387,14 @@ def sweep_freshness(
     *,
     jurisdiction: str = "fi",
     schema_version: str = "v1",
-) -> Dict[str, FreshnessVerdict]:
+) -> dict[str, FreshnessVerdict]:
     """Return {projection_name: verdict} for every registered projection.
 
     Quiet (no stderr) — for programmatic use by the `sync` verb and tests.
     """
     from lawvm.tools.rebuild_indexes import _projections_for
 
-    out: Dict[str, FreshnessVerdict] = {}
+    out: dict[str, FreshnessVerdict] = {}
     for spec in _projections_for(jurisdiction):
         out[spec.name] = check_projection_freshness(
             spec.name,

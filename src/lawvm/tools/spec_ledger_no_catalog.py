@@ -54,13 +54,12 @@ hypothesis here.
 """
 from __future__ import annotations
 
-from typing import Dict
 
 # Believed-spec hypothesis per NO witness_rule_id / detail rule_id / projection
 # rule_id. Keys are the literal rule-id strings bound to ``NO_*_RULE_ID`` constants
 # (or passed inline as ``rule_id=`` / ``kind=`` / ``name=``) across
 # ``src/lawvm/norway/``.  Each value is a falsifiable one-line claim about the law.
-_NO_RULE_SPECS: Dict[str, str] = {
+_NO_RULE_SPECS: dict[str, str] = {
     # --- Acquisition / index / inventory / sources -------------------------------
     "no_acquisition_duplicate_logical_locator": (
         "A Norway artifact emitted a duplicate logical locator across acquisition "

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.mutation_boundary import TreePath
@@ -37,20 +37,20 @@ _UK_BODY_DESCENDANT_KINDS = frozenset(
 
 
 class UKCanonicalNodeMatch(NamedTuple):
-    node: Optional[IRNode]
-    parent: Optional[IRNode]
-    index: Optional[int]
+    node: IRNode | None
+    parent: IRNode | None
+    index: int | None
 
 
 class UKBodyPredecessorParent(NamedTuple):
-    parent: Optional[IRNode]
-    predecessor_index: Optional[int]
-    predecessor_label: Optional[str]
+    parent: IRNode | None
+    predecessor_index: int | None
+    predecessor_label: str | None
 
 
 class UKInsertionParentResolution(NamedTuple):
-    parent: Optional[IRNode]
-    insert_index: Optional[int]
+    parent: IRNode | None
+    insert_index: int | None
 
 
 class _UKBodyPredecessorCandidate(NamedTuple):
@@ -77,7 +77,7 @@ _COMPARE_ROMAN_NUMBERED_KINDS = frozenset(
 )
 
 
-def _roman_compare_token(token: str) -> Optional[str]:
+def _roman_compare_token(token: str) -> str | None:
     """Return the Arabic form of *token* iff it is an UPPERCASE canonical Roman
     numeral (a structural ordinal), else None.
 
@@ -206,7 +206,7 @@ def uk_should_bubble_structural_commencement(node: IRNode) -> bool:
 def uk_schedule_root_candidates(
     schedules: list[IRNode],
     *,
-    sched_label: Optional[str],
+    sched_label: str | None,
     remaining_path: TreePath,
     match_kind_label,
 ) -> list[UKCanonicalNodeMatch]:
@@ -238,8 +238,8 @@ def uk_schedule_root_candidates(
 def uk_schedule_ordinal_paragraph_matches(
     curr_cands: list[UKCanonicalNodeMatch],
     *,
-    p_kind: Optional[str],
-    p_label: Optional[str],
+    p_kind: str | None,
+    p_label: str | None,
 ) -> list[UKCanonicalNodeMatch]:
     if p_kind is None or str(p_kind).lower() not in {"paragraph", "p1"} or not p_label:
         return []
@@ -283,8 +283,8 @@ _UK_SCHEDULE_PARTITION_TRANSPARENT_KINDS = frozenset({"part", "crossheading"})
 def uk_schedule_partition_transparent_matches(
     curr_cands: list[UKCanonicalNodeMatch],
     *,
-    p_kind: Optional[str],
-    p_label: Optional[str],
+    p_kind: str | None,
+    p_label: str | None,
     match_kind_label,
 ) -> list[UKCanonicalNodeMatch]:
     """Match a schedule ``paragraph`` step through ``Part``/``crossheading`` wrappers.
@@ -339,7 +339,7 @@ def uk_schedule_partition_transparent_matches(
 def uk_schedule_partition_schedule_entry_matches(
     curr_cands: list[UKCanonicalNodeMatch],
     *,
-    p_label: Optional[str],
+    p_label: str | None,
     match_kind_label,
 ) -> list[UKCanonicalNodeMatch]:
     """Match a typed Schedule definition entry through transparent partitions.
@@ -468,7 +468,7 @@ def uk_recursive_kind_match_all(
             )
 
 
-def _roman_suffix_sort_key(text: str) -> Optional[tuple[int, str]]:
+def _roman_suffix_sort_key(text: str) -> tuple[int, str] | None:
     raw = str(text or "").strip().lower()
     if not raw or not re.fullmatch(r"[a-z]+", raw):
         return None
@@ -481,7 +481,7 @@ def _roman_suffix_sort_key(text: str) -> Optional[tuple[int, str]]:
     return None
 
 
-def _effective_insert_label_key(label: Optional[str], *, peers: list[str], label_sort_key) -> tuple[int, Any]:
+def _effective_insert_label_key(label: str | None, *, peers: list[str], label_sort_key) -> tuple[int, Any]:
     raw = str(label or "").strip().lower()
     peer_raw = [str(peer or "").strip().lower() for peer in peers if str(peer or "").strip()]
     peer_alpha = bool(peer_raw) and all(re.fullmatch(r"[a-z]+", peer) for peer in peer_raw)
@@ -572,7 +572,7 @@ def uk_insert_into_children(
 def uk_find_body_predecessor_parent(
     body_root: IRNode,
     node_kind: str,
-    node_label: Optional[str],
+    node_label: str | None,
     *,
     label_sort_key,
 ) -> UKBodyPredecessorParent:
@@ -612,10 +612,10 @@ _UK_SECTIONISH_LEAF_KINDS = frozenset({"section", "paragraph"})
 
 def uk_agreeing_neighbor_container_for_section_insert(
     root_node: IRNode,
-    section_label: Optional[str],
+    section_label: str | None,
     *,
     label_sort_key,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Part/chapter a scope-less section INSERT should nest into, from its neighbours.
 
     A UK amendment often adds a lettered schedule/body section (``6A``, ``41ZA``)
@@ -648,11 +648,11 @@ def uk_agreeing_neighbor_container_for_section_insert(
 
     target_key = label_sort_key(section_label)
     below_key = None
-    below_container: Optional[IRNode] = None
+    below_container: IRNode | None = None
     above_key = None
-    above_container: Optional[IRNode] = None
+    above_container: IRNode | None = None
 
-    def _walk(node: IRNode, enclosing: Optional[IRNode]) -> None:
+    def _walk(node: IRNode, enclosing: IRNode | None) -> None:
         nonlocal below_key, below_container, above_key, above_container
         for child in node.children:
             child_kind = str(child.kind or "").lower()
@@ -686,9 +686,9 @@ def uk_resolve_insertion_parent(
     target: LegalAddress,
     body_root: IRNode,
     node_kind: str,
-    node_label: Optional[str],
-    preceding_eid: Optional[str],
-    following_eid: Optional[str],
+    node_label: str | None,
+    preceding_eid: str | None,
+    following_eid: str | None,
     find_node_by_target,
     find_node_and_parent_statute,
     label_sort_key,

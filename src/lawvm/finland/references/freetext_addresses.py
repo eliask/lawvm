@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import functools
 import re
-from typing import List
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.address_parse import ParsedLegalAddress
@@ -111,13 +110,13 @@ _CH_SPLIT_RE = re.compile(r"\s*(?:,|\bja\b|\bsek\xe4\b|\btai\b)\s*", re.IGNORECA
 _CH_SPACED_SUFFIX_RE = re.compile(r"^(\d{1,4})\s+([a-z])$", re.IGNORECASE)
 
 
-def _expand_chapter_run(run: str) -> List[str]:
+def _expand_chapter_run(run: str) -> list[str]:
     """Expand a chapter number run into individual chapter labels.
 
     ``"9"`` → ``["9"]``; ``"2–5"`` → ``["2","3","4","5"]``; ``"2, 4 ja 5"`` →
     ``["2","4","5"]``; a spaced letter suffix (``9 a``) glues to the AKN form.
     """
-    out: List[str] = []
+    out: list[str] = []
     for piece in _CH_SPLIT_RE.split(run.strip()):
         piece = piece.strip()
         if not piece:
@@ -159,14 +158,14 @@ def _consume_inter_site_sep(scan: "_sections._Scan") -> bool:
     return scan.pos != saved
 
 
-def _section_addresses_from_surface(surface: str) -> List[ParsedLegalAddress]:
+def _section_addresses_from_surface(surface: str) -> list[ParsedLegalAddress]:
     """Run the shared grammar section recognizer over one §-anchored surface."""
     surface = _GLUED_JOINER_DIGIT_RE.sub(r"\1 ", surface)
     toks = tokenize(surface)
     if not toks:
         return []
     scan = _sections._Scan(Cursor(toks, 0))
-    out: List[ParsedLegalAddress] = []
+    out: list[ParsedLegalAddress] = []
     while scan.pos < len(toks):
         saved = scan.pos
         parsed = _sections.recognize_section_ref(scan)
@@ -199,7 +198,7 @@ def _section_addresses_from_surface(surface: str) -> List[ParsedLegalAddress]:
     return out
 
 
-def scan_legal_addresses(text: str) -> List[ParsedLegalAddress]:
+def scan_legal_addresses(text: str) -> list[ParsedLegalAddress]:
     return list(_scan_legal_addresses_tuple(text))
 
 
@@ -214,8 +213,8 @@ def _scan_legal_addresses_tuple(text: str) -> tuple[ParsedLegalAddress, ...]:
     grammar instead of a parallel regex. Patterns that cannot be classified are
     silently skipped (the caller decides how to dispose unsupported targets).
     """
-    addresses: List[ParsedLegalAddress] = []
-    consumed: List[tuple[int, int]] = []
+    addresses: list[ParsedLegalAddress] = []
+    consumed: list[tuple[int, int]] = []
 
     # Pass 1: §-anchored section sites (symbol or spelled-out ``pykälä``).
     lower = text.lower()

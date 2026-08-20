@@ -30,7 +30,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 # ---------------------------------------------------------------------------
 # Registry types
@@ -62,9 +61,9 @@ class BudgetLine:
     momentti_code: str
     show_as: str
     year: int
-    estimated_amount: Optional[int] = None
-    lineage_successor_id: Optional[str] = None
-    lineage_successor_year: Optional[int] = None
+    estimated_amount: int | None = None
+    lineage_successor_id: str | None = None
+    lineage_successor_year: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +84,7 @@ def _data_dir() -> Path:
     return repo_root / "data" / "fi" / "canonical_budget_lines"
 
 
-def _parse_yaml_budget_lines(yaml_text: str, year: int) -> List[BudgetLine]:
+def _parse_yaml_budget_lines(yaml_text: str, year: int) -> list[BudgetLine]:
     """Parse a budget-line YAML file into BudgetLine objects.
 
     Uses minimal inline YAML parsing to avoid a hard dependency on PyYAML
@@ -101,10 +100,10 @@ def _parse_yaml_budget_lines(yaml_text: str, year: int) -> List[BudgetLine]:
       - 'lineage_successor_id: "..."'
       - 'lineage_successor_year: N'
     """
-    lines: List[BudgetLine] = []
+    lines: list[BudgetLine] = []
 
     # Current record accumulator
-    current: Dict[str, str | int] = {}
+    current: dict[str, str | int] = {}
 
     def _flush() -> None:
         nonlocal current
@@ -186,14 +185,14 @@ def _parse_yaml_budget_lines(yaml_text: str, year: int) -> List[BudgetLine]:
     return lines
 
 
-def _load_all_budget_lines() -> Dict[int, List[BudgetLine]]:
+def _load_all_budget_lines() -> dict[int, list[BudgetLine]]:
     """Load all per-year budget-line YAML files from data/fi/canonical_budget_lines/.
 
     Returns dict keyed by year.
     Gracefully handles missing data directory (returns empty dict).
     """
     data_dir = _data_dir()
-    result: Dict[int, List[BudgetLine]] = {}
+    result: dict[int, list[BudgetLine]] = {}
     if not data_dir.exists():
         return result
     for yaml_path in sorted(data_dir.glob("*.yaml")):
@@ -226,17 +225,17 @@ class BudgetLineRegistry:
     same year, which should not happen but is guarded) are flagged.
     """
 
-    def __init__(self, lines_by_year: Dict[int, List[BudgetLine]]) -> None:
-        self._lines_by_year: Dict[int, List[BudgetLine]] = lines_by_year
+    def __init__(self, lines_by_year: dict[int, list[BudgetLine]]) -> None:
+        self._lines_by_year: dict[int, list[BudgetLine]] = lines_by_year
 
         # per-year: momentti_code -> List[BudgetLine] (usually 1 entry)
-        self._code_to_lines: Dict[int, Dict[str, List[BudgetLine]]] = {}
+        self._code_to_lines: dict[int, dict[str, list[BudgetLine]]] = {}
         # per-year: canonical_id -> BudgetLine
-        self._id_to_line: Dict[int, Dict[str, BudgetLine]] = {}
+        self._id_to_line: dict[int, dict[str, BudgetLine]] = {}
 
         for year, lines in lines_by_year.items():
-            code_map: Dict[str, List[BudgetLine]] = {}
-            id_map: Dict[str, BudgetLine] = {}
+            code_map: dict[str, list[BudgetLine]] = {}
+            id_map: dict[str, BudgetLine] = {}
             for bl in lines:
                 if bl.momentti_code not in code_map:
                     code_map[bl.momentti_code] = []
@@ -247,7 +246,7 @@ class BudgetLineRegistry:
 
         # Cross-year lineage map: (year, old_canonical_id) -> new_canonical_id
         # Built from lineage_successor_id fields in all years.
-        self._lineage: Dict[Tuple[int, str], str] = {}
+        self._lineage: dict[tuple[int, str], str] = {}
         for year, lines in lines_by_year.items():
             for bl in lines:
                 if bl.lineage_successor_id and bl.lineage_successor_year:
@@ -255,7 +254,7 @@ class BudgetLineRegistry:
 
     def lookup_by_code(
         self, momentti_code: str, year: int
-    ) -> Tuple[Optional[str], List[BudgetLine]]:
+    ) -> tuple[str | None, list[BudgetLine]]:
         """Look up a momentti_code in a specific year.
 
         Returns (canonical_id, matching_lines).
@@ -273,7 +272,7 @@ class BudgetLineRegistry:
 
     def lookup_lineage(
         self, canonical_id: str, source_year: int
-    ) -> Optional[Tuple[str, int]]:
+    ) -> tuple[str, int] | None:
         """Try to resolve a canonical_id via cross-year lineage.
 
         Returns (successor_canonical_id, successor_year) if a lineage path
@@ -306,11 +305,11 @@ class BudgetLineRegistry:
                 break
         return None
 
-    def get_line(self, canonical_id: str, year: int) -> Optional[BudgetLine]:
+    def get_line(self, canonical_id: str, year: int) -> BudgetLine | None:
         """Get a BudgetLine by canonical_id for a specific year."""
         return self._id_to_line.get(year, {}).get(canonical_id)
 
-    def get_line_any_year(self, canonical_id: str) -> Optional[BudgetLine]:
+    def get_line_any_year(self, canonical_id: str) -> BudgetLine | None:
         """Get a BudgetLine by canonical_id from any available year."""
         for year in sorted(self._id_to_line.keys(), reverse=True):
             bl = self._id_to_line[year].get(canonical_id)
@@ -318,15 +317,15 @@ class BudgetLineRegistry:
                 return bl
         return None
 
-    def available_years(self) -> Tuple[int, ...]:
+    def available_years(self) -> tuple[int, ...]:
         """Return available budget years, sorted ascending."""
         return tuple(sorted(self._lines_by_year.keys()))
 
-    def all_lines_for_year(self, year: int) -> List[BudgetLine]:
+    def all_lines_for_year(self, year: int) -> list[BudgetLine]:
         """Return all budget lines for a given year."""
         return list(self._lines_by_year.get(year, []))
 
-    def nearest_year(self, target_year: int) -> Optional[int]:
+    def nearest_year(self, target_year: int) -> int | None:
         """Return the available year nearest to target_year.
 
         Used for resolution when the exact year is not available.

@@ -8,7 +8,7 @@ timeline projection can only identify an unresolved authority seam.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterator
+from collections.abc import Iterator
 
 from lawvm.core.ir import (
     IRNode,

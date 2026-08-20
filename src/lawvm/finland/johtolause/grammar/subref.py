@@ -22,7 +22,6 @@ is a pure relocation, no logic change.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Optional
 
 from lawvm.core.reference_mention import ProvisionRef
 from lawvm.core.semantic_types import FacetKind
@@ -77,7 +76,7 @@ class SubRef:
     momentti: int = 0  # 0 = whole section
     item: str = ""
     subitem: str = ""  # alakohta label (letter-or-number, mirrors ``item``)
-    facet: Optional[FacetKind] = None
+    facet: FacetKind | None = None
     special: str = ""  # free-text named-sub-provision descriptor
     dotted_coordinate: DottedProvisionCoordinate | None = None
     momentti_suffix: str = ""
@@ -120,7 +119,7 @@ def _full_label(num: str, suffix: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _letter_list(scan: _Scan) -> Optional[list[str]]:
+def _letter_list(scan: _Scan) -> list[str] | None:
     """comma/conj/dash-separated list of item letters (with letter ranges)."""
     first = _letter(scan)
     if first is None:
@@ -158,7 +157,7 @@ def _letter_list(scan: _Scan) -> Optional[list[str]]:
 # ---------------------------------------------------------------------------
 
 
-def _consume_trailing_alakohta(scan: _Scan) -> Optional[list[str]]:
+def _consume_trailing_alakohta(scan: _Scan) -> list[str] | None:
     """Consume a trailing ``<labels> alakohta`` sub-item run after a kohta.
 
     The alakohta is the level below the kohta (item). Its label set mirrors the
@@ -198,7 +197,7 @@ def _consume_trailing_alakohta(scan: _Scan) -> Optional[list[str]]:
 # ---------------------------------------------------------------------------
 
 
-def _parse_after_gen_kohta(scan: _Scan) -> Optional[FacetKind]:
+def _parse_after_gen_kohta(scan: _Scan) -> FacetKind | None:
     if _consume_intro_token(scan):
         return FacetKind.INTRO
     return None
@@ -221,7 +220,7 @@ def _expand_with_alakohta(scan: _Scan, items: list[SubRef]) -> list[SubRef]:
     return [replace(it, subitem=sub) for it in items for sub in subitems]
 
 
-def _parse_descendant_coordination(scan: _Scan, mom_ctx: int = 0) -> Optional[list[SubRef]]:
+def _parse_descendant_coordination(scan: _Scan, mom_ctx: int = 0) -> list[SubRef] | None:
     """Recursive descendant-coordination parser for sub-references."""
     saved = scan.pos
 
@@ -374,7 +373,7 @@ _DESCRIPTOR_STOPWORDS = frozenset(
 )
 
 
-def _dotted_coordinate_subref(scan: _Scan) -> Optional[list[SubRef]]:
+def _dotted_coordinate_subref(scan: _Scan) -> list[SubRef] | None:
     """Recognize a coordinated run of ``N.N[.N]. kohta`` coordinates.
 
     This is a lexical arm only.  It produces a typed coordinate carrier and
@@ -428,7 +427,7 @@ def _dotted_coordinate_subref(scan: _Scan) -> Optional[list[SubRef]]:
         scan.advance()
 
 
-def _named_descriptor_subref(scan: _Scan) -> Optional[list[SubRef]]:
+def _named_descriptor_subref(scan: _Scan) -> list[SubRef] | None:
     """Recognize a content-named ``<descriptor> kohta`` sub-provision.
 
     Some ``kohta`` sub-provisions are named by their CONTENT rather than a
@@ -548,7 +547,7 @@ def _clause_has_multi_section_heading_insert(scan: _Scan) -> bool:
     return False
 
 
-def _sub_ref(scan: _Scan, allow_descriptor: bool = False) -> Optional[list[SubRef]]:
+def _sub_ref(scan: _Scan, allow_descriptor: bool = False) -> list[SubRef] | None:
     """Parse a sub-reference after a § token (slice-1 subset).
 
     Recognizes the section-level facets (otsikko / johdantokappale), the

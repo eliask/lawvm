@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -240,7 +240,7 @@ def _uk_schedule_list_entry_insert_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     allow_local_paragraph_carrier: bool = False,
 ) -> dict[str, Any] | None:
     """Extract a deterministic schedule-list-entry sibling insertion selector."""
@@ -423,7 +423,7 @@ def _uk_connector_preceding_child_list_entry_substitution_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> dict[str, Any] | None:
     """Extract a connector-before-child substitution into a bounded insert selector.
 
@@ -551,7 +551,7 @@ def _uk_schedule_list_entry_repeal_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> dict[str, Any] | None:
     """Extract explicit schedule-list-entry repeal anchors.
 
@@ -726,7 +726,7 @@ def _uk_schedule_list_entry_repeal_selector(
 def _uk_numbered_schedule_entry_repeal_target(
     *,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> LegalAddress | None:
     """Refine a partition-carrier target to an explicitly numbered entry child."""
     if _addr_container(target) != "schedule":
@@ -764,7 +764,7 @@ def _uk_schedule_list_entry_replace_selector(
     *,
     target_ref: str,
     target: LegalAddress,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
 ) -> dict[str, Any] | None:
     """Extract explicit schedule-list-entry replacement anchors."""
     text = " ".join((extracted_text or "").split())

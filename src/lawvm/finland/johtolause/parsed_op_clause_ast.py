@@ -6,7 +6,6 @@ the compatibility lowering from that carrier into ClauseAST.
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
 
 from lawvm.core.clause_ast import ClauseAST, ClauseNode, LabelAmend, RefAmend, ScopedBlock, VerbGroup
 from lawvm.core.ir import LegalAddress
@@ -26,7 +25,7 @@ _KNOWN_PARSEDOP_KINDS = {"P", "L", "O", "N", "A"}
 _KNOWN_PARSEDOP_VERBS = set(_VERB_TO_ACTION.keys())
 
 
-def _facet_from_legacy(op: ParsedOp) -> Optional[FacetKind]:
+def _facet_from_legacy(op: ParsedOp) -> FacetKind | None:
     if op.facet is FacetKind.HEADING:
         return FacetKind.HEADING
     if op.facet is FacetKind.INTRO:
@@ -42,8 +41,8 @@ def _build_renumber_destination_path(
     op: ParsedOp,
     target: LegalAddress,
     dest_leaf_kind: str,
-    dest_leaf_label: Optional[str],
-) -> Optional[LegalAddress]:
+    dest_leaf_label: str | None,
+) -> LegalAddress | None:
     if not dest_leaf_label:
         return None
     destination_path: list[tuple[str, str]] = list(target.path[:-1])
@@ -91,14 +90,14 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
 
     parsed_facet = _facet_from_legacy(op)
     target = LegalAddress(path=tuple(path), special=parsed_facet)
-    notes: Tuple[str, ...] = tuple(op.notes) if op.notes else ()
+    notes: tuple[str, ...] = tuple(op.notes) if op.notes else ()
 
     source_tokens = op.source_tokens
     witness = op.witness if isinstance(op.witness, ParseWitness) else None
-    witness_rule_id: Optional[str] = witness.rule_id if witness is not None else None
-    destination: Optional[LegalAddress] = None
+    witness_rule_id: str | None = witness.rule_id if witness is not None else None
+    destination: LegalAddress | None = None
     dest_leaf_kind = target.leaf_kind() if target.path else "chapter"
-    dest_leaf_label: Optional[str] = None
+    dest_leaf_label: str | None = None
     if op.renumber_dest:
         dest_leaf_label = op.renumber_dest
     elif op.verb == "S":
@@ -166,10 +165,10 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
     return node
 
 
-def _group_by_scope(ops: List[ParsedOp]) -> List[ClauseNode]:
-    result: List[ClauseNode] = []
+def _group_by_scope(ops: list[ParsedOp]) -> list[ClauseNode]:
+    result: list[ClauseNode] = []
 
-    def scope_path(op: ParsedOp) -> Tuple[Tuple[str, str], ...]:
+    def scope_path(op: ParsedOp) -> tuple[tuple[str, str], ...]:
         path: list[tuple[str, str]] = []
         if op.part:
             path.append(("part", canonical_fi_clause_label("part", op.part)))
@@ -196,15 +195,15 @@ def _group_by_scope(ops: List[ParsedOp]) -> List[ClauseNode]:
     return result
 
 
-def build_clause_ast(ops: List[ParsedOp], source_text: str) -> ClauseAST:
+def build_clause_ast(ops: list[ParsedOp], source_text: str) -> ClauseAST:
     """Build a ClauseAST from Finland ParsedOps."""
     if not ops:
         return ClauseAST(source_text=source_text, verb_groups=())
 
-    def verb_runs() -> List[Tuple[str, List[ParsedOp]]]:
-        runs: List[Tuple[str, List[ParsedOp]]] = []
+    def verb_runs() -> list[tuple[str, list[ParsedOp]]]:
+        runs: list[tuple[str, list[ParsedOp]]] = []
         current_verb = ops[0].verb
-        current_run: List[ParsedOp] = [ops[0]]
+        current_run: list[ParsedOp] = [ops[0]]
         for op in ops[1:]:
             if op.verb == current_verb:
                 current_run.append(op)
@@ -215,7 +214,7 @@ def build_clause_ast(ops: List[ParsedOp], source_text: str) -> ClauseAST:
         runs.append((current_verb, current_run))
         return runs
 
-    verb_groups: List[VerbGroup] = []
+    verb_groups: list[VerbGroup] = []
     for verb, bucket in verb_runs():
         verb_groups.append(
             VerbGroup(

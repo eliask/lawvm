@@ -53,7 +53,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_snapshot_events import (
@@ -305,7 +305,7 @@ def _assess_amenders(archive: Any, buckets: Any) -> list[FiOnlyAmenderRow]:
     return rows
 
 
-def assess(archive: Any, *, limit: Optional[int] = None) -> FiOnlyAccount:
+def assess(archive: Any, *, limit: int | None = None) -> FiOnlyAccount:
     if limit is not None and limit < 0:
         raise ValueError("limit must be non-negative")
     buckets = _bucket_sources(archive)

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -34,8 +34,8 @@ _SOURCE_CARRIED_STRUCTURAL_SIBLING_INSERT_RE = re.compile(
 @dataclass(frozen=True)
 class UKStructuralSiblingInsertLowering:
     target: LegalAddress
-    content_ir: Optional[dict[str, Any]]
-    detail: Optional[dict[str, str]]
+    content_ir: dict[str, Any] | None
+    detail: dict[str, str] | None
 
     @property
     def applied(self) -> bool:
@@ -83,9 +83,9 @@ def _child_kind_for_structural_sibling_insert(
 
 def _structural_sibling_insert_from_source(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Lower explicit source-owned sibling insertions to a child insert payload."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text or re.search(r"\bin\s+the\s+inserted\s+", text, flags=re.I):
@@ -164,11 +164,11 @@ def lower_source_structural_sibling_insert(
     effect_type: str,
     curr_action: str,
     target: LegalAddress,
-    content_ir: Optional[dict[str, Any]],
+    content_ir: dict[str, Any] | None,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKStructuralSiblingInsertLowering:
     detail = (
         _structural_sibling_insert_from_source(

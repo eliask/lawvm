@@ -41,7 +41,8 @@ Run:  uv run python -m lawvm.tools.spec_ledger -j eu 32001R0044 [more celexes ..
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Dict, Iterator, List, Mapping
+from typing import Any
+from collections.abc import Iterator, Mapping
 
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
@@ -79,7 +80,7 @@ _EU_COMPARE_AS_OF = "2024-01-01"
 # ``missing_source``; the evidence-gated ``manual_frontier`` promotion lives in
 # ``CorpusDivergenceAccount.add``. ``manual_frontier`` is kept mapped here for that
 # evidence-backed path.
-_EU_CLASS_DISPOSITION: Dict[str, WitnessDisposition] = {
+_EU_CLASS_DISPOSITION: dict[str, WitnessDisposition] = {
     "agreement": "unknown",  # filtered before disposition (corroboration, not divergence)
     "text_diff": "unknown",
     "deterministic_gap": "lawvm_wrong",
@@ -88,7 +89,7 @@ _EU_CLASS_DISPOSITION: Dict[str, WitnessDisposition] = {
 }
 
 
-def _load_eu_rule_specs() -> Dict[str, str]:
+def _load_eu_rule_specs() -> dict[str, str]:
     """Believed-spec catalog authored by a sibling agent; {} if absent.
 
     Holds the ``eu_*`` typed-diagnostic hypotheses. The ``EU_FMX4.*`` grammar
@@ -102,10 +103,10 @@ def _load_eu_rule_specs() -> Dict[str, str]:
     return dict(_EU_RULE_SPECS)
 
 
-_EU_RULE_SPECS: Dict[str, str] = _load_eu_rule_specs()
+_EU_RULE_SPECS: dict[str, str] = _load_eu_rule_specs()
 
 
-def _load_eu_rule_roles() -> Dict[str, RuleRole]:
+def _load_eu_rule_roles() -> dict[str, RuleRole]:
     """S/P sort per catalogued EU rule id (§3.5); {} if the meta sidecar is absent."""
     try:
         from lawvm.tools.spec_ledger_eu_catalog_meta import build_eu_rule_roles
@@ -115,7 +116,7 @@ def _load_eu_rule_roles() -> Dict[str, RuleRole]:
         return {}
 
 
-def _load_eu_rule_falsifiers() -> Dict[str, str]:
+def _load_eu_rule_falsifiers() -> dict[str, str]:
     """Per-rule falsifier sentence (§3.2(4)); {} if the meta sidecar is absent."""
     try:
         from lawvm.tools.spec_ledger_eu_catalog_meta import build_eu_rule_falsifiers
@@ -125,8 +126,8 @@ def _load_eu_rule_falsifiers() -> Dict[str, str]:
         return {}
 
 
-_EU_RULE_ROLES: Dict[str, RuleRole] = _load_eu_rule_roles()
-_EU_RULE_FALSIFIERS: Dict[str, str] = _load_eu_rule_falsifiers()
+_EU_RULE_ROLES: dict[str, RuleRole] = _load_eu_rule_roles()
+_EU_RULE_FALSIFIERS: dict[str, str] = _load_eu_rule_falsifiers()
 
 
 def _kind_to_class() -> Mapping[str, str]:
@@ -136,7 +137,7 @@ def _kind_to_class() -> Mapping[str, str]:
     return _KIND_TO_CLASS
 
 
-def eu_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
+def eu_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
     """Turn EU's replay-vs-consolidation surface into neutral ledger inputs.
 
     ``sids`` are base-act CELEX ids. ``mode`` is accepted for signature parity; the EU
@@ -189,7 +190,7 @@ def eu_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
             )
             continue
 
-        firings: Dict[str, int] = defaultdict(int)
+        firings: dict[str, int] = defaultdict(int)
         for op in replay.ops:
             rid = getattr(op, "witness_rule_id", "") or ""
             if rid:
@@ -225,7 +226,7 @@ def eu_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
             )
             continue
 
-        divergences: List[DivergenceRow] = []
+        divergences: list[DivergenceRow] = []
         for article in comparison.divergences:
             if article.agrees:
                 continue

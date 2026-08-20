@@ -40,7 +40,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Literal
+from collections.abc import Callable, Mapping
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
@@ -135,11 +136,11 @@ class CompileFacade:
     """
 
     bundle: CanonicalBundle
-    finding_ledger: Tuple[Finding, ...]
+    finding_ledger: tuple[Finding, ...]
     replay_mode: str
-    verdict: Optional["CompileVerdict"] = None
-    strict_profile_name: Optional[str] = None
-    compile_metadata: Optional["CompileMetadata"] = None
+    verdict: "CompileVerdict" | None = None
+    strict_profile_name: str | None = None
+    compile_metadata: "CompileMetadata" | None = None
 
     def __post_init__(self) -> None:
         if not self.replay_mode:
@@ -215,7 +216,7 @@ class CompileFacade:
         *,
         base_date: str = "",
         base_enacted_date: str = "",
-        label_norm: Optional[Callable[[str], str]] = None,
+        label_norm: Callable[[str], str] | None = None,
         label_normalization_policy_id: str | None = None,
         authority_context: "BranchContext | None" = None,
     ) -> "TimelineCompilationResult":
@@ -238,7 +239,7 @@ class CompileFacade:
         *,
         base_date: str = "",
         base_enacted_date: str = "",
-        label_norm: Optional[Callable[[str], str]] = None,
+        label_norm: Callable[[str], str] | None = None,
         label_normalization_policy_id: str | None = None,
     ) -> tuple[Finding, ...]:
         """Project timeline compilation issues into governed findings.
@@ -264,10 +265,10 @@ class CompileFacade:
         *,
         base_date: str = "",
         base_enacted_date: str = "",
-        label_norm: Optional[Callable[[str], str]] = None,
+        label_norm: Callable[[str], str] | None = None,
         label_normalization_policy_id: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
-        territory: Optional[str] = None,
+        territory: str | None = None,
     ) -> "MaterializationResult":
         """Materialize a PIT view from the authoritative bundle.
 
@@ -330,10 +331,10 @@ class CompileFacade:
         *,
         base_date: str = "",
         base_enacted_date: str = "",
-        label_norm: Optional[Callable[[str], str]] = None,
+        label_norm: Callable[[str], str] | None = None,
         label_normalization_policy_id: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
-        territory: Optional[str] = None,
+        territory: str | None = None,
     ) -> tuple[Finding, ...]:
         """Project PIT materialization issues into governed findings."""
         return timeline_issues_to_findings(
@@ -370,7 +371,7 @@ class CompileFacade:
         version: str = "1",
     ) -> ArtifactEnvelope[dict[str, object]]:
         """Wrap the facade wire projection in a versioned artifact envelope."""
-        verdict_payload: Optional[dict[str, object]] = None
+        verdict_payload: dict[str, object] | None = None
         if self.verdict is not None:
             verdict_payload = {
                 "mode": self.verdict.mode,
@@ -465,8 +466,8 @@ class CompileFacade:
         pr: PhaseResult[Any],
         replay_mode: str,
         *,
-        strict_profile_name: Optional[str] = None,
-        verdict: Optional["CompileVerdict"] = None,
+        strict_profile_name: str | None = None,
+        verdict: "CompileVerdict" | None = None,
     ) -> "CompileFacade":
         """Build a CompileFacade from a top-level PhaseResult.
 
@@ -552,16 +553,16 @@ class CompileFacade:
         cls,
         *,
         bundle: CanonicalBundle,
-        finding_ledger: Tuple[Finding, ...],
+        finding_ledger: tuple[Finding, ...],
         replay_mode: str,
-        verdict: Optional["CompileVerdict"] = None,
-        strict_profile_name: Optional[str] = None,
+        verdict: "CompileVerdict" | None = None,
+        strict_profile_name: str | None = None,
         graph: "ProvenanceGraph",
         strict_profile: "StrictProfile",
         evidence_policy: "EvidencePolicyRegistry",
         source_bundle_hash: str,
         build_id: str = "",
-        build_timestamp: Optional[datetime] = None,
+        build_timestamp: datetime | None = None,
     ) -> "CompileFacade":
         """Build a CompileFacade with CompileMetadata derived from graph + profile + policy.
 

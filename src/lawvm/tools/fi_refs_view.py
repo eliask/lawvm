@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.tools.fi_parse_view import _emit, _load_statute_body, _resolve_span
 
@@ -74,7 +74,7 @@ _RESIDUE_STATUSES: frozenset[str] = frozenset(
 _REFS_GLYPH = "→"
 
 
-def _sigil(ref_status: Optional[str]) -> str:
+def _sigil(ref_status: str | None) -> str:
     if ref_status is None:
         return _SIGIL_UNKNOWN
     return _SIGIL_BY_STATUS.get(ref_status, _SIGIL_UNKNOWN)
@@ -98,7 +98,7 @@ class Mark:
     char_end: int
     glyph: str
     label: str
-    ref_status: Optional[str]
+    ref_status: str | None
     payload: dict[str, Any] = field(default_factory=dict)
 
 
@@ -183,8 +183,8 @@ def _ref_dict(node: Any, resolution: Any, body: str) -> dict[str, Any]:
         if isinstance(res_status, str) and res_status:
             status = res_status
     sr = node.source_ref
-    char_start: Optional[int] = None
-    char_end: Optional[int] = None
+    char_start: int | None = None
+    char_end: int | None = None
     if (
         sr is not None
         and sr.char_start is not None
@@ -253,13 +253,13 @@ def _load_references(statute_id: str) -> tuple[str, list[dict[str, Any]], str]:
 # ── Filters (--only, --as-of) ────────────────────────────────────────────────
 
 
-def _passes_only(ref: dict[str, Any], only: Optional[frozenset[str]]) -> bool:
+def _passes_only(ref: dict[str, Any], only: frozenset[str] | None) -> bool:
     if only is None:
         return True
     return (ref.get("ref_status") or "unresolved") in only
 
 
-def _passes_as_of(ref: dict[str, Any], as_of: Optional[str]) -> bool:
+def _passes_as_of(ref: dict[str, Any], as_of: str | None) -> bool:
     """Interval-containment filter (v0). A ref whose ``[valid_at_start,
     valid_at_end]`` excludes ``as_of`` is dropped. Open-ended bounds are
     inclusive; a ref with no interval always passes."""
@@ -281,8 +281,8 @@ def build_marks(
     refs: list[dict[str, Any]],
     source_statute_id: str,
     *,
-    only: Optional[frozenset[str]] = None,
-    as_of: Optional[str] = None,
+    only: frozenset[str] | None = None,
+    as_of: str | None = None,
 ) -> tuple[list[Mark], list[dict[str, Any]]]:
     """Turn per-reference dicts into ``(canvas_marks, positionless)``.
 
@@ -472,13 +472,13 @@ def build_refs_view(
     counts: dict[str, Any],
     *,
     level: str,
-    as_of: Optional[str],
+    as_of: str | None,
     radius: int = 1,
     merge_gap: int = 0,
     split: bool = False,
-    windows: Optional[list[dict[str, Any]]] = None,
+    windows: list[dict[str, Any]] | None = None,
     lo: int = 0,
-    hi: Optional[int] = None,
+    hi: int | None = None,
 ) -> dict[str, Any]:
     """Project the marks + positionless + counts into the stable view dict.
 
@@ -647,7 +647,7 @@ def _render_positionless(view: dict[str, Any], lines: list[str]) -> None:
 # ── CLI handler (thin wrapper) ────────────────────────────────────────────────
 
 
-def _parse_only(spec: Optional[str]) -> Optional[frozenset[str]]:
+def _parse_only(spec: str | None) -> frozenset[str] | None:
     if not spec:
         return None
     statuses = {s.strip() for s in spec.split(",") if s.strip()}
@@ -669,7 +669,7 @@ def main(args: argparse.Namespace) -> None:
 
     level: str = getattr(args, "level", "context")
     only = _parse_only(getattr(args, "only", None))
-    as_of: Optional[str] = getattr(args, "as_of", None)
+    as_of: str | None = getattr(args, "as_of", None)
     radius: int = int(getattr(args, "context", 1))
     merge_gap: int = int(getattr(args, "merge_gap", 0))
     split: bool = bool(getattr(args, "split", False))
@@ -697,7 +697,7 @@ def main(args: argparse.Namespace) -> None:
     )
     counts = build_counts(marks, positionless)
 
-    windows: Optional[list[dict[str, Any]]] = None
+    windows: list[dict[str, Any]] | None = None
     if level == "context":
         ci = _clause_index(body, unit.source_unit_id)
         clauses = [(c.char_start, c.char_end) for c in ci.clauses]

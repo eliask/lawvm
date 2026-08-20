@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from lxml import etree as ET
 from enum import StrEnum
-from typing import Any, NamedTuple, Optional, Sequence
+from typing import Any, NamedTuple
+from collections.abc import Sequence
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.temporal_resolution import (
@@ -249,7 +250,7 @@ def resolve_uk_effective_date_overrides_for_replay(
     effects: Sequence[UKEffectRecord],
     archive: Any,
     *,
-    diagnostics_out: Optional[list[dict[str, Any]]] = None,
+    diagnostics_out: list[dict[str, Any]] | None = None,
 ) -> dict[str, str]:
     """Return source-backed replay dates for applied undated SI effects.
 
@@ -503,7 +504,7 @@ def resolve_uk_prospective_affecting_provision_dates(
     effects: Sequence[UKEffectRecord],
     archive: Any,
     *,
-    diagnostics_out: Optional[list[dict[str, Any]]] = None,
+    diagnostics_out: list[dict[str, Any]] | None = None,
 ) -> dict[str, tuple[str, ...]]:
     """Build a dated source chain for prospective rows from archived XML.
 
@@ -612,7 +613,7 @@ def resolve_uk_affecting_source_extent_witnesses(
     effects: Sequence[UKEffectRecord],
     archive: Any,
     *,
-    diagnostics_out: Optional[list[dict[str, Any]]] = None,
+    diagnostics_out: list[dict[str, Any]] | None = None,
 ) -> dict[str, str]:
     """Record archived instrument extent as a non-authoritative source witness.
 

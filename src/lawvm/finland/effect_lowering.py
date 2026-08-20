@@ -15,7 +15,7 @@ import datetime as dt
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
-from typing import List, Literal, Optional
+from typing import Literal
 
 from lawvm.contracts import WireValue
 from lawvm.core.clause_ast import MetaClause
@@ -82,11 +82,11 @@ class UnsupportedMetaClause:
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-def _parse_fi_date(day: str, month_name: str, year: str) -> Optional[dt.date]:
+def _parse_fi_date(day: str, month_name: str, year: str) -> dt.date | None:
     return parse_fi_day_month_year(day, month_name, year)
 
 
-def _extract_fi_date(text: str) -> Optional[dt.date]:
+def _extract_fi_date(text: str) -> dt.date | None:
     # Essive (commencement) form takes priority over allative (expiry) wherever
     # either occurs, mirroring the legacy two-pass search order; the shared
     # recognizer owns the date-token lexing for both.
@@ -104,7 +104,7 @@ _CONTINGENT_PATTERNS = compile_classifier_regex(r"asetuksella\s+säädettävän�
     r"|erikseen\s+säädettävän[aä]", re.IGNORECASE, classifier_id="fi.effect_lowering.contingent_patterns")
 
 
-def _lower_voimaantulo(raw: str) -> Optional[EffectIntent]:
+def _lower_voimaantulo(raw: str) -> EffectIntent | None:
     # lawvm-regex: owning_parser expiry-tail recognizer inside a COMMENCEMENT-classified MetaClause; produces a typed Expiry, no silent drop
     expiry_match = re.search(
         r"on\s+voimassa\s+.{0,60}?(\d{1,2})\s+päivään\s+([a-zäöå]+)\s+(\d{4})",
@@ -135,7 +135,7 @@ def _lower_voimaantulo(raw: str) -> Optional[EffectIntent]:
     return Commencement(effective_date=eff_date, raw_text=raw)
 
 
-def lower_meta_clause(clause: MetaClause) -> Optional[EffectIntent]:
+def lower_meta_clause(clause: MetaClause) -> EffectIntent | None:
     raw = clause.raw_text
     if clause.kind == MetaClauseKind.COMMENCEMENT:
         return _lower_voimaantulo(raw)
@@ -179,7 +179,7 @@ def _unsupported_meta_clause_record(clause: MetaClause) -> UnsupportedMetaClause
     )
 
 
-def extract_meta_clauses(johto: str) -> List[MetaClause]:
+def extract_meta_clauses(johto: str) -> list[MetaClause]:
     """Compatibility projection of the canonical surface meta parser.
 
     This function intentionally owns no recognizer.  ClauseAST consumers keep
@@ -193,7 +193,7 @@ def extract_meta_clauses(johto: str) -> List[MetaClause]:
     ]
 
 
-def _lower_surface_meta_clause(clause: SurfaceMetaClause) -> Optional[EffectIntent]:
+def _lower_surface_meta_clause(clause: SurfaceMetaClause) -> EffectIntent | None:
     """Lower one surface clause without reaching behind typed analysis."""
 
     if clause.kind is MetaClauseKind.COMMENCEMENT:
@@ -234,15 +234,15 @@ def _lower_surface_meta_clause(clause: SurfaceMetaClause) -> Optional[EffectInte
 def lower_johto_effects(
     johto: str,
     *,
-    unsupported_out: List[UnsupportedMetaClause],
-) -> List[EffectIntent]:
+    unsupported_out: list[UnsupportedMetaClause],
+) -> list[EffectIntent]:
     """Lower johto meta clauses to effect intents.
 
     Every recognized meta clause that lowers to no executable EffectIntent is
     appended to ``unsupported_out`` as a typed residual — the sink is mandatory
     so an unrecognized commencement/expiry shape can never drop silently.
     """
-    intents: List[EffectIntent] = []
+    intents: list[EffectIntent] = []
     for clause in extract_meta_surface_clauses(johto):
         if (
             clause.kind is MetaClauseKind.COMMENCEMENT

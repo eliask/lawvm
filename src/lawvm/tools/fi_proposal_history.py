@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -30,7 +30,7 @@ from lawvm.tools._cli_output import emit_rows
 
 _DEFAULT_DATA_DIR = "data/fi/v1"
 
-_LIFECYCLE_TO_STATE: dict[str, Optional[str]] = {
+_LIFECYCLE_TO_STATE: dict[str, str | None] = {
     "all": None,
     "pending": "pending",
     "closed": "closed",
@@ -39,15 +39,15 @@ _LIFECYCLE_TO_STATE: dict[str, Optional[str]] = {
 }
 
 
-def _find_corpus_source(data_dir: str) -> Optional[Path]:
+def _find_corpus_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_he_corpus")
 
 
-def _find_law_refs_source(data_dir: str) -> Optional[Path]:
+def _find_law_refs_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_he_law_refs")
 
 
-def _find_preparatory_refs_source(data_dir: str) -> Optional[Path]:
+def _find_preparatory_refs_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_preparatory_refs")
 
 
@@ -55,10 +55,10 @@ def run_fi_proposal_history(
     *,
     statute: str,
     lifecycle: str = "all",
-    year_range: Optional[str] = None,
-    ministry: Optional[str] = None,
+    year_range: str | None = None,
+    ministry: str | None = None,
     include_provisions: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",
@@ -190,8 +190,8 @@ def run_fi_proposal_history(
 
     # Build WHERE conditions using parameter binding where possible.
     # DuckDB supports positional parameters with ?; we collect them in order.
-    conditions: List[str] = ["r.target_statute_id = ?"]
-    params: List[Any] = [statute]
+    conditions: list[str] = ["r.target_statute_id = ?"]
+    params: list[Any] = [statute]
 
     finlex_state = _LIFECYCLE_TO_STATE.get(lifecycle)
     if finlex_state is not None:

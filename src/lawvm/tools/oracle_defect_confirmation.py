@@ -9,8 +9,8 @@ defect after we report it.  This module is a **first-class, additive rail** that
 records those keeper confirmations and ties each to the exact residual ids it
 validates.
 
-Design source: ``notes_internal/pro_on_fable_notes.txt`` (§5 "Make external
-confirmation a separate validation rail") and ``notes_internal/
+Design source:  (§5 "Make external
+confirmation a separate validation rail") and ``
 FABLE_PUBLICATION_THESIS.md``.  Reference memory: *authoritative oracle != correct*
 — an in-force official consolidation can be wrong, so ``oracle_suspect`` is a
 first-class finding and a keeper acknowledgment is the adoption wedge.
@@ -30,7 +30,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Literal, Mapping, cast
+from typing import Any, Literal, cast
+from collections.abc import Iterable, Mapping
 
 # A keeper's disposition of a reported defect.  ``pending`` = reported, no reply
 # yet; ``acknowledged`` = keeper agrees it is a defect; ``corrected`` = keeper
@@ -194,9 +195,7 @@ _STORE_META: dict[str, Any] = {
     },
     "confirming_responses": sorted(CONFIRMING_RESPONSES),
     "source_note": (
-        "Design source: notes_internal/pro_on_fable_notes.txt section 5 and "
-        "FABLE_PUBLICATION_THESIS.md. A keeper acknowledgment is third-party "
-        "validation of oracle_suspect (the adoption wedge)."
+        'Design source:  section 5 and FABLE_PUBLICATION_THESIS.md. A keeper acknowledgment is third-party validation of oracle_suspect (the adoption wedge).'
     ),
 }
 

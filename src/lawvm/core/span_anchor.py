@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Dict, FrozenSet, Tuple
+from typing import TYPE_CHECKING
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import IRNodeKind, SpanKind
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 # Map IR node kinds to the governed span-anchor vocabulary.
 # Upper layers use these typed values to filter anchors
 # (e.g. all headings or all items in subsection 2).
-_KIND_MAP: Dict[IRNodeKind, SpanKind] = {
+_KIND_MAP: dict[IRNodeKind, SpanKind] = {
     IRNodeKind.SUBSECTION: SpanKind.SUBSECTION,
     IRNodeKind.PARAGRAPH: SpanKind.PARAGRAPH,
     IRNodeKind.ITEM: SpanKind.ITEM,
@@ -55,7 +55,7 @@ _KIND_MAP: Dict[IRNodeKind, SpanKind] = {
 # the dispatch a *closed* decision: a newly added IRNodeKind that is neither
 # anchorable nor explicitly non-anchorable raises a named diagnostic instead
 # of being silently dropped (= no anchor -> upper layers cannot bind claims).
-_NON_ANCHORABLE_KINDS: FrozenSet[IRNodeKind] = frozenset(
+_NON_ANCHORABLE_KINDS: frozenset[IRNodeKind] = frozenset(
     {
         IRNodeKind.BODY,
         IRNodeKind.CHAPTER,
@@ -152,7 +152,7 @@ class SpanAnchor:
     # Content fingerprint
     text_hash: str  # SHA-256 of normalized span text
     text_preview: str  # first 80 chars for human readability
-    span_path: Tuple[int, ...] = ()
+    span_path: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if self.span_path and self.span_path[-1] != self.span_index:
@@ -177,7 +177,7 @@ class SectionAnchors:
     """All span anchors for one section."""
 
     section_address: LegalAddress
-    anchors: Tuple[SpanAnchor, ...] = ()
+    anchors: tuple[SpanAnchor, ...] = ()
     content_hash: str = ""  # whole-section hash for quick change detection
 
 
@@ -244,7 +244,7 @@ def extract_span_anchors(section_ir: "IRNode", section_address: LegalAddress) ->
     )
 
 
-def extract_all_anchors(body_ir: "IRNode") -> Dict[LegalAddress, SectionAnchors]:
+def extract_all_anchors(body_ir: "IRNode") -> dict[LegalAddress, SectionAnchors]:
     """Extract span anchors for all sections in a statute body.
 
     Walks body_ir.children (chapters, parts, sections at body level).
@@ -253,13 +253,13 @@ def extract_all_anchors(body_ir: "IRNode") -> Dict[LegalAddress, SectionAnchors]
 
     Returns a dict mapping LegalAddress -> SectionAnchors.
     """
-    result: Dict[LegalAddress, SectionAnchors] = {}
+    result: dict[LegalAddress, SectionAnchors] = {}
 
-    def _append_path(path_prefix: Tuple[Tuple[str, str], ...], node: "IRNode") -> Tuple[Tuple[str, str], ...]:
+    def _append_path(path_prefix: tuple[tuple[str, str], ...], node: "IRNode") -> tuple[tuple[str, str], ...]:
         label = node.label or "?"
         return path_prefix + ((node.kind.value, label),)
 
-    def _walk(node: "IRNode", path_prefix: Tuple[Tuple[str, str], ...]) -> None:
+    def _walk(node: "IRNode", path_prefix: tuple[tuple[str, str], ...]) -> None:
         for child in node.children:
             if child.kind == IRNodeKind.SECTION:
                 addr = LegalAddress(path=_append_path(path_prefix, child))

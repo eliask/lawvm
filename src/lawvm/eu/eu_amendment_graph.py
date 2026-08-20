@@ -51,7 +51,8 @@ import json
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.eu_lex.celex import is_well_formed_celex
 
@@ -282,7 +283,7 @@ def build_amendment_graph(
     *,
     endpoint: str = SPARQL_ENDPOINT,
     timeout_s: int = 60,
-    _fetch: Optional[Callable[[str, str, int], bytes]] = None,
+    _fetch: Callable[[str, str, int], bytes] | None = None,
 ) -> AmendmentGraph:
     """Build the dated directed amendment DAG for ``base_celex``.
 

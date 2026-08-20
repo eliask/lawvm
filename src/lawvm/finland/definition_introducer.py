@@ -24,7 +24,6 @@ drafting convention; only the Finnish-language fragment is owned here.
 
 from __future__ import annotations
 
-from typing import List
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import kind_str
@@ -63,7 +62,7 @@ def _node_intro_text(node: IRNode) -> str:
     because the kernel helper is private, and replicating the 7-line
     definition here keeps the FI predicate self-contained.
     """
-    parts: List[str] = []
+    parts: list[str] = []
     if node.text and node.text.strip():
         parts.append(node.text.strip())
     for child in node.children:

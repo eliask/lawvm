@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Optional
 
 from lawvm.tools.dangling_references import (
     REASON_DANGLING_ABSENT,
@@ -427,11 +426,11 @@ def _load_report_from_json(path: str) -> DanglingReferenceReport:
 def main(args: argparse.Namespace) -> None:
     import os
 
-    json_in: Optional[str] = getattr(args, "report_json", None)
-    fi_refs_path: Optional[str] = getattr(args, "fi_refs", None)
-    out_path: Optional[str] = getattr(args, "out", None)
+    json_in: str | None = getattr(args, "report_json", None)
+    fi_refs_path: str | None = getattr(args, "fi_refs", None)
+    out_path: str | None = getattr(args, "out", None)
     top: int = int(getattr(args, "top", DEFAULT_TOP) or DEFAULT_TOP)
-    scope_label: Optional[str] = getattr(args, "scope_label", None)
+    scope_label: str | None = getattr(args, "scope_label", None)
 
     if json_in:
         report = _load_report_from_json(json_in)

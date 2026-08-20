@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Optional, cast
+from typing import Final, cast
 
 from lawvm.core.source_document.disposition import (
     Disposition,
@@ -196,7 +196,7 @@ class Occurrence:
     local_id: str
     match_key: str
     action: str
-    payload: Optional[str]
+    payload: str | None
     raw_ref: str = ""
 
 
@@ -214,8 +214,8 @@ class MatchedOutcome:
 
     disposition: Disposition
     fired_difference_classes: tuple[str, ...] = ()
-    candidate_payload: Optional[str] = None
-    reference_payload: Optional[str] = None
+    candidate_payload: str | None = None
+    reference_payload: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,11 +225,11 @@ class UnitRecord:
     unit_id: str
     classification: str
     disposition: Disposition
-    source_occ: Optional[Occurrence] = None
-    reference_occ: Optional[Occurrence] = None
+    source_occ: Occurrence | None = None
+    reference_occ: Occurrence | None = None
     fired_difference_classes: tuple[str, ...] = ()
-    candidate_payload: Optional[str] = None
-    reference_payload: Optional[str] = None
+    candidate_payload: str | None = None
+    reference_payload: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

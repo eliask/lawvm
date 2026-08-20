@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, FrozenSet, Literal, Tuple
+from typing import TYPE_CHECKING, Literal
 
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import AuthorityLayer, BranchContext, COMMENCED_STATUS, ENACTED_AUTHORITY, LegalStatus
@@ -22,7 +22,7 @@ class ExpiryOverride:
     enacted: str = ""
     effective: str = ""
     new_expires: str = ""
-    section_labels: FrozenSet[str] = field(default_factory=frozenset)
+    section_labels: frozenset[str] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
         if isinstance(self.section_labels, str):
@@ -321,7 +321,7 @@ class OperationSource:
     # ProvisionVersion.expires; writers convert prose dates at the stamp site.
     expires: str = ""  # source-side expiry provenance carried into lowering
     expires_original: str = ""  # original temporary-act expiry before extensions
-    expiry_chain: Tuple[ExpiryOverride, ...] = ()  # audit trail of expiry overrides
+    expiry_chain: tuple[ExpiryOverride, ...] = ()  # audit trail of expiry overrides
     raw_text: str = ""  # original amendment language
     source_anchor: "SourceAnchor | None" = None  # byte span of the clause in raw source bytes
     corrected_by: str = ""  # corrigendum ID that patched this source (e.g. "corr/984/2018/1")

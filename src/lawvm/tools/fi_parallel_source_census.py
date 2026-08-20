@@ -34,7 +34,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional, Protocol
+from typing import Any, Protocol
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.consolidated_artifacts import (
@@ -194,7 +194,7 @@ def _fingerprint_node(node: Any) -> str:
 
 def _neutral_address_analysis(
     xml_bytes: bytes,
-) -> tuple[Optional[frozenset[str]], Optional[str]]:
+) -> tuple[frozenset[str] | None, str | None]:
     """Return ``(raw_label_universe, structural_fingerprint)`` from one neutral parse.
 
     Loads through the shared core (``xml_to_ir_node`` with NO Finland label
@@ -234,7 +234,7 @@ def _addr_hash(universe: frozenset[str]) -> str:
 
 def _latest_shared_date_skew(
     archive: _ArchiveLike, sid: str, fin_versions: set[str], swe_versions: set[str]
-) -> Optional[bool]:
+) -> bool | None:
     """Compare ``dateConsolidated`` of the latest *shared* PIT across languages.
 
     Returns ``True`` if the two languages' latest-shared consolidated dates differ,
@@ -281,7 +281,7 @@ def _select_addr_sample(
 def assess(
     archive: _ArchiveLike,
     *,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     addr_sample: int = DEFAULT_ADDR_SAMPLE,
 ) -> Census:
     """Run the offline Phase-0 parallel-source census over a read-only archive."""

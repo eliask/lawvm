@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Optional, cast
+from typing import cast
 
 from lawvm.core.assessment_bundle import (
     ENGINE_LINEAGE_KIND,
@@ -90,7 +90,7 @@ class HEAssessmentInputs:
     reading_text: str
     he_year: int
     he_number: int
-    he_id: Optional[str] = None
+    he_id: str | None = None
     source_package_refs: tuple[str, ...] = ()
     pdf_locator: str = ""
 
@@ -139,7 +139,7 @@ class HEOpDispositionReport:
         )
 
 
-def _stable_local_id(side: str, action: str, target_ref: str, payload: Optional[str]) -> str:
+def _stable_local_id(side: str, action: str, target_ref: str, payload: str | None) -> str:
     """A STABLE, NON-POSITIONAL side-local id derived from the occurrence's own identity.
 
     Keyed on ``(side, action, target_ref, payload)`` — NOT on the enumeration index — so a

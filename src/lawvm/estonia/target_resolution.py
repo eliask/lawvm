@@ -10,7 +10,8 @@ import copy
 import re
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Callable, Iterable, Sequence, cast
+from typing import TYPE_CHECKING, cast
+from collections.abc import Callable, Iterable, Sequence
 import xml.etree.ElementTree as ET
 import html as html_lib
 

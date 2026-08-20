@@ -45,7 +45,6 @@ from __future__ import annotations
 import dataclasses
 import re
 from functools import lru_cache
-from typing import List, Optional
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -394,7 +393,7 @@ _NAME_HEAD_CASE_SUFFIXES = (
 )
 
 
-def _name_head_case(head: str) -> Optional[str]:
+def _name_head_case(head: str) -> str | None:
     """Grammatical case of a statute-name head from its inflection suffix.
 
     Returns ``"nom" / "gen" / "par" / "ine" / "ela" / "ill" / "ade"`` or ``None``
@@ -529,7 +528,7 @@ def _strip_trailing_coord_fragments(before: str) -> str:
     return before
 
 
-def _strip_chapter_prefix(before: str) -> tuple[str, Optional[str]]:
+def _strip_chapter_prefix(before: str) -> tuple[str, str | None]:
     """Split a trailing ``N luvun`` chapter prefix off the preceding context.
 
     Returns ``(before_without_chapter, chapter_run)`` where ``chapter_run`` is
@@ -545,7 +544,7 @@ def _strip_chapter_prefix(before: str) -> tuple[str, Optional[str]]:
     return before[: cm.start()], cm.group("chnums")
 
 
-def _preceding_chapter_match(text: str, start: int) -> Optional[re.Match[str]]:
+def _preceding_chapter_match(text: str, start: int) -> re.Match[str] | None:
     """Return the ``N luvun`` chapter-prefix match ending just before ``start``.
 
     Looks at the bounded window before the section surface at ``start``. The
@@ -631,7 +630,7 @@ _CHAPTER_RANGE_RE = re.compile(
 )
 
 
-def _expand_chapter_run(chnums: str) -> List[str]:
+def _expand_chapter_run(chnums: str) -> list[str]:
     """Expand a chapter number run into individual chapter labels.
 
     ``"3"`` → ``["3"]``; ``"3 ja 4"`` → ``["3", "4"]``; ``"3–5"`` → ``["3","4","5"]``.
@@ -639,7 +638,7 @@ def _expand_chapter_run(chnums: str) -> List[str]:
     (rare for chapters) are kept verbatim. Returns an empty list if nothing
     numeric parses (fail-loud — the caller then declines).
     """
-    out: List[str] = []
+    out: list[str] = []
     for piece in _CHAPTER_SPLIT_RE.split(chnums.strip()):
         piece = piece.strip()
         if not piece:
@@ -658,8 +657,8 @@ def _chapter_akn_path(
     chapter: str,
     *,
     section_label: str = "",
-    subsection_num: Optional[int] = None,
-    item_label: Optional[str] = None,
+    subsection_num: int | None = None,
+    item_label: str | None = None,
 ) -> str:
     """Build the AKN provision-path fragment carrying the chapter context.
 
@@ -698,7 +697,7 @@ def _chapter_head_is_excluded(text: str, start: int) -> bool:
 def _target_to_ref(
     statute_id: str,
     tgt: BodyProvisionTarget,
-    chapter: Optional[str] = None,
+    chapter: str | None = None,
 ) -> ProvisionRef:
     provision_path = (
         _chapter_akn_path(
@@ -745,14 +744,14 @@ def _make_mention(
 _SEC_NUM_PREFIX_RE = re.compile(r"(\d{1,6})")
 
 
-def _section_num_prefix(label: str) -> Optional[int]:
+def _section_num_prefix(label: str) -> int | None:
     m = _SEC_NUM_PREFIX_RE.match(label)
     return int(m.group(1)) if m is not None else None
 
 
 def _internal_section_unsupported(
     section_label: str,
-    known_sections: Optional[frozenset[str]],
+    known_sections: frozenset[str] | None,
 ) -> bool:
     """True iff an internal §-target's section cannot belong to this statute.
 
@@ -791,8 +790,8 @@ def _internal_section_unsupported(
 def recognize_internal_refs(
     text: str,
     statute_id: str,
-    known_sections: Optional[frozenset[str]] = None,
-) -> List[ReferenceMention]:
+    known_sections: frozenset[str] | None = None,
+) -> list[ReferenceMention]:
     """Recognize bare / internal same-statute section references in ``text``."""
     if not text:
         return []
@@ -806,7 +805,7 @@ def recognize_internal_refs(
 def _recognize_internal_refs_cached(
     text: str,
     statute_id: str,
-    known_sections: Optional[frozenset[str]] = None,
+    known_sections: frozenset[str] | None = None,
 ) -> tuple[ReferenceMention, ...]:
     """Recognize bare / internal same-statute section references in ``text``.
 
@@ -839,13 +838,13 @@ def _recognize_internal_refs_cached(
     if not has_section and not has_momentti and not has_chapter:
         return ()
 
-    mentions: List[ReferenceMention] = []
+    mentions: list[ReferenceMention] = []
     # Track byte/char spans already consumed by the §-anchored pass so the
     # bare-momentti pass does not re-emit a momentti that belongs to a § cite.
-    consumed: List[tuple[int, int]] = []
+    consumed: list[tuple[int, int]] = []
     # Chapter-prefix spans already attached to a § citation; the chapter-only
     # pass must not re-emit these as standalone chapter references.
-    consumed_chapters: List[tuple[int, int]] = []
+    consumed_chapters: list[tuple[int, int]] = []
 
     # ── §-anchored shapes (the common case) ────────────────────────────────
     if has_section:
@@ -886,7 +885,7 @@ def _recognize_internal_refs_cached(
                 )
                 consumed.append((m.start(), m.end()))
                 continue
-            chapter_choices: List[Optional[str]] = list(chapters) or [None]
+            chapter_choices: list[str | None] = list(chapters) or [None]
             for chapter in chapter_choices:
                 for tgt in targets:
                     # Secondary external-leak net: a section that cannot belong
@@ -967,7 +966,7 @@ def _recognize_internal_refs_cached(
     return tuple(mentions)
 
 
-def _bare_subref_targets(surface: str) -> List[ProvisionRef]:
+def _bare_subref_targets(surface: str) -> list[ProvisionRef]:
     """Parse a bare ``N momentissa`` / ``N kohdassa`` run (no §) to ProvisionRefs.
 
     Routes the surface through the shared body sub-ref recognizer in ``body``
@@ -979,7 +978,7 @@ def _bare_subref_targets(surface: str) -> List[ProvisionRef]:
     """
     toks = tokenize(surface)
     subs, _end = recognize_sub_refs(toks, 0, mode="body")
-    refs: List[ProvisionRef] = []
+    refs: list[ProvisionRef] = []
     for sub in subs:
         sub_ref = sub.to_provision_ref(statute_id="", section_label="")
         # Only emit when the sub-ref actually carries a subsection or item; a

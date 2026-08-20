@@ -6,7 +6,8 @@ import json
 import re
 from lxml import etree as ET
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -249,7 +250,7 @@ _SCOPE_NOTE_QUOTED_SUBSTITUTION_RX = re.compile(
 @dataclass(frozen=True)
 class UKLabeledChildEndRangeLowering:
     primary: dict[str, Any]
-    curr_action: Optional[str]
+    curr_action: str | None
     skip_effect: bool
 
 
@@ -264,7 +265,7 @@ class UKMalformedFragmentSubstitutionNote:
 
 def _multi_quoted_word_repeal_fragments(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     effect_type: str,
 ) -> tuple[dict[str, str], ...]:
     norm_effect_type = (effect_type or "").strip().lower()
@@ -303,7 +304,7 @@ def _multi_quoted_word_repeal_fragments(
     )
 
 
-def _fragment_substitution(op: LegalOperation) -> Optional[list[dict[str, str]]]:
+def _fragment_substitution(op: LegalOperation) -> list[dict[str, str]] | None:
     """Return typed fragment-substitution data from the lowered witness."""
     witness = _witness_for_op(op)
     text_rewrite_witness = witness.text_rewrite_witness if witness is not None else None
@@ -441,7 +442,7 @@ def _text_rewrite_rule_ids_for_op(op: LegalOperation) -> tuple[str, ...]:
     return tuple(rule_ids)
 
 
-def _fragment_rule_ids(fragment_subs: Optional[list[dict[str, Any]]]) -> tuple[str, ...]:
+def _fragment_rule_ids(fragment_subs: list[dict[str, Any]] | None) -> tuple[str, ...]:
     if not fragment_subs:
         return ()
     rule_ids: list[str] = []
@@ -456,7 +457,7 @@ def _fragment_rule_ids(fragment_subs: Optional[list[dict[str, Any]]]) -> tuple[s
 
 def _scope_note_for_quoted_substitution(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     fragment: Mapping[str, Any],
 ) -> str:
     text_match = " ".join(str(fragment.get("original") or "").split()).strip()
@@ -475,13 +476,13 @@ def append_all_occurrences_text_rewrite_observations(
     effect: UKEffectRecord,
     target: LegalAddress,
     target_ref: str,
-    fragment_subs: Optional[list[dict[str, Any]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    fragment_subs: list[dict[str, Any]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     for rewrite_rule_id in _fragment_rule_ids(fragment_subs):
         if rewrite_rule_id not in UK_ALL_OCCURRENCES_TEXT_REWRITE_RULE_IDS:
@@ -529,14 +530,14 @@ def append_basic_text_rewrite_observations(
     effect: UKEffectRecord,
     target: LegalAddress,
     target_ref: str,
-    fragment_subs: Optional[list[dict[str, Any]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    fragment_subs: list[dict[str, Any]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
     op_text_end_occurrence: int,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     rule_ids = _fragment_rule_ids(fragment_subs)
     definition_anchor_tail_rules = {
@@ -2807,12 +2808,12 @@ def append_source_carried_tail_rewrite_observations(
     effect: UKEffectRecord,
     target: LegalAddress,
     target_ref: str,
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
     primary: dict[str, Any],
-    op_text_match: Optional[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    op_text_match: str | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     rule_ids = _fragment_rule_ids(fragment_subs)
     if UK_SOURCE_CARRIED_CHILD_LIST_TAIL_REPEAL_RULE_ID in rule_ids:
@@ -2902,15 +2903,15 @@ def append_source_carried_substitution_rewrite_observations(
     effect: UKEffectRecord,
     target: LegalAddress,
     target_ref: str,
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
     primary: dict[str, Any],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
     op_text_end_occurrence: int,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     rule_ids = _fragment_rule_ids(fragment_subs)
     if UK_SOURCE_CARRIED_CHILD_TAIL_SUBSTITUTION_RULE_ID in rule_ids:
@@ -3205,10 +3206,10 @@ def lower_labeled_child_end_range_selector(
     target: LegalAddress,
     target_ref: str,
     primary: dict[str, Any],
-    curr_action: Optional[str],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    curr_action: str | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKLabeledChildEndRangeLowering:
     target_suffix = _fragment_target_suffix(primary)
     if target_suffix is None:
@@ -3313,7 +3314,7 @@ def lower_labeled_child_end_range_selector(
 
 
 def _separate_definition_repeal_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -3340,7 +3341,7 @@ def _separate_definition_repeal_fragments(
 
 
 def _separate_occurrence_text_replace_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -3372,7 +3373,7 @@ def _separate_occurrence_text_replace_fragments(
 
 
 def _separate_source_range_definition_entry_insert_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -3407,7 +3408,7 @@ def _separate_source_range_definition_entry_insert_fragments(
 
 
 def _separate_compound_lettered_text_replace_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -3433,7 +3434,7 @@ def _separate_compound_lettered_text_replace_fragments(
 
 
 def _separate_all_occurrences_text_replace_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -3455,7 +3456,7 @@ def _separate_all_occurrences_text_replace_fragments(
 
 
 def _separate_referent_qualified_text_replace_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -3481,7 +3482,7 @@ def _separate_referent_qualified_text_replace_fragments(
 
 
 def _separate_multi_quoted_word_repeal_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -3512,7 +3513,7 @@ def _separate_multi_quoted_word_repeal_fragments(
 
 
 def _separate_listed_word_and_range_to_end_repeal_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()
@@ -3538,7 +3539,7 @@ def _separate_listed_word_and_range_to_end_repeal_fragments(
 
 
 def _separate_definition_child_repeal_fragments(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, str], ...]:
     if not fragment_subs or len(fragment_subs) <= 1:
         return ()

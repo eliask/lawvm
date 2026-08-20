@@ -38,7 +38,6 @@ Witness ``rule_id``s emitted here (the closed set for this family):
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Optional
 
 from lawvm.finland.johtolause.grammar.combinators import Span, cat
 from lawvm.finland.johtolause.grammar.sections import (
@@ -88,7 +87,7 @@ class ParsedException:
 
 def recognize_exception(
     scan: _Scan, chapter: str = "", part: str = ""
-) -> Optional[ParsedException]:
+) -> ParsedException | None:
     """Recognize ``lukuun ottamatta (kuitenkaan)? <section_ref>``.
 
     Mirrors ``surface_parse._lukuun_ottamatta_exception``: requires LUKU:ILL
@@ -194,7 +193,7 @@ class ParsedPostfixInsert:
     arms: tuple[tuple[str, str], ...]
 
 
-def _postfix_chapter(scan: _Scan) -> Optional[str]:
+def _postfix_chapter(scan: _Scan) -> str | None:
     """Parse the postfix chapter after the ``§``: ``lukuun N`` or ``N lukuun``.
 
     Returns the chapter label (number + optional suffix) or None (rewinding to
@@ -220,7 +219,7 @@ def _postfix_chapter(scan: _Scan) -> Optional[str]:
     return None
 
 
-def _postfix_arm(scan: _Scan) -> Optional[list[tuple[str, str]]]:
+def _postfix_arm(scan: _Scan) -> list[tuple[str, str]] | None:
     """Parse one ``<num_list> § <postfix_chapter>`` arm.
 
     Returns ``[(section_label, chapter_label), ...]`` (the coordinated section
@@ -248,7 +247,7 @@ def _postfix_arm(scan: _Scan) -> Optional[list[tuple[str, str]]]:
     return labels
 
 
-def recognize_postfix_insert(scan: _Scan, part: str = "") -> Optional[ParsedPostfixInsert]:
+def recognize_postfix_insert(scan: _Scan, part: str = "") -> ParsedPostfixInsert | None:
     """Recognize ``<num> § lukuun <chap> [, <num> § lukuun <chap>]…``.
 
     Mirrors ``surface_parse._postfix_chapter_section_inserts``: at least one full

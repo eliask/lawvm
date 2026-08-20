@@ -52,7 +52,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from lawvm.finland.references.eu_directive import (
     _find_nickname,
@@ -83,7 +82,7 @@ TRANSPOSITION_DEADLINE_SEED: dict[str, str] = {
 }
 
 
-def transposition_deadline(celex: str) -> Optional[str]:
+def transposition_deadline(celex: str) -> str | None:
     """Return the seeded transposition deadline (ISO date) for ``celex`` or None.
 
     ``None`` means "deadline not in the curated demo seed" — the honest absence a
@@ -162,7 +161,7 @@ class TranspositionClaim:
     """
 
     citing_engine_id: str
-    directive_celex: Optional[str]
+    directive_celex: str | None
     directive_surface: str
     claim_surface: str
     char_start: int
@@ -186,7 +185,7 @@ def _prose(text: str) -> str:
 
 def _bind_directive(
     window: str, head_idx: int
-) -> Optional[tuple[Optional[str], str, TranspositionStatus]]:
+) -> tuple[str | None, str, TranspositionStatus] | None:
     """Bind the directive named in ``window`` (ending at ``head_idx``) to a CELEX.
 
     Reuses :func:`lawvm.finland.references.eu_directive._find_nickname` READ-ONLY:
@@ -249,7 +248,7 @@ def recognize_transposition_claims(
     """
     prose = _prose(text)
     out: list[TranspositionClaim] = []
-    seen: set[tuple[Optional[str], str, str]] = set()
+    seen: set[tuple[str | None, str, str]] = set()
     # lawvm-regex: owning_parser canonical EU directive-transposition claim recognizer (the owner of TranspositionClaim emission); CELEX binding delegated to _find_nickname, status set explicitly, never guessed
     for m in _TRANSPOSE_CLAIM_RE.finditer(prose):
         fwd_end = min(len(prose), m.end() + _CLAIM_FORWARD_WINDOW)

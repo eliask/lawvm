@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from enum import Enum
-from typing import Any, NamedTuple, Optional, Sequence
+from enum import StrEnum
+from typing import Any, NamedTuple
+from collections.abc import Sequence
 
 from lawvm.core.cross_act_same_moment import (
     RESOLUTION_RESOLVED_BY_CLAIM,
@@ -77,7 +78,7 @@ UK_SAME_MOMENT_CONFLICT_WITHHELD_RESOLUTION = (
 )
 
 
-class UKSameMomentConflictMode(str, Enum):
+class UKSameMomentConflictMode(StrEnum):
     """Admission policy for same-moment cross-Act effect collisions.
 
     ``WITHHOLD_UNRESOLVED`` is the production-safe default: a whole-target
@@ -174,7 +175,7 @@ class _EffectOrderingGroupKey(NamedTuple):
 _SameMomentTargetKey = _CoreSameMomentTargetKey
 
 
-def _label_sort_key(label: Optional[str]) -> tuple[Any, ...]:
+def _label_sort_key(label: str | None) -> tuple[Any, ...]:
     """Return a deterministic natural sort key for UK structural labels."""
     clean = _clean_num(label or "")
     if not clean:
@@ -232,10 +233,10 @@ def _uk_source_provision_order_key(ref: str) -> tuple[Any, ...]:
 def _order_uk_effects_for_replay(
     effects: Sequence[UKEffectRecord],
     *,
-    effective_date_overrides: Optional[Mapping[str, str]] = None,
-    diagnostics_out: Optional[list[dict[str, Any]]] = None,
-    lowering_observations_out: Optional[list[dict[str, Any]]] = None,
-    same_moment_precedence_claims: Optional[Sequence[SameMomentPrecedenceClaim]] = None,
+    effective_date_overrides: Mapping[str, str] | None = None,
+    diagnostics_out: list[dict[str, Any]] | None = None,
+    lowering_observations_out: list[dict[str, Any]] | None = None,
+    same_moment_precedence_claims: Sequence[SameMomentPrecedenceClaim] | None = None,
 ) -> list[UKEffectRecord]:
     """Order UK effects by legal time and affecting-source citation order.
 
@@ -404,7 +405,7 @@ def _detect_same_moment_conflict_groups(
 def conflicts_from_effects(
     effects: Sequence[UKEffectRecord],
     *,
-    effective_date_overrides: Optional[Mapping[str, str]] = None,
+    effective_date_overrides: Mapping[str, str] | None = None,
 ) -> list[Any]:
     """Return ``DetectedSameMomentConflict`` carriers for a set of UK effects.
 
@@ -456,11 +457,11 @@ def conflicts_from_effects(
 def filter_uk_effects_for_same_moment_conflicts(
     effects: Sequence[UKEffectRecord],
     *,
-    effective_date_overrides: Optional[Mapping[str, str]] = None,
-    same_moment_precedence_claims: Optional[Sequence[SameMomentPrecedenceClaim]] = None,
+    effective_date_overrides: Mapping[str, str] | None = None,
+    same_moment_precedence_claims: Sequence[SameMomentPrecedenceClaim] | None = None,
     mode: UKSameMomentConflictMode = UKSameMomentConflictMode.WITHHOLD_UNRESOLVED,
-    diagnostics_out: Optional[list[dict[str, Any]]] = None,
-    lowering_observations_out: Optional[list[dict[str, Any]]] = None,
+    diagnostics_out: list[dict[str, Any]] | None = None,
+    lowering_observations_out: list[dict[str, Any]] | None = None,
 ) -> FilterResult[UKEffectRecord]:
     """Admit or withhold feed effects involved in same-moment conflicts.
 
@@ -589,7 +590,7 @@ def _validated_same_moment_precedence_winners(
     original: Sequence[UKEffectRecord],
     *,
     effective_date_of: Any,
-    precedence_claims: Optional[Sequence[SameMomentPrecedenceClaim]],
+    precedence_claims: Sequence[SameMomentPrecedenceClaim] | None,
 ) -> dict[_SameMomentTargetKey, str]:
     """Index validated precedence claims by conflict key → winning affecting act.
 
@@ -633,9 +634,9 @@ def _emit_uk_same_moment_cross_act_conflict_findings(
     ordered: Sequence[UKEffectRecord],
     *,
     effective_date_of: Any,
-    diagnostics_out: Optional[list[dict[str, Any]]],
-    lowering_observations_out: Optional[list[dict[str, Any]]],
-    precedence_winner_by_conflict: Optional[dict[_SameMomentTargetKey, str]] = None,
+    diagnostics_out: list[dict[str, Any]] | None,
+    lowering_observations_out: list[dict[str, Any]] | None,
+    precedence_winner_by_conflict: dict[_SameMomentTargetKey, str] | None = None,
     withhold_unresolved: bool = False,
 ) -> None:
     """Emit a §1.7 ambiguity finding for same-moment cross-act incompatible payloads.
@@ -748,7 +749,7 @@ def _emit_uk_same_moment_cross_act_conflict_findings(
             lowering_observations_out.append(dict(record))
 
 
-def _text_replace_preimage_chain_key(op: LegalOperation) -> Optional[tuple[str, str]]:
+def _text_replace_preimage_chain_key(op: LegalOperation) -> tuple[str, str] | None:
     if legacy_text_action_value(op) != "text_replace" or op.text_patch is None:
         return None
     if op.text_patch.kind is not TextPatchKindEnum.REPLACE:
@@ -772,7 +773,7 @@ def _text_replace_preimage_chain_key(op: LegalOperation) -> Optional[tuple[str, 
 def _order_uk_text_patch_preimage_chains(
     ops: Sequence[LegalOperation],
     *,
-    lowering_observations_out: Optional[list[dict[str, Any]]] = None,
+    lowering_observations_out: list[dict[str, Any]] | None = None,
 ) -> list[LegalOperation]:
     """Order exact same-target text patches by their quoted preimage chain.
 

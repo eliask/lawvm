@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import MutableSequence
+from collections.abc import MutableSequence
 
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.phase_discipline import uk_phase_owner_for_diagnostic

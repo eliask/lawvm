@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
-from typing import List, Optional, Tuple, cast, final
+from typing import cast, final
 
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.effect_lifecycle import (
@@ -55,7 +55,7 @@ from lawvm.finland.promotion_apply_occurrence import (
 )
 from lawvm.substrate.canonical_json import canonical_json_bytes
 
-PathHint = Tuple[Tuple[str, str], ...]
+PathHint = tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -866,11 +866,11 @@ class ApplyGroupState:
     lifecycle is one auditable state machine.
     """
 
-    prev_group_key: Optional[ResolvedGroupKeyView] = None
-    group_rops: List[ResolvedOp] = field(default_factory=list)
-    group_path_hint: Optional[PathHint] = None
-    audits: List[ApplyOpAudit] = field(default_factory=list)
-    member_evidence: List[AppliedGroupMemberEvidence] = field(default_factory=list)
+    prev_group_key: ResolvedGroupKeyView | None = None
+    group_rops: list[ResolvedOp] = field(default_factory=list)
+    group_path_hint: PathHint | None = None
+    audits: list[ApplyOpAudit] = field(default_factory=list)
+    member_evidence: list[AppliedGroupMemberEvidence] = field(default_factory=list)
     next_apply_sequence: int = 1
     amendment_op_id_account: AmendmentOpIdPopulationAccount = field(
         default_factory=AmendmentOpIdPopulationAccount
@@ -887,7 +887,7 @@ class ApplyGroupState:
         self.group_path_hint = None
         self.member_evidence = []
 
-    def set_path_hint(self, path_hint: Optional[PathHint]) -> None:
+    def set_path_hint(self, path_hint: PathHint | None) -> None:
         """Update the current group's live resolved-path hint."""
         self.group_path_hint = path_hint
 

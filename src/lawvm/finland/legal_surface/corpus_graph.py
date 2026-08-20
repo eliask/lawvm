@@ -68,7 +68,8 @@ it stays in the declared residual (see ``CLAIM_LEGAL_SURFACE_GRAPH``).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Protocol
+from typing import Protocol
+from collections.abc import Mapping
 
 from lawvm.core.legal_surface_assembler import (
     SurfaceAssemblyError,

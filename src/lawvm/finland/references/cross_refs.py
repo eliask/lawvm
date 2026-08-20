@@ -24,7 +24,6 @@ import re
 import xml.etree.ElementTree as ET
 from datetime import date
 from dataclasses import dataclass
-from typing import List, Optional
 
 from lawvm.finland.references.eu_reference import (
     DIALECT_CROSS_REF,
@@ -98,7 +97,7 @@ class CrossRefEdge:
     # the total). UNIT: bytes into `xml_bytes`. None for metadata edges
     # (REPEALS / ISSUED_UNDER / ISSUES) which have no body surface span, and for
     # any CITES edge whose surface could not be located in the raw bytes.
-    source_byte_offset: Optional[int] = None
+    source_byte_offset: int | None = None
     source_byte_len: int = 0
     target_kind: str = ""     # drafting KIND of an ISSUED_UNDER target authority basis,
                               # carried from the AuthorityEdge that produced the edge:
@@ -162,7 +161,7 @@ def _make_statute_id(year: str, num_raw: str) -> str:
         return f"{year}/{num_raw}"
 
 
-def _parse_ref_href(href: str) -> Optional[tuple[str, str]]:
+def _parse_ref_href(href: str) -> tuple[str, str] | None:
     """Parse an AKN ref href → (statute_id, provision_path) or None.
 
     Handles two AKN URI families:
@@ -199,7 +198,7 @@ def _body_byte_range(xml_bytes: bytes) -> tuple[int, int]:
     return (lo, hi)
 
 
-def _find_ref_start_tag_end(xml_bytes: bytes, attr_pos: int) -> Optional[int]:
+def _find_ref_start_tag_end(xml_bytes: bytes, attr_pos: int) -> int | None:
     """Byte just after the ``>`` of the ``<ref …>`` start tag enclosing ``attr_pos``.
 
     Matches ``<ref`` only when immediately followed by a space or ``>`` so it can
@@ -229,8 +228,8 @@ def _locate_ref_byte_span(
     *,
     search_from: int = 0,
     body_lo: int = 0,
-    body_hi: Optional[int] = None,
-) -> Optional[tuple[int, int]]:
+    body_hi: int | None = None,
+) -> tuple[int, int] | None:
     """Locate the byte span of an inline ``<ref href="HREF">…</ref>`` element.
 
     ElementTree discards source positions, so we recover the span by locating
@@ -317,12 +316,12 @@ class AnnotationRefRecord:
     target_section: str             # raw AKN provision path, "" if none / unparsed
     displayed_text: str             # whitespace-collapsed inner citation phrase
     source_section: str             # nearest section-ancestor num text, "" if none
-    source_byte_offset: Optional[int]  # byte offset of inner phrase into xml_bytes
+    source_byte_offset: int | None  # byte offset of inner phrase into xml_bytes
     source_byte_len: int
     parsed_ok: bool                 # True iff the href resolved to a target
 
 
-def iter_body_annotation_refs(xml_bytes: bytes) -> List[AnnotationRefRecord]:
+def iter_body_annotation_refs(xml_bytes: bytes) -> list[AnnotationRefRecord]:
     """Yield every inline body ``<ref>`` element as a raw annotation witness.
 
     The annotation-witness surface (grammar7 §13-A): the ``<ref>`` markup as it
@@ -352,12 +351,12 @@ def iter_body_annotation_refs(xml_bytes: bytes) -> List[AnnotationRefRecord]:
     parent_map = {child: parent for parent in root.iter() for child in parent}
     href_search_cursor: dict[str, int] = {}
 
-    out: List[AnnotationRefRecord] = []
+    out: list[AnnotationRefRecord] = []
     for ref_elem in body.iter(f'{{{_AKN_NS}}}ref'):
         href = ref_elem.get('href', '')
         displayed = " ".join("".join(ref_elem.itertext()).split())
         parsed = _parse_ref_href(href)
-        b_off: Optional[int] = None
+        b_off: int | None = None
         b_len = 0
         if href:
             located = _locate_ref_byte_span(
@@ -395,7 +394,7 @@ def iter_body_annotation_refs(xml_bytes: bytes) -> List[AnnotationRefRecord]:
 
 
 def _record_self_reference_skip(
-    diagnostics_out: Optional[list[CrossRefDiagnostic]],
+    diagnostics_out: list[CrossRefDiagnostic] | None,
     *,
     statute_id: str,
     edge_type: str,
@@ -429,8 +428,8 @@ def _refs_from(
     *,
     source_statute_id: str = "",
     edge_type: str = "",
-    diagnostics_out: Optional[list[CrossRefDiagnostic]] = None,
-) -> List[str]:
+    diagnostics_out: list[CrossRefDiagnostic] | None = None,
+) -> list[str]:
     """Collect all statute IDs referenced under the given XPath (within finlex namespace)."""
     results = []
     for ref_elem in root.findall(xpath, _NS):
@@ -459,9 +458,9 @@ def extract_cross_refs(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    diagnostics_out: Optional[list[CrossRefDiagnostic]] = None,
-    authority_xml_bytes: Optional[bytes] = None,
-) -> List[CrossRefEdge]:
+    diagnostics_out: list[CrossRefDiagnostic] | None = None,
+    authority_xml_bytes: bytes | None = None,
+) -> list[CrossRefEdge]:
     """Extract all cross-reference edges from a Finnish statute XML.
 
     Produces edges for: inline body citations, repeals, issued_under, and
@@ -506,7 +505,7 @@ def extract_cross_refs(
             )
         return []
 
-    edges: List[CrossRefEdge] = []
+    edges: list[CrossRefEdge] = []
 
     # ── CITES: inline body refs ──────────────────────────────────────────────
     body = root.find('akn:act/akn:body', _NS)
@@ -676,7 +675,7 @@ def extract_cross_refs(
 
 
 def _merge_authority_basis(
-    edges: List[CrossRefEdge],
+    edges: list[CrossRefEdge],
     xml_bytes: bytes,
     statute_id: str,
 ) -> None:
@@ -773,7 +772,7 @@ def _locate_affected_document_span(
     href: str,
     *,
     search_from: int = 0,
-) -> Optional[tuple[int, int]]:
+) -> tuple[int, int] | None:
     """Locate the inner-phrase byte span of an ``<affectedDocument href=HREF>``.
 
     Mirrors :func:`_locate_ref_byte_span` but for ``<affectedDocument>``: returns
@@ -810,8 +809,8 @@ def extract_affected_document_refs(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    diagnostics_out: Optional[list[CrossRefDiagnostic]] = None,
-) -> List[CrossRefEdge]:
+    diagnostics_out: list[CrossRefDiagnostic] | None = None,
+) -> list[CrossRefEdge]:
     """Extract johtolause amendment-target edges from ``<affectedDocument>``.
 
     Scans the preamble ``<formula name="enactingClause">`` for AKN
@@ -870,7 +869,7 @@ def extract_affected_document_refs(
         target_count[target_id] = target_count.get(target_id, 0) + 1
         target_surface.setdefault(target_id, surface)
 
-    edges: List[CrossRefEdge] = []
+    edges: list[CrossRefEdge] = []
     for target_id, count in target_count.items():
         span = target_span.get(target_id)
         edges.append(CrossRefEdge(
@@ -959,7 +958,7 @@ def _eu_statute_id(eu_type: str, year: str, number: str) -> str:
     return f"eu/{eu_type}/{year}/{num}"
 
 
-def extract_eu_refs(xml_bytes: bytes, statute_id: str) -> List[CrossRefEdge]:
+def extract_eu_refs(xml_bytes: bytes, statute_id: str) -> list[CrossRefEdge]:
     """Extract EU cross-jurisdiction references from a Finnish statute XML.
 
     Returns CrossRefEdge instances where target_statute_id follows the
@@ -1068,7 +1067,7 @@ def extract_eu_refs(xml_bytes: bytes, statute_id: str) -> List[CrossRefEdge]:
             surface=ref.raw,
         )
 
-    edges: List[CrossRefEdge] = []
+    edges: list[CrossRefEdge] = []
     for (src_sec, target_id, subtype), count in seen.items():
         span = eu_spans.get((src_sec, target_id, subtype))
         b_off = span[0] if span is not None else None

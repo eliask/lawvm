@@ -50,7 +50,8 @@ import argparse
 import json
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING
+from collections.abc import Callable, Sequence
 
 from lawvm.core.source_document.anchors import BBox
 from lawvm.ingest.defacsimile import _numeric_tokens
@@ -81,7 +82,7 @@ if TYPE_CHECKING:
 # Granularity levels sweep the deterministic layout hierarchy from coarse to fine.
 # whole_page → column → block → k-line bands (k ∈ {24,12,6}). NEVER pixel tiles,
 # NEVER a mid-line cut (§10 dec. 6). "coarser" = a SMALLER ordinal here.
-GRANULARITY_LEVELS: Tuple[str, ...] = (
+GRANULARITY_LEVELS: tuple[str, ...] = (
     "whole_page",
     "column",
     "block",
@@ -89,13 +90,13 @@ GRANULARITY_LEVELS: Tuple[str, ...] = (
     "band12",
     "band6",
 )
-_GRAN_ORDINAL: Dict[str, int] = {g: i for i, g in enumerate(GRANULARITY_LEVELS)}
+_GRAN_ORDINAL: dict[str, int] = {g: i for i, g in enumerate(GRANULARITY_LEVELS)}
 # k-line band sizes for the band* levels (lines per region).
-_BAND_K: Dict[str, int] = {"band24": 24, "band12": 12, "band6": 6}
+_BAND_K: dict[str, int] = {"band24": 24, "band12": 12, "band6": 6}
 
 # DPI sweep (render resolution) and overlap (corroboration lines) sweeps.
-DPI_LEVELS: Tuple[int, ...] = (144, 200, 300)
-OVERLAP_LEVELS: Tuple[int, ...] = (0, 1, 2)
+DPI_LEVELS: tuple[int, ...] = (144, 200, 300)
+OVERLAP_LEVELS: tuple[int, ...] = (0, 1, 2)
 
 # A page whose pdfium text-layer covers fewer than this fraction of its rendered
 # lines is treated as a SCANNED stratum (no tight per-region text-layer gold).
@@ -129,10 +130,10 @@ class Region:
     """
 
     region_id: int
-    line_indexes: Tuple[int, ...]
-    core_line_indexes: Tuple[int, ...]
+    line_indexes: tuple[int, ...]
+    core_line_indexes: tuple[int, ...]
     gold_text: str
-    col: Optional[int]
+    col: int | None
     band_key: str
     px_width_pt: float
     px_height_pt: float
@@ -140,7 +141,7 @@ class Region:
     # Absolute page-point bbox (union of the overlap-inclusive line bboxes) — the
     # crop the live reader renders. ``None`` when the page has no line geometry
     # (a degraded geometry lane) → the live reader cannot crop this region.
-    abs_bbox: Optional[BBox] = None
+    abs_bbox: BBox | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +168,7 @@ class PageStratum:
 # --------------------------------------------------------------------------- #
 
 
-def _normalize_words(text: str) -> List[str]:
+def _normalize_words(text: str) -> list[str]:
     """Dehyphenated, whitespace-normalized, lower-cased word list (WER unit)."""
     return dehyphenate(text).lower().split()
 
@@ -226,7 +227,7 @@ def numeric_exact_failures(gold: str, hyp: str) -> int:
     return failures
 
 
-def _line_set(text: str) -> List[str]:
+def _line_set(text: str) -> list[str]:
     """Normalized non-empty lines (structural boundary unit)."""
     return [ln for ln in (_normalize_chars(l) for l in text.splitlines()) if ln]
 
@@ -244,11 +245,11 @@ def structural_boundary_f1(gold: str, hyp: str) -> float:
         return 1.0
     if not g or not h:
         return 0.0
-    gc: Dict[str, int] = {}
+    gc: dict[str, int] = {}
     for ln in g:
         gc[ln] = gc.get(ln, 0) + 1
     inter = 0
-    hc: Dict[str, int] = {}
+    hc: dict[str, int] = {}
     for ln in h:
         hc[ln] = hc.get(ln, 0) + 1
     for ln, c in hc.items():
@@ -283,7 +284,7 @@ def _column_count(page: PageElements) -> int:
 
 def _region_bbox(
     page: PageElements, line_indexes: Sequence[int]
-) -> Tuple[float, float, Optional[BBox]]:
+) -> tuple[float, float, BBox | None]:
     """Union (width_pt, height_pt, abs_bbox) of the lines' bboxes.
 
     ``abs_bbox`` is the absolute page-point union rectangle (the crop the live
@@ -291,8 +292,8 @@ def _region_bbox(
     degraded geometry lane — the region is then un-croppable but still scored on
     the text-layer gold).
     """
-    bxs: List[float] = []
-    bys: List[float] = []
+    bxs: list[float] = []
+    bys: list[float] = []
     for i in line_indexes:
         if i < len(page.page_lines):
             b = page.page_lines[i].bbox
@@ -307,7 +308,7 @@ def _region_bbox(
 
 def subdivide(
     page: PageElements, granularity: str, *, overlap: int = 0
-) -> Tuple[Region, ...]:
+) -> tuple[Region, ...]:
     """PURE region tree over ``page``, parameterized by the deterministic geometry.
 
     THIS is the function whose calibrated operating point the harness selects — the
@@ -325,7 +326,7 @@ def subdivide(
         return ()
     cols = _column_count(page)
     groups = _core_line_groups(page, granularity, cols)
-    regions: List[Region] = []
+    regions: list[Region] = []
     for rid, core in enumerate(groups):
         if not core:
             continue
@@ -355,7 +356,7 @@ def subdivide(
 
 def _core_line_groups(
     page: PageElements, granularity: str, cols: int
-) -> List[List[int]]:
+) -> list[list[int]]:
     """The CORE line-index groups for a granularity (no overlap yet). Pure geometry."""
     n = len(page.lines)
     all_idx = list(range(n))
@@ -374,14 +375,14 @@ def _core_line_groups(
     # band24 / band12 / band6 — fixed k-line bands WITHIN each column.
     k = _BAND_K[granularity]
     col_groups = _core_line_groups(page, "column", cols)
-    out: List[List[int]] = []
+    out: list[list[int]] = []
     for cg in col_groups:
         for start in range(0, len(cg), k):
             out.append(cg[start : start + k])
     return out
 
 
-def _block_groups(page: PageElements, all_idx: List[int]) -> List[List[int]]:
+def _block_groups(page: PageElements, all_idx: list[int]) -> list[list[int]]:
     """Coarse block segmentation at heading / large vertical-gap boundaries.
 
     A new block starts at a ``size_class=='heading'`` line or a large y-gap between
@@ -389,9 +390,9 @@ def _block_groups(page: PageElements, all_idx: List[int]) -> List[List[int]]:
     """
     if not page.page_lines:
         return [all_idx]
-    groups: List[List[int]] = []
-    cur: List[int] = []
-    prev_y: Optional[float] = None
+    groups: list[list[int]] = []
+    cur: list[int] = []
+    prev_y: float | None = None
     # Median line height as the gap scale.
     heights = [
         pl.bbox.y1 - pl.bbox.y0
@@ -424,7 +425,7 @@ def _gold_text_for(page: PageElements, core: Sequence[int]) -> str:
 
 def _band_key_for(page: PageElements, core: Sequence[int]) -> str:
     """Dominant margin band of the core lines (top/body/bottom) for stratification."""
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for i in core:
         if i < len(page.page_lines):
             b = page.page_lines[i].band
@@ -555,7 +556,7 @@ def _stitch(page: PageElements, regions: Sequence[Region], reads: Sequence[str])
     are dropped from the stitch so an overlap line is never double-counted). Regions
     are concatenated in their deterministic id order (which is reading order).
     """
-    parts: List[str] = []
+    parts: list[str] = []
     for reg, read in zip(regions, reads, strict=True):
         parts.append(read.strip())
     return "\n".join(p for p in parts if p)
@@ -584,7 +585,7 @@ def _seam_defects(
         # boundary lines = first + last core line of the region.
         boundary_line_idx = {core[0], core[-1]}
         read_words = _normalize_words(read)
-        read_ms: Dict[str, int] = {}
+        read_ms: dict[str, int] = {}
         for w in read_words:
             read_ms[w] = read_ms.get(w, 0) + 1
         for li in boundary_line_idx:
@@ -603,7 +604,7 @@ def score_config(
     config: SweepConfig,
     reader: RegionReader,
     *,
-    doc_gold: Optional[str] = None,
+    doc_gold: str | None = None,
 ) -> ConfigScore:
     """Score ONE (page, config) end-to-end post-stitch (all five metrics + proxies).
 
@@ -666,7 +667,7 @@ def _overlap_disagreements(
     line's words. A disagreement in the shared zone is a cheap ORACLE-FREE localizer
     — measured here so it can be validated against the true WER on the gold.
     """
-    line_to_reads: Dict[int, List[str]] = {}
+    line_to_reads: dict[int, list[str]] = {}
     for reg, read in zip(regions, reads, strict=True):
         for li in reg.line_indexes:
             line_to_reads.setdefault(li, []).append(read)
@@ -714,7 +715,7 @@ class Ceiling:
     """
 
     stratum_key: str
-    cliff_config: Optional[SweepConfig]
+    cliff_config: SweepConfig | None
     cliff_pixels_per_glyph: float
     cliff_output_tokens: int
     best_wer: float
@@ -785,18 +786,18 @@ class AdaptivePolicy:
     The MODEL gets no say — tiling is a pure function of geometry + calibration.
     """
 
-    per_stratum: Dict[str, Ceiling]
+    per_stratum: dict[str, Ceiling]
     default_ceiling: Ceiling
     version_tag: str
 
-    def apply(self, page: PageElements) -> Tuple[Region, ...]:
+    def apply(self, page: PageElements) -> tuple[Region, ...]:
         """Deterministic ``subdivide(page_elements) -> region tree`` at the operating pt."""
         stratum = stratify_page(page)
         ceil = self.per_stratum.get(stratum.key, self.default_ceiling)
         gran, dpi, overlap = self._choose(page, ceil)
         return subdivide(page, gran, overlap=overlap)
 
-    def _choose(self, page: PageElements, ceil: Ceiling) -> Tuple[str, int, int]:
+    def _choose(self, page: PageElements, ceil: Ceiling) -> tuple[str, int, int]:
         """Pick the coarsest granularity whose per-region load clears the operating pt."""
         cfg = ceil.cliff_config
         dpi = cfg.dpi if cfg is not None else DPI_LEVELS[-1]
@@ -821,7 +822,7 @@ class AdaptivePolicy:
 
 
 def emit_policy(
-    ceilings: Dict[str, Ceiling], *, default_stratum: str = "cols1/mid/text"
+    ceilings: dict[str, Ceiling], *, default_stratum: str = "cols1/mid/text"
 ) -> AdaptivePolicy:
     """Fold the per-stratum ceilings into the deterministic adaptive policy + version tag.
 
@@ -934,7 +935,7 @@ class _StubManifestation:
 
 def _flatten_source_node_text(node: object) -> str:
     """Depth-first reading text of a ``SourceDocumentNode`` tree (geom reconstruction)."""
-    parts: List[str] = []
+    parts: list[str] = []
 
     def _walk(n: object) -> None:
         t = getattr(n, "text", "")
@@ -971,17 +972,17 @@ class BornDigitalABRow:
 class BornDigitalABReport:
     """The geom-lane A/B over a page set + the projected token saving."""
 
-    rows: Tuple[BornDigitalABRow, ...]
+    rows: tuple[BornDigitalABRow, ...]
     n_pages: int
     n_born_digital: int
     total_geom_image_tokens: int
     total_vision_image_tokens: int
-    regressions: Tuple[str, ...]  # pages where geom is worse on a GATE metric
+    regressions: tuple[str, ...]  # pages where geom is worse on a GATE metric
 
 
 def _geom_page_text_and_counts(
-    page: PageElements, *, manifestation: Optional[object] = None
-) -> Tuple[str, int, int, int, int]:
+    page: PageElements, *, manifestation: object | None = None
+) -> tuple[str, int, int, int, int]:
     """Deterministic geom reconstruction of one page → (text, nodes, headings, tables, fallbacks)."""
     from lawvm.core.source_document.ir import SourceDocumentNodeKind
     from lawvm.ingest.born_digital import born_digital_page
@@ -999,7 +1000,7 @@ def born_digital_ab(
     pages: Sequence[PageElements],
     vision_reader: RegionReader,
     *,
-    manifestation: Optional[object] = None,
+    manifestation: object | None = None,
     image_tokens_per_page: int = _IMAGE_TOKENS_PER_PAGE,
 ) -> BornDigitalABReport:
     """A/B the deterministic geom lane against the vision lane on born-digital pages.
@@ -1015,8 +1016,8 @@ def born_digital_ab(
     """
     from lawvm.ingest.born_digital import page_is_born_digital
 
-    rows: List[BornDigitalABRow] = []
-    regressions: List[str] = []
+    rows: list[BornDigitalABRow] = []
+    regressions: list[str] = []
     total_geom_tokens = 0
     total_vision_tokens = 0
     n_born = 0
@@ -1085,7 +1086,7 @@ _AB_HEADER = (
 
 def render_born_digital_ab(report: BornDigitalABReport) -> str:
     """Deterministic line-based render of the geom-lane A/B (two runs diff empty)."""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(
         "# fi-calibration born-digital A/B — deterministic geom lane vs vision "
         "(both scored on the pdfium text-layer gold)"
@@ -1137,13 +1138,13 @@ def render_born_digital_ab(report: BornDigitalABReport) -> str:
 class CalibrationReport:
     """The full calibration result: per-config scores, ceilings, policy, proxies."""
 
-    configs: Tuple[SweepConfig, ...]
-    scores: Tuple[Tuple[str, ConfigScore], ...]  # (stratum_key, score), page-labelled
-    ceilings: Tuple[Ceiling, ...]
+    configs: tuple[SweepConfig, ...]
+    scores: tuple[tuple[str, ConfigScore], ...]  # (stratum_key, score), page-labelled
+    ceilings: tuple[Ceiling, ...]
     policy: AdaptivePolicy
     proxies: ProxyValidation
     n_pages: int
-    variance_probe: Tuple[Tuple[str, float], ...]  # (config_tag, wer_delta_repeat)
+    variance_probe: tuple[tuple[str, float], ...]  # (config_tag, wer_delta_repeat)
 
 
 def default_sweep(
@@ -1151,7 +1152,7 @@ def default_sweep(
     granularities: Sequence[str] = GRANULARITY_LEVELS,
     dpis: Sequence[int] = DPI_LEVELS,
     overlaps: Sequence[int] = OVERLAP_LEVELS,
-) -> Tuple[SweepConfig, ...]:
+) -> tuple[SweepConfig, ...]:
     """The full deterministic (granularity × DPI × overlap) sweep grid."""
     return tuple(
         SweepConfig(g, d, o)
@@ -1166,7 +1167,7 @@ def run_calibration(
     reader: RegionReader,
     *,
     configs: Sequence[SweepConfig] = (),
-    doc_gold: Optional[str] = None,
+    doc_gold: str | None = None,
     variance_repeats: int = 1,
 ) -> CalibrationReport:
     """Run the full sweep over ``pages`` → ceilings + adaptive policy + proxy validation.
@@ -1182,7 +1183,7 @@ def run_calibration(
 
     # First: bound run-to-run variance on a COUPLE of configs (temp=0 is not
     # bit-stable on llama.cpp) so a "ceiling" isn't chasing decode noise.
-    variance_probe: List[Tuple[str, float]] = []
+    variance_probe: list[tuple[str, float]] = []
     if variance_repeats > 1 and pages and cfgs:
         for probe_cfg in cfgs[: min(2, len(cfgs))]:
             wers = [
@@ -1192,8 +1193,8 @@ def run_calibration(
             variance_probe.append((probe_cfg.tag, max(wers) - min(wers)))
 
     # Score every (page, config); group by page stratum.
-    by_stratum: Dict[str, List[ConfigScore]] = {}
-    labelled: List[Tuple[str, ConfigScore]] = []
+    by_stratum: dict[str, list[ConfigScore]] = {}
+    labelled: list[tuple[str, ConfigScore]] = []
     for page in pages:
         stratum = stratify_page(page)
         gold = doc_gold if stratum.scanned else None
@@ -1233,7 +1234,7 @@ _CEILING_HEADER = (
 
 def render_report(report: CalibrationReport) -> str:
     """Deterministic line-based render (two runs diff empty). CSV blocks + summary."""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(
         "# fi-calibration — reliability U-curve (control vars: pixels-per-glyph, "
         "output-tokens-per-call; operating point = 0.7x cliff load)"
@@ -1311,7 +1312,7 @@ def render_report(report: CalibrationReport) -> str:
     return "\n".join(lines)
 
 
-def report_to_json(report: CalibrationReport) -> Dict[str, object]:
+def report_to_json(report: CalibrationReport) -> dict[str, object]:
     """JSON form (same deterministic order as the rendered report)."""
     return {
         "policy_version": report.policy.version_tag,
@@ -1400,7 +1401,7 @@ def live_region_reader(
 
 def _load_live_pages(
     locator: str, finlex_path: str, max_pages: int
-) -> Tuple["SourceManifestation", List[PageElements]]:
+) -> tuple["SourceManifestation", list[PageElements]]:
     """Load a PDF's manifestation + per-page ``PageElements`` for the live sweep."""
     from lawvm.finland.source_document.pdf_profiles import (
         load_manifestation_from_farchive,
@@ -1411,7 +1412,7 @@ def _load_live_pages(
         locator, farchive_path=finlex_path, source_role="attachment"
     )
     producer = PageElementProducer()
-    pages: List[PageElements] = []
+    pages: list[PageElements] = []
     # Every pdfium touch (page-count probe + per-page parse) is single-flighted
     # through the process-global lock — pdfium's C state is not thread-safe.
     import importlib
@@ -1491,7 +1492,7 @@ def main(args: argparse.Namespace) -> None:
         print(render_report(report))
 
 
-def _doc_gold_for(pdf_locator: str, finlex_path: str) -> Optional[str]:
+def _doc_gold_for(pdf_locator: str, finlex_path: str) -> str | None:
     """Sibling ``main.xml`` body text (document-level cross-check), or None."""
     # lawvm-regex: diagnostic — farchive LOCATOR path transform (.../media/X.pdf → sibling .../main.xml) for the optional calibration gold cross-check; a source-plane path derivation, never post-parse legal semantics.
     m = re.match(r"^(?P<prefix>.+)/media/[^/]+\.pdf$", pdf_locator)

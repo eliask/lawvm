@@ -20,7 +20,6 @@ pathologies.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional
 
 import lxml.etree as etree
 
@@ -68,8 +67,8 @@ class BodyCoveragePayloadRef:
     unit_id: str
     unit_kind: str
     label: str
-    chapter: Optional[str] = None
-    part: Optional[str] = None
+    chapter: str | None = None
+    part: str | None = None
     source_tag: str = ""
 
 
@@ -86,7 +85,7 @@ def _localname(el: etree._Element) -> str:
     return ""
 
 
-def _num_text(el: etree._Element) -> Optional[str]:
+def _num_text(el: etree._Element) -> str | None:
     """Return stripped text of the first <num> child, or None."""
     num_el = el.find("{*}num")
     if num_el is None:
@@ -132,7 +131,7 @@ def _heading_lower(el: etree._Element) -> str:
         heading_el = el.find("heading")
     if heading_el is None:
         return ""
-    parts: List[str] = [str(t) for t in heading_el.itertext()]
+    parts: list[str] = [str(t) for t in heading_el.itertext()]
     return " ".join("".join(parts).split()).lower()
 
 
@@ -251,8 +250,8 @@ def _classify_tags(el: etree._Element, kind: str) -> frozenset[str]:
 def extract_body_coverage(
     muutos_tree: etree._Element,
     *,
-    ignored_units_out: Optional[List[CoverageIgnoredUnit]] = None,
-) -> List[CoverageUnit]:
+    ignored_units_out: list[CoverageIgnoredUnit] | None = None,
+) -> list[CoverageUnit]:
     """Walk an amendment body XML and enumerate all operative structural units.
 
     Looks for ``<section>``, ``<chapter>``, and ``<article>`` elements inside
@@ -281,14 +280,14 @@ def extract_body_coverage(
             )
         return []
 
-    units: List[CoverageUnit] = []
+    units: list[CoverageUnit] = []
     seen_ids: set[str] = set()
 
     def _append_unit(
         kind: str,
         observed_label: str,
-        parent_label: Optional[str],
-        part_label: Optional[str],
+        parent_label: str | None,
+        part_label: str | None,
         el: etree._Element,
     ) -> None:
         base_id = f"{kind}_{observed_label}"
@@ -322,8 +321,8 @@ def extract_body_coverage(
 
     def _walk_children(
         parent: etree._Element,
-        active_chapter: Optional[str] = None,
-        active_part: Optional[str] = None,
+        active_chapter: str | None = None,
+        active_part: str | None = None,
     ) -> None:
         current_chapter = active_chapter
         current_part = active_part
@@ -454,10 +453,10 @@ def extract_body_coverage(
 
 
 def collect_coverage_claims(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
-    rejected_claims_out: Optional[List[CoverageRejectedClaim]] = None,
-) -> List[CoverageClaim]:
+    rejected_claims_out: list[CoverageRejectedClaim] | None = None,
+) -> list[CoverageClaim]:
     """Build CoverageClaims from a list of compiled AmendmentOps.
 
     Back-compat shim over :func:`collect_coverage_claims_partition`. The
@@ -474,7 +473,7 @@ def collect_coverage_claims(
 
 
 def collect_coverage_claims_partition(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
 ) -> "CoverageClaimPartition":
     """Build a conserving partition of CoverageClaims from compiled ops.
 
@@ -491,8 +490,8 @@ def collect_coverage_claims_partition(
     canonical unit_id for the op's primary target; matching is done later by
     ``analyze_coverage``.
     """
-    claims: List[CoverageClaim] = []
-    rejected_claims: List[CoverageRejectedClaim] = []
+    claims: list[CoverageClaim] = []
+    rejected_claims: list[CoverageRejectedClaim] = []
 
     for op in ops:
         # Raw-validator (W6 carry-forward): this partition REJECTS ops with an
@@ -548,7 +547,7 @@ def collect_coverage_claims_partition(
             claim_kind = "explicit"
 
         # Build the candidate unit_id(s) this op might cover
-        chapter_label: Optional[str] = next(
+        chapter_label: str | None = next(
             (
                 canonical_structural_label("chapter", _norm_num_token(segment.label))
                 for segment in selector.scope.path
@@ -597,11 +596,11 @@ def collect_coverage_claims_partition(
 
 
 def analyze_coverage(
-    units: List[CoverageUnit],
-    claims: List[CoverageClaim],
+    units: list[CoverageUnit],
+    claims: list[CoverageClaim],
     *,
-    ignored_units: Optional[List[CoverageIgnoredUnit]] = None,
-    rejected_claims: Optional[List[CoverageRejectedClaim]] = None,
+    ignored_units: list[CoverageIgnoredUnit] | None = None,
+    rejected_claims: list[CoverageRejectedClaim] | None = None,
 ) -> CoverageReport:
     """Diff observed units against claims and produce a CoverageReport.
 
@@ -653,7 +652,7 @@ def analyze_coverage(
             # label for chapter-free body-unit matching only.
             chapters_by_bare_claim.setdefault(f"{parts[0]}_{parts[2]}", set()).add(parts[1])
 
-    gaps: List[CoverageGap] = []
+    gaps: list[CoverageGap] = []
 
     for unit in units:
         # Check direct match

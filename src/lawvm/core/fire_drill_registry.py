@@ -49,7 +49,8 @@ owned by the guard-liveness drill suite and injected; only the
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Literal, Mapping
+from typing import Literal
+from collections.abc import Mapping
 
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 
@@ -91,7 +92,7 @@ class GuardLivenessDebtEntry:
 # Owned-dead guards are temporary debt, not a parking lot for prospective
 # production checks.  The prior promotion-chain entries were deleted with their
 # test-only emitters under AGENTS.md §2.6a.
-RECORDED_DEAD: Dict[str, GuardLivenessDebtEntry] = {}
+RECORDED_DEAD: dict[str, GuardLivenessDebtEntry] = {}
 
 
 @dataclass(frozen=True, slots=True)

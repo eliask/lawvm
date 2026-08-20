@@ -64,7 +64,8 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple
+from collections.abc import Iterable
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.uk_legislation.effects import (
@@ -262,7 +263,7 @@ def _affected_statute_id(
     effect: "UKEffectRecord",
     *,
     fallback: str,
-    unmapped_diagnostics_out: Optional[list[dict[str, Any]]] = None,
+    unmapped_diagnostics_out: list[dict[str, Any]] | None = None,
 ) -> str:
     """Resolve the affected statute id (edge target) from one effect record.
 
@@ -333,8 +334,8 @@ def edge_from_effect(
     effect: "UKEffectRecord",
     *,
     affected_statute_id: str,
-    base_statute_ids: Optional[set[str]] = None,
-    unmapped_diagnostics_out: Optional[list[dict[str, Any]]] = None,
+    base_statute_ids: set[str] | None = None,
+    unmapped_diagnostics_out: list[dict[str, Any]] | None = None,
 ) -> CrossStatuteEdge:
     """Build one cross-statute edge from a single effects-feed record.
 
@@ -383,8 +384,8 @@ def edges_for_statute(
     statute_id: str,
     *,
     archive: "Farchive",
-    base_statute_ids: Optional[set[str]] = None,
-    parse_rejections_out: Optional[list[dict[str, Any]]] = None,
+    base_statute_ids: set[str] | None = None,
+    parse_rejections_out: list[dict[str, Any]] | None = None,
 ) -> tuple[CrossStatuteEdge, ...]:
     """Extract all cross-statute edges from one statute's effects feed.
 
@@ -531,7 +532,7 @@ def cross_statute_graph_report_jsonable(
     edges: tuple[CrossStatuteEdge, ...],
     archive_path: str,
     applicability_mode: str = _DEFAULT_APPLICABILITY_MODE,
-    base_statute_ids: Optional[set[str]] = None,
+    base_statute_ids: set[str] | None = None,
     parse_rejections: tuple[dict[str, Any], ...] = (),
     summary_only: bool = False,
 ) -> dict[str, Any]:
@@ -618,8 +619,8 @@ def main(args: "argparse.Namespace") -> None:
         sys.exit(1)
     json_output: bool = bool(getattr(args, "json", False))
     summary_only: bool = bool(getattr(args, "summary_only", False))
-    relation_filter: Optional[str] = getattr(args, "relation", None)
-    db_arg: Optional[str] = getattr(args, "db", None)
+    relation_filter: str | None = getattr(args, "relation", None)
+    db_arg: str | None = getattr(args, "db", None)
     applicability_mode: str = (
         getattr(args, "uk_applicability_mode", None) or _DEFAULT_APPLICABILITY_MODE
     )

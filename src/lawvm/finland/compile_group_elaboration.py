@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any
+from collections.abc import Iterable
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.elaboration_context import (
@@ -566,7 +567,7 @@ class ElaborateGroupRequest:
     source_model: AmendmentSourceModel
     johto: str
     profile: ReplayProfile
-    strict_profile: Optional[StrictProfile]
+    strict_profile: StrictProfile | None
     foreign_scoped_descendant_section_targets: set[str] = field(default_factory=set)
     foreign_scoped_replace_section_target_scopes: frozenset[StandaloneSectionTarget] = frozenset()
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = ()

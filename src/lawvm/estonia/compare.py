@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from enum import Enum
-from typing import Callable, cast
+from enum import StrEnum
+from typing import cast
+from collections.abc import Callable
 
 from lawvm.core.comparison_normalization import (
     ComparisonNormalizationRule,
@@ -82,7 +83,7 @@ _EE_SUPERSCRIPT_DIGIT_TRANSLATION = str.maketrans("¹²³⁴⁵⁶⁷⁸⁹⁰",
 _EE_INLINE_SUPERSCRIPT_DIGIT_RE = re.compile(r"(?<=\d)([¹²³⁴⁵⁶⁷⁸⁹⁰])")
 
 
-class EENormalizationRuleClass(str, Enum):
+class EENormalizationRuleClass(StrEnum):
     encoding_layout = "encoding_layout"
     punctuation = "punctuation"
     placeholder_equivalence = "placeholder_equivalence"

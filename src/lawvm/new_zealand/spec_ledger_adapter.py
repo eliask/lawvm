@@ -5,7 +5,7 @@ reuses that module's **jurisdiction-neutral core** read-only (``DivergenceRow`` 
 ``StatuteLedgerInput`` -> ``build_ledger`` -> ``SpecLedger``) and turns NZ's
 dry-run loop into a per-rule discovered-spec ledger.
 
-Frame (see ``notes_internal/SPEC_DISCOVERY_DESIGN.md``): NZ's dry-run surface
+Frame: NZ's dry-run surface
 reverse-engineers the *unwritten rules of NZ amendment law* from
 ``(amendment, before, after)`` PIT-XML oracle triples. Each apply kernel + oracle
 semantic is a **named, falsifiable hypothesis** carried as a per-op
@@ -30,7 +30,8 @@ import json
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Tuple, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.new_zealand.dry_run import (
     NZ_DRY_RUN_INSERT_AGREES_RULE_ID,
@@ -107,7 +108,7 @@ _HEURISTIC = "heuristic"
 # residual rule ids are the *named contradictions* of those same hypotheses; they
 # are cataloged too (so a fired residual rule is never an uncataloged blind spot)
 # but they carry the contradiction prose, not an independent spec.
-_NZ_RULE_CATALOG: Tuple[NZRuleCatalogEntry, ...] = (
+_NZ_RULE_CATALOG: tuple[NZRuleCatalogEntry, ...] = (
     # --- Repeal family ----------------------------------------------------
     NZRuleCatalogEntry(
         NZ_DRY_RUN_REPEAL_TOMBSTONE_AGREES_RULE_ID,
@@ -218,9 +219,9 @@ _NZ_RULE_CATALOG: Tuple[NZRuleCatalogEntry, ...] = (
 )
 
 # rule_id -> believed_spec prose (the catalog the neutral core consumes).
-NZ_RULE_SPECS: Dict[str, str] = {e.rule_id: e.believed_spec for e in _NZ_RULE_CATALOG}
+NZ_RULE_SPECS: dict[str, str] = {e.rule_id: e.believed_spec for e in _NZ_RULE_CATALOG}
 # rule_id -> confidence tier (carried into the artifact alongside the spec).
-NZ_RULE_CONFIDENCE: Dict[str, str] = {e.rule_id: e.confidence for e in _NZ_RULE_CATALOG}
+NZ_RULE_CONFIDENCE: dict[str, str] = {e.rule_id: e.confidence for e in _NZ_RULE_CATALOG}
 
 # A loud sentinel for a fired oracle rule_id with no catalog entry. Mirrors the
 # spec_ledger discipline: absence of a believed-spec is a visible state, never a
@@ -240,7 +241,7 @@ NZ_LEGACY_UNKNOWN = "legacy_unknown"
 # every residual a genuine falsification or a structural mismatch. The map is
 # kept explicit so promoting a residual to ``oracle_suspect`` is a deliberate,
 # reviewable edit, not an accident.
-_NZ_ORACLE_MATCH_DISPOSITION: Dict[str, WitnessDisposition] = {
+_NZ_ORACLE_MATCH_DISPOSITION: dict[str, WitnessDisposition] = {
     # Repeal: oracle node present but not tombstoned / def still present = our
     # repeal hypothesis is falsified.
     "target_not_tombstone": "lawvm_wrong",
@@ -262,7 +263,7 @@ _NZ_ORACLE_MATCH_DISPOSITION: Dict[str, WitnessDisposition] = {
 # The four dry-run families this adapter sweeps. Each is a partial-scope dry-run
 # that relaxes only the whole-work readiness gate (never per-op exactness), so the
 # adapter sees every eligible operation across the corpus.
-_NZ_LEDGER_SCOPES: Tuple[str, ...] = (
+_NZ_LEDGER_SCOPES: tuple[str, ...] = (
     NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPEAL,
     NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE,
     NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPLACE,
@@ -277,8 +278,8 @@ def _disposition_for(oracle_match: str) -> WitnessDisposition:
 
 
 def nz_ledger_inputs_from_reports(
-    reports: List[NZDryRunReport],
-) -> List[StatuteLedgerInput]:
+    reports: list[NZDryRunReport],
+) -> list[StatuteLedgerInput]:
     """Turn per-work dry-run reports into neutral per-work ledger inputs.
 
     For each per-op mutation-boundary proof:
@@ -297,10 +298,10 @@ def nz_ledger_inputs_from_reports(
 
     # One work can appear once per family scope; keep per (work, family) inputs so
     # the neutral core counts each family's statute coverage faithfully.
-    inputs: List[StatuteLedgerInput] = []
+    inputs: list[StatuteLedgerInput] = []
     for report in reports:
-        firings: Dict[str, int] = defaultdict(int)
-        divergences: List[DivergenceRow] = []
+        firings: dict[str, int] = defaultdict(int)
+        divergences: list[DivergenceRow] = []
         sid = report.work_id
         for proof in report.proofs:
             rule_id = proof.oracle_match_rule_id
@@ -332,7 +333,7 @@ def nz_ledger_inputs_from_reports(
 def build_nz_spec_ledger(
     db_path: Path,
     *,
-    work_ids: Tuple[str, ...] = (),
+    work_ids: tuple[str, ...] = (),
     corpus_path: Path | None = None,
     max_works: int | None = None,
 ) -> SpecLedger:
@@ -351,7 +352,7 @@ def build_nz_spec_ledger(
 
         resolved_work_ids = read_corpus_work_ids(corpus_path)
 
-    all_inputs: List[StatuteLedgerInput] = []
+    all_inputs: list[StatuteLedgerInput] = []
     seen_works: set[str] = set()
     for scope in _NZ_LEDGER_SCOPES:
         report = build_nz_dry_run_repeal_corpus_report(
@@ -375,14 +376,14 @@ def build_nz_spec_ledger(
     return ledger
 
 
-def _load_nz_bench_work_ids() -> List[str]:
+def _load_nz_bench_work_ids() -> list[str]:
     """Return shared-dispatch SIDs for the curated NZ smoke corpus."""
     from lawvm.new_zealand.bench_corpus import read_corpus_work_ids
 
     return list(read_corpus_work_ids(DEFAULT_SMOKE_CORPUS_PATH))
 
 
-def nz_ledger_inputs(sids: List[str], mode: Mode) -> List[StatuteLedgerInput]:
+def nz_ledger_inputs(sids: list[str], mode: Mode) -> list[StatuteLedgerInput]:
     """Shared-registry adapter: NZ work ids -> neutral ledger inputs.
 
     ``mode`` is accepted for signature parity; NZ's spec-ledger witness is always the
@@ -392,7 +393,7 @@ def nz_ledger_inputs(sids: List[str], mode: Mode) -> List[StatuteLedgerInput]:
     """
     if not DEFAULT_DB_PATH.exists():
         return []
-    all_inputs: List[StatuteLedgerInput] = []
+    all_inputs: list[StatuteLedgerInput] = []
     for scope in _NZ_LEDGER_SCOPES:
         for sid in sids:
             try:
@@ -407,7 +408,7 @@ def nz_ledger_inputs(sids: List[str], mode: Mode) -> List[StatuteLedgerInput]:
     return all_inputs
 
 
-def ledger_to_dict(ledger: SpecLedger) -> Dict[str, Any]:
+def ledger_to_dict(ledger: SpecLedger) -> dict[str, Any]:
     """Project the ledger to a JSON artifact, enriched with NZ confidence tiers.
 
     Re-uses the neutral core's ``to_dict`` and folds in the per-rule confidence
@@ -416,7 +417,7 @@ def ledger_to_dict(ledger: SpecLedger) -> Dict[str, Any]:
     """
 
     base = ledger.to_dict()
-    rules = cast(List[Dict[str, Any]], base["rules"])
+    rules = cast(list[dict[str, Any]], base["rules"])
     for rule in rules:
         rid = rule["rule_id"]
         rule["confidence"] = NZ_RULE_CONFIDENCE.get(
@@ -432,7 +433,7 @@ def render_text(ledger: SpecLedger) -> str:
     """Human-readable NZ discovered-spec ledger: rules ranked by contradiction."""
 
     art = ledger_to_dict(ledger)
-    lines: List[str] = [
+    lines: list[str] = [
         "NZ discovered-spec ledger (witness = archived on-or-after PIT-XML oracle)",
         f"work_family_inputs={art['statutes']} rules={art['n_rules']} "
         f"unattributed_divergences={art['n_unattributed']}",
@@ -470,8 +471,8 @@ def render_text(ledger: SpecLedger) -> str:
     return "\n".join(lines)
 
 
-def _top_contradicting_works(exemplars: List[Mapping[str, str]]) -> List[str]:
-    seen: List[str] = []
+def _top_contradicting_works(exemplars: list[Mapping[str, str]]) -> list[str]:
+    seen: list[str] = []
     for ex in exemplars:
         statute = str(ex.get("statute") or "")
         if statute and statute not in seen:

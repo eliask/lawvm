@@ -45,7 +45,8 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Literal, Mapping, Optional, Set, Tuple
+from typing import Literal
+from collections.abc import Callable, Iterable, Mapping
 
 # ---------------------------------------------------------------------------
 # Jurisdiction-neutral core
@@ -113,7 +114,7 @@ _SUSPICION_PRIOR_ALPHA = 1.0  # Beta prior: pseudo-count of "defect" outcomes
 _SUSPICION_PRIOR_BETA = 1.0   # Beta prior: pseudo-count of "clean"  outcomes
 
 
-def _beta_posterior(contradicted: int, corroborated: int) -> Tuple[float, float]:
+def _beta_posterior(contradicted: int, corroborated: int) -> tuple[float, float]:
     """Return the Beta(α, β) posterior parameters for a rule's defect rate.
 
     ``contradicted`` (falsifying divergences) are "defect" successes; ``corroborated``
@@ -202,7 +203,7 @@ class DivergenceRow:
     section_key: str
     diagnosis: str               # the adapter's raw diagnosis label (kept for provenance)
     disposition: WitnessDisposition
-    rule_id: Optional[str]       # witness rule that produced the section, if attributable
+    rule_id: str | None       # witness rule that produced the section, if attributable
     blame_source: str = ""       # amendment blamed by the frontend, if any
     # Optional per-frontend attribution facets. Default "" keeps the FI adapter
     # (which does not set them) byte-for-byte unaffected. The UK adapter uses
@@ -211,7 +212,7 @@ class DivergenceRow:
     phase_owner: str = ""
     authority_layer: str = ""
 
-    def exemplar(self) -> Dict[str, str]:
+    def exemplar(self) -> dict[str, str]:
         ex = {
             "statute": self.sid,
             "section": self.section_key,
@@ -250,7 +251,7 @@ class LedgerInputDiagnostic:
         object.__setattr__(self, "detail", self.detail[:400])
         object.__setattr__(self, "strict_disposition", self.strict_disposition[:40])
 
-    def to_dict(self) -> Dict[str, object]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "rule_id": self.rule_id,
             "statute": self.sid,
@@ -267,8 +268,8 @@ class StatuteLedgerInput:
 
     sid: str
     rule_firings: Mapping[str, int]      # witness_rule_id -> firing count
-    divergences: List[DivergenceRow]
-    diagnostics: Tuple[LedgerInputDiagnostic, ...] = ()
+    divergences: list[DivergenceRow]
+    diagnostics: tuple[LedgerInputDiagnostic, ...] = ()
 
 
 @dataclass
@@ -277,13 +278,13 @@ class RuleLedgerEntry:
 
     rule_id: str
     firings: int = 0
-    by_disposition: Dict[str, int] = field(default_factory=lambda: defaultdict(int))
-    exemplars: List[Dict[str, str]] = field(default_factory=list)
+    by_disposition: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    exemplars: list[dict[str, str]] = field(default_factory=list)
     # Distinct statutes this rule fired in — the blast-radius proxy for the frontier
     # score (§8(7)). Read-only, populated by ``build_ledger``; a rule that fires once in
     # each of 50 statutes has blast radius 50 even though its firing count is 50, whereas
     # a rule firing 50× inside one statute has blast radius 1.
-    affected_statutes: Set[str] = field(default_factory=set)
+    affected_statutes: set[str] = field(default_factory=set)
     believed_spec: str = ""
     # §3.5 S/P one-bit annotation and §3.2(4) named falsifier. Both are read-only
     # catalog metadata (populated by ``build_ledger`` from the adapter's role/falsifier
@@ -333,7 +334,7 @@ class RuleLedgerEntry:
             self.blast_radius, self.contradicted, self.corroborated_est
         )
 
-    def to_dict(self) -> Dict[str, object]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "rule_id": self.rule_id,
             "believed_spec": self.believed_spec,
@@ -361,15 +362,15 @@ class SpecLedger:
     mode: str
     statutes: int = 0
     statute_errors: int = 0
-    rules: Dict[str, RuleLedgerEntry] = field(default_factory=dict)
+    rules: dict[str, RuleLedgerEntry] = field(default_factory=dict)
     # divergences with a real diagnosis but no attributable witness rule = blind spots
-    unattributed: List[Dict[str, str]] = field(default_factory=list)
+    unattributed: list[dict[str, str]] = field(default_factory=list)
     # per-statute count of falsifying (real-bug-suspect) divergences = efficient
     # mining targets: statutes where real bugs concentrate, vs the diffuse per-rule view
-    statute_real_bugs: Dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    statute_real_bugs: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     # Adapter boundary failures are retained as typed evidence instead of being
     # silently dropped from the input stream.
-    input_diagnostics: List[LedgerInputDiagnostic] = field(default_factory=list)
+    input_diagnostics: list[LedgerInputDiagnostic] = field(default_factory=list)
 
     def _rule(
         self,
@@ -387,7 +388,7 @@ class SpecLedger:
             )
         return self.rules[rule_id]
 
-    def ranked_entries(self) -> List[RuleLedgerEntry]:
+    def ranked_entries(self) -> list[RuleLedgerEntry]:
         """Rank witness rules by the B × S × EIG frontier score (§8(7)).
 
         Primary key is the frontier score (blast-radius × suspicion × expected
@@ -412,7 +413,7 @@ class SpecLedger:
             reverse=True,
         )
 
-    def p_rule_density(self) -> List[RuleLedgerEntry]:
+    def p_rule_density(self) -> list[RuleLedgerEntry]:
         """P-rules ranked by firing count — the undiscovered-spec heatmap (§3.5).
 
         Where compiler-survival policies fire a lot, the real (S) spec of the drafting
@@ -424,7 +425,7 @@ class SpecLedger:
             key=lambda e: (-e.firings, e.rule_id),
         )
 
-    def role_counts(self) -> Dict[str, int]:
+    def role_counts(self) -> dict[str, int]:
         """S vs P catalogued-rule counts (only rules carrying a believed_spec).
 
         Uncatalogued ("·") rules have no stated hypothesis, so they are neither S nor P
@@ -438,7 +439,7 @@ class SpecLedger:
                 counts[e.rule_role] += 1
         return counts
 
-    def to_dict(self) -> Dict[str, object]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "jurisdiction": self.jurisdiction,
             "mode": self.mode,
@@ -575,7 +576,7 @@ def render_markdown(ledger: SpecLedger) -> str:
 # ``core/bench_comparator_registry``.  The core never imports a jurisdiction package;
 # ``run_ledger`` loads the adapter module on demand, which triggers registration.
 
-LedgerInputsFn = Callable[[List[str], "Mode"], Iterable[StatuteLedgerInput]]
+LedgerInputsFn = Callable[[list[str], "Mode"], Iterable[StatuteLedgerInput]]
 
 
 @dataclass(frozen=True)
@@ -588,20 +589,20 @@ class LedgerAdapter:
     catalog: Mapping[str, str]
     # CLI corpus loaders keyed by flag name ("bench" -> --corpus-bench,
     # "full" -> --corpus-full); a jurisdiction wires only the flags it supports.
-    corpus_loaders: Mapping[str, Callable[[], List[str]]] = field(default_factory=dict)
+    corpus_loaders: Mapping[str, Callable[[], list[str]]] = field(default_factory=dict)
     # Optional read-only spec-metadata sidecars (§3.5 S/P sort, §3.2(4) falsifier).
     # Default-empty so an adapter that wires neither behaves exactly as before.
     roles: Mapping[str, "RuleRole"] = field(default_factory=dict)
     falsifiers: Mapping[str, str] = field(default_factory=dict)
 
 
-_LEDGER_ADAPTERS: Dict[str, LedgerAdapter] = {}
+_LEDGER_ADAPTERS: dict[str, LedgerAdapter] = {}
 
 # Jurisdiction -> the module that, when imported, self-registers that adapter.  The core
 # loads these lazily (never at import time) so it carries no compile-time dependency on a
 # jurisdiction package.  Standalone jurisdiction CLIs may still exist; this table is the
 # shared cross-jurisdiction spine used by ``run_ledger`` / ``lawvm spec-ledger``.
-_ADAPTER_MODULES: Dict[str, str] = {
+_ADAPTER_MODULES: dict[str, str] = {
     "fi": "lawvm.finland.spec_ledger_adapter",
     "uk": "lawvm.uk_legislation.spec_ledger_adapter",
     "ee": "lawvm.estonia.spec_ledger_adapter",
@@ -650,7 +651,7 @@ def get_ledger_adapter(jurisdiction: str) -> LedgerAdapter:
 # Dispatch + CLI
 # ---------------------------------------------------------------------------
 
-def run_ledger(jurisdiction: str, sids: List[str], mode: Mode) -> SpecLedger:
+def run_ledger(jurisdiction: str, sids: list[str], mode: Mode) -> SpecLedger:
     adapter = get_ledger_adapter(jurisdiction)
     inputs = list(adapter.ledger_inputs(sids, mode))
     ledger = build_ledger(
@@ -666,7 +667,7 @@ def run_ledger(jurisdiction: str, sids: List[str], mode: Mode) -> SpecLedger:
     return ledger
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Witness-attribution spec-discovery ledger")
     ap.add_argument("sids", nargs="*", help="statute ids, e.g. 1958/370")
     ap.add_argument("-j", "--jurisdiction", default="fi",

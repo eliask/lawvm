@@ -35,7 +35,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Optional, Tuple, TypedDict
+from typing import TypedDict
 
 from lawvm.core.pool_mention import ProvisionMention
 
@@ -87,16 +87,16 @@ class PoolMentionRow(TypedDict, total=False):
     source_statute_id: str
     source_provision_ref_str: str
     quantity_phrase: str
-    pool_canonical_id: Optional[str]
+    pool_canonical_id: str | None
     quantity_kind: str
     resolution_confidence: str
-    numeric_value: Optional[float]
-    unit: Optional[str]
-    source_span_file: Optional[str]
-    source_span_byte_offset: Optional[int]
-    source_span_byte_len: Optional[int]
-    valid_at_start: Optional[str]
-    valid_at_end: Optional[str]
+    numeric_value: float | None
+    unit: str | None
+    source_span_file: str | None
+    source_span_byte_offset: int | None
+    source_span_byte_len: int | None
+    valid_at_start: str | None
+    valid_at_end: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -140,7 +140,7 @@ class PoolMention(ProvisionMention):
     quantity_phrase: str
     """Literal phrase text found in the source, e.g. 'momentilla 28.91.50'."""
 
-    pool_canonical_id: Optional[str]
+    pool_canonical_id: str | None
     """Registry canonical ID, e.g. 'fi.budget.28.91.50'; None if UNRESOLVED."""
 
     quantity_kind: QuantityKind
@@ -149,25 +149,25 @@ class PoolMention(ProvisionMention):
     resolution_confidence: PoolResolutionConfidence
     """How the canonical ID was resolved."""
 
-    numeric_value: Optional[float]
+    numeric_value: float | None
     """Extracted numeric value, e.g. 7.5 for '7,5 g Cd/ha/5 v'."""
 
-    unit: Optional[str]
+    unit: str | None
     """Extracted unit string, e.g. 'g/ha/v', 'EUR', '%'."""
 
-    source_span_file: Optional[str]
+    source_span_file: str | None
     """Source file path for provenance; None for metadata-derived mentions."""
 
-    source_span_byte_offset: Optional[int]
+    source_span_byte_offset: int | None
     """Byte offset of the phrase in the source file; None if unavailable."""
 
-    source_span_byte_len: Optional[int]
+    source_span_byte_len: int | None
     """Byte length of the phrase; None if unavailable."""
 
-    valid_at_start: Optional[date]
+    valid_at_start: date | None
     """When this mention state begins; None = always valid."""
 
-    valid_at_end: Optional[date]
+    valid_at_end: date | None
     """When this mention state ends; None = currently valid."""
 
     def __post_init__(self) -> None:
@@ -200,9 +200,9 @@ class RejectedPoolCandidate:
     source_statute_id: str
     reason: str
     matched_text: str
-    source_span_file: Optional[str]
-    source_span_byte_offset: Optional[int]
-    source_span_byte_len: Optional[int]
+    source_span_file: str | None
+    source_span_byte_offset: int | None
+    source_span_byte_len: int | None
     blocking: bool = False
     strict_disposition: str = "record"
 
@@ -221,7 +221,7 @@ class AmbiguousPoolMention:
     source_statute_id: str
     source_provision_ref: str
     quantity_phrase: str
-    candidate_canonical_ids: Tuple[str, ...]
+    candidate_canonical_ids: tuple[str, ...]
     reason: str
     blocking: bool = False
     strict_disposition: str = "record"

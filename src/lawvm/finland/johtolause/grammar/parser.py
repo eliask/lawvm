@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace as dc_replace
-from typing import TYPE_CHECKING, Literal, Optional
+from typing import TYPE_CHECKING, Literal
 
 from lawvm.finland.johtolause.grammar.backrefs import (
     emit_backref_nodes,
@@ -1363,7 +1363,7 @@ def _skip_minka_ohella_leadin(scan: _Scan) -> bool:
 
 
 def _section_tail_carries_kept_content(
-    scan: _Scan, verb: Optional[SourceVerb] = None
+    scan: _Scan, verb: SourceVerb | None = None
 ) -> bool:
     """True iff the dropped SECTION/CONTAINER tail holds nodes the old parser
     keeps or leaks — so the driver must decline rather than silently truncate.
@@ -1769,7 +1769,7 @@ def _normalize_intrabatch_explicit_part_scope(
 
 def _try_including_preceding_heading(
     scan: _Scan, chapter: str, part: str
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """``mukaanluettuna N §:n edellä olevan väliotsikon`` as a heading target
     (old sp:3590). The section-range arm gains a HEADING facet; the enclosing
     list continues past it. Rewinds on no match."""
@@ -1784,10 +1784,10 @@ def _try_recognize_target(
     batch_start: int,
     chapter: str,
     part: str,
-    verb: Optional[SourceVerb] = None,
+    verb: SourceVerb | None = None,
     started_with_citation_span: bool = False,
     source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
-) -> Optional[tuple[list[SurfaceNode], FamilyKind]]:
+) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Try the structural-target families at the cursor, in old-``_target`` order.
 
     Order: ``insertion → section_ref → containers → pykala_prefix``. Returns
@@ -1987,7 +1987,7 @@ def _recognize_one_target(
     scan: _Scan,
     chapter: str = "",
     part: str = "",
-    verb: Optional[SourceVerb] = None,
+    verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
     source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
@@ -2076,7 +2076,7 @@ def _starts_juxtaposed_section_target(scan: _Scan) -> bool:
     return any(toks[k].cat == "NUM" for k in range(i, j))
 
 
-def _try_valiotsikko(scan: _Scan, sep_saved: int) -> Optional[list[SurfaceNode]]:
+def _try_valiotsikko(scan: _Scan, sep_saved: int) -> list[SurfaceNode] | None:
     """Recognize a VALIOTSIKKO heading backref; span starts at ``sep_saved``.
 
     Faithful to the old parser: the witness span begins at the loop-iteration
@@ -2094,7 +2094,7 @@ def _try_valiotsikko(scan: _Scan, sep_saved: int) -> Optional[list[SurfaceNode]]
 
 def _try_chapter_subheading(
     scan: _Scan, chapter: str, part: str
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Recognize a mid-list chapter-scoped labelled subheading continuation arm.
 
     A ``, D väliotsikko,`` / ``, alaluvun C otsikko,`` arm inside an established
@@ -2112,7 +2112,7 @@ def _try_chapter_subheading(
 
 def _try_heading_placement(
     scan: _Scan, chapter: str, part: str, *, prefer_target_list: bool = False
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Recognize a heading-PLACEMENT continuation arm (target-first / window).
 
     The three target-first heading-placement shapes the old ``_target_list``
@@ -2273,7 +2273,7 @@ def _consume_jolloin_move(
 
 def _try_exception(
     scan: _Scan, chapter: str, part: str
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Recognize a ``lukuun ottamatta (kuitenkaan)? <sec>`` exception arm.
 
     The excepted section ref inherits the batch chapter/part (the old
@@ -2288,7 +2288,7 @@ def _try_exception(
     return emit_exception_nodes(parsed, chapter, part)
 
 
-def _try_backref(scan: _Scan) -> Optional[list[SurfaceNode]]:
+def _try_backref(scan: _Scan) -> list[SurfaceNode] | None:
     """Recognize a ``mainitun/mainittujen pykälän …`` anaphoric back-ref arm.
 
     A continuation arm only (the old parser reads a leading bare backref as an
@@ -2311,7 +2311,7 @@ def _try_backref(scan: _Scan) -> Optional[list[SurfaceNode]]:
 
 def _try_part_backref(
     scan: _Scan, chapter: str, part: str
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Recognize a ``mainitun osan <section_ref | chapter_ref>`` resumption arm.
 
     Faithful to the old ``_parse_part_backref_target``: only legal once a part has
@@ -2332,7 +2332,7 @@ def _try_part_backref(
 
 def _try_chapter_backref(
     scan: _Scan, chapter: str, part: str
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Recognize a ``mainitun luvun <section_ref>`` resumption arm.
 
     Faithful to the old ``_parse_chapter_backref_target``: only legal once a
@@ -2351,7 +2351,7 @@ def _try_chapter_backref(
     return emit_chapter_backref_nodes(parsed, chapter=chapter, part=part)
 
 
-def _try_postfix_insert(scan: _Scan, part: str) -> Optional[list[SurfaceNode]]:
+def _try_postfix_insert(scan: _Scan, part: str) -> list[SurfaceNode] | None:
     """Recognize a ``[lakiin] [uusi] <num> § lukuun <chap> …`` postfix arm.
 
     Faithful to the old route-2 trailing-postfix continuation: an optional
@@ -2473,9 +2473,9 @@ def _try_bare_anaphoric_insert_continuation(
     scan: _Scan,
     sep_saved: int,
     chapter: str,
-    verb: Optional[SourceVerb],
+    verb: SourceVerb | None,
     group_nodes: list[SurfaceNode],
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Resolve bare ``N momenttiin uusi ...`` / ``uusi ...`` insertion continuations."""
     if verb != SourceVerb.LISATA:
         return None
@@ -2549,9 +2549,9 @@ def _try_anaphoric_determiner_insert(
     sep_saved: int,
     chapter: str,
     part: str,
-    verb: Optional[SourceVerb],
+    verb: SourceVerb | None,
     group_nodes: list[SurfaceNode],
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Resolve a ``sanottuun/mainittuun/samaan …`` anaphoric-determiner insert arm.
 
     Faithful port of the old ``_parse_anaphoric_determiner_insert`` (sp:3897-4012),
@@ -2642,8 +2642,8 @@ def _try_anaphoric_determiner_insert(
 
 
 def _try_cross_verb_anaphoric_insert(
-    scan: _Scan, ctx: VerbGroupContext, verb: Optional[SourceVerb]
-) -> Optional[list[SurfaceNode]]:
+    scan: _Scan, ctx: VerbGroupContext, verb: SourceVerb | None
+) -> list[SurfaceNode] | None:
     """Resolve a cross-verb-group anaphoric insert against the DISCOURSE context.
 
     Faithful port of the old ``_verb_group`` anaphoric fallback (sp:4942-5028):
@@ -2804,11 +2804,11 @@ def _group_opens_on_named_provision(scan: _Scan) -> bool:
 
 def _recognize_first_target_or_empty(
     scan: _Scan,
-    verb: Optional[SourceVerb] = None,
+    verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
     source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
-) -> Optional[tuple[list[SurfaceNode], FamilyKind]]:
+) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Recognize a verb group's first target, or ``None`` for an empty group.
 
     Mirrors the old ``_target_list`` first-target acquisition (sp:4036-4093): the
@@ -3899,7 +3899,7 @@ def _mixed_continuation_is_foldable(
     kind: FamilyKind,
     more_kind: FamilyKind,
     more: list[SurfaceNode],
-    verb: Optional[SourceVerb],
+    verb: SourceVerb | None,
 ) -> bool:
     """Whether a family-switching continuation arm may be folded in faithfully.
 
@@ -3999,11 +3999,11 @@ def _retry_target_after_word_skip(
     arm_start: int,
     chapter: str,
     part: str,
-    verb: Optional[SourceVerb],
+    verb: SourceVerb | None,
     prior_nodes: Sequence[SurfaceNode],
     *,
     source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
-) -> Optional[tuple[list[SurfaceNode], FamilyKind]]:
+) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Skip a leading inline statute-name WORD run, then re-attempt the target.
 
     Faithful to ``surface_parse._target_list`` sp:4679-4697: a continuation arm
@@ -4152,7 +4152,7 @@ def _chapter_after_batch(
     batch_start: int,
     nodes: list[SurfaceNode],
     current: str,
-    verb: Optional[SourceVerb],
+    verb: SourceVerb | None,
 ) -> str:
     """Chapter scope after a batch, with the old DOC:ILL statute-root reset.
 
@@ -4167,7 +4167,7 @@ def _chapter_after_batch(
 
 
 def _extract_chapter(
-    nodes: list[SurfaceNode], current: str, verb: Optional[SourceVerb] = None
+    nodes: list[SurfaceNode], current: str, verb: SourceVerb | None = None
 ) -> str:
     """Chapter scope carried forward from a batch (all wired families).
 
@@ -4208,7 +4208,7 @@ def _extract_part(nodes: list[SurfaceNode], current: str) -> str:
 def _update_context_from_nodes(
     nodes: list[SurfaceNode],
     prior: VerbGroupContext,
-    verb: Optional[SourceVerb],
+    verb: SourceVerb | None,
 ) -> VerbGroupContext:
     """Update the running :class:`VerbGroupContext` from a parsed batch.
 

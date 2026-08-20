@@ -56,7 +56,7 @@ PLANE. This frontend module imports the neutral seam type from
 
 from __future__ import annotations
 
-from typing import Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from lawvm.core.label_algebra import LabelAlgebra, LabelComponent, ParsedLabel
 from lawvm.core.tree_ops import default_label_sort_key, normalized_label_key
@@ -128,7 +128,7 @@ def ee_parse_label(label: str) -> ParsedLabel:
 
 
 def _ee_successor(
-    existing: Sequence[ParsedLabel], anchor: Optional[object]
+    existing: Sequence[ParsedLabel], anchor: object | None
 ) -> ParsedLabel:
     """The admissible fresh EE superscript label for a stem-family insert.
 
@@ -179,7 +179,7 @@ def build_ee_label_algebra() -> LabelAlgebra:
 EE_LABEL_ALGEBRA: LabelAlgebra = build_ee_label_algebra()
 
 
-def ee_label_sort_key(label: Optional[str]) -> Tuple[int, str, int]:
+def ee_label_sort_key(label: str | None) -> tuple[int, str, int]:
     """EE's authoritative sibling-order key, dispatched THROUGH the algebra (#186).
 
     Returns ``EE_LABEL_ALGEBRA.parse(label).sort_key`` — the algebra's ``order``

@@ -13,7 +13,8 @@ still deliberately small; frontends own their local semantics.
 from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Mapping, override
+from typing import Any, override
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import validate_blocking_disposition

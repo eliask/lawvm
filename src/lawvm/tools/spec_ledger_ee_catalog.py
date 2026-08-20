@@ -43,12 +43,11 @@ Every other ``"ee_…"`` literal maps to exactly one believed-spec hypothesis he
 """
 from __future__ import annotations
 
-from typing import Dict
 
 # Believed-spec hypothesis per EE witness_rule_id.  Keys are the literal rule-id strings
 # bound to ``_EE_*_RULE`` constants (or passed inline as ``witness_rule_id=``) across
 # ``src/lawvm/estonia/``.  Each value is a falsifiable one-line claim about the law.
-_EE_RULE_SPECS: Dict[str, str] = {
+_EE_RULE_SPECS: dict[str, str] = {
     # --- Section/subsection/item sequence renumber before structural insert -----------
     "ee_section_sequence_renumber_before_insert": "Inserting a section at an occupied label renumbers the displaced successor sections upward before the insert.",
     "ee_subsection_sequence_renumber_before_insert": "Inserting a subsection at an occupied label renumbers the displaced successor subsections upward before the insert.",

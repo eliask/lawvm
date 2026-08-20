@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Literal, Mapping, Optional, get_args
+from typing import Any, Literal, get_args
+from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
@@ -240,9 +241,9 @@ class EffectRef:
     effect_id: str
     source_instrument: SourceInstrumentRef
     target_statute: str = ""
-    target_address: Optional[LegalAddress] = None
+    target_address: LegalAddress | None = None
     projection_group_id: str = ""
-    source_provision: Optional[SourceProvisionRef] = None
+    source_provision: SourceProvisionRef | None = None
 
     def __post_init__(self) -> None:
         effect_id = _normalized_source_ref_string("EffectRef.effect_id", self.effect_id)
@@ -310,10 +311,10 @@ class EffectRelation:
     relation_id: str
     kind: EffectRelationKind
     source_provision: SourceProvisionRef
-    target_effect: Optional[EffectRef] = None
-    target_instrument: Optional[SourceInstrumentRef] = None
-    source_effect: Optional[EffectRef] = None
-    target_resolution: Optional[EffectRelationTargetResolution] = None
+    target_effect: EffectRef | None = None
+    target_instrument: SourceInstrumentRef | None = None
+    source_effect: EffectRef | None = None
+    target_resolution: EffectRelationTargetResolution | None = None
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -384,15 +385,15 @@ class EffectLifecycleEvent:
     lifecycle_event_id: str
     kind: EffectLifecycleEventKind
     source_provision: SourceProvisionRef
-    effect: Optional[EffectRef] = None
-    relation: Optional[EffectRelation] = None
+    effect: EffectRef | None = None
+    relation: EffectRelation | None = None
     effective: str = ""
     expires: str = ""
     expiry_convention: EffectExpiryConvention = "exclusive_cutoff"
-    temporal_event: Optional[TemporalEvent] = None
+    temporal_event: TemporalEvent | None = None
     executable: bool = True
-    intended_lifecycle_kind: Optional[EffectLifecycleEventKind] = None
-    intended_relation_kind: Optional[EffectRelationKind] = None
+    intended_lifecycle_kind: EffectLifecycleEventKind | None = None
+    intended_relation_kind: EffectRelationKind | None = None
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -755,7 +756,7 @@ def validate_effect_graph_unique_ids(
         seen_lifecycle_event_ids.add(event.lifecycle_event_id)
 
 
-def legal_address_wire(address: Optional[LegalAddress]) -> Optional[dict[str, WireValue]]:
+def legal_address_wire(address: LegalAddress | None) -> dict[str, WireValue] | None:
     """Project a typed legal address into the stable effect-graph wire shape."""
 
     if address is None:
@@ -791,8 +792,8 @@ def source_instrument_wire(instrument: SourceInstrumentRef) -> dict[str, WireVal
 
 
 def source_provision_wire(
-    provision: Optional[SourceProvisionRef],
-) -> Optional[dict[str, WireValue]]:
+    provision: SourceProvisionRef | None,
+) -> dict[str, WireValue] | None:
     """Project a source witness reference into the effect-graph wire shape."""
 
     if provision is None:
@@ -854,7 +855,7 @@ def effect_relation_wire(
     }, path="effect_relation_wire")
 
 
-def temporal_event_ref_wire(event: Optional[TemporalEvent]) -> Optional[dict[str, WireValue]]:
+def temporal_event_ref_wire(event: TemporalEvent | None) -> dict[str, WireValue] | None:
     """Project a temporal event reference embedded in lifecycle wire rows."""
 
     if event is None:

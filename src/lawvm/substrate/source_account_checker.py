@@ -18,7 +18,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Iterable, TypeAlias, TypeVar
+from typing import ClassVar, TypeAlias, TypeVar
+from collections.abc import Iterable
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, seq_root, set_root

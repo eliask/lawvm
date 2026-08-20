@@ -14,7 +14,7 @@ is a new event; no event carries a mutable ``current`` bit.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import ClassVar, Final, TypeAlias
 
 from lawvm.core.source_document.extraction import (
@@ -54,7 +54,7 @@ class SourceDeltaError(SourceHistoryError):
     """A total old/new unit relation is malformed."""
 
 
-class SourceEventKind(str, Enum):
+class SourceEventKind(StrEnum):
     OBSERVATION = "manifestation_observation"
     MANIFESTATION_DESIGNATION = "manifestation_designation"
     UNIT_REVISION_DESIGNATION = "unit_revision_designation"
@@ -62,12 +62,12 @@ class SourceEventKind(str, Enum):
     CORRECTION = "correction"
 
 
-class DesignationAction(str, Enum):
+class DesignationAction(StrEnum):
     DESIGNATE = "designate"
     WITHDRAW = "withdraw"
 
 
-class UnitDeltaRelation(str, Enum):
+class UnitDeltaRelation(StrEnum):
     EQUIVALENT = "equivalent"
     REPLACED = "replaced"
     INSERTED = "inserted"
@@ -81,7 +81,7 @@ class UnitDeltaRelation(str, Enum):
 CorrespondenceKind = UnitDeltaRelation
 
 
-class SourcePolicyMode(str, Enum):
+class SourcePolicyMode(StrEnum):
     PINNED = "pinned"
     LATEST_DESIGNATED = "latest_designated"
     LATEST = "latest"
@@ -90,7 +90,7 @@ class SourcePolicyMode(str, Enum):
 PolicyMode = SourcePolicyMode
 
 
-class SourceSelectionStatus(str, Enum):
+class SourceSelectionStatus(StrEnum):
     SELECTED = "selected"
     AMBIGUOUS = "ambiguous"
     BLOCKED = "blocked"
@@ -101,14 +101,14 @@ class SourceSelectionStatus(str, Enum):
 SelectionStatus = SourceSelectionStatus
 
 
-class SourceAvailabilityStatus(str, Enum):
+class SourceAvailabilityStatus(StrEnum):
     AVAILABLE = "available"
     MISSING_BYTES = "missing_bytes"
     UNKNOWN = "unknown"
     CONFLICTING = "conflicting"
 
 
-class SourceHistoricalStatus(str, Enum):
+class SourceHistoricalStatus(StrEnum):
     CHECKABLE = "checkable"
     UNCHECKABLE = "uncheckable"
     BLOCKED = "blocked"
@@ -117,14 +117,14 @@ class SourceHistoricalStatus(str, Enum):
 HistoricalStatus = SourceHistoricalStatus
 
 
-class SourceCurrentnessStatus(str, Enum):
+class SourceCurrentnessStatus(StrEnum):
     EXACT_CURRENT = "exact_current"
     MEMBERSHIP_EQUIVALENT_HISTORY_ADVANCED = "membership_equivalent_history_advanced"
     SUPERSEDED = "superseded"
     BLOCKED = "blocked"
 
 
-class SourceDependencyDimension(str, Enum):
+class SourceDependencyDimension(StrEnum):
     """A source-plane fact that a derived artifact may depend on.
 
     These dimensions are deliberately source/evidence facts.  They do not
@@ -153,7 +153,7 @@ class SourceDependencyDimension(str, Enum):
 DependencyDimension = SourceDependencyDimension
 
 
-class SourceDeltaStatus(str, Enum):
+class SourceDeltaStatus(StrEnum):
     EXACT = "exact"
     BLOCKED_UNCLASSIFIED = "blocked_unclassified"
     INVALID = "invalid"
@@ -162,7 +162,7 @@ class SourceDeltaStatus(str, Enum):
 DeltaStatus = SourceDeltaStatus
 
 
-class SourceRecomputeClass(str, Enum):
+class SourceRecomputeClass(StrEnum):
     NONE = "none"
     PROOF_ONLY = "proof_only"
     REANCHOR = "reanchor"
@@ -173,7 +173,7 @@ class SourceRecomputeClass(str, Enum):
 RecomputeClass = SourceRecomputeClass
 
 
-class SourceArtifactStage(str, Enum):
+class SourceArtifactStage(StrEnum):
     SOURCE_ACCOUNT = "source_account"
     EXTRACTION = "extraction"
     SURFACE = "surface"
@@ -188,7 +188,7 @@ class SourceArtifactStage(str, Enum):
 ArtifactStage = SourceArtifactStage
 
 
-class SourceRebuildAction(str, Enum):
+class SourceRebuildAction(StrEnum):
     RETAIN = "retain"
     REROOT_PROOF = "reroot_proof"
     REEXTRACT = "reextract"
@@ -206,7 +206,7 @@ class SourceRebuildAction(str, Enum):
 RebuildAction = SourceRebuildAction
 
 
-class SourceResidualCode(str, Enum):
+class SourceResidualCode(StrEnum):
     NON_DENSE_SEQUENCE = "source_account_non_dense_sequence"
     DUPLICATE_SEQUENCE = "source_account_duplicate_sequence"
     UNKNOWN_EVENT_REFERENCE = "source_account_unknown_event_reference"
@@ -588,7 +588,7 @@ class SourceUnitRevision:
         )
 
 
-class SourceWorkBindingVerdict(str, Enum):
+class SourceWorkBindingVerdict(StrEnum):
     """Closed assessment outcomes for one revision/work proposition."""
 
     BOUND = "bound"
@@ -597,7 +597,7 @@ class SourceWorkBindingVerdict(str, Enum):
     WITHDRAWN = "withdrawn"
 
 
-class SourceCoordinateCrosswalkDisposition(str, Enum):
+class SourceCoordinateCrosswalkDisposition(StrEnum):
     """Closed outcomes for mapping a legacy coordinate into X2 identity."""
 
     MAPPED = "mapped"
@@ -2922,7 +2922,7 @@ def compare_source_currentness(historical: SourceSelectionResult, current: Sourc
     return SourceCurrentnessResult(status, historical.selection_id, current.selection_id, reasons)
 
 
-class SourceBundleCheckStatus(str, Enum):
+class SourceBundleCheckStatus(StrEnum):
     CHECKABLE = "checkable"
     UNCHECKABLE_MISSING_BYTES = "uncheckable_missing_bytes"
     INVALID = "invalid"

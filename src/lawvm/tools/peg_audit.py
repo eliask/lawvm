@@ -19,7 +19,6 @@ from __future__ import annotations
 import re
 import sys
 from dataclasses import dataclass, field
-from typing import Optional
 
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.lexicon import Token
@@ -205,7 +204,7 @@ def main(args) -> None:
     from lxml import etree
 
     sid = args.statute_id
-    source_filter: Optional[str] = getattr(args, "source", None)
+    source_filter: str | None = getattr(args, "source", None)
 
     cs = get_corpus()
 

@@ -12,7 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 import re
-from typing import Iterable, Protocol
+from typing import Protocol
+from collections.abc import Iterable
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import Finding

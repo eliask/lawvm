@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict
-from typing import Any, Dict, Optional
+from typing import Any
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.mutation_accounting import MutationAccountingResult, MutationInvariantReport
@@ -380,7 +380,7 @@ def xml_ingest_observation_finding(
     *,
     source_statute: str,
     obs_dict: Mapping[str, object],
-) -> Optional[Finding]:
+) -> Finding | None:
     """Build a governed Finding for one witnessed XML->IR ingest event.
 
     The base statute's XML->IR ingest can silently drop an unknown childless
@@ -489,7 +489,7 @@ def _strict_rejected_source_pathology_finding(
     )
 
 
-def _base_observation_to_finding(obs_dict: Dict[str, object]) -> Optional[Finding]:
+def _base_observation_to_finding(obs_dict: dict[str, object]) -> Finding | None:
     """Convert a base observation dict to a Finding object.
 
     Base observations from T1b (BASE_UNNUMBERED_PARAGRAPH_PEER, LABEL_EID_DIVERGENCE)

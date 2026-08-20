@@ -38,7 +38,6 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import List, Optional
 
 from lawvm.core.reference_mention import SourceSpan
 
@@ -135,7 +134,7 @@ class TemporalExpr:
     kind: TemporalKind
     surface_text: str
     source_span: SourceSpan
-    bound: Optional[date]
+    bound: date | None
     temporal_status: TemporalStatus
     rule_id: str
 
@@ -273,7 +272,7 @@ def _span(text: str, start: int, end: int) -> SourceSpan:
     return SourceSpan(source_file="", byte_offset=start, byte_len=end - start)
 
 
-def _try_date(year: int, month: int, day: int) -> Optional[date]:
+def _try_date(year: int, month: int, day: int) -> date | None:
     """Construct a calendar date, returning None on an impossible date.
 
     A syntactically date-shaped but calendrically impossible value (``32.13``)
@@ -291,7 +290,7 @@ def _try_date(year: int, month: int, day: int) -> Optional[date]:
 # ---------------------------------------------------------------------------
 
 
-def recognize_temporal_exprs(text: str) -> List[TemporalExpr]:
+def recognize_temporal_exprs(text: str) -> list[TemporalExpr]:
     """Recognise temporal / applicability surface cues in ``text``.
 
     Returns typed :class:`TemporalExpr` rows in document order (by start
@@ -314,7 +313,7 @@ def recognize_temporal_exprs(text: str) -> List[TemporalExpr]:
     if not any(g in text for g in _GUARDS):
         return []
 
-    out: List[TemporalExpr] = []
+    out: list[TemporalExpr] = []
 
     # --- FIXED_DATE: long form first (so a long-form match isn't shadowed) ---
     long_spans: list[tuple[int, int]] = []

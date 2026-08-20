@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import re
 import sys
-from typing import List, Literal, Tuple
+from typing import Literal
 
 import Levenshtein
 
@@ -101,7 +101,7 @@ def bisect_statute(
     baseline = _score_master(state, c_truth)
 
     # (amendment_id, score_after, score_before, delta, index)
-    steps: List[Tuple[str, float, float, float, int]] = []
+    steps: list[tuple[str, float, float, float, int]] = []
     prev_score = baseline
 
     for i, rec in enumerate(amendment_records, start=1):

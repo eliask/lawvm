@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport

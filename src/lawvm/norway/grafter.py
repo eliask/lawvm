@@ -20,7 +20,8 @@ import tarfile
 from collections import Counter
 from dataclasses import dataclass, replace as dc_replace
 from pathlib import Path
-from typing import Any, Generator, List, Mapping, Optional, Sequence, Tuple, cast
+from typing import Any, cast
+from collections.abc import Generator, Mapping, Sequence
 
 from lxml import etree
 
@@ -232,7 +233,7 @@ class NOHeadingGroup:
     sequence: int
 
 
-def lovdata_filename_to_id(filename: str) -> Optional[str]:
+def lovdata_filename_to_id(filename: str) -> str | None:
     """Convert ``nl/nl-18840614-003.xml`` to ``no/lov/1884-06-14-3``.
 
     Returns ``None`` for Nynorsk duplicates (``-nn.xml``).
@@ -247,7 +248,7 @@ def lovdata_filename_to_id(filename: str) -> Optional[str]:
     return f"no/lov/{year}-{month}-{day}-{int(number)}"
 
 
-def lovdata_amendment_filename_to_id(filename: str) -> Optional[str]:
+def lovdata_amendment_filename_to_id(filename: str) -> str | None:
     """Convert Lovtidend archive filenames to canonical amendment statute IDs."""
     basename = filename.rsplit("/", 1)[-1]
     match = _AMENDMENT_FILENAME_RE.match(filename) or _AMENDMENT_FILENAME_RE.match(basename)
@@ -259,7 +260,7 @@ def lovdata_amendment_filename_to_id(filename: str) -> Optional[str]:
     return f"no/lovtid/{year}-{month}-{day}-{int(number)}"
 
 
-def normalize_lovdata_refid(raw: str) -> Optional[str]:
+def normalize_lovdata_refid(raw: str) -> str | None:
     """Normalize noisy Lovdata act references to canonical ``no/lov/...`` IDs."""
     if not raw:
         return None
@@ -353,7 +354,7 @@ def _node_text_without_structural_children(
     return _normalize_space(" ".join(parts))
 
 
-def _direct_children(el: etree._Element, tag: Optional[str] = None) -> list[etree._Element]:
+def _direct_children(el: etree._Element, tag: str | None = None) -> list[etree._Element]:
     out: list[etree._Element] = []
     for child in el:
         if not isinstance(child.tag, str):
@@ -440,7 +441,7 @@ def _parse_item(
     li_el: etree._Element,
     sequence_index: int,
     used_labels: set[str],
-) -> Optional[IRNode]:
+) -> IRNode | None:
     label = li_el.get("data-name") or li_el.get("data-li-identifier") or li_el.get("id") or ""
     if _normalize_label(label) in {"", "-"}:
         label = str(sequence_index)
@@ -463,7 +464,7 @@ def _parse_item(
     return IRNode(kind=IRNodeKind.ITEM, label=label, text=text, children=tuple(children))
 
 
-def _parse_subsection(article_el: etree._Element, index: int, used_labels: set[str]) -> Optional[IRNode]:
+def _parse_subsection(article_el: etree._Element, index: int, used_labels: set[str]) -> IRNode | None:
     raw_label = article_el.get("data-numerator", "").strip() or str(index)
     label = _dedupe_no_sibling_label(raw_label, index, used_labels)
     text = _node_text_without_structural_children(
@@ -577,7 +578,7 @@ def _section_label_from_element(section_el: etree._Element) -> str:
     return _normalize_label(label)
 
 
-def _parse_section(section_el: etree._Element) -> Optional[IRNode]:
+def _parse_section(section_el: etree._Element) -> IRNode | None:
     label = _section_label_from_element(section_el)
     heading_text = _first_heading_text(section_el)
     children: list[IRNode] = []
@@ -618,7 +619,7 @@ def _parse_section(section_el: etree._Element) -> Optional[IRNode]:
     return IRNode(kind=IRNodeKind.SECTION, label=label or None, children=tuple(children))
 
 
-def _parse_future_section(section_el: etree._Element) -> Optional[IRNode]:
+def _parse_future_section(section_el: etree._Element) -> IRNode | None:
     label = _normalize_label(section_el.get("data-name", "") or "")
     children: list[IRNode] = []
 
@@ -651,7 +652,7 @@ def _parse_future_section(section_el: etree._Element) -> Optional[IRNode]:
     return IRNode(kind=IRNodeKind.SECTION, label=label or None, children=tuple(children))
 
 
-def _label_from_container_url(section_el: etree._Element) -> Optional[str]:
+def _label_from_container_url(section_el: etree._Element) -> str | None:
     url = section_el.get("data-lovdata-url") or section_el.get("data-lovdata-URL") or ""
     tail = (url or "").rsplit("/", 1)[-1]
     match = re.match(r"KAPITTEL_(.+)$", tail)
@@ -660,7 +661,7 @@ def _label_from_container_url(section_el: etree._Element) -> Optional[str]:
     return _normalize_label(tail) or None
 
 
-def _container_kind_and_label(section_el: etree._Element) -> tuple[str, Optional[str]]:
+def _container_kind_and_label(section_el: etree._Element) -> tuple[str, str | None]:
     data_name = section_el.get("data-name", "") or ""
     if data_name.startswith("del"):
         label = _normalize_label(data_name.removeprefix("del")) or None
@@ -676,7 +677,7 @@ def _container_kind_and_label(section_el: etree._Element) -> tuple[str, Optional
     return "chapter", _label_from_container_url(section_el)
 
 
-def _parse_container(section_el: etree._Element) -> Optional[IRNode]:
+def _parse_container(section_el: etree._Element) -> IRNode | None:
     kind, label = _container_kind_and_label(section_el)
     heading_text = _first_heading_text(section_el)
     children: list[IRNode] = []
@@ -731,7 +732,7 @@ def parse_no_statute(html_bytes: bytes, statute_id: str) -> IRStatute:
     )
 
 
-def _eli_kind_and_step(parts: Sequence[str], idx: int) -> tuple[Optional[tuple[str, str]], int]:
+def _eli_kind_and_step(parts: Sequence[str], idx: int) -> tuple[tuple[str, str] | None, int]:
     token = parts[idx]
     if token.startswith("KAPITTEL_"):
         return ("chapter", _normalize_label(token.split("_", 1)[1].replace("_", "-"))), idx
@@ -749,7 +750,7 @@ def _eli_kind_and_step(parts: Sequence[str], idx: int) -> tuple[Optional[tuple[s
     return None, idx
 
 
-def lovdata_path_to_address(path: str) -> Optional[LegalAddress]:
+def lovdata_path_to_address(path: str) -> LegalAddress | None:
     """Convert a Lovdata ELI-like path to a LegalAddress."""
     if not path:
         return None
@@ -785,7 +786,7 @@ def _split_change_attr(value: str, default_action: str) -> list[tuple[str, str]]
 NO_PARSE_MALFORMED_STRUCTURED_RENUMBER_ATTR_SKIPPED = "no_parse_malformed_structured_renumber_attr_skipped"
 
 
-def _structured_move_attr_skip_reason(token: str) -> Optional[str]:
+def _structured_move_attr_skip_reason(token: str) -> str | None:
     separator_count = token.count(";;")
     if separator_count == 0:
         return "missing_separator"
@@ -804,7 +805,7 @@ def _structured_move_attr_skip_reason(token: str) -> Optional[str]:
 def _split_move_attr(
     value: str,
     *,
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_id: str = "",
     base_id: str = "",
     source_doc: str = "",
@@ -842,7 +843,7 @@ def _split_move_attr(
 def _payload_from_direct_text_article(
     article_el: etree._Element,
     target: LegalAddress,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     kind = target.leaf_kind()
     label = target.leaf_label() or None
     if kind == "subsection":
@@ -1163,7 +1164,7 @@ def _heading_only_section_payload(
     change_el: etree._Element,
     action: StructuralAction | str,
     target: LegalAddress,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     if _no_action_value(action) != "replace" or target.leaf_kind() != "section":
         return None
     text_articles = [article for article in _direct_children(change_el, "article") if "defaultP" in _classes(article)]
@@ -1190,7 +1191,7 @@ def _heading_only_section_payload(
 def _heading_only_unstructured_section_payload(
     target_label: str,
     payload_nodes: Sequence[etree._Element],
-) -> Optional[IRNode]:
+) -> IRNode | None:
     title = ""
     for node in payload_nodes:
         if _local_name(node) != "article" or not ({"defaultP", "legalP"} & _classes(node)):
@@ -1248,7 +1249,7 @@ def _build_no_unstructured_section_payload(
     label: str,
     inline_text: str,
     payload_nodes: Sequence[etree._Element],
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Build a whole-section payload from an unstructured ``§ X skal lyde:`` lead.
 
     Reuses the structured ``_parse_future_section`` lowering by wrapping the lead's
@@ -1312,7 +1313,7 @@ def _expand_no_section_range_labels(start_label: str, end_label: str) -> list[st
 
 def _fallback_payload(
     change_el: etree._Element, action: StructuralAction | str, target: LegalAddress
-) -> Optional[IRNode]:
+) -> IRNode | None:
     if _no_action_value(action) == "repeal":
         return None
     text_blocks = [
@@ -1421,7 +1422,7 @@ def reset_no_raw_source_context(
     _NO_RAW_SOURCE_CTX.reset(token)
 
 
-def mint_no_source_anchors(ops: List[LegalOperation]) -> List[LegalOperation]:
+def mint_no_source_anchors(ops: list[LegalOperation]) -> list[LegalOperation]:
     """Stamp a TRUE byte-span :class:`SourceAnchor` on every anchorable op.
 
     Final, uniform post-pass over the WHOLE emitted op stream (every mint path),
@@ -1448,7 +1449,7 @@ def mint_no_source_anchors(ops: List[LegalOperation]) -> List[LegalOperation]:
     if raw_ctx is None or not ops:
         return ops
     artifact_id, raw_bytes = raw_ctx
-    anchored: List[LegalOperation] = []
+    anchored: list[LegalOperation] = []
     for op in ops:
         src = op.source
         if src is None or src.source_anchor is not None:
@@ -1475,8 +1476,8 @@ def parse_no_amendment_ops(
     html_bytes: bytes,
     source_id: str,
     *,
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
-) -> List[LegalOperation]:
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> list[LegalOperation]:
     """Parse Lovdata amendment blocks into LegalOperation objects."""
     # Publish the raw amendment artifact so the final anchor pass
     # (:func:`mint_no_source_anchors`, applied to the assembled op stream below)
@@ -1503,7 +1504,7 @@ def parse_no_amendment_ops(
 def _iter_unstructured_no_change_groups(
     root: etree._Element,
     source_id: str,
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
 ) -> list[tuple[str, list[LegalOperation]]]:
     """Parse older Lovtidend amendment acts without ``document-change`` wrappers."""
     changed_docs: list[str] = []
@@ -2273,7 +2274,7 @@ def _no_address_detail(address: LegalAddress) -> str:
 
 
 def _append_no_unstructured_parse_adjudication(
-    adjudications_out: Optional[List[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     kind: str,
     message: str,
@@ -2300,7 +2301,7 @@ def _append_no_unstructured_parse_adjudication(
 
 
 def _append_no_parse_adjudication(
-    adjudications_out: Optional[List[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     kind: str,
     message: str,
@@ -2354,7 +2355,7 @@ def _no_structured_spec_detail(
 
 
 def _append_no_structured_parse_recovery_adjudications(
-    adjudications_out: Optional[List[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     source_id: str,
     base_id: str,
@@ -2431,7 +2432,7 @@ def iter_no_document_change_ops(
     html_bytes: bytes,
     source_id: str,
     *,
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
 ) -> list[tuple[str, list[LegalOperation]]]:
     """Group compiled amendment ops by base act for one Lovtidend document.
 
@@ -2802,7 +2803,7 @@ def iter_no_document_change_ops(
 
 
 def _no_sort_key(
-    label: Optional[str],
+    label: str | None,
     *,
     roman_single_letters: bool = False,
 ) -> tuple[int, str, int]:
@@ -2835,7 +2836,7 @@ def _no_sort_key(
     return tree_ops.default_label_sort_key(normalized)._as_tuple()
 
 
-def _no_sibling_group_uses_roman_single_letters(labels: Sequence[Optional[str]]) -> bool:
+def _no_sibling_group_uses_roman_single_letters(labels: Sequence[str | None]) -> bool:
     """Decide whether an ordered same-kind sibling group is a roman sequence.
 
     Lone lowercase ``i``/``v``/``x``/``l``/``c``/``d``/``m`` are ambiguous: they
@@ -2855,9 +2856,9 @@ def _no_sibling_group_uses_roman_single_letters(labels: Sequence[Optional[str]])
     return all(re.fullmatch(r"[ivxlcdm]+", s) for s in norm)
 
 
-def _resolve_no_path(body: IRNode, target: LegalAddress) -> Optional[tree_ops.Path]:
+def _resolve_no_path(body: IRNode, target: LegalAddress) -> tree_ops.Path | None:
     """Resolve a possibly shallow Lovdata target against the current tree."""
-    full_path: Optional[tree_ops.Path] = None
+    full_path: tree_ops.Path | None = None
     for idx, (kind, label) in enumerate(target.path):
         if idx == 0:
             full_path = tree_ops.find(body, kind, label)
@@ -2881,7 +2882,7 @@ def _resolve_no_path(body: IRNode, target: LegalAddress) -> Optional[tree_ops.Pa
     return full_path
 
 
-def _find_insert_parent(scope_node: IRNode, content_kind: str) -> Optional[tree_ops.Path]:
+def _find_insert_parent(scope_node: IRNode, content_kind: str) -> tree_ops.Path | None:
     """Find a unique descendant container whose direct children match content kind."""
     matches: list[tree_ops.Path] = []
 
@@ -2902,7 +2903,7 @@ def _resolve_no_last_child_path(
     body: IRNode,
     parent_path: tree_ops.Path,
     child_kind: str,
-) -> Optional[tree_ops.Path]:
+) -> tree_ops.Path | None:
     parent_node = tree_ops.resolve(body, parent_path) if parent_path else body
     if parent_node is None:
         return None
@@ -2929,7 +2930,7 @@ def _next_no_child_label(parent_node: IRNode, child_kind: str) -> str:
     return "1"
 
 
-def _section_family_prefix(label: str) -> Optional[str]:
+def _section_family_prefix(label: str) -> str | None:
     normalized = _normalize_label(label)
     hyphen_match = re.match(r"^(\d+)-", normalized)
     if hyphen_match:
@@ -2940,7 +2941,7 @@ def _section_family_prefix(label: str) -> Optional[str]:
     return None
 
 
-def _iter_paths(node: IRNode, prefix: Optional[tree_ops.Path] = None) -> Generator[tree_ops.Path, None, None]:
+def _iter_paths(node: IRNode, prefix: tree_ops.Path | None = None) -> Generator[tree_ops.Path, None, None]:
     prefix = prefix or ()
     for child in node.children:
         path = prefix + ((str(child.kind), child.label or ""),)
@@ -2948,7 +2949,7 @@ def _iter_paths(node: IRNode, prefix: Optional[tree_ops.Path] = None) -> Generat
         yield from _iter_paths(child, path)
 
 
-def _infer_section_parent_path(body: IRNode, section_label: str) -> Optional[tree_ops.Path]:
+def _infer_section_parent_path(body: IRNode, section_label: str) -> tree_ops.Path | None:
     """Infer chapter/container for a new Norway section from nearby existing section labels."""
     family = _section_family_prefix(section_label)
     if not family:
@@ -2975,11 +2976,11 @@ def _infer_section_parent_path(body: IRNode, section_label: str) -> Optional[tre
 def _resolve_existing_prefix(
     body: IRNode,
     target: LegalAddress,
-) -> tuple[Optional[tree_ops.Path], int]:
+) -> tuple[tree_ops.Path | None, int]:
     """Resolve the longest existing prefix of a Norway target address."""
     if not target.path:
         return None, 0
-    full_path: Optional[tree_ops.Path] = None
+    full_path: tree_ops.Path | None = None
     matched = 0
     for idx, (kind, label) in enumerate(target.path):
         if idx == 0:
@@ -3056,7 +3057,7 @@ def _materialize_no_sentence_children(body: IRNode, parent_path: tree_ops.Path) 
 def _resolve_shallow_no_sentence_path(
     body: IRNode,
     target: LegalAddress,
-) -> tuple[IRNode, Optional[tree_ops.Path], Optional[tree_ops.Path], int]:
+) -> tuple[IRNode, tree_ops.Path | None, tree_ops.Path | None, int]:
     """Resolve section-level sentence targets via a unique direct text container."""
     if len(target.path) != 2 or target.path[0][0] != "section" or target.path[1][0] != "sentence":
         return body, None, None, 0
@@ -3082,7 +3083,7 @@ def _resolve_shallow_no_sentence_path(
 def _resolve_shallow_no_sentence_host_path(
     body: IRNode,
     target: LegalAddress,
-) -> tuple[IRNode, Optional[tree_ops.Path], int]:
+) -> tuple[IRNode, tree_ops.Path | None, int]:
     """Resolve the unique host path for section-level sentence targets."""
     if len(target.path) != 2 or target.path[0][0] != "section" or target.path[1][0] != "sentence":
         return body, None, 0
@@ -3101,7 +3102,7 @@ def _resolve_shallow_no_sentence_host_path(
     return body, host_path, materialized_count
 
 
-def _roman_to_int(label: str) -> Optional[int]:
+def _roman_to_int(label: str) -> int | None:
     """Norway-side wrapper that normalises the label first then delegates.
 
     The shared ``lawvm.roman`` parser rejects non-canonical spellings via
@@ -3157,8 +3158,8 @@ def _find_direct_child_path(
     body: IRNode,
     parent_path: tree_ops.Path,
     kind: str,
-    label: Optional[str],
-) -> Optional[tree_ops.Path]:
+    label: str | None,
+) -> tree_ops.Path | None:
     parent = tree_ops.resolve(body, parent_path) if parent_path else body
     if parent is None:
         return None
@@ -3173,7 +3174,7 @@ def _find_last_direct_child_path(
     body: IRNode,
     parent_path: tree_ops.Path,
     kind: str,
-) -> Optional[tree_ops.Path]:
+) -> tree_ops.Path | None:
     parent = tree_ops.resolve(body, parent_path) if parent_path else body
     if parent is None:
         return None
@@ -3189,7 +3190,7 @@ def _find_last_direct_child_path(
 def _appendable_no_sentence_target(
     body: IRNode,
     parent_path: tree_ops.Path,
-    target_label: Optional[str],
+    target_label: str | None,
 ) -> bool:
     if not target_label or re.fullmatch(r"\d+", target_label) is None:
         return False
@@ -3307,12 +3308,12 @@ def apply_no_heading_groups(statute: IRStatute, heading_groups: Sequence[NOHeadi
 
 
 def _append_no_replay_adjudication(
-    adjudications_out: Optional[List[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     kind: str,
     message: str,
     op: LegalOperation,
-    detail: Optional[dict[str, Any]] = None,
+    detail: dict[str, Any] | None = None,
 ) -> None:
     """Append a Norway replay adjudication when a sink list is available."""
     if adjudications_out is None:
@@ -3359,7 +3360,7 @@ def _no_path_label(path: tree_ops.Path) -> str:
     return "/".join(f"{kind}:{label}" for kind, label in path)
 
 
-def _no_replay_payload_detail(payload: Optional[IRNode]) -> dict[str, str]:
+def _no_replay_payload_detail(payload: IRNode | None) -> dict[str, str]:
     if payload is None:
         return {}
     return {
@@ -3469,7 +3470,7 @@ _NO_EXECUTION_AUTHORIZATION_RULE = "no_affecting_act_authorizes_apply"
 
 def _mint_no_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Mint a typed ``ExecutionAuthorization`` from a NO op's affecting-act identity.
 
     The authority a NO op carries is its source affecting act: the act whose
@@ -3522,7 +3523,7 @@ def _mint_no_execution_authorization(
 
 def _no_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """NO ``authorization_resolver``: read a minted proof, else mint from source.
 
     Prefers an ``ExecutionAuthorization`` already minted onto the op's
@@ -3563,7 +3564,7 @@ _NO_RECOVERED_SCOPE_CONFIDENCE_RUNGS: frozenset[str] = frozenset(
 )
 
 
-def _no_op_provenance_acceptance(op: LegalOperation) -> Optional[OpAcceptance]:
+def _no_op_provenance_acceptance(op: LegalOperation) -> OpAcceptance | None:
     """NO ``provenance_resolver``: the core-neutral AM-01 acceptance verdict.
 
     Reads NO's OWN derivation signal — the typed ``NOScopeConfidence`` carried on
@@ -3606,12 +3607,12 @@ def _no_op_provenance_acceptance(op: LegalOperation) -> Optional[OpAcceptance]:
 
 def apply_no_ops(
     statute: IRStatute,
-    ops: List[LegalOperation],
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
+    ops: list[LegalOperation],
+    adjudications_out: list[CompileAdjudication] | None = None,
     strict_invariants: bool = True,
     strict_action_family: bool = False,
     strict_recovery: bool = False,
-    seam_observations_out: Optional[list[Finding]] = None,
+    seam_observations_out: list[Finding] | None = None,
 ) -> IRStatute:
     """Apply a minimal structural Norway operation set to a statute tree.
 
@@ -3668,9 +3669,9 @@ def apply_no_ops(
 
     no_replay_tree_invariant_families = CORE_REPLAY_DELTA_MINIMAL_FAMILIES
 
-    def _resolve_invariant_parent(path: tree_ops.InvariantPath) -> Optional[IRNode]:
+    def _resolve_invariant_parent(path: tree_ops.InvariantPath) -> IRNode | None:
         """Walk ``body`` along an invariant path (root step is the body itself)."""
-        node: Optional[IRNode] = body
+        node: IRNode | None = body
         for kind, label in path[1:]:
             if node is None:
                 return None
@@ -3791,7 +3792,7 @@ def apply_no_ops(
         message: str,
         op: LegalOperation,
         detail: dict[str, str],
-        recovered_path: Optional[tree_ops.Path] = None,
+        recovered_path: tree_ops.Path | None = None,
     ) -> None:
         _append_no_replay_adjudication(
             adjudications_out,
@@ -4964,9 +4965,9 @@ _NO_SKIP_ADJUDICATION_KINDS = frozenset(
 
 def apply_no_ops_conserved(
     statute: IRStatute,
-    ops: List[LegalOperation] | Tuple["LegalOperation", ...],
+    ops: list[LegalOperation] | tuple["LegalOperation", ...],
     *,
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     strict_invariants: bool = True,
     strict_action_family: bool = False,
     strict_recovery: bool = False,
@@ -5042,7 +5043,7 @@ def apply_no_ops_conserved(
     # When the caller did not pass an ``adjudications_out``, use a throwaway
     # local buffer so bare-apply's mutations stay scoped and the partition
     # below still has a source to read from.
-    adjudications: List[CompileAdjudication] = (
+    adjudications: list[CompileAdjudication] = (
         adjudications_out if adjudications_out is not None else []
     )
     applied_statute = apply_no_ops(
@@ -5420,7 +5421,7 @@ def open_lovdata_archive(
     tar_bz2_path: str,
     *,
     rejected_items: list[RejectedItem[str]] | None = None,
-) -> Generator[Tuple[str, bytes], None, None]:
+) -> Generator[tuple[str, bytes], None, None]:
     """Yield ``(statute_id, bytes)`` pairs from a Lovdata public tarball.
 
     Members declaring more bytes than ``$LAWVM_MAX_ARCHIVE_MEMBER_BYTES`` are
@@ -5460,7 +5461,7 @@ def open_lovdata_amendment_archive(
     tar_bz2_path: str,
     *,
     rejected_items: list[RejectedItem[str]] | None = None,
-) -> Generator[Tuple[str, bytes], None, None]:
+) -> Generator[tuple[str, bytes], None, None]:
     """Yield ``(source_id, bytes)`` pairs from a Lovtidend tarball.
 
     Oversized members are skipped with a typed ``RejectedItem`` receipt when

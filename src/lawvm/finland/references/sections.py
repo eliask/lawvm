@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import List, Optional
 
 from lawvm.finland.johtolause.grammar import sections as _sections
 from lawvm.finland.johtolause.grammar.combinators import Cursor
@@ -155,7 +154,7 @@ _CH_RANGE_RE = re.compile(r"^(\d{1,4})\s*[–—-]\s*(\d{1,4})$")
 _CH_SPACED_SUFFIX_RE = re.compile(r"^(\d{1,4})\s+([a-zA-Z])$")
 
 
-def _split_leading_chapter(tail_text: str) -> tuple[str, Optional[str]]:
+def _split_leading_chapter(tail_text: str) -> tuple[str, str | None]:
     """Peel a leading ``N luvun`` chapter prefix off a body/cross-statute tail.
 
     Returns ``(tail_without_chapter, chapter_run)`` where ``chapter_run`` is the
@@ -172,7 +171,7 @@ def _split_leading_chapter(tail_text: str) -> tuple[str, Optional[str]]:
     return tail_text[cm.end():], cm.group("chnums")
 
 
-def _expand_chapter_run(chnums: str) -> List[str]:
+def _expand_chapter_run(chnums: str) -> list[str]:
     """Expand a chapter number run into individual chapter labels.
 
     ``"9"`` → ``["9"]``; ``"3 ja 4"`` → ``["3", "4"]``; ``"3-5"`` →
@@ -181,7 +180,7 @@ def _expand_chapter_run(chnums: str) -> List[str]:
     INTERNAL lane's ``_expand_chapter_run`` so both lanes enumerate identically.
     Returns an empty list if nothing parses (fail-loud — caller declines).
     """
-    out: List[str] = []
+    out: list[str] = []
     for piece in _CH_COORD_SPLIT_RE.split(chnums.strip()):
         piece = piece.strip()
         if not piece:
@@ -296,14 +295,14 @@ class BodyProvisionTarget:
     """
 
     section_label: str
-    subsection_num: Optional[int] = None
-    item_label: Optional[str] = None
-    subitem_label: Optional[str] = None
-    chapter: Optional[str] = None
+    subsection_num: int | None = None
+    item_label: str | None = None
+    subitem_label: str | None = None
+    chapter: str | None = None
 
 
 def _subref_to_target(
-    section_label: str, sub: SubRef, chapter: Optional[str] = None
+    section_label: str, sub: SubRef, chapter: str | None = None
 ) -> BodyProvisionTarget:
     return BodyProvisionTarget(
         section_label=section_label,
@@ -326,7 +325,7 @@ class BodyTailParse:
                        Empty string when no section reference was recognized.
     """
 
-    targets: List[BodyProvisionTarget]
+    targets: list[BodyProvisionTarget]
     consumed_text: str
     numeric_section_intervals: tuple[_sections.NumericSectionInterval, ...] = ()
 
@@ -366,7 +365,7 @@ def parse_body_provision_tail_spanned(tail_text: str) -> BodyTailParse:
     # and ONLY treat a separator as a clause boundary when a fresh chapter prefix
     # follows it. A single-clause tail (the common case) makes exactly one pass,
     # so the prior behavior is preserved byte-for-byte.
-    targets: List[BodyProvisionTarget] = []
+    targets: list[BodyProvisionTarget] = []
     numeric_section_intervals: list[_sections.NumericSectionInterval] = []
     consumed_end = 0  # furthest consumed char offset into ``normalized``
     clause_base = 0  # offset into ``normalized`` of the current clause head
@@ -384,13 +383,13 @@ def parse_body_provision_tail_spanned(tail_text: str) -> BodyTailParse:
             break
         ch_prefix_len = len(clause_text) - len(section_text)
         chapters = _expand_chapter_run(chnums) if chnums else []
-        chapter_choices: List[Optional[str]] = list(chapters) or [None]
+        chapter_choices: list[str | None] = list(chapters) or [None]
         # The global offset (into ``normalized``) of the section run for this
         # clause, used to lift the per-clause token offsets to global offsets.
         section_base = clause_base + ch_prefix_len
 
         toks = _reclassify_body_tokens(tokenize(section_text))
-        clause_targets: List[BodyProvisionTarget] = []
+        clause_targets: list[BodyProvisionTarget] = []
         clause_consumed_local = 0  # furthest token char_end within ``section_text``
         if toks:
             scan = _sections._Scan(Cursor(toks, 0))
@@ -551,7 +550,7 @@ def _ref_section_label_to_akn_path(section_label: str) -> str:
 
 def coordinated_member_paths_from_ref_surface(
     surface_text: str, anchored_path: str
-) -> List[str]:
+) -> list[str]:
     """Enumerate the coordinated section members a ``<ref>`` surface names.
 
     A Finlex inline ``<ref>`` element's ``href`` anchors only the FIRST member of
@@ -594,7 +593,7 @@ def coordinated_member_paths_from_ref_surface(
     a = re.search(r"sec_([0-9]{1,6}[a-z]?)", anchored_path or "")
     if a:
         anchored_section = a.group(1)
-    additions: List[str] = []
+    additions: list[str] = []
     seen = {anchored_section} if anchored_section else set()
     for tgt in targets:
         label = tgt.section_label
@@ -612,7 +611,7 @@ def coordinated_member_paths_from_ref_surface(
     return additions
 
 
-def parse_body_provision_tail(tail_text: str) -> List[BodyProvisionTarget]:
+def parse_body_provision_tail(tail_text: str) -> list[BodyProvisionTarget]:
     """Parse the section/momentti/kohta path of a body reference.
 
     ``tail_text`` is the text from the section number onward (everything after

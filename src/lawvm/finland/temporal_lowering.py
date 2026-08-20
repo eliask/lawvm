@@ -24,7 +24,6 @@ import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
 from collections.abc import Sequence
-from typing import Optional
 
 from lawvm.core.effect_intent import Commencement, EffectIntent
 from lawvm.core.phase_result import Finding
@@ -136,7 +135,7 @@ def _extract_simultaneous_ref(raw: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def activation_rule_from_temporal_event(event: TemporalEvent) -> Optional[ActivationRule]:
+def activation_rule_from_temporal_event(event: TemporalEvent) -> ActivationRule | None:
     """Lower a TemporalEvent to an ActivationRule if it is a commencement event.
 
     Non-commencement events (expire, suspend, revive, set_applicability)

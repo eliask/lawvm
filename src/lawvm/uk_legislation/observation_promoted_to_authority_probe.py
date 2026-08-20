@@ -13,7 +13,7 @@ rule-of-three. Second probe migrated (after D12 at commit ``cad2caea``).
 """
 from __future__ import annotations
 
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 from lawvm.core.execution_authorization import (
     EVID_OBSERVATION_PROMOTED_TO_AUTHORITY_FINDING_CODE,
@@ -49,9 +49,9 @@ _PROBE_SPEC = ProbeSpec(
 
 
 def probe_uk_observation_promoted_to_authority(
-    authority_source_kinds: Optional[Iterable[str]] = None,
+    authority_source_kinds: Iterable[str] | None = None,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
     op_id: str = "",
 ) -> tuple[ObservationPromotedToAuthority, ...]:

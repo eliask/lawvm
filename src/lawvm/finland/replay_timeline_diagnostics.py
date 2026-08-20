@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 from collections.abc import MutableMapping
 from datetime import date
-from typing import TYPE_CHECKING, Callable, Optional, Union
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 from lawvm.core.invariant_profiles import ReplayInvariantProfile
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
     from lawvm.core.ir import IRNode
     from lawvm.core.timeline import Timelines
 
-PitDateInput = Union[str, date, None]
+PitDateInput = str | date | None
 
 _TIMELINE_INVARIANTS_ON = frozenset({"1", "true", "on"})
 _TIMELINE_INVARIANTS_OFF = frozenset({"0", "false", "off"})
@@ -54,7 +55,7 @@ def _pit_date_iso(pit_date: PitDateInput) -> str:
 def project_timeline_invariant_findings(
     *,
     ir: "IRNode",
-    timelines: Optional["Timelines"],
+    timelines: "Timelines" | None,
     pit_date: PitDateInput,
     profile: ReplayInvariantProfile,
     replay_findings: list[Finding],

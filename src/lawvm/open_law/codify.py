@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from typing import Tuple
 
 from lawvm.open_law.models import OpenLawAction, OpenLawFinding, OpenLawOperation
 from lawvm.open_law.xml import OPEN_LAW_CODIFY_NS, convert_open_law_element
@@ -11,7 +10,7 @@ from lawvm.open_law.xml import OPEN_LAW_CODIFY_NS, convert_open_law_element
 _LIBRARY_STRUCTURAL_PAYLOAD_TAGS = frozenset({"container", "section", "para", "text", "heading", "annotations"})
 
 
-def parse_open_law_codify_ops(xml_text: str, *, source_id: str = "") -> Tuple[OpenLawOperation, ...]:
+def parse_open_law_codify_ops(xml_text: str, *, source_id: str = "") -> tuple[OpenLawOperation, ...]:
     """Extract typed Open Law codification operations from one XML document."""
 
     root = ET.fromstring(xml_text)
@@ -71,7 +70,7 @@ def _action_from_local(local: str) -> OpenLawAction:
     return OpenLawAction.UNSUPPORTED
 
 
-def _parse_path(value: str) -> Tuple[str, ...]:
+def _parse_path(value: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in value.split("|") if part.strip())
 
 
@@ -93,7 +92,7 @@ def _payload_elements_and_diagnostics(
     element: ET.Element[str],
     *,
     op_id: str,
-    path: Tuple[str, ...],
+    path: tuple[str, ...],
 ) -> tuple[tuple[ET.Element[str], ...], tuple[OpenLawFinding, ...]]:
     out: list[ET.Element[str]] = []
     unsupported: list[str] = []

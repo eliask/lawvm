@@ -23,7 +23,7 @@ bench code path.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, cast
+from typing import cast
 
 from lawvm.contracts import WireValue
 
@@ -66,7 +66,7 @@ class CTSFResidualReport:
 
     sid: str
     commensurable: bool
-    ctsf_equal: Optional[bool]
+    ctsf_equal: bool | None
     state_index_residuals: tuple[StateIndexResidual, ...]
     replay_cnf_residuals: tuple[CTSFResidual, ...]
     oracle_cnf_residuals: tuple[CTSFResidual, ...]

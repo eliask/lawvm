@@ -44,7 +44,6 @@ import re
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from typing import List, Optional
 
 from lawvm.contracts import WireValue
 from lawvm.core.filter_result import FilterResult, RejectedItem
@@ -405,7 +404,7 @@ def _elem_text_norm(elem: ET.Element[str]) -> str:
 # ---------------------------------------------------------------------------
 
 def _record_parse_failure(
-    diagnostics_out: Optional[list[DelegationDiagnostic]],
+    diagnostics_out: list[DelegationDiagnostic] | None,
     *,
     statute_id: str,
     phase: str,
@@ -426,7 +425,7 @@ def _record_parse_failure(
 
 
 def _record_false_positive_filter(
-    diagnostics_out: Optional[list[DelegationDiagnostic]],
+    diagnostics_out: list[DelegationDiagnostic] | None,
     *,
     rule_id: str,
     statute_id: str,
@@ -458,7 +457,7 @@ def extract_delegations(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    diagnostics_out: Optional[list[DelegationDiagnostic]] = None,
+    diagnostics_out: list[DelegationDiagnostic] | None = None,
 ) -> FilterResult[DelegationEdge]:
     """Extract delegation clauses from a Finnish statute XML.
 
@@ -534,7 +533,7 @@ def extract_delegations(
 
     # Build list of (element, section_num, eid) scan units.
     # Prefer subsections for fine-grained addressing.
-    scan_units: List[tuple[ET.Element[str], str, str, str]] = []
+    scan_units: list[tuple[ET.Element[str], str, str, str]] = []
     sections = root.findall(f'.//{NS}section') + root.findall(f'.//{NS}article')
 
     if not sections:
@@ -553,14 +552,14 @@ def extract_delegations(
             else:
                 scan_units.append((sec, sec_num, sec_eid, sec_eid))
 
-    results: List[DelegationEdge] = []
+    results: list[DelegationEdge] = []
 
     for elem, sec_num, _sec_eid, unit_eid in scan_units:
         unit_text = _elem_text_norm(elem)
         if not unit_text:
             continue
 
-        matched_spans: List[tuple[int, int]] = []
+        matched_spans: list[tuple[int, int]] = []
 
         for pat in _DELEGATION_PATTERNS:
             for m in pat.finditer(unit_text):
@@ -625,7 +624,7 @@ def extract_asetus_authority(
     xml_bytes: bytes,
     asetus_id: str,
     *,
-    diagnostics_out: Optional[list[DelegationDiagnostic]] = None,
+    diagnostics_out: list[DelegationDiagnostic] | None = None,
 ) -> FilterResult[AuthorityEdge]:
     """Parse an asetus preamble for "nojalla" references to parent law.
 
@@ -685,7 +684,7 @@ def extract_asetus_authority(
     else:
         ptext = _elem_text_norm(root)[:500]
 
-    results: List[AuthorityEdge] = []
+    results: list[AuthorityEdge] = []
     seen: set[tuple[str, str, str]] = set()
 
     # The decree's own enactment year is the causal upper bound on the year of any

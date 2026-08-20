@@ -37,7 +37,7 @@ be run twice with an empty diff.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.estonia.residual_reporting import (
     EEResidualSummary,
@@ -68,8 +68,8 @@ _EVIDENCE_SNIPPET_CHARS = 200
 class ConsolidationErrorEvidence:
     """A short replay-vs-consolidation text-evidence snippet for one candidate."""
 
-    replay_text: Optional[str]
-    consolidated_text: Optional[str]
+    replay_text: str | None
+    consolidated_text: str | None
     replay_snippet: str
     consolidated_snippet: str
 
@@ -89,10 +89,10 @@ class ConsolidationErrorCandidate:
     divergence_type: str
     tier: str  # "strong" | "triage"
     residual_bucket: str
-    residual_evidence: Optional[str]
-    witness_rule_id: Optional[str]
-    amending_act: Optional[str]
-    amending_act_title: Optional[str]
+    residual_evidence: str | None
+    witness_rule_id: str | None
+    amending_act: str | None
+    amending_act_title: str | None
     evidence: ConsolidationErrorEvidence
 
 
@@ -136,7 +136,7 @@ def _address_to_str(address: Any) -> str:
     return "/".join(f"{kind}:{label}" for kind, label in path)
 
 
-def _snippet(text: Optional[str]) -> str:
+def _snippet(text: str | None) -> str:
     """One-line, length-bounded evidence snippet."""
     if not text:
         return ""
@@ -150,9 +150,9 @@ def _snippet(text: Optional[str]) -> str:
 class _OpAttribution:
     """Witness-rule / amending-act attribution derived from compiled ops."""
 
-    witness_rule_id: Optional[str]
-    amending_act: Optional[str]
-    amending_act_title: Optional[str]
+    witness_rule_id: str | None
+    amending_act: str | None
+    amending_act_title: str | None
 
 
 def _build_attribution_index(result: Any) -> dict[str, _OpAttribution]:
@@ -236,7 +236,7 @@ def _make_candidate(
     divergence: Any,
     tier: str,
     residual_bucket: str,
-    residual_evidence: Optional[str],
+    residual_evidence: str | None,
     attribution: _OpAttribution,
 ) -> ConsolidationErrorCandidate:
     ops_text = getattr(divergence, "ops_text", None)
@@ -266,9 +266,9 @@ def consolidation_error_candidates(
     base_id: str,
     as_of: str,
     *,
-    oracle_id: Optional[str] = None,
+    oracle_id: str | None = None,
     result: Any = None,
-    residual_summary: Optional[EEResidualSummary] = None,
+    residual_summary: EEResidualSummary | None = None,
     archive: Any = None,
 ) -> ConsolidationErrorCandidateReport:
     """Build the ranked consolidation-error candidate report for one EE pair.

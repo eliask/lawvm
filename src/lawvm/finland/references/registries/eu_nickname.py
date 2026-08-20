@@ -60,7 +60,6 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from lawvm.finland.morphology import (
     classify,
@@ -203,14 +202,14 @@ class RegistryResult:
 # ---------------------------------------------------------------------------
 
 
-def _split_head(lemma: str) -> Optional[tuple[str, str]]:
+def _split_head(lemma: str) -> tuple[str, str] | None:
     """Split ``lemma`` into ``(modifier, head)`` if it ends in a known head.
 
     Returns the longest matching known head suffix, e.g.
     ``teollisuuspäästödirektiivi`` -> ``("teollisuuspäästö", "direktiivi")``.
     ``None`` if no known head terminates the lemma.
     """
-    best: Optional[tuple[str, str]] = None
+    best: tuple[str, str] | None = None
     for head in _NICKNAME_HEADS:
         if lemma.endswith(head) and is_known_head(head):
             modifier = lemma[: -len(head)]
@@ -219,7 +218,7 @@ def _split_head(lemma: str) -> Optional[tuple[str, str]]:
     return best
 
 
-def _head_case_forms(word: str) -> Optional[dict[MorphCase, set[str]]]:
+def _head_case_forms(word: str) -> dict[MorphCase, set[str]] | None:
     """Per-case inflected forms of ``word`` if it ends in a known head.
 
     Returns ``{case: {surfaces}}`` (modifier prefix + each generated head form,
@@ -237,7 +236,7 @@ def _head_case_forms(word: str) -> Optional[dict[MorphCase, set[str]]]:
     return by_case
 
 
-def _word_case_forms(word: str) -> Optional[dict[MorphCase, set[str]]]:
+def _word_case_forms(word: str) -> dict[MorphCase, set[str]] | None:
     """Per-case inflected forms of a single nominative ``word`` (lowercase).
 
     Returns ``{case: {surfaces}}`` keyed by grammatical case when ``word`` is a

@@ -16,7 +16,7 @@ import functools
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.interlinks import (
@@ -43,7 +43,7 @@ from lawvm.finland.legal_surface.overlay_projection import (
 
 
 @dataclasses.dataclass(frozen=True)
-class FiProjectionResult(PartitionResult[Dict[str, Any]]):
+class FiProjectionResult(PartitionResult[dict[str, Any]]):
     """Conserving carrier for a Finnish viewer/overlay projection (WAIST #10).
 
     Composes the canonical :class:`PartitionResult` over the emitted projection
@@ -66,13 +66,13 @@ class FiProjectionResult(PartitionResult[Dict[str, Any]]):
             raise ValueError("FiProjectionResult.authority must be an AuthoritySurface")
 
     @property
-    def rows(self) -> Tuple[Dict[str, Any], ...]:
+    def rows(self) -> tuple[dict[str, Any], ...]:
         """Convenience alias for the accepted (emitted) projection rows."""
         return self.accepted
 
 
 def _projection_residual_from_diagnostic(
-    diagnostic: Dict[str, Any],
+    diagnostic: dict[str, Any],
     *,
     statute_id: str,
 ) -> Residual:
@@ -94,8 +94,8 @@ def _projection_residual_from_diagnostic(
 def _build_projection_coverage(
     *,
     unit: str,
-    rows: List[Dict[str, Any]],
-    residuals: Tuple[Residual, ...],
+    rows: list[dict[str, Any]],
+    residuals: tuple[Residual, ...],
     dropped_universe_members: int,
 ) -> CoverageCertificate:
     """Build the four-class coverage account for a projection.
@@ -120,7 +120,7 @@ def _load_corpus_store() -> Any:
     return get_corpus_store()
 
 
-def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
+def _get_statute_xml(statute_id: str, store: Any) -> bytes | None:
     xml = store.read_oracle(statute_id)
     if xml is not None:
         return xml
@@ -136,7 +136,7 @@ def _stable_interlink_id(family: str, statute_id: str, index: int) -> str:
 
 
 @functools.lru_cache(maxsize=1)
-def _cached_reference_registries() -> Tuple[Any, Any]:
+def _cached_reference_registries() -> tuple[Any, Any]:
     """Build (statute_name, eu_nickname) registries ONCE per process.
 
     The interlink projector runs per-statute (and inside parallel workers). The
@@ -150,7 +150,7 @@ def _cached_reference_registries() -> Tuple[Any, Any]:
     return build_default_registries()
 
 
-def _candidate_work_ids_from_resolution(resolved: Any) -> Tuple[str, ...]:
+def _candidate_work_ids_from_resolution(resolved: Any) -> tuple[str, ...]:
     """Map an AMBIGUOUS-but-resolvable resolution to a SMALL discrete work-id set.
 
     A ``references.resolve.ResolvedReference`` whose ``resolution_status`` is
@@ -167,7 +167,7 @@ def _candidate_work_ids_from_resolution(resolved: Any) -> Tuple[str, ...]:
 
     if resolved.resolution_status is not ResolutionStatus.AMBIGUOUS:
         return ()
-    work_ids: List[str] = []
+    work_ids: list[str] = []
     for cid in resolved.candidates:
         cid = str(cid or "")
         if not cid:
@@ -231,8 +231,8 @@ def _project_interlinks_for_statute(
             ),
         )
 
-    rows: List[Dict[str, Any]] = []
-    diagnostics: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, Any]] = []
 
     ref_result = extract_all_reference_mentions(xml_bytes, statute_id)
     # RESOLUTION (read/publish only): project each raw placeholder mention through
@@ -408,7 +408,7 @@ def _project_overlays_for_statute(
 _PROJECTION_RESIDUAL_DIAG_KIND = "fi_projection_residual"
 
 
-def _residual_to_diag_row(residual: Residual) -> Dict[str, Any]:
+def _residual_to_diag_row(residual: Residual) -> dict[str, Any]:
     return {
         "kind": _PROJECTION_RESIDUAL_DIAG_KIND,
         "residual_kind": residual.kind,
@@ -426,7 +426,7 @@ def _residual_to_diag_row(residual: Residual) -> Dict[str, Any]:
 def _project_interlinks_rows_and_diags(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Parallel-harness adapter: ``(rows, residual_diag_rows)`` for interlinks."""
     projection = _project_interlinks_for_statute(statute_id, store)
     return (
@@ -438,7 +438,7 @@ def _project_interlinks_rows_and_diags(
 def _project_overlays_rows_and_diags(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Parallel-harness adapter: ``(rows, residual_diag_rows)`` for overlays."""
     projection = _project_overlays_for_statute(statute_id, store)
     return (
@@ -450,8 +450,8 @@ def _project_overlays_rows_and_diags(
 def _corpus_projection_coverage(
     *,
     unit: str,
-    rows: List[Dict[str, Any]],
-    residual_diag_rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
+    residual_diag_rows: list[dict[str, Any]],
 ) -> CoverageCertificate:
     """Reassemble a corpus-level CoverageCertificate from the flattened lanes."""
     drops = sum(1 for d in residual_diag_rows if d.get("is_universe_drop"))
@@ -469,7 +469,7 @@ def _corpus_projection_coverage(
 def _emit_projection_residual_branch(
     *,
     label: str,
-    residual_diag_rows: List[Dict[str, Any]],
+    residual_diag_rows: list[dict[str, Any]],
 ) -> int:
     """Read the residual lane and fail-loud on blocking residue (export console).
 
@@ -489,7 +489,7 @@ def _emit_projection_residual_branch(
     return len(blocking)
 
 
-def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         for row in rows:
@@ -510,7 +510,7 @@ def _attach_compile_metadata(table: Any, compile_metadata: Any) -> Any:
     return table.replace_schema_metadata(meta)
 
 
-def _coverage_leaf(coverage: CoverageCertificate) -> Dict[str, Any]:
+def _coverage_leaf(coverage: CoverageCertificate) -> dict[str, Any]:
     """The honest per-table projection-coverage leaf (rank-21 shape)."""
     return {
         "universe_kind": "corpus_statute_set",
@@ -538,11 +538,11 @@ def _write_coverage_leaf(path: Path, coverage: CoverageCertificate) -> None:
 
 def _try_write_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     compile_metadata: Any = None,
-    empty_schema_columns: Tuple[str, ...] = INTERLINK_ROW_COLUMNS,
+    empty_schema_columns: tuple[str, ...] = INTERLINK_ROW_COLUMNS,
     *,
-    coverage: Optional[CoverageCertificate] = None,
+    coverage: CoverageCertificate | None = None,
 ) -> bool:
     try:
         import pyarrow as pa
@@ -569,12 +569,12 @@ def _try_write_parquet(
 
 
 def export_fi_interlinks(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    limit: Optional[int] = None,
-    compile_metadata: Optional[Any] = None,
+    limit: int | None = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Export neutral ``lawvm_interlinks`` rows for Finnish citation surfaces."""

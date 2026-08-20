@@ -19,7 +19,8 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal, Mapping, Optional, Sequence
+from typing import Any, Literal
+from collections.abc import Mapping, Sequence
 
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -621,10 +622,10 @@ def derive_uk_temporal_extent_dispositions(
 
 
 def probe_uk_temporal_extent_totality(
-    effects: Optional[Sequence[UKEffectRecord]],
+    effects: Sequence[UKEffectRecord] | None,
     diagnostics: Sequence[Mapping[str, Any]] = (),
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
 ) -> tuple[UKTemporalExtentDisposition, ...]:
     """Project source-effect temporal/extent residuals without replay authority."""

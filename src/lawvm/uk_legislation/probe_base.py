@@ -21,7 +21,8 @@ should import from the core module directly.
 from __future__ import annotations
 
 from dataclasses import replace as dc_replace
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.probe_adjudication import (
     ProbeSpec,

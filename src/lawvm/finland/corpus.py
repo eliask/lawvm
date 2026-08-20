@@ -14,7 +14,7 @@ from functools import lru_cache
 import datetime as dt
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Protocol, Set, Tuple, cast, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
 import lxml.etree as etree
 
@@ -52,7 +52,7 @@ from lawvm.finland.metadata import (
 
 _SELECTED_CONSOLIDATED_LOCATOR_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str], tuple[str, SelectionProvenance]]]" = weakref.WeakKeyDictionary()
 _CONSOLIDATED_ORACLE_CONTEXT_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str], ConsolidatedOracleContext]]" = weakref.WeakKeyDictionary()
-_SELECTED_CONSOLIDATED_PATH_INDEX_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str], Dict[str, str]]]" = weakref.WeakKeyDictionary()
+_SELECTED_CONSOLIDATED_PATH_INDEX_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str], dict[str, str]]]" = weakref.WeakKeyDictionary()
 
 
 def _clear_selected_consolidated_locator_cache_for_tests() -> None:
@@ -71,7 +71,7 @@ def _consolidated_selector_cache_key(
     return mode, str(getattr(effective, "version_tag", "") or ""), date_value
 
 
-def _get_amendment_children_map() -> Dict[str, List[str]]:
+def _get_amendment_children_map() -> dict[str, list[str]]:
     """Return cached amendment children mapping.
 
     Kept as a tiny boundary so cache-only oracle commensurability checks remain
@@ -82,7 +82,7 @@ def _get_amendment_children_map() -> Dict[str, List[str]]:
     return get_amendment_children()
 
 
-def _get_amendment_child_edges_map() -> Dict[str, List[Tuple[str, str]]]:
+def _get_amendment_child_edges_map() -> dict[str, list[tuple[str, str]]]:
     """Return cached amendment-child edges with edge-kind metadata."""
     from lawvm.finland.amendment_index import get_amendment_child_edges
 
@@ -165,7 +165,7 @@ def list_cached_consolidated_locators(
     source: CorpusStore | _LocatorSource,
     sid: str | None = None,
     *,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> list[str]:
     """Return cached consolidated artifact/media locators from a store or archive.
 
@@ -233,7 +233,7 @@ def list_cached_corrigendum_locators(
 # ---------------------------------------------------------------------------
 
 
-def _latest_consolidated_path_by_statute(corpus: Optional[CorpusStore] = None) -> Dict[str, str]:
+def _latest_consolidated_path_by_statute(corpus: CorpusStore | None = None) -> dict[str, str]:
     """Build {statute_id -> best oracle path} index from the consolidated corpus.
 
     Delegates to CorpusStore.oracle_path_index(), which owns canonical
@@ -251,9 +251,9 @@ def _is_default_latest_selector(
 
 
 def _selected_consolidated_path_by_statute(
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
-) -> Dict[str, str]:
+) -> dict[str, str]:
     """Build {statute_id -> selected oracle path} using an explicit selector."""
     if corpus is None:
         corpus = _get_corpus_store()
@@ -280,7 +280,7 @@ def _selected_consolidated_path_by_statute(
 
 def _selected_consolidated_locator_and_provenance_for_statute(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
 ) -> tuple[str, SelectionProvenance | None]:
     """Return the selected consolidated locator/provenance without a global rescan."""
@@ -311,7 +311,7 @@ def _selected_consolidated_locator_and_provenance_for_statute(
 
 def _selected_consolidated_locator_for_statute(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
 ) -> str:
     """Return one selected consolidated locator without forcing a global rescan."""
@@ -337,7 +337,7 @@ def _selected_consolidated_locator_for_statute(
 
 def get_oracle_selection_provenance(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
 ) -> SelectionProvenance | None:
     """Return the :class:`SelectionProvenance` for *statute_id*'s selected oracle.
@@ -357,9 +357,9 @@ def get_oracle_selection_provenance(
 
 def get_oracle_path(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
-) -> Optional[str]:
+) -> str | None:
     """Return a selected oracle path for *statute_id* within the consolidated corpus.
 
     Returns None if the statute has no versioned consolidated XML at all.
@@ -409,7 +409,7 @@ class ConsolidatedOracleInspection:
     manifestation_digest: str = ""
 
 
-def _consolidated_oracle_version_amendment_id(path: str) -> Optional[str]:
+def _consolidated_oracle_version_amendment_id(path: str) -> str | None:
     """Extract the amendment statute ID (YYYY/NNN) embedded in a fin@ path."""
     m = re.search(r"/(?:fin|swe|sv)@(\d{4})(\d+)/main\.xml$", path)
     if not m:
@@ -419,7 +419,7 @@ def _consolidated_oracle_version_amendment_id(path: str) -> Optional[str]:
 
 def get_consolidated_oracle_context(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
     *,
     lang: str = "fin",
@@ -529,7 +529,7 @@ def get_consolidated_oracle_context(
 
 def get_consolidated_oracle_inspection(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
     *,
     lang: str = "fin",
@@ -555,11 +555,11 @@ def get_consolidated_oracle_inspection(
 
 def get_consolidated_meta(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
     *,
     lang: str = "fin",
-) -> Tuple[Optional[dt.date], Optional[str]]:
+) -> tuple[dt.date | None, str | None]:
     """Return (cutoff_date, oracle_version_amendment_id) for the consolidated oracle of *statute_id*.
 
     ``cutoff_date`` is the ``dateConsolidated`` value from the oracle XML, or
@@ -572,11 +572,11 @@ def get_consolidated_meta(
 
 def get_ground_truth_bytes(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     pit_version: str = "",
     selector: ConsolidatedArtifactSelector | None = None,
     lang: str = "fin",
-) -> Optional[bytes]:
+) -> bytes | None:
     """Return the selected consolidated oracle bytes for *statute_id*.
 
     ``lang`` selects the expression lane: ``"fin"`` (default) preserves the
@@ -607,7 +607,7 @@ def _read_oracle_bytes_for_language(
     pit_version: str,
     selector: ConsolidatedArtifactSelector | None,
     lang: str,
-) -> Optional[bytes]:
+) -> bytes | None:
     """Read the consolidated oracle for a non-Finnish expression lane.
 
     Uses the D1 expression-aware store surface (``read_oracle_expression``) when
@@ -643,7 +643,7 @@ def _read_source_bytes_for_language(
     corpus: CorpusStore,
     *,
     lang: str,
-) -> Optional[bytes]:
+) -> bytes | None:
     """Read an exact enacted source expression for a language-specific witness.
 
     The Finnish ``read_source`` route is retained only for the Finnish lane.
@@ -668,7 +668,7 @@ def _read_source_bytes_for_language(
 
 def get_consolidated_oracle_reflected_source_vts_children(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
 ) -> set[str]:
     """Return late source-VTS amendments explicitly cited by the selected oracle bytes.
@@ -848,7 +848,7 @@ def _is_repeal_like_legal_operation(lo: LegalOperation) -> bool:
 def get_consolidated_oracle_absent_repeal_target_versions(
     statute_id: str,
     legal_operations: tuple[LegalOperation, ...],
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
 ) -> set[str]:
     """Return source ids whose replay repeal target is absent from the oracle body."""
@@ -931,7 +931,7 @@ def get_consolidated_oracle_absent_repeal_target_versions(
 
 def get_consolidated_oracle_reflected_section_original_versions(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
 ) -> set[str]:
     """Return source ids reflected by section/provision version markers.
@@ -992,7 +992,7 @@ def get_consolidated_oracle_reflected_section_original_versions(
 
 def get_consolidated_oracle_reflected_section_versions(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
 ) -> dict[tuple[str, str], set[str]]:
     """Return a per-section map of the source ids the oracle reflects each section to.
@@ -1067,7 +1067,7 @@ def get_consolidated_oracle_reflected_section_versions(
 
 def get_consolidated_oracle_single_future_repeal_overlay_versions(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
 ) -> set[str]:
     """Return source ids witnessed by exactly one Finlex future-repeal overlay section."""
@@ -1134,7 +1134,7 @@ def _oracle_ref_is_body_surface(ref_el: etree._Element) -> bool:
 def _oracle_pending_amendment_suspect(
     oracle_tree: etree._Element,
     cutoff_date: dt.date,
-) -> Optional[str]:
+) -> str | None:
     """Return a suspect string if the oracle has an amendedBy entry whose inForce
     date is strictly after the oracle's cutoff_date.
 
@@ -1170,12 +1170,12 @@ def _oracle_pending_amendment_suspect(
 
 def get_consolidated_oracle_suspect(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
     *,
     lang: str = "fin",
     effective_date_language: str | None = None,
-) -> Optional[str]:
+) -> str | None:
     """Flag likely Finlex-oracle PIT inconsistencies.
 
     Heuristic 1 (versioned oracle): read the consolidated artifact version id
@@ -1245,8 +1245,8 @@ def get_consolidated_oracle_suspect(
 
 def get_consolidated_oracle_suspect_cache_only(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
-) -> Tuple[str, str]:
+    corpus: CorpusStore | None = None,
+) -> tuple[str, str]:
     """Return (suspect_detail, pending_detail) using cached artifacts only.
 
     This is the cache-only commensurability gate used by tooling such as
@@ -1351,7 +1351,7 @@ def get_consolidated_oracle_suspect_cache_only(
     return "", ""
 
 
-def _oracle_mode_sort_key(statute_id: str) -> Tuple[int, int, str]:
+def _oracle_mode_sort_key(statute_id: str) -> tuple[int, int, str]:
     """Sort key for oracle-mode ordering (delegates to _statute_id_sort_key)."""
     return _statute_id_sort_key(statute_id)
 
@@ -1384,7 +1384,7 @@ def _read_oracle_at_pit(
     statute_id: str,
     pit_version: str,
     corpus: CorpusStore,
-) -> Optional[bytes]:
+) -> bytes | None:
     """Read a specific PIT version from the archive."""
     locator = oracle_url(statute_id, version=pit_version)
     data = corpus.read_locator(locator)
@@ -1403,7 +1403,7 @@ def _strip_editorial_note_containers(root: "etree._Element") -> None:
     Called from get_ground_truth, get_ground_truth_tree, and mirrored in
     section_keys._normalize_oracle_section for per-section clones.
     """
-    from typing import cast, List
+    from typing import cast
 
     _STRIP_NAMES = (
         "amendmentEntryIntoForceAndApplianceProvisions",
@@ -1414,12 +1414,12 @@ def _strip_editorial_note_containers(root: "etree._Element") -> None:
     )
     for name in _STRIP_NAMES:
         for tag in ("hcontainer", "block", "container"):
-            for el in cast(List["etree._Element"], root.xpath(f'//*[local-name()="{tag}" and @name="{name}"]')):
+            for el in cast(list["etree._Element"], root.xpath(f'//*[local-name()="{tag}" and @name="{name}"]')):
                 strip_prior_wording_sibling(el)
                 parent = el.getparent()
                 if parent is not None:
                     parent.remove(el)
-    for note in cast(List["etree._Element"], root.xpath(".//*[local-name()='authorialNote']")):
+    for note in cast(list["etree._Element"], root.xpath(".//*[local-name()='authorialNote']")):
         parent = note.getparent()
         if parent is not None:
             parent.remove(note)
@@ -1427,7 +1427,7 @@ def _strip_editorial_note_containers(root: "etree._Element") -> None:
 
 def get_ground_truth(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     pit_version: str = "",
     selector: ConsolidatedArtifactSelector | None = None,
     lang: str = "fin",
@@ -1469,7 +1469,7 @@ def get_ground_truth(
 
     def _dedup_children(parent, child_tag: str, key_fn):
         """Remove duplicate children of `child_tag`, keeping first by key_fn."""
-        seen: Set[object] = set()
+        seen: set[object] = set()
         for el in list(parent):
             if el.tag.split("}")[-1] != child_tag:
                 continue
@@ -1482,7 +1482,7 @@ def get_ground_truth(
                 seen.add(key)
 
     for parent in cast(
-        List[etree._Element],
+        list[etree._Element],
         root.xpath(
             './/*[local-name()="hcontainer"]'
             ' | .//*[local-name()="body"]'
@@ -1507,10 +1507,10 @@ def get_ground_truth(
 
 def get_ground_truth_tree(
     statute_id: str,
-    corpus: Optional[CorpusStore] = None,
+    corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
     lang: str = "fin",
-) -> Optional["etree._Element"]:
+) -> "etree._Element" | None:
     """Return the oracle body element for *statute_id*, or None if absent.
 
     Uses the explicit consolidated selector (or the current default latest-

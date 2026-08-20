@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, cast
+from typing import cast
+from collections.abc import Iterable
 
 import lxml.etree as etree
 

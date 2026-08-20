@@ -54,7 +54,8 @@ seam-visible semantics change: update the seam spec note when doing so.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Iterable, Mapping
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from lawvm.tools.section_keys import norm_section_label
 

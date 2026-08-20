@@ -58,7 +58,7 @@ receipt accounting (AGENTS.md §1.8).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.phase_result import Observation
 from lawvm.core.reference_mention import (
@@ -254,7 +254,7 @@ def assert_citation_graph_totality(
     return tuple(findings)
 
 
-def _mention_join_key(mention: ReferenceMention) -> Optional[str]:
+def _mention_join_key(mention: ReferenceMention) -> str | None:
     """Compute the ``surface_expr_id`` a resolution would carry for this mention.
 
     The resolution lane keys on

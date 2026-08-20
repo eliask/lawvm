@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import legacy_text_action_value

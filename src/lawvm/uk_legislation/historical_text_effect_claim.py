@@ -15,7 +15,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lxml import etree as ET
 
@@ -255,8 +255,8 @@ def _target_section_label(claim: HistoricalTextEffectClaim) -> str:
 def validate_historical_text_effect_claim(
     claim: HistoricalTextEffectClaim,
     *,
-    source_bytes: Optional[bytes],
-    expected_statute_id: Optional[str] = None,
+    source_bytes: bytes | None,
+    expected_statute_id: str | None = None,
 ) -> HistoricalTextEffectValidation:
     """Validate a claim against exact enacted source bytes.
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import List, Optional
 
 from lawvm.ingest.text_layer_repair import LM_PRIOR_UNKNOWN
 from lawvm.ingest.visual import PDFIUM_LOCK
@@ -114,7 +113,7 @@ class _NeverRaised(BaseException):
     """Sentinel exception that is never raised (stands in for an absent optional dep)."""
 
 
-def _text_render_mode(obj: object) -> Optional[int]:
+def _text_render_mode(obj: object) -> int | None:
     """The text render mode of a text page object, or ``None`` if it cannot be read.
 
     Reads ``FPDFTextObj_GetTextRenderMode`` from ``pypdfium2.raw`` over the object's raw
@@ -132,7 +131,7 @@ def _text_render_mode(obj: object) -> Optional[int]:
         return None
 
 
-def screen_page(page: object, page_index: int) -> Optional[SemanticSplitFinding]:
+def screen_page(page: object, page_index: int) -> SemanticSplitFinding | None:
     """Screen a single pdfium page for the sandwich signature (``None`` if trustworthy).
 
     A page is a sandwich when: at least one image XObject is present (the visible content is
@@ -181,7 +180,7 @@ def screen_page(page: object, page_index: int) -> Optional[SemanticSplitFinding]
 
 def detect_semantic_split(
     pdf_bytes: bytes, *, max_pages: int = _MAX_SCREEN_PAGES
-) -> Optional[SemanticSplitFinding]:
+) -> SemanticSplitFinding | None:
     """Screen a whole PDF for a semantic split; return a doc-level finding or ``None``.
 
     Opens the PDF under the shared :data:`~lawvm.ingest.visual.PDFIUM_LOCK`, screens up to
@@ -197,7 +196,7 @@ def detect_semantic_split(
         import pypdfium2 as pdfium
     except ImportError:
         return None
-    page_findings: List[SemanticSplitFinding] = []
+    page_findings: list[SemanticSplitFinding] = []
     screened = 0
     with PDFIUM_LOCK:
         try:

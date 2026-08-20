@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
-from typing import Protocol, Sequence, cast
+from typing import Protocol, cast
+from collections.abc import Sequence
 from urllib.parse import quote
 
 from lxml import etree, html as lxml_html

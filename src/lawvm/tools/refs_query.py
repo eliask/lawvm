@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     as_of_conditions,
@@ -41,7 +41,7 @@ from lawvm.tools._cli_output import emit_rows
 _DEFAULT_DATA_DIR = "data/fi/v1"
 
 
-def _find_refs_source(data_dir: str) -> Optional[Path]:
+def _find_refs_source(data_dir: str) -> Path | None:
     """Return path to fi_refs.parquet or fi_refs.jsonl, preferring Parquet."""
     return find_source_file(data_dir, "fi_refs")
 
@@ -49,15 +49,15 @@ def _find_refs_source(data_dir: str) -> Optional[Path]:
 def _build_query(
     refs_source: str,
     *,
-    from_ref: Optional[str] = None,
-    to_ref: Optional[str] = None,
-    cite_kind: Optional[str] = None,
-    confidence: Optional[str] = None,
-    broken_after: Optional[str] = None,
-    broken_before: Optional[str] = None,
-    as_of: Optional[str] = None,
+    from_ref: str | None = None,
+    to_ref: str | None = None,
+    cite_kind: str | None = None,
+    confidence: str | None = None,
+    broken_after: str | None = None,
+    broken_before: str | None = None,
+    as_of: str | None = None,
     include_source_span: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
 ) -> str:
     """Build DuckDB SQL for fi_refs with applied filters."""
     source_expr = source_expr_for_path(Path(refs_source))
@@ -82,7 +82,7 @@ def _build_query(
     select_cols = ", ".join(cols)
 
     # Build WHERE clauses
-    conditions: List[str] = []
+    conditions: list[str] = []
 
     if from_ref:
         # --from can be a statute_id or a provision_ref_str
@@ -170,15 +170,15 @@ def _print_schema() -> None:
 
 def run_refs(
     *,
-    from_ref: Optional[str] = None,
-    to_ref: Optional[str] = None,
-    cite_kind: Optional[str] = None,
-    confidence: Optional[str] = None,
-    broken_after: Optional[str] = None,
-    broken_before: Optional[str] = None,
-    as_of: Optional[str] = None,
+    from_ref: str | None = None,
+    to_ref: str | None = None,
+    cite_kind: str | None = None,
+    confidence: str | None = None,
+    broken_after: str | None = None,
+    broken_before: str | None = None,
+    as_of: str | None = None,
     include_source_span: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",

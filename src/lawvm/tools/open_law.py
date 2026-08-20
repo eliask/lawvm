@@ -6,7 +6,8 @@ import json
 import hashlib
 from argparse import Namespace
 from pathlib import Path
-from typing import Any, Mapping, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text

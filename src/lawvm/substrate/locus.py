@@ -42,7 +42,8 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence, cast
+from typing import Any, cast
+from collections.abc import Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, nfc, wrap_row
 from lawvm.substrate.exporter import (
@@ -1077,7 +1078,7 @@ def export_snapshot_pack(
         engine_version="lawvm.snapshot.locus",
         source_policy_id="archival_exact",
         checkable_source_bundle_policy="archival_exact",
-        created_at=_dt.datetime.now(_dt.timezone.utc).isoformat(),
+        created_at=_dt.datetime.now(_dt.UTC).isoformat(),
         dirty_tree=False,
     )
     manifest = PackManifest(

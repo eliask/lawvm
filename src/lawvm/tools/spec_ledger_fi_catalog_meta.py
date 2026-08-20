@@ -23,7 +23,7 @@ explicit role and falsifier, so the default never silently absorbs a new rule.
 """
 from __future__ import annotations
 
-from typing import Dict, Literal
+from typing import Literal
 
 RuleRole = Literal["S", "P"]
 
@@ -36,7 +36,7 @@ RuleRole = Literal["S", "P"]
 #     oracle's editorial rendering — they are about THIS compiler, not Finnish law.
 # S = hypothesis about the drafting language (surface recognizers + the genuine
 #     state-conditional law rules: jolloin renumber, chapter seeding, scope inheritance).
-_FI_RULE_ROLES: Dict[str, RuleRole] = {
+_FI_RULE_ROLES: dict[str, RuleRole] = {
     # --- seed catalog (_FI_RULE_SPECS) ---
     "fi.section_ref": "S",
     "fi.chapter_ref": "S",
@@ -202,7 +202,7 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
 #   - recovery/fallback (P): "an oracle triple where the recovered/guessed op contradicts
 #     the consolidated text (its contradiction RATE exceeds tolerance — P-rules are only
 #     statistically falsifiable)".
-_FI_RULE_FALSIFIERS: Dict[str, str] = {
+_FI_RULE_FALSIFIERS: dict[str, str] = {
     "fi.section_ref": "An oracle triple where a '<n> §' citation fired but the effect landed on a section other than live section <n>.",
     "fi.chapter_ref": "An oracle triple where a '<n> luku' citation fired but the effect landed on a chapter other than live chapter <n>.",
     "fi.insertion_section": "An oracle triple where 'lisätään ... uusi <n> §' fired but the consolidated text has no new section at <n>.",

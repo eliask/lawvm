@@ -60,7 +60,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import List, Literal, Optional, Tuple
+from typing import Literal
 
 from lawvm.core.reference_mention import SourceSpan
 from lawvm.finland.legal_surface.clause_segment import (
@@ -197,7 +197,7 @@ class ExceptionConditionCue:
 
     cue_kind: CueKind
     marker_text: str
-    scope_hint: Optional[SourceSpan]
+    scope_hint: SourceSpan | None
     source_span: SourceSpan
     exception_status: Literal["surface_fact_only"]
     rule_id: str
@@ -229,7 +229,7 @@ def _is_clause_initial_ish(text: str, start: int) -> bool:
     return _shared_is_clause_initial_ish(text, start)
 
 
-def _bound_scope_hint(text: str, after: int) -> Optional[Tuple[int, int]]:
+def _bound_scope_hint(text: str, after: int) -> tuple[int, int] | None:
     """Bound a coarse scope-hint span starting after offset ``after``.
 
     Delegates to the SHARED clause-boundary authority
@@ -248,8 +248,8 @@ def _scan(
     pattern: re.Pattern[str],
     cue_kind: CueKind,
     source_file: str,
-) -> List[ExceptionConditionCue]:
-    out: List[ExceptionConditionCue] = []
+) -> list[ExceptionConditionCue]:
+    out: list[ExceptionConditionCue] = []
     for m in pattern.finditer(text):
         norm_marker = re.sub(r"\s+", " ", m.group(0))
         if norm_marker.lower() in _CLAUSE_INITIAL_CUES and not _is_clause_initial_ish(
@@ -275,7 +275,7 @@ def _scan(
 
 def recognize_exception_condition_cues(
     text: str, source_file: str = ""
-) -> List[ExceptionConditionCue]:
+) -> list[ExceptionConditionCue]:
     """Recognise closed-list exception/condition surface cues in ``text``.
 
     Returns one :class:`ExceptionConditionCue` per matched cue, in document

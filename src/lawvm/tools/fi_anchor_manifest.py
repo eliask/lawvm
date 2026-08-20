@@ -45,7 +45,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Literal, Optional, cast
+from typing import Any, Literal, cast
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,
@@ -101,7 +101,7 @@ class Anchor:
     sid: str
     version_tag: str
     amendment_id: str
-    as_of: Optional[str]  # ISO date; None ⇒ unplaceable
+    as_of: str | None  # ISO date; None ⇒ unplaceable
     artifact_hash: str
     cnf_hash: str
     n_sections: int = 0
@@ -397,13 +397,13 @@ class AnchorObservation:
 
     version_tag: str
     amendment_id: str
-    as_of: Optional[str]
+    as_of: str | None
     struct_sim: float
     n_sections: int
     n_penalized: int
     penalized_keys: frozenset[str]
     replay_text: dict[str, str]  # section_key → grammar-normalized replay wording
-    oracle_suspect: Optional[str]  # per-anchor commensurability witness, if any
+    oracle_suspect: str | None  # per-anchor commensurability witness, if any
     status: str
     # section_key → replay's STRUCTURE signature (nesting shape of the unit tree,
     # label-independent of wording). Distinguishes a text-only amendment (word
@@ -499,7 +499,7 @@ def score_anchor(
     sid: str,
     version_tag: str,
     amendment_id: str,
-    as_of: Optional[str],
+    as_of: str | None,
     *,
     corpus: Any = None,
 ) -> AnchorObservation:
@@ -923,11 +923,11 @@ class StatuteAttribution:
         return [a for a in self.anchors if a.struct_sim >= 0.0]
 
     @property
-    def min_over_life(self) -> Optional[float]:
+    def min_over_life(self) -> float | None:
         return min((a.struct_sim for a in self.scored), default=None)
 
     @property
-    def latest_scored(self) -> Optional[float]:
+    def latest_scored(self) -> float | None:
         for a in reversed(self.anchors):
             if a.struct_sim >= 0.0:
                 return a.struct_sim

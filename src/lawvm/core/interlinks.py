@@ -9,7 +9,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Optional, Tuple
 
 from lawvm.contracts import WireValue
 from lawvm.core.locator import HierarchicalLocator
@@ -72,7 +71,7 @@ class LegalWorkRef:
 class LegalLocatorRef:
     """A work-local structural locator plus its unresolved source form."""
 
-    locator: Optional[HierarchicalLocator] = None
+    locator: HierarchicalLocator | None = None
     raw_locator: str = ""
     resolver_namespace: str = ""
 
@@ -85,8 +84,8 @@ class LegalLocatorRef:
 @dataclass(frozen=True, slots=True)
 class InterlinkSourceSpan:
     source_artifact_id: str
-    byte_offset: Optional[int] = None
-    byte_len: Optional[int] = None
+    byte_offset: int | None = None
+    byte_len: int | None = None
 
     def __post_init__(self) -> None:
         if not self.source_artifact_id:
@@ -126,10 +125,10 @@ class RenderedTextSpan:
 
 @dataclass(frozen=True, slots=True)
 class InterlinkTarget:
-    work: Optional[LegalWorkRef]
-    locator: Optional[LegalLocatorRef] = None
+    work: LegalWorkRef | None
+    locator: LegalLocatorRef | None = None
     url: str = ""
-    candidate_work_ids: Tuple[str, ...] = ()
+    candidate_work_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "candidate_work_ids", tuple(self.candidate_work_ids))
@@ -139,9 +138,9 @@ class InterlinkTarget:
 class LegalInterlink:
     interlink_id: str
     source_work: LegalWorkRef
-    source_locator: Optional[LegalLocatorRef]
-    source_span: Optional[InterlinkSourceSpan]
-    rendered_span: Optional[RenderedTextSpan]
+    source_locator: LegalLocatorRef | None
+    source_span: InterlinkSourceSpan | None
+    rendered_span: RenderedTextSpan | None
     surface_text: str
     surface_kind: InterlinkSurfaceKind
     target: InterlinkTarget
@@ -149,7 +148,7 @@ class LegalInterlink:
     resolution_status: InterlinkResolutionStatus
     confidence: InterlinkConfidence
     resolver_id: str
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None)
+    valid_at_interval: tuple[date | None, date | None] = (None, None)
     detail_json: str = "{}"
 
     def __post_init__(self) -> None:
@@ -163,7 +162,7 @@ class LegalInterlink:
             raise ValueError("resolved LegalInterlink requires target.work")
 
 
-def _work_id(work: Optional[LegalWorkRef]) -> Optional[str]:
+def _work_id(work: LegalWorkRef | None) -> str | None:
     if work is None:
         return None
     return work.canonical_id or f"{work.jurisdiction}:{work.work_kind}:{work.local_id}"

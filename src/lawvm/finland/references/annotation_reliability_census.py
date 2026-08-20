@@ -71,8 +71,7 @@ Run via ``python -m lawvm.finland.references.annotation_reliability_census
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
-from typing import Optional
+from enum import StrEnum
 
 from lawvm.finland.references.annotation_independence_census import FAMILIES
 from lawvm.finland.references.annotation_witness_census import (
@@ -184,7 +183,7 @@ def reliability_of(fc: FamilyComparison) -> FamilyReliability:
 # ---------------------------------------------------------------------------
 
 
-class AnnotationRole(str, Enum):
+class AnnotationRole(StrEnum):
     """The permitted role an annotation shape may play in resolution.
 
     Ordered most-trusted → least-trusted. ``str`` mix-in so the role serialises
@@ -673,7 +672,7 @@ def format_reliability_report(result: ReliabilityCensusResult) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _main(argv: Optional[list[str]] = None) -> int:
+def _main(argv: list[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(

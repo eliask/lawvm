@@ -25,7 +25,7 @@ import json
 import os
 import sys
 from dataclasses import dataclass
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from lawvm.finland.he_payload_adjudicator import DivergenceVerdict
 from lawvm.finland.he_payload_verdict_store import (
@@ -82,7 +82,7 @@ def _residual_body_pairs(
     units,
     *,
     max_pages: int,
-    failures: Optional[list[HEPayloadAdjudicationFailure]] = None,
+    failures: list[HEPayloadAdjudicationFailure] | None = None,
 ) -> "list[tuple[str, int, tuple[str, str], str, str]]":
     """(he_id, he_year, label, xml_body, pdf_body) for each matched body still differing post-quotient.
 
@@ -135,8 +135,8 @@ def _residual_body_pairs(
 
 
 def _make_chat_fn(
-    base_url: Optional[str],
-) -> "Optional[tuple[Callable[[str, str], str], str]]":
+    base_url: str | None,
+) -> "tuple[Callable[[str, str], str], str] | None":
     """Wire the injected chat transport to the local LLM, or None if unavailable.
 
     Returns ``(chat_fn, adjudicator_id)`` where ``adjudicator_id`` embeds the RESOLVED served
@@ -156,7 +156,7 @@ def _make_chat_fn(
     return chat_fn, adjudicator_id
 
 
-def _default_jsonl_path() -> Optional[str]:
+def _default_jsonl_path() -> str | None:
     """Default run-JSONL sink: ``$CLAUDE_JOB_DIR/tmp/he_payload_verdicts.jsonl`` if set."""
     job_dir = os.environ.get("CLAUDE_JOB_DIR")
     if not job_dir:

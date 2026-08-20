@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 import lxml.etree as etree
 
@@ -44,8 +44,8 @@ class XMLStatute:
             body_el = self.tree
         self._ir: IRNode = fi_xml_to_ir_node(body_el, _fi_label_postprocessor)
         self._base_ir: IRNode = self._ir
-        self._label_index: Optional[_tops.LabelIndex] = None
-        self.timelines: Optional[dict[str, Any]] = None
+        self._label_index: _tops.LabelIndex | None = None
+        self.timelines: dict[str, Any] | None = None
 
     @property
     def ir(self) -> IRNode:
@@ -77,8 +77,8 @@ class XMLStatute:
         self,
         kind: str,
         label: str,
-        scope_kind: Optional[str] = None,
-        scope_label: Optional[str] = None,
+        scope_kind: str | None = None,
+        scope_label: str | None = None,
     ) -> tuple[tuple[str, str], ...] | None:
         path = _tops.find(
             self._ir,
@@ -102,17 +102,17 @@ class XMLStatute:
         self,
         kind: str,
         label: str,
-        scope_kind: Optional[str] = None,
-        scope_label: Optional[str] = None,
-    ) -> Optional[IRNode]:
+        scope_kind: str | None = None,
+        scope_label: str | None = None,
+    ) -> IRNode | None:
         path = self._find_path(kind, label, scope_kind, scope_label)
         return _tops.resolve(self.ir, path) if path is not None else None
 
     def find_section_path(
         self,
         sec_num: str,
-        chapter_num: Optional[str] = None,
-        part_num: Optional[str] = None,
+        chapter_num: str | None = None,
+        part_num: str | None = None,
     ) -> tuple[tuple[str, str], ...] | None:
         return find_scoped_section_path(
             self.ir,
@@ -125,18 +125,18 @@ class XMLStatute:
     def find_section(
         self,
         sec_num: str,
-        chapter_num: Optional[str] = None,
-        part_num: Optional[str] = None,
-    ) -> Optional[IRNode]:
+        chapter_num: str | None = None,
+        part_num: str | None = None,
+    ) -> IRNode | None:
         path = self.find_section_path(sec_num, chapter_num, part_num)
         return _tops.resolve(self.ir, path) if path is not None else None
 
     def find_base_section(
         self,
         sec_num: str,
-        chapter_num: Optional[str] = None,
-        part_num: Optional[str] = None,
-    ) -> Optional[IRNode]:
+        chapter_num: str | None = None,
+        part_num: str | None = None,
+    ) -> IRNode | None:
         if part_num:
             part_path = _tops.find(self._base_ir, "part", part_num)
             part_node = (
@@ -169,10 +169,10 @@ class XMLStatute:
         )
         return _tops.resolve(self._base_ir, path) if path is not None else None
 
-    def find_chapter(self, chap_num: str) -> Optional[IRNode]:
+    def find_chapter(self, chap_num: str) -> IRNode | None:
         return self._find_node("chapter", chap_num)
 
-    def find_part(self, part_num: str) -> Optional[IRNode]:
+    def find_part(self, part_num: str) -> IRNode | None:
         return self._find_node("part", part_num)
 
     def serialize_text(self) -> str:

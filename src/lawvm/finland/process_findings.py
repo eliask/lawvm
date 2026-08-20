@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Literal, Optional
+from typing import Literal
 
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding
@@ -19,7 +19,7 @@ class ProcessFindingRecorder:
         kind: str,
         message: str,
         source_statute: str = "",
-        detail: Optional[Dict[str, object]] = None,
+        detail: dict[str, object] | None = None,
         role: Literal["observation", "obligation", "violation"] = "obligation",
         blocking: bool = True,
     ) -> Finding:

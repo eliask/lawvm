@@ -4,7 +4,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lxml import etree
 
@@ -103,7 +103,7 @@ def _labels_match(source_label: str, requested_label: str) -> bool:
     return _label_match_key(source_label) == _label_match_key(requested_label)
 
 
-def _nearest_ancestor(node: etree._Element, kind: str) -> Optional[etree._Element]:
+def _nearest_ancestor(node: etree._Element, kind: str) -> etree._Element | None:
     current = node.getparent()
     while current is not None:
         if _tag(current) == kind:

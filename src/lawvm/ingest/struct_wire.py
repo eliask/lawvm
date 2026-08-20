@@ -43,7 +43,7 @@ hallucinated line/char/image ref fabricates NO text and is dropped, never clampe
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.source_document.ir import SourceDocumentNodeKind
 
@@ -115,7 +115,7 @@ class ImageElement:
     media_type: str
     width: int
     height: int
-    bbox: Tuple[float, float, float, float]
+    bbox: tuple[float, float, float, float]
     role: str = "embedded_image"
 
 
@@ -128,7 +128,7 @@ class FreeformSpec:
     literal (the faithful math/verbatim transcription) lives in ``StructBuildNode.text``.
     """
 
-    bbox: Tuple[float, float, float, float]
+    bbox: tuple[float, float, float, float]
     reason: str
 
 
@@ -145,17 +145,17 @@ class StructBuildNode:
 
     kind: SourceDocumentNodeKind
     text: str = ""
-    image: Optional[ImageElement] = None
-    freeform: Optional[FreeformSpec] = None
-    children: Tuple["StructBuildNode", ...] = ()
+    image: ImageElement | None = None
+    freeform: FreeformSpec | None = None
+    children: tuple["StructBuildNode", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class StructBuildResult:
     """The assembled per-page forest + accounting findings (nothing silently lost)."""
 
-    roots: Tuple[StructBuildNode, ...]
-    findings: Tuple[str, ...] = ()
+    roots: tuple[StructBuildNode, ...]
+    findings: tuple[str, ...] = ()
     terminator_used: bool = False
     total_command_lines: int = 0
     terminated_command_lines: int = 0
@@ -182,7 +182,7 @@ class NodePatch:
     """
 
     node_id: int
-    kind: Optional[SourceDocumentNodeKind]  # None = delete; else relabel target
+    kind: SourceDocumentNodeKind | None  # None = delete; else relabel target
 
 
 # --------------------------------------------------------------------------- #
@@ -202,7 +202,7 @@ class _RawCommand:
     reason_token: str = ""  # freeform ``#reason`` (MATH/VERBATIM head only)
 
 
-def _split_head_inline(unit: str) -> Tuple[str, str]:
+def _split_head_inline(unit: str) -> tuple[str, str]:
     """Split a unit into its head (before the FIRST ``: ``) and inline payload.
 
     Only a ``": "`` (colon+space) or a trailing bare ``:`` opens the inline
@@ -215,7 +215,7 @@ def _split_head_inline(unit: str) -> Tuple[str, str]:
     return unit[:idx].strip(), unit[idx + 1 :].lstrip()
 
 
-def _parse_command_line(unit: str) -> Optional[_RawCommand]:
+def _parse_command_line(unit: str) -> _RawCommand | None:
     """Parse ``<id> <kind> <parent> <src> [#reason] [: inline]`` — or ``None``.
 
     No regex. The head is 4 whitespace-separated tokens (a digit id, a kind
@@ -244,7 +244,7 @@ def _parse_command_line(unit: str) -> Optional[_RawCommand]:
     )
 
 
-def _struct_units(content: str) -> Tuple[Tuple[str, bool], ...]:
+def _struct_units(content: str) -> tuple[tuple[str, bool], ...]:
     """Frame the build wire into ``(unit, terminated)`` command units.
 
     When the 0x1F terminator is present, split ONLY on it — a payload newline or
@@ -257,7 +257,7 @@ def _struct_units(content: str) -> Tuple[Tuple[str, bool], ...]:
         # The final segment after the last separator is an unterminated tail if
         # non-empty (the model stopped mid-command / omitted the last 0x1F).
         segments = content.split(STRUCT_COMMAND_SEPARATOR)
-        units: List[Tuple[str, bool]] = []
+        units: list[tuple[str, bool]] = []
         for i, seg in enumerate(segments):
             s = seg.strip()
             if not s:
@@ -273,7 +273,7 @@ def _struct_units(content: str) -> Tuple[Tuple[str, bool], ...]:
 # --------------------------------------------------------------------------- #
 
 
-def _parse_line_ref(token: str) -> Optional[Tuple[int, int]]:
+def _parse_line_ref(token: str) -> tuple[int, int] | None:
     """``L5`` → (5,5); ``L2-5`` → (2,5). Reversed/garbled → ``None`` (never fixed)."""
     if not token.startswith("L"):
         return None
@@ -290,7 +290,7 @@ def _parse_line_ref(token: str) -> Optional[Tuple[int, int]]:
     return (start, end) if end >= start else None
 
 
-def _parse_char_ref(token: str) -> Optional[Tuple[int, int, int]]:
+def _parse_char_ref(token: str) -> tuple[int, int, int] | None:
     """``L5.10-40`` → (line 5, char 10, char 40); malformed → ``None``.
 
     Char offsets are 0-indexed, half-open ``[start, end)`` into the line text.
@@ -309,7 +309,7 @@ def _parse_char_ref(token: str) -> Optional[Tuple[int, int, int]]:
     return (int(line_part), start, end)
 
 
-def _parse_image_ref(token: str) -> Optional[int]:
+def _parse_image_ref(token: str) -> int | None:
     """``I3`` → image element index 3; malformed → ``None``."""
     if not token.startswith("I"):
         return None
@@ -317,7 +317,7 @@ def _parse_image_ref(token: str) -> Optional[int]:
     return int(body) if body.isdigit() else None
 
 
-def _parse_node_ref(token: str) -> Optional[int]:
+def _parse_node_ref(token: str) -> int | None:
     """``N7`` → node id 7 (a structural-PATCH address); malformed → ``None``.
 
     The ``N<id>`` src addresses a NODE (not a reading-order line): a node PATCH
@@ -331,7 +331,7 @@ def _parse_node_ref(token: str) -> Optional[int]:
     return int(body) if body.isdigit() else None
 
 
-def _parse_node_patch(cmd: "_RawCommand") -> Optional[Tuple[int, Optional[str]]]:
+def _parse_node_patch(cmd: "_RawCommand") -> tuple[int, str | None] | None:
     """A ``PATCH 0 N<id>[: KIND]`` node op → ``(node_id, kind_token_or_None)``.
 
     Returns ``None`` when the PATCH src is NOT an ``N<id>`` node ref (it is then a
@@ -347,7 +347,7 @@ def _parse_node_patch(cmd: "_RawCommand") -> Optional[Tuple[int, Optional[str]]]
     return (node_id, relabel.upper() if relabel else None)
 
 
-def _parse_freeform_bbox(token: str) -> Optional[Tuple[float, float, float, float]]:
+def _parse_freeform_bbox(token: str) -> tuple[float, float, float, float] | None:
     """``V10,20,110,70`` → the freeform region bbox (x0,y0,x1,y1); malformed → None.
 
     The ``V`` src token bbox-anchors a MATH / VERBATIM freeform region in PDF
@@ -371,7 +371,7 @@ def _parse_freeform_bbox(token: str) -> Optional[Tuple[float, float, float, floa
 
 def _resolve_freeform(
     src_token: str, reason_token: str, inline_text: str
-) -> Tuple[Optional[FreeformSpec], str, Optional[str]]:
+) -> tuple[FreeformSpec | None, str, str | None]:
     """Resolve a freeform ``V<bbox> [#reason]`` head → (spec, literal, finding).
 
     The bbox comes from ``V<bbox>`` (required, PDF points); the reason from an
@@ -396,7 +396,7 @@ def _resolve_src_text(
     inline_text: str,
     lines: Sequence[str],
     images: Mapping[int, ImageElement],
-) -> Tuple[str, Optional[ImageElement], Optional[str]]:
+) -> tuple[str, ImageElement | None, str | None]:
     """Resolve a src token to ``(text, image, finding)``.
 
     Returns the span-copied text (or inline literal), an image element (for
@@ -454,7 +454,7 @@ def _resolve_src_text(
 
 def _apply_patches(
     lines: Sequence[str], patch_cmds: Sequence["_RawCommand"]
-) -> Tuple[List[str], List[str], int]:
+) -> tuple[list[str], list[str], int]:
     """Apply PATCH deltas to a copy of ``lines`` → (patched_lines, findings, count).
 
     A char-span patch ``L5.10-25`` replaces chars [10,25) of line 5; a whole-line
@@ -462,8 +462,8 @@ def _apply_patches(
     would shift line indices). Char patches on one line apply right-to-left.
     """
     buf = list(lines)
-    findings: List[str] = []
-    per_line: Dict[int, List[Tuple[Optional[int], Optional[int], str]]] = {}
+    findings: list[str] = []
+    per_line: dict[int, list[tuple[int | None, int | None, str]]] = {}
     for cmd in patch_cmds:
         char = _parse_char_ref(cmd.src_token)
         if char is not None:
@@ -521,7 +521,7 @@ def _apply_patches(
 
 def collect_node_patches(
     patch_cmds: Sequence["_RawCommand"],
-) -> Tuple[List[NodePatch], List["_RawCommand"], List[str]]:
+) -> tuple[list[NodePatch], list["_RawCommand"], list[str]]:
     """Split PATCH commands into node ops + line/char ops → (node_patches, line_cmds, findings).
 
     A PATCH whose src is ``N<id>`` is a structural node op (delete/relabel); every
@@ -529,9 +529,9 @@ def collect_node_patches(
     ``_apply_patches``. An un-governed relabel KIND is dropped HERE with a finding
     (the id itself is resolved later against the tree — a bad id is dropped then).
     """
-    node_patches: List[NodePatch] = []
-    line_cmds: List["_RawCommand"] = []
-    findings: List[str] = []
+    node_patches: list[NodePatch] = []
+    line_cmds: list["_RawCommand"] = []
+    findings: list[str] = []
     for cmd in patch_cmds:
         parsed = _parse_node_patch(cmd)
         if parsed is None:
@@ -553,10 +553,10 @@ def collect_node_patches(
 
 def _apply_node_patches_by_id(
     node_patches: Sequence[NodePatch],
-    payloads: Dict[int, "_NodePayload"],
-    parent_of: Dict[int, int],
-    emission_order: List[int],
-    findings: List[str],
+    payloads: dict[int, "_NodePayload"],
+    parent_of: dict[int, int],
+    emission_order: list[int],
+    findings: list[str],
 ) -> int:
     """Apply node PATCHes to the payload maps IN PLACE (delete subtree / relabel).
 
@@ -571,7 +571,7 @@ def _apply_node_patches_by_id(
 
     def _descendants(root: int) -> set:
         """The node id + every transitive descendant (via ``parent_of``)."""
-        kids_of: Dict[int, List[int]] = {}
+        kids_of: dict[int, list[int]] = {}
         for nid, pid in parent_of.items():
             kids_of.setdefault(pid, []).append(nid)
         out: set = set()
@@ -625,8 +625,8 @@ class _NodePayload:
 
     kind: SourceDocumentNodeKind
     text: str
-    image: Optional[ImageElement]
-    freeform: Optional[FreeformSpec] = None
+    image: ImageElement | None
+    freeform: FreeformSpec | None = None
 
 
 def parse_struct_wire(
@@ -645,11 +645,11 @@ def parse_struct_wire(
     """
     image_by_index = {img.index: img for img in images}
     units = _struct_units(content)
-    findings: List[str] = []
+    findings: list[str] = []
 
     total_cmds = 0
     terminated_cmds = 0
-    commands: List[Tuple[_RawCommand, bool]] = []
+    commands: list[tuple[_RawCommand, bool]] = []
     for unit, terminated in units:
         cmd = _parse_command_line(unit)
         if cmd is None:
@@ -671,9 +671,9 @@ def parse_struct_wire(
     findings.extend(patch_findings)
 
     # Pass 1: validate kind + resolve src → immutable payload; record emission order.
-    payloads: Dict[int, _NodePayload] = {}
-    parent_of: Dict[int, int] = {}
-    emission_order: List[int] = []
+    payloads: dict[int, _NodePayload] = {}
+    parent_of: dict[int, int] = {}
+    emission_order: list[int] = []
     for cmd, _terminated in commands:
         if cmd.kind_token == "PATCH":
             continue  # already consumed by the PATCH pass
@@ -726,8 +726,8 @@ def parse_struct_wire(
 
     # Pass 2: build the parent→children edge map (emission order = sibling order);
     # re-parent orphans / self-parents to ROOT with a typed finding.
-    child_ids: Dict[int, List[int]] = {}
-    root_ids: List[int] = []
+    child_ids: dict[int, list[int]] = {}
+    root_ids: list[int] = []
     for node_id in emission_order:
         parent_id = parent_of[node_id]
         if parent_id == 0:
@@ -747,7 +747,7 @@ def parse_struct_wire(
     def _build(nid: int) -> StructBuildNode:
         built.add(nid)
         p = payloads[nid]
-        kids: List[StructBuildNode] = []
+        kids: list[StructBuildNode] = []
         for c in child_ids.get(nid, ()):
             if c in built:
                 findings.append(f"node {c} dropped (parent cycle)")

@@ -31,7 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping, Sequence
 
 from lawvm.tools.accepted_unit_audit import (
     AcceptanceClass,
@@ -89,7 +89,7 @@ def _candidate_op(unit: AcceptedPayloadUnit) -> str:
 
 def _partition_accepted(
     accepted: Sequence[AcceptedPayloadUnit],
-) -> Tuple[Tuple[AcceptedAuditUnit, ...], int]:
+) -> tuple[tuple[AcceptedAuditUnit, ...], int]:
     """Split accepted ops into the RELIANCE-GRADE audit units + the shared_only excluded count.
 
     Only an ``independent`` unit (it promoted to an INDEPENDENT two-paths ``ReferenceExact`` — the
@@ -100,7 +100,7 @@ def _partition_accepted(
     ``claim_id`` (a defensive guard against an accidental repeat; the corpus surfaces each op once).
     """
     seen: set[str] = set()
-    kept: List[AcceptedAuditUnit] = []
+    kept: list[AcceptedAuditUnit] = []
     excluded: set[str] = set()
     for u in accepted:
         cid = _claim_id(u)
@@ -127,7 +127,7 @@ def _partition_accepted(
 
 def project_units(
     accepted: Sequence[AcceptedPayloadUnit],
-) -> Tuple[AcceptedAuditUnit, ...]:
+) -> tuple[AcceptedAuditUnit, ...]:
     """Project the RELIANCE-GRADE accepted ops into audit units (independent RX only, deduped).
 
     The audited accepted population is EXACTLY the validator-accepted wire ``ReferenceExact`` cells
@@ -148,9 +148,9 @@ def shared_only_excluded_count(accepted: Sequence[AcceptedPayloadUnit]) -> int:
     return _partition_accepted(accepted)[1]
 
 
-def population_by_cell(units: Sequence[AcceptedAuditUnit]) -> Dict[StratumCell, int]:
+def population_by_cell(units: Sequence[AcceptedAuditUnit]) -> dict[StratumCell, int]:
     """Accepted-population size per (content-stratum, acceptance) cell."""
-    counts: Dict[StratumCell, int] = {}
+    counts: dict[StratumCell, int] = {}
     for u in units:
         counts[u.cell()] = counts.get(u.cell(), 0) + 1
     return counts
@@ -165,15 +165,15 @@ def _manifest_hash(units: Sequence[AcceptedAuditUnit]) -> str:
     return h.hexdigest()
 
 
-def _cell_json(cell: StratumCell) -> Dict[str, str]:
+def _cell_json(cell: StratumCell) -> dict[str, str]:
     stratum, acceptance = cell
     return {"content_stratum": stratum, "acceptance": acceptance}
 
 
 def resolve_sample_sizes(
     population: Mapping[StratumCell, int],
-    requested: Mapping[str, Optional[int]],
-) -> Dict[StratumCell, int]:
+    requested: Mapping[str, int | None],
+) -> dict[StratumCell, int]:
     """Resolve per-acceptance requested sizes into per-cell sizes.
 
     ``requested`` maps an acceptance value (``"independent"`` / ``"shared_only"``) to a size or
@@ -181,7 +181,7 @@ def resolve_sample_sizes(
     default — subsampling to a smaller n is a PUBLICATION allocation the owner sets, not a
     mechanism default). A size larger than the cell population is clamped to the population.
     """
-    sizes: Dict[StratumCell, int] = {}
+    sizes: dict[StratumCell, int] = {}
     for cell, pop in population.items():
         _stratum, acceptance = cell
         want = requested.get(acceptance)
@@ -189,12 +189,12 @@ def resolve_sample_sizes(
     return sizes
 
 
-def load_adjudications(path: str) -> Tuple[Adjudication, ...]:
+def load_adjudications(path: str) -> tuple[Adjudication, ...]:
     """Load blind adjudications from a JSONL file (``{"audit_id", "verdict"}`` per line).
 
     An unknown verdict string raises — a mislabelled adjudication must never silently vanish.
     """
-    out: List[Adjudication] = []
+    out: list[Adjudication] = []
     with open(path, "r", encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
@@ -220,7 +220,7 @@ def build_manifest(
     bounds_available: bool,
     pdf_source_unresolved: int = 0,
     shared_only_excluded: int = 0,
-) -> Dict[str, object]:
+) -> dict[str, object]:
     """The manifest: population, strata, sampling params, coverage, and bounds availability.
 
     ``pdf_source_unresolved`` is the count of payload accepted units the audit EXCLUDED (fail-
@@ -292,7 +292,7 @@ def build_bounds_report(
     adjudications: Sequence[Adjudication],
     *,
     confidence_level: float,
-) -> Dict[str, object]:
+) -> dict[str, object]:
     """The report-only per-stratum + aggregate Clopper–Pearson bounds report.
 
     ``sample`` gates which adjudications may enter ``n`` (see :func:`compute_stratum_bounds`);
@@ -325,11 +325,11 @@ def write_audit(
     accepted: Sequence[AcceptedPayloadUnit],
     *,
     seed: int,
-    requested_sizes: Mapping[str, Optional[int]],
+    requested_sizes: Mapping[str, int | None],
     confidence_level: float = _DEFAULT_CONFIDENCE,
     adjudications: Sequence[Adjudication] = (),
     pdf_source_unresolved: int = 0,
-) -> Dict[str, object]:
+) -> dict[str, object]:
     """Write ``manifest.json`` + ``queue.jsonl`` (+ ``bounds.json`` iff adjudicated).
 
     Returns the manifest dict (also written to disk). Deterministic: the queue bytes depend only

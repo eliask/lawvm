@@ -31,9 +31,8 @@ not appear as a literal string and is grounded on its emission branch.
 """
 from __future__ import annotations
 
-from typing import Dict
 
-_UK_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
+_UK_RULE_SPECS_SUPPLEMENT: dict[str, str] = {
     # -- Source-pathology classification & terminal lowering filters -------------
     "uk_effect_source_pathology_classified":
         "A lowered UK effect is tagged with its source-pathology class plus its structural-for-replay / replay-applicable flags so downstream attribution can bucket it.",

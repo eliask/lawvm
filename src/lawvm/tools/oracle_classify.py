@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-from typing import List, Tuple
 
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.oracle_comparison import count_kumottu_bytes
@@ -32,7 +31,7 @@ _EMPTY_MAX_SECTIONS = 3     # ≤3 sections total AND 0 kumottu → EMPTY candid
 _EMPTY_MAX_BYTES = 2000     # body text shorter than this → EMPTY
 
 
-def _classify(data: bytes) -> Tuple[str, int, int, float, int, bool]:
+def _classify(data: bytes) -> tuple[str, int, int, float, int, bool]:
     """Classify oracle XML bytes.
 
     Returns (oracle_type, section_count, kumottu_count, kumottu_fraction,
@@ -67,7 +66,7 @@ def _classify(data: bytes) -> Tuple[str, int, int, float, int, bool]:
     return oracle_type, n_sections, n_kumottu, frac, body_len, has_gif
 
 
-def _load_corpus(corpus_path: str) -> List[str]:
+def _load_corpus(corpus_path: str) -> list[str]:
     sids = []
     with open(corpus_path, newline="") as f:
         for row in csv.reader(f):

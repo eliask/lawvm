@@ -9,7 +9,7 @@ not read live replay state or mutate IR.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.core.mutation_accounting import (
     MUTATION_ACCOUNTING_HARD_CODES,
@@ -230,7 +230,7 @@ def _target_address_path_for_rop_event(
 
 
 def _emit_apply_mutation_event(
-    mutation_events_out: Optional[List[ApplyMutationEvent]],
+    mutation_events_out: list[ApplyMutationEvent] | None,
     *,
     op: AmendmentOp,
     helper: str,
@@ -283,7 +283,7 @@ def _emit_apply_mutation_event(
 
 
 def _emit_apply_mutation_event_for_rop(
-    mutation_events_out: Optional[List[ApplyMutationEvent]],
+    mutation_events_out: list[ApplyMutationEvent] | None,
     *,
     rop: ResolvedOp,
     helper: str,
@@ -351,7 +351,7 @@ def _emit_apply_mutation_event_for_rop(
 
 
 def _emit_apply_mutation_event_from_legal_operation(
-    mutation_events_out: Optional[List[ApplyMutationEvent]],
+    mutation_events_out: list[ApplyMutationEvent] | None,
     *,
     legal_operation: LegalOperation,
     source_statute: str,
@@ -409,7 +409,7 @@ def _emit_apply_mutation_event_from_legal_operation(
 
 
 def _emit_apply_mutation_event_from_receipt(
-    mutation_events_out: Optional[List[ApplyMutationEvent]],
+    mutation_events_out: list[ApplyMutationEvent] | None,
     *,
     receipt: WriteReceipt,
     outcome: str,

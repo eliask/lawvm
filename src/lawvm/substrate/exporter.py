@@ -1320,7 +1320,7 @@ def export_work_pack(
         engine_version="lawvm.engine.replay",
         source_policy_id="archival_exact",
         checkable_source_bundle_policy="archival_exact",
-        created_at=_dt.datetime.now(_dt.timezone.utc).isoformat(),
+        created_at=_dt.datetime.now(_dt.UTC).isoformat(),
         dirty_tree=False,
     )
 

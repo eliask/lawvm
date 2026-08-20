@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import replace
-from typing import Dict, Iterator, List
+from collections.abc import Iterator
 
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
@@ -44,7 +44,7 @@ from lawvm.tools.spec_ledger import (
 # (the source did not deterministically specify it); a compare-shape class is
 # "oracle_suspect" (oracle exposes a different editorial shape, replay coherent);
 # deterministic_gap is "lawvm_wrong" (our compiler should have produced it).
-_UK_DIAGNOSIS_DISPOSITION: Dict[str, WitnessDisposition] = {
+_UK_DIAGNOSIS_DISPOSITION: dict[str, WitnessDisposition] = {
     # --- §2.1 oracle-check bucket names (the primary per-EID diagnosis) ---
     "deterministic_gap": "lawvm_wrong",
     "manual_frontier": "missing_source",
@@ -81,7 +81,7 @@ def _seed_uk_pathology_dispositions() -> None:
     for cls in UK_EFFECT_COMPARE_SHAPE_CLASSES:
         _UK_DIAGNOSIS_DISPOSITION.setdefault(cls, "oracle_suspect")
     # owning-phase constants, when a row's diagnosis is reported as its phase.
-    phase_dispositions: Dict[str, WitnessDisposition] = {
+    phase_dispositions: dict[str, WitnessDisposition] = {
         UK_PHASE_EFFECT_METADATA_FRONTEND: "missing_source",
         UK_PHASE_AFFECTING_SOURCE_EXTRACTION: "missing_source",
         UK_PHASE_TYPED_ELABORATION: "lawvm_wrong",
@@ -100,7 +100,7 @@ _seed_uk_pathology_dispositions()
 # Believed-spec catalog: authored by a sibling agent in
 # ``lawvm.tools.spec_ledger_uk_catalog``. Import it if present, else fall back to
 # an empty dict so this adapter works whether or not that module exists yet.
-def _load_uk_rule_specs() -> Dict[str, str]:
+def _load_uk_rule_specs() -> dict[str, str]:
     try:
         from lawvm.tools.spec_ledger_uk_catalog import _UK_RULE_SPECS
     except ImportError:
@@ -120,10 +120,10 @@ def _load_uk_rule_specs() -> Dict[str, str]:
     return specs
 
 
-_UK_RULE_SPECS: Dict[str, str] = _load_uk_rule_specs()
+_UK_RULE_SPECS: dict[str, str] = _load_uk_rule_specs()
 
 
-def _load_uk_rule_roles() -> Dict[str, RuleRole]:
+def _load_uk_rule_roles() -> dict[str, RuleRole]:
     """S/P sort per catalogued UK rule id (§3.5), computed from the classifier; {} if
     the meta sidecar is absent."""
     try:
@@ -134,7 +134,7 @@ def _load_uk_rule_roles() -> Dict[str, RuleRole]:
         return {}
 
 
-def _load_uk_rule_falsifiers() -> Dict[str, str]:
+def _load_uk_rule_falsifiers() -> dict[str, str]:
     """Per-rule falsifier sentence (§3.2(4)); {} if the meta sidecar is absent."""
     try:
         from lawvm.tools.spec_ledger_uk_catalog_meta import build_uk_rule_falsifiers
@@ -144,8 +144,8 @@ def _load_uk_rule_falsifiers() -> Dict[str, str]:
         return {}
 
 
-_UK_RULE_ROLES: Dict[str, RuleRole] = _load_uk_rule_roles()
-_UK_RULE_FALSIFIERS: Dict[str, str] = _load_uk_rule_falsifiers()
+_UK_RULE_ROLES: dict[str, RuleRole] = _load_uk_rule_roles()
+_UK_RULE_FALSIFIERS: dict[str, str] = _load_uk_rule_falsifiers()
 
 
 # A statute whose divergences are overwhelmingly UNATTRIBUTED structural
@@ -162,8 +162,8 @@ _NONCOMMENSURABLE_DIAGNOSIS = "noncommensurable_whole_statute_structural"
 
 
 def _demote_whole_statute_noncommensurable(
-    rows: List[DivergenceRow],
-) -> List[DivergenceRow]:
+    rows: list[DivergenceRow],
+) -> list[DivergenceRow]:
     """Reclassify a whole-statute structural-incommensurability wall.
 
     When a statute's divergences are dominated by unattributed ``deterministic_gap``
@@ -189,7 +189,7 @@ def _demote_whole_statute_noncommensurable(
     ]
 
 
-def uk_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
+def uk_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
     """Turn the UK oracle-check per-EID surface into neutral ledger inputs.
 
     Firings come from compiled UK ops' ``witness_rule_id``; divergences come from
@@ -213,7 +213,7 @@ def uk_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         # rule_id is a fired hypothesis. UK compiled ops carry witness_rule_id;
         # the per-EID rows surface the covering rule, so we tally rule_ids from
         # the diagnostic rows (the rule-level firing proxy the surface exposes).
-        firings: Dict[str, int] = defaultdict(int)
+        firings: dict[str, int] = defaultdict(int)
         for row in (
             state.lowering_rejections
             + state.effect_feed_parse_rejections
@@ -224,7 +224,7 @@ def uk_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
             if rid:
                 firings[rid] += 1
 
-        divergences: List[DivergenceRow] = []
+        divergences: list[DivergenceRow] = []
         for drow in uk_divergence_rows_for_statute(sid):
             # Prefer the finer per-EID source-pathology label over the coarse §2.1
             # bucket when it resolves to a known (more specific) disposition; the
@@ -252,7 +252,7 @@ def uk_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         yield StatuteLedgerInput(sid=sid, rule_firings=dict(firings), divergences=divergences)
 
 
-def _load_uk_bench_ids() -> List[str]:
+def _load_uk_bench_ids() -> list[str]:
     """UK statute ids from data/uk/bench_corpus_smoke.csv (header + CSV rows;
     first column ``statute_id`` like ``asc/2020/1``)."""
     from pathlib import Path
@@ -261,7 +261,7 @@ def _load_uk_bench_ids() -> List[str]:
     path = base / "bench_corpus_smoke.csv"
     if not path.exists():
         path = base / "bench_corpus.csv"
-    sids: List[str] = []
+    sids: list[str] = []
     with path.open(encoding="utf-8") as fh:
         for i, line in enumerate(fh):
             if i == 0:

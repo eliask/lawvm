@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -109,7 +110,7 @@ class MergeDecision:
     master_subsec_count: int
     text_ratio: float
     has_dup_labels: bool
-    skip_reason: Optional[str]
+    skip_reason: str | None
 
 
 def evaluate_omission_merge(merged: IRNode, existing_section: IRNode) -> MergeDecision:
@@ -133,7 +134,7 @@ def evaluate_omission_merge(merged: IRNode, existing_section: IRNode) -> MergeDe
         and not has_dup_labels
     )
     if accept:
-        skip_reason: Optional[str] = None
+        skip_reason: str | None = None
     elif merged_subsec_count < master_subsec_count:
         skip_reason = "would_lose_subsections"
     elif text_ratio < _MERGE_MIN_TEXT_RATIO:
@@ -158,17 +159,17 @@ class PastRepealVerdict:
 
     applies: bool       # the live slot is a repeal tombstone
     bypass: bool        # if applies: reinstate it (replace the placeholder)?
-    bypass_reason: Optional[str]  # "tilalle_insert" | "whole_chapter_replace" | None
+    bypass_reason: str | None  # "tilalle_insert" | "whole_chapter_replace" | None
 
 
 def evaluate_past_repeal_guard(
     existing_attrs: Mapping[str, Any],
     ops: Iterable[Any],
     label: str,
-    amend_chapter: Optional[str],
+    amend_chapter: str | None,
     whole_chapter_replace: bool,
-    amend_part: Optional[str] = None,
-    part_insert_labels: Optional[Iterable[str]] = None,
+    amend_part: str | None = None,
+    part_insert_labels: Iterable[str] | None = None,
 ) -> PastRepealVerdict:
     """Decide whether a repeal-placeholder slot may be reinstated. Pure.
 
@@ -240,7 +241,7 @@ class ExistingDispositionVerdict:
     """
 
     outcome: ExistingDisposition
-    skip_reason: Optional[str]
+    skip_reason: str | None
 
     def __post_init__(self) -> None:
         committing = self.outcome in (

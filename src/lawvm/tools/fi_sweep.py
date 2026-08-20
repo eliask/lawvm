@@ -54,7 +54,8 @@ import argparse
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
-from typing import Callable, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Protocol
+from collections.abc import Callable, Sequence
 
 from lawvm.tools.fi_parse_corpus import (
     _DEFAULT_WORKERS,
@@ -82,7 +83,7 @@ DEFAULT_STAGES = "10,50,200,1000,full"
 DEFAULT_ACCEPT_REGRESSION_TOLERANCE = 0.05
 
 # A fixed stratum order for the deterministic interleave + report (unreadable last).
-_STRATUM_ORDER: Tuple[str, ...] = (
+_STRATUM_ORDER: tuple[str, ...] = (
     STRATUM_BORN_DIGITAL,
     STRATUM_MIXED,
     STRATUM_SCANNED,
@@ -90,7 +91,7 @@ _STRATUM_ORDER: Tuple[str, ...] = (
 )
 
 # The residual defect classes, ranked in the report worst-first by residual count.
-_DEFECT_CLASSES: Tuple[str, ...] = ("EXTRA", "STRUCTURE", "MISSING", "NUMERIC")
+_DEFECT_CLASSES: tuple[str, ...] = ("EXTRA", "STRUCTURE", "MISSING", "NUMERIC")
 
 
 class TokenMeter(Protocol):
@@ -101,7 +102,7 @@ class TokenMeter(Protocol):
     meter degrades to "no meter" (the token columns are simply omitted).
     """
 
-    def snapshot(self) -> Tuple[int, float]:  # pragma: no cover - protocol
+    def snapshot(self) -> tuple[int, float]:  # pragma: no cover - protocol
         ...
 
 
@@ -110,7 +111,7 @@ class TokenMeter(Protocol):
 # --------------------------------------------------------------------------- #
 
 
-def resolve_stages(spec: str, total: int) -> List[int]:
+def resolve_stages(spec: str, total: int) -> list[int]:
     """Parse a ``--stages`` spec into an ascending list of cumulative sizes.
 
     ``full`` expands to ``total``; numeric sizes are clamped to ``[1, total]``.
@@ -118,7 +119,7 @@ def resolve_stages(spec: str, total: int) -> List[int]:
     away) so the stages are genuinely escalating and superset-nested. An empty /
     all-clamped spec collapses to a single ``[total]`` full stage.
     """
-    out: List[int] = []
+    out: list[int] = []
     for raw in spec.split(","):
         tok = raw.strip()
         if not tok:
@@ -134,7 +135,7 @@ def resolve_stages(spec: str, total: int) -> List[int]:
 
 def stratified_order(
     members: Sequence[CorpusMember], stratum_of: Callable[[str], str]
-) -> List[CorpusMember]:
+) -> list[CorpusMember]:
     """A deterministic order whose every PREFIX is ~stratum-proportional.
 
     Each stratum's members are sorted by locator, then given a fractional position
@@ -144,10 +145,10 @@ def stratified_order(
     construction, giving the superset-nested escalation for free. Pure function of
     the (locator, stratum) set → two runs order identically.
     """
-    groups: Dict[str, List[CorpusMember]] = {}
+    groups: dict[str, list[CorpusMember]] = {}
     for m in members:
         groups.setdefault(stratum_of(m.pdf_locator), []).append(m)
-    ranked: List[Tuple[float, str, str, CorpusMember]] = []
+    ranked: list[tuple[float, str, str, CorpusMember]] = []
     for stratum in sorted(groups):
         g = sorted(groups[stratum], key=lambda m: m.pdf_locator)
         n = len(g)
@@ -160,9 +161,9 @@ def stratified_order(
 
 def _stratum_counts(
     members: Sequence[CorpusMember], stratum_of: Callable[[str], str]
-) -> Tuple[Tuple[str, int], ...]:
+) -> tuple[tuple[str, int], ...]:
     """``(stratum, count)`` over ``members`` in the fixed stratum order."""
-    counts: Dict[str, int] = {s: 0 for s in _STRATUM_ORDER}
+    counts: dict[str, int] = {s: 0 for s in _STRATUM_ORDER}
     for m in members:
         s = stratum_of(m.pdf_locator)
         counts[s] = counts.get(s, 0) + 1
@@ -177,18 +178,18 @@ class StagePlan:
 
     index: int
     planned_size: int
-    members: Tuple[CorpusMember, ...]
-    stratum_counts: Tuple[Tuple[str, int], ...]
+    members: tuple[CorpusMember, ...]
+    stratum_counts: tuple[tuple[str, int], ...]
 
 
 def plan_stages(
     members: Sequence[CorpusMember],
     stratum_of: Callable[[str], str],
     stages: Sequence[int],
-) -> List[StagePlan]:
+) -> list[StagePlan]:
     """Turn the stage-size ladder into concrete, superset-nested stage prefixes."""
     order = stratified_order(members, stratum_of)
-    plans: List[StagePlan] = []
+    plans: list[StagePlan] = []
     for i, size in enumerate(stages):
         prefix = tuple(order[:size])
         plans.append(
@@ -222,7 +223,7 @@ class StageAggregate:
     index: int
     planned_size: int
     actual_size: int
-    stratum_counts: Tuple[Tuple[str, int], ...]
+    stratum_counts: tuple[tuple[str, int], ...]
     n_ab: int
     n_coverage_only: int
     n_failed: int
@@ -238,10 +239,10 @@ class StageAggregate:
     residual_missing: int
     residual_numeric: int
     gate_ok: bool
-    stop_reasons: Tuple[str, ...]
-    output_tokens: Optional[int] = None
-    wall_seconds: Optional[float] = None
-    tokens_per_second: Optional[float] = None
+    stop_reasons: tuple[str, ...]
+    output_tokens: int | None = None
+    wall_seconds: float | None = None
+    tokens_per_second: float | None = None
 
 
 def _residual(base: int, delta: int) -> int:
@@ -254,7 +255,7 @@ def aggregate_rows(
     *,
     index: int,
     planned_size: int,
-    stratum_counts: Tuple[Tuple[str, int], ...],
+    stratum_counts: tuple[tuple[str, int], ...],
 ) -> StageAggregate:
     """Fold a stage's ``RowResult`` rows into the stage aggregate (gate left open).
 
@@ -294,7 +295,7 @@ def aggregate_rows(
 
 def gate(
     agg: StageAggregate,
-    prev: Optional[StageAggregate],
+    prev: StageAggregate | None,
     *,
     numeric_tolerance: int,
     accept_regression_tolerance: float,
@@ -309,7 +310,7 @@ def gate(
         prior stage (a widening sample suddenly accepting far fewer PDFs).
     The reasons are deterministic + human-readable so the operator sees WHY.
     """
-    reasons: List[str] = []
+    reasons: list[str] = []
     if agg.n_failed > 0:
         reasons.append(f"run_errors={agg.n_failed} (typed failed rows)")
     if agg.numeric_regressions > numeric_tolerance:
@@ -336,18 +337,18 @@ def gate(
 class SweepReport:
     """The full staged sweep result: per-stage aggregates + cumulative residual."""
 
-    stages: Tuple[StageAggregate, ...]
-    stopped_at: Optional[int]  # stage index whose gate stopped escalation, else None
+    stages: tuple[StageAggregate, ...]
+    stopped_at: int | None  # stage index whose gate stopped escalation, else None
     dropped_count: int
-    dropped_stratum_counts: Tuple[Tuple[str, int], ...]
+    dropped_stratum_counts: tuple[tuple[str, int], ...]
     n_selected: int
-    residual_ranking: Tuple[Tuple[str, int], ...]  # (defect_class, residual) worst-first
-    final_rows: Tuple[RowResult, ...]  # cumulative, worst-first ranked
+    residual_ranking: tuple[tuple[str, int], ...]  # (defect_class, residual) worst-first
+    final_rows: tuple[RowResult, ...]  # cumulative, worst-first ranked
     numeric_tolerance: int
     accept_regression_tolerance: float
 
 
-def _rank_final_rows(rows: Sequence[RowResult]) -> Tuple[RowResult, ...]:
+def _rank_final_rows(rows: Sequence[RowResult]) -> tuple[RowResult, ...]:
     """Worst-first (baseline EXTRA+STRUCTURE) A/B rows, then coverage/failed rows."""
     ab = sorted(
         (r for r in rows if r.status == "ab"),
@@ -365,7 +366,7 @@ def _rank_final_rows(rows: Sequence[RowResult]) -> Tuple[RowResult, ...]:
     return tuple(ab) + tuple(rest)
 
 
-def _residual_ranking(agg: Optional[StageAggregate]) -> Tuple[Tuple[str, int], ...]:
+def _residual_ranking(agg: StageAggregate | None) -> tuple[tuple[str, int], ...]:
     """Rank the four defect classes by residual count, worst first (deterministic)."""
     if agg is None:
         return tuple((c, 0) for c in _DEFECT_CLASSES)
@@ -387,9 +388,9 @@ def run_sweep(
     numeric_tolerance: int = 0,
     accept_regression_tolerance: float = DEFAULT_ACCEPT_REGRESSION_TOLERANCE,
     workers: int = _DEFAULT_WORKERS,
-    stratum_filter: Optional[str] = None,
+    stratum_filter: str | None = None,
     only_with_xml: bool = False,
-    meter: Optional[TokenMeter] = None,
+    meter: TokenMeter | None = None,
 ) -> SweepReport:
     """Run the escalating, gated staged sweep over ``members``.
 
@@ -408,10 +409,10 @@ def run_sweep(
     plans = plan_stages(members, stratum_of, stages)
     n_selected = len(members)
 
-    rows_by_locator: Dict[str, RowResult] = {}
-    stage_aggs: List[StageAggregate] = []
-    stopped_at: Optional[int] = None
-    prev_agg: Optional[StageAggregate] = None
+    rows_by_locator: dict[str, RowResult] = {}
+    stage_aggs: list[StageAggregate] = []
+    stopped_at: int | None = None
+    prev_agg: StageAggregate | None = None
 
     for plan in plans:
         # Only the NEW members of this stage need processing (stages are nested).
@@ -468,7 +469,7 @@ def run_sweep(
     )
 
 
-def _snapshot(meter: Optional[TokenMeter]) -> Optional[Tuple[int, float]]:
+def _snapshot(meter: TokenMeter | None) -> tuple[int, float] | None:
     """Guarded cumulative meter read; ``None`` when absent or unavailable."""
     if meter is None:
         return None
@@ -482,8 +483,8 @@ def _snapshot(meter: Optional[TokenMeter]) -> Optional[Tuple[int, float]]:
 
 def _with_tokens(
     agg: StageAggregate,
-    before: Optional[Tuple[int, float]],
-    after: Optional[Tuple[int, float]],
+    before: tuple[int, float] | None,
+    after: tuple[int, float] | None,
 ) -> StageAggregate:
     """Attach the per-stage token/throughput delta when a meter bracketed the stage."""
     if before is None or after is None:
@@ -501,13 +502,13 @@ def _with_tokens(
 # --------------------------------------------------------------------------- #
 
 
-def _fmt_strata(counts: Sequence[Tuple[str, int]]) -> str:
+def _fmt_strata(counts: Sequence[tuple[str, int]]) -> str:
     return ";".join(f"{s}={c}" for s, c in counts) or "-"
 
 
 def render_report(report: SweepReport) -> str:
     """Deterministic multi-block text render of the staged sweep."""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(
         "# fi-sweep — VoI-staged corpus reliability sweep (escalate + gate; "
         "de-facsimile vs struct_span, NUMERIC-exact primary gate)"
@@ -584,7 +585,7 @@ def render_report(report: SweepReport) -> str:
 
 def _plan_lines(plans: Sequence[StagePlan], n_selected: int) -> str:
     """Deterministic ``--dry-run`` plan render (no vision touched)."""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(
         "# fi-sweep --dry-run — planned stratified, superset-nested stages (NO vision)"
     )
@@ -597,7 +598,7 @@ def _plan_lines(plans: Sequence[StagePlan], n_selected: int) -> str:
     return "\n".join(lines)
 
 
-def report_to_json(report: SweepReport) -> Dict[str, object]:
+def report_to_json(report: SweepReport) -> dict[str, object]:
     """JSON form of the staged sweep (same deterministic ordering as the render)."""
     return {
         "n_selected": report.n_selected,
@@ -650,7 +651,7 @@ def report_to_json(report: SweepReport) -> Dict[str, object]:
 
 def _build_stratum_map(
     members: Sequence[CorpusMember], finlex_path: str, workers: int
-) -> Dict[str, str]:
+) -> dict[str, str]:
     """The per-PDF stratum via the cheap pdfium text-layer census (no vision).
 
     Reuses ``fi_scan_stratum.census_scan_strata`` over exactly the selected
@@ -669,9 +670,9 @@ def _select_members(
     members: Sequence[CorpusMember],
     *,
     only_with_xml: bool,
-    stratum_filter: Optional[str],
+    stratum_filter: str | None,
     stratum_of: Callable[[str], str],
-) -> List[CorpusMember]:
+) -> list[CorpusMember]:
     """Apply ``--only-with-xml`` then ``--stratum`` over the enumerated members."""
     pool = [m for m in members if m.has_xml] if only_with_xml else list(members)
     if stratum_filter is not None:

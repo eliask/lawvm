@@ -65,12 +65,11 @@ the discovery's ``:``-fragment filter, not enumerated here.)
 """
 from __future__ import annotations
 
-from typing import Dict, FrozenSet
 
 # ``us_…`` literals under src/lawvm/us_federal/ that are deliberately NOT believed-spec
 # witness rule ids (see the module docstring). The coverage test excludes these from the
 # denominator and asserts they never appear as catalog keys.
-US_NON_RULE_LITERALS: FrozenSet[str] = frozenset(
+US_NON_RULE_LITERALS: frozenset[str] = frozenset(
     {
         "us_federal",
         "us_federal_plaw_inventory",
@@ -115,7 +114,7 @@ US_CONFIDENCE_CERTAIN = "certain"
 US_CONFIDENCE_HEURISTIC = "heuristic"
 
 # rule_id -> believed_spec prose. Each value is a falsifiable one-line claim.
-_US_RULE_SPECS: Dict[str, str] = {
+_US_RULE_SPECS: dict[str, str] = {
     # --- Amendatory lowering: the materialization hypotheses --------------------------
     "us_amend_strike_insert": (
         "A 'strike <old> and insert <new>' instruction replaces the first (or every, "
@@ -2611,7 +2610,7 @@ _US_RULE_SPECS: Dict[str, str] = {
 # rule_id -> confidence tier. Amendatory lowering + dry-run text-mismatch are
 # heuristic (a believed lowering/editorial convention the OLRC could render
 # differently); the structural/refusal/import/skip facts are certain.
-_US_RULE_CONFIDENCE: Dict[str, str] = {
+_US_RULE_CONFIDENCE: dict[str, str] = {
     "us_amend_strike_insert": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,

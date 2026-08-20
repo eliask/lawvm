@@ -117,7 +117,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from lawvm.core.ir import (
     IRNode,
@@ -499,7 +499,7 @@ def _instruction_text(el: ET.Element) -> str:
     return " ".join(parts)
 
 
-def _quoted_block_text(el: ET.Element) -> Optional[str]:
+def _quoted_block_text(el: ET.Element) -> str | None:
     """Return the text of the FIRST quoted block in an amending ARTICLE, or None.
 
     Formex marks the inline new text with ``QUOT.START`` … ``QUOT.END`` siblings
@@ -1098,7 +1098,7 @@ def _quoted_point_label(np_el: ET.Element) -> str:
     return m.group(1) if m else ""
 
 
-def _parse_label_list(raw: str) -> Optional[list[str]]:
+def _parse_label_list(raw: str) -> list[str] | None:
     """Parse '6 and 7' / '1, 2 and 3' / '15 to 18' / '(a), (b)' into labels."""
     s = raw.replace("(", " ").replace(")", " ").replace(" ", " ").strip()
     if re.search(r"\bto\b", s):  # lawvm-regex: witness_only detects the range form inside an already-matched label-list capture, not a semantic recognizer over statute text
@@ -1115,7 +1115,7 @@ def _parse_label_list(raw: str) -> Optional[list[str]]:
     return toks
 
 
-def _parse_points_of_point_replace(rem: str) -> Optional[tuple[list[str], str]]:
+def _parse_points_of_point_replace(rem: str) -> tuple[list[str], str] | None:
     """Parse "points (a), (b) and (c) of point 90 are replaced ..."."""
     text = rem.strip()
     folded = text.casefold()
@@ -1152,7 +1152,7 @@ def _parse_points_of_point_replace(rem: str) -> Optional[tuple[list[str], str]]:
     return labels, parent
 
 
-def _parse_point_of_article_repeal(instr: str) -> Optional[tuple[str, str]]:
+def _parse_point_of_article_repeal(instr: str) -> tuple[str, str] | None:
     """Parse "Point (h) of Article 1 ... is deleted" as a point repeal."""
     text = instr.strip()
     folded = text.casefold()
@@ -1185,7 +1185,7 @@ def _parse_point_of_article_repeal(instr: str) -> Optional[tuple[str, str]]:
     return article, labels[0]
 
 
-def _parse_paragraph_of_article_replace(instr: str) -> Optional[tuple[str, str]]:
+def _parse_paragraph_of_article_replace(instr: str) -> tuple[str, str] | None:
     """Parse "Paragraph (1) of Article 4 ... is replaced" as paragraph replace."""
     text = instr.strip()
     folded = text.casefold()
@@ -1272,7 +1272,7 @@ def _extract_np_context(
 
 def _parse_nest_target(
     rem: str, context: tuple[tuple[str, str], ...]
-) -> Optional[tuple[tuple[str, str], ...]]:
+) -> tuple[tuple[str, str], ...] | None:
     """The extended context of a NEST NP ('X is amended as follows:'), or None."""
     m = _RE_NEST_ART.match(rem)
     if m:
@@ -1320,7 +1320,7 @@ _NP_PAYLOAD_LABEL = {
 
 def _np_payloads_for_labels(
     np: ET.Element, kind: str, labels: list[str]
-) -> Optional[list[tuple[str, str]]]:
+) -> list[tuple[str, str]] | None:
     """Match target ``labels`` to quoted payload bodies → [(label, text)].
 
     Per-label structural zip first (the payload's own heading/marker labels are
@@ -1372,7 +1372,7 @@ def _np_payloads_for_labels(
 
 
 def _own_annex_payload(
-    own_annexes: Optional[list[ET.Element]], label: str
+    own_annexes: list[ET.Element] | None, label: str
 ) -> str:
     """The amender's OWN annex body named ``label`` ('' = the sole annex)."""
     annexes = list(own_annexes or ())
@@ -1394,8 +1394,8 @@ def _lower_np_leaf(
     op_ids: Callable[[], tuple[str, int]],
     src: OperationSource,
     diagnostics: list[AmendmentGrammarDiagnostic],
-    own_annexes: Optional[list[ET.Element]],
-) -> Optional[list[LegalOperation]]:
+    own_annexes: list[ET.Element] | None,
+) -> list[LegalOperation] | None:
     """Lower ONE leaf NP verb clause against its context path.
 
     Returns the lowered op list ([] = handled, a typed diagnostic already
@@ -1406,11 +1406,11 @@ def _lower_np_leaf(
     def _mk(
         action: StructuralAction,
         path: tuple[tuple[str, str], ...],
-        payload: Optional[IRNode],
+        payload: IRNode | None,
         witness: str,
         apply_class: str,
         *,
-        root: Optional[str] = None,
+        root: str | None = None,
         extra_tags: tuple[str, ...] = (),
     ) -> LegalOperation:
         op_id, sequence = op_ids()
@@ -1797,7 +1797,7 @@ def _lower_np_instructions(
     effective: str,
     enacted: str,
     result: LoweringResult,
-    own_annexes: Optional[list[ET.Element]],
+    own_annexes: list[ET.Element] | None,
     depth: int = 0,
 ) -> None:
     """Lower each NP sub-instruction of an omnibus article (recursing nests)."""
@@ -1898,7 +1898,7 @@ def lower_amending_act(
     base_celex: str = "",
     effective: str = "",
     enacted: str = "",
-    resolve_separate_annex: Optional[Callable[[str, str], Optional[str]]] = None,
+    resolve_separate_annex: Callable[[str, str], str | None] | None = None,
 ) -> LoweringResult:
     """Lower one amending act's FMX4 enacting terms into typed LegalOperations.
 
@@ -2208,7 +2208,7 @@ def _source(
     )
 
 
-def _annex_number_from_title(annex_el: ET.Element) -> Optional[str]:
+def _annex_number_from_title(annex_el: ET.Element) -> str | None:
     """Extract the annex roman/arabic number from an ANNEX-root manifestation.
 
     The real new-annex form titles itself ``ANNEX III`` (the annex of the BASE
@@ -2315,9 +2315,9 @@ def _lower_one_instruction(
     effective: str,
     enacted: str,
     diagnostics: list[AmendmentGrammarDiagnostic],
-    own_annexes: Optional[list[ET.Element]] = None,
-    resolve_separate_annex: Optional[Callable[[str, str], Optional[str]]] = None,
-) -> Optional[LegalOperation]:
+    own_annexes: list[ET.Element] | None = None,
+    resolve_separate_annex: Callable[[str, str], str | None] | None = None,
+) -> LegalOperation | None:
     raw = " ".join(instr.split())[:400]
     src = _source(amending_celex, base_celex, effective, enacted, raw)
 

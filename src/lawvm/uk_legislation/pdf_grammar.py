@@ -42,7 +42,7 @@ mirroring ``attachment_ir.py``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from lawvm.core.ir import IRNode
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -135,7 +135,7 @@ def _is_caps_heading(stripped: str) -> bool:
     return any(c.isalpha() for c in stripped)
 
 
-def _ordinal_schedule_number(stripped: str) -> Optional[int]:
+def _ordinal_schedule_number(stripped: str) -> int | None:
     """Return the schedule number for an "FIRST SCHEDULE"-style banner, else None."""
     parts = stripped.split()
     if len(parts) >= 2 and parts[1].rstrip(".").upper() == "SCHEDULE":
@@ -183,10 +183,10 @@ class _Builder:
     """Mutable IRNode builder — same shape as ``attachment_ir._Builder``."""
 
     kind: IRNodeKind
-    label: Optional[str] = None
-    text_parts: List[str] = field(default_factory=list)
-    attrs: Dict[str, Any] = field(default_factory=dict)
-    children: List["_Builder"] = field(default_factory=list)
+    label: str | None = None
+    text_parts: list[str] = field(default_factory=list)
+    attrs: dict[str, Any] = field(default_factory=dict)
+    children: list["_Builder"] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -213,10 +213,10 @@ class _Builder:
 
 
 def _text_lines_to_ir(
-    lines: List[str],
+    lines: list[str],
     *,
     source_ref: str = "",
-    positions: Optional[List[tuple[int, float]]] = None,
+    positions: list[tuple[int, float]] | None = None,
 ) -> IRNode:
     """Build a UK IR tree from already-ordered body text lines.
 
@@ -237,13 +237,13 @@ def _text_lines_to_ir(
     )
 
     # Cursors into the current open containers.
-    cur_part: Optional[_Builder] = None
-    cur_section: Optional[_Builder] = None
-    cur_subsec: Optional[_Builder] = None
-    cur_leaf: Optional[_Builder] = None
-    cur_schedule: Optional[_Builder] = None
-    cur_sched_part: Optional[_Builder] = None
-    cur_sched_para: Optional[_Builder] = None
+    cur_part: _Builder | None = None
+    cur_section: _Builder | None = None
+    cur_subsec: _Builder | None = None
+    cur_leaf: _Builder | None = None
+    cur_schedule: _Builder | None = None
+    cur_sched_part: _Builder | None = None
+    cur_sched_para: _Builder | None = None
     schedule_seq = 0
     in_schedule = False
 
@@ -508,7 +508,7 @@ def _strip_pdf_anchor(node: IRNode) -> IRNode:
     return node
 
 
-def _collect_section_anchors(node: IRNode, out: List[tuple[int, float, str]]) -> None:
+def _collect_section_anchors(node: IRNode, out: list[tuple[int, float, str]]) -> None:
     """Collect ``(page, y_top, section_label)`` for every anchored section."""
     if node.kind is IRNodeKind.SECTION:
         anchor = node.attrs.get("_pdf_anchor")
@@ -536,15 +536,15 @@ def _bind_marginal_notes(
     Returns ``(new_body, unbound_notes)``.  The transient ``_pdf_anchor`` attr is
     stripped from the result regardless of binding outcome.
     """
-    anchors: List[tuple[int, float, str]] = []
+    anchors: list[tuple[int, float, str]] = []
     _collect_section_anchors(body, anchors)
 
     # For each note, pick the section opener on the same page at/above the note,
     # nearest in y (smallest positive dy), within the bind window.
-    bound: Dict[str, str] = {}
+    bound: dict[str, str] = {}
     unbound: list[Any] = []
     for note in notes:
-        best_label: Optional[str] = None
+        best_label: str | None = None
         best_dy = _NOTE_BIND_MAX_DY
         for page, y, label in anchors:
             if page != note.page_num:

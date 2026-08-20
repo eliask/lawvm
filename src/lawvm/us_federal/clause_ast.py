@@ -18,7 +18,7 @@ import hashlib
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace as dataclass_replace
 from enum import StrEnum
-from typing import Iterable, Mapping
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
 from lawvm.core.parse_witness import ParseWitness

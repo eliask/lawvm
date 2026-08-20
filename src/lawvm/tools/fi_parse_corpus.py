@@ -44,7 +44,8 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, fields
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any
+from collections.abc import Iterator
 
 from lawvm.finland.source_document import FI_PARSED_STORE
 from lawvm.tools.fi_parse_compare import (
@@ -72,14 +73,14 @@ class CorpusMember:
     """One enumerated finlex PDF and the sibling XML gold it pairs with (if any)."""
 
     pdf_locator: str
-    xml_locator: Optional[str]
+    xml_locator: str | None
 
     @property
     def has_xml(self) -> bool:
         return self.xml_locator is not None
 
 
-def _xml_sibling(pdf_locator: str, present: frozenset) -> Optional[str]:
+def _xml_sibling(pdf_locator: str, present: frozenset) -> str | None:
     """Sibling ``main.xml`` locator for a media PDF, iff it exists in the archive."""
     # lawvm-regex: diagnostic — farchive LOCATOR path transform (.../media/X.pdf → sibling .../main.xml) for corpus A/B gold pairing; a source-plane path derivation, never post-parse legal semantics.
     m = _MEDIA_PDF_RE.match(pdf_locator)
@@ -93,7 +94,7 @@ def enumerate_corpus(
     finlex_path: str = _FINLEX_DEFAULT,
     *,
     include_corrigenda: bool = False,
-) -> List[CorpusMember]:
+) -> list[CorpusMember]:
     """Enumerate finlex PDF members paired with their sibling XML gold.
 
     SKIPS ``https://`` external members (operator directive) and, by default,
@@ -111,7 +112,7 @@ def enumerate_corpus(
         fa.close()
     present = frozenset(all_locs)
 
-    members: List[CorpusMember] = []
+    members: list[CorpusMember] = []
     for loc in all_locs:
         if not loc.endswith(".pdf"):
             continue
@@ -140,7 +141,7 @@ class RowResult:
     """
 
     pdf_locator: str
-    xml_locator: Optional[str]
+    xml_locator: str | None
     status: str
     baseline_extra: int = 0
     baseline_structure: int = 0
@@ -151,7 +152,7 @@ class RowResult:
     missing_delta: int = 0
     numeric_delta: int = 0
     accepted: bool = False
-    detail: Optional[str] = None
+    detail: str | None = None
 
     @property
     def baseline_findings(self) -> int:
@@ -179,12 +180,12 @@ def _row_from_ab(member: CorpusMember, ab: DeFacsimileABReport) -> RowResult:
 _ROW_FIELDS = frozenset(f.name for f in fields(RowResult))
 
 
-def _row_to_jsonable(row: RowResult) -> Dict[str, Any]:
+def _row_to_jsonable(row: RowResult) -> dict[str, Any]:
     """RowResult → a stable dict for persistence in the output farchive."""
     return asdict(row)
 
 
-def _row_from_jsonable(d: Dict[str, Any]) -> RowResult:
+def _row_from_jsonable(d: dict[str, Any]) -> RowResult:
     """Reconstruct a RowResult from a persisted verdict (tolerant of extra keys)."""
     return RowResult(**{k: v for k, v in d.items() if k in _ROW_FIELDS})
 
@@ -341,7 +342,7 @@ class CorpusReport:
     """The ranked per-PDF rows + the corpus aggregate over the A/B rows."""
 
     modality: str
-    rows: Tuple[RowResult, ...]  # DETERMINISTIC worst-first order
+    rows: tuple[RowResult, ...]  # DETERMINISTIC worst-first order
     n_members: int
     n_ab: int
     n_coverage_only: int
@@ -354,7 +355,7 @@ class CorpusReport:
     corpus_accepted: bool
 
 
-def _rank_key(r: RowResult) -> Tuple[int, int, int, str]:
+def _rank_key(r: RowResult) -> tuple[int, int, int, str]:
     """Worst-first, deterministic. Primary: most baseline EXTRA+STRUCTURE findings.
 
     Ties broken by baseline MISSING then baseline NUMERIC (also descending), then
@@ -364,7 +365,7 @@ def _rank_key(r: RowResult) -> Tuple[int, int, int, str]:
     return (-r.baseline_findings, -r.baseline_missing, -r.baseline_numeric, r.pdf_locator)
 
 
-def _sorted_rows(rows: List[RowResult]) -> Tuple[RowResult, ...]:
+def _sorted_rows(rows: list[RowResult]) -> tuple[RowResult, ...]:
     """A/B rows worst-first; then coverage-only and failed rows (locator-sorted).
 
     Non-A/B rows carry no findings; they sit AFTER the ranked A/B block in a stable,
@@ -380,7 +381,7 @@ def _sorted_rows(rows: List[RowResult]) -> Tuple[RowResult, ...]:
 
 
 def run_corpus(
-    members: List[CorpusMember],
+    members: list[CorpusMember],
     *,
     finlex_path: str = _FINLEX_DEFAULT,
     store_path: str = PARSED_STORE_DEFAULT,
@@ -407,7 +408,7 @@ def run_corpus(
             max_pages=max_pages,
         )
     )
-    results: List[RowResult] = []
+    results: list[RowResult] = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = {pool.submit(proc, m): m for m in members}
         done = 0
@@ -461,7 +462,7 @@ def render_table(report: CorpusReport) -> str:
     Header states the success criterion; body is one CSV row per PDF, worst-first;
     a trailing ``AGGREGATE`` row carries the corpus totals + the corpus verdict.
     """
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(
         "# fi-parse-corpus A/B (Level-2 de-facsimile vs mechanical struct_span "
         "stitch, adjudicated against sibling main.xml)"
@@ -517,7 +518,7 @@ def render_table(report: CorpusReport) -> str:
     return "\n".join(lines)
 
 
-def report_to_json(report: CorpusReport) -> Dict[str, Any]:
+def report_to_json(report: CorpusReport) -> dict[str, Any]:
     """JSON form of the report — same deterministic row order as the table."""
     return {
         "modality": report.modality,
@@ -564,8 +565,8 @@ def report_to_json(report: CorpusReport) -> Dict[str, Any]:
 
 
 def _select_members(
-    members: List[CorpusMember], *, only_with_xml: bool, limit: Optional[int]
-) -> List[CorpusMember]:
+    members: list[CorpusMember], *, only_with_xml: bool, limit: int | None
+) -> list[CorpusMember]:
     """Apply ``--only-with-xml`` then ``--limit`` over the deterministic ordering.
 
     Limit is applied AFTER the has-xml filter and AFTER the deterministic sort, so

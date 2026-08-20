@@ -1,6 +1,6 @@
 """H2 DEFINITIONS lens: defined-term bindings + term uses as surface seeds.
 
-Pro r5 Phase 4 (``notes_internal/pro_on_fi_theory_grammar5.txt`` §D2 lens
+Pro r5 Phase 4 ( §D2 lens
 contract, §D8 type sketch). This is the *adapter* that brings the existing H2
 recognizers — the BINDER (``defined_terms.py``) and the USE resolver
 (``term_use.py``) — into the Legal Surface Graph as typed seeds. It edits
@@ -36,7 +36,7 @@ fabricated offset.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping
+from collections.abc import Mapping
 
 from lawvm.core.legal_surface_lens import (
     SourceSurfaceBundle,

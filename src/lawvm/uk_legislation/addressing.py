@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import re
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePathStep
@@ -36,12 +36,12 @@ def _uk_eid_value(eid: Any) -> str | None:
 
 def _make_address(
     container: str,
-    section: Optional[str] = None,
-    part: Optional[str] = None,
-    chapter: Optional[str] = None,
-    subsection: Optional[str] = None,
-    item: Optional[str] = None,
-    special: Optional[FacetKind] = None,
+    section: str | None = None,
+    part: str | None = None,
+    chapter: str | None = None,
+    subsection: str | None = None,
+    item: str | None = None,
+    special: FacetKind | None = None,
 ) -> LegalAddress:
     """Build a LegalAddress from the flat-field style used by the UK parser."""
     path: list[TreePathStep] = []
@@ -80,7 +80,7 @@ def _addr_container(addr: LegalAddress) -> str:
     return uk_addr_container(addr)
 
 
-def _addr_field(addr: LegalAddress, kind: str) -> Optional[str]:
+def _addr_field(addr: LegalAddress, kind: str) -> str | None:
     """Return the label for the first path segment matching *kind*, or None."""
     for k, lbl in addr.path:
         if k == kind:
@@ -89,12 +89,12 @@ def _addr_field(addr: LegalAddress, kind: str) -> Optional[str]:
 
 
 class UKScheduleTargetLevels(NamedTuple):
-    paragraph: Optional[str]
-    subparagraph: Optional[str]
+    paragraph: str | None
+    subparagraph: str | None
     item_labels: list[str]
 
 
-def _addr_leaf_label(addr: LegalAddress) -> Optional[str]:
+def _addr_leaf_label(addr: LegalAddress) -> str | None:
     """Return the deepest meaningful label from a LegalAddress path."""
     for _kind, lbl in reversed(addr.path):
         if lbl:
@@ -102,7 +102,7 @@ def _addr_leaf_label(addr: LegalAddress) -> Optional[str]:
     return None
 
 
-def _addr_leaf_kind(addr: LegalAddress) -> Optional[str]:
+def _addr_leaf_kind(addr: LegalAddress) -> str | None:
     """Return the deepest path kind from a LegalAddress, if any."""
     if not addr.path:
         return None
@@ -134,7 +134,7 @@ def _looks_like_lettered_item_label(label: str) -> bool:
     return bool(re.fullmatch(r"[a-z]+", (label or "").strip(), re.I))
 
 
-def _canonicalize_schedule_paragraph_eid_label(label: Optional[str]) -> str:
+def _canonicalize_schedule_paragraph_eid_label(label: str | None) -> str:
     """Canonicalize schedule paragraph labels for exact eId lookup.
 
     UK schedule paragraph ids can surface as lower-case aliases like ``9a`` or
@@ -155,7 +155,7 @@ def _canonicalize_schedule_paragraph_eid_label(label: Optional[str]) -> str:
     return cleaned
 
 
-def _canonicalize_eid_tail_label(label: Optional[str]) -> str:
+def _canonicalize_eid_tail_label(label: str | None) -> str:
     """Canonicalize descendant eId suffixes without Romanizing letter labels."""
     raw = str(label or "").strip().replace("\u00a0", " ")
     if not raw:

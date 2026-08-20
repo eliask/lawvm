@@ -38,7 +38,7 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -58,7 +58,7 @@ from lawvm.tools._cli_output import json_safe
 # filter (case-insensitive) so the lookup is robust.
 
 
-def _parse_he_id_variants(raw: str) -> List[str]:
+def _parse_he_id_variants(raw: str) -> list[str]:
     """Return candidate he_id strings from a user-supplied identifier.
 
     Supports:
@@ -104,7 +104,7 @@ def _parse_he_id_variants(raw: str) -> List[str]:
     return [s]
 
 
-def _build_corpus_lookup_query(corpus_expr: str, candidates: List[str]) -> str:
+def _build_corpus_lookup_query(corpus_expr: str, candidates: list[str]) -> str:
     """Build a SQL query to find one corpus row matching any candidate he_id."""
     clauses = []
     for c in candidates:
@@ -133,59 +133,59 @@ class MinistryRef:
 @dataclass(frozen=True, slots=True)
 class AtomRow:
     atom_id: str
-    parent_atom_id: Optional[str]
+    parent_atom_id: str | None
     atom_type: str
     seq: int
-    num: Optional[str]
-    heading: Optional[str]
+    num: str | None
+    heading: str | None
     char_count: int
-    source_span_file: Optional[str]
+    source_span_file: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class LawRefRow:
-    source_provision_ref_str: Optional[str]
-    target_statute_id: Optional[str]
-    target_provision_ref_str: Optional[str]
-    cite_kind: Optional[str]
-    cite_confidence: Optional[str]
-    phrase_lemma: Optional[str]
+    source_provision_ref_str: str | None
+    target_statute_id: str | None
+    target_provision_ref_str: str | None
+    cite_kind: str | None
+    cite_confidence: str | None
+    phrase_lemma: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class ActorMentionRow:
-    source_statute_id: Optional[str]
-    source_provision_ref_str: Optional[str]
-    actor_canonical_id: Optional[str]
-    actor_canonical_show_as: Optional[str]
-    actor_phrase: Optional[str]
-    modal_kind: Optional[str]
-    resolution_confidence: Optional[str]
+    source_statute_id: str | None
+    source_provision_ref_str: str | None
+    actor_canonical_id: str | None
+    actor_canonical_show_as: str | None
+    actor_phrase: str | None
+    modal_kind: str | None
+    resolution_confidence: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class PoolMentionRow:
-    source_statute_id: Optional[str]
-    source_provision_ref_str: Optional[str]
-    pool_canonical_id: Optional[str]
-    quantity_phrase: Optional[str]
-    quantity_kind: Optional[str]
-    resolution_confidence: Optional[str]
-    numeric_value: Optional[float]
-    unit: Optional[str]
+    source_statute_id: str | None
+    source_provision_ref_str: str | None
+    pool_canonical_id: str | None
+    quantity_phrase: str | None
+    quantity_kind: str | None
+    resolution_confidence: str | None
+    numeric_value: float | None
+    unit: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class TelosSectionRow:
     statute_id: str
     section_key: str
-    purpose_text_snippet: Optional[str]
+    purpose_text_snippet: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class SignatureRow:
-    role: Optional[str]
-    person: Optional[str]
+    role: str | None
+    person: str | None
     signature_order: int
 
 
@@ -203,16 +203,16 @@ class ProposalBundle:
     ministry: MinistryRef
     structural_tier: str
     is_structured: bool
-    date_issued: Optional[str]
-    finlex_state: Optional[str]
-    atoms: List[AtomRow] = field(default_factory=list)
-    law_refs: List[LawRefRow] = field(default_factory=list)
-    actor_mentions: List[ActorMentionRow] = field(default_factory=list)
-    pool_mentions: List[PoolMentionRow] = field(default_factory=list)
-    telos_sections: List[TelosSectionRow] = field(default_factory=list)
-    signatures: List[SignatureRow] = field(default_factory=list)
-    replay_status: Optional[str] = None
-    warnings: List[str] = field(default_factory=list)
+    date_issued: str | None
+    finlex_state: str | None
+    atoms: list[AtomRow] = field(default_factory=list)
+    law_refs: list[LawRefRow] = field(default_factory=list)
+    actor_mentions: list[ActorMentionRow] = field(default_factory=list)
+    pool_mentions: list[PoolMentionRow] = field(default_factory=list)
+    telos_sections: list[TelosSectionRow] = field(default_factory=list)
+    signatures: list[SignatureRow] = field(default_factory=list)
+    replay_status: str | None = None
+    warnings: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -248,17 +248,17 @@ def _bundle_to_json(bundle: ProposalBundle) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _str_or_none(v: Any) -> Optional[str]:
+def _str_or_none(v: Any) -> str | None:
     if v is None:
         return None
     s = str(v).strip()
     return s if s else None
 
 
-def _extract_target_statute_ids(law_refs: List[LawRefRow]) -> List[str]:
+def _extract_target_statute_ids(law_refs: list[LawRefRow]) -> list[str]:
     """Deduplicate target statute IDs from law_refs, preserving insertion order."""
     seen: set[str] = set()
-    out: List[str] = []
+    out: list[str] = []
     for ref in law_refs:
         sid = ref.target_statute_id
         if sid and sid not in seen:
@@ -273,8 +273,8 @@ def _extract_target_statute_ids(law_refs: List[LawRefRow]) -> List[str]:
 
 
 def _query_corpus(
-    con: Any, corpus_expr: str, candidates: List[str]
-) -> Optional[Dict[str, Any]]:
+    con: Any, corpus_expr: str, candidates: list[str]
+) -> dict[str, Any] | None:
     """Fetch the corpus row for this HE.  Returns None if not found."""
     q = _build_corpus_lookup_query(corpus_expr, candidates)
     result = con.execute(q)
@@ -289,8 +289,8 @@ def _query_atoms(
     con: Any,
     atoms_expr: str,
     he_id: str,
-    limit: Optional[int],
-) -> List[AtomRow]:
+    limit: int | None,
+) -> list[AtomRow]:
     safe = he_id.replace("'", "''")
     limit_clause = f" LIMIT {limit}" if limit else ""
     q = (
@@ -321,8 +321,8 @@ def _query_law_refs(
     con: Any,
     refs_expr: str,
     he_id: str,
-    limit: Optional[int],
-) -> List[LawRefRow]:
+    limit: int | None,
+) -> list[LawRefRow]:
     safe = he_id.replace("'", "''")
     limit_clause = f" LIMIT {limit}" if limit else ""
     q = (
@@ -351,7 +351,7 @@ def _query_signatures(
     con: Any,
     sigs_expr: str,
     he_id: str,
-) -> List[SignatureRow]:
+) -> list[SignatureRow]:
     safe = he_id.replace("'", "''")
     q = (
         f"SELECT role, person, signature_order "
@@ -373,9 +373,9 @@ def _query_signatures(
 def _query_actors(
     con: Any,
     actors_expr: str,
-    target_statute_ids: List[str],
-    limit: Optional[int],
-) -> List[ActorMentionRow]:
+    target_statute_ids: list[str],
+    limit: int | None,
+) -> list[ActorMentionRow]:
     """Query actor mentions for the target statutes referenced by the HE."""
     if not target_statute_ids:
         return []
@@ -407,9 +407,9 @@ def _query_actors(
 def _query_pools(
     con: Any,
     pools_expr: str,
-    target_statute_ids: List[str],
-    limit: Optional[int],
-) -> List[PoolMentionRow]:
+    target_statute_ids: list[str],
+    limit: int | None,
+) -> list[PoolMentionRow]:
     """Query pool mentions for the target statutes referenced by the HE."""
     if not target_statute_ids:
         return []
@@ -442,9 +442,9 @@ def _query_pools(
 def _query_telos(
     con: Any,
     sections_expr: str,
-    target_statute_ids: List[str],
-    limit: Optional[int],
-) -> Optional[List[TelosSectionRow]]:
+    target_statute_ids: list[str],
+    limit: int | None,
+) -> list[TelosSectionRow] | None:
     """Query telos-flagged sections for the target statutes.
 
     Returns None if the is_purpose_section column is absent from the
@@ -483,8 +483,8 @@ def _query_telos(
 def _query_replay_status(
     con: Any,
     statutes_expr: str,
-    target_statute_ids: List[str],
-) -> Optional[List[tuple[Any, ...]]]:
+    target_statute_ids: list[str],
+) -> list[tuple[Any, ...]] | None:
     """Query replay status for the target statutes from statutes.parquet.
 
     Returns None on query error.  Returns [] if no rows match.
@@ -497,7 +497,7 @@ def _query_replay_status(
     col_check = con.execute(f"SELECT * FROM {statutes_expr} LIMIT 0")
     col_names = [d[0] for d in col_check.description]
     if "score" in col_names:
-        score_col: Optional[str] = "score"
+        score_col: str | None = "score"
     elif "similarity" in col_names:
         score_col = "similarity"
     else:
@@ -534,7 +534,7 @@ _NOT_STRUCTURED_TEMPLATE = (
 def assemble_bundle(
     *,
     he_id: str,
-    he_id_candidates: List[str],
+    he_id_candidates: list[str],
     include_atoms: bool,
     include_law_refs: bool,
     include_actors: bool,
@@ -543,7 +543,7 @@ def assemble_bundle(
     include_replay_status: bool,
     include_text: str,
     include_signatures: bool,
-    limit: Optional[int],
+    limit: int | None,
     he_data_dir: str,
     projections_data_dir: str,
 ) -> ProposalBundle:
@@ -632,7 +632,7 @@ def assemble_bundle(
     # --- Law refs (also fetched when needed for downstream target_statute_ids) ---
     need_law_refs_for_downstream = include_actors or include_pools or include_telos or include_replay_status
 
-    raw_law_refs: List[LawRefRow] = []
+    raw_law_refs: list[LawRefRow] = []
     if include_law_refs or need_law_refs_for_downstream:
         if not is_structured:
             if include_law_refs:
@@ -785,8 +785,8 @@ def assemble_bundle(
 
 def run_fi_proposal_bundle(
     *,
-    he_id: Optional[str],
-    branch_id: Optional[str],
+    he_id: str | None,
+    branch_id: str | None,
     include_atoms: bool,
     include_law_refs: bool,
     include_actors: bool,
@@ -796,7 +796,7 @@ def run_fi_proposal_bundle(
     include_text: str,
     include_signatures: bool,
     include_all: bool,
-    limit: Optional[int],
+    limit: int | None,
     he_data_dir: str,
     projections_data_dir: str,
     output_format: str,

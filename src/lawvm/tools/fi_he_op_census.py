@@ -6,7 +6,6 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 from lawvm.core.assessment_bundle import STRICT_EQUIVALENCE_SPEC_REF
 from lawvm.finland import he_seqA_slice as slice_mod
@@ -150,8 +149,8 @@ def verify_rx_cell_reliance_grade(bundle: dict, row: dict) -> None:
 def assess_slice(
     farchive_path: str,
     *,
-    emit_dir: Optional[Path] = None,
-    operation_overlay_dir: Optional[Path] = None,
+    emit_dir: Path | None = None,
+    operation_overlay_dir: Path | None = None,
     verify_rx: bool = True,
 ) -> SliceCensus:
     """Run the universal Sequence-A census over the frozen slice and aggregate every unit.

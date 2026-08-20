@@ -25,7 +25,6 @@ bridge becomes unnecessary and can be deleted.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import FacetKind
@@ -296,7 +295,7 @@ def _lower_insertion(node: SurfaceInsertion, verb: str) -> list[ParsedOp]:
 def _lower_back_ref(
     node: SurfaceBackRef,
     verb: str,
-    residuals_out: Optional[list[SurfaceLoweringResidual]] = None,
+    residuals_out: list[SurfaceLoweringResidual] | None = None,
 ) -> list[ParsedOp]:
     """Lower a SurfaceBackRef.
 
@@ -363,7 +362,7 @@ def _lower_heading_placement(node: SurfaceHeadingPlacement, verb: str) -> list[P
 def _lower_meta_clause(
     node: SurfaceMetaClause,
     _verb: str,
-    residuals_out: Optional[list[SurfaceLoweringResidual]] = None,
+    residuals_out: list[SurfaceLoweringResidual] | None = None,
 ) -> list[ParsedOp]:
     """Lower a SurfaceMetaClause.
 
@@ -384,7 +383,7 @@ def _lower_meta_clause(
 def _lower_text_amend(
     node: SurfaceTextAmend,
     _verb: str,
-    residuals_out: Optional[list[SurfaceLoweringResidual]] = None,
+    residuals_out: list[SurfaceLoweringResidual] | None = None,
 ) -> list[ParsedOp]:
     """Lower a SurfaceTextAmend.
 
@@ -405,7 +404,7 @@ def _lower_text_amend(
 def _lower_valio_ref(
     _node: SurfaceValiotsikkoRef,
     _verb: str,
-    residuals_out: Optional[list[SurfaceLoweringResidual]] = None,
+    residuals_out: list[SurfaceLoweringResidual] | None = None,
 ) -> list[ParsedOp]:
     """Lower a SurfaceValiotsikkoRef.
 
@@ -465,7 +464,7 @@ def _lower_descendant_coordination(
 def _lower_node(
     node: SurfaceNode,
     verb: str,
-    residuals_out: Optional[list[SurfaceLoweringResidual]] = None,
+    residuals_out: list[SurfaceLoweringResidual] | None = None,
 ) -> list[ParsedOp]:
     """Lower a single SurfaceNode to ParsedOps."""
     if isinstance(node, SurfaceTargetRef):
@@ -497,7 +496,7 @@ def _lower_node(
 
 def _lower_verb_group(
     vg: SurfaceVerbGroup,
-    residuals_out: Optional[list[SurfaceLoweringResidual]] = None,
+    residuals_out: list[SurfaceLoweringResidual] | None = None,
 ) -> list[ParsedOp]:
     """Lower a SurfaceVerbGroup to ParsedOps.
 
@@ -553,7 +552,7 @@ def _lower_verb_group(
 
 def lower_surface_clause_to_parsed_ops(
     clause: SurfaceClause,
-    residuals_out: Optional[list[SurfaceLoweringResidual]] = None,
+    residuals_out: list[SurfaceLoweringResidual] | None = None,
 ) -> list[ParsedOp]:
     """Lower a Phase 3 SurfaceClause to a flat list of ParsedOps.
 

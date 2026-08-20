@@ -18,7 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from enum import Enum, StrEnum
 import hashlib
-from typing import ClassVar, Iterable, Mapping, cast
+from typing import ClassVar, cast
+from collections.abc import Iterable, Mapping
 from xml.parsers import expat
 
 from lawvm.core.ir import IRNode

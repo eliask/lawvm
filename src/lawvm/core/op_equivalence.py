@@ -251,7 +251,6 @@ import hashlib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Tuple
 
 from lawvm.core.unicode_folds import CF_FORMAT_CPS, ZS_NON_ASCII_SPACE_CPS
 from lawvm.ingest.page_elements import dehyphenate
@@ -521,7 +520,7 @@ def non_masking_fold_set_fingerprint() -> str:
 
 def _canonicalize_text(
     text: str, profile: FoldProfile = DEFAULT_FOLD_PROFILE
-) -> Tuple[str, frozenset[EncodingFold]]:
+) -> tuple[str, frozenset[EncodingFold]]:
     """Fold the invisible/whitespace layer; report which classes materially fired.
 
     Order matters: ``dehyphenate`` first (fuse soft-hyphen line joins BEFORE the Cf
@@ -593,7 +592,7 @@ class TextEquivalence:
     """
 
     equal: bool
-    folds: Tuple[EncodingFold, ...]
+    folds: tuple[EncodingFold, ...]
     left_canon: str
     right_canon: str
 

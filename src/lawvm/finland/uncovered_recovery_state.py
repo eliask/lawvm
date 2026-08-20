@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, cast
+from typing import cast
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import OperationSource
@@ -194,17 +194,17 @@ class RecoveryState:
     """
 
     amendment_id: str
-    op_source: Optional[OperationSource]
-    findings_out: Optional[List[Finding]]
+    op_source: OperationSource | None
+    findings_out: list[Finding] | None
     guards: UncoveredRecoveryGuards
 
-    result: List[ResolvedOp] = field(default_factory=list)
-    audits: List[UncoveredCandidateAudit] = field(default_factory=list)
-    recovered_section_keys: Set[RecoveredSectionKey] = field(default_factory=set)
-    seen_recovery_findings: Set[RecoveryFindingKey] = field(default_factory=set)
-    seen_payload_binding_findings: Set[PayloadBindingFindingKey] = field(default_factory=set)
-    recorded_skip_keys: Set[UncoveredSkipKey] = field(default_factory=set)
-    chapter_payload_dispositions: Dict[str, Dict[str, int]] = field(default_factory=dict)
+    result: list[ResolvedOp] = field(default_factory=list)
+    audits: list[UncoveredCandidateAudit] = field(default_factory=list)
+    recovered_section_keys: set[RecoveredSectionKey] = field(default_factory=set)
+    seen_recovery_findings: set[RecoveryFindingKey] = field(default_factory=set)
+    seen_payload_binding_findings: set[PayloadBindingFindingKey] = field(default_factory=set)
+    recorded_skip_keys: set[UncoveredSkipKey] = field(default_factory=set)
+    chapter_payload_dispositions: dict[str, dict[str, int]] = field(default_factory=dict)
 
     def mark_covered(
         self,
@@ -230,8 +230,8 @@ class RecoveryState:
         self,
         reason: str,
         label: str,
-        amend_chapter_label: Optional[str],
-        amend_part_label: Optional[str] = None,
+        amend_chapter_label: str | None,
+        amend_part_label: str | None = None,
     ) -> None:
         """Record and de-duplicate a skipped-recovery finding plus audit row."""
         self.audits.append(

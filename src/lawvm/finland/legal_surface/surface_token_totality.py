@@ -67,7 +67,8 @@ replay/apply path.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Mapping
+from typing import TYPE_CHECKING
+from collections.abc import Mapping
 
 from lawvm.core.legal_surface_graph import LegalSurfaceGraph
 

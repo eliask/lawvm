@@ -32,7 +32,6 @@ import json
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
-from typing import Dict
 
 from lawvm.core.interlinks import INTERLINK_ROW_COLUMNS
 from lawvm.core.ir import IRNode
@@ -616,18 +615,18 @@ class SurfaceTextSpanPlacer:
 
     segments_by_date: dict[str, list[RenderedTextSegment]]
     known_locators: frozenset[str] | None = None
-    _cache: Dict[tuple[str, str], list[tuple[str, RenderedTextSegment, int]]] = (
+    _cache: dict[tuple[str, str], list[tuple[str, RenderedTextSegment, int]]] = (
         dataclasses.field(default_factory=dict)
     )
-    _segment_groups_cache: Dict[str, list[tuple[str, list[RenderedTextSegment]]]] = (
+    _segment_groups_cache: dict[str, list[tuple[str, list[RenderedTextSegment]]]] = (
         dataclasses.field(default_factory=dict)
     )
-    _surface_scan_groups_cache: Dict[
+    _surface_scan_groups_cache: dict[
         tuple[str, str],
         list[tuple[str, list[RenderedTextSegment], int]],
     ] = dataclasses.field(default_factory=dict)
     _locator_segment_index: dict[str, list[tuple[str, list[RenderedTextSegment]]]] | None = None
-    _token_segment_groups_cache: Dict[str, list[tuple[str, list[RenderedTextSegment]]]] = (
+    _token_segment_groups_cache: dict[str, list[tuple[str, list[RenderedTextSegment]]]] = (
         dataclasses.field(default_factory=dict)
     )
     _token_position_index: dict[str, list[tuple[int, int]]] | None = None

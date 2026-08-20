@@ -30,7 +30,8 @@ archives that already contain junk: it NEVER deletes (deletion via
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 
 # ISO 32000: a conforming PDF file begins with "%PDF-".  We match the shorter
 # "%PDF" prefix so a truncated-but-real header is still admitted; an HTTP-error

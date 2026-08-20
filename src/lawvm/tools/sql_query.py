@@ -15,7 +15,7 @@ import importlib
 import importlib.util
 import sys
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 
 class SqlQueryFailure(RuntimeError):
@@ -126,7 +126,7 @@ def _format_results(columns: list[str], rows: list[tuple[Any, ...]], max_width: 
 
 def run_sql(
     *,
-    query: Optional[str] = None,
+    query: str | None = None,
     data_dir: str = ".tmp/projections",
     output_format: str = "table",
 ) -> None:

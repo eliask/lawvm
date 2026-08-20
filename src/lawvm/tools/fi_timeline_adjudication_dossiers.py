@@ -12,7 +12,8 @@ from datetime import date
 from enum import StrEnum
 import json
 from pathlib import Path
-from typing import Final, Mapping
+from typing import Final
+from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, set_root

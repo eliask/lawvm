@@ -56,7 +56,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 import unicodedata
-from typing import Sequence
+from collections.abc import Sequence
 
 from lawvm.core.regex_safety import compile_classifier_regex
 

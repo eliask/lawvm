@@ -30,7 +30,7 @@ neither.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.mutation_events import MutationEvent

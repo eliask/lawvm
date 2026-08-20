@@ -43,7 +43,8 @@ returning text / dict, no side effects.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, Mapping
+from typing import Literal
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.legal_surface_graph import LegalSurfaceGraph

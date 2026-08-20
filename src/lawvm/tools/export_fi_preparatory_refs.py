@@ -17,7 +17,7 @@ Called from export_parquet:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.preparatory_reference import preparatory_reference_to_row
 
@@ -28,7 +28,7 @@ def _load_corpus_store() -> Any:
     return get_corpus_store()
 
 
-def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
+def _get_statute_xml(statute_id: str, store: Any) -> bytes | None:
     """Get XML bytes for a statute from the corpus store.
 
     Returns None if the statute is not available.
@@ -40,7 +40,7 @@ def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
 def _project_preparatory_refs_for_statute(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Project PreparatoryReference rows for one statute.
 
     Returns (ref_rows, diagnostic_rows).
@@ -56,7 +56,7 @@ def _project_preparatory_refs_for_statute(
     ref_rows = [preparatory_reference_to_row(r) for r in result.refs]
 
     # Emit diagnostics for audit trail
-    diag_rows: List[Dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
 
     for rej in result.rejected:
         diag_rows.append({
@@ -83,7 +83,7 @@ def _project_preparatory_refs_for_statute(
     return ref_rows, diag_rows
 
 
-def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
     from lawvm.tools.export_persistence import write_jsonl
 
     return write_jsonl(path, rows)
@@ -106,7 +106,7 @@ def _attach_compile_metadata(table: Any, compile_metadata: Any) -> Any:
 
 def _try_write_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     compile_metadata: Any = None,
 ) -> bool:
     """Try to write rows as Parquet with optional compile metadata. Returns True if ok."""
@@ -155,12 +155,12 @@ def _try_write_parquet(
 
 
 def export_fi_preparatory_refs(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    limit: Optional[int] = None,
-    compile_metadata: Optional[Any] = None,
+    limit: int | None = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Export fi_preparatory_refs.parquet projection for a corpus of Finnish statutes.

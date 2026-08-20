@@ -10,7 +10,7 @@ diagnostic surface only (TM-1B).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, Optional, cast
+from typing import Literal, cast
 
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
@@ -470,7 +470,7 @@ class TimelinePlanDependency:
     disposition: TimelinePlanDependencyDisposition
     cited: tuple[TimelinePlanOperationRef, ...] = ()
     source_statute: str = ""
-    target: Optional[LegalAddress] = None
+    target: LegalAddress | None = None
     effective: str = ""
     rule_id: str = ""
 

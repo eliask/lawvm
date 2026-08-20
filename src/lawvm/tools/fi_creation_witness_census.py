@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Sequence, cast
+from typing import ClassVar, cast
+from collections.abc import Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.occupancy import OccupancyAction, OccupancyClass

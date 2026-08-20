@@ -8,7 +8,7 @@ tree.
 from __future__ import annotations
 
 from dataclasses import replace as dc_replace
-from typing import NamedTuple, Optional, Protocol, cast
+from typing import NamedTuple, Protocol, cast
 
 from lawvm.core import tree_ops
 from lawvm.core.invariant_profiles import CORE_REPLAY_DELTA_MINIMAL_FAMILIES
@@ -64,7 +64,7 @@ class _InvariantReplaySelf(Protocol):
         root: IRNode,
         target_node: IRNode,
         path: tuple[int, ...] = (),
-    ) -> Optional[tuple[int, ...]]: ...
+    ) -> tuple[int, ...] | None: ...
 
     def _derive_target_eid(self, addr: LegalAddress) -> str: ...
 

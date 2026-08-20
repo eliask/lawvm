@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from lxml import etree as ET
 import re
-from typing import Any, Mapping, Optional, Sequence, assert_never
+from typing import Any, assert_never
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.quirks_disposition import coerce_quirks_disposition
@@ -41,7 +42,7 @@ from lawvm.uk_legislation.source_payload_helpers import (
 )
 
 
-def _extracted_tag(extracted_el: Optional[ET._Element]) -> str:
+def _extracted_tag(extracted_el: ET._Element | None) -> str:
     if extracted_el is None:
         return ""
     return extracted_el.tag.rsplit("}", 1)[-1]
@@ -54,8 +55,8 @@ def _effect_lowering_record_base(
     reason_code: str,
     reason: str,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     blocking: bool,
 ) -> dict[str, Any]:
     payload = diagnostic_detail(
@@ -110,16 +111,16 @@ def _effect_diagnostic(
 
 
 def _append_uk_effect_lowering_rejection(
-    rejections_out: Optional[list[dict[str, Any]]],
+    rejections_out: list[dict[str, Any]] | None,
     *,
     rule_id: str,
     family: str,
     reason_code: str,
     reason: str,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    detail: Optional[dict[str, Any]] = None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    detail: dict[str, Any] | None = None,
 ) -> None:
     """Append a phase-local UK effect lowering rejection when requested."""
     if rejections_out is None:
@@ -140,16 +141,16 @@ def _append_uk_effect_lowering_rejection(
 
 
 def _append_uk_effect_lowering_observation(
-    observations_out: Optional[list[dict[str, Any]]],
+    observations_out: list[dict[str, Any]] | None,
     *,
     rule_id: str,
     family: str,
     reason_code: str,
     reason: str,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    detail: Optional[dict[str, Any]] = None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    detail: dict[str, Any] | None = None,
 ) -> None:
     """Append a non-blocking phase-local UK effect lowering observation."""
     if observations_out is None:
@@ -221,7 +222,7 @@ def append_structural_no_ops_lowering_rejection(
     effect: UKEffectRecord,
     *,
     structural_for_replay: bool,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
     compile_recorded_lowering_rejection: bool,
 ) -> bool:
     if not structural_for_replay or lowering_rejections_out is None:
@@ -252,7 +253,7 @@ def append_source_pathology_filter_lowering_rejections(
     source_pathology: str,
     structural_for_replay: bool,
     compiled_ops: Sequence[LegalOperation],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     """Append blocking lowering records for source pathology filters.
 
@@ -326,7 +327,7 @@ def append_no_ops_lowering_rejections(
     effect: UKEffectRecord,
     *,
     structural_for_replay: bool,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
     compile_recorded_lowering_rejection: bool,
     applicability_mode: str = "effective_date_plus_feed_applied",
 ) -> bool:
@@ -562,13 +563,13 @@ def _lowering_record_rule_ids(rows: tuple[dict[str, Any], ...]) -> tuple[str, ..
 
 
 def append_manual_compile_frontier_diagnostic(
-    diagnostics_out: Optional[list[dict[str, Any]]],
+    diagnostics_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
     source_pathology: str,
     extracted_tag: str,
     extracted_text: str,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
     lowering_rejection_start_index: int,
     compiled_op_count: int,
     replay_applicable: bool,
@@ -716,7 +717,7 @@ def _needs_extended_source_list_preview(text: str) -> bool:
 
 
 def append_pit_date_filter_rejection(
-    diagnostics_out: Optional[list[dict[str, Any]]],
+    diagnostics_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
     effective_date: str,
@@ -739,7 +740,7 @@ def append_pit_date_filter_rejection(
 
 
 def append_prospective_pit_commencement_observation(
-    diagnostics_out: Optional[list[dict[str, Any]]],
+    diagnostics_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
     commencement_status: UKProspectiveCommencementStatus,
@@ -786,7 +787,7 @@ def append_prospective_pit_commencement_observation(
 
 
 def append_metadata_only_selection_rejection(
-    rejections_out: Optional[list[dict[str, Any]]],
+    rejections_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
 ) -> None:
@@ -806,7 +807,7 @@ def append_metadata_only_selection_rejection(
 
 
 def append_source_pathology_classified_diagnostic(
-    diagnostics_out: Optional[list[dict[str, Any]]],
+    diagnostics_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
     source_pathology: str,
@@ -832,7 +833,7 @@ def append_source_pathology_classified_diagnostic(
 
 
 def append_replay_applicability_filter_diagnostic(
-    diagnostics_out: Optional[list[dict[str, Any]]],
+    diagnostics_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
     compiled_ops: Sequence[LegalOperation],

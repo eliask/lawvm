@@ -37,7 +37,8 @@ from dataclasses import replace as _dc_replace
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 from functools import lru_cache
-from typing import Any, Iterable, List, Literal, Mapping, assert_never
+from typing import Any, Literal, assert_never
+from collections.abc import Iterable, Mapping
 
 from lxml import etree as LET
 
@@ -20351,7 +20352,7 @@ def _unique_byte_run_body_records(
 def _unique_byte_run_bodies(
     raw_bytes: bytes,
     candidate_clauses: Iterable[str] | None = None,
-) -> List[str]:
+) -> list[str]:
     """Return every element body that is a UNIQUE verbatim byte run of ``raw_bytes``."""
 
     return [
@@ -20437,7 +20438,7 @@ def _anchor_clause_texts(ops: Iterable[LegalOperation]) -> tuple[str, ...]:
     return tuple(clauses)
 
 
-def mint_us_source_anchors(ops: List[LegalOperation]) -> List[LegalOperation]:
+def mint_us_source_anchors(ops: list[LegalOperation]) -> list[LegalOperation]:
     """Stamp a TRUE per-element byte-span :class:`SourceAnchor` on every anchorable op.
 
     Final, uniform post-pass over an emitted op stream, run by

@@ -27,7 +27,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.source_document.ir import (
     AssuranceTier,
@@ -83,7 +83,7 @@ def _normalize_line(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def document_recurrence(simulacra: Sequence[PageSimulacrum]) -> Dict[str, int]:
+def document_recurrence(simulacra: Sequence[PageSimulacrum]) -> dict[str, int]:
     """Cross-PAGE count of each normalized top-level node text over the stack.
 
     A running header ("HE 1/2015 vp") repeats verbatim on page after page; a
@@ -92,7 +92,7 @@ def document_recurrence(simulacra: Sequence[PageSimulacrum]) -> Dict[str, int]:
     deterministic running-header witness the adjudicator corroborates a DROP
     against when Level-1 band/recurrence metadata is absent.
     """
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for p in simulacra:
         seen: set[str] = set()
         for node in p.nodes:
@@ -240,7 +240,7 @@ def _node_id(page_num: int, top_idx: int) -> str:
     return f"p{page_num}n{top_idx}"
 
 
-def _parse_node_id(token: str) -> Optional[Tuple[int, int]]:
+def _parse_node_id(token: str) -> tuple[int, int] | None:
     if not token.startswith("p") or "n" not in token:
         return None
     body = token[1:]
@@ -250,7 +250,7 @@ def _parse_node_id(token: str) -> Optional[Tuple[int, int]]:
     return None
 
 
-def _affordances(node: SourceDocumentNode) -> Tuple[str, ...]:
+def _affordances(node: SourceDocumentNode) -> tuple[str, ...]:
     """The deterministic affordances that INDEPENDENTLY fire on a node (Decision 4).
 
     ``affordance:margin_band`` — the node sits in the top/bottom margin band.
@@ -258,7 +258,7 @@ def _affordances(node: SourceDocumentNode) -> Tuple[str, ...]:
     Named producers so a claim over this node can be corroborated (→ MULTI_WITNESS).
     """
     meta = decode_metadata(node.attrs)
-    fired: List[str] = []
+    fired: list[str] = []
     if meta.band in ("top", "bottom"):
         fired.append("affordance:margin_band")
     if meta.band_count is not None and meta.band_count >= _RECURRENCE_THRESHOLD:
@@ -268,7 +268,7 @@ def _affordances(node: SourceDocumentNode) -> Tuple[str, ...]:
 
 def _render_block(page_num: int, top_idx: int, node: SourceDocumentNode) -> str:
     meta = decode_metadata(node.attrs)
-    hints: List[str] = [f"kind={node.kind}"]
+    hints: list[str] = [f"kind={node.kind}"]
     if meta.band is not None:
         hints.append(f"band={meta.band}")
     if meta.band_count is not None:
@@ -291,7 +291,7 @@ def _render_block(page_num: int, top_idx: int, node: SourceDocumentNode) -> str:
 
 
 def _render_window(pages: Sequence[PageSimulacrum]) -> str:
-    parts: List[str] = []
+    parts: list[str] = []
     for p in pages:
         parts.append(f"--- page {p.page_num} ---")
         for top_idx, node in enumerate(p.nodes):
@@ -305,15 +305,15 @@ def _render_window(pages: Sequence[PageSimulacrum]) -> str:
 
 
 def _tier_for(
-    refs: Sequence[SpanRef], sim_by_page: Dict[int, PageSimulacrum]
-) -> Tuple[AssuranceTier, Tuple[str, ...]]:
+    refs: Sequence[SpanRef], sim_by_page: dict[int, PageSimulacrum]
+) -> tuple[AssuranceTier, tuple[str, ...]]:
     """Tier + corroborating producers for a claim over ``refs`` (Decision 4).
 
     ``MULTI_WITNESS_ADJUDICATED`` iff a deterministic affordance INDEPENDENTLY
     fires on ANY targeted node (the model + affordance agree); else
     ``SINGLE_WITNESS``. Producers always include the adjudicator itself.
     """
-    producers: List[str] = [_ADJUDICATOR_ID]
+    producers: list[str] = [_ADJUDICATOR_ID]
     fired = False
     for ref in refs:
         page = sim_by_page.get(ref.page_num)
@@ -331,8 +331,8 @@ def _tier_for(
 
 
 def _resolve_local(
-    ref: SpanRef, sim_by_page: Dict[int, PageSimulacrum]
-) -> Optional[SourceDocumentNode]:
+    ref: SpanRef, sim_by_page: dict[int, PageSimulacrum]
+) -> SourceDocumentNode | None:
     """Resolve a top-level ``SpanRef`` to its window node (None if out of range)."""
     page = sim_by_page.get(ref.page_num)
     if page is None or not ref.node_path or ref.node_path[0] >= len(page.nodes):
@@ -342,7 +342,7 @@ def _resolve_local(
 
 def _rejoin_is_structurally_safe(
     refs: Sequence[SpanRef],
-    sim_by_page: Dict[int, PageSimulacrum],
+    sim_by_page: dict[int, PageSimulacrum],
     recurrence: Mapping[str, int],
 ) -> bool:
     """Is a REJOIN structurally safe — a genuine seam-split, no HEADING/chrome folded in?
@@ -366,7 +366,7 @@ def _rejoin_is_structurally_safe(
     """
     from lawvm.core.source_document.composition import DefaultContinuationJudge
 
-    nodes: List[SourceDocumentNode] = []
+    nodes: list[SourceDocumentNode] = []
     for r in refs:
         node = _resolve_local(r, sim_by_page)
         if node is None:
@@ -415,8 +415,8 @@ def _near_duplicate(a: str, b: str) -> bool:
 def parse_window_reply(
     content: str,
     pages: Sequence[PageSimulacrum],
-    recurrence: Optional[Mapping[str, int]] = None,
-) -> Tuple[List[DeFacsimileClaim], bool]:
+    recurrence: Mapping[str, int] | None = None,
+) -> tuple[list[DeFacsimileClaim], bool]:
     """Parse a window's LINE reply into claims. Returns (claims, pathological).
 
     Ids resolve back to ``SpanRef``s over the window's pages; an id the model
@@ -443,21 +443,21 @@ def parse_window_reply(
         (p.page_num, i) for p in pages for i in range(len(p.nodes))
     }
 
-    def _ref(token: str) -> Optional[SpanRef]:
+    def _ref(token: str) -> SpanRef | None:
         key = _parse_node_id(token)
         if key is None or key not in valid_keys:
             return None
         return SpanRef(key[0], (key[1],))
 
-    claims: List[DeFacsimileClaim] = []
+    claims: list[DeFacsimileClaim] = []
     for raw in content.splitlines():
         line = raw.strip()
         if not line:
             continue
         toks = line.split()
         op = toks[0].upper()
-        absorb: List[SpanRef] = []
-        body_toks: List[str] = []
+        absorb: list[SpanRef] = []
+        body_toks: list[str] = []
         for t in toks[1:]:
             if t.startswith("absorb="):
                 a = _ref(t[len("absorb="):])
@@ -590,7 +590,7 @@ def parse_window_reply(
 class WindowResult:
     """One seam window's adjudication outcome (claims + provenance flags)."""
 
-    claims: Tuple[DeFacsimileClaim, ...]
+    claims: tuple[DeFacsimileClaim, ...]
     pathological: bool
     truncated: bool
 
@@ -604,8 +604,8 @@ class RegionResult:
     circular import with ``blackboard`` (which imports this module's adjudicator).
     """
 
-    claims: Tuple[DeFacsimileClaim, ...]
-    affordances: Tuple[object, ...]
+    claims: tuple[DeFacsimileClaim, ...]
+    affordances: tuple[object, ...]
     truncated: bool
 
 
@@ -623,7 +623,7 @@ class DeFacsimileAdjudicator:
         self,
         *,
         base_url: str = DEFAULT_BASE_URL,
-        model: Optional[str] = None,
+        model: str | None = None,
         temperature: float = 0.0,
         max_tokens: int = _MAX_TOKENS,
         timeout: float = 300.0,
@@ -633,7 +633,7 @@ class DeFacsimileAdjudicator:
         self._temperature = temperature
         self._max_tokens = max_tokens
         self._timeout = timeout
-        self._last_finish_reason: Optional[str] = None
+        self._last_finish_reason: str | None = None
 
     @property
     def adjudicator_id(self) -> str:
@@ -660,7 +660,7 @@ class DeFacsimileAdjudicator:
             pass
         return "qwen"
 
-    def _payload(self, system: str, user: str) -> Dict[str, object]:
+    def _payload(self, system: str, user: str) -> dict[str, object]:
         return {
             "model": self._resolve_model(),
             "messages": [
@@ -719,7 +719,7 @@ class DeFacsimileAdjudicator:
     def adjudicate_window(
         self,
         pages: Sequence[PageSimulacrum],
-        recurrence: Optional[Mapping[str, int]] = None,
+        recurrence: Mapping[str, int] | None = None,
     ) -> WindowResult:
         """Adjudicate ONE seam window → claims (fallback on truncation / loop).
 
@@ -773,7 +773,7 @@ class DeFacsimileAdjudicator:
 
         recurrence = document_recurrence(window)
         win_id = "+".join(str(p.page_num) for p in window)
-        context_lines: List[str] = []
+        context_lines: list[str] = []
         if region_notes:
             context_lines.append("PRIOR NOTES on this region:")
             context_lines.extend(f"  {n}" for n in region_notes)
@@ -802,8 +802,8 @@ class DeFacsimileAdjudicator:
         # Split the reply: affordance CONTROL lines (VIEW/EXPAND/NOTE/…) are lifted
         # out; the residual op lines go to the conservative claim parser. A line is
         # a control line iff its verb is a known affordance verb.
-        control: List[object] = []
-        op_lines: List[str] = []
+        control: list[object] = []
+        op_lines: list[str] = []
         for raw in content.splitlines():
             req = parse_affordance_line(raw)
             if req is not None:
@@ -835,14 +835,14 @@ class DeFacsimileAdjudicator:
         # whole stack so a DROP in any window is corroborated against the full
         # document, not just its 2-page window.
         recurrence = document_recurrence(pages)
-        windows: List[List[PageSimulacrum]]
+        windows: list[list[PageSimulacrum]]
         if len(pages) <= 1:
             windows = [pages] if pages else []
         else:
             windows = [pages[i : i + 2] for i in range(len(pages) - 1)]
 
-        merged: List[DeFacsimileClaim] = []
-        owned: set[Tuple[int, Tuple[int, ...]]] = set()
+        merged: list[DeFacsimileClaim] = []
+        owned: set[tuple[int, tuple[int, ...]]] = set()
         for win in windows:
             result = self.adjudicate_window(win, recurrence)
             for claim in result.claims:
@@ -858,9 +858,9 @@ class DeFacsimileAdjudicator:
     def _propagate_confirmed_chrome_drops(
         self,
         pages: Sequence[PageSimulacrum],
-        claims: List[DeFacsimileClaim],
+        claims: list[DeFacsimileClaim],
         recurrence: Mapping[str, int],
-    ) -> List[DeFacsimileClaim]:
+    ) -> list[DeFacsimileClaim]:
         """Extend the model's OWN chrome drops to every recurrence of that line.
 
         A running header the model DROPs on some page (e.g. "HE 1/2015 vp" on p2/p3)
@@ -900,12 +900,12 @@ class DeFacsimileAdjudicator:
             return bool(stripped) and _normalize_line(stripped) in dropped_norms
 
         # Every node already owned by a claim (its (page, path) key).
-        owned: set[Tuple[int, Tuple[int, ...]]] = set()
+        owned: set[tuple[int, tuple[int, ...]]] = set()
         for c in claims:
             for r in (*c.targets, *c.absorbed):
                 owned.add((r.page_num, r.node_path))
 
-        out: List[DeFacsimileClaim] = []
+        out: list[DeFacsimileClaim] = []
         for c in claims:
             # Upgrade a KEEP of a confirmed recurring header to a DROP.
             if (

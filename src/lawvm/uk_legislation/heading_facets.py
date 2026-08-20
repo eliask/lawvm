@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
@@ -233,7 +233,7 @@ def _mixed_heading_structural_insert_ref(ref: str, *, action: str) -> str:
     return structural_ref
 
 
-def _heading_facet_append_fragment(extracted_text: Optional[str]) -> Optional[dict[str, Any]]:
+def _heading_facet_append_fragment(extracted_text: str | None) -> dict[str, Any] | None:
     for fragment in parse_fragment_substitution(extracted_text or ""):
         if str(fragment.get("original") or "") == "TEXT_FROM__TO_END":
             replacement = str(fragment.get("replacement") or "")
@@ -256,7 +256,7 @@ def _heading_facet_append_fragment(extracted_text: Optional[str]) -> Optional[di
     return None
 
 
-def _heading_facet_after_anchor_insert_fragment(extracted_text: Optional[str]) -> Optional[dict[str, Any]]:
+def _heading_facet_after_anchor_insert_fragment(extracted_text: str | None) -> dict[str, Any] | None:
     """Return a bounded heading/title insertion after an explicit quoted anchor."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -282,7 +282,7 @@ def _heading_facet_after_anchor_insert_fragment(extracted_text: Optional[str]) -
     }
 
 
-def _heading_facet_insert_fragment(extracted_text: Optional[str]) -> Optional[dict[str, Any]]:
+def _heading_facet_insert_fragment(extracted_text: str | None) -> dict[str, Any] | None:
     """Return supported heading/title/sidenote insertion fragments."""
     append_fragment = _heading_facet_append_fragment(extracted_text)
     if append_fragment is not None:
@@ -305,8 +305,8 @@ def _heading_facet_insert_fragment(extracted_text: Optional[str]) -> Optional[di
 
 
 def _crossheading_inline_insert_fragment(
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Recognize an existing cross-heading text insertion.
 
     A cross-heading-only effect is otherwise a structural-wrapper operation and
@@ -378,8 +378,8 @@ def _is_target_local_heading_anchor_insert(text: str) -> bool:
 
 
 def _crossheading_structural_insert_fragment(
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Recognize a new cross-heading inserted before an existing provision.
 
     This is deliberately narrower than the existing-heading text-facet parser:
@@ -411,10 +411,10 @@ def _crossheading_structural_insert_fragment(
 
 def _source_explicit_heading_facet_word_patch_supported(
     effect_type: str,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     *,
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
 ) -> bool:
     """Return True when source text itself targets a heading/title/sidenote facet."""
     text = " ".join((extracted_text or "").split()).strip()
@@ -435,7 +435,7 @@ def _source_explicit_heading_facet_word_patch_supported(
     )
 
 
-def _heading_facet_full_replacement_fragment(extracted_text: Optional[str]) -> Optional[dict[str, Any]]:
+def _heading_facet_full_replacement_fragment(extracted_text: str | None) -> dict[str, Any] | None:
     """Return an explicit full heading/title/sidenote replacement fragment."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -481,9 +481,9 @@ def _heading_facet_full_replacement_fragment(extracted_text: Optional[str]) -> O
 
 def _heading_facet_source_parent_full_replacement_fragment(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-) -> Optional[dict[str, Any]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+) -> dict[str, Any] | None:
     """Return a heading replacement carried by the parent source instruction."""
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     if not ancestors:
@@ -503,10 +503,10 @@ def _heading_facet_source_parent_full_replacement_fragment(
 
 def _is_heading_facet_word_patch_supported(
     effect_type: str,
-    extracted_text: Optional[str] = None,
+    extracted_text: str | None = None,
     *,
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
 ) -> bool:
     """Return whether a UK heading-facet effect can carry an explicit text patch."""
     normalized = " ".join((effect_type or "").lower().split())
@@ -610,7 +610,7 @@ _UK_REPLAY_CROSSHEADING_AND_STRUCTURAL_REPEAL_UNRESOLVED_RULE_ID = (
 
 def _single_normalized_text_patch_fragment(
     fragments: list[dict[str, str]],
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     normalized: dict[tuple[str, str], dict[str, str]] = {}
     for fragment in fragments:
         original = str(fragment.get("original") or "").strip()
@@ -626,7 +626,7 @@ def _single_normalized_text_patch_fragment(
     return next(iter(normalized.values()))
 
 
-def _crossheading_before_anchor_replacement_text(extracted_text: Optional[str]) -> Optional[str]:
+def _crossheading_before_anchor_replacement_text(extracted_text: str | None) -> str | None:
     """Return explicit replacement text for ``heading before paragraph X`` cross-heading claims."""
     text = " ".join((extracted_text or "").split())
     if not text:
@@ -647,7 +647,7 @@ def _crossheading_before_anchor_replacement_text(extracted_text: Optional[str]) 
     return replacement or None
 
 
-def _crossheading_target_replacement_text(extracted_text: Optional[str]) -> Optional[str]:
+def _crossheading_target_replacement_text(extracted_text: str | None) -> str | None:
     """Return explicit replacement text for a source-owned cross-heading target."""
     text = " ".join((extracted_text or "").split())
     if not text:
@@ -667,7 +667,7 @@ def _crossheading_target_replacement_text(extracted_text: Optional[str]) -> Opti
     return replacement or None
 
 
-def _crossheading_before_anchor_text_patch_fragment(extracted_text: Optional[str]) -> Optional[dict[str, str]]:
+def _crossheading_before_anchor_text_patch_fragment(extracted_text: str | None) -> dict[str, str] | None:
     """Return a quoted text patch for ``cross-heading before section X`` claims."""
     text = " ".join((extracted_text or "").split())
     if not text:
@@ -689,9 +689,9 @@ def _crossheading_before_anchor_text_patch_fragment(extracted_text: Optional[str
 
 
 def _crossheading_metadata_target_deictic_text_patch_fragment(
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Return a crossheading text patch for ``before that paragraph`` shapes.
 
     The deictic anchor is admissible only because the effect metadata already
@@ -725,9 +725,9 @@ def _crossheading_and_structural_repeal_selector(
     *,
     affected_ref: str,
     effect_type: str,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Return an explicit selector for ``paragraph X and the heading above it`` repeals."""
     if not _is_crossheading_ref(affected_ref):
         return None

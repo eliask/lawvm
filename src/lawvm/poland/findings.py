@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
+from collections.abc import Iterable
 
 
 POLAND_FINDINGS_SCHEMA = "lawvm.poland.findings.v1"

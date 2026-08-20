@@ -27,7 +27,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, List, Mapping, Optional
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,
@@ -932,7 +933,7 @@ def build_archived_work_dry_run_repeal(
     work_id: str,
     *,
     scope: str = NZ_DRY_RUN_SCOPE_COMPLETE_SET,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> NZDryRunReport:
     """Build the dry-run repeal report for one archived NZ work.
 
@@ -967,7 +968,7 @@ def build_dry_run_repeal(
     work_id: str,
     preflight: NZEffectCandidatePreflightReport,
     scope: str = NZ_DRY_RUN_SCOPE_COMPLETE_SET,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> NZDryRunReport:
     """Build a dry-run report for one archived NZ work.
 
@@ -1108,7 +1109,7 @@ def _build_dry_run_text_replace(
     work_id: str,
     preflight: NZEffectCandidatePreflightReport,
     scope: str,
-    findings_out: List[Finding],
+    findings_out: list[Finding],
 ) -> NZDryRunReport:
     """Dry-run the ready single-occurrence text-substitution operations of a work.
 
@@ -1412,7 +1413,7 @@ def _dry_run_one_repeal(
     row: NZCanonicalEffectCandidateRow,
     operation: LegalOperation,
     parsed_cache: dict[str, NZSourceDocument | None],
-    findings_out: List[Finding],
+    findings_out: list[Finding],
     *,
     document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
@@ -1595,7 +1596,7 @@ def _dry_run_one_text_replace(
     operation: LegalOperation,
     parsed_cache: dict[str, NZSourceDocument | None],
     amendment_census: frozenset[tuple[str, str]] = frozenset(),
-    findings_out: List[Finding] | None = None,
+    findings_out: list[Finding] | None = None,
     *,
     document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
@@ -2068,7 +2069,7 @@ def build_archived_work_dry_run_replace(
     db_path: Path,
     work_id: str,
     *,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> NZDryRunReport:
     """Build the structural whole-provision replace dry-run report for one work.
 
@@ -2100,7 +2101,7 @@ def build_dry_run_replace(
     *,
     work_id: str,
     surface: Any,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> NZDryRunReport:
     """Build the structural-replace report from an operation surface + archive."""
 
@@ -2261,7 +2262,7 @@ def _dry_run_one_replace(
     parsed_cache: dict[str, NZSourceDocument | None],
     amending_root_cache: dict[str, Any],
     amendment_census: frozenset[tuple[str, str]],
-    findings_out: List[Finding],
+    findings_out: list[Finding],
     *,
     document_index_cache: dict[int, _NZDryRunDocumentIndex] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
@@ -2661,7 +2662,7 @@ def build_archived_work_dry_run_insert(
     db_path: Path,
     work_id: str,
     *,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> NZDryRunReport:
     """Build the structural whole-provision insert dry-run report for one work."""
 
@@ -2685,7 +2686,7 @@ def build_dry_run_insert(
     *,
     work_id: str,
     surface: Any,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> NZDryRunReport:
     """Build the structural-insert report from an operation surface + archive."""
 
@@ -3071,7 +3072,7 @@ def _dry_run_one_insert(
     amending_root_cache: dict[str, Any],
     block_member_labels: Mapping[tuple[tuple[str, ...], str], frozenset[str]] | None = None,
     amendment_census: frozenset[tuple[str, str]] = frozenset(),
-    findings_out: List[Finding] | None = None,
+    findings_out: list[Finding] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = f"nz:{work_id}:{row.row_id}:insert"
     target_address = row.target_address_candidate.address or row.amended_provision
@@ -4623,7 +4624,7 @@ def _amending_act_root(
     cache: dict[str, Any],
     *,
     op_id: str | None = None,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> Any:
     if amending_work_id in cache:
         return cache[amending_work_id]

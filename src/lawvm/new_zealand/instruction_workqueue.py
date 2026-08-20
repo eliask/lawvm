@@ -13,7 +13,8 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Iterable, assert_never
+from typing import Any, assert_never
+from collections.abc import Iterable
 
 from lawvm.core.evidence_contracts import CorpusOperationEvidenceRow, CorpusRowStatus
 from lawvm.core.target_resolution import (

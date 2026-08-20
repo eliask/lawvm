@@ -84,7 +84,8 @@ import argparse
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
+from typing import Any, Protocol
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.source_document.adjudication import assurance_for
 from lawvm.core.source_document.extraction import SourceManifestation
@@ -113,13 +114,13 @@ _HE_MIN_XML_CHARS = 2000
 # NO ``.pdf`` / ``media`` reference; a non-gold XML (a stub that points OUT to source
 # media) carries several. HE golds have pdf-refs == 0 — so any ``.pdf``/``media``
 # token in the raw XML disqualifies the pair.
-_NON_GOLD_XML_MARKERS: Tuple[bytes, ...] = (b".pdf", b"media")
+_NON_GOLD_XML_MARKERS: tuple[bytes, ...] = (b".pdf", b"media")
 
 # The producers this harness knows how to build, in a stable order. Combos are
 # 2-tuples (primary, secondary) unioned per page. Kept as names so --dry-run can
 # report the plan without importing a backend.
-_SINGLE_PRODUCERS: Tuple[str, ...] = ("geom", "vision", "docling", "nemotron")
-_COMBOS: Tuple[Tuple[str, str], ...] = (("geom", "vision"), ("docling", "vision"))
+_SINGLE_PRODUCERS: tuple[str, ...] = ("geom", "vision", "docling", "nemotron")
+_COMBOS: tuple[tuple[str, str], ...] = (("geom", "vision"), ("docling", "vision"))
 
 
 # --------------------------------------------------------------------------- #
@@ -163,8 +164,8 @@ def enumerate_he_pairs(
     *,
     lang: str = "fin",
     min_xml_chars: int = _HE_MIN_XML_CHARS,
-    limit: Optional[int] = None,
-) -> List[PdfXmlPair]:
+    limit: int | None = None,
+) -> list[PdfXmlPair]:
     """HE government-proposal ``main.pdf`` <-> ``main.xml`` pairs (born-digital prose).
 
     Deterministically sorted by locator; ``lang`` selects the language segment
@@ -179,7 +180,7 @@ def enumerate_he_pairs(
         locs = list(fa.locators())
         present = frozenset(locs)
         seg = f"/{lang}@"
-        out: List[PdfXmlPair] = []
+        out: list[PdfXmlPair] = []
         for loc in sorted(locs):
             if not loc.endswith(_HE_PDF_SUFFIX):
                 continue
@@ -205,8 +206,8 @@ def enumerate_pairs(
     *,
     he_farchive: str = _HE_FARCHIVE_DEFAULT,
     lang: str = "fin",
-    limit: Optional[int] = None,
-) -> List[PdfXmlPair]:
+    limit: int | None = None,
+) -> list[PdfXmlPair]:
     """The clean-gold pair enumeration (HE only)."""
     return enumerate_he_pairs(he_farchive, lang=lang, limit=limit)
 
@@ -216,7 +217,7 @@ def enumerate_pairs(
 # --------------------------------------------------------------------------- #
 
 
-def numeric_recall_precision(gold: str, hyp: str) -> Tuple[float, float]:
+def numeric_recall_precision(gold: str, hyp: str) -> tuple[float, float]:
     """NUMERIC-exact (recall, precision) over the protected token MULTISET.
 
     Reuses ``defacsimile._numeric_tokens`` (the production §-ref/euro/date grabber).
@@ -254,12 +255,12 @@ class Level1Producer(Protocol):
 
     def reconstruct_pages(
         self, manifestation: SourceManifestation, pages: Sequence[Any]
-    ) -> List[str]: ...
+    ) -> list[str]: ...
 
 
 def _flatten_node_text(node: Any) -> str:
     """Depth-first reading text of any ``.text``/``.children`` node tree."""
-    parts: List[str] = []
+    parts: list[str] = []
 
     def _walk(n: Any) -> None:
         t = getattr(n, "text", "")
@@ -283,13 +284,13 @@ class GeomProducer:
 
     def reconstruct_pages(
         self, manifestation: SourceManifestation, pages: Sequence[Any]
-    ) -> List[str]:
+    ) -> list[str]:
         from lawvm.ingest.born_digital import born_digital_page, page_is_born_digital
         from lawvm.ingest.page_level import band_recurrence_map
 
         recurrence = band_recurrence_map(list(pages))
         total = len(pages)
-        out: List[str] = []
+        out: list[str] = []
         for i, pe in enumerate(pages):
             if not page_is_born_digital(pe):
                 out.append("")
@@ -318,14 +319,14 @@ class VisionProducer:
 
     def reconstruct_pages(
         self, manifestation: SourceManifestation, pages: Sequence[Any]
-    ) -> List[str]:
+    ) -> list[str]:
         from lawvm.ingest.llm_backends.vision_producer import (
             VisionProducerFailure,
             VisionProducerTruncated,
         )
 
         producer = self._producer()
-        out: List[str] = []
+        out: list[str] = []
         for i, pe in enumerate(pages):
             page_num = i + 1
             # Tag every model call so the ledger attributes it to this pdf/lane/page.
@@ -361,9 +362,9 @@ class DoclingProducer:
 
     def reconstruct_pages(
         self, manifestation: SourceManifestation, pages: Sequence[Any]
-    ) -> List[str]:
+    ) -> list[str]:
         producer = self._producer()
-        out: List[str] = []
+        out: list[str] = []
         for i in range(len(pages)):
             nodes = producer.propose_page(manifestation, i + 1)
             out.append("\n".join(_flatten_node_text(n) for n in nodes))
@@ -386,11 +387,11 @@ class NemotronProducer:
 
     def reconstruct_pages(
         self, manifestation: SourceManifestation, pages: Sequence[Any]
-    ) -> List[str]:
+    ) -> list[str]:
         from lawvm.ingest.llm_backends.nemotron_client import NemotronParseFailure
 
         producer = self._producer()
-        out: List[str] = []
+        out: list[str] = []
         for i in range(len(pages)):
             try:
                 assertions = producer.propose_page(manifestation, i + 1)
@@ -421,21 +422,21 @@ class ComboProducer:
 
     def reconstruct_pages(
         self, manifestation: SourceManifestation, pages: Sequence[Any]
-    ) -> List[str]:
+    ) -> list[str]:
         a = self.primary.reconstruct_pages(manifestation, pages)
         b = self.secondary.reconstruct_pages(manifestation, pages)
-        out: List[str] = []
+        out: list[str] = []
         for pa, pb in zip(a, b, strict=False):
             out.append(pa if pa.strip() else pb)
         return out
 
     def corroboration(
         self, manifestation: SourceManifestation, pages: Sequence[Any]
-    ) -> Tuple[List[str], int]:
+    ) -> tuple[list[str], int]:
         """Return (per-page union text, count of 2-witness pages)."""
         a = self.primary.reconstruct_pages(manifestation, pages)
         b = self.secondary.reconstruct_pages(manifestation, pages)
-        out: List[str] = []
+        out: list[str] = []
         both = 0
         for pa, pb in zip(a, b, strict=False):
             if pa.strip() and pb.strip():
@@ -446,15 +447,15 @@ class ComboProducer:
 
 def build_producers(
     *, base_url: str = "http://127.0.0.1:8080"
-) -> Dict[str, Level1Producer]:
+) -> dict[str, Level1Producer]:
     """Instantiate every single producer + planned combo, keyed by name."""
-    singles: Dict[str, Level1Producer] = {
+    singles: dict[str, Level1Producer] = {
         "geom": GeomProducer(),
         "vision": VisionProducer(base_url=base_url),
         "docling": DoclingProducer(),
         "nemotron": NemotronProducer(),
     }
-    producers: Dict[str, Level1Producer] = dict(singles)
+    producers: dict[str, Level1Producer] = dict(singles)
     for pri, sec in _COMBOS:
         name = f"{pri}+{sec}"
         producers[name] = ComboProducer(
@@ -488,15 +489,15 @@ class ProducerScore:
     total_tokens: int = 0
     model_wall_s: float = 0.0
     producer_wall_s: float = 0.0
-    detail: Optional[str] = None
-    failure: Optional["ProducerFailure"] = None
+    detail: str | None = None
+    failure: "ProducerFailure" | None = None
 
     @property
     def tokens_per_1k(self) -> float:
         return self.total_tokens / 1000.0
 
     @property
-    def coverage_per_1k_tokens(self) -> Optional[float]:
+    def coverage_per_1k_tokens(self) -> float | None:
         """Faithfulness (word-coverage) per 1k model tokens — ``None`` if free.
 
         A deterministic producer spends ZERO tokens, so its efficiency is unbounded
@@ -531,7 +532,7 @@ class ProducerFailure:
         }
 
 
-def _score_text(gold: str, pages: Sequence[str]) -> Tuple[float, float, float, float, int, int]:
+def _score_text(gold: str, pages: Sequence[str]) -> tuple[float, float, float, float, int, int]:
     """(numeric_recall, numeric_precision, wer, word_coverage, chars, pages_with_content)."""
     non_empty = [p for p in pages if p.strip()]
     text = "\n".join(non_empty)
@@ -616,16 +617,16 @@ class PdfProducerReport:
     """All producers' scores on one PDF + its vision-appraised dominant page-kind."""
 
     pdf_locator: str
-    xml_locator: Optional[str]
+    xml_locator: str | None
     stratum: str
     pair_status: str  # "compared" | "failed"
     dominant_kind: str = "unappraised"
-    page_kinds: Dict[str, int] = field(default_factory=dict)
-    scores: Tuple[ProducerScore, ...] = ()
-    detail: Optional[str] = None
+    page_kinds: dict[str, int] = field(default_factory=dict)
+    scores: tuple[ProducerScore, ...] = ()
+    detail: str | None = None
 
 
-def _load_pages(manifestation: SourceManifestation, max_pages: int) -> List[Any]:
+def _load_pages(manifestation: SourceManifestation, max_pages: int) -> list[Any]:
     """Per-page ``PageElements`` (single-flighted under the systemic pdfium lock)."""
     import importlib
 
@@ -633,7 +634,7 @@ def _load_pages(manifestation: SourceManifestation, max_pages: int) -> List[Any]
     from lawvm.ingest.visual import PDFIUM_LOCK
 
     producer = PageElementProducer()
-    pages: List[Any] = []
+    pages: list[Any] = []
     with PDFIUM_LOCK:
         pdfium = importlib.import_module("pypdfium2")
         doc = pdfium.PdfDocument(manifestation.source_bytes)
@@ -648,7 +649,7 @@ def _load_pages(manifestation: SourceManifestation, max_pages: int) -> List[Any]
 
 def _appraise_pages(
     manifestation: SourceManifestation, pages: Sequence[Any], base_url: str
-) -> Tuple[str, Dict[str, int]]:
+) -> tuple[str, dict[str, int]]:
     """Vision ``appraise_page`` per page → (dominant_kind, kind histogram).
 
     Metered under a distinct ``appraise`` lane so its tokens never contaminate a
@@ -663,7 +664,7 @@ def _appraise_pages(
     producer = VisionPageProducer(base_url=base_url)
     if not producer.is_available():
         return "unappraised", {}
-    hist: Dict[str, int] = {}
+    hist: dict[str, int] = {}
     for i, pe in enumerate(pages):
         with token_meter.meter_unit(pdf=manifestation.locator, lane="appraise", page=i + 1):
             try:
@@ -679,7 +680,7 @@ def _appraise_pages(
 
 def compare_pdf(
     pair: PdfXmlPair,
-    producers: Dict[str, Level1Producer],
+    producers: dict[str, Level1Producer],
     *,
     base_url: str,
     max_pages: int,
@@ -781,21 +782,21 @@ class KindProducerAggregate:
     mean_wer: float
     mean_numeric_recall: float
     total_tokens: int
-    efficiency: Optional[float]  # mean_coverage per 1k tokens; None = free (0 tokens)
+    efficiency: float | None  # mean_coverage per 1k tokens; None = free (0 tokens)
 
 
 @dataclass(frozen=True, slots=True)
 class RollupReport:
     """The full per-PDF reports + the per-(stratum,kind) aggregate + winners."""
 
-    reports: Tuple[PdfProducerReport, ...]
-    aggregates: Tuple[KindProducerAggregate, ...]
+    reports: tuple[PdfProducerReport, ...]
+    aggregates: tuple[KindProducerAggregate, ...]
     # winner keyed ``"<stratum>/<kind>"`` on faithfulness-per-token.
-    kind_winners: Dict[str, str]
-    skipped: Tuple[str, ...]  # producers reported unavailable (never silently omitted)
+    kind_winners: dict[str, str]
+    skipped: tuple[str, ...]  # producers reported unavailable (never silently omitted)
 
 
-def _efficiency(mean_coverage: float, total_tokens: int) -> Optional[float]:
+def _efficiency(mean_coverage: float, total_tokens: int) -> float | None:
     if total_tokens <= 0:
         return None
     return mean_coverage / (total_tokens / 1000.0)
@@ -813,8 +814,8 @@ def build_rollup(
     producers the higher coverage wins; among paid producers the higher
     coverage-per-1k-tokens wins. Deterministic tie-break by producer name."""
     # (stratum, kind, producer) -> list of scored rows
-    cells: Dict[Tuple[str, str, str], List[ProducerScore]] = {}
-    groups: set[Tuple[str, str]] = set()
+    cells: dict[tuple[str, str, str], list[ProducerScore]] = {}
+    groups: set[tuple[str, str]] = set()
     for rep in reports:
         if rep.pair_status != "compared":
             continue
@@ -824,7 +825,7 @@ def build_rollup(
                 continue
             cells.setdefault((rep.stratum, rep.dominant_kind, sc.producer), []).append(sc)
 
-    aggregates: List[KindProducerAggregate] = []
+    aggregates: list[KindProducerAggregate] = []
     for (stratum, kind, producer), rows in sorted(cells.items()):
         n = len(rows)
         mean_cov = sum(r.word_coverage for r in rows) / n
@@ -845,13 +846,13 @@ def build_rollup(
             )
         )
 
-    winners: Dict[str, str] = {}
+    winners: dict[str, str] = {}
     for stratum, kind in sorted(groups):
         cells_here = [a for a in aggregates if a.stratum == stratum and a.kind == kind]
         if not cells_here:
             continue
 
-        def _rank(a: KindProducerAggregate) -> Tuple[int, float, float, str]:
+        def _rank(a: KindProducerAggregate) -> tuple[int, float, float, str]:
             free = a.efficiency is None
             eff = float("inf") if free else a.efficiency  # type: ignore[assignment]
             # free first (1), then higher coverage, then higher efficiency, then name
@@ -880,13 +881,13 @@ _SCORE_HEADER = (
 )
 
 
-def _eff_str(v: Optional[float]) -> str:
+def _eff_str(v: float | None) -> str:
     return "inf(free)" if v is None else f"{v:.4f}"
 
 
 def render_report(rollup: RollupReport) -> str:
     """Deterministic line-based render (two runs diff empty)."""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append(
         "# fi-producer-compare — Level-1 producer usefulness vs sibling main.xml "
         "gold (word-coverage / WER / NUMERIC-exact recall+precision, per-producer "
@@ -894,7 +895,7 @@ def render_report(rollup: RollupReport) -> str:
     )
     compared = [r for r in rollup.reports if r.pair_status == "compared"]
     failed = [r for r in rollup.reports if r.pair_status != "compared"]
-    by_stratum: Dict[str, int] = {}
+    by_stratum: dict[str, int] = {}
     for r in compared:
         by_stratum[r.stratum] = by_stratum.get(r.stratum, 0) + 1
     strata_str = "  ".join(f"{s}={n}" for s, n in sorted(by_stratum.items()))
@@ -969,7 +970,7 @@ def render_report(rollup: RollupReport) -> str:
     return "\n".join(lines)
 
 
-def report_to_json(rollup: RollupReport) -> Dict[str, Any]:
+def report_to_json(rollup: RollupReport) -> dict[str, Any]:
     """JSON form of the rollup (same deterministic order as the render)."""
     return {
         "reports": [
@@ -1040,9 +1041,9 @@ def plan_run(
     Probes ``is_available()`` (cheap health checks) but runs NO inference — the
     hermetic proof that availability degrades gracefully and the skip list is
     surfaced BEFORE any GPU work."""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("# fi-producer-compare DRY-RUN plan (no inference)")
-    by_stratum: Dict[str, int] = {}
+    by_stratum: dict[str, int] = {}
     for p in pairs:
         by_stratum[p.stratum] = by_stratum.get(p.stratum, 0) + 1
     strata_str = "  ".join(f"{s}={n}" for s, n in sorted(by_stratum.items()))
@@ -1052,8 +1053,8 @@ def plan_run(
         lines.append(f"  [{m.stratum}] XML  {m.xml_locator}")
     lines.append("")
     lines.append("# producers")
-    available: List[str] = []
-    skipped: List[str] = []
+    available: list[str] = []
+    skipped: list[str] = []
     for name, prod in producers.items():
         try:
             ok = prod.is_available()
@@ -1090,8 +1091,8 @@ def _pair_for_locator(locator: str, *, he_farchive: str) -> PdfXmlPair:
 
 
 def _select_pairs(
-    *, he_farchive: str, locator: Optional[str], lang: str, limit: Optional[int]
-) -> List[PdfXmlPair]:
+    *, he_farchive: str, locator: str | None, lang: str, limit: int | None
+) -> list[PdfXmlPair]:
     """A single ``--locator`` pair, or the clean-gold HE enumeration (deterministic)."""
     if locator is not None:
         return [_pair_for_locator(locator, he_farchive=he_farchive)]
@@ -1113,7 +1114,7 @@ def main(args: argparse.Namespace) -> None:
     if not pairs:
         raise SystemExit("fi-producer-compare: no PDF<->XML pairs selected")
 
-    reports: List[PdfProducerReport] = []
+    reports: list[PdfProducerReport] = []
     for pair in pairs:
         reports.append(
             compare_pdf(

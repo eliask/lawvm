@@ -31,7 +31,7 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
 from __future__ import annotations
 
 import sys
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -50,7 +50,7 @@ def _build_ops_diff_query(
     provision_ref: str,
     t1: str,
     t2: str,
-    limit: Optional[int] = None,
+    limit: int | None = None,
 ) -> str:
     """Build DuckDB SQL for ops between t1 and t2 affecting the provision.
 
@@ -59,7 +59,7 @@ def _build_ops_diff_query(
     amendment_id is in YYYY/NNN form; we filter by year prefix between t1 and t2.
     """
     safe_ref = provision_ref.replace("'", "''")
-    conditions: List[str] = []
+    conditions: list[str] = []
 
     parts = safe_ref.split("/")
     if len(parts) >= 2:
@@ -99,7 +99,7 @@ def _build_refs_diff_query(
     provision_ref: str,
     t1: str,
     t2: str,
-    limit: Optional[int] = None,
+    limit: int | None = None,
 ) -> str:
     """Build DuckDB SQL for refs that changed validity between t1 and t2.
 
@@ -141,7 +141,7 @@ def run_pit_diff(
     t2: str,
     include_text: bool = False,
     include_refs: bool = False,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",

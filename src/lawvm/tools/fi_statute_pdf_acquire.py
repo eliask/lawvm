@@ -68,7 +68,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.http_identity import LAWVM_USER_AGENT
 from lawvm.finland import statute_seqA_slice as slice_mod
@@ -158,9 +158,9 @@ def _http_get(
     url: str,
     *,
     delay: float = _DEFAULT_DELAY,
-    last_time: Optional[list[float]] = None,
+    last_time: list[float] | None = None,
     timeout: float = _DEFAULT_TIMEOUT,
-) -> tuple[Optional[bytes], Optional[int]]:
+) -> tuple[bytes | None, int | None]:
     """Fetch *url* with a courteous inter-request delay. Returns ``(data, status)``; data None on error."""
     if last_time is not None and last_time:
         elapsed = time.monotonic() - last_time[0]
@@ -191,7 +191,7 @@ def _http_get_with_retry(
     last_time: list[float],
     timeout: float,
     max_retries: int = _MAX_RETRIES,
-) -> tuple[Optional[bytes], Optional[int]]:
+) -> tuple[bytes | None, int | None]:
     """``_http_get`` with exponential backoff on 5xx / transient transport errors ONLY.
 
     A 404 (or any other 4xx) is a TERMINAL answer about availability, not a transient fault, so it is
@@ -228,12 +228,12 @@ class ItemOutcome:
     pdf_locator: str
     xml_locator: str
     outcome: str
-    http_status: Optional[int] = None
-    pdf_sha256: Optional[str] = None
-    pdf_bytes: Optional[int] = None
-    xml_sha256: Optional[str] = None
+    http_status: int | None = None
+    pdf_sha256: str | None = None
+    pdf_bytes: int | None = None
+    xml_sha256: str | None = None
     already_present: bool = False
-    detail: Optional[str] = None
+    detail: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -269,7 +269,7 @@ def _store_pdf_if_new(acquired_fa: Any, locator: str, data: bytes) -> None:
     acquired_fa.store(locator, data, storage_class="pdf")
 
 
-def _copy_reference_xml(finlex_fa: Any, acquired_fa: Any, xml_locator: str) -> Optional[str]:
+def _copy_reference_xml(finlex_fa: Any, acquired_fa: Any, xml_locator: str) -> str | None:
     """Copy the ``sd`` reference XML from the source farchive into the dedicated one (digest-dedup).
 
     Returns the XML sha256 (so the manifest records the reference witness identity), or None if the

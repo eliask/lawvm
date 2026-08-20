@@ -10,7 +10,7 @@ import logging
 from dataclasses import dataclass
 import re
 from dataclasses import replace as dc_replace
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
@@ -78,7 +78,7 @@ class _SubsectionRoutingView:
     dispatch_op: AmendmentOp | ResolvedOp
     subsection_view: _SubsectionApplyView
     item_view: _ItemApplyView
-    amend_sub_ir: Optional[IRNode]
+    amend_sub_ir: IRNode | None
     slot_assignment: "SubsectionSlotAssignmentResult | None"
     rop: ResolvedOp | None
     target_item: str | None
@@ -223,8 +223,8 @@ def _prepare_subsection_routing(
     *,
     dispatch_op: AmendmentOp | ResolvedOp,
     rop: ResolvedOp | None,
-    amend_sub_ir: Optional[IRNode],
-    muutos_ir: Optional[IRNode],
+    amend_sub_ir: IRNode | None,
+    muutos_ir: IRNode | None,
     slot_assignment: "SubsectionSlotAssignmentResult | None",
 ) -> _SubsectionRoutingView:
     raw_dispatch_op = dispatch_op.op if isinstance(dispatch_op, ResolvedOp) else dispatch_op
@@ -406,7 +406,7 @@ def _same_wave_insert_owns_descendant_target(rop: ResolvedOp) -> bool:
 
 
 def _unique_subsection_label_for_item_target(
-    master_subsecs: List[IRNode],
+    master_subsecs: list[IRNode],
     item_label: str | None,
 ) -> str | None:
     if not item_label:
@@ -429,10 +429,10 @@ def _unique_subsection_label_for_item_target(
 def _rebound_item_only_target_to_unique_subsection(
     original: AmendmentOp | ResolvedOp,
     *,
-    master_subsecs: List[IRNode],
-    source_pathologies_out: Optional[List[SourcePathology]],
-    strict_profile: Optional[StrictProfile],
-    amend_sub_ir: Optional[IRNode],
+    master_subsecs: list[IRNode],
+    source_pathologies_out: list[SourcePathology] | None,
+    strict_profile: StrictProfile | None,
+    amend_sub_ir: IRNode | None,
 ) -> AmendmentOp | ResolvedOp:
     if isinstance(original, ResolvedOp):
         target_paragraph = original.effective_target_paragraph
@@ -513,11 +513,11 @@ def _normalize_subsection_dispatch_inputs(
     *,
     dispatch_op: AmendmentOp | ResolvedOp,
     rop: ResolvedOp | None,
-    master_subsecs: List[IRNode],
-    amend_sub_ir: Optional[IRNode],
+    master_subsecs: list[IRNode],
+    amend_sub_ir: IRNode | None,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
 ) -> tuple[AmendmentOp | ResolvedOp, ResolvedOp | None]:
     normalized = _normalize_subsection_target_hint_ir(
         rop if rop is not None else dispatch_op,
@@ -596,9 +596,9 @@ def _maybe_update_section_heading(
     result: "ReplayState",
     sec_path: Path,
     dispatch_op: AmendmentOp | ResolvedOp,
-    muutos_ir: Optional[IRNode],
-    cross_ir: Optional[IRNode] = None,
-    amend_sub_ir: Optional[IRNode] = None,
+    muutos_ir: IRNode | None,
+    cross_ir: IRNode | None = None,
+    amend_sub_ir: IRNode | None = None,
 ) -> "ReplayState":
     """If the amendment IR carries a heading that differs from the current
     section heading, update the section heading in *result* as a side-effect
@@ -609,7 +609,7 @@ def _maybe_update_section_heading(
     heading in their muutos_ir — but the subsection handlers only touch
     subsection/item children, leaving the heading stale.
     """
-    def _heading_from(node: Optional[IRNode]) -> Optional[IRNode]:
+    def _heading_from(node: IRNode | None) -> IRNode | None:
         if node is None:
             return None
         if node.kind == IRNodeKind.HEADING and node.text:
@@ -713,20 +713,20 @@ def _apply_deterministic_subsection_op(
     state: "ReplayState",
     dispatch_op: AmendmentOp | ResolvedOp,
     sec_path: Path,
-    muutos_ir: Optional[IRNode],
-    amend_sub_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
+    amend_sub_ir: IRNode | None,
     slot_assignment: "SubsectionSlotAssignmentResult | None",
     profile: ReplayProfile,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
     *,
-    cross_ir: Optional[IRNode] = None,
+    cross_ir: IRNode | None = None,
     rop: ResolvedOp | None = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    base_ir: Optional[IRNode] = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    base_ir: IRNode | None = None,
     migration_ledger=None,
-) -> Optional["ReplayState"]:
+) -> "ReplayState" | None:
     """Apply subsection/item operation via tree_ops."""
     if rop is not None:
         rop = _follow_same_wave_subsection_migration(

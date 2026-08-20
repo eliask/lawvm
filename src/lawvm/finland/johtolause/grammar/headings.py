@@ -62,7 +62,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import Span, cat
@@ -142,7 +141,7 @@ def heading_rule_id(parsed: ParsedHeading) -> str:
 
 def recognize_valiotsikko_ref(
     scan: _Scan, chapter: str = "", part: str = ""
-) -> Optional[ParsedHeading]:
+) -> ParsedHeading | None:
     """Recognize a lone ``VALIOTSIKKO`` sentinel — a heading backref.
 
     Mirrors the old VALIOTSIKKO branch: a single sentinel token, span over just
@@ -158,7 +157,7 @@ def recognize_valiotsikko_ref(
 
 def recognize_heading_after_uusi(
     scan: _Scan, chapter: str = "", part: str = ""
-) -> Optional[ParsedHeading]:
+) -> ParsedHeading | None:
     """Recognize ``väliotsikko N §:n edelle`` (``uusi`` already consumed).
 
     Mirrors ``surface_parse._heading_placement_after_uusi``: the recognizer
@@ -200,7 +199,7 @@ def recognize_heading_after_uusi(
 
 def recognize_trailing_heading_placement(
     scan: _Scan, chapter: str = "", part: str = ""
-) -> Optional[ParsedHeading]:
+) -> ParsedHeading | None:
     """Recognize ``<num_list> §:n edelle [uusi] väliotsikko`` (target-first).
 
     Mirrors ``surface_parse._trailing_heading_placement_arm``: a (possibly
@@ -247,7 +246,7 @@ def recognize_trailing_heading_placement(
 
 def recognize_heading_edelle_luvun_otsikko(
     scan: _Scan, chapter: str = "", part: str = ""
-) -> Optional[ParsedHeading]:
+) -> ParsedHeading | None:
     """Recognize the NUM-led ``<N> §:n edelle uusi [<M>] luvun otsikko`` arm.
 
     Faithful port of the emitting case of ``surface_parse._target_list``'s heading
@@ -279,7 +278,7 @@ def recognize_heading_edelle_luvun_otsikko(
     n_toks = len(toks)
     hk = start
     allow_num = True  # the entry NUM itself
-    found_end: Optional[int] = None
+    found_end: int | None = None
     while hk < n_toks and hk < start + 8:
         tk = toks[hk]
         if tk.cat == "UUSI":
@@ -344,7 +343,7 @@ def recognize_heading_edelle_luvun_otsikko(
 
 def recognize_including_preceding_heading_target(
     scan: _Scan, chapter: str = "", part: str = ""
-) -> Optional[ParsedHeading]:
+) -> ParsedHeading | None:
     """Recognize ``mukaanluettuna <num_list> §:n edellä olevan väliotsikon``.
 
     Faithful port of ``surface_parse._consume_including_preceding_heading_target``:

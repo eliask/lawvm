@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -59,7 +59,7 @@ class PLTargetBindingFinding:
     disposition: PLTargetBindingDisposition
     rule_id: str
     original: LegalAddress
-    selected: Optional[LegalAddress]
+    selected: LegalAddress | None
     candidates: tuple[LegalAddress, ...]
     reason: str
     blocking: bool = False
@@ -153,7 +153,7 @@ _TARGET_TO_CORE_KIND: dict[PLTargetKind, str] = {
 }
 
 
-def poland_target_address(target: PLTargetRef, *, root: Optional[str] = None) -> LegalAddress:
+def poland_target_address(target: PLTargetRef, *, root: str | None = None) -> LegalAddress:
     """Convert an explicit Polish AST target into a core address."""
 
     if not isinstance(target, PLTargetRef):
@@ -176,7 +176,7 @@ class PLTargetResolution:
     target: PLTargetRef
     address: LegalAddress
     disposition: PLTargetDisposition
-    node: Optional[IRNode]
+    node: IRNode | None
     rule_id: str
     replay_authorized: bool = False
     reason: str = ""
@@ -194,7 +194,7 @@ def resolve_poland_target(
     state: IRNode,
     target: PLTargetRef,
     *,
-    root: Optional[str] = None,
+    root: str | None = None,
 ) -> PLTargetResolution:
     """Resolve exactly once; no broadening or live-unique fallback is attempted."""
 
@@ -313,7 +313,7 @@ def _binding_finding(
     disposition: PLTargetBindingDisposition,
     rule_id: str,
     original: LegalAddress,
-    selected: Optional[LegalAddress],
+    selected: LegalAddress | None,
     candidates: tuple[LegalAddress, ...] = (),
     reason: str,
     blocking: bool = False,
@@ -450,10 +450,10 @@ def _bind_insert_slot(
     operation: LegalOperation,
     target: LegalAddress,
     *,
-    anchor: Optional[LegalAddress],
+    anchor: LegalAddress | None,
     findings: list[PLTargetBindingFinding],
     residuals: list[PLTargetBindingFinding],
-) -> tuple[LegalAddress, Optional[LegalAddress]]:
+) -> tuple[LegalAddress, LegalAddress | None]:
     """Bind an insertion's existing context while preserving its vacant slot."""
 
     anchor_context_available = False

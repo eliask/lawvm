@@ -12,7 +12,8 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date
-from typing import Mapping, cast
+from typing import cast
+from collections.abc import Mapping
 from urllib.parse import quote
 
 JAPAN_FARCHIVE_NAME = "japan.farchive"

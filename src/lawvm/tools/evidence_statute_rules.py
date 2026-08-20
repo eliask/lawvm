@@ -16,7 +16,8 @@ output to the legacy _build_proof_claims() path via to_legacy_claims().
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.section_evidence_context import validate_section_bisect_rows
 from lawvm.tools._evidence_helpers import (
@@ -135,11 +136,11 @@ class SectionRollupSeed:
 class RollupLookupFamily:
     """Typed three-tier lookup: exact, by_source_chapter_label, by_source_label."""
 
-    exact: Dict[str, Dict[str, Any]]
-    by_source_chapter_label: Dict[tuple[str, str, str], Dict[str, Any]]
-    by_source_label: Dict[tuple[str, str], Dict[str, Any]]
+    exact: dict[str, dict[str, Any]]
+    by_source_chapter_label: dict[tuple[str, str, str], dict[str, Any]]
+    by_source_label: dict[tuple[str, str], dict[str, Any]]
 
-    def lookup(self, seed: SectionRollupSeed) -> Dict[str, Any] | None:
+    def lookup(self, seed: SectionRollupSeed) -> dict[str, Any] | None:
         return _lookup_support_row(
             seed.to_dict(),
             self.exact,
@@ -149,14 +150,14 @@ class RollupLookupFamily:
 
 
 def _build_family(items: list[dict[str, Any]]) -> RollupLookupFamily:
-    exact: Dict[str, Dict[str, Any]] = {str(item.get("section") or ""): item for item in items}
+    exact: dict[str, dict[str, Any]] = {str(item.get("section") or ""): item for item in items}
     by_scl_raw, by_sl_raw = _build_support_lookup_maps(items)
     # _build_support_lookup_maps returns typed dicts with Mapping[str, Any] values;
     # cast to Dict[str, Any] for _lookup_support_row compatibility.
-    by_scl: Dict[tuple[str, str, str], Dict[str, Any]] = {
+    by_scl: dict[tuple[str, str, str], dict[str, Any]] = {
         k: dict(v) for k, v in by_scl_raw.items()
     }
-    by_sl: Dict[tuple[str, str], Dict[str, Any]] = {
+    by_sl: dict[tuple[str, str], dict[str, Any]] = {
         k: dict(v) for k, v in by_sl_raw.items()
     }
     return RollupLookupFamily(
@@ -265,22 +266,22 @@ class StatuteEvidenceContext:
 
 def build_statute_context(
     *,
-    section_results: List[Dict[str, Any]],
-    source_pathologies: List[Dict[str, Any]],
-    html_topology: Dict[str, Any],
-    contingent_effective_sources: List[str],
-    corrigendum_support: List[Dict[str, Any]],
+    section_results: list[dict[str, Any]],
+    source_pathologies: list[dict[str, Any]],
+    html_topology: dict[str, Any],
+    contingent_effective_sources: list[str],
+    corrigendum_support: list[dict[str, Any]],
     oracle_suspect_detail: str = "",
     oracle_suspect_pending: str = "",
     html_error: str = "",
-    section_bisect: Optional[List[Dict[str, Any]]] = None,
-    alternative_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    oracle_range_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_oracle_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    section_claims: Optional[List[Dict[str, Any]]] = None,
-    typed_section_results: Optional[Any] = None,  # list[ResolvedSectionClaims]
-    content_version_drift: Optional[Dict[str, Any]] = None,
+    section_bisect: list[dict[str, Any]] | None = None,
+    alternative_replay_matches: dict[str, dict[str, Any]] | None = None,
+    oracle_range_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_oracle_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_replay_matches: dict[str, dict[str, Any]] | None = None,
+    section_claims: list[dict[str, Any]] | None = None,
+    typed_section_results: Any | None = None,  # list[ResolvedSectionClaims]
+    content_version_drift: dict[str, Any] | None = None,
 ) -> StatuteEvidenceContext:
     """Build a fully typed statute evidence context from raw inputs."""
     # Build section seeds and initial stale/replay pools (mirrors _build_proof_claims lines 783-801)
@@ -1929,21 +1930,21 @@ def emit_statute_claims(
 
 def build_proof_claims_typed(
     *,
-    section_results: List[Dict[str, Any]],
-    source_pathologies: List[Dict[str, Any]],
-    html_topology: Dict[str, Any],
-    contingent_effective_sources: List[str],
-    corrigendum_support: List[Dict[str, Any]],
+    section_results: list[dict[str, Any]],
+    source_pathologies: list[dict[str, Any]],
+    html_topology: dict[str, Any],
+    contingent_effective_sources: list[str],
+    corrigendum_support: list[dict[str, Any]],
     oracle_suspect_detail: str = "",
     oracle_suspect_pending: str = "",
-    section_bisect: Optional[List[Dict[str, Any]]] = None,
-    alternative_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    oracle_range_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_oracle_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    section_claims: Optional[List[Dict[str, Any]]] = None,
-    typed_section_results: Optional[Any] = None,
-    content_version_drift: Optional[Dict[str, Any]] = None,
+    section_bisect: list[dict[str, Any]] | None = None,
+    alternative_replay_matches: dict[str, dict[str, Any]] | None = None,
+    oracle_range_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_oracle_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_replay_matches: dict[str, dict[str, Any]] | None = None,
+    section_claims: list[dict[str, Any]] | None = None,
+    typed_section_results: Any | None = None,
+    content_version_drift: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Typed statute-level proof claim builder — produces identical output to legacy.
 

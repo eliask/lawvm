@@ -15,7 +15,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace as dc_replace
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import FilterResult, RejectedItem
@@ -128,16 +128,16 @@ class NOReplayResult:
     as_of: str
     base_title: str = ""
     base_source_id: str = ""
-    replayed: Optional[IRStatute] = None
-    amendments_scanned: List[str] = field(default_factory=list)
-    amendments_applied: List[str] = field(default_factory=list)
-    amendments_skipped_future: List[str] = field(default_factory=list)
-    amendments_skipped_contingent: List[str] = field(default_factory=list)
-    amendments_skipped_unknown_effective: List[str] = field(default_factory=list)
-    amendments_skipped_missing_source: List[str] = field(default_factory=list)
-    adjudications: List[CompileAdjudication] = field(default_factory=list)
+    replayed: IRStatute | None = None
+    amendments_scanned: list[str] = field(default_factory=list)
+    amendments_applied: list[str] = field(default_factory=list)
+    amendments_skipped_future: list[str] = field(default_factory=list)
+    amendments_skipped_contingent: list[str] = field(default_factory=list)
+    amendments_skipped_unknown_effective: list[str] = field(default_factory=list)
+    amendments_skipped_missing_source: list[str] = field(default_factory=list)
+    adjudications: list[CompileAdjudication] = field(default_factory=list)
     n_ops: int = 0
-    error: Optional[str] = None
+    error: str | None = None
     # §1.8 typed receipts for archive members that declared more bytes than
     # ``$LAWVM_MAX_ARCHIVE_MEMBER_BYTES`` and were skipped by the underlying
     # Lovdata tarball loaders (``load_no_amendment_artifact_bytes`` /
@@ -154,7 +154,7 @@ class NOReplayResult:
     # for missing-source amendments stays in
     # ``amendments_skipped_missing_source`` + ``adjudications`` (the prior
     # surface, preserved).
-    archive_rejected_items: List[RejectedItem[str]] = field(default_factory=list)
+    archive_rejected_items: list[RejectedItem[str]] = field(default_factory=list)
     # Typed apply-result conservation receipt (AGENTS.md §1.8 + §2.9
     # guard-liveness). Populated when the production apply lane routes
     # through ``apply_no_ops_conserved``: partitions every input op into
@@ -164,7 +164,7 @@ class NOReplayResult:
     # this field the conserved wrapper exists but is unreachable from
     # production — the §2.9 worst-class silent failure (a guard that exists
     # but is unreachable from the production lane).
-    apply_filter_result: Optional[FilterResult[LegalOperation]] = None
+    apply_filter_result: FilterResult[LegalOperation] | None = None
     # Per-op landed-write receipts (AGENTS.md §2.3 +
     # notes/APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md §4). Populated when the
     # production apply lane routes through ``apply_no_ops_conserved`` with
@@ -177,7 +177,7 @@ class NOReplayResult:
     # (``no_section_renumber_relabel`` — mirrors SE's ``se_renumber_relabel``
     # at sweden/fetch.py:3497). Mirrors SE's ``write_receipts`` surface on
     # the production result carrier.
-    write_receipts: Tuple[WriteReceipt, ...] = ()
+    write_receipts: tuple[WriteReceipt, ...] = ()
 
 
 def _normalize_base_id(base_id: str) -> str:
@@ -228,10 +228,10 @@ def _source_date_from_id(source_id: str) -> str:
 def replay_no_to_pit(
     base_id: str,
     as_of: str,
-    data_dir: Optional[Path] = None,
-    index: Optional[NOAmendmentIndex] = None,
-    index_path: Optional[Path] = None,
-    commencement_path: Optional[Path] = None,
+    data_dir: Path | None = None,
+    index: NOAmendmentIndex | None = None,
+    index_path: Path | None = None,
+    commencement_path: Path | None = None,
     strict_action_family: bool = False,
     verbose: bool = False,
 ) -> NOReplayResult:

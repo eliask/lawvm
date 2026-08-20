@@ -19,7 +19,8 @@ construction policy are intentionally outside this module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Protocol, Sequence, TypedDict
+from typing import Any, Protocol, TypedDict
+from collections.abc import Sequence
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, BranchLifecycleEvent, LegalBranch
@@ -122,7 +123,7 @@ class StatuteGraph:
     branches: Sequence[LegalBranch] = field(default_factory=tuple)
     branch_edges: Sequence[BranchGraphEdge] = field(default_factory=tuple)
     branch_lifecycle_events: Sequence[BranchLifecycleEvent] = field(default_factory=tuple)
-    amendment_chain: List[str] = field(default_factory=list)
+    amendment_chain: list[str] = field(default_factory=list)
     title: str = ""
     statute_type: str = ""
 
@@ -137,16 +138,16 @@ class CorpusGraph:
     amendment_index — {parent_statute_id: [amending_statute_ids]}
     statute_meta    — {statute_id: {title, statute_type}} for all loaded statutes
     """
-    timelines: Dict[str, Timelines] = field(default_factory=dict)
+    timelines: dict[str, Timelines] = field(default_factory=dict)
     delegations: list[DelegationEdgeLike] = field(default_factory=list)
     citations: list[CitationEdgeLike] = field(default_factory=list)
-    branches: List[LegalBranch] = field(default_factory=list)
-    branch_edges: List[BranchGraphEdge] = field(default_factory=list)
-    branch_lifecycle_events: List[BranchLifecycleEvent] = field(default_factory=list)
-    amendment_index: Dict[str, List[str]] = field(default_factory=dict)
-    statute_meta: Dict[str, dict[str, object]] = field(default_factory=dict)
-    build_failures: List[dict[str, object]] = field(default_factory=list)
-    build_meta: Optional[BuildMeta] = None
+    branches: list[LegalBranch] = field(default_factory=list)
+    branch_edges: list[BranchGraphEdge] = field(default_factory=list)
+    branch_lifecycle_events: list[BranchLifecycleEvent] = field(default_factory=list)
+    amendment_index: dict[str, list[str]] = field(default_factory=dict)
+    statute_meta: dict[str, dict[str, object]] = field(default_factory=dict)
+    build_failures: list[dict[str, object]] = field(default_factory=list)
+    build_meta: BuildMeta | None = None
     processing_status: ProcessingStatus = field(
         default_factory=lambda: ProcessingStatus(kind="complete")
     )
@@ -273,7 +274,7 @@ class CorpusGraph:
 
     # ── Query methods ────────────────────────────────────────────────────────
 
-    def get_statute(self, sid: str) -> Optional[StatuteGraph]:
+    def get_statute(self, sid: str) -> StatuteGraph | None:
         """Return a StatuteGraph view for one statute, or None if not loaded."""
         if sid not in self.timelines and sid not in self.statute_meta:
             return None
@@ -317,7 +318,7 @@ class CorpusGraph:
             key=_citation_sort_key,
         )
 
-    def affecting_acts(self, sid: str) -> List[str]:
+    def affecting_acts(self, sid: str) -> list[str]:
         """Return statute IDs that have amended sid."""
         return sorted(self.amendment_index.get(sid, []))
 
@@ -328,7 +329,7 @@ class CorpusGraph:
             edges = [d for d in edges if d.section == section]
         return sorted(edges, key=_delegation_sort_key)
 
-    def branch_edges_for_statute(self, sid: str) -> List[BranchGraphEdge]:
+    def branch_edges_for_statute(self, sid: str) -> list[BranchGraphEdge]:
         """Return branch/proposal graph edges touching ``sid``."""
 
         return sorted(
@@ -349,7 +350,7 @@ class CorpusGraph:
             ),
         )
 
-    def branch_lifecycle_events_for_statute(self, sid: str) -> List[BranchLifecycleEvent]:
+    def branch_lifecycle_events_for_statute(self, sid: str) -> list[BranchLifecycleEvent]:
         """Return branch lifecycle events whose source or enactment touches ``sid``."""
 
         return sorted(
@@ -373,7 +374,7 @@ class CorpusGraph:
         sid: str,
         target_section: str = "",
         as_of: str = "",
-    ) -> List[dict[str, object]]:
+    ) -> list[dict[str, object]]:
         """Return provisions that cite sid and may have been silently affected.
 
         Finds all CITES edges targeting sid (optionally filtered to provisions that
@@ -411,7 +412,7 @@ class CorpusGraph:
             selection_status = "absent"
             if as_of and e.source_statute_id in self.timelines:
                 tl_for_statute = self.timelines[e.source_statute_id]
-                candidate_statuses: list[Optional[bool]] = []
+                candidate_statuses: list[bool | None] = []
                 ambiguity_statuses: set[str] = set()
                 for addr, tl in tl_for_statute.items():
                     if any(k == "section" and v == e.source_section for k, v in addr.path):
@@ -476,9 +477,9 @@ class CorpusGraph:
 
     def breakage_report(
         self,
-        changed_statutes: List[str],
+        changed_statutes: list[str],
         as_of: str = "",
-    ) -> List[dict[str, object]]:
+    ) -> list[dict[str, object]]:
         """Push-based breakage detection: given a set of recently-changed statutes,
         return all citation edges that may have been silently invalidated.
 
@@ -503,7 +504,7 @@ class CorpusGraph:
                 count            — number of cross-reference occurrences
                 active_at_date   — True/False if timelines loaded, None otherwise
         """
-        results: List[dict[str, object]] = []
+        results: list[dict[str, object]] = []
         for sid in changed_statutes:
             for row in self.silent_breakage(sid, as_of=as_of):
                 results.append({"changed_statute": sid, **row})
@@ -521,7 +522,7 @@ class CorpusGraph:
 
     def wire_projection(self) -> CorpusGraphWire:
         """Return a stable summary payload for persisted/reporting use."""
-        build_meta_payload: Optional[dict[str, object]] = None
+        build_meta_payload: dict[str, object] | None = None
         if self.build_meta is not None:
             build_meta_payload = {
                 "built_at": self.build_meta.built_at,

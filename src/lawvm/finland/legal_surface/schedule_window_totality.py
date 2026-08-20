@@ -66,7 +66,8 @@ residual is the SCHED finding.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Mapping, Optional
+from typing import TYPE_CHECKING
+from collections.abc import Mapping
 
 from lawvm.core.ir import LegalAddress, ProvisionTimeline
 from lawvm.core.temporal import TemporalEvent
@@ -242,7 +243,7 @@ def _timeline_has_window_interval(
 
 
 def _fold_occupant_effective(
-    timeline: Optional[ProvisionTimeline],
+    timeline: ProvisionTimeline | None,
     window: _LegalEffectWindow,
 ) -> str:
     """The later-effective occupant fold order placed at/over the window slot.

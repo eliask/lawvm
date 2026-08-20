@@ -7,7 +7,6 @@ import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
-from typing import Optional
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.poland.amendment_ast import PLSourceSpan
@@ -89,7 +88,7 @@ _MONTHS: dict[str, int] = {
 class PLCommencementRule:
     kind: PLCommencementKind
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     rule_id: str
     fixed_date: str = ""
     relative_days: int | None = None
@@ -115,7 +114,7 @@ class PLCommencementRule:
 @dataclass(frozen=True, slots=True)
 class PLCommencementResidual:
     source_text: str
-    source_span: Optional[PLSourceSpan]
+    source_span: PLSourceSpan | None
     rule_id: str
     reason: str
     maximum_claim: str = "no effective date selected"
@@ -123,8 +122,8 @@ class PLCommencementResidual:
 
 @dataclass(frozen=True, slots=True)
 class PLCommencementParseResult:
-    rule: Optional[PLCommencementRule]
-    residual: Optional[PLCommencementResidual]
+    rule: PLCommencementRule | None
+    residual: PLCommencementResidual | None
 
     def __post_init__(self) -> None:
         if (self.rule is None) == (self.residual is None):
@@ -149,7 +148,7 @@ def _fixed_date(text: str, match: re.Match[str]) -> str:
 def parse_poland_commencement_clause(
     text: str,
     *,
-    source_span: Optional[PLSourceSpan] = None,
+    source_span: PLSourceSpan | None = None,
 ) -> PLCommencementParseResult:
     """Parse one bounded commencement formula without selecting a timeline."""
 

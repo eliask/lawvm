@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Optional, Sequence
+from typing import Any, NamedTuple
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_boundary import TreePath
@@ -125,7 +126,7 @@ class UKTextPatchPreimageChainAmbiguity:
 
 def _text_replace_preimage_chain_key(
     op: LegalOperation,
-) -> Optional[tuple[str, str]]:
+) -> tuple[str, str] | None:
     """Return the exact-chain identity owned by one text replacement op."""
 
     if legacy_text_action_value(op) != "text_replace" or op.text_patch is None:
@@ -270,7 +271,7 @@ def _same_source_ordinal_text_patch_overlap_status(
     op: LegalOperation,
     broader_ops: Sequence[LegalOperation],
     *,
-    base_executor: Optional[Any],
+    base_executor: Any | None,
 ) -> str:
     """Classify whether an ordinal text patch overlaps broader same-source patches."""
     if base_executor is None or op.text_patch is None:
@@ -306,7 +307,7 @@ def _same_source_ordinal_text_patch_overlap_status(
 def _classify_same_source_text_patch_overlaps(
     ops: Sequence[LegalOperation],
     *,
-    base_executor: Optional[Any],
+    base_executor: Any | None,
 ) -> UKSameSourceTextPatchOverlapClassification:
     """Classify same-source text patch overlaps before replay ordering."""
     overlapping_text_patch_op_ids: set[str] = set()

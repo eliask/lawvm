@@ -25,7 +25,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from lawvm.core.semantic_types import IRNodeKind
 
@@ -52,29 +52,29 @@ class ConsistencyResult:
     replay_sections: int = 0
     timeline_entries: int = 0
     oracle_sections: int = 0
-    issues: List[ConsistencyIssue] = field(default_factory=list)
+    issues: list[ConsistencyIssue] = field(default_factory=list)
     error: str = ""     # non-empty if replay itself failed
     oracle_error: str = ""  # non-empty if the comparison oracle could not be loaded
 
     # Derived counts (populated after issues list is built)
     @property
-    def section_no_timeline(self) -> List[ConsistencyIssue]:
+    def section_no_timeline(self) -> list[ConsistencyIssue]:
         return [i for i in self.issues if i.kind == "SECTION_NO_TIMELINE"]
 
     @property
-    def timeline_no_section(self) -> List[ConsistencyIssue]:
+    def timeline_no_section(self) -> list[ConsistencyIssue]:
         return [i for i in self.issues if i.kind == "TIMELINE_NO_SECTION"]
 
     @property
-    def content_drift(self) -> List[ConsistencyIssue]:
+    def content_drift(self) -> list[ConsistencyIssue]:
         return [i for i in self.issues if i.kind == "CONTENT_DRIFT"]
 
     @property
-    def replay_extra(self) -> List[ConsistencyIssue]:
+    def replay_extra(self) -> list[ConsistencyIssue]:
         return [i for i in self.issues if i.kind == "REPLAY_EXTRA"]
 
     @property
-    def replay_missing(self) -> List[ConsistencyIssue]:
+    def replay_missing(self) -> list[ConsistencyIssue]:
         return [i for i in self.issues if i.kind == "REPLAY_MISSING"]
 
     @property
@@ -101,7 +101,7 @@ class ConsistencyResult:
         """
         from lawvm.core.phase_result import Finding, PhaseResult
 
-        findings: List[Finding] = []
+        findings: list[Finding] = []
 
         if self.error:
             findings.append(Finding(
@@ -175,12 +175,12 @@ class ConsistencyResult:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _addr_str(path: Tuple[Tuple[str, str], ...]) -> str:
+def _addr_str(path: tuple[tuple[str, str], ...]) -> str:
     """Convert LegalAddress path tuple to human-readable string."""
     return "/".join(f"{k}:{v}" for k, v in path)
 
 
-def _sections_from_ir(ir_node) -> Dict[str, object]:
+def _sections_from_ir(ir_node) -> dict[str, object]:
     """Recursively collect all section-kind nodes from an IRNode tree.
 
     Returns dict mapping address-string → IRNode for each section.
@@ -195,7 +195,7 @@ def _sections_from_ir(ir_node) -> Dict[str, object]:
     else:
         body = ir_node
 
-    result: Dict[str, object] = {}
+    result: dict[str, object] = {}
     for addr, node in _iter_nodes_with_address(body):
         if node.kind == IRNodeKind.SECTION:
             key = _addr_str(addr.path)
@@ -204,7 +204,7 @@ def _sections_from_ir(ir_node) -> Dict[str, object]:
     return result
 
 
-def _sections_from_oracle(oracle_root) -> Dict[str, Any]:
+def _sections_from_oracle(oracle_root) -> dict[str, Any]:
     """Extract oracle sections keyed by their full path where available."""
     from lawvm.tools.section_keys import extract_oracle_sections
     return extract_oracle_sections(oracle_root)
@@ -257,13 +257,13 @@ def _record_oracle_error(result: ConsistencyResult, exc: Exception) -> None:
 
 
 def _section_versions_from_timelines(
-    timelines: Dict[Any, Any],
-) -> tuple[Dict[str, Any], Dict[str, str]]:
+    timelines: dict[Any, Any],
+) -> tuple[dict[str, Any], dict[str, str]]:
     """Select latest section versions while preserving ambiguous-scope notes."""
     from lawvm.core.timeline import select_active_version_ex
 
-    tl_sections: Dict[str, Any] = {}
-    selection_notes: Dict[str, str] = {}
+    tl_sections: dict[str, Any] = {}
+    selection_notes: dict[str, str] = {}
     for addr, tl in timelines.items():
         # Only look at timelines whose leaf kind is "section"
         if addr.path and addr.path[-1][0] == "section":
@@ -486,7 +486,7 @@ def _print_single(result: ConsistencyResult, verbose: bool = False) -> None:
 # Corpus mode
 # ---------------------------------------------------------------------------
 
-def _load_corpus(corpus_path: Optional[str], top: Optional[int]) -> List[str]:
+def _load_corpus(corpus_path: str | None, top: int | None) -> list[str]:
     """Load statute IDs from the standard bench corpus CSV."""
     import csv as _csv
     if corpus_path is None:
@@ -499,7 +499,7 @@ def _load_corpus(corpus_path: Optional[str], top: Optional[int]) -> List[str]:
             fallback = lawvm_dir / ".tmp" / "batch_test_list.csv"
             corpus_path = str(fallback)
 
-    sids: List[str] = []
+    sids: list[str] = []
     with open(corpus_path, newline="") as f:
         for row in _csv.reader(f):
             if len(row) >= 2:
@@ -515,13 +515,13 @@ def _load_corpus(corpus_path: Optional[str], top: Optional[int]) -> List[str]:
 
 
 def _run_corpus(
-    sids: List[str],
+    sids: list[str],
     workers: int,
     verbose: bool,
-) -> List[ConsistencyResult]:
+) -> list[ConsistencyResult]:
     """Run check_one over sids, optionally in parallel."""
     total = len(sids)
-    results: List[Optional[ConsistencyResult]] = [None] * total
+    results: list[ConsistencyResult | None] = [None] * total
 
     if workers > 1:
         from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -560,7 +560,7 @@ def _run_corpus(
     return [r for r in results if r is not None]
 
 
-def _print_corpus_summary(results: List[ConsistencyResult], top_drift: int = 10) -> None:
+def _print_corpus_summary(results: list[ConsistencyResult], top_drift: int = 10) -> None:
     total = len(results)
     errors = [r for r in results if r.error or r.oracle_error]
     clean = [r for r in results if not r.error and r.verdict == "CLEAN"]

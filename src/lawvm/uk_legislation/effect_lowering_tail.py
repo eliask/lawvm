@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -74,10 +74,10 @@ from lawvm.uk_legislation.xml_helpers import _tag
 
 @dataclass(frozen=True)
 class UKInsertionAnchorContext:
-    preceding_eid: Optional[str]
+    preceding_eid: str | None
     preceding_eid_source: str
-    following_eid: Optional[str]
-    following_eid_source: Optional[str]
+    following_eid: str | None
+    following_eid_source: str | None
     used_chained_insert_anchor: bool
 
 
@@ -97,7 +97,7 @@ _PRE_TARGET_OVERLAP_REJECTION_RULE_IDS = frozenset(
 
 
 def source_shape_blocks_before_text_patch_lowering(
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     original_targets_str: list[str],
 ) -> bool:
     """Return True when source shape is ambiguous even if a text parser succeeds."""
@@ -119,7 +119,7 @@ def source_shape_blocks_before_text_patch_lowering(
 
 def _multi_enactment_specified_target_membership_proved(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     original_targets_str: list[str],
 ) -> bool:
     source_preview = str(extracted_text or "")
@@ -153,10 +153,10 @@ def resolve_uk_insertion_anchor_context(
     effect: UKEffectRecord,
     curr_action: str,
     target: LegalAddress,
-    chained_insert_preceding_eid: Optional[str],
+    chained_insert_preceding_eid: str | None,
     chained_insert_preceding_eid_source: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
 ) -> UKInsertionAnchorContext:
     preceding_eid = None
     preceding_eid_source = "effect_comments_after_clause"
@@ -226,9 +226,9 @@ _UK_OVERLAP_ACTION_WORD_RE = compile_classifier_regex(
 
 def _source_payload_parent_instruction_context(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
 ) -> dict[str, str]:
     """Return nearest source parent instruction context for payload-only failures."""
     payload_text = " ".join(str(extracted_text or "").split()).strip()
@@ -264,10 +264,10 @@ def _source_payload_parent_instruction_context(
 
 def _source_payload_parent_instruction_ancestor(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> tuple[Optional[ET._Element], str]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> tuple[ET._Element | None, str]:
     """Return the nearest ancestor that supplies a complete amendment instruction.
 
     The element and its full instruction text are returned so callers can augment
@@ -300,11 +300,11 @@ _UK_ENUMERATED_ITEM_PREFIX_RE = re.compile(
 
 def augment_extracted_text_with_instruction_context(
     *,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    target_ref: Optional[str] = None,
-) -> Optional[str]:
+    extracted_text: str | None,
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    target_ref: str | None = None,
+) -> str | None:
     """Recover a complete instruction when only a payload fragment was extracted.
 
     UK source extraction sometimes resolves a word-level amendment to a single
@@ -414,10 +414,10 @@ def augment_extracted_text_with_instruction_context(
 
 def augment_omission_extracted_text_with_instruction_context(
     *,
-    extracted_text: Optional[str],
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-) -> Optional[str]:
+    extracted_text: str | None,
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+) -> str | None:
     """Recover an omission lead-in from the exact source parent/child seam.
 
     Some CLML rows extract only the first enumerated child of a section-reference
@@ -496,7 +496,7 @@ _AMENDMENT_TABLE_PAYLOAD_RE = re.compile(
 
 
 def _unlowered_overlap_source_shape_classification(
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     original_targets_str: list[str],
 ) -> UnloweredOverlapSourceShapeClassification:
     text = " ".join(str(extracted_text or "").split()).strip()
@@ -726,17 +726,17 @@ def _unlowered_overlap_source_shape_classification(
 
 
 def append_unlowered_overlap_substitution_rejection(
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     effect_type: str,
     original_targets_str: list[str],
     target_candidate_count: int,
     unlowered_overlap_substitution_targets: list[str],
     unlowered_overlap_substitution_reason: str,
-    source_root: Optional[ET._Element] = None,
+    source_root: ET._Element | None = None,
 ) -> None:
     source_parent_appropriate_place_definition_entry = (
         _source_parent_appropriate_place_definition_entry_insert_context(
@@ -854,12 +854,12 @@ def append_unlowered_overlap_substitution_rejection(
 
 
 def append_source_parent_at_end_added_observation(
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    source_parent_at_end_added_payload: Optional[dict[str, Any]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    source_parent_at_end_added_payload: dict[str, Any] | None,
 ) -> None:
     if source_parent_at_end_added_payload is None:
         return
@@ -887,11 +887,11 @@ def append_source_parent_at_end_added_observation(
 
 
 def append_no_targets_rejection(
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
 ) -> None:
     _append_uk_effect_lowering_rejection(
         lowering_rejections_out,
@@ -910,16 +910,16 @@ def append_no_targets_rejection(
 
 
 def append_chained_insertion_anchor_observation(
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
     *,
     effect: UKEffectRecord,
     target_ref: str,
     target: LegalAddress,
-    preceding_eid: Optional[str],
+    preceding_eid: str | None,
     preceding_eid_source: str,
     used_chained_insert_anchor: bool,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
 ) -> None:
     if not used_chained_insert_anchor:
         return
@@ -946,7 +946,7 @@ def append_chained_insertion_anchor_observation(
 
 
 def _first_crossheading_payload_anchor_label(
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
 ) -> str:
     """Return the first numbered structural child carried by a Pblock payload.
 
@@ -978,15 +978,15 @@ def _first_crossheading_payload_anchor_label(
 def build_crossheading_insert_ops(
     *,
     effect: UKEffectRecord,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str] = None,
-    target_refs: Optional[list[str]] = None,
-    typed_targets: Optional[tuple[LegalAddress, ...]] = None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None = None,
+    target_refs: list[str] | None = None,
+    typed_targets: tuple[LegalAddress, ...] | None = None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
-    lowering_rejections_out: Optional[list[dict[str, Any]]] = None,
-    carrier_failure_out: Optional[list[bool]] = None,
+    lowering_rejections_out: list[dict[str, Any]] | None = None,
+    carrier_failure_out: list[bool] | None = None,
 ) -> list[LegalOperation]:
     crossheading_payload = _extract_crossheading_payload_from_extracted(
         effect.affected_provisions,
@@ -1245,7 +1245,7 @@ def build_trailing_repeal_ops(
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
-    source_parent_substitution_range_payload: Optional[dict[str, Any]],
+    source_parent_substitution_range_payload: dict[str, Any] | None,
 ) -> list[LegalOperation]:
     src = OperationSource(
         statute_id=effect.affecting_act_id,

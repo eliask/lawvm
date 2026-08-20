@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
 
 from lawvm.core.regex_recognition_coverage import (
     REGEX_RECOGNITION_FULLY_CLASSIFIED,
@@ -23,8 +22,8 @@ class ClauseModifier:
 
 @dataclass(frozen=True)
 class NamedTargetList:
-    targets: Tuple[str, ...] = ()
-    modifiers: Tuple[ClauseModifier, ...] = ()
+    targets: tuple[str, ...] = ()
+    modifiers: tuple[ClauseModifier, ...] = ()
     raw_text: str = ""
 
 
@@ -53,14 +52,14 @@ class NamedTableRowSingleClause:
 
 @dataclass(frozen=True)
 class NamedTableRowMixedClauseParseResult:
-    clauses: Tuple[NamedTableRowMixedClause, ...] = ()
-    regex_recognition_coverage: Tuple[RegexRecognitionCoverage, ...] = ()
+    clauses: tuple[NamedTableRowMixedClause, ...] = ()
+    regex_recognition_coverage: tuple[RegexRecognitionCoverage, ...] = ()
 
 
 @dataclass(frozen=True)
 class NamedTableRowSingleClauseParseResult:
-    clauses: Tuple[NamedTableRowSingleClause, ...] = ()
-    regex_recognition_coverage: Tuple[RegexRecognitionCoverage, ...] = ()
+    clauses: tuple[NamedTableRowSingleClause, ...] = ()
+    regex_recognition_coverage: tuple[RegexRecognitionCoverage, ...] = ()
 
 
 # Compiled at module scope per §1.11.  Bounded lazy quantifiers replace
@@ -136,7 +135,7 @@ _KNOWN_COMPOUND_REGIONAL_ROW_NAMES = frozenset(
 )
 _WHITESPACE_RE = re.compile(r"\s+")
 
-_MODIFIER_PATTERNS: List[tuple[str, re.Pattern[str]]] = [
+_MODIFIER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("version_qualifier", re.compile(r"\bsellais(?:ena|ina)\b", flags=re.I)),
     ("version_qualifier", re.compile(r"\bviimeksi\b", flags=re.I)),
     ("source_citation", re.compile(r"\bmainitulla\b", flags=re.I)),
@@ -157,7 +156,7 @@ def _is_section_reference(text: str) -> bool:
     return bool(re.search(r"§", text))
 
 
-def _classify_named_row_segment(text: str) -> tuple[Optional[str], Optional[ClauseModifier]]:
+def _classify_named_row_segment(text: str) -> tuple[str | None, ClauseModifier | None]:
     cleaned = _clean_clause_text(text)
     cleaned = re.sub(r"^(?:ja|sekä)\s+", "", cleaned, flags=re.I)
     if not cleaned:
@@ -182,8 +181,8 @@ def _parse_named_target_list(text: str) -> NamedTargetList:
     if not cleaned:
         return NamedTargetList(raw_text="")
 
-    targets: List[str] = []
-    modifiers: List[ClauseModifier] = []
+    targets: list[str] = []
+    modifiers: list[ClauseModifier] = []
     # Narrow current scope: conjunction-separated target names plus separate
     # citation/provenance segments. Mixed in-segment target+citation phrases
     # belong in the next AST/elaboration pass, not in grafter blacklists.
@@ -211,8 +210,8 @@ def _parse_regional_named_target_list(text: str) -> NamedTargetList:
     if not cleaned:
         return NamedTargetList(raw_text="")
 
-    targets: List[str] = []
-    modifiers: List[ClauseModifier] = []
+    targets: list[str] = []
+    modifiers: list[ClauseModifier] = []
     for comma_part in re.split(r"\s*,\s*", cleaned):
         part = comma_part.strip()
         if not part:
@@ -326,7 +325,7 @@ def _named_row_coverage_row(
     )
 
 
-def parse_named_table_row_mixed_clauses(johto: str) -> List[NamedTableRowMixedClause]:
+def parse_named_table_row_mixed_clauses(johto: str) -> list[NamedTableRowMixedClause]:
     return list(parse_named_table_row_mixed_clauses_with_coverage(johto).clauses)
 
 
@@ -339,7 +338,7 @@ def parse_named_table_row_mixed_clauses_with_coverage(
     if "käräjäoikeu" not in text or "muut" not in text:
         return NamedTableRowMixedClauseParseResult()
 
-    clauses: List[NamedTableRowMixedClause] = []
+    clauses: list[NamedTableRowMixedClause] = []
     coverage_rows: list[RegexRecognitionCoverage] = []
     source_hash = regex_source_text_hash(text)
     for pattern_kind, pattern in _MIXED_ROW_PATTERNS:
@@ -408,7 +407,7 @@ def parse_named_table_row_mixed_clauses_with_coverage(
     )
 
 
-def parse_named_table_row_single_clauses(johto: str) -> List[NamedTableRowSingleClause]:
+def parse_named_table_row_single_clauses(johto: str) -> list[NamedTableRowSingleClause]:
     return list(parse_named_table_row_single_clauses_with_coverage(johto).clauses)
 
 
@@ -442,7 +441,7 @@ def parse_named_table_row_single_clauses_with_coverage(
         if coordinated
     }
 
-    clauses: List[NamedTableRowSingleClause] = []
+    clauses: list[NamedTableRowSingleClause] = []
     coverage_rows: list[RegexRecognitionCoverage] = []
     source_hash = regex_source_text_hash(text)
     for action, pattern, coordinated in patterns:

@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import sys
 from collections import deque
-from typing import Any, List, Optional, Set, Tuple
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     as_of_conditions,
@@ -63,9 +63,9 @@ def _load_refs_for_node(
     refs_expr: str,
     node_ref: str,
     direction: str,
-    as_of: Optional[str],
+    as_of: str | None,
     include_broken: bool,
-) -> List[Tuple[Any, ...]]:
+) -> list[tuple[Any, ...]]:
     """Fetch one hop of edges from the ref graph for node_ref.
 
     Args:
@@ -84,7 +84,7 @@ def _load_refs_for_node(
     # node_ref may be a statute_id (YYYY/NNN) or a provision_ref_str (YYYY/NNN/...)
     # We match on both columns to be permissive.
     safe_ref = node_ref.replace("'", "''")
-    conditions: List[str] = []
+    conditions: list[str] = []
     fwd_cond = (
         f"(source_statute_id = '{safe_ref}' OR "
         f"source_provision_ref_str = '{safe_ref}' OR "
@@ -129,10 +129,10 @@ def _traverse(
     start: str,
     depth: int,
     direction: str,
-    as_of: Optional[str],
+    as_of: str | None,
     include_broken: bool,
-    limit: Optional[int],
-) -> List[tuple[Any, ...]]:
+    limit: int | None,
+) -> list[tuple[Any, ...]]:
     """BFS traversal of the citation graph.
 
     Returns an edge list with depth annotation. Each row in the output has:
@@ -140,11 +140,11 @@ def _traverse(
      target_statute_id, target_provision_ref_str, cite_kind, cite_confidence,
      valid_at_start, valid_at_end)
     """
-    output: List[tuple[Any, ...]] = []
-    seen_edges: Set[tuple[Any, ...]] = set()
+    output: list[tuple[Any, ...]] = []
+    seen_edges: set[tuple[Any, ...]] = set()
     # Queue: (node_ref, current_depth)
     queue: deque[tuple[str, int]] = deque([(start, 0)])
-    visited_nodes: Set[str] = {start}
+    visited_nodes: set[str] = {start}
 
     while queue:
         node, current_depth = queue.popleft()
@@ -211,9 +211,9 @@ def _edge_direction(
     *,
     node: str,
     src_stat: str,
-    src_prov: Optional[str],
+    src_prov: str | None,
     tgt_stat: str,
-    tgt_prov: Optional[str],
+    tgt_prov: str | None,
 ) -> str:
     """Classify an edge as forward (outgoing from node) or reverse (incoming)."""
     node_clean = node.split("/")[0] + "/" + node.split("/")[1] if "/" in node else node
@@ -231,8 +231,8 @@ def run_follow_refs(
     depth: int = 1,
     direction: str = "forward",
     include_broken: bool = False,
-    as_of: Optional[str] = None,
-    limit: Optional[int] = None,
+    as_of: str | None = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",

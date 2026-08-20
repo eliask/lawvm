@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Dict, List, Optional, cast
+from typing import cast
 
 from lawvm.core.coverage import CoverageIgnoredUnit, CoverageRejectedClaim, CoverageReport
 from lawvm.core.phase_result import Finding
@@ -60,13 +60,13 @@ class UncoveredRecoveryPreparationRequest:
 
     statute_id: str
     amendment_id: str
-    ops: List[AmendmentOp]
+    ops: list[AmendmentOp]
     source_model: AmendmentSourceModel
-    failed_ops_out: Optional[List[FailedOp]]
-    new_chapter_labels: Optional[set[str]]
-    restructure_plans_out: Optional[List[StructuralTransformPlan]]
-    observations_out: Optional[List[Dict[str, object]]]
-    findings_out: Optional[List[Finding]]
+    failed_ops_out: list[FailedOp] | None
+    new_chapter_labels: set[str] | None
+    restructure_plans_out: list[StructuralTransformPlan] | None
+    observations_out: list[dict[str, object]] | None
+    findings_out: list[Finding] | None
     analyze_coverage_fn: AnalyzeCoverageFn = analyze_coverage
     assign_body_units_fn: AssignBodyUnitsFn = assign_body_units_subtree_aware
 
@@ -81,7 +81,7 @@ class UncoveredRecoveryPreparation:
     has_content_ops: bool
     context: UncoveredRecoveryContext
     has_body: bool
-    restructure_plan: Optional[StructuralTransformPlan]
+    restructure_plan: StructuralTransformPlan | None
 
 
 def prepare_uncovered_body_recovery(
@@ -110,7 +110,7 @@ def prepare_uncovered_body_recovery(
 
     body_pairing_assignments: object = ()
     chapter_payload_owned_sections: set[UncoveredSectionKey] = set()
-    restructure_plan: Optional[StructuralTransformPlan] = None
+    restructure_plan: StructuralTransformPlan | None = None
     has_body = source_model.has_body
     if has_body:
         restructure_uncov_count = _restructure_uncovered_count(cov_report)
@@ -180,8 +180,8 @@ def prepare_uncovered_body_recovery(
 
 
 def _build_peg_covered_sets(
-    ops: List[AmendmentOp],
-    failed_ops_out: Optional[List[FailedOp]],
+    ops: list[AmendmentOp],
+    failed_ops_out: list[FailedOp] | None,
     source_model: AmendmentSourceModel,
 ) -> set[UncoveredSectionKey]:
     """Section labels already covered by PEG ops."""
@@ -235,7 +235,7 @@ def _build_peg_covered_sets(
 
 def _emit_coverage_analysis_findings(
     cov_report: CoverageReport,
-    findings_out: Optional[List[Finding]],
+    findings_out: list[Finding] | None,
     amendment_id: str,
 ) -> None:
     """Emit ignored-unit, rejected-claim, and unresolved-gap findings."""
@@ -288,14 +288,14 @@ def _prepare_body_pairing(
     *,
     statute_id: str,
     amendment_id: str,
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     source_model: AmendmentSourceModel,
     assign_body_units_fn: AssignBodyUnitsFn,
 ) -> _BodyPairingPreparation:
     inventory = list(source_model.observed_body_inventory())
     ast = _bp_clause_ast_from_ops(ops)
     claims = _bp_build_clause_claims(ast, statute_id)
-    assignments = cast(List[PayloadAssignment], assign_body_units_fn(inventory, claims, statute_id))
+    assignments = cast(list[PayloadAssignment], assign_body_units_fn(inventory, claims, statute_id))
     findings = enforce_pairing_invariants(assignments, statute_id, amendment_id)
     if findings:
         for finding in findings:
@@ -352,16 +352,16 @@ def _prepare_restructure_plan(
     *,
     statute_id: str,
     amendment_id: str,
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     uncov_ratio: float,
     total_units: int,
     body_unit_ids_by_chapter: dict[tuple[str, str], list[str]],
     restructure_uncov_count: int,
-    restructure_plans_out: Optional[List[StructuralTransformPlan]],
-    observations_out: Optional[List[Dict[str, object]]],
-    findings_out: Optional[List[Finding]],
-) -> Optional[StructuralTransformPlan]:
-    restructure_plan: Optional[StructuralTransformPlan] = build_restructure_plan(
+    restructure_plans_out: list[StructuralTransformPlan] | None,
+    observations_out: list[dict[str, object]] | None,
+    findings_out: list[Finding] | None,
+) -> StructuralTransformPlan | None:
+    restructure_plan: StructuralTransformPlan | None = build_restructure_plan(
         statute_id,
         amendment_id,
         ops=list(ops),
@@ -418,13 +418,13 @@ class HighUncoveredDegradationRequest:
 class HighUncoveredDegradationSinks:
     """Mutable evidence channels for high-uncovered-body degradation."""
 
-    observations_out: Optional[List[Dict[str, object]]] = None
-    findings_out: Optional[List[Finding]] = None
+    observations_out: list[dict[str, object]] | None = None
+    findings_out: list[Finding] | None = None
 
 
 def _emit_high_uncovered_degradation(
     request: HighUncoveredDegradationRequest,
-    sinks: Optional[HighUncoveredDegradationSinks] = None,
+    sinks: HighUncoveredDegradationSinks | None = None,
 ) -> None:
     """Surface a degradation observation/finding for high-uncovered chapter INSERT plans."""
     restructure_plan = request.restructure_plan

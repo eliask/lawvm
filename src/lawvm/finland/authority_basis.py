@@ -11,7 +11,6 @@ without either depending on the other, removing the previous
 """
 from __future__ import annotations
 
-from typing import Optional
 
 
 def _classify_authority_kind(name_word: str) -> str:
@@ -55,7 +54,7 @@ def _classify_authority_kind(name_word: str) -> str:
     return ''
 
 
-def _normalize_year(year_str: str, citing_year: Optional[int] = None) -> str:
+def _normalize_year(year_str: str, citing_year: int | None = None) -> str:
     """Normalize a 2-digit year string to 4-digit (e.g. '86' → '1986', '04' → '2004').
 
     A 2-digit ``yy`` is ambiguous between ``19yy`` and ``20yy``. When the CITING

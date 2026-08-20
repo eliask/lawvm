@@ -60,7 +60,8 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from itertools import islice
-from typing import TYPE_CHECKING, Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
+from typing import TYPE_CHECKING, TypeVar
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
 from lawvm.finland.johtolause.fallback_residue import generalize_decline_reason
 from lawvm.finland.parser_facade import GrammarDeclineEvidence

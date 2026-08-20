@@ -31,7 +31,7 @@ Run::
     LAWVM_CANONICAL_DATA_ROOT=/path/to/LawVM \
     LAWVM_HE_CORPUS_DIR=/path/to/lausunnot \
     uv run --extra pdf python scripts/he_draft_materialize_report.py \
-        --markdown-out notes_internal/he_draft_materialize_report.md
+        --markdown-out he_draft_materialize_report.md
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from typing_extensions import override
+from typing import override
 
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.proposal import (
@@ -474,7 +474,7 @@ def _parse_args(argv: List[str]) -> argparse.Namespace:
     parser.add_argument(
         "--markdown-out",
         default="",
-        help="Optional path to write the full Markdown report (e.g. notes_internal/…).",
+        help="Optional path to write the full Markdown report.",
     )
     return parser.parse_args(argv)
 

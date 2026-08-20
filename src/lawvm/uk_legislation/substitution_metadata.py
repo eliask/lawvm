@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace as dc_replace
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.addressing import (
@@ -111,7 +111,7 @@ def _retarget_substituted_series_to_replaced_anchor(
 def _source_label_changing_substitution(
     effect_type: str,
     target_refs: list[str],
-) -> Optional[UKSourceLabelChangingSubstitution]:
+) -> UKSourceLabelChangingSubstitution | None:
     """Return a source-owned old-label target for a labelled substitution.
 
     UK effects sometimes record a row as "substituted for <old sibling>" while
@@ -181,9 +181,9 @@ def _source_label_changing_substitution_series(
 
 def _source_text_schedule_paragraph_target_override(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[LegalAddress]:
+) -> LegalAddress | None:
     """Return explicit ``paragraph X of schedule Y`` target from source text."""
     if not extracted_text or _addr_container(target) != "schedule":
         return None
@@ -299,9 +299,9 @@ def _repeal_tail_for_substituted_series_replacement(
 
 def _source_replaced_sibling_count_from_substitution_text(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target_refs: Sequence[str],
-) -> Optional[int]:
+) -> int | None:
     """Return how many source-named siblings are being replaced, if explicit."""
     if not extracted_text or len(target_refs) < 2:
         return None
@@ -328,8 +328,8 @@ def _source_replaced_sibling_count_from_substitution_text(
 
 def _expand_sibling_targets_from_text(
     prov_str: str,
-    extracted_text: Optional[str],
-) -> Optional[list[str]]:
+    extracted_text: str | None,
+) -> list[str] | None:
     """Expand compressed sibling refs from plain-text omission/repeal wording."""
     if not extracted_text:
         return None
@@ -411,8 +411,8 @@ def _expand_sibling_targets_from_text(
 
 def _expand_child_beginning_insert_targets_from_text(
     prov_str: str,
-    extracted_text: Optional[str],
-) -> Optional[list[str]]:
+    extracted_text: str | None,
+) -> list[str] | None:
     """Expand parent metadata for explicit beginning insertions into child targets."""
     if not extracted_text:
         return None
@@ -452,8 +452,8 @@ def _expand_child_beginning_insert_targets_from_text(
 
 def _expand_child_at_end_insert_targets_from_text(
     prov_str: str,
-    extracted_text: Optional[str],
-) -> Optional[list[str]]:
+    extracted_text: str | None,
+) -> list[str] | None:
     """Expand a parent feed target for one explicitly named child end insert.
 
     A common UK drafting shape says ``at the end of paragraph (c) add ...``

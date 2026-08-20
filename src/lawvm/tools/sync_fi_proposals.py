@@ -20,7 +20,7 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags.
 from __future__ import annotations
 
 import sys
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 # ---------------------------------------------------------------------------
@@ -30,20 +30,20 @@ from typing import Any, Dict, Optional
 
 def sync_fi_proposals(
     *,
-    source: Optional[str] = None,
-    farchive: Optional[str] = None,
-    data_dir: Optional[str] = None,
+    source: str | None = None,
+    farchive: str | None = None,
+    data_dir: str | None = None,
     lang: str = "fin",
     full: bool = False,
     workers: int = 4,
-    limit: Optional[int] = None,
-    year_range: Optional[str] = None,
+    limit: int | None = None,
+    year_range: str | None = None,
     strict: bool = False,
     verbose: bool = False,
     dry_run: bool = False,
     projection_only: bool = False,
     no_parquet: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Acquire HEs into farchive and project to Parquet.
 
     Args:
@@ -68,7 +68,7 @@ def sync_fi_proposals(
     _farchive_path = farchive or "data/fi_government_proposal.farchive"
     _data_dir = data_dir or "data/fi/v1"
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "ingest_run": None,
         "projection_counts": {},
     }
@@ -77,7 +77,7 @@ def sync_fi_proposals(
     if not projection_only:
         from lawvm.finland.he_acquisition import acquire_fi_proposals
 
-        year_range_parsed: Optional[tuple[int, int]] = None
+        year_range_parsed: tuple[int, int] | None = None
         if year_range:
             parts = year_range.split(":")
             if len(parts) == 2:
@@ -191,15 +191,15 @@ def sync_fi_proposals(
 
 
 def main(args: Any) -> None:
-    source: Optional[str] = getattr(args, "source", None) or None
-    farchive: Optional[str] = getattr(args, "farchive", None) or None
-    data_dir: Optional[str] = getattr(args, "data_dir", None) or None
+    source: str | None = getattr(args, "source", None) or None
+    farchive: str | None = getattr(args, "farchive", None) or None
+    data_dir: str | None = getattr(args, "data_dir", None) or None
     lang: str = getattr(args, "lang", "fin") or "fin"
     full: bool = getattr(args, "full", False)
     workers: int = int(getattr(args, "workers", 4))
     limit_raw = getattr(args, "limit", None)
-    limit: Optional[int] = int(limit_raw) if limit_raw is not None else None
-    year_range: Optional[str] = getattr(args, "year_range", None)
+    limit: int | None = int(limit_raw) if limit_raw is not None else None
+    year_range: str | None = getattr(args, "year_range", None)
     strict: bool = getattr(args, "strict", False)
     verbose: bool = getattr(args, "verbose", False)
     dry_run: bool = getattr(args, "dry_run", False)

@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
 import re
-from typing import Any, Callable, Optional
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
@@ -144,15 +145,15 @@ def _synthetic_paragraph_wrapping_table(table_node: IRNode) -> IRNode:
 
 
 def _normalize_inserted_schedule_part_p1group_wrapping(
-    payload_node_mut: Optional[IRNode],
+    payload_node_mut: IRNode | None,
     curr_action: str,
     target: LegalAddress,
     effect: UKEffectRecord,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[IRNode]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> IRNode | None:
     """Wrap direct paragraph-level children of an inserted schedule part in p1group.
 
     UK affecting XML sometimes places ``P1`` paragraphs or tables directly inside
@@ -250,15 +251,15 @@ def _normalize_inserted_schedule_part_p1group_wrapping(
 
 
 def _normalize_inserted_schedule_part_direct_child_p1group_wrapping(
-    payload_node_mut: Optional[IRNode],
+    payload_node_mut: IRNode | None,
     curr_action: str,
     target: LegalAddress,
     effect: UKEffectRecord,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[IRNode]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> IRNode | None:
     """Wrap a paragraph/table payload inserted directly under a schedule Part.
 
     Some schedule amendments target ``Part X/paragraph N`` but the extracted
@@ -317,15 +318,15 @@ def _normalize_inserted_schedule_part_direct_child_p1group_wrapping(
 
 
 def _normalize_inserted_whole_schedule_part_p1group_wrapping(
-    payload_node_mut: Optional[IRNode],
+    payload_node_mut: IRNode | None,
     curr_action: str,
     target: LegalAddress,
     effect: UKEffectRecord,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[IRNode]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> IRNode | None:
     """Normalize direct Part paragraphs inside a whole-schedule payload.
 
     A whole schedule can be inserted by a single effect.  In that shape the
@@ -387,15 +388,15 @@ def _normalize_inserted_whole_schedule_part_p1group_wrapping(
 
 
 def _normalize_schedule_subparagraph_definition_schedule_entries(
-    payload_node_mut: Optional[IRNode],
+    payload_node_mut: IRNode | None,
     curr_action: str,
     target: LegalAddress,
     effect: UKEffectRecord,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[IRNode]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> IRNode | None:
     """Promote schedule_entry definition items out of schedule subparagraphs.
 
     In schedule-paragraph source XML, ``<UnorderedList Class="Definition">``
@@ -503,15 +504,15 @@ def _normalize_schedule_subparagraph_definition_schedule_entries(
 
 
 def _normalize_whole_schedule_direct_p_entries(
-    payload_node_mut: Optional[IRNode],
+    payload_node_mut: IRNode | None,
     curr_action: str,
     target: LegalAddress,
     effect: UKEffectRecord,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[IRNode]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> IRNode | None:
     """Promote source ``P`` entries on a whole-schedule payload to paragraphs.
 
     The affecting-act XML for a whole schedule can put substantive prose in a
@@ -595,21 +596,21 @@ def _normalize_whole_schedule_direct_p_entries(
 
 @dataclass(frozen=True)
 class UKFlatP1paraScheduleParagraphInsertLowering:
-    content_ir: Optional[dict[str, Any]]
+    content_ir: dict[str, Any] | None
     lowered: bool = False
 
 
 @dataclass(frozen=True)
 class UKStructuralPayloadExtraction:
-    content_ir: Optional[dict[str, Any]]
-    actual_el: Optional[ET._Element]
+    content_ir: dict[str, Any] | None
+    actual_el: ET._Element | None
     flat_p1para_schedule_insert_lowered: bool
     source_structural_payload_matches_target: bool
 
 
 @dataclass(frozen=True)
 class UKPayloadNodePreparation:
-    payload_node: Optional[IRNode]
+    payload_node: IRNode | None
     skip_effect: bool = False
 
 
@@ -623,7 +624,7 @@ _UK_TYPED_DEFINITION_ENTRY_TEXT_PATCH_RULE_IDS = frozenset(
 
 
 def _has_typed_definition_entry_text_patch(
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
 ) -> bool:
     """Return whether source parsing already owns a definition-entry text patch."""
     for fragment in fragment_subs or ():
@@ -650,9 +651,9 @@ _UK_EFFECT_INSERTED_SCHEDULE_P1GROUP_CROSSHEADING_WRAPPER_RULE_ID = (
 
 
 def _find_schedule_p1group_wrapper_payload_element(
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     payload_match_target: LegalAddress,
-) -> Optional[ET._Element]:
+) -> ET._Element | None:
     """Return a P1group wrapper whose inner P1 matches a schedule paragraph target.
 
     UK affecting XML sometimes wraps inserted schedule paragraphs in a
@@ -698,15 +699,15 @@ def _is_foreign_physical_source_id(identity: str) -> bool:
 
 def _maybe_lower_inserted_schedule_p1group_crossheading_wrapper(
     *,
-    content_ir: Optional[dict[str, Any]],
-    actual_el: Optional[ET._Element],
+    content_ir: dict[str, Any] | None,
+    actual_el: ET._Element | None,
     target: LegalAddress,
     effect: UKEffectRecord,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[dict[str, Any]]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> dict[str, Any] | None:
     """Convert an inserted schedule P1group wrapper into a crossheading Pblock.
 
     UK affecting XML sometimes wraps inserted schedule paragraphs in a
@@ -811,10 +812,10 @@ def lower_flat_p1para_schedule_paragraph_insert_payload(
     action: str,
     target_ref: str,
     payload_match_target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     fallback_target_eid: Callable[[LegalAddress], str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKFlatP1paraScheduleParagraphInsertLowering:
     if action != "insert" or extracted_el is None:
         return UKFlatP1paraScheduleParagraphInsertLowering(content_ir=None)
@@ -863,8 +864,8 @@ def prepend_inserted_p1group_heading_carrier(
     content_ir: dict[str, Any],
     actual_el: ET._Element,
     extracted_el: ET._Element,
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     inserted_heading_text = _inserted_section_p1group_heading_text(
         actual_el,
@@ -918,13 +919,13 @@ def extract_uk_structural_payload_ir(
     target_ref: str,
     target: LegalAddress,
     payload_match_target: LegalAddress,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     fallback_target_eid: Callable[[LegalAddress], str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKStructuralPayloadExtraction:
-    content_ir: Optional[dict[str, Any]] = None
-    actual_el: Optional[ET._Element] = None
+    content_ir: dict[str, Any] | None = None
+    actual_el: ET._Element | None = None
     flat_p1para_schedule_insert_lowered = False
     source_structural_payload_matches_target = False
     if extracted_el is None:
@@ -982,7 +983,7 @@ def extract_uk_structural_payload_ir(
     elif content_ir is None and actual_el is not None and actual_el is not extracted_el:
         actual_el = _with_trailing_subordinate_siblings(actual_el, extracted_el)
 
-    quoted_payload_label_override: Optional[str] = None
+    quoted_payload_label_override: str | None = None
     if content_ir is None and actual_el is not None:
         raw_payload_label = _direct_structural_num(actual_el)
         target_payload_label = _addr_leaf_label(payload_match_target) or ""
@@ -1069,21 +1070,21 @@ def prepare_uk_operation_payload_node(
     *,
     effect: UKEffectRecord,
     curr_action: str,
-    content_ir: Optional[dict[str, Any]],
+    content_ir: dict[str, Any] | None,
     target_ref: str,
     target: LegalAddress,
     payload_match_target: LegalAddress,
-    target_replacement_leaf_override: Optional[str],
-    target_replacement_leaf_kind: Optional[str],
-    actual_el: Optional[ET._Element],
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
+    target_replacement_leaf_override: str | None,
+    target_replacement_leaf_kind: str | None,
+    actual_el: ET._Element | None,
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
     allow_payload_identity_synthesis: bool,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-    fragment_subs: Optional[list[dict[str, Any]]] = None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+    fragment_subs: list[dict[str, Any]] | None = None,
 ) -> UKPayloadNodePreparation:
     """Prepare the structural payload node and enforce payload safety gates."""
-    payload_node_mut: Optional[IRNode] = _to_mutable_node(content_ir) if content_ir else None
+    payload_node_mut: IRNode | None = _to_mutable_node(content_ir) if content_ir else None
     if (
         payload_node_mut is not None
         and target_replacement_leaf_override
@@ -1103,8 +1104,8 @@ def prepare_uk_operation_payload_node(
         payload_kind = payload_node_mut.kind.value
         leafish_kinds = {"section", "subsection", "paragraph", "subparagraph", "item", "point"}
         canonical_leaf_kind = _uk_core_kind_alias_value(leaf_kind)
-        parent_kind: Optional[str] = None
-        parent_allowed_children: Optional[set[str]] = None
+        parent_kind: str | None = None
+        parent_allowed_children: set[str] | None = None
         if len(target.path) >= 2:
             parent_kind = _uk_core_kind_alias_value(target.path[-2][0])
             parent_allowed_children = _NESTING_ORDER.get(parent_kind)
@@ -1343,7 +1344,7 @@ def _find_matching_structural_payload_element(
     *,
     extracted_el: ET._Element,
     payload_match_target: LegalAddress,
-) -> Optional[ET._Element]:
+) -> ET._Element | None:
     for am in extracted_el.iter():
         if _tag(am) not in ("BlockAmendment", "InlineAmendment"):
             continue
@@ -1366,8 +1367,8 @@ def _extracted_element_as_payload(
     *,
     extracted_el: ET._Element,
     payload_match_target: LegalAddress,
-    extracted_text: Optional[str],
-) -> Optional[ET._Element]:
+    extracted_text: str | None,
+) -> ET._Element | None:
     if _tag(extracted_el) not in _STRUCTURAL_PAYLOAD_TAGS:
         return None
     target_num = _addr_leaf_label(payload_match_target)
@@ -1386,7 +1387,7 @@ def _parse_structural_payload_element(
     *,
     parse_context: str,
     is_eur: bool = False,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     tag = _tag(actual_el)
     if tag == "Part":
         return _parse_part(

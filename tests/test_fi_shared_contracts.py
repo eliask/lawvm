@@ -1,6 +1,6 @@
 import json
 from dataclasses import replace
-from typing_extensions import override
+from typing import override
 from typing import Any, cast
 
 import pytest

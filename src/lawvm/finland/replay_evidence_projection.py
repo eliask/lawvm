@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import MutableMapping
 from dataclasses import dataclass
-from typing import Callable, Dict, Optional
+from collections.abc import Callable
 from typing import final
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -48,17 +48,17 @@ class ReplayEvidenceProjectionRequest:
     parent_id: str
     replay_findings: list[Finding]
     source_pathologies: list[SourcePathology]
-    elaboration_observations: list[Dict[str, object]]
-    sparse_slot_bindings: list[Dict[str, object]]
-    sparse_leftovers: list[Dict[str, object]]
+    elaboration_observations: list[dict[str, object]]
+    sparse_slot_bindings: list[dict[str, object]]
+    sparse_leftovers: list[dict[str, object]]
     regex_recognition_coverages: list[RegexRecognitionCoverage]
     commencement_expiry_overrides: list[EffectLifecycleOverride]
     write_audits: list[ObservedWriteAudit]
     mutation_events: list[ApplyMutationEvent]
     restructure_plans: list[StructuralTransformPlan]
-    source_pathologies_out: Optional[list[SourcePathology]]
-    replay_meta_out: Optional[MutableMapping[str, object]]
-    strict_profile: Optional[StrictProfile]
+    source_pathologies_out: list[SourcePathology] | None
+    replay_meta_out: MutableMapping[str, object] | None
+    strict_profile: StrictProfile | None
     replay_print: Callable[[str], None]
     mutation_invariant_reports: list[ApplyMutationInvariantReport] | None = None
 
@@ -131,7 +131,7 @@ def project_replay_evidence(
 
 def _append_base_observation_findings(
     *,
-    observations: list[Dict[str, object]],
+    observations: list[dict[str, object]],
     replay_findings: list[Finding],
 ) -> None:
     """Convert base-source observations into governed replay findings."""
@@ -163,7 +163,7 @@ def _append_base_observation_findings(
             replay_findings.append(finding)
 
 
-def _detail_dict(obs_dict: Dict[str, object]) -> dict[str, object]:
+def _detail_dict(obs_dict: dict[str, object]) -> dict[str, object]:
     raw_detail = obs_dict.get("detail")
     if not isinstance(raw_detail, dict):
         return {}

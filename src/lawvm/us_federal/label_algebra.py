@@ -66,7 +66,7 @@ core label helpers — the same import direction the θ tables and
 
 from __future__ import annotations
 
-from typing import Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from lawvm.core.label_algebra import LabelAlgebra, LabelComponent, ParsedLabel
 from lawvm.core.tree_ops import default_label_sort_key, normalized_label_key
@@ -79,7 +79,7 @@ __all__ = [
 
 
 def _us_stem_and_components(
-    sort_key: Tuple[int, str, int]
+    sort_key: tuple[int, str, int]
 ) -> tuple[str, tuple[LabelComponent, ...]]:
     """Recover (stem, components) from US's shared section sort key.
 
@@ -127,7 +127,7 @@ def us_parse_label(label: str) -> ParsedLabel:
     )
 
 
-def _next_us_letter(letter: str) -> Optional[str]:
+def _next_us_letter(letter: str) -> str | None:
     """The next single trailing letter after ``letter`` (``'a'`` → ``'b'``).
 
     ``''`` (a bare numeric stem with no letter yet) → the FIRST letter ``'a'``.
@@ -148,7 +148,7 @@ def _next_us_letter(letter: str) -> Optional[str]:
 
 
 def _us_successor(
-    existing: Sequence[ParsedLabel], anchor: Optional[object]
+    existing: Sequence[ParsedLabel], anchor: object | None
 ) -> ParsedLabel:
     """The admissible fresh US letter-suffixed section label for a stem-family insert.
 
@@ -167,7 +167,7 @@ def _us_successor(
     silently guessing is exactly the implicit-behaviour leak this seam closes.
     """
     if isinstance(anchor, ParsedLabel):
-        anchor_parsed: Optional[ParsedLabel] = anchor
+        anchor_parsed: ParsedLabel | None = anchor
         stem = anchor.stem
     elif isinstance(anchor, str) and anchor:
         anchor_parsed = us_parse_label(anchor)

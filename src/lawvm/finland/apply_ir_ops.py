@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from typing import List, Optional
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
@@ -35,7 +34,7 @@ _STANDALONE_SUBSECTION_ITEM_PREFIX_RE = re.compile(
 _PRESERVE_IMPLICIT_PARAGRAPH_NUMBER_ATTR = "lawvm_preserve_implicit_paragraph_numbering"
 
 
-def _kumottu_attribution(source_id: str, issue_date: Optional[dt.date] = None, source_title: str = "") -> str:
+def _kumottu_attribution(source_id: str, issue_date: dt.date | None = None, source_title: str = "") -> str:
     """Format Finlex-style repeal attribution: ' L:lla DD.MM.YYYY/NUM'.
 
     .. deprecated::
@@ -65,7 +64,7 @@ def _kumottu_attribution(source_id: str, issue_date: Optional[dt.date] = None, s
 
 
 def _build_repeal_placeholder_ir(
-    sec_node: IRNode, op_label: str, source_id: str = "", issue_date: Optional[dt.date] = None, source_title: str = ""
+    sec_node: IRNode, op_label: str, source_id: str = "", issue_date: dt.date | None = None, source_title: str = ""
 ) -> IRNode:
     """Build an IRNode repeal placeholder section.
 
@@ -85,7 +84,7 @@ def _build_repeal_placeholder_ir(
 def _build_repeal_placeholder_from_label_ir(
     op_label: str,
     source_id: str = "",
-    issue_date: Optional[dt.date] = None,
+    issue_date: dt.date | None = None,
     source_title: str = "",
 ) -> IRNode:
     """Build a repeal placeholder section when the original section node is absent."""
@@ -103,7 +102,7 @@ def _build_repeal_placeholder_from_label_ir(
 
 def _relabel_chapter_ir(chapter: IRNode, new_label: str) -> IRNode:
     """Clone a chapter node with an updated label and num-child text."""
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     for child in chapter.children:
         if child.kind == IRNodeKind.NUM:
             new_children.append(
@@ -128,7 +127,7 @@ def _relabel_chapter_ir(chapter: IRNode, new_label: str) -> IRNode:
 
 def _relabel_section_ir(section: IRNode, new_label: str) -> IRNode:
     """Clone a section with an updated visible section label."""
-    children: List[IRNode] = []
+    children: list[IRNode] = []
     saw_num = False
     for child in section.children:
         if child.kind == IRNodeKind.NUM:
@@ -163,7 +162,7 @@ def _relabel_paragraph_ir(
 ) -> IRNode:
     """Return paragraph with updated label and visible number marker."""
     display_label = re.sub(r"^(\d+)([a-z])$", r"\1 \2", new_label, flags=re.I)
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     num_updated = False
     for child in paragraph.children:
         if child.kind == IRNodeKind.NUM and not num_updated:
@@ -207,7 +206,7 @@ def _shift_lettered_item_labels_after_repeal(sub: IRNode, repealed_label: str) -
         return sub
 
     repealed_ord = ord(repealed_label.lower())
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     for child in sub.children:
         if child.kind == IRNodeKind.PARAGRAPH and child.label:
             label_norm = normalized_label_key(str(child.label))
@@ -241,9 +240,9 @@ def _relabel_item_ir(item: IRNode, new_label: str) -> IRNode:
     return _relabel_paragraph_ir(item, new_label)
 
 
-def _rebuild_subsection_with_items_ir(sub: IRNode, new_items: List[IRNode]) -> IRNode:
+def _rebuild_subsection_with_items_ir(sub: IRNode, new_items: list[IRNode]) -> IRNode:
     """Replace a subsection's item (paragraph) sequence, preserving other children."""
-    rebuilt_children: List[IRNode] = []
+    rebuilt_children: list[IRNode] = []
     item_idx = 0
     for child in sub.children:
         if child.kind == IRNodeKind.PARAGRAPH:
@@ -257,9 +256,9 @@ def _rebuild_subsection_with_items_ir(sub: IRNode, new_items: List[IRNode]) -> I
     return _tops._with_children(sub, rebuilt_children)
 
 
-def _rebuild_section_with_subsections_ir(sec: IRNode, new_subsections: List[IRNode]) -> IRNode:
+def _rebuild_section_with_subsections_ir(sec: IRNode, new_subsections: list[IRNode]) -> IRNode:
     """Replace a section's subsection sequence while preserving non-subsection children."""
-    rebuilt_children: List[IRNode] = []
+    rebuilt_children: list[IRNode] = []
     sub_idx = 0
     for child in sec.children:
         if child.kind == IRNodeKind.SUBSECTION:
@@ -277,9 +276,9 @@ def _rewrite_bracketed_single_subsection_replace_ir(
     sec: IRNode,
     replacement_sub: IRNode,
     target_paragraph: int,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     source_statute_id: str,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Handle omission-bracketed single-subsection replacements that collapse one stale predecessor."""
     if muutos_ir is None or target_paragraph <= 1:
         return None
@@ -326,7 +325,7 @@ def _rewrite_bracketed_single_subsection_replace_ir(
         else _relabel_subsection_ir(replacement_sub, str(target_paragraph))
     )
 
-    rebuilt_subs: List[IRNode] = preserved_prefix + [shifted_live, replacement]
+    rebuilt_subs: list[IRNode] = preserved_prefix + [shifted_live, replacement]
     next_label = target_paragraph + 1
     for sub in subsecs[n + 1 :]:
         relabelled = sub
@@ -344,7 +343,7 @@ def _insert_subsection_with_renumber_ir(
     sec: IRNode,
     amend_sub: IRNode,
     target_paragraph: int | str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
 ) -> IRNode:
     """Insert a numeric subsection and renumber later numeric siblings when needed."""
     insert_label = str(target_paragraph)
@@ -422,9 +421,9 @@ def _insert_item_with_suffix_renumber_ir(
     sub: IRNode,
     amend_para: IRNode,
     item_norm: str,
-    anchor_idx: Optional[int],
+    anchor_idx: int | None,
     source_statute: str = "",
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
 ) -> IRNode:
     """Insert a numeric item and renumber later numeric siblings when needed.
 
@@ -455,7 +454,7 @@ def _insert_item_with_suffix_renumber_ir(
         # handles "tilalle" insertions where the predecessor item was repealed
         # and is no longer present (e.g. anchor 15 was repealed, inserting 16).
         target_num = int(insert_label)
-        best_idx: Optional[int] = None
+        best_idx: int | None = None
         for i, p in enumerate(paras):
             if p.label:
                 p_norm = re.sub(r"[)\s.]", "", str(p.label)).strip()
@@ -466,7 +465,7 @@ def _insert_item_with_suffix_renumber_ir(
         insert_at = len(paras)
 
     # Detach trailing wrapUp before insertion so it stays after all items
-    trailing_wrapup: Optional[IRNode] = None
+    trailing_wrapup: IRNode | None = None
     base_children = list(sub.children)
     if base_children and base_children[-1].kind == IRNodeKind.WRAP_UP:
         trailing_wrapup = base_children.pop()
@@ -485,7 +484,7 @@ def _insert_item_with_suffix_renumber_ir(
             )
             break
 
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     para_pos = 0
     inserted = False
     for child in base_children:
@@ -506,7 +505,7 @@ def _insert_item_with_suffix_renumber_ir(
     next_num = int(insert_label) + 1
     renumbered_count = 0
     seen_inserted = False
-    renumbered_children: List[IRNode] = []
+    renumbered_children: list[IRNode] = []
     for child in new_children:
         if child is inserted_para and not seen_inserted:
             renumbered_children.append(child)

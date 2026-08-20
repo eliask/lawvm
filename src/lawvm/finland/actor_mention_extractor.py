@@ -39,7 +39,6 @@ from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
-from typing import List, Optional, Tuple
 
 from lawvm.core.actor_mention import (
     ActorMention,
@@ -102,7 +101,7 @@ _MODAL_CONTEXT_WINDOW = 120  # chars to look at after the actor phrase
 
 # The recognizer runs patterns in PRIORITY ORDER.
 # First match wins. Each pattern has a guard string + compiled regex.
-_MODAL_PATTERNS: Tuple[Tuple[str, ActorModalKind, re.Pattern[str] | PrefilteredPattern], ...] = (
+_MODAL_PATTERNS: tuple[tuple[str, ActorModalKind, re.Pattern[str] | PrefilteredPattern], ...] = (
     # PROHIBITION: 'ei saa' (must precede PERMISSION check)
     (
         "ei saa",
@@ -202,10 +201,10 @@ class ActorExtractionResult:
     lifecycle_observations: LifecycleActorObservation records.
     """
 
-    mentions: List[ActorMention] = field(default_factory=list)
-    rejected: List[RejectedActorCandidate] = field(default_factory=list)
-    ambiguous_findings: List[AmbiguousActorMention] = field(default_factory=list)
-    lifecycle_observations: List[LifecycleActorObservation] = field(default_factory=list)
+    mentions: list[ActorMention] = field(default_factory=list)
+    rejected: list[RejectedActorCandidate] = field(default_factory=list)
+    ambiguous_findings: list[AmbiguousActorMention] = field(default_factory=list)
+    lifecycle_observations: list[LifecycleActorObservation] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +212,7 @@ class ActorExtractionResult:
 # ---------------------------------------------------------------------------
 
 
-def _extract_tlc_org_id(element: ET.Element[str]) -> Optional[str]:
+def _extract_tlc_org_id(element: ET.Element[str]) -> str | None:
     """Extract AKN ontology organization ID from a TLCOrganization element.
 
     Tries href first, then eId as fallback.
@@ -239,7 +238,7 @@ def _extract_tlc_org_id(element: ET.Element[str]) -> Optional[str]:
 
 def _match_tlc_id_to_registry(
     tlc_id: str,
-) -> Optional[CanonicalActor]:
+) -> CanonicalActor | None:
     """Attempt to match an AKN TLCOrganization ID to a registry actor.
 
     Tries exact canonical_id match first, then substring match.
@@ -266,8 +265,8 @@ def _match_tlc_id_to_registry(
 def _pass1_tlc_organizations(
     root: ET.Element[str],
     statute_id: str,
-    valid_at_interval: Tuple[Optional[date], Optional[date]],
-) -> Tuple[List[ActorMention], List[LifecycleActorObservation]]:
+    valid_at_interval: tuple[date | None, date | None],
+) -> tuple[list[ActorMention], list[LifecycleActorObservation]]:
     """Pass 1: extract ActorMention from typed <TLCOrganization> elements.
 
     These have EXACT confidence because they are structured AKN markup.
@@ -275,8 +274,8 @@ def _pass1_tlc_organizations(
 
     Returns (mentions, lifecycle_observations).
     """
-    mentions: List[ActorMention] = []
-    lifecycle_obs: List[LifecycleActorObservation] = []
+    mentions: list[ActorMention] = []
+    lifecycle_obs: list[LifecycleActorObservation] = []
 
     ns_tag = f"{{{_AKN_NS}}}TLCOrganization"
 
@@ -335,7 +334,7 @@ def _pass1_tlc_organizations(
 
 def _text_of(element: ET.Element[str]) -> str:
     """Collect all text content from an element and its descendants."""
-    parts: List[str] = []
+    parts: list[str] = []
     if element.text:
         parts.append(element.text)
     for child in element:
@@ -360,13 +359,13 @@ def _section_provision_ref(section_el: ET.Element[str], statute_id: str) -> str:
 def _pass2_prose_scan(
     root: ET.Element[str],
     statute_id: str,
-    valid_at_interval: Tuple[Optional[date], Optional[date]],
+    valid_at_interval: tuple[date | None, date | None],
     seen_tlc_phrases: frozenset[str],
-) -> Tuple[
-    List[ActorMention],
-    List[AmbiguousActorMention],
-    List[LifecycleActorObservation],
-    List[RejectedActorCandidate],
+) -> tuple[
+    list[ActorMention],
+    list[AmbiguousActorMention],
+    list[LifecycleActorObservation],
+    list[RejectedActorCandidate],
 ]:
     """Pass 2: scan provision prose for canonical actor phrases.
 
@@ -390,10 +389,10 @@ def _pass2_prose_scan(
     Returns:
         (mentions, ambiguous_findings, lifecycle_observations, rejected)
     """
-    mentions: List[ActorMention] = []
-    ambiguous_findings: List[AmbiguousActorMention] = []
-    lifecycle_obs: List[LifecycleActorObservation] = []
-    rejected: List[RejectedActorCandidate] = []
+    mentions: list[ActorMention] = []
+    ambiguous_findings: list[AmbiguousActorMention] = []
+    lifecycle_obs: list[LifecycleActorObservation] = []
+    rejected: list[RejectedActorCandidate] = []
 
     valid_start, valid_end = valid_at_interval
     all_phrases = REGISTRY.all_phrases_longest_first()
@@ -419,7 +418,7 @@ def _pass2_prose_scan(
             continue
 
         # Track matched spans to avoid overlapping matches
-        matched_spans: List[Tuple[int, int]] = []
+        matched_spans: list[tuple[int, int]] = []
 
         for phrase in all_phrases:
             # Substring guard per phrase (fast path)
@@ -608,7 +607,7 @@ def extract_actor_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
     strict: bool = False,
 ) -> ActorExtractionResult:
     """Extract ActorMention records from a Finnish statute XML.

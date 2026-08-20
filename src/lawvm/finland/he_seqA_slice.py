@@ -40,7 +40,6 @@ needed (the ``K``-prefix escape hatch below is documented but unused: ``SLICE_PR
 """
 from __future__ import annotations
 
-from typing import Optional
 
 # --------------------------------------------------------------------------- #
 # The frozen criterion parameters.                                            #
@@ -86,7 +85,7 @@ def classify_source_stratum(nonspace: int) -> str:
 #: Objective compute cap (documented escape hatch). ``None`` = assess the WHOLE period (the honest
 #: default). If ever set to an int ``K``, the slice is the first ``K`` numbers by locator sort — an
 #: objective, non-outcome-based truncation. Unused for the 2023 slice (runs in well under a minute).
-SLICE_PREFIX_CAP: Optional[int] = None
+SLICE_PREFIX_CAP: int | None = None
 
 #: THE FROZEN SLICE. The government-proposal numbers in calendar year 2023 for which the farchive
 #: holds BOTH main.pdf and main.xml, sorted ascending. Locators/integers only — no HE text. Frozen

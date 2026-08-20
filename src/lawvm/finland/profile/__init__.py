@@ -27,7 +27,6 @@ Usage
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Tuple
 
 from lawvm.core.temporal import ActivationRule
 from lawvm.finland.labels import (
@@ -212,9 +211,9 @@ class FinlandProfile:
 
     jurisdiction: str
     unit_ontology: dict[str, UnitOntologyEntry]
-    hierarchy_order: Tuple[str, ...]
-    all_unit_kinds: Tuple[str, ...]
-    all_facet_kinds: Tuple[str, ...]
+    hierarchy_order: tuple[str, ...]
+    all_unit_kinds: tuple[str, ...]
+    all_facet_kinds: tuple[str, ...]
     default_activation: ActivationRule
     identity_policies: dict[str, IdentityPolicy]
 
@@ -228,7 +227,7 @@ class FinlandProfile:
         """Return True if *kind* is an amendment target."""
         return is_amendable(kind)
 
-    def parent_kinds(self, kind: str) -> Tuple[str, ...]:
+    def parent_kinds(self, kind: str) -> tuple[str, ...]:
         """Return allowed parent kinds for *kind*."""
         return parent_kinds(kind)
 
@@ -240,7 +239,7 @@ class FinlandProfile:
         """Return True if *unit_kind* may carry *facet_kind*."""
         return can_carry_facet(unit_kind, facet_kind)
 
-    def allowed_label_series(self, kind: str) -> Tuple[str, ...]:
+    def allowed_label_series(self, kind: str) -> tuple[str, ...]:
         """Return allowed label series names for *kind*."""
         return allowed_label_series(kind)
 

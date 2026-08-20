@@ -27,7 +27,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Dict, List, Optional, Tuple
 
 
 # ---------------------------------------------------------------------------
@@ -51,15 +50,15 @@ class LifecyclePeriod:
     """
 
     active_from: date
-    active_until: Optional[date]
-    phrase_variants: Tuple[str, ...]
-    predecessor_id: Optional[str] = None
-    successor_id: Optional[str] = None
+    active_until: date | None
+    phrase_variants: tuple[str, ...]
+    predecessor_id: str | None = None
+    successor_id: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "phrase_variants", tuple(self.phrase_variants))
 
-    def is_active_at(self, query_date: Optional[date]) -> bool:
+    def is_active_at(self, query_date: date | None) -> bool:
         """Return True if this period is active at query_date.
 
         If query_date is None, only currently-active periods (active_until=None) match.
@@ -92,16 +91,16 @@ class CanonicalActor:
     show_as: str
     actor_type: str
     level: str
-    lifecycle: Tuple[LifecyclePeriod, ...]
-    parent_id: Optional[str] = None
-    akn_org_id: Optional[str] = None
+    lifecycle: tuple[LifecyclePeriod, ...]
+    parent_id: str | None = None
+    akn_org_id: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "lifecycle", tuple(self.lifecycle))
 
-    def phrase_variants_at(self, query_date: Optional[date]) -> Tuple[str, ...]:
+    def phrase_variants_at(self, query_date: date | None) -> tuple[str, ...]:
         """Return phrase variants active at query_date (all periods if None)."""
-        out: List[str] = []
+        out: list[str] = []
         for period in self.lifecycle:
             if query_date is None or period.is_active_at(query_date):
                 out.extend(period.phrase_variants)
@@ -116,7 +115,7 @@ class CanonicalActor:
 
     def lifecycle_observation_for(
         self, phrase: str
-    ) -> Optional[Tuple[str, str, date]]:
+    ) -> tuple[str, str, date] | None:
         """Return (predecessor_id, successor_id, lifecycle_date) for a predecessor phrase.
 
         Returns None if phrase is not a predecessor phrase for this actor.
@@ -144,7 +143,7 @@ class CanonicalActor:
 #  - Current periods carry predecessor_id if they absorbed a predecessor.
 
 
-_REGISTRY_SEED: List[CanonicalActor] = [
+_REGISTRY_SEED: list[CanonicalActor] = [
     # -----------------------------------------------------------------------
     # Ministries
     # -----------------------------------------------------------------------
@@ -914,12 +913,12 @@ class ActorRegistry:
     Ambiguous matches (phrase in multiple actors) are flagged explicitly.
     """
 
-    def __init__(self, actors: List[CanonicalActor]) -> None:
-        self._actors: Dict[str, CanonicalActor] = {a.canonical_id: a for a in actors}
+    def __init__(self, actors: list[CanonicalActor]) -> None:
+        self._actors: dict[str, CanonicalActor] = {a.canonical_id: a for a in actors}
 
         # phrase -> list[canonical_id] (may be multiple = ambiguous)
         # Built from ALL lifecycle periods (current + predecessor).
-        self._phrase_to_ids: Dict[str, List[str]] = {}
+        self._phrase_to_ids: dict[str, list[str]] = {}
         for actor in actors:
             for period in actor.lifecycle:
                 for phrase in period.phrase_variants:
@@ -929,13 +928,13 @@ class ActorRegistry:
                         self._phrase_to_ids[phrase].append(actor.canonical_id)
 
         # All known phrases sorted longest-first for greedy matching in prose
-        self._all_phrases_longest_first: Tuple[str, ...] = tuple(
+        self._all_phrases_longest_first: tuple[str, ...] = tuple(
             sorted(self._phrase_to_ids.keys(), key=len, reverse=True)
         )
 
     def lookup(
         self, phrase: str
-    ) -> Tuple[Optional[str], List[str]]:
+    ) -> tuple[str | None, list[str]]:
         """Look up a phrase.
 
         Returns (canonical_id, candidate_ids).
@@ -950,10 +949,10 @@ class ActorRegistry:
             return None, candidates
         return None, []
 
-    def get_actor(self, canonical_id: str) -> Optional[CanonicalActor]:
+    def get_actor(self, canonical_id: str) -> CanonicalActor | None:
         return self._actors.get(canonical_id)
 
-    def all_phrases_longest_first(self) -> Tuple[str, ...]:
+    def all_phrases_longest_first(self) -> tuple[str, ...]:
         """All registered phrase variants, longest first.
 
         Used by the prose scanner to prefer longer matches.
@@ -971,7 +970,7 @@ class ActorRegistry:
 
     def lifecycle_observation_for(
         self, phrase: str, canonical_id: str
-    ) -> Optional[Tuple[str, str, date]]:
+    ) -> tuple[str, str, date] | None:
         """Return (predecessor_id, successor_id, lifecycle_date) if phrase is a predecessor.
 
         Returns None if phrase is not a lifecycle predecessor for canonical_id.

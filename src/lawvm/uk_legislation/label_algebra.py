@@ -1,6 +1,6 @@
 """U.K. legislation's concrete ``LabelAlgebra`` — numeric stem + letter insert (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4 +
+Design reference:  §4.2 item 4 +
 §7 delta #4. This encodes the U.K. inserted-provision label calculus as data for
 the neutral ``core.label_algebra.LabelAlgebra`` seam type, so the calculus that
 today lives IMPLICITLY across ``uk_legislation/ordering.py`` (``_label_sort_key``),
@@ -68,7 +68,8 @@ tables and ``estonia`` / ``finland`` label algebras use.
 
 from __future__ import annotations
 
-from typing import Any, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.core.label_algebra import LabelAlgebra, LabelComponent, ParsedLabel
 from lawvm.uk_legislation.canonicalize import _clean_num
@@ -129,7 +130,7 @@ def uk_parse_label(label: str) -> ParsedLabel:
     fails the conformance test the moment UK's provision-label logic drifts.
     """
     clean = _clean_num(label)
-    sort_key: Tuple[Any, ...] = _label_sort_key(label)
+    sort_key: tuple[Any, ...] = _label_sort_key(label)
     stem, components = _uk_stem_and_components(clean)
     return ParsedLabel(
         raw=label,
@@ -141,7 +142,7 @@ def uk_parse_label(label: str) -> ParsedLabel:
 
 
 def _uk_successor(
-    existing: Sequence[ParsedLabel], anchor: Optional[object]
+    existing: Sequence[ParsedLabel], anchor: object | None
 ) -> ParsedLabel:
     """The admissible fresh UK letter-suffixed label for a numeric-stem insert.
 
@@ -191,7 +192,7 @@ def build_uk_label_algebra() -> LabelAlgebra:
 UK_LABEL_ALGEBRA: LabelAlgebra = build_uk_label_algebra()
 
 
-def uk_label_sort_key(label: Optional[str]) -> Tuple[Any, ...]:
+def uk_label_sort_key(label: str | None) -> tuple[Any, ...]:
     """UK's authoritative sibling-order key, dispatched THROUGH the algebra (#186).
 
     Returns ``UK_LABEL_ALGEBRA.parse(label).sort_key`` — the algebra's ``order``

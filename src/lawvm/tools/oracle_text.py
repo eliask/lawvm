@@ -23,7 +23,7 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 importlib.import_module("lawvm.finland.section_resolver")
 
@@ -123,7 +123,7 @@ def _note_introduces_prior_wording(note_el: Any) -> bool:
     return bool(_AIEMPI_SANAMUOTO_RE.search(_el_to_text(note_el)))
 
 
-def _note_enters_force_date(note_el: Any) -> Optional[datetime.date]:
+def _note_enters_force_date(note_el: Any) -> datetime.date | None:
     """Parse 'tulee voimaan D.M.YYYY' from a note, or None if absent/unparseable."""
     m = _TULEE_VOIMAAN_DATE_RE.search(_el_to_text(note_el))
     if not m:
@@ -136,8 +136,8 @@ def _note_enters_force_date(note_el: Any) -> Optional[datetime.date]:
 
 
 def build_temporal_spans(
-    section_el: Any, today: Optional[datetime.date] = None
-) -> List[Dict[str, Any]]:
+    section_el: Any, today: datetime.date | None = None
+) -> list[dict[str, Any]]:
     """Walk a section's direct children → ordered, labeled temporal spans.
 
     Each span is a dict with keys:
@@ -154,7 +154,7 @@ def build_temporal_spans(
     if today is None:
         today = datetime.date.today()
 
-    spans: List[Dict[str, Any]] = []
+    spans: list[dict[str, Any]] = []
     children = list(section_el)
     # In Finlex sd-cons, the editorial note ("... tulee voimaan <date>. Aiempi
     # sanamuoto kuuluu:") is placed AFTER the version-pinned subsection it
@@ -169,16 +169,16 @@ def build_temporal_spans(
     # the change commences (date ≤ today) does the prior wording become
     # superseded. None means "treat as already commenced" (legacy behavior for
     # notes without a parseable date).
-    prior_wording_arm_date: Optional[datetime.date] = None
+    prior_wording_arm_date: datetime.date | None = None
     # For ADDED ("lisätty N momentti tulee voimaan <date>") provisions the
     # controlling note PRECEDES the new subsection (there is no prior wording to
     # show afterwards), unlike CHANGED ("muutettu ... Aiempi sanamuoto kuuluu:")
     # provisions where it follows. Carry the most recent preceding note date as a
     # fallback so an added momentti is also correctly date-gated before/after its
     # commencement.
-    pending_preceding_note_date: Optional[datetime.date] = None
+    pending_preceding_note_date: datetime.date | None = None
 
-    def _following_note_enters_force(idx: int) -> Optional[datetime.date]:
+    def _following_note_enters_force(idx: int) -> datetime.date | None:
         """Date from the next authorial note before the next subsection, if any."""
         for j in range(idx + 1, len(children)):
             nxt = children[j]
@@ -345,7 +345,7 @@ def build_temporal_spans(
     return spans
 
 
-def _section_has_temporal_markers(spans: List[Dict[str, Any]]) -> bool:
+def _section_has_temporal_markers(spans: list[dict[str, Any]]) -> bool:
     """True if any span carries a temporal label beyond plain CURRENT text."""
     return any(s["label"] in ("IN_FORCE", "ENTERS_FORCE", "SUPERSEDED", "NOTE") for s in spans)
 
@@ -355,7 +355,7 @@ def load_oracle_section(
     section_filter: str,
     at_amendment: str = "",
     lang: str = "fin",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Load one consolidated oracle section element + provenance metadata.
 
     Reusable seam for the ``reconcile`` verb: it needs the raw section element so
@@ -376,7 +376,7 @@ def load_oracle_section(
     from lxml import etree
 
     cs = get_corpus()
-    oracle_cutoff_date: Optional[datetime.date] = None
+    oracle_cutoff_date: datetime.date | None = None
     oracle_version_amendment_id_resolved: str = ""
 
     if at_amendment:
@@ -470,7 +470,7 @@ def _find_section_el(oracle_root: Any, section_filter: str) -> Any | None:
     return resolver.resolve_raw(oracle_root, stripped)
 
 
-def _collect_section_info(oracle_root: Any) -> List[Dict[str, str]]:
+def _collect_section_info(oracle_root: Any) -> list[dict[str, str]]:
     """Collect (canonical_selector, eid, num_text) for every <section> in the oracle XML.
 
     Returns list of dicts with keys: canonical, eid, num_text.
@@ -493,10 +493,10 @@ def _section_el_canonical_selector(section_el: Any) -> str:
 
 
 def _find_nearby_sections(
-    section_info: List[Dict[str, str]],
+    section_info: list[dict[str, str]],
     section_filter: str,
     n: int = 4,
-) -> List[str]:
+) -> list[str]:
     """Return up to n canonical selectors near section_filter (for teaching errors).
 
     Strategy: extract the numeric label from the filter and find sections with
@@ -508,7 +508,7 @@ def _find_nearby_sections(
     m = _NUM_STEM_RE.search(section_filter)
     if m:
         target_num = int(m.group(1))
-        scored: List[tuple[int, str]] = []
+        scored: list[tuple[int, str]] = []
         for info in section_info:
             canon = info["canonical"]
             if not canon:
@@ -519,7 +519,7 @@ def _find_nearby_sections(
                 scored.append((dist, canon))
         if scored:
             scored.sort(key=lambda x: x[0])
-            seen: List[str] = []
+            seen: list[str] = []
             for _, c in scored:
                 if c not in seen:
                     seen.append(c)
@@ -545,7 +545,7 @@ def build_oracle_text_bundle(
     lang: str = "fin",
     show_subsections: bool = False,
     temporal_labels: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Fetch oracle section text from the consolidated archive.
 
     Parameters
@@ -579,7 +579,7 @@ def build_oracle_text_bundle(
     # oracle_cutoff_date and oracle_version_amendment_id are populated for the
     # default/latest snapshot path; for --at-amendment they remain None/"" because
     # the user pinned the version deliberately and the coverage caveat does not apply.
-    oracle_cutoff_date: Optional[datetime.date] = None
+    oracle_cutoff_date: datetime.date | None = None
     oracle_version_amendment_id_resolved: str = ""
 
     if at_amendment:
@@ -615,7 +615,7 @@ def build_oracle_text_bundle(
 
     # Shared coverage fields included in every bundle variant so machine consumers
     # can inspect them without special-casing per path.
-    coverage_fields: Dict[str, Any] = {
+    coverage_fields: dict[str, Any] = {
         "oracle_cutoff_date": oracle_cutoff_date.isoformat() if oracle_cutoff_date else None,
         "oracle_version_amendment_id": oracle_version_amendment_id_resolved or None,
         "coverage_possibly_stale": coverage_possibly_stale,
@@ -626,7 +626,7 @@ def build_oracle_text_bundle(
         section_info = _collect_section_info(oracle_root)
         # Print the canonical selector (--section-accepted form) as the primary token,
         # with eId and raw num_text as metadata so a user/agent can copy the token directly.
-        labels: List[str] = []
+        labels: list[str] = []
         for info in section_info:
             canon = info["canonical"]
             eid = info["eid"]
@@ -675,7 +675,7 @@ def build_oracle_text_bundle(
 
     full_text = _el_to_text(section_el)
     resolved_section = _section_el_canonical_selector(section_el) or section_filter
-    subsections: List[Dict[str, Any]] = []
+    subsections: list[dict[str, Any]] = []
     if show_subsections:
         for i, ss in enumerate(section_el.findall(".//{*}subsection"), start=1):
             ss_text = _el_to_text(ss)
@@ -687,7 +687,7 @@ def build_oracle_text_bundle(
                 "hcontainer_count": len(hcontainers),
             })
 
-    temporal_spans: List[Dict[str, Any]] = []
+    temporal_spans: list[dict[str, Any]] = []
     section_has_temporal_markers = False
     if temporal_labels:
         temporal_spans = build_temporal_spans(section_el)
@@ -711,7 +711,7 @@ def build_oracle_text_bundle(
     }
 
 
-def _format_temporal_span(span: Dict[str, Any]) -> List[str]:
+def _format_temporal_span(span: dict[str, Any]) -> list[str]:
     """Render one temporal span as labeled, indented lines."""
     label = span.get("label", "")
     version = span.get("version") or ""
@@ -733,7 +733,7 @@ def _format_temporal_span(span: Dict[str, Any]) -> List[str]:
     return [f"  {header}", f"    {text}"]
 
 
-def _format_text(bundle: Dict[str, Any]) -> str:
+def _format_text(bundle: dict[str, Any]) -> str:
     lines = [
         f"Statute  : {bundle['statute_id']}",
         f"Locator  : {bundle['locator']}",

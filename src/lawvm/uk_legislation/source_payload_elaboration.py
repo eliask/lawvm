@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
@@ -21,9 +21,9 @@ _LEADING_STRUCTURAL_LABEL_RE = re.compile(
 def _crossheading_and_structural_replacement_heading_text(
     *,
     affected_ref: str,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     target: LegalAddress,
-) -> Optional[str]:
+) -> str | None:
     """Return title text for explicit ``paragraph X and cross-heading`` replacements."""
     if extracted_el is None or "cross-heading" not in affected_ref.lower():
         return None
@@ -55,8 +55,8 @@ def _crossheading_and_structural_replacement_heading_text(
 def _retarget_instruction_element_to_target(
     extracted_el: ET._Element,
     target: LegalAddress,
-    extracted_text: Optional[str],
-) -> Optional[ET._Element]:
+    extracted_text: str | None,
+) -> ET._Element | None:
     """Retarget instruction paragraphs like '27 Section 100 ...' to the real target.
 
     Some archive-backed affects extracts hand us the amending schedule paragraph
@@ -149,8 +149,8 @@ def _retarget_instruction_element_to_target(
 
 def _expand_sibling_targets_from_extracted(
     prov_str: str,
-    extracted_el: Optional[ET._Element],
-) -> Optional[list[str]]:
+    extracted_el: ET._Element | None,
+) -> list[str] | None:
     """Expand refs like 'Sch. para. 5(7)(8)' when the payload has sibling nodes.
 
     Some legislation.gov.uk effects feeds compress multiple inserted sibling
@@ -245,8 +245,8 @@ def _substituted_series_new_sibling_insert_detail(
     target_index: int,
     target_ref: str,
     target: LegalAddress,
-    content_ir: Optional[dict[str, Any]],
-) -> Optional[dict[str, str]]:
+    content_ir: dict[str, Any] | None,
+) -> dict[str, str] | None:
     """Return observation detail when a substituted-for row includes new sibling payloads."""
     raw = (effect_type or "").strip()
     if not raw.lower().startswith("substituted for ") or raw.lower() == "substituted for words":
@@ -304,8 +304,8 @@ def _substituted_series_pre_anchor_sibling_insert_detail(
     target_index: int,
     target_ref: str,
     target: LegalAddress,
-    content_ir: Optional[dict[str, Any]],
-) -> Optional[dict[str, str]]:
+    content_ir: dict[str, Any] | None,
+) -> dict[str, str] | None:
     """Return observation detail for new sibling payloads before the replaced anchor."""
     raw = (effect_type or "").strip()
     if not raw.lower().startswith("substituted for ") or raw.lower() == "substituted for words":
@@ -355,8 +355,8 @@ def _substituted_series_pre_anchor_sibling_insert_detail(
 
 def _extract_crossheading_payload_from_extracted(
     affected_provisions: str,
-    extracted_el: Optional[ET._Element],
-) -> Optional[IRNode]:
+    extracted_el: ET._Element | None,
+) -> IRNode | None:
     """Return a standalone crossheading payload for refs ending in 'and cross-heading'."""
     if extracted_el is None or "cross-heading" not in affected_provisions.lower():
         return None
@@ -447,7 +447,7 @@ def _extract_crossheading_payload_from_extracted(
 
 def _with_trailing_subordinate_siblings(
     actual_el: ET._Element,
-    amendment_container: Optional[ET._Element],
+    amendment_container: ET._Element | None,
 ) -> ET._Element:
     """Attach direct trailing subordinate siblings for block-amendment payloads.
 
@@ -483,7 +483,7 @@ def _with_trailing_subordinate_siblings(
     return clone
 
 
-def _is_non_substantive_structural_payload(node: Optional[IRNode]) -> bool:
+def _is_non_substantive_structural_payload(node: IRNode | None) -> bool:
     """Return True for placeholder structural payloads like '77 . . . .'.
 
     These appear in some affecting-act extracts as numbering plus dot leaders
@@ -515,7 +515,7 @@ def _is_non_substantive_structural_payload(node: Optional[IRNode]) -> bool:
     return stripped == ""
 
 
-def _source_payload_matches_target_leaf(content_ir: Optional[dict[str, Any]], target: LegalAddress) -> bool:
+def _source_payload_matches_target_leaf(content_ir: dict[str, Any] | None, target: LegalAddress) -> bool:
     if content_ir is None:
         return False
     target_kind = _addr_leaf_kind(target) or ""
@@ -535,8 +535,8 @@ def _source_payload_matches_target_leaf(content_ir: Optional[dict[str, Any]], ta
 def _is_broad_schedule_flat_replace_payload(
     *,
     target: LegalAddress,
-    payload_node: Optional[IRNode],
-    actual_source_el: Optional[ET._Element],
+    payload_node: IRNode | None,
+    actual_source_el: ET._Element | None,
 ) -> bool:
     """Return True when a broad schedule/part replace would erase descendants.
 

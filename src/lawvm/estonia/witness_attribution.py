@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Optional, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
@@ -39,10 +39,10 @@ class _ReplayResultLike(Protocol):
     def compiled_ops(self) -> tuple[LegalOperation, ...]: ...
 
     @property
-    def oracle_id(self) -> Optional[str]: ...
+    def oracle_id(self) -> str | None: ...
 
     @property
-    def error(self) -> Optional[str]: ...
+    def error(self) -> str | None: ...
 
 # Loud, stable blind-spot tag for an op that carries no ``witness_rule_id``.
 UNATTRIBUTED_WITNESS_BLIND_SPOT_TAG = "unattributed_witness_blind_spot"
@@ -82,9 +82,9 @@ class EEOpWitnessRecord:
     sequence: int
     target_address: str
     operation_family: str
-    witness_rule_id: Optional[str]
+    witness_rule_id: str | None
     witness_attributed: bool
-    source_witness: Optional[EESourceWitness]
+    source_witness: EESourceWitness | None
     provenance_tags: tuple[str, ...] = ()
     blind_spot_tags: tuple[str, ...] = ()
 
@@ -140,7 +140,7 @@ class EEWitnessAttributionSurface:
     oracle_id: str
     records: tuple[EEOpWitnessRecord, ...]
     summary: EEWitnessAttributionSummary
-    replay_error: Optional[str] = None
+    replay_error: str | None = None
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -178,7 +178,7 @@ def _operation_family(op: LegalOperation) -> str:
     return base
 
 
-def _source_witness_for(op: LegalOperation) -> Optional[EESourceWitness]:
+def _source_witness_for(op: LegalOperation) -> EESourceWitness | None:
     source = op.source
     if source is None:
         return None
@@ -220,7 +220,7 @@ def build_ee_op_witness_attribution_from_ops(
     as_of: str,
     oracle_id: str,
     compiled_ops: tuple[LegalOperation, ...],
-    replay_error: Optional[str] = None,
+    replay_error: str | None = None,
 ) -> EEWitnessAttributionSurface:
     """Build the surface from already-compiled ops (no replay run).
 
@@ -273,9 +273,9 @@ def build_ee_op_witness_attribution(
     base_id: str,
     as_of: str,
     *,
-    oracle_id: Optional[str] = None,
+    oracle_id: str | None = None,
     archive: Any = None,
-    result: Optional[_ReplayResultLike] = None,
+    result: _ReplayResultLike | None = None,
 ) -> EEWitnessAttributionSurface:
     """Build an EE witness-attribution surface for one replay pair.
 

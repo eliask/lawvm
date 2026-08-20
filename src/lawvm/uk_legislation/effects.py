@@ -6,7 +6,7 @@ import re
 from lxml import etree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
@@ -775,7 +775,7 @@ class UKEffectRecord:
 def parse_effects_from_feeds(
     feed_files: list[Path],
     *,
-    parse_rejections_out: Optional[list[dict[str, Any]]] = None,
+    parse_rejections_out: list[dict[str, Any]] | None = None,
 ) -> list[UKEffectRecord]:
     """Parse all effect feed pages into a list of UKEffectRecord."""
     feed_bytes_list: list[bytes] = []
@@ -922,7 +922,7 @@ def _effect_feed_bool(value: object) -> bool:
 def _deduplicate_effect_records(
     records: list[UKEffectRecord],
     *,
-    parse_rejections_out: Optional[list[dict[str, Any]]],
+    parse_rejections_out: list[dict[str, Any]] | None,
     statute_id: str,
 ) -> list[UKEffectRecord]:
     """Adjudicate duplicate non-empty effect ids before lowering.
@@ -1167,7 +1167,7 @@ def _filter_stale_effect_feed_rows(
     statute_id: str,
     rows: list[tuple[str, bytes | None]],
     *,
-    parse_rejections_out: Optional[list[dict[str, Any]]],
+    parse_rejections_out: list[dict[str, Any]] | None,
 ) -> list[tuple[str, bytes | None]]:
     """Exclude numbered archive pages beyond the current page-one declaration.
 
@@ -1254,8 +1254,8 @@ def _parse_uk_effect_savings_references(
 def parse_effects_from_bytes(
     feed_bytes_list: list[bytes],
     *,
-    parse_rejections_out: Optional[list[dict[str, Any]]] = None,
-    feed_locators: Optional[list[str]] = None,
+    parse_rejections_out: list[dict[str, Any]] | None = None,
+    feed_locators: list[str] | None = None,
     statute_id: str = "",
     deduplicate: bool = True,
 ) -> list[UKEffectRecord]:
@@ -1396,8 +1396,8 @@ def load_effects_for_statute_from_archive(
     statute_id: str,
     archive: Any,
     *,
-    parse_rejections_out: Optional[list[dict[str, Any]]] = None,
-    account_out: Optional[list["UKEffectFeedAccountHead"]] = None,
+    parse_rejections_out: list[dict[str, Any]] | None = None,
+    account_out: list["UKEffectFeedAccountHead"] | None = None,
 ) -> list[UKEffectRecord]:
     """Load effects for a statute from a Farchive.
 
@@ -1583,7 +1583,7 @@ def load_effects_for_statute_from_archive(
 def get_affecting_act_xml_from_archive(
     act_id: str,
     archive: Any,
-) -> Optional[bytes]:
+) -> bytes | None:
     """Fetch affecting act XML bytes from archive."""
     url = f"{_LEG_BASE}/{act_id}/data.xml"
     return archive.get(url)
@@ -1592,7 +1592,7 @@ def get_affecting_act_xml_from_archive(
 def get_affecting_act_enacted_xml_from_archive(
     act_id: str,
     archive: Any,
-) -> Optional[bytes]:
+) -> bytes | None:
     """Fetch enacted affecting act XML bytes from archive."""
     url = f"{_LEG_BASE}/{act_id}/enacted/data.xml"
     archive_get = getattr(archive, "get", None)
@@ -1604,7 +1604,7 @@ def get_affecting_act_enacted_xml_from_archive(
 def parse_effects_from_metadata(
     xml_path: Path,
     *,
-    parse_rejections_out: Optional[list[dict[str, Any]]] = None,
+    parse_rejections_out: list[dict[str, Any]] | None = None,
     statute_id: str = "",
 ) -> list[UKEffectRecord]:
     """Parse effects from the <ukm:UnappliedEffects> section of legislation XML."""
@@ -1863,7 +1863,7 @@ def load_effects_for_statute(
     statute_id: str,
     base_dir: Path,
     *,
-    parse_rejections_out: Optional[list[dict[str, Any]]] = None,
+    parse_rejections_out: list[dict[str, Any]] | None = None,
 ) -> list[UKEffectRecord]:
     """Load effects from both Atom feed and XML metadata, then merge them."""
     stat_dir = base_dir / statute_id

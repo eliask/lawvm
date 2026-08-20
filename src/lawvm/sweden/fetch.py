@@ -16,7 +16,8 @@ import re
 import time
 from pathlib import Path
 import subprocess
-from typing import Any, Callable, List, Literal, Protocol, Optional, assert_never, cast
+from typing import Any, Literal, Protocol, assert_never, cast
+from collections.abc import Callable
 from urllib.parse import urlencode, urljoin
 
 from lawvm.core.comparison_normalization import ComparisonNormalizationRule, normalize_comparison_text
@@ -143,7 +144,7 @@ class SEOfficialArtifacts:
 class SESourceBundle:
     source_record: SESourceRecord
     current_statute: IRStatute
-    official_artifacts: Optional[SEOfficialArtifacts] = None
+    official_artifacts: SEOfficialArtifacts | None = None
 
 
 _WS_RE = re.compile(r"\s+")
@@ -304,7 +305,7 @@ _SE_SFST_RUBRIK_RE = re.compile(
 
 def parse_se_sfst_html_to_rk_current(
     raw_html: bytes | str, sfs_id: str
-) -> Optional[JsonObject]:
+) -> JsonObject | None:
     """Build an RK-style ``rk.current.json`` document from an archived sfst page.
 
     The Regeringskansliet *rättsbaser* SFST fulltext page
@@ -936,7 +937,7 @@ def se_source_bundle_to_dict(bundle: SESourceBundle) -> dict[str, Any]:
     }
 
 
-def _curl_json_post(url: str, *, headers: list[str], payload: JsonObject) -> Optional[bytes]:
+def _curl_json_post(url: str, *, headers: list[str], payload: JsonObject) -> bytes | None:
     result = subprocess.run(
         [
             "curl",
@@ -955,7 +956,7 @@ def _curl_json_post(url: str, *, headers: list[str], payload: JsonObject) -> Opt
     return result.stdout
 
 
-def _curl_form_post(url: str, *, payload: dict[str, str]) -> Optional[bytes]:
+def _curl_form_post(url: str, *, payload: dict[str, str]) -> bytes | None:
     result = subprocess.run(
         [
             "curl",
@@ -995,7 +996,7 @@ def _curl_probe_bytes(url: str, *, byte_range: str | None = None) -> tuple[int |
     return (status_code, body)
 
 
-def parse_se_rk_issue_date(rk_html: bytes | str) -> Optional[str]:
+def parse_se_rk_issue_date(rk_html: bytes | str) -> str | None:
     if isinstance(rk_html, bytes):
         rk_html = rk_html.decode("utf-8", errors="replace")
     match = _RK_UTFARDAD_RE.search(rk_html)
@@ -1183,7 +1184,7 @@ def probe_se_public_source_status(sfs_id: str) -> dict[str, Any]:
 
 def attach_official_artifacts_to_bundle(
     bundle: SESourceBundle,
-    official_artifacts: Optional[SEOfficialArtifacts],
+    official_artifacts: SEOfficialArtifacts | None,
 ) -> SESourceBundle:
     if official_artifacts is None:
         return bundle
@@ -1213,8 +1214,8 @@ def fetch_se_official_artifacts(
     pdf_url_override: str | None = None,
     diagnostics_out: list[dict[str, Any]] | None = None,
     overwrite_events_out: list[SEOverwriteEvent] | None = None,
-    findings_out: Optional[List[Finding]] = None,
-) -> Optional[SEOfficialArtifacts]:
+    findings_out: list[Finding] | None = None,
+) -> SEOfficialArtifacts | None:
     """Fetch Sweden official doc page + PDF and archive extracted text.
 
     Cache policy:
@@ -1555,7 +1556,7 @@ def fetch_se_rk_current_json(
     *,
     max_age_hours: float = _CURRENT_SURFACE_CACHE_HOURS,
     diagnostics_out: list[dict[str, Any]] | None = None,
-) -> Optional[bytes]:
+) -> bytes | None:
     locator = se_rk_current_json_locator(sfs_id)
     if archive.has(locator, max_age_hours=max_age_hours):
         cached = archive.get(locator)
@@ -1758,7 +1759,7 @@ def archive_se_source_bundle(
     return bundle
 
 
-def _read_json_locator(archive: _ArchiveLike, locator: str) -> Optional[JsonObject]:
+def _read_json_locator(archive: _ArchiveLike, locator: str) -> JsonObject | None:
     raw = archive.get(locator)
     if raw is None:
         return None
@@ -1796,7 +1797,7 @@ def _migrate_legacy_se_ir_blob(blob: JsonObject) -> JsonObject:
     return migrated
 
 
-def _read_se_ir_blob(archive: _ArchiveLike, locator: str) -> Optional[JsonObject]:
+def _read_se_ir_blob(archive: _ArchiveLike, locator: str) -> JsonObject | None:
     """Read a Sweden IR blob, migrating the legacy ``schedules`` key on read."""
     blob = _read_json_locator(archive, locator)
     if blob is None:
@@ -1804,51 +1805,51 @@ def _read_se_ir_blob(archive: _ArchiveLike, locator: str) -> Optional[JsonObject
     return _migrate_legacy_se_ir_blob(blob)
 
 
-def load_se_source_record_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_source_record_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_json_locator(archive, se_source_record_locator(sfs_id))
 
 
-def load_se_current_ir_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_current_ir_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_se_ir_blob(archive, se_current_ir_locator(sfs_id))
 
 
-def load_se_bundle_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_bundle_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_json_locator(archive, se_bundle_manifest_locator(sfs_id))
 
 
-def load_se_official_act_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_official_act_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_json_locator(archive, se_official_act_locator(sfs_id))
 
 
-def load_se_official_base_ir_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_official_base_ir_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_se_ir_blob(archive, se_official_base_ir_locator(sfs_id))
 
 
-def load_se_official_clause_surface_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_official_clause_surface_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_json_locator(archive, se_official_clause_surface_locator(sfs_id))
 
 
-def load_se_official_payload_surface_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_official_payload_surface_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_json_locator(archive, se_official_payload_surface_locator(sfs_id))
 
 
-def load_se_official_elaboration_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_official_elaboration_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_json_locator(archive, se_official_elaboration_locator(sfs_id))
 
 
-def load_se_official_effects_plan_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObject]:
+def load_se_official_effects_plan_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
     return _read_json_locator(archive, se_official_effects_plan_locator(sfs_id))
 
 
-def load_se_backfill_official_checkpoint_from_archive(archive: _ArchiveLike) -> Optional[JsonObject]:
+def load_se_backfill_official_checkpoint_from_archive(archive: _ArchiveLike) -> JsonObject | None:
     return _read_json_locator(archive, se_backfill_official_checkpoint_locator())
 
 
-def load_se_backfill_official_status_from_archive(archive: _ArchiveLike) -> Optional[JsonObject]:
+def load_se_backfill_official_status_from_archive(archive: _ArchiveLike) -> JsonObject | None:
     return _read_json_locator(archive, se_backfill_official_status_locator())
 
 
-def load_se_backfill_official_history_from_archive(archive: _ArchiveLike) -> Optional[JsonObjectList]:
+def load_se_backfill_official_history_from_archive(archive: _ArchiveLike) -> JsonObjectList | None:
     raw = archive.get(se_backfill_official_history_locator())
     if raw is None:
         return None
@@ -1864,15 +1865,15 @@ def load_se_backfill_official_history_from_archive(archive: _ArchiveLike) -> Opt
     return data
 
 
-def load_se_backfill_official_completeness_from_archive(archive: _ArchiveLike) -> Optional[JsonObject]:
+def load_se_backfill_official_completeness_from_archive(archive: _ArchiveLike) -> JsonObject | None:
     return _read_json_locator(archive, se_backfill_official_completeness_locator())
 
 
-def load_se_backfill_official_gap_report_from_archive(archive: _ArchiveLike) -> Optional[JsonObject]:
+def load_se_backfill_official_gap_report_from_archive(archive: _ArchiveLike) -> JsonObject | None:
     return _read_json_locator(archive, se_backfill_official_gap_report_locator())
 
 
-def load_se_backfill_official_chunk_plan_from_archive(archive: _ArchiveLike) -> Optional[JsonObject]:
+def load_se_backfill_official_chunk_plan_from_archive(archive: _ArchiveLike) -> JsonObject | None:
     return _read_json_locator(archive, se_backfill_official_chunk_plan_locator())
 
 
@@ -1975,7 +1976,7 @@ def archive_se_backfill_official_chunk_plan(archive: _ArchiveLike, chunk_plan: d
     )
 
 
-def load_se_official_ops_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObjectList]:
+def load_se_official_ops_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObjectList | None:
     raw = archive.get(se_official_ops_locator(sfs_id))
     if raw is None:
         return None
@@ -1995,7 +1996,7 @@ def load_se_official_ops_from_archive(archive: _ArchiveLike, sfs_id: str) -> Opt
     return data
 
 
-def load_se_official_ops_adjudications_from_archive(archive: _ArchiveLike, sfs_id: str) -> Optional[JsonObjectList]:
+def load_se_official_ops_adjudications_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObjectList | None:
     raw = archive.get(se_official_ops_adjudications_locator(sfs_id))
     if raw is None:
         return None
@@ -4378,7 +4379,7 @@ def hydrate_se_bundle_live(
     official_max_age_hours: float = _IMMUTABLE_CACHE_HOURS,
     force_reextract: bool = False,
     diagnostics_out: list[dict[str, Any]] | None = None,
-) -> Optional[SESourceBundle]:
+) -> SESourceBundle | None:
     current_json = fetch_se_rk_current_json(
         sfs_id,
         archive,

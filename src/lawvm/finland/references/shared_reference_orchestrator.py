@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -94,7 +94,7 @@ def extend_surface_to_name_head(text: str, paren_start: int, anchor_end: int) ->
     return text[head_start:anchor_end]
 
 
-def inline_id_provision_key(ref: Optional[ProvisionRef]) -> Optional[str]:
+def inline_id_provision_key(ref: ProvisionRef | None) -> str | None:
     """Statute+provision dedup key for one inline-(id) citation TARGET.
 
     Built from the final ``ProvisionRef`` fields (statute id + AKN provision path +
@@ -121,18 +121,18 @@ def inline_id_provision_key(ref: Optional[ProvisionRef]) -> Optional[str]:
 #: byte-offset-into-``xml_bytes`` locator; the forest passes a
 #: char-offset-into-segment-text locator. Keeping the coordinate out of the lift
 #: is what lets ONE lifter serve both call sites without either losing its anchor.
-SpanForSurface = Callable[[str], Optional[SourceSpan]]
+SpanForSurface = Callable[[str], SourceSpan | None]
 
 
 def lift_inline_id_construction_mentions(
     text: str,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
-    covered_statute_ids: Optional[set[str]] = None,
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
+    covered_statute_ids: set[str] | None = None,
     span_for_surface: SpanForSurface,
-    sentence_parse: Optional[SentenceParse] = None,
-) -> Tuple[list[ReferenceMention], set[str]]:
+    sentence_parse: SentenceParse | None = None,
+) -> tuple[list[ReferenceMention], set[str]]:
     """Lift one citation-bearing TEXT span to canonical citation-construction mentions.
 
     THE single canonical lifter shared by the production :class:`ReferenceLens`
@@ -184,7 +184,7 @@ def lift_inline_id_construction_mentions(
 
     # Per-text span cache so multiple targets from one anchor share a span (and do
     # not advance a byte/char cursor past one another).
-    surface_span_cache: dict[str, Optional[SourceSpan]] = {}
+    surface_span_cache: dict[str, SourceSpan | None] = {}
     seen_keys: set[str] = set()
 
     for c in sp.citations:

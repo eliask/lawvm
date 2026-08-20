@@ -38,7 +38,8 @@ import zlib
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, NoReturn, Optional
+from typing import Any, NoReturn
+from collections.abc import Iterable
 from urllib.parse import urlsplit
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -308,7 +309,7 @@ def _affecting_statute_id_from_uri(uri: str) -> str | None:
     )
 
 
-def _decode_content_encoding(data: bytes, content_encoding: Optional[str]) -> bytes:
+def _decode_content_encoding(data: bytes, content_encoding: str | None) -> bytes:
     """Decompress an HTTP body per its ``Content-Encoding``.
 
     We advertise ``Accept-Encoding: gzip, deflate``, so the server may return a
@@ -358,7 +359,7 @@ class _HTTP:
         if elapsed < self.delay:
             time.sleep(self.delay - elapsed)
 
-    def get_with_status(self, url: str) -> tuple[Optional[bytes], Optional[int]]:
+    def get_with_status(self, url: str) -> tuple[bytes | None, int | None]:
         self._throttle()
         attempt = 0
         last_retryable_status: int | None = None
@@ -404,7 +405,7 @@ class _HTTP:
                 return None, None
         return None, last_retryable_status
 
-    def get(self, url: str) -> Optional[bytes]:
+    def get(self, url: str) -> bytes | None:
         data, _ = self.get_with_status(url)
         return data
 
@@ -1361,8 +1362,8 @@ def do_download(
 
 
 def do_affecting(
-    archive: Farchive, http: _HTTP, *, types: Optional[set[str]] = None,
-    diagnostics_out: Optional[list[dict[str, object]]] = None,
+    archive: Farchive, http: _HTTP, *, types: set[str] | None = None,
+    diagnostics_out: list[dict[str, object]] | None = None,
 ) -> dict[str, int]:
     affecting = _scan_affecting_acts(archive, diagnostics_out=diagnostics_out)
     if types:
@@ -1425,7 +1426,7 @@ def do_refresh(
     archive: Farchive,
     http: _HTTP,
     *,
-    statute_ids: Optional[set[str]] = None,
+    statute_ids: set[str] | None = None,
     force: bool = False,
     empty_effects_out: list[UKEffectsEmptyFeed] | None = None,
 ) -> dict[str, int]:
@@ -1702,7 +1703,7 @@ def do_repair_multiple_choices(
     archive: Farchive,
     http: _HTTP,
     *,
-    statute_ids: Optional[set[str]] = None,
+    statute_ids: set[str] | None = None,
     limit: int = 0,
 ) -> dict[str, int]:
     """Fetch candidate leaf XML for cached UK Multiple Choices source locators.
@@ -2032,7 +2033,7 @@ def run_acquire(archive: Farchive, http: _HTTP, *, types: list[str], enacted_onl
 
 
 def run_affecting(
-    archive: Farchive, http: _HTTP, *, affecting_types: Optional[list[str]], events_jsonl: Optional[str]
+    archive: Farchive, http: _HTTP, *, affecting_types: list[str] | None, events_jsonl: str | None
 ) -> None:
     print("\n[affecting] missing enacted XML")
     diagnostics: list[dict[str, object]] = []

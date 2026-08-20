@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.tools.corpus_io import (
     deduplicate_parent_ids,
@@ -16,7 +17,7 @@ from lawvm.tools.corpus_io import (
 from lawvm.tools.corpus_sweep import SweepResult, sweep_corpus_ordered
 
 
-class AuditChannel(str, Enum):
+class AuditChannel(StrEnum):
     ADJUDICATIONS = "adjudications"
     INVARIANTS = "invariants"
     WARNINGS = "warnings"

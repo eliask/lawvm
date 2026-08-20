@@ -44,7 +44,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType as _MappingProxyType
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.finland.source_verb import SourceVerb
 

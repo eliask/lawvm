@@ -22,7 +22,6 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
-from typing import List, Optional
 
 from lawvm.core.section_text import SectionText
 
@@ -85,8 +84,8 @@ class SectionTextExtractionResult:
     diagnostics:  Typed diagnostic records — never silently dropped.
     """
 
-    sections: List[SectionText] = field(default_factory=list)
-    diagnostics: List[SectionTextExtractionDiagnostic] = field(default_factory=list)
+    sections: list[SectionText] = field(default_factory=list)
+    diagnostics: list[SectionTextExtractionDiagnostic] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +130,7 @@ def _element_body_text(section_el: ET.Element[str]) -> str:
     level (those are stored in section_label / heading_text), but recurse
     into subsections, paragraphs, etc. for body content.
     """
-    parts: List[str] = []
+    parts: list[str] = []
 
     def _collect(el: ET.Element[str], skip_tags: frozenset[str]) -> None:
         local = el.tag.split("}")[-1] if "}" in el.tag else el.tag
@@ -160,7 +159,7 @@ def _element_body_text(section_el: ET.Element[str]) -> str:
     return " ".join(raw.split())
 
 
-def _parse_date(date_str: str) -> Optional[date]:
+def _parse_date(date_str: str) -> date | None:
     """Parse ISO date string YYYY-MM-DD, return None on failure."""
     if not date_str or len(date_str) < 10:
         return None
@@ -173,7 +172,7 @@ def _parse_date(date_str: str) -> Optional[date]:
     return date(int(year_s), int(mon_s), int(day_s))
 
 
-def _read_consolidated_date(tree: ET.Element[str]) -> Optional[date]:
+def _read_consolidated_date(tree: ET.Element[str]) -> date | None:
     """Extract dateConsolidated from the FRBR metadata, or None."""
     for el in tree.iter(_TAG_FRBR_DATE):
         if el.get("name") == "dateConsolidated":
@@ -279,7 +278,7 @@ def extract_sections_text(
         )
 
     # Walk all <section> elements in the body (AGENTS.md §1.13: tree walk)
-    sections: List[SectionText] = []
+    sections: list[SectionText] = []
     for section_el in body.iter(_TAG_SECTION):
         eId = section_el.get("eId", "")
         section_key = _eid_to_section_key(eId)
@@ -315,7 +314,7 @@ def extract_sections_text(
             )
         )
 
-    diagnostics: List[SectionTextExtractionDiagnostic] = []
+    diagnostics: list[SectionTextExtractionDiagnostic] = []
     if not sections:
         # Body exists but no extractable sections — warn but not blocking
         diagnostics.append(

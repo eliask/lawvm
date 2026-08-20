@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 import lxml.etree as etree
 
@@ -182,7 +182,7 @@ def amendment_lacks_operative_structure(tree: etree._Element) -> tuple[bool, lis
     return (len(tags) == 0, tags)
 
 
-def should_use_sec1_fallback_pre_routing(johto: Optional[str]) -> bool:
+def should_use_sec1_fallback_pre_routing(johto: str | None) -> bool:
     if not johto:
         return True
     if any(keyword in johto.lower() for keyword in OP_KEYWORDS):
@@ -427,9 +427,9 @@ def build_amendment_acquisition_result(
     source_title: str,
     parent_title: str,
     parent_issue_date: str = "",
-    strict_profile: Optional[StrictProfile] = None,
-    lacks_operative_structure: Optional[bool] = None,
-    operative_structure_tags: Optional[Sequence[str]] = None,
+    strict_profile: StrictProfile | None = None,
+    lacks_operative_structure: bool | None = None,
+    operative_structure_tags: Sequence[str] | None = None,
     expression_citation_witness: ExpressionCitationWitness | None = None,
 ) -> AmendmentAcquisitionResult:
     if muutos_tree is None:

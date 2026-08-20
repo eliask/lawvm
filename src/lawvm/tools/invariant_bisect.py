@@ -60,7 +60,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from lawvm.core.invariant_detectors import (
     run_descendant_sibling_loss_detector,
@@ -133,10 +133,10 @@ def _scan_tree_detector_steps_authoritative(
     target_path: str,
     ctx: Any,
     corpus: Any,
-    amendment_ids: List[str],
+    amendment_ids: list[str],
     start_idx: int,
     end_idx: int,
-) -> tuple[list[str], List[Dict[str, Any]]]:
+) -> tuple[list[str], list[dict[str, Any]]]:
     """Replay the statute ONCE authoritatively and run a tree detector per step.
 
     Drives ``replay_xml`` with a checkpoint callback so chapter-seeding and
@@ -153,7 +153,7 @@ def _scan_tree_detector_steps_authoritative(
 
     # Detector result per amendment id, in chain order.
     per_step_violations: dict[str, list[str]] = {}
-    step_order: List[str] = []
+    step_order: list[str] = []
 
     def _collect(checkpoint: ReplayCheckpoint) -> None:
         if checkpoint.ir_snapshot is None:
@@ -188,7 +188,7 @@ def _scan_tree_detector_steps_authoritative(
         prev_mid = amendment_ids[start_idx - 1]
         initial_violations = per_step_violations.get(prev_mid, [])
 
-    steps: List[Dict[str, Any]] = []
+    steps: list[dict[str, Any]] = []
     for mid in amendment_ids[start_idx:end_idx]:
         violations = per_step_violations.get(mid, [])
         steps.append({
@@ -208,10 +208,10 @@ def _scan_transition_detector_steps(
     target_path: str,
     ctx: Any,
     corpus: Any,
-    amendment_ids: List[str],
+    amendment_ids: list[str],
     start_idx: int,
-    scan_ids: List[str],
-) -> tuple[list[str], List[Dict[str, Any]]]:
+    scan_ids: list[str],
+) -> tuple[list[str], list[dict[str, Any]]]:
     """Lightweight per-step loop for the ops/snapshot transition detectors.
 
     ``descendant_sibling_loss`` and ``same_source_descendant_snapshot_shadow``
@@ -241,7 +241,7 @@ def _scan_transition_detector_steps(
 
     initial_violations: list[str] = []
 
-    steps: List[Dict[str, Any]] = []
+    steps: list[dict[str, Any]] = []
     for mid in scan_ids:
         before_ir = state.ir
         step_lo_ops: list[Any] = []
@@ -292,8 +292,8 @@ def build_uk_invariant_bisect_bundle(
     detector: str = "duplicate_label",
     after_mid: str = "",
     before_mid: str = "",
-    db_path: Optional[Path] = None,
-) -> Dict[str, Any]:
+    db_path: Path | None = None,
+) -> dict[str, Any]:
     """Scan the UK amendment chain for *statute_id* and find the first bad amendment.
 
     Compiles all ops for *statute_id*, groups them by source amendment (in
@@ -432,7 +432,7 @@ def build_uk_invariant_bisect_bundle(
 
     # 7. Scan window: apply one amendment group at a time
     scan_ids = amendment_ids[start_idx:end_idx]
-    steps: List[Dict[str, Any]] = []
+    steps: list[dict[str, Any]] = []
 
     for mid in scan_ids:
         group_ops = groups[mid]
@@ -472,7 +472,7 @@ def build_uk_invariant_bisect_bundle(
         })
 
     # 8. Classify (same logic as Finland path)
-    first_bad_idx_raw: Optional[int] = next(
+    first_bad_idx_raw: int | None = next(
         (i for i, s in enumerate(steps) if not s["clean"]), None
     )
 
@@ -483,7 +483,7 @@ def build_uk_invariant_bisect_bundle(
                 (i for i, s in enumerate(steps) if i > first_clean_in_window and not s["clean"]),
                 None,
             )
-            first_bad_idx: Optional[int] = re_bad_idx
+            first_bad_idx: int | None = re_bad_idx
         else:
             first_bad_idx = None
     else:
@@ -551,7 +551,7 @@ def build_invariant_bisect_bundle(
     detector: str = "duplicate_label",
     after_mid: str = "",
     before_mid: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Scan the amendment chain of statute_id and find the first bad amendment.
 
     Parameters
@@ -645,7 +645,7 @@ def build_invariant_bisect_bundle(
     # window introduced the violation: attribute to the pre-window state.
 
     # Find first index where steps go bad (regardless of initial state)
-    first_bad_idx_raw: Optional[int] = next(
+    first_bad_idx_raw: int | None = next(
         (i for i, s in enumerate(steps) if not s["clean"]), None
     )
 
@@ -661,7 +661,7 @@ def build_invariant_bisect_bundle(
                 (i for i, s in enumerate(steps) if i > first_clean_in_window and not s["clean"]),
                 None,
             )
-            first_bad_idx: Optional[int] = re_bad_idx
+            first_bad_idx: int | None = re_bad_idx
         else:
             # All steps bad and pre-window was bad: violation predates the window.
             first_bad_idx = None
@@ -732,7 +732,7 @@ def build_ee_invariant_bisect_bundle(
     after_mid: str = "",
     before_mid: str = "",
     oracle_id: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Scan the EE amendment chain of ``statute_id`` and find the first bad
     amendment, mirroring ``build_invariant_bisect_bundle`` for the Estonia
     frontend.
@@ -802,7 +802,7 @@ def build_ee_invariant_bisect_bundle(
 
     # Apply amendments cumulatively, running the detector after each step.
     cumulative_statute = base
-    steps: List[Dict[str, Any]] = []
+    steps: list[dict[str, Any]] = []
     scan_refs = amendment_refs[start_idx:end_idx]
     for ref in scan_refs:
         try:
@@ -847,7 +847,7 @@ def build_ee_invariant_bisect_bundle(
     # first-bad/first-clean search for FI). Treats ``clean=None`` (errored
     # steps) as bad, so a parse or apply failure flips the bisect to bad at
     # the failing amendment.
-    first_bad_idx_raw: Optional[int] = next(
+    first_bad_idx_raw: int | None = next(
         (i for i, s in enumerate(steps) if not s["clean"]), None
     )
 
@@ -864,7 +864,7 @@ def build_ee_invariant_bisect_bundle(
                 ),
                 None,
             )
-            first_bad_idx: Optional[int] = re_bad_idx
+            first_bad_idx: int | None = re_bad_idx
         else:
             first_bad_idx = None
     else:
@@ -927,7 +927,7 @@ def build_ee_invariant_bisect_bundle(
 # Text formatter
 # ---------------------------------------------------------------------------
 
-def _format_text(bundle: Dict[str, Any], verbose: bool = False) -> str:
+def _format_text(bundle: dict[str, Any], verbose: bool = False) -> str:
     jurisdiction = str(bundle.get("jurisdiction") or "fi")
     header = [
         f"Statute    : {bundle['statute_id']}",

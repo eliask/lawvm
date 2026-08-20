@@ -58,7 +58,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.agreement_residual import AgreementResidual, freeze_agreement_residual_detail
 
@@ -211,7 +211,7 @@ class Anchor:
 
     grupi_id: str
     akt_viide: str
-    as_of: Optional[str]
+    as_of: str | None
     artifact_hash: str
     cnf_hash: str
     n_sections: int = 0
@@ -511,11 +511,11 @@ class StatuteAttribution:
         return [a for a in self.anchors if a.struct_sim >= 0.0]
 
     @property
-    def min_over_life(self) -> Optional[float]:
+    def min_over_life(self) -> float | None:
         return min((a.struct_sim for a in self.scored), default=None)
 
     @property
-    def latest_scored(self) -> Optional[float]:
+    def latest_scored(self) -> float | None:
         for a in reversed(self.anchors):
             if a.struct_sim >= 0.0:
                 return a.struct_sim

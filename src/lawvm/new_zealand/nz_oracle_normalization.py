@@ -67,7 +67,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 __all__ = [
     "NZDivergenceSubFamily",
@@ -126,7 +126,7 @@ _DIGIT_WORDS: dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 
-class NZDivergenceSubFamily(str, Enum):
+class NZDivergenceSubFamily(StrEnum):
     """Classification of a candidate-vs-oracle text divergence."""
 
     agrees_after_normalization = "agrees_after_normalization"

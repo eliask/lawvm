@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace as dc_replace
-from typing import Dict, List, Literal, Optional, Set
+from typing import Literal
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.temporal import (
@@ -97,17 +97,17 @@ class TemporalEventGroupMigration:
 
 
 def _rewrite_lo_op_source_expiry(
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: list[_LegalOperation] | None,
     target_source_statute: str,
-    section_labels: Optional[AbstractSet[str]],
+    section_labels: AbstractSet[str] | None,
     expiry_date: dt.date,
-    parent_statute_id: Optional[str] = None,
+    parent_statute_id: str | None = None,
     replay_mode: str = "legal_pit",
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
-    fallback_effective: Optional[dt.date] = None,
+    chapter_section_map: dict[str | None, set[str]] | None = None,
+    fallback_effective: dt.date | None = None,
     *,
     expiry_convention: Literal["inclusive_prose", "exclusive_cutoff"],
-    touched_addresses_out: Optional[List[LegalAddress]] = None,
+    touched_addresses_out: list[LegalAddress] | None = None,
     exact_addresses: tuple[LegalAddress, ...] = (),
 ) -> bool:
     """Update expires on lo_ops whose source matches ``target_source_statute``.
@@ -215,7 +215,7 @@ def _rewrite_lo_op_source_expiry(
 
 
 def _later_same_target_op_before_expiry(
-    lo_ops: List[_LegalOperation],
+    lo_ops: list[_LegalOperation],
     *,
     current_index: int,
     target: LegalAddress,
@@ -237,7 +237,7 @@ def _later_same_target_op_before_expiry(
 
 
 def _rewrite_temporal_event_expiry_for_addresses(
-    temporal_events: List[TemporalEvent],
+    temporal_events: list[TemporalEvent],
     target_statute: str,
     source_statute: str,
     addresses: tuple[LegalAddress, ...],
@@ -297,12 +297,12 @@ def _rewrite_temporal_event_expiry_for_addresses(
 
 
 def _rewrite_lo_op_source_effective(
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: list[_LegalOperation] | None,
     target_source_statute: str,
     effective_date: dt.date,
     *,
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
-    base_ir: Optional[IRNode] = None,
+    chapter_section_map: dict[str | None, set[str]] | None = None,
+    base_ir: IRNode | None = None,
     exact_addresses: tuple[LegalAddress, ...] = (),
 ) -> bool:
     """Update effective on lo_ops whose source matches the scoped override."""
@@ -341,11 +341,11 @@ def _rewrite_lo_op_source_effective(
 
 
 def _rewrite_lo_op_group_id(
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: list[_LegalOperation] | None,
     target_source_statute: str,
     new_group_id: str,
     *,
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
+    chapter_section_map: dict[str | None, set[str]] | None = None,
     exact_addresses: tuple[LegalAddress, ...] = (),
 ) -> tuple[LegalAddress, ...]:
     """Retarget matching lo_ops to a scoped temporal group and return addresses."""
@@ -381,13 +381,13 @@ def _rewrite_lo_op_group_id(
 
 
 def _rewrite_lo_op_source_effective_for_chapters(
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: list[_LegalOperation] | None,
     target_source_statute: str,
     effective_date: dt.date,
     *,
     chapter_labels: frozenset[str],
     new_group_id: str,
-    base_ir: Optional[IRNode] = None,
+    base_ir: IRNode | None = None,
 ) -> tuple[LegalAddress, ...]:
     """Update effective dates for ops targeting the named chapters."""
     if lo_ops_out is None or not chapter_labels:
@@ -418,7 +418,7 @@ def _address_targets_any_chapter(address: LegalAddress, chapter_labels: frozense
 
 
 def _rewrite_lo_op_source_effective_for_address_suffixes(
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: list[_LegalOperation] | None,
     target_source_statute: str,
     effective_date: dt.date,
     *,
@@ -455,8 +455,8 @@ def _rewrite_lo_op_source_effective_for_address_suffixes(
 
 
 def _rebind_base_temporal_events_to_scoped_operations(
-    temporal_events: List[TemporalEvent],
-    lo_ops_out: Optional[List[_LegalOperation]],
+    temporal_events: list[TemporalEvent],
+    lo_ops_out: list[_LegalOperation] | None,
     *,
     source_statute: str,
     new_group_id: str,
@@ -574,7 +574,7 @@ def _op_carries_commencement_suffix(
 
 
 def _rewrite_compiled_op_activation_rule_effective_for_address_suffixes(
-    compiled_ops_out: Optional[List[Dict[str, object]]],
+    compiled_ops_out: list[dict[str, object]] | None,
     target_source_statute: str,
     effective_date: dt.date,
     *,
@@ -603,7 +603,7 @@ def _rewrite_compiled_op_activation_rule_effective_for_address_suffixes(
     return updated
 
 
-def _compiled_op_address_suffix(op: Dict[str, object]) -> Optional[LegalAddress]:
+def _compiled_op_address_suffix(op: dict[str, object]) -> LegalAddress | None:
     target_norm = str(op.get("target_norm") or "").strip()
     if not target_norm:
         return None
@@ -669,11 +669,11 @@ def _sparse_item_suffix(suffix: LegalAddress) -> tuple[str, str, str | None] | N
 
 
 def _rewrite_compiled_op_activation_rule_effective(
-    compiled_ops_out: Optional[List[Dict[str, object]]],
+    compiled_ops_out: list[dict[str, object]] | None,
     target_source_statute: str,
     effective_date: dt.date,
     *,
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
+    chapter_section_map: dict[str | None, set[str]] | None = None,
 ) -> bool:
     """Update compiled activation rules for scoped commencement overrides."""
     if compiled_ops_out is None:
@@ -701,7 +701,7 @@ def _rewrite_compiled_op_activation_rule_effective(
 
 
 def _rewrite_compiled_op_activation_rule_effective_for_chapters(
-    compiled_ops_out: Optional[List[Dict[str, object]]],
+    compiled_ops_out: list[dict[str, object]] | None,
     target_source_statute: str,
     effective_date: dt.date,
     *,
@@ -727,7 +727,7 @@ def _rewrite_compiled_op_activation_rule_effective_for_chapters(
     return updated
 
 
-def _compiled_op_chapter_label(op: Dict[str, object]) -> str:
+def _compiled_op_chapter_label(op: dict[str, object]) -> str:
     target_chapter = str(op.get("target_chapter") or "").strip().lower()
     if target_chapter:
         return target_chapter
@@ -737,7 +737,7 @@ def _compiled_op_chapter_label(op: Dict[str, object]) -> str:
 
 
 def _rewrite_later_effective_lo_groups(
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: list[_LegalOperation] | None,
     *,
     target_source_statute: str,
     amendment_effective_date: dt.date,
@@ -782,7 +782,7 @@ def _rewrite_later_effective_lo_groups(
 
 
 def _rewrite_compiled_op_activation_rule_effective_for_addresses(
-    compiled_ops_out: Optional[List[Dict[str, object]]],
+    compiled_ops_out: list[dict[str, object]] | None,
     *,
     target_source_statute: str,
     effective_date: dt.date,
@@ -822,7 +822,7 @@ def _rewrite_compiled_op_activation_rule_effective_for_addresses(
 
 def _event_scope_section_and_chapter(
     event: TemporalEvent,
-) -> tuple[str, Optional[str]]:
+) -> tuple[str, str | None]:
     """Extract section/chapter labels from a TemporalEvent scope when present."""
     addresses = tuple(event.scope.exact_addresses or ()) or tuple(event.scope.address_prefixes or ())
     if not addresses:
@@ -838,11 +838,11 @@ def _rewrite_temporal_event_expiry(
     temporal_events: list[TemporalEvent],
     *,
     target_source_statute: str,
-    section_labels: Optional[Set[str]],
+    section_labels: set[str] | None,
     expiry_date: dt.date,
-    parent_statute_id: Optional[str] = None,
+    parent_statute_id: str | None = None,
     replay_mode: str = "legal_pit",
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
+    chapter_section_map: dict[str | None, set[str]] | None = None,
     expiry_convention: Literal["inclusive_prose", "exclusive_cutoff"],
 ) -> bool:
     """Rewrite emitted TemporalEvents when Finland expiry overrides retarget time.
@@ -911,8 +911,8 @@ def _clear_temporal_event_expiry(
     temporal_events: list[TemporalEvent],
     *,
     target_source_statute: str,
-    section_labels: Set[str],
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
+    section_labels: set[str],
+    chapter_section_map: dict[str | None, set[str]] | None = None,
 ) -> bool:
     """Clear expiry payload on matched TemporalEvents after permanent repeal rewrites."""
     updated = False
@@ -981,7 +981,7 @@ def _normalize_frontend_temporal_events(
 def _base_chapter_expiry_temporal_events(
     *,
     target_statute: str,
-    chapter_expiries: Optional[Dict[str, str]],
+    chapter_expiries: dict[str, str] | None,
 ) -> tuple[TemporalEvent, ...]:
     """Project base-statute chapter expiry facts into explicit TemporalEvents."""
     if not chapter_expiries:

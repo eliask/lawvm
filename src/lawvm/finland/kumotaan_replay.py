@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
-from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir import LegalOperation as _LegalOperation
@@ -124,11 +124,11 @@ class AuthorizedPureKumotaanSectionTarget:
 
 
 def _inject_authorized_pure_kumotaan_repeal_ops(
-    lo_ops_out: List[_LegalOperation],
+    lo_ops_out: list[_LegalOperation],
     *,
     amendment_id: str,
     source_title: str,
-    amendment_issue_date: Optional[dt.date],
+    amendment_issue_date: dt.date | None,
     targets: tuple[AuthorizedPureKumotaanSectionTarget, ...],
     source_raw_text: str,
 ) -> PureKumotaanInjectionResult:
@@ -282,11 +282,11 @@ class _ResolvedKumotaanItemTarget:
 
 
 def _rewrite_kumotaan_snapshot_replaces_to_repeal(
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: list[_LegalOperation] | None,
     *,
     target_source_statute: str,
-    section_labels: Set[str],
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
+    section_labels: set[str],
+    chapter_section_map: dict[str | None, set[str]] | None = None,
     source_raw_text: str = "",
     exact_target_addresses: tuple[LegalAddress, ...] = (),
 ) -> bool:
@@ -333,7 +333,7 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
     def _section_label(lo: _LegalOperation) -> str:
         return next((v for k, v in reversed(lo.target.path) if k == "section"), "").lower()
 
-    def _unique_chapter_for_section(section_label: str) -> Optional[str]:
+    def _unique_chapter_for_section(section_label: str) -> str | None:
         if chapter_section_map is None:
             return None
         owners = [
@@ -507,13 +507,13 @@ def _primary_repeal_owns_candidate(
 
 
 def _inject_pure_kumotaan_repeal_ops(
-    lo_ops_out: List[_LegalOperation],
+    lo_ops_out: list[_LegalOperation],
     *,
     amendment_id: str,
     source_title: str,
-    amendment_issue_date: Optional[dt.date],
-    kumotaan_labels: List[str],
-    chap_map_sets: Optional[Dict[Optional[str], Set[str]]],
+    amendment_issue_date: dt.date | None,
+    kumotaan_labels: list[str],
+    chap_map_sets: dict[str | None, set[str]] | None,
     amendment_effective_date: dt.date,
     state: ReplayState,
     source_raw_text: str,
@@ -553,7 +553,7 @@ def _inject_pure_kumotaan_repeal_ops(
     # The REPEAL op may have been created earlier in the same pipeline step
     # by ``_rewrite_kumotaan_snapshot_replaces_to_repeal``; sections for which
     # that conversion succeeded are already REPEAL-covered here.
-    covered_chap_secs: Set[Tuple[Optional[str], str]] = set()
+    covered_chap_secs: set[tuple[str | None, str]] = set()
     for lo in lo_ops_out:
         src = lo.source
         if src is None or src.statute_id != amendment_id:
@@ -588,7 +588,7 @@ def _inject_pure_kumotaan_repeal_ops(
         # Determine chapter(s) for this label.
         if chap_map_sets is not None:
             # Chapter-scoped: find which chapters list this section.
-            target_chapters: List[Optional[str]] = [
+            target_chapters: list[str | None] = [
                 chap
                 for chap, secs in chap_map_sets.items()
                 if chap is not None and label_lower in secs
@@ -747,7 +747,7 @@ def _inject_pure_kumotaan_repeal_ops(
     )
 
 
-def _non_empty_path(path: Tuple[Tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+def _non_empty_path(path: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
     return tuple((str(kind), str(label)) for kind, label in path if str(label))
 
 
@@ -840,13 +840,13 @@ def _resolve_pure_kumotaan_subsection_section(
 
 
 def _inject_pure_kumotaan_subsection_repeal_ops(
-    lo_ops_out: List[_LegalOperation],
+    lo_ops_out: list[_LegalOperation],
     *,
     amendment_id: str,
     source_title: str,
     kumotaan_subsection_targets: tuple[KumotaanSubsectionTarget, ...],
     amendment_effective_date: dt.date,
-    amendment_issue_date: Optional[dt.date] = None,
+    amendment_issue_date: dt.date | None = None,
     state: ReplayState,
     source_raw_text: str = "",
     primary_accounted_repeal_targets: tuple[LegalAddress, ...] = (),
@@ -1225,13 +1225,13 @@ def _resolve_pure_kumotaan_item_target(
 
 
 def _inject_pure_kumotaan_item_repeal_ops(
-    lo_ops_out: List[_LegalOperation],
+    lo_ops_out: list[_LegalOperation],
     *,
     amendment_id: str,
     source_title: str,
     kumotaan_item_targets: tuple[KumotaanItemTarget, ...],
     amendment_effective_date: dt.date,
-    amendment_issue_date: Optional[dt.date] = None,
+    amendment_issue_date: dt.date | None = None,
     state: ReplayState,
     source_raw_text: str = "",
     primary_accounted_repeal_targets: tuple[LegalAddress, ...] = (),

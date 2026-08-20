@@ -3,7 +3,8 @@ from __future__ import annotations
 import re
 from dataclasses import replace as dc_replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple
+from collections.abc import Callable
 
 from lawvm.uk_legislation.definition_anchors import _uk_definition_term_lexical_variants
 from lawvm.uk_legislation.definition_grammar import predicate_alternation
@@ -1097,7 +1098,7 @@ def _definition_child_nodes(
     return matches
 
 
-def _child_ordinal(label: str) -> Optional[int]:
+def _child_ordinal(label: str) -> int | None:
     if len(label) == 1 and label.isalpha():
         return ord(label.lower()) - ord("a") + 1
     if label.isdigit():
@@ -2094,7 +2095,7 @@ class UKReplayTextApplyMixin:
         match: str,
         insertion: str,
         *,
-        recovery_rule_ids_out: Optional[list[str]] = None,
+        recovery_rule_ids_out: list[str] | None = None,
     ) -> tuple[IRNode, bool]:
         step_label = _step_selector_label(match)
         if not step_label or not insertion:
@@ -2128,7 +2129,7 @@ class UKReplayTextApplyMixin:
         match: str,
         insertion: str,
         *,
-        recovery_rule_ids_out: Optional[list[str]] = None,
+        recovery_rule_ids_out: list[str] | None = None,
     ) -> tuple[IRNode, bool]:
         step_label = _before_step_selector_label(match)
         if not step_label or not insertion:
@@ -2245,7 +2246,7 @@ class UKReplayTextApplyMixin:
         *,
         allow_punctuation_spacing: bool = False,
         allow_word_punctuation_elision: bool = False,
-        recovery_rule_ids_out: Optional[list[str]] = None,
+        recovery_rule_ids_out: list[str] | None = None,
     ) -> tuple[IRNode, bool]:
         """Apply a text patch only to one node's text, never to descendants."""
         text = node.text or ""
@@ -2741,7 +2742,7 @@ class UKReplayTextApplyMixin:
         *,
         allow_punctuation_spacing: bool = False,
         allow_word_punctuation_elision: bool = False,
-        recovery_rule_ids_out: Optional[list[str]] = None,
+        recovery_rule_ids_out: list[str] | None = None,
     ) -> tuple[IRNode, bool]:
         """Apply a range-to-end rewrite to parser-marked post-child local text."""
         text = node.text or ""
@@ -2954,7 +2955,7 @@ class UKReplayTextApplyMixin:
         allow_punctuation_spacing: bool = False,
         allow_word_punctuation_elision: bool = False,
         allow_flat_definition_entry_parent: bool = False,
-        recovery_rule_ids_out: Optional[list[str]] = None,
+        recovery_rule_ids_out: list[str] | None = None,
     ) -> tuple[IRNode, bool]:
         """Walk the subtree rooted at *node*, find *match* in text fields, and substitute.
 
@@ -5217,7 +5218,7 @@ class UKReplayTextApplyMixin:
                     return rebuilt, True
 
         if occurrence == -1:
-            last_exact_match: Optional[TextNodeExactMatch] = None
+            last_exact_match: TextNodeExactMatch | None = None
             for path, tn in text_nodes:
                 start = 0
                 while True:
@@ -5241,7 +5242,7 @@ class UKReplayTextApplyMixin:
                 allow_punctuation_spacing=allow_punctuation_spacing,
                 allow_word_punctuation_elision=allow_word_punctuation_elision,
             )
-            last_normalized_match: Optional[TextNodeRegexMatch] = None
+            last_normalized_match: TextNodeRegexMatch | None = None
             for path, tn in text_nodes:
                 for m in re.finditer(pattern, tn.text, flags=re.I):
                     last_normalized_match = (path, tn, m)

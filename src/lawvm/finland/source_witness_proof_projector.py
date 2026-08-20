@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.finland.consolidated_artifacts import artifact_record

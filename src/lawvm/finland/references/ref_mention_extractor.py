@@ -49,7 +49,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from datetime import date
-from typing import Callable, List, Optional, Tuple
+from collections.abc import Callable
 
 from lawvm.core.reference_mention import (
     AmbiguousReferenceFinding,
@@ -364,14 +364,14 @@ class PlainTextStatuteHit:
 
     statute_id: str
     section_label: str = ""
-    subsection_num: Optional[int] = None
-    item_label: Optional[str] = None
+    subsection_num: int | None = None
+    item_label: str | None = None
     # Chapter label (``"9"``, ``"9a"``) when the citation is chapter-qualified
     # (``poliisilain (872/2011) 9 luvun 9 b §``), or None. Carried so the caller
     # builds a chapter-qualified target path (``chp_9__sec_9b``) — mirroring the
     # internal lane — instead of dropping the chapter. A chapter-only citation
     # (``… (NNN/YYYY) 5 luvussa``) sets ``chapter`` with an empty section_label.
-    chapter: Optional[str] = None
+    chapter: str | None = None
     # Literal matched anchor surface (e.g. "lannoitelain (711/2022)"), used by
     # the caller to locate the citation's byte span in the source xml_bytes.
     surface_text: str = ""
@@ -423,7 +423,7 @@ class PlainTextStatuteCitationRecognizer:
         """
         ref_local = "ref"  # AKN local name
 
-        parts: List[str] = []
+        parts: list[str] = []
         if p_el.text:
             parts.append(p_el.text)
 
@@ -465,7 +465,7 @@ class PlainTextStatuteCitationRecognizer:
     def scan(
         self,
         p_el: ET.Element[str],
-    ) -> List[Tuple[str, str]]:
+    ) -> list[tuple[str, str]]:
         """Scan a <p> element for plain-text Finnish statute citations.
 
         Returns a list of (statute_id, section_label) tuples:
@@ -484,7 +484,7 @@ class PlainTextStatuteCitationRecognizer:
         p_el: ET.Element[str],
         *,
         include_ref_text: bool = False,
-    ) -> List[PlainTextStatuteHit]:
+    ) -> list[PlainTextStatuteHit]:
         """Scan a <p> element returning provision-precise statute citation hits.
 
         Each hit carries the momentti (subsection) and kohta (item) precision
@@ -519,7 +519,7 @@ class PlainTextStatuteCitationRecognizer:
 
         return self.scan_text(text)
 
-    def scan_text(self, text: str) -> List[PlainTextStatuteHit]:
+    def scan_text(self, text: str) -> list[PlainTextStatuteHit]:
         """Scan a plain text STRING for provision-precise statute citation hits.
 
         Text-level twin of :meth:`scan_precise` (which first extracts non-``<ref>``
@@ -544,7 +544,7 @@ class PlainTextStatuteCitationRecognizer:
         if _PLAIN_TEXT_GUARD_PAREN not in text:
             return []
 
-        results: List[PlainTextStatuteHit] = []
+        results: list[PlainTextStatuteHit] = []
         seen_ids: set[str] = set()
 
         for m in _PLAIN_TEXT_FI_STATUTE_RE.finditer(text):
@@ -661,12 +661,12 @@ class ExtractionResult:
     diagnostics:      CrossRefDiagnostic records from underlying extractor.
     """
 
-    mentions: List[ReferenceMention] = field(default_factory=list)
-    rejected: List[RejectedRefCandidate] = field(default_factory=list)
-    broken_findings: List[BrokenReferenceFinding] = field(default_factory=list)
-    ambiguous_findings: List[AmbiguousReferenceFinding] = field(default_factory=list)
-    approximate_findings: List[ApproximateReferenceFinding] = field(default_factory=list)
-    diagnostics: List[CrossRefDiagnostic] = field(default_factory=list)
+    mentions: list[ReferenceMention] = field(default_factory=list)
+    rejected: list[RejectedRefCandidate] = field(default_factory=list)
+    broken_findings: list[BrokenReferenceFinding] = field(default_factory=list)
+    ambiguous_findings: list[AmbiguousReferenceFinding] = field(default_factory=list)
+    approximate_findings: list[ApproximateReferenceFinding] = field(default_factory=list)
+    diagnostics: list[CrossRefDiagnostic] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -718,7 +718,7 @@ def _find_with_left_boundary(haystack: bytes, needle: bytes, start: int) -> int:
 def _span_from_edge(
     edge: CrossRefEdge,
     source_statute_id: str,
-) -> Optional[SourceSpan]:
+) -> SourceSpan | None:
     """Build a SourceSpan from a CrossRefEdge's recovered byte offset.
 
     Returns None when the edge carries no located byte span (metadata edges, or
@@ -749,7 +749,7 @@ def _parse_provision_ref_from_path(
     We extract human-readable labels where possible.
     """
     section_label = ""
-    subsection_num: Optional[int] = None
+    subsection_num: int | None = None
 
     if provision_path:
         m_sec = _AKN_SECTION_PATH_RE.search(provision_path)
@@ -919,7 +919,7 @@ def _target_provision_ref(edge: CrossRefEdge) -> ProvisionRef:
 def _edge_to_mention(
     edge: CrossRefEdge,
     source_statute_id: str,
-    valid_at_interval: Tuple[Optional[date], Optional[date]],
+    valid_at_interval: tuple[date | None, date | None],
 ) -> ReferenceMention:
     """Lift one CrossRefEdge to a ReferenceMention."""
     cite_kind = _edge_to_cite_kind(edge, source_statute_id)
@@ -974,7 +974,7 @@ def _edge_to_mention(
 def _eu_edge_to_mention(
     edge: CrossRefEdge,
     source_statute_id: str,
-    valid_at_interval: Tuple[Optional[date], Optional[date]],
+    valid_at_interval: tuple[date | None, date | None],
 ) -> ReferenceMention:
     """Lift an EU CrossRefEdge (always CITES) to a ReferenceMention."""
     src_ref = ProvisionRef(
@@ -1017,7 +1017,7 @@ def _diagnostic_to_rejected(
     diag: CrossRefDiagnostic,
     *,
     is_skip: bool,
-) -> Optional[RejectedRefCandidate]:
+) -> RejectedRefCandidate | None:
     """Convert a CrossRefDiagnostic to a RejectedRefCandidate where appropriate.
 
     Self-reference skips are NOT rejections — they are valid structural records.
@@ -1092,7 +1092,7 @@ def extract_reference_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
     strict: bool = False,
 ) -> ExtractionResult:
     """Extract ReferenceMention records from a Finnish statute XML.
@@ -1118,8 +1118,8 @@ def extract_reference_mentions(
     result = ExtractionResult()
 
     # Collect CrossRefDiagnostic from underlying extractor
-    diag_list: List[CrossRefDiagnostic] = []
-    edges: List[CrossRefEdge] = extract_cross_refs(
+    diag_list: list[CrossRefDiagnostic] = []
+    edges: list[CrossRefEdge] = extract_cross_refs(
         xml_bytes, statute_id, diagnostics_out=diag_list
     )
 
@@ -1169,7 +1169,7 @@ def extract_affected_document_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
 ) -> ExtractionResult:
     """Extract johtolause amendment-target ReferenceMention records.
 
@@ -1191,8 +1191,8 @@ def extract_affected_document_mentions(
     """
     result = ExtractionResult()
 
-    diag_list: List[CrossRefDiagnostic] = []
-    edges: List[CrossRefEdge] = extract_affected_document_refs(
+    diag_list: list[CrossRefDiagnostic] = []
+    edges: list[CrossRefEdge] = extract_affected_document_refs(
         xml_bytes, statute_id, diagnostics_out=diag_list
     )
     result.diagnostics.extend(diag_list)
@@ -1207,7 +1207,7 @@ def extract_eu_reference_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
 ) -> ExtractionResult:
     """Extract EU cross-jurisdiction ReferenceMention records from a statute.
 
@@ -1224,7 +1224,7 @@ def extract_eu_reference_mentions(
     """
     result = ExtractionResult()
 
-    edges: List[CrossRefEdge] = extract_eu_refs(xml_bytes, statute_id)
+    edges: list[CrossRefEdge] = extract_eu_refs(xml_bytes, statute_id)
     for edge in edges:
         mention = _eu_edge_to_mention(edge, statute_id, valid_at_interval)
         result.mentions.append(mention)
@@ -1236,8 +1236,8 @@ def extract_plain_text_statute_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
-    ref_covered_statute_ids: Optional[set[str]] = None,
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
+    ref_covered_statute_ids: set[str] | None = None,
     include_ref_text: bool = False,
 ) -> ExtractionResult:
     """MEASUREMENT/AUDIT recognizer for plain-text statute citations — NO production authority.
@@ -1329,8 +1329,8 @@ def extract_plain_text_statute_mentions(
 
     def _locate_surface_span(
         surface: str,
-        local_cache: dict[str, Optional[SourceSpan]],
-    ) -> Optional[SourceSpan]:
+        local_cache: dict[str, SourceSpan | None],
+    ) -> SourceSpan | None:
         # Several targets parsed from ONE anchor (tail expansion to distinct
         # sections) share the same citation surface and therefore the same byte
         # span: cache per surface within a single <p> so they do not advance the
@@ -1362,7 +1362,7 @@ def extract_plain_text_statute_mentions(
     # Also accept bare <p> (some test fixtures omit the namespace on p)
     _bare_p = "p"
 
-    p_elements: List[ET.Element[str]] = []
+    p_elements: list[ET.Element[str]] = []
     for el in root.iter():
         local = el.tag.split("}")[-1] if "}" in el.tag else el.tag
         if local == "p":
@@ -1373,7 +1373,7 @@ def extract_plain_text_statute_mentions(
             p_el, include_ref_text=include_ref_text
         )
         # Per-<p> span cache so multiple targets from one anchor share a span.
-        p_span_cache: dict[str, Optional[SourceSpan]] = {}
+        p_span_cache: dict[str, SourceSpan | None] = {}
         for hit in hits:
             target_statute_id = hit.statute_id
             # Skip if this target is already covered by a <ref>-element mention
@@ -1485,7 +1485,7 @@ def _akn_section_label(section_el: ET.Element[str]) -> str:
 
 def _trusted_section_labels(
     root: ET.Element[str],
-) -> Optional[frozenset[str]]:
+) -> frozenset[str] | None:
     """The statute's own section labels, IFF the tree is trusted for ABSENCE.
 
     Returns the set of ``<section>`` labels only when EVERY section carries an
@@ -1608,7 +1608,7 @@ def extract_surface_grammar_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
 ) -> ExtractionResult:
     """Extract mentions from the standalone surface-grammar recognizers.
 
@@ -1638,7 +1638,7 @@ def extract_surface_grammar_mentions(
     # Per-surface byte cursor over xml_bytes; surfaces appear in document order.
     surface_byte_cursor: dict[bytes, int] = {}
 
-    def _relocate(surface: str) -> Optional[SourceSpan]:
+    def _relocate(surface: str) -> SourceSpan | None:
         if not surface:
             return None
         needle = surface.encode("utf-8")
@@ -1696,9 +1696,9 @@ def extract_surface_grammar_mentions(
         )
 
     def _reanchor_grouped(
-        mentions: List[ReferenceMention],
+        mentions: list[ReferenceMention],
         source_provision_ref: ProvisionRef,
-    ) -> List[ReferenceMention]:
+    ) -> list[ReferenceMention]:
         """Re-anchor a lane's mentions, sharing ONE span per coordinated run.
 
         A coordinated reference (``47 ja 49 §:ssä``, ``1 ja 2 momentissa``) is
@@ -1713,7 +1713,7 @@ def extract_surface_grammar_mentions(
         span. Distinct later occurrences of the same surface still advance the
         cursor (one group = one occurrence), preserving document-order anchoring.
         """
-        out: List[ReferenceMention] = []
+        out: list[ReferenceMention] = []
         i = 0
         n = len(mentions)
         while i < n:
@@ -1810,8 +1810,8 @@ def extract_surface_grammar_mentions(
 def _prep_ref_to_mention(
     prep: PreparatoryReference,
     statute_id: str,
-    valid_at_interval: Tuple[Optional[date], Optional[date]],
-    locate_span: Callable[[str], Optional[SourceSpan]],
+    valid_at_interval: tuple[date | None, date | None],
+    locate_span: Callable[[str], SourceSpan | None],
 ) -> ReferenceMention:
     """Lift one (non-HE) PreparatoryReference to a ReferenceMention.
 
@@ -1863,7 +1863,7 @@ def extract_preparatory_reference_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
 ) -> ExtractionResult:
     """Extract preparatory-chain ReferenceMention records (committee, EV, …).
 
@@ -1891,7 +1891,7 @@ def extract_preparatory_reference_mentions(
     # Per-surface byte cursor over xml_bytes; surfaces appear in document order.
     surface_byte_cursor: dict[bytes, int] = {}
 
-    def _locate(surface: str) -> Optional[SourceSpan]:
+    def _locate(surface: str) -> SourceSpan | None:
         if not surface:
             return None
         needle = surface.encode("utf-8")
@@ -1959,9 +1959,9 @@ def extract_inline_id_construction_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
-    ref_covered_statute_ids: Optional[set[str]] = None,
-) -> Tuple[ExtractionResult, set[str]]:
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
+    ref_covered_statute_ids: set[str] | None = None,
+) -> tuple[ExtractionResult, set[str]]:
     """Extract inline-(id) plain-text citations via the construction parse (PRIMARY).
 
     Walks the AKN body ``<p>`` elements, collecting text NOT inside ``<ref>``
@@ -1998,7 +1998,7 @@ def extract_inline_id_construction_mentions(
     # by the shared lifter) keeps several targets from one anchor on one span.
     surface_byte_cursor: dict[bytes, int] = {}
 
-    def _locate_surface_span(surface: str) -> Optional[SourceSpan]:
+    def _locate_surface_span(surface: str) -> SourceSpan | None:
         if not surface:
             return None
         needle = surface.encode("utf-8")
@@ -2065,8 +2065,8 @@ def extract_delegation_construction_authority_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
-) -> Tuple[ExtractionResult, set[str]]:
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
+) -> tuple[ExtractionResult, set[str]]:
     """Lift ``… nojalla`` authority bases via the construction parse (PRIMARY).
 
     Recognizes the asetus authority-basis construction (``[act-name] (NUM/YEAR) N
@@ -2140,9 +2140,9 @@ def extract_all_reference_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
     strict: bool = False,
-    ignore_annotations: Optional[bool] = None,
+    ignore_annotations: bool | None = None,
 ) -> ExtractionResult:
     """Extract all ReferenceMention records (domestic + EU + plain-text) from a statute.
 
@@ -2340,7 +2340,7 @@ def extract_all_reference_mentions(
     # measurement mode (the ISSUED_UNDER metadata lane is part of the suppressed
     # ``<ref>``/metadata lane).
     authority = ExtractionResult()
-    domestic_mentions: List[ReferenceMention] = domestic.mentions
+    domestic_mentions: list[ReferenceMention] = domestic.mentions
     if not ignore_annotations:
         constr_authority, construction_covered = (
             extract_delegation_construction_authority_mentions(

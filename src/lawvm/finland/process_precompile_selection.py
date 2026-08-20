@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Optional, Protocol, Sequence
+from typing import TYPE_CHECKING, Protocol
+from collections.abc import Callable, Sequence
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.finland.acquisition import AmendmentAcquisitionResult
@@ -29,9 +30,9 @@ class VtsExtractor(Protocol):
         xml_bytes: bytes,
         parent_id: str,
         parent_title: str,
-        strict_profile: Optional[StrictProfile],
-        skipped_targets_out: Optional[list[VtsSkippedTarget]] = None,
-    ) -> Optional[list[AmendmentOp]]: ...
+        strict_profile: StrictProfile | None,
+        skipped_targets_out: list[VtsSkippedTarget] | None = None,
+    ) -> list[AmendmentOp] | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +50,7 @@ class ProcessPrecompileSelectionContext:
     source_title: str
     johto: str
     source_model: AmendmentSourceModel
-    strict_profile: Optional[StrictProfile]
+    strict_profile: StrictProfile | None
     acquisition: AmendmentAcquisitionResult
     skip_to_compile: bool
     ops: Sequence[AmendmentOp]

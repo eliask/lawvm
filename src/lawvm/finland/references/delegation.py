@@ -102,7 +102,7 @@ residuals – the old B emitted no residual for them, so neither does the adapte
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Literal, Optional, Tuple
+from typing import Literal
 
 from lawvm.core.legal_surface_tokens import TokenTape
 from lawvm.core.reference_mention import SourceSpan
@@ -158,7 +158,7 @@ BindingStrength = Literal["must", "may"]
 
 # Map an instrument surface token (verbatim) to its canonical InstrumentKind.
 # Used after a match to canonicalize. Longest roots checked first.
-_INSTRUMENT_SURFACE_TO_KIND: Tuple[Tuple[str, InstrumentKind], ...] = (
+_INSTRUMENT_SURFACE_TO_KIND: tuple[tuple[str, InstrumentKind], ...] = (
     ("asetuks", "asetus"),
     ("asetus", "asetus"),
     ("määräy", "määräys"),
@@ -167,7 +167,7 @@ _INSTRUMENT_SURFACE_TO_KIND: Tuple[Tuple[str, InstrumentKind], ...] = (
 )
 
 
-def _instrument_kind_for_surface(surface: str) -> Optional[InstrumentKind]:
+def _instrument_kind_for_surface(surface: str) -> InstrumentKind | None:
     low = surface.lower()
     for root, kind in _INSTRUMENT_SURFACE_TO_KIND:
         if low.startswith(root):
@@ -205,7 +205,7 @@ class DelegationFrame:
     delegate_actor: str
     instrument_kind: InstrumentKind
     binding_strength: BindingStrength
-    subject_span: Optional[SourceSpan]
+    subject_span: SourceSpan | None
     source_span: SourceSpan
     delegation_status: Literal["surface_fact_only"]
     rule_id: str
@@ -247,8 +247,8 @@ class DelegationResidual:
 class DelegationScan:
     """The full result of scanning one text: typed frames + typed residuals."""
 
-    frames: Tuple[DelegationFrame, ...]
-    residuals: Tuple[DelegationResidual, ...]
+    frames: tuple[DelegationFrame, ...]
+    residuals: tuple[DelegationResidual, ...]
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +268,7 @@ def _span(source_file: str, start: int, end: int) -> SourceSpan:
 
 def _resolve_actor(
     actor_surface: str,
-) -> Tuple[Optional[str], List[str], bool]:
+) -> tuple[str | None, list[str], bool]:
     """Resolve an actor surface against the registry / closed role list.
 
     Returns (canonical_id, candidate_ids, is_role).
@@ -307,8 +307,8 @@ def _scan_tape(tape: TokenTape, source_file: str) -> DelegationScan:
     source_text = "".join(t.text for t in tape.tokens)
     scan = parse_delegation_grants(tape, source_text)
 
-    frames: List[DelegationFrame] = []
-    residuals: List[DelegationResidual] = []
+    frames: list[DelegationFrame] = []
+    residuals: list[DelegationResidual] = []
 
     for grant in scan.grants:
         instrument_kind = _instrument_kind_for_surface(grant.instrument)

@@ -46,7 +46,8 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -238,7 +239,7 @@ def claim_from_dict(row: Any) -> RangeToContainerClaim:
 
 
 def _effect_range_to_container_source_text(
-    effect: Any, extracted_source_text: Optional[str] = None
+    effect: Any, extracted_source_text: str | None = None
 ) -> str:
     """Best-effort source-text surface for an effect's range-to-container binding.
 
@@ -279,7 +280,7 @@ def _eid_leaf_label(eid: str) -> str:
 def _member_consistency_error(
     claim: RangeToContainerClaim,
     *,
-    container_member_eids: Optional[Sequence[str]],
+    container_member_eids: Sequence[str] | None,
 ) -> str:
     """Return "" when the resolved set is the contiguous span between the endpoints.
 
@@ -334,9 +335,9 @@ def _member_consistency_error(
 def validate_range_to_container_claim(
     claim: RangeToContainerClaim,
     *,
-    effect: Optional[Any] = None,
-    container_member_eids: Optional[Sequence[str]] = None,
-    extracted_source_text: Optional[str] = None,
+    effect: Any | None = None,
+    container_member_eids: Sequence[str] | None = None,
+    extracted_source_text: str | None = None,
 ) -> RangeToContainerClaimValidation:
     """Deterministically validate one range-to-container resolution claim.
 
@@ -539,7 +540,7 @@ class RangeToContainerGateResult:
     emitted: bool
     rule_id: str
     reason: str
-    finding: Optional[RangeToContainerFinding] = None
+    finding: RangeToContainerFinding | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

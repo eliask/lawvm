@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import NamedTuple, Optional, Protocol, cast
+from typing import NamedTuple, Protocol, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath
@@ -262,7 +262,7 @@ def _uk_target_address_shape_error(
 
 
 def append_uk_replay_malformed_target_address_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
     error: UKTargetAddressShapeError,
@@ -868,9 +868,9 @@ def _uk_statute_metadata_shape_error(statute: IRStatute) -> tuple[str, str] | No
 
 
 class _ExistingInsertTargetResolution(NamedTuple):
-    node: Optional[IRNode]
-    parent: Optional[IRNode]
-    index: Optional[int]
+    node: IRNode | None
+    parent: IRNode | None
+    index: int | None
     reason: str
 
 
@@ -1077,7 +1077,7 @@ class UKReplayTargetLookupMixin:
         leaf_label = _addr_leaf_label(target)
         if parent_addr is None or not leaf_kind or not leaf_label:
             return _ExistingInsertTargetResolution(None, None, None, "")
-        parent_candidate: Optional[IRNode] = None
+        parent_candidate: IRNode | None = None
         parent_eid = self._derive_target_eid(parent_addr)
         if parent_eid:
             parent_candidate, _, _ = self._find_node_and_parent_statute(

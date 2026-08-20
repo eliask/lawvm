@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, cast
 
 from lawvm.core.apply_seam import (
     AppliedOp,
@@ -94,7 +94,7 @@ from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 # The grafter maps FMX4 tags to LawVM IR kinds: ARTICLE → "section", etc.
 # This map bridges the two so tree_ops.find() can locate targets.
 
-_EU_OPS_KIND_TO_IR: Dict[str, str] = {
+_EU_OPS_KIND_TO_IR: dict[str, str] = {
     "article": "section",  # FMX4 ARTICLE → IR "section"
     "paragraph": "paragraph",  # same
     "point": "item",  # FMX4 ITEM → IR "item"
@@ -155,12 +155,12 @@ EU_REPLAY_INSERT_PARENT_SCOPE_UNRESOLVED = "eu_replay_insert_parent_scope_unreso
 
 
 def _append_eu_replay_adjudication(
-    adjudications_out: Optional[List[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     kind: str,
     message: str,
     op: LegalOperation,
-    detail: Optional[dict[str, Any]] = None,
+    detail: dict[str, Any] | None = None,
 ) -> None:
     """Append an EU replay adjudication when a sink list is available."""
     if adjudications_out is None:
@@ -286,7 +286,7 @@ _EU_UNKNOWN_SOURCE_SENTINEL = "unknown"
 
 def _mint_eu_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Mint a typed ``ExecutionAuthorization`` from an EU op's amending-act CELEX.
 
     The authority an EU op carries is its source amending act: the act whose
@@ -334,7 +334,7 @@ def _mint_eu_execution_authorization(
 
 def _eu_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """EU ``authorization_resolver``: read a minted proof, else mint from source.
 
     Prefers an ``ExecutionAuthorization`` already minted onto the op's
@@ -357,8 +357,8 @@ def _eu_execution_authorization(
 
 def apply_eu_ops(
     base: IRStatute,
-    ops: List[LegalOperation],
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
+    ops: list[LegalOperation],
+    adjudications_out: list[CompileAdjudication] | None = None,
 ) -> IRStatute:
     """Apply compiled LegalOperations to an EU baseline IRStatute.
 
@@ -536,7 +536,7 @@ def apply_eu_ops(
             nonlocal supplements
             supplements = list(container.children)
 
-        def _resolve_annex_target() -> tuple[str, Optional[TreePath]]:
+        def _resolve_annex_target() -> tuple[str, TreePath | None]:
             """Resolve an annex-rooted target, preferring ``body`` then
             ``supplements``. Returns ``(lane, found_path)`` where ``lane`` is
             ``"body"``/``"supplements"`` and ``found_path`` is the tree_ops path
@@ -562,7 +562,7 @@ def apply_eu_ops(
         def _resolve_insert_parent_path(
             parent_path: list[tuple[str, str]],
             container: IRNode,
-        ) -> Optional[TreePath]:
+        ) -> TreePath | None:
             """Resolve an INSERT parent, allowing anonymous wrapper prefixes.
 
             EU FMX4 bodies can wrap articles in structural containers that the
@@ -1082,9 +1082,9 @@ _EU_SKIP_ADJUDICATION_KINDS = frozenset(
 
 def apply_eu_ops_conserved(
     base: IRStatute,
-    ops: List[LegalOperation] | tuple["LegalOperation", ...],
+    ops: list[LegalOperation] | tuple["LegalOperation", ...],
     *,
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     emit_receipts: bool = False,
 ) -> EUApplyResult:
     """Apply an EU op set with a typed conservation receipt (§1.8).
@@ -1157,7 +1157,7 @@ def apply_eu_ops_conserved(
     # local buffer so bare-apply's mutations stay scoped and the partition
     # below still has a source to read from. Mirrors the EE/NO/SE wrappers
     # (conserved-wrapper consistency fix).
-    adjudications: List[CompileAdjudication] = (
+    adjudications: list[CompileAdjudication] = (
         adjudications_out if adjudications_out is not None else []
     )
     applied_statute = apply_eu_ops(
@@ -1480,11 +1480,11 @@ class EUReplayResult:
 
     celex: str
     baseline: IRStatute
-    replayed: Optional[IRStatute] = None
-    ops: List[LegalOperation] = field(default_factory=list)
-    timelines: Optional[Timelines] = None
-    cutoff_date: Optional[str] = None
-    adjudications: List[CompileAdjudication] = field(default_factory=list)
+    replayed: IRStatute | None = None
+    ops: list[LegalOperation] = field(default_factory=list)
+    timelines: Timelines | None = None
+    cutoff_date: str | None = None
+    adjudications: list[CompileAdjudication] = field(default_factory=list)
     temporal_events: tuple[TemporalEvent, ...] = ()
     # Typed apply-result conservation receipt (AGENTS.md §1.8 + §2.9
     # guard-liveness). Populated when the production apply lane routes
@@ -1495,7 +1495,7 @@ class EUReplayResult:
     # this field the conserved wrapper exists but is unreachable from
     # production — the §2.9 worst-class silent failure (a guard that exists
     # but is unreachable from the production lane).
-    apply_filter_result: Optional[FilterResult[LegalOperation]] = None
+    apply_filter_result: FilterResult[LegalOperation] | None = None
     # Apply-fold raise signal (silent-failure review HIGH #2). Mirrors the
     # EE/NO production-caller contract: when ``apply_eu_ops_conserved`` raises
     # mid-fold, the partial witnesses emitted BEFORE the raise (pipeline
@@ -1508,7 +1508,7 @@ class EUReplayResult:
     # extraction. ``error`` carries the same exception summary as a string for
     # parity with the EE/NO ``result.error = f"Failed to apply ops: {e}"``
     # pattern (mirrors ``EEPitResult.error`` / ``NOReplayResult.error``).
-    error: Optional[str] = None
+    error: str | None = None
 
 
 def _eu_pipeline_diagnostic_from_cellar_row(celex: str, row: dict[str, Any]) -> EUPipelineDiagnostic:
@@ -1541,7 +1541,7 @@ class EUReplayPipeline:
         self.diagnostics: list[EUPipelineDiagnostic] = []
         self.parser_diagnostics: list[tuple[str, EUOpsParserDiagnostic]] = []
 
-    def discover_affecting_acts(self, celex: str) -> List[str]:
+    def discover_affecting_acts(self, celex: str) -> list[str]:
         """Query Cellar for acts that modify or amend the given CELEX."""
         notice = NoticeRequest(celex=celex, notice_format="xml", notice_type="tree", decode_language="eng")
         try:
@@ -1693,10 +1693,10 @@ class EUReplayPipeline:
             )
         )
 
-    def compile_ops_for_statute(self, celex: str) -> List[LegalOperation]:
+    def compile_ops_for_statute(self, celex: str) -> list[LegalOperation]:
         """Fetch affecting acts and compile their amendment text into LegalOperations."""
         affecting_acts = self.discover_affecting_acts(celex)
-        all_ops: List[LegalOperation] = []
+        all_ops: list[LegalOperation] = []
         self.parser_diagnostics = []
 
         for act_celex in affecting_acts:
@@ -1746,7 +1746,7 @@ class EUReplayPipeline:
     def replay_statute(
         self,
         celex: str,
-        cutoff_date: Optional[str] = None,
+        cutoff_date: str | None = None,
         temporal_events: tuple[TemporalEvent, ...] = (),
     ) -> EUReplayResult:
         """Parse baseline, compile ops, apply them, and build timelines.
@@ -1769,7 +1769,7 @@ class EUReplayPipeline:
         compiled_ops = self.compile_ops_for_statute(celex)
         ordered = order_eu_ops(compiled_ops)
         ops = list(ordered.ops)
-        adjudications: List[CompileAdjudication] = []
+        adjudications: list[CompileAdjudication] = []
         adjudications.extend(
             _eu_adjudication_from_pipeline_diagnostic(diagnostic)
             for diagnostic in self.diagnostics

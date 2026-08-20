@@ -3,7 +3,7 @@ from __future__ import annotations
 import functools
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -291,7 +291,7 @@ _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
 _SOURCE_CHILD_SUBSTITUTION_RE = re.compile(r"\bsubstitut(?:e|ed)\b", flags=re.I)
 
 
-def evict_source_fragment_context_caches(root: Optional[ET._Element]) -> None:
+def evict_source_fragment_context_caches(root: ET._Element | None) -> None:
     if root is None:
         return
     _SOURCE_LEAD_TEXT_CACHE.evict_root(root)
@@ -305,13 +305,13 @@ def append_source_fragment_context_observations(
     effect: UKEffectRecord,
     target: LegalAddress,
     target_ref: str,
-    fragment_subs: Optional[list[dict[str, Any]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    fragment_subs: list[dict[str, Any]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> None:
     for sibling_context_fragment in fragment_subs or []:
         if (
@@ -748,10 +748,10 @@ def append_source_fragment_context_observations(
 
 def _fragment_substitution_after_words_inserted_by_sibling(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve "after the words inserted by sub-paragraph (a)" from a source sibling."""
     text = " ".join((extracted_text or "").split())
     match = _AFTER_WORDS_INSERTED_BY_SIBLING_RE.search(text)
@@ -809,7 +809,7 @@ def _source_lead_text_before_subordinate_rows(el: ET._Element) -> str:
 
 def _source_parent_each_provision_substitution_payload(
     ancestor: ET._Element,
-) -> Optional[tuple[tuple[str, ...], str]]:
+) -> tuple[tuple[str, ...], str] | None:
     if _tag(ancestor) not in _SOURCE_PARENT_EACH_PROVISION_INSTRUCTION_TAGS:
         return None
     cached = _SOURCE_PARENT_EACH_PROVISION_CACHE.get(ancestor)
@@ -855,10 +855,10 @@ def _source_parent_has_local_amendment_instruction(candidate_text: str) -> bool:
 
 def _fragment_substitution_source_parent_each_provision_after_anchor_insert(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve child rows governed by ``In each ... after X insert Y``.
 
     The child row names only the affected provision; the nearest parent owns
@@ -1088,11 +1088,11 @@ def _source_parent_after_anchor_target_matches(instruction_text: str, target: Le
 
 def _fragment_substitution_source_parent_after_anchor_to_end_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Resolve payload-only text governed by a local after-anchor parent substitution."""
     payload_text = " ".join((extracted_text or "").split()).strip()
     if not payload_text or extracted_el is None or _tag(extracted_el) not in {
@@ -1136,10 +1136,10 @@ def _fragment_substitution_source_parent_after_anchor_to_end_substitution(
 
 def _fragment_substitution_grouped_anchor_occurrence(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve child rows like "the first time it appears" from a carried parent anchor."""
     child_match = _GROUPED_ANCHOR_OCCURRENCE_CHILD_RE.match(" ".join((extracted_text or "").split()))
     if not child_match:
@@ -1176,10 +1176,10 @@ def _fragment_substitution_grouped_anchor_occurrence(
 
 def _previous_source_sibling_first_occurrence_rule(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     anchor: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
@@ -1208,10 +1208,10 @@ def _previous_source_sibling_first_occurrence_rule(
 
 def _previous_source_sibling_anchor_containing_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     anchor: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
@@ -1251,15 +1251,15 @@ def _previous_source_sibling_anchor_containing_substitution(
 
 def _previous_source_sibling_single_first_occurrence_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+) -> dict[str, str] | None:
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     if not ancestors or extracted_el is None:
         return None
-    previous_structural_child: Optional[ET._Element] = None
+    previous_structural_child: ET._Element | None = None
     parent = ancestors[0]
     for child in parent:
         if child is extracted_el or child.get("id") == extracted_el.get("id"):
@@ -1292,10 +1292,10 @@ def _previous_source_sibling_single_first_occurrence_substitution(
 
 def _fragment_substitution_each_other_place_from_sibling(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve relative `each other place` only when a sibling owns the first occurrence."""
     text = " ".join((extracted_text or "").split())
     insert_match = _EACH_OTHER_PLACE_AFTER_INSERT_RE.search(text)
@@ -1391,10 +1391,10 @@ def _fragment_substitution_each_other_place_from_sibling(
 
 def _fragment_substitution_grouped_after_insert_from_parent(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve grouped `after-- child rows insert "X"` source fragments."""
     child_match = _GROUPED_AFTER_INSERT_CHILD_RE.match(" ".join((extracted_text or "").split()))
     if not child_match:
@@ -1437,9 +1437,9 @@ def _fragment_substitution_grouped_after_insert_from_parent(
 
 def _fragment_substitutions_source_parent_each_provision_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
 ) -> tuple[dict[str, str], ...]:
     """Resolve child target rows governed by a parent `In each provision ...` substitution."""
     child_text = " ".join((extracted_text or "").split())
@@ -1471,10 +1471,10 @@ def _fragment_substitutions_source_parent_each_provision_substitution(
 
 def _fragment_substitution_source_parent_following_provisions_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve child target rows governed by a parent `In the following provisions` substitution."""
     child_text = " ".join((extracted_text or "").split())
     if not child_text or re.search(
@@ -1518,10 +1518,10 @@ def _fragment_substitution_source_parent_following_provisions_substitution(
 
 def _fragment_substitution_source_parent_tail_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve target-list child rows governed by a substitution in the parent tail."""
     child_text = " ".join((extracted_text or "").split())
     if not child_text or re.search(
@@ -1562,10 +1562,10 @@ def _fragment_substitution_source_parent_tail_substitution(
 
 def _fragment_substitution_source_parent_prefix_substitute(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve child rows governed by a parent `Substitute "X"` prefix."""
     child_text = " ".join((extracted_text or "").split())
     child_match = _SOURCE_CHILD_FOR_QUOTED_IN_TARGET_RE.match(child_text)
@@ -1600,10 +1600,10 @@ def _fragment_substitution_source_parent_prefix_substitute(
 
 def _fragment_substitution_source_parent_word_range_substitution(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve payload-only replacements governed by a local word-range parent."""
     payload_text = " ".join((extracted_text or "").split()).strip()
     if not payload_text or extracted_el is None or _tag(extracted_el) not in {
@@ -1646,11 +1646,11 @@ def _fragment_substitution_source_parent_word_range_substitution(
 
 def source_parent_flattened_child_range_replacement(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Return a typed marker for a flattened subsection child-range replace.
 
     The affecting source is authoritative for this shape: it names the exact
@@ -1723,10 +1723,10 @@ def source_parent_flattened_child_range_replacement(
 
 def _fragment_substitution_source_parent_at_end_text_insert(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     """Resolve payload-only text governed by a local `at the end insert` parent."""
     payload_text = " ".join((extracted_text or "").split()).strip()
     if not payload_text or extracted_el is None or _tag(extracted_el) not in {

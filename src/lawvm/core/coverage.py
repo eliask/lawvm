@@ -25,7 +25,7 @@ shared carrier and the common partition helpers.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import FrozenSet, Literal, Optional, Protocol, Tuple, final
+from typing import Literal, Protocol, final
 
 
 CoverageClaimKind = Literal[
@@ -44,23 +44,23 @@ CoverageDisposition = Literal[
     "duplicate_standalone_and_bundled",
 ]
 
-ACTIONABLE_GAP_DISPOSITIONS: FrozenSet[CoverageDisposition] = frozenset(
+ACTIONABLE_GAP_DISPOSITIONS: frozenset[CoverageDisposition] = frozenset(
     {"supplemental_candidate"}
 )
-NON_ACTIONABLE_GAP_DISPOSITIONS: FrozenSet[CoverageDisposition] = frozenset(
+NON_ACTIONABLE_GAP_DISPOSITIONS: frozenset[CoverageDisposition] = frozenset(
     {"ignore_nonoperative", "covered_by_broad_scope"}
 )
-OBLIGATION_GAP_DISPOSITIONS: FrozenSet[CoverageDisposition] = frozenset(
+OBLIGATION_GAP_DISPOSITIONS: frozenset[CoverageDisposition] = frozenset(
     {
         "ambiguous_uncovered",
         "container_overbundle_pathology",
         "duplicate_standalone_and_bundled",
     }
 )
-_COVERAGE_CLAIM_KINDS: FrozenSet[CoverageClaimKind] = frozenset(
+_COVERAGE_CLAIM_KINDS: frozenset[CoverageClaimKind] = frozenset(
     {"explicit", "broad", "fallback", "supplemental"}
 )
-_COVERAGE_DISPOSITIONS: FrozenSet[CoverageDisposition] = (
+_COVERAGE_DISPOSITIONS: frozenset[CoverageDisposition] = (
     ACTIONABLE_GAP_DISPOSITIONS | NON_ACTIONABLE_GAP_DISPOSITIONS | OBLIGATION_GAP_DISPOSITIONS
 )
 COVERAGE_STRING_SEQUENCE_RULE_ID = "coverage.string_sequence"
@@ -79,7 +79,7 @@ class CoveragePayloadRef(Protocol):
     label: str
 
 
-def _string_tuple(values: Tuple[str, ...], *, field_name: str) -> tuple[str, ...]:
+def _string_tuple(values: tuple[str, ...], *, field_name: str) -> tuple[str, ...]:
     if isinstance(values, str):
         raise TypeError(
             f"{field_name} must be an iterable of strings, not a string; "
@@ -133,10 +133,10 @@ class CoverageUnit:
 
     unit_id: str
     kind: str
-    observed_label: Optional[str]
-    parent_label: Optional[str]
-    payload_ref: Optional[CoveragePayloadRef]
-    tags: FrozenSet[str] = frozenset()
+    observed_label: str | None
+    parent_label: str | None
+    payload_ref: CoveragePayloadRef | None
+    tags: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not isinstance(self.unit_id, str):
@@ -184,8 +184,8 @@ class CoverageClaim:
 
     claim_kind: CoverageClaimKind
     target: object
-    covered_unit_ids: FrozenSet[str]
-    evidence: Tuple[str, ...] = ()
+    covered_unit_ids: frozenset[str]
+    evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.claim_kind not in _COVERAGE_CLAIM_KINDS:
@@ -229,8 +229,8 @@ class CoverageGap:
 
     unit: CoverageUnit
     disposition: CoverageDisposition
-    suggested_target: Optional[object]
-    evidence: Tuple[str, ...] = ()
+    suggested_target: object | None
+    evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.unit, CoverageUnit):
@@ -256,10 +256,10 @@ class CoverageIgnoredUnit:
 
     unit_kind: str
     reason: str
-    observed_label: Optional[str] = None
-    parent_label: Optional[str] = None
-    payload_ref: Optional[CoveragePayloadRef] = None
-    evidence: Tuple[str, ...] = ()
+    observed_label: str | None = None
+    parent_label: str | None = None
+    payload_ref: CoveragePayloadRef | None = None
+    evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.unit_kind, str) or not self.unit_kind.strip():
@@ -286,7 +286,7 @@ class CoverageRejectedClaim:
 
     reason: str
     target: object
-    evidence: Tuple[str, ...] = ()
+    evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.reason, str) or not self.reason.strip():
@@ -317,11 +317,11 @@ class CoverageReport:
             claim), each annotated with a disposition.
     """
 
-    units: Tuple[CoverageUnit, ...]
-    claims: Tuple[CoverageClaim, ...]
-    gaps: Tuple[CoverageGap, ...]
-    ignored_units: Tuple[CoverageIgnoredUnit, ...] = field(default_factory=tuple)
-    rejected_claims: Tuple[CoverageRejectedClaim, ...] = field(default_factory=tuple)
+    units: tuple[CoverageUnit, ...]
+    claims: tuple[CoverageClaim, ...]
+    gaps: tuple[CoverageGap, ...]
+    ignored_units: tuple[CoverageIgnoredUnit, ...] = field(default_factory=tuple)
+    rejected_claims: tuple[CoverageRejectedClaim, ...] = field(default_factory=tuple)
 
     # Distinct gap dispositions for one unit are valid evidence facets and are
     # preserved.  An identical row, however, is never an additional owner and
@@ -384,7 +384,7 @@ class CoverageReport:
         )
 
     @property
-    def supplemental_candidates(self) -> Tuple[CoverageGap, ...]:
+    def supplemental_candidates(self) -> tuple[CoverageGap, ...]:
         """Gaps that should produce supplemental operations.
 
         These are genuine operative units present in the amendment body that
@@ -396,7 +396,7 @@ class CoverageReport:
         )
 
     @property
-    def obligations(self) -> Tuple[CoverageGap, ...]:
+    def obligations(self) -> tuple[CoverageGap, ...]:
         """Gaps that cannot be resolved automatically.
 
         Includes ``'ambiguous_uncovered'``, ``'container_overbundle_pathology'``,

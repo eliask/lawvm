@@ -1,7 +1,7 @@
 """First-class the two implicit spec-glue components: ≺ (precedence policy) and
 ≈ (comparison lens).
 
-``notes_internal/FABLE_SPEC_RECONSTRUCTION.md`` §1 names two pieces of spec content
+ §1 names two pieces of spec content
 that are load-bearing yet, today, live only implicitly in code:
 
 * **≺, the precedence / conflict policy.** Two identical rule sets with different
@@ -27,7 +27,7 @@ never a silent edit (the anti-immunization discipline).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Literal, Tuple
+from typing import Literal
 
 GlueKind = Literal["precedence", "lens"]
 
@@ -50,7 +50,7 @@ class GlueComponent:
     believed_spec: str
     falsifier: str
     code_anchor: str  # where the policy/lens lives in code today (provenance)
-    changelog: Tuple[str, ...] = field(default_factory=tuple)
+    changelog: tuple[str, ...] = field(default_factory=tuple)
     # #184 CTSF unification: when this lens is realized as a Canonical Text-State
     # Form editorial rule, this points at the rule_id whose four-part control-pair
     # admission gate (lawvm.core.ctsf_admission_gate) validates it.  Empty for a
@@ -63,7 +63,7 @@ class GlueComponent:
 # ≺ — precedence / conflict policies (currently implicit in code order)
 # ---------------------------------------------------------------------------
 
-_PRECEDENCE: Tuple[GlueComponent, ...] = (
+_PRECEDENCE: tuple[GlueComponent, ...] = (
     GlueComponent(
         glue_id="fi.precedence.johtolause_rule_order",
         kind="precedence",
@@ -130,7 +130,7 @@ _PRECEDENCE: Tuple[GlueComponent, ...] = (
 # ≈ — comparison lenses (editorial-normalization equivalence), versioned
 # ---------------------------------------------------------------------------
 
-_LENS: Tuple[GlueComponent, ...] = (
+_LENS: tuple[GlueComponent, ...] = (
     GlueComponent(
         glue_id="uk.lens.retain_text_repeal_elision",
         kind="lens",
@@ -231,12 +231,12 @@ _LENS: Tuple[GlueComponent, ...] = (
 )
 
 
-_GLUE: Tuple[GlueComponent, ...] = _PRECEDENCE + _LENS
+_GLUE: tuple[GlueComponent, ...] = _PRECEDENCE + _LENS
 
 
 def glue_components(
     *, kind: str = "", jurisdiction: str = ""
-) -> List[GlueComponent]:
+) -> list[GlueComponent]:
     """Return the catalogued glue components, optionally filtered by kind/jurisdiction."""
     out = list(_GLUE)
     if kind:
@@ -246,7 +246,7 @@ def glue_components(
     return sorted(out, key=lambda g: (g.kind, g.jurisdiction, g.glue_id))
 
 
-def glue_to_dict(g: GlueComponent) -> Dict[str, object]:
+def glue_to_dict(g: GlueComponent) -> dict[str, object]:
     return {
         "glue_id": g.glue_id,
         "kind": g.kind,
@@ -262,7 +262,7 @@ def glue_to_dict(g: GlueComponent) -> Dict[str, object]:
 
 def render_glue_markdown() -> str:
     """Render ≺ (precedence) and ≈ (lens) as a diffable, versioned catalog."""
-    lines: List[str] = [
+    lines: list[str] = [
         "# Spec glue: ≺ precedence policy + ≈ comparison lens (versioned)",
         "",
         "First-class, versioned entries for the two load-bearing spec components that "

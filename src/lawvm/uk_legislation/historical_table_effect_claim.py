@@ -15,7 +15,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lxml import etree as ET
 
@@ -369,7 +369,7 @@ def _target_table_path(claim: HistoricalTableEffectClaim) -> tuple[tuple[str, st
 def _source_payload_witness(
     payload: ET._Element,
     *,
-    source_selector: Optional[dict[str, Any]] = None,
+    source_selector: dict[str, Any] | None = None,
 ) -> HistoricalTableSourceWitness:
     """Return structural facts for a row payload or an inline patch."""
 
@@ -489,8 +489,8 @@ def _source_parent_table_context(
 def validate_historical_table_effect_claim(
     claim: HistoricalTableEffectClaim,
     *,
-    source_bytes: Optional[bytes],
-    expected_statute_id: Optional[str] = None,
+    source_bytes: bytes | None,
+    expected_statute_id: str | None = None,
 ) -> HistoricalTableEffectValidation:
     """Validate an authored claim against exact enacted source bytes."""
 

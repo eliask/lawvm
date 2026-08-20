@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
@@ -24,7 +23,7 @@ class UncoveredChapterScaffoldDraft:
     op_id: str
     path: tuple[tuple[str, str], ...]
     payload: IRNode
-    source: Optional[OperationSource]
+    source: OperationSource | None
     amendment_id: str
 
 

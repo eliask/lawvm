@@ -39,7 +39,6 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
-from typing import List, Optional, Tuple
 
 from lawvm.finland.pool_mention_primitive import (
     AmbiguousPoolMention,
@@ -171,7 +170,7 @@ _YEAR_REF_RE = re.compile(
 )
 
 
-def _parse_numeric(value_str: str) -> Optional[float]:
+def _parse_numeric(value_str: str) -> float | None:
     """Parse a Finnish-locale numeric string ('7,5') to float.
 
     Returns None if not parseable.
@@ -207,12 +206,12 @@ class BudgetLineRecognizer:
     Returns a list of _PoolCandidate records for downstream classification.
     """
 
-    def recognize(self, text: str) -> "List[_PoolCandidate]":
+    def recognize(self, text: str) -> "list[_PoolCandidate]":
         """Scan text and return pool-shaped candidates.
 
         Uses fast substring guards before regex application.
         """
-        candidates: List[_PoolCandidate] = []
+        candidates: list[_PoolCandidate] = []
 
         # Guard 1: budget-line address (fastest -- check for '.')
         if _BUDGET_LINE_GUARD in text:
@@ -311,10 +310,10 @@ class _PoolCandidate:
     """Internal: a candidate pool/quantity phrase identified by the recognizer."""
 
     quantity_phrase: str
-    momentti_code: Optional[str]
+    momentti_code: str | None
     inferred_kind: QuantityKind
-    numeric_value: Optional[float]
-    unit: Optional[str]
+    numeric_value: float | None
+    unit: str | None
     span_start: int
     span_end: int
 
@@ -337,10 +336,10 @@ class PoolExtractionResult:
     renumbering_observations: BudgetLineRenumberingObservation records.
     """
 
-    mentions: List[PoolMention] = field(default_factory=list)
-    rejected: List[RejectedPoolCandidate] = field(default_factory=list)
-    ambiguous_findings: List[AmbiguousPoolMention] = field(default_factory=list)
-    renumbering_observations: List[BudgetLineRenumberingObservation] = field(
+    mentions: list[PoolMention] = field(default_factory=list)
+    rejected: list[RejectedPoolCandidate] = field(default_factory=list)
+    ambiguous_findings: list[AmbiguousPoolMention] = field(default_factory=list)
+    renumbering_observations: list[BudgetLineRenumberingObservation] = field(
         default_factory=list
     )
 
@@ -352,7 +351,7 @@ class PoolExtractionResult:
 
 def _text_of(element: ET.Element[str]) -> str:
     """Collect all text content from an element and its descendants."""
-    parts: List[str] = []
+    parts: list[str] = []
     if element.text:
         parts.append(element.text)
     for child in element:
@@ -383,12 +382,12 @@ def _resolve_budget_line(
     candidate: _PoolCandidate,
     statute_id: str,
     provision_ref: str,
-    valid_at_year: Optional[int],
-) -> Tuple[
-    Optional[PoolMention],
-    Optional[AmbiguousPoolMention],
-    Optional[BudgetLineRenumberingObservation],
-    Optional[RejectedPoolCandidate],
+    valid_at_year: int | None,
+) -> tuple[
+    PoolMention | None,
+    AmbiguousPoolMention | None,
+    BudgetLineRenumberingObservation | None,
+    RejectedPoolCandidate | None,
 ]:
     """Resolve a BUDGET_LINE candidate against the registry.
 
@@ -665,8 +664,8 @@ def extract_pool_mentions(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    valid_at_interval: Tuple[Optional[date], Optional[date]] = (None, None),
-    valid_at_year: Optional[int] = None,
+    valid_at_interval: tuple[date | None, date | None] = (None, None),
+    valid_at_year: int | None = None,
     strict: bool = False,
 ) -> PoolExtractionResult:
     """Extract PoolMention records from a Finnish statute XML.

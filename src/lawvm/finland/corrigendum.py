@@ -80,7 +80,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator, List, Literal, Optional, Tuple, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
+from collections.abc import Iterable, Iterator
 
 import Levenshtein
 from lxml import etree
@@ -249,10 +250,10 @@ class _RetryOverlay:
     correction_type: str
     span_verified: bool
     verified_at: str
-    patches: Tuple[_RetryOverlayPatch, ...]
+    patches: tuple[_RetryOverlayPatch, ...]
 
 
-def _load_retry_overlays(path: Optional[Path] = None) -> "dict[str, _RetryOverlay]":
+def _load_retry_overlays(path: Path | None = None) -> "dict[str, _RetryOverlay]":
     """Load retry-overlay records from ``_RETRY_OVERLAYS_JSONL``.
 
     Returns a dict keyed by overlay-targeted ``stable_id``. Lenient on a
@@ -303,7 +304,7 @@ def _load_retry_overlays(path: Optional[Path] = None) -> "dict[str, _RetryOverla
                 )
                 continue
             patches_raw = record.get("patches") or []
-            patches_list: List[_RetryOverlayPatch] = []
+            patches_list: list[_RetryOverlayPatch] = []
             for p in patches_raw:
                 w = str(p.get("wrong_text") or "").strip()
                 c = str(p.get("correct_text") or "").strip()
@@ -920,7 +921,7 @@ def _location_to_address(location: str, corr_type: str) -> LegalAddress:
     if corr_type == "johtolause":
         return LegalAddress(path=(("johtolause", ""),))
 
-    path: list[Tuple[str, str]] = []
+    path: list[tuple[str, str]] = []
     chapter_m = _CHAPTER_RE.search(location)
     section_m = _SECTION_RE.search(location)
     subsection_m = _SUBSECTION_RE.search(location)
@@ -981,8 +982,8 @@ def parse_corrigendum(pdf_text: str, amendment_id: str) -> ParsedCorrigendumResu
         amendment_id = m.group(1) if m else "unknown"
 
     corr_source_id = f"corr/{amendment_id}"
-    ops: List[LegalOperation] = []
-    unsupported_patches: List[UnsupportedCorrigendumPatch] = []
+    ops: list[LegalOperation] = []
+    unsupported_patches: list[UnsupportedCorrigendumPatch] = []
 
     # Fast bail-out: if no known separator or ADD marker is present, no blocks can exist.
     if not any(sep in pdf_text for sep in ("Pitää olla:", "Kuuluu olla:", "Tulee olla:", "puuttuu")):
@@ -1131,7 +1132,7 @@ def _normalize_ws(text: str) -> str:
 _ELLIPSIS_RE = re.compile(r"\s*(?:\.{3,}|(?:\. ){2,}\.|…)\s*")
 
 
-def _split_on_ellipsis(text: str) -> List[str]:
+def _split_on_ellipsis(text: str) -> list[str]:
     """Split text on '...' or '…' markers, returning non-empty stripped fragments."""
     return [p.strip() for p in _ELLIPSIS_RE.split(text) if p.strip()]
 
@@ -1178,7 +1179,7 @@ _TABLE_RE = re.compile(rb"(<table\b[^>]*>|<tblock\b[^>]*>)(.*?)(</table>|</tbloc
 
 def _apply_scoped_replace(
     xml_bytes: bytes, wrong: str, correct: str, corr_type: str
-) -> Tuple[bytes, bool]:
+) -> tuple[bytes, bool]:
     """Apply text replacement scoped to the appropriate XML section by correction type.
 
     johtolause → search only within <preamble>...</preamble>
@@ -1236,7 +1237,7 @@ _TextReplaceMode = Literal[
 
 def _apply_text_replace_deterministic(
     xml_bytes: bytes, wrong: str, correct: str
-) -> Tuple[bytes, _TextReplaceMode | None]:
+) -> tuple[bytes, _TextReplaceMode | None]:
     """Apply only direct or normalization-based text replacement strategies."""
     wrong_b = wrong.encode("utf-8")
     correct_b = correct.encode("utf-8")
@@ -1292,7 +1293,7 @@ def _apply_text_replace_deterministic(
 
 def _apply_text_replace_heuristic(
     xml_bytes: bytes, wrong: str, correct: str
-) -> Tuple[bytes, _TextReplaceMode | None]:
+) -> tuple[bytes, _TextReplaceMode | None]:
     """Apply heuristic recovery after deterministic matching fails."""
     try:
         xml_str = xml_bytes.decode("utf-8", errors="replace")
@@ -1522,7 +1523,7 @@ def _apply_text_replace_heuristic(
 
 def _apply_text_replace_with_mode(
     xml_bytes: bytes, wrong: str, correct: str
-) -> Tuple[bytes, _TextReplaceMode | None]:
+) -> tuple[bytes, _TextReplaceMode | None]:
     """Apply deterministic replacement first, then explicit heuristic recovery."""
     patched, mode = _apply_text_replace_deterministic(xml_bytes, wrong, correct)
     if mode is not None:
@@ -1530,7 +1531,7 @@ def _apply_text_replace_with_mode(
     return _apply_text_replace_heuristic(xml_bytes, wrong, correct)
 
 
-def _apply_text_replace(xml_bytes: bytes, wrong: str, correct: str) -> Tuple[bytes, bool]:
+def _apply_text_replace(xml_bytes: bytes, wrong: str, correct: str) -> tuple[bytes, bool]:
     """Try to replace wrong text in xml_bytes. Returns (patched, applied)."""
     patched, mode = _apply_text_replace_with_mode(xml_bytes, wrong, correct)
     if mode is not None:
@@ -1652,7 +1653,7 @@ def _iter_text_slots_in_document_order(
 
 def _apply_visible_text_delta_single_slot(
     xml_bytes: bytes, wrong: str, correct: str
-) -> Tuple[bytes, bool]:
+) -> tuple[bytes, bool]:
     """Patch one text slot after matching the full visible text across XML nodes.
 
     This is for corrigenda where the witness string spans multiple XML nodes
@@ -1791,7 +1792,7 @@ def _apply_visible_text_delta_single_slot(
 
 def _apply_visible_text_delta_multi_slot(
     xml_bytes: bytes, wrong: str, correct: str
-) -> Tuple[bytes, bool]:
+) -> tuple[bytes, bool]:
     """Patch a unique visible-text witness when the changed spans hit multiple slots.
 
     This is a bounded recovery for johtolause corrigenda whose witness text is
@@ -1919,7 +1920,7 @@ def _apply_visible_text_delta_multi_slot(
 
 def _apply_text_replace_single_text_slot(
     xml_bytes: bytes, wrong: str, correct: str
-) -> Tuple[bytes, bool]:
+) -> tuple[bytes, bool]:
     """Apply a local text/tail replacement while preserving surrounding markup.
 
     This is a narrow recovery path for johtolause corrigenda where the broad
@@ -2076,7 +2077,7 @@ def _apply_text_replace_single_text_slot(
 # Format conversion
 # ---------------------------------------------------------------------------
 
-def _to_grafter_mid(amendment_id: str) -> Optional[str]:
+def _to_grafter_mid(amendment_id: str) -> str | None:
     """Convert DB amendment_id (NUM/YEAR or YEAR/NUM) to grafter YEAR/NUM format.
 
     Finnish statute IDs are written as NUM/YEAR in text (e.g. "984/2018").
@@ -2108,7 +2109,7 @@ def _to_grafter_mid(amendment_id: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
-def _johtolause_byte_range(xml_bytes: bytes) -> Tuple[int, int]:
+def _johtolause_byte_range(xml_bytes: bytes) -> tuple[int, int]:
     """Return (start, end) byte range of the johtolause fragment in xml_bytes.
 
     Mirrors get_johtolause() element selection so patches land exactly where
@@ -2440,9 +2441,9 @@ class CorrigendumPatchTable:
 
     def __init__(self) -> None:
         # dict[YEAR/NUM str → List[LegalOperation]] — johtolause patches keyed by amendment_id
-        self._patches: dict[str, List[LegalOperation]] = {}
+        self._patches: dict[str, list[LegalOperation]] = {}
         # dict[YEAR/NUM str → List[Tuple[wrong, correct, location_desc]]] — body text patches keyed by amendment_id
-        self._body_patches: dict[str, List[Tuple[str, str, str]]] = {}
+        self._body_patches: dict[str, list[tuple[str, str, str]]] = {}
         # unsupported/non-executable corrigendum records kept visible for auditability
         self._unsupported_patches: list[dict[str, object]] = []
         # dict[YEAR/NUM amendment_id → statute_id (YEAR/NUM)] — base statute for each amendment
@@ -2465,9 +2466,9 @@ class CorrigendumPatchTable:
     @classmethod
     def load_from_source(
         cls,
-        source_path: Optional[Path] = None,
-        overlays_path: Optional[Path] = None,
-        unresolvable_path: Optional[Path] = None,
+        source_path: Path | None = None,
+        overlays_path: Path | None = None,
+        unresolvable_path: Path | None = None,
     ) -> "CorrigendumPatchTable":
         """Load all classified corrections from the repo text corpus.
 
@@ -2960,7 +2961,7 @@ class CorrigendumPatchTable:
         return table
 
     @classmethod
-    def load_from_db(cls, db_path: Optional[Path] = None) -> "CorrigendumPatchTable":
+    def load_from_db(cls, db_path: Path | None = None) -> "CorrigendumPatchTable":
         """Legacy compatibility wrapper.
 
         The authoritative source is now the repo text corpus. If callers pass a
@@ -2970,7 +2971,7 @@ class CorrigendumPatchTable:
 
     def patch_source_xml(
         self, xml_bytes: bytes, amendment_mid: str
-    ) -> Tuple[bytes, List[str]]:
+    ) -> tuple[bytes, list[str]]:
         """Apply corrigendum patches to amendment XML before PEG parsing.
 
         amendment_mid: YEAR/NUM format (as used in grafter, e.g. "2018/984").
@@ -2992,7 +2993,7 @@ class CorrigendumPatchTable:
             return xml_bytes, []
 
         fragment = xml_bytes[frag_start:frag_end]
-        applied: List[str] = []
+        applied: list[str] = []
         statute_id = self._amendment_to_statute.get(amendment_mid, "")
         for op in ops:
             patch = op.text_patch
@@ -3113,7 +3114,7 @@ class CorrigendumPatchTable:
 
     def patch_source_body_xml(
         self, xml_bytes: bytes, amendment_mid: str
-    ) -> Tuple[bytes, List[str]]:
+    ) -> tuple[bytes, list[str]]:
         """Apply body-text patches to amendment XML before section extraction.
 
         Used for SD amendments whose body content is truncated/incomplete
@@ -3135,7 +3136,7 @@ class CorrigendumPatchTable:
         body_end = body_end_tag + len(b"</body>")
 
         fragment = xml_bytes[body_start:body_end]
-        applied: List[str] = []
+        applied: list[str] = []
         statute_id = self._amendment_to_statute.get(amendment_mid, "")
         for idx, (wrong, correct, location_desc) in enumerate(body_patch_list):
             op_id = f"body_patch/{amendment_mid}/{idx}"
@@ -3266,7 +3267,7 @@ class CorrigendumPatchTable:
 # Module-level singleton (lazy, safe for asyncio single-threaded use)
 # ---------------------------------------------------------------------------
 
-_PATCH_TABLE: Optional[CorrigendumPatchTable] = None
+_PATCH_TABLE: CorrigendumPatchTable | None = None
 
 # Module-level accumulator for misapplied/ambiguous corrigendum ops.
 # Populated by patch_source_xml / patch_source_body_xml during replay.
@@ -3416,7 +3417,7 @@ def _record_misapplied(
     )
 
 
-def get_patch_table(db_path: Optional[Path] = None) -> CorrigendumPatchTable:
+def get_patch_table(db_path: Path | None = None) -> CorrigendumPatchTable:
     """Return the module-level CorrigendumPatchTable, loading on first call."""
     global _PATCH_TABLE
     if _PATCH_TABLE is None:
@@ -3440,7 +3441,7 @@ def clear_misapplied_records() -> None:
     _MISAPPLIED.clear()
 
 
-def flush_misapplied_records(path: Optional[Path] = None) -> Optional[Path]:
+def flush_misapplied_records(path: Path | None = None) -> Path | None:
     """Write accumulated misapplied records to JSONL and clear the accumulator.
 
     Returns the path written, or None if nothing to write.

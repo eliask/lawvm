@@ -59,7 +59,8 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence, cast
+from typing import Any, cast
+from collections.abc import Sequence
 
 from lawvm.eu_lex.celex import celex_to_canonical_id, celex_to_entity_id, is_well_formed_celex
 from lawvm.substrate.canonical_json import JsonValue, wrap_row
@@ -943,7 +944,7 @@ def export_eu_regulation_pack(
         engine_version="lawvm.snapshot.eu_ingest",
         source_policy_id="archival_exact",
         checkable_source_bundle_policy="archival_exact",
-        created_at=created_at or _dt.datetime.now(_dt.timezone.utc).isoformat(),
+        created_at=created_at or _dt.datetime.now(_dt.UTC).isoformat(),
         dirty_tree=False,
     )
     manifest = PackManifest(

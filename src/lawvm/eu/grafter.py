@@ -12,7 +12,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import List, Optional, cast
+from typing import cast
 
 from lawvm.core.archive_safety import safe_zip_read
 from lawvm.core.ir import IRNode, IRStatute
@@ -304,7 +304,7 @@ def _alinea_subparagraph_units(el: ET.Element[str]) -> list[IRNode]:
 class EUIRGrafter:
     """Stateful parser for EU Regulations."""
 
-    def __init__(self, celex: Optional[str] = None):
+    def __init__(self, celex: str | None = None):
         self.celex = celex
 
     def parse_fmx4(self, xml_path: Path) -> IRStatute:
@@ -367,7 +367,7 @@ class EUIRGrafter:
         title = _element_text(title_el)
 
         # 1. Preamble (Recitals)
-        body_nodes: List[IRNode] = []
+        body_nodes: list[IRNode] = []
         preamble = root.find("PREAMBLE")
         if preamble is not None:
             recitals = self._parse_recitals(preamble)
@@ -390,7 +390,7 @@ class EUIRGrafter:
             body_nodes.append(final_node)
 
         # 4. Annexes
-        supplements: List[IRNode] = []
+        supplements: list[IRNode] = []
         for annex in root.findall("ANNEX"):
             node = self._parse_structural_node(annex)
             if node:
@@ -412,7 +412,7 @@ class EUIRGrafter:
             metadata=metadata,
         )
 
-    def _parse_recitals(self, el: ET.Element[str]) -> Optional[IRNode]:
+    def _parse_recitals(self, el: ET.Element[str]) -> IRNode | None:
         """Parse the preamble into a container of recitals."""
         children = []
         for consid in el.findall(".//CONSID"):
@@ -427,7 +427,7 @@ class EUIRGrafter:
         return IRNode(kind=IRNodeKind.PREAMBLE, children=tuple(children))
 
     @staticmethod
-    def _annex_label(el: ET.Element[str]) -> Optional[str]:
+    def _annex_label(el: ET.Element[str]) -> str | None:
         """Extract the annex coordinate (e.g. ``II``, ``III``, ``1``) from an
         FMX4 ``<ANNEX>`` element so ``annex:N`` ops resolve against it.
 
@@ -463,7 +463,7 @@ class EUIRGrafter:
         return None
 
     @staticmethod
-    def _parag_label(el: ET.Element[str], eid: Optional[str]) -> Optional[str]:
+    def _parag_label(el: ET.Element[str], eid: str | None) -> str | None:
         """Resolve a ``<PARAG>``'s coordinate (the ``paragraph:M`` label).
 
         Preference order (real CELLAR paragraph shapes):
@@ -489,7 +489,7 @@ class EUIRGrafter:
         return None
 
     def _parse_paragraph_body(
-        self, el: ET.Element[str], label: Optional[str], eid: Optional[str]
+        self, el: ET.Element[str], label: str | None, eid: str | None
     ) -> IRNode:
         """Lower a ``<PARAG>`` into a paragraph node with resolvable coordinates.
 
@@ -523,7 +523,7 @@ class EUIRGrafter:
         subparagraph amendment coordinate resolves against a real node while the
         depth-first flatten still yields the units in document order.
         """
-        children: List[IRNode] = []
+        children: list[IRNode] = []
         # Count plain prose blocks (ALINEA/P with no point-list) up front: a PARAG
         # whose body is a single prose block is NOT sub-divided (the common case);
         # only a multi-prose-block paragraph mints ``subparagraph`` coordinates.
@@ -586,7 +586,7 @@ class EUIRGrafter:
             attrs=attrs,
         )
 
-    def _parse_structural_node(self, el: ET.Element[str], parent_eid: str = "") -> Optional[IRNode]:
+    def _parse_structural_node(self, el: ET.Element[str], parent_eid: str = "") -> IRNode | None:
         """Recursively parse articles, chapters, divisions, annexes."""
         tag = el.tag
         kind = _get_kind(tag)
@@ -705,12 +705,12 @@ class EUIRGrafter:
                 # getnext() stubs return Optional[_Element]; the lxml HTML parser
                 # actually returns HtmlElement subclasses, but we only need tag +
                 # text_content() which are available on all lxml elements.
-                sibling = cast(Optional[HtmlElement], el.getnext())
+                sibling = cast(HtmlElement | None, el.getnext())
                 while sibling is not None and not (
                     sibling.tag == "p" and _normalize_text(sibling.text_content()).startswith("Article ")
                 ):
                     article_content.append(_normalize_text(sibling.text_content()))
-                    sibling = cast(Optional[HtmlElement], sibling.getnext())
+                    sibling = cast(HtmlElement | None, sibling.getnext())
 
                 body_nodes.append(IRNode(kind=IRNodeKind.SECTION, label=label, text=" ".join(article_content), children=()))
 
@@ -725,7 +725,7 @@ class EUIRGrafter:
         )
 
 
-def parse_eu_regulation_ir(path: Path, celex: Optional[str] = None) -> IRStatute:
+def parse_eu_regulation_ir(path: Path, celex: str | None = None) -> IRStatute:
     """Convenience wrapper for EUIRGrafter. Supports XML and XHTML."""
     grafter = EUIRGrafter(celex=celex)
     if path.suffix.lower() in (".xhtml", ".html"):

@@ -13,7 +13,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lxml import etree as ET
 
@@ -253,8 +253,8 @@ def _target_section_labels(claim: HistoricalSourceChainSubstitutionClaim) -> tup
 def validate_historical_source_chain_substitution_claim(
     claim: HistoricalSourceChainSubstitutionClaim,
     *,
-    source_bytes: Optional[bytes],
-    expected_statute_id: Optional[str] = None,
+    source_bytes: bytes | None,
+    expected_statute_id: str | None = None,
 ) -> HistoricalSourceChainSubstitutionValidation:
     base = _base(claim)
     schema_error = _schema_error(claim)

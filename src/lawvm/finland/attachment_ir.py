@@ -33,7 +33,8 @@ mutations against it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any
+from collections.abc import Iterator
 
 import lxml.etree as etree
 
@@ -169,10 +170,10 @@ class _Builder:
     """
 
     kind: IRNodeKind
-    label: Optional[str] = None
-    text_parts: List[str] = field(default_factory=list)
-    attrs: Dict[str, Any] = field(default_factory=dict)
-    children: List["_Builder"] = field(default_factory=list)
+    label: str | None = None
+    text_parts: list[str] = field(default_factory=list)
+    attrs: dict[str, Any] = field(default_factory=dict)
+    children: list["_Builder"] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -215,7 +216,7 @@ def _is_caps_heading(stripped: str) -> bool:
     return any(c.isalpha() for c in stripped)
 
 
-def _split_row_cells(line: str) -> List[str]:
+def _split_row_cells(line: str) -> list[str]:
     """Split a table-row line into its cells (2+ spaces or tab separated)."""
     return [c.strip() for c in _CELL_SPLIT_RE.split(line) if c.strip()]
 
@@ -255,7 +256,7 @@ def _is_table_row(stripped: str) -> bool:
     return all(len(c) <= 40 for c in cells)
 
 
-def _is_header_row(cells: List[str]) -> bool:
+def _is_header_row(cells: list[str]) -> bool:
     """Decide if a row should be emitted with ``HEADER_CELL`` children.
 
     Heuristic honouring Finlex attachment convention: header rows are short
@@ -387,7 +388,7 @@ def pdf_text_to_ir_node(
     # new paragraph starts on the next page's content.
     text = text.replace("\f", "\n")
 
-    root_attrs: Dict[str, Any] = {}
+    root_attrs: dict[str, Any] = {}
     if source_ref:
         root_attrs["source_ref"] = source_ref
     root = _Builder(
@@ -396,16 +397,16 @@ def pdf_text_to_ir_node(
         attrs=root_attrs,
     )
     # Stack of open builders. Index 0 is root; deeper indices are nested.
-    stack: List[_Builder] = [root]
+    stack: list[_Builder] = [root]
     # The "current leaf" is whichever builder continuation-text should
     # append to (a ``PARAGRAPH``, ``ITEM``, or standalone ``P``).
-    current_leaf: Optional[_Builder] = None
+    current_leaf: _Builder | None = None
     # When non-None, we are inside a table block (a ``TABLE`` builder) whose
     # rows will be emitted as ``ROW``/``CELL`` children. Either:
     #  - started by a ``Taulukko N`` caption;
     #  - started by a ``–––`` separator (boundary-marker TABLE with 0 rows);
     #  - auto-started when a table-row line appears outside any block.
-    table_block: Optional[_Builder] = None
+    table_block: _Builder | None = None
 
     def close_paragraph() -> None:
         # Pop any open ``ITEM`` / ``PARAGRAPH`` off the stack so a sibling
@@ -420,7 +421,7 @@ def pdf_text_to_ir_node(
         nonlocal table_block
         table_block = None
 
-    def current_paragraph() -> Optional[_Builder]:
+    def current_paragraph() -> _Builder | None:
         for b in reversed(stack):
             if b.kind == IRNodeKind.PARAGRAPH:
                 return b
@@ -674,7 +675,7 @@ def _spine_text_to_ir_node(
     """
     text = text.replace("\f", "\n")
 
-    root_attrs: Dict[str, Any] = {"spine_mode": True}
+    root_attrs: dict[str, Any] = {"spine_mode": True}
     if source_ref:
         root_attrs["source_ref"] = source_ref
     root = _Builder(
@@ -683,10 +684,10 @@ def _spine_text_to_ir_node(
         attrs=root_attrs,
     )
 
-    current_chapter: Optional[_Builder] = None
-    current_section: Optional[_Builder] = None
-    current_subsection: Optional[_Builder] = None
-    current_item: Optional[_Builder] = None
+    current_chapter: _Builder | None = None
+    current_section: _Builder | None = None
+    current_subsection: _Builder | None = None
+    current_item: _Builder | None = None
     # Positional subsection counter, reset per section.
     subsec_counter = 0
     # True right after a `N §` mark, so the very next Title-case line is
@@ -697,8 +698,8 @@ def _spine_text_to_ir_node(
     # subsection so a `1) 2) 3)` list is not fragmented by pdftotext blanks).
     paragraph_break = False
 
-    def _eid(section: Optional[_Builder], chapter: Optional[_Builder], sec_label: str) -> str:
-        parts: List[str] = []
+    def _eid(section: _Builder | None, chapter: _Builder | None, sec_label: str) -> str:
+        parts: list[str] = []
         if chapter is not None and chapter.label:
             parts.append(f"chp_{chapter.label}")
         parts.append(f"sec_{sec_label}")

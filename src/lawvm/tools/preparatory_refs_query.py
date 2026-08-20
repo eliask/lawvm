@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     as_of_conditions,
@@ -46,7 +46,7 @@ from lawvm.tools._cli_output import emit_rows
 _DEFAULT_DATA_DIR = "data/fi/v1"
 
 
-def _find_preparatory_refs_source(data_dir: str) -> Optional[Path]:
+def _find_preparatory_refs_source(data_dir: str) -> Path | None:
     """Return path to fi_preparatory_refs.parquet or .jsonl, preferring Parquet."""
     return find_source_file(data_dir, "fi_preparatory_refs")
 
@@ -54,14 +54,14 @@ def _find_preparatory_refs_source(data_dir: str) -> Optional[Path]:
 def _build_query(
     refs_source: str,
     *,
-    statute: Optional[str] = None,
-    kind: Optional[str] = None,
-    committee: Optional[str] = None,
-    he_year: Optional[int] = None,
-    he_number: Optional[int] = None,
-    eu_celex: Optional[str] = None,
-    as_of: Optional[str] = None,
-    limit: Optional[int] = None,
+    statute: str | None = None,
+    kind: str | None = None,
+    committee: str | None = None,
+    he_year: int | None = None,
+    he_number: int | None = None,
+    eu_celex: str | None = None,
+    as_of: str | None = None,
+    limit: int | None = None,
 ) -> str:
     """Build DuckDB SQL for fi_preparatory_refs with applied filters."""
     source_expr = source_expr_for_path(Path(refs_source))
@@ -90,7 +90,7 @@ def _build_query(
     select_cols = ", ".join(cols)
 
     # Build WHERE clauses
-    conditions: List[str] = []
+    conditions: list[str] = []
 
     if statute:
         conditions.append(f"source_statute_id = '{statute}'")
@@ -168,14 +168,14 @@ def _print_schema() -> None:
 
 def run_preparatory_refs(
     *,
-    statute: Optional[str] = None,
-    kind: Optional[str] = None,
-    committee: Optional[str] = None,
-    he_year: Optional[int] = None,
-    he_number: Optional[int] = None,
-    eu_celex: Optional[str] = None,
-    as_of: Optional[str] = None,
-    limit: Optional[int] = None,
+    statute: str | None = None,
+    kind: str | None = None,
+    committee: str | None = None,
+    he_year: int | None = None,
+    he_number: int | None = None,
+    eu_celex: str | None = None,
+    as_of: str | None = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",

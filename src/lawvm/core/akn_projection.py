@@ -16,7 +16,8 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Literal, Sequence, cast
+from typing import Literal, cast
+from collections.abc import Sequence
 
 import lxml.etree as etree
 

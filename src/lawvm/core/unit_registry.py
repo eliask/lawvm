@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import FrozenSet, Literal, TYPE_CHECKING
+from typing import Literal, TYPE_CHECKING
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import FacetKind
@@ -139,7 +139,7 @@ class UnitRegistry:
         jurisdictions should provide their own registry instances.
     """
     unit_specs: Mapping[str, UnitSpec] = field(default_factory=FrozenDict)
-    valid_facets: FrozenSet[str] = frozenset()
+    valid_facets: frozenset[str] = frozenset()
     jurisdiction: str = ""
 
     def __post_init__(self) -> None:

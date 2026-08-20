@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
+from collections.abc import Callable
 
 import icontract
 import lxml.etree as etree
@@ -121,7 +122,7 @@ class _IngestSink:
     that the many recursive/external callers depend on.
     """
 
-    observations: List[IngestObservation] = field(default_factory=list)
+    observations: list[IngestObservation] = field(default_factory=list)
     coverage: TokenPartitionCoverage = field(default_factory=TokenPartitionCoverage)
 
     def emit(self, code: str, family: str, **detail: Any) -> None:
@@ -183,7 +184,7 @@ _SUPPORTED_TOP_LEVEL_SUPPLEMENT_KINDS = {
     IRNodeKind.SCHEDULE,
 }
 
-_TABLE_TAG_TO_KIND: Dict[str, IRNodeKind] = {
+_TABLE_TAG_TO_KIND: dict[str, IRNodeKind] = {
     "tr": IRNodeKind.ROW,
     "td": IRNodeKind.CELL,
     "th": IRNodeKind.HEADER_CELL,
@@ -207,8 +208,8 @@ def _norm_num(text: str) -> str:
 def _node_label(
     el: etree._Element,
     tag: str,
-    label_postprocessor: Optional[Callable[[str, str], str]] = None,
-) -> Optional[str]:
+    label_postprocessor: Callable[[str, str], str] | None = None,
+) -> str | None:
     """Extract the canonical label for a structural AKN element."""
     if tag == "hcontainer":
         return None
@@ -325,10 +326,10 @@ def _paragraph_first_text(node: IRNode) -> str:
 
 
 def _merge_split_numbered_paragraph_continuations(
-    children: List[IRNode],
-    sink: Optional["_IngestSink"] = None,
-) -> List[IRNode]:
-    merged: List[IRNode] = []
+    children: list[IRNode],
+    sink: "_IngestSink" | None = None,
+) -> list[IRNode]:
+    merged: list[IRNode] = []
     for child in children:
         if (
             merged
@@ -365,9 +366,9 @@ def _merge_split_numbered_paragraph_continuations(
 
 
 def _rehome_orphaned_letter_paragraphs(
-    children: List[IRNode],
-    sink: Optional["_IngestSink"] = None,
-) -> List[IRNode]:
+    children: list[IRNode],
+    sink: "_IngestSink" | None = None,
+) -> list[IRNode]:
     """Heal Finlex source encoding errors where lettered subparagraph items are
     mis-encoded as paragraph siblings of the containing numbered paragraph.
 
@@ -378,7 +379,7 @@ def _rehome_orphaned_letter_paragraphs(
     immediately follows the last subparagraph of the preceding paragraph, it
     belongs inside that paragraph as an additional subparagraph.
     """
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for child in children:
         if (
             child.kind == IRNodeKind.PARAGRAPH
@@ -426,9 +427,9 @@ def _rehome_orphaned_letter_paragraphs(
 
 
 def _absorb_orphaned_subsections_into_preceding_section(
-    children: List[IRNode],
-    sink: Optional["_IngestSink"] = None,
-) -> List[IRNode]:
+    children: list[IRNode],
+    sink: "_IngestSink" | None = None,
+) -> list[IRNode]:
     """Absorb orphaned subsection nodes into their preceding sibling section.
 
     A small number of finlex source XMLs have malformed structure where
@@ -439,7 +440,7 @@ def _absorb_orphaned_subsections_into_preceding_section(
     Positional labels (1, 2, …) are assigned to unlabelled absorbed subsections
     continuing any that are already in the section.
     """
-    result: List[IRNode] = []
+    result: list[IRNode] = []
     for child in children:
         if (
             child.kind == IRNodeKind.SUBSECTION
@@ -448,7 +449,7 @@ def _absorb_orphaned_subsections_into_preceding_section(
         ):
             prev = result[-1]
             absorbed = child
-            assigned_label: Optional[str] = None
+            assigned_label: str | None = None
             if absorbed.label is None:
                 existing = sum(1 for c in prev.children if c.kind == IRNodeKind.SUBSECTION)
                 assigned_label = str(existing + 1)
@@ -480,9 +481,9 @@ def _absorb_orphaned_subsections_into_preceding_section(
     return result
 
 
-def _split_trailing_content_only_paragraphs_into_subsections(children: List[IRNode]) -> List[IRNode]:
+def _split_trailing_content_only_paragraphs_into_subsections(children: list[IRNode]) -> list[IRNode]:
     """Split later-moment paragraphs out of list-shaped subsections at section level."""
-    rewritten: List[IRNode] = []
+    rewritten: list[IRNode] = []
     for child in children:
         if child.kind != IRNodeKind.SUBSECTION:
             rewritten.append(child)
@@ -545,7 +546,7 @@ def _xml_table_to_ir(el: etree._Element) -> IRNode:
             if ir_kind is None:
                 continue
             cell_text = _collapse_text(td).strip()
-            cell_attrs: Dict[str, Any] = {}
+            cell_attrs: dict[str, Any] = {}
             rowspan = td.get("rowspan")
             colspan = td.get("colspan")
             if rowspan and rowspan != "1":
@@ -562,8 +563,8 @@ def _xml_table_to_ir(el: etree._Element) -> IRNode:
 @icontract.ensure(lambda result: result.kind, "resulting IRNode must have a kind")
 def xml_to_ir_node(
     el: etree._Element,
-    label_postprocessor: Optional[Callable[[str, str], str]] = None,
-    sink: Optional["_IngestSink"] = None,
+    label_postprocessor: Callable[[str, str], str] | None = None,
+    sink: "_IngestSink" | None = None,
 ) -> IRNode:
     tag_str = _tag(el)
     tag = IRNodeKind(tag_str)
@@ -647,7 +648,7 @@ def xml_to_ir_node(
             children = _absorb_orphaned_subsections_into_preceding_section(children, sink)
         if tag == IRNodeKind.SECTION:
             children = _split_trailing_content_only_paragraphs_into_subsections(children)
-        counters: Dict[IRNodeKind, int] = {}
+        counters: dict[IRNodeKind, int] = {}
         for i, child in enumerate(children):
             if child.label is None and child.kind in _POSITIONAL_LABEL_KINDS:
                 counters[child.kind] = counters.get(child.kind, 0) + 1
@@ -683,7 +684,7 @@ def xml_to_ir_node(
 
 def xml_body_to_ir(
     tree: etree._Element,
-    label_postprocessor: Optional[Callable[[str, str], str]] = None,
+    label_postprocessor: Callable[[str, str], str] | None = None,
 ) -> IRStatute:
     num_el = tree.find(".//{*}docNumber")
     title_el = tree.find(".//{*}docTitle")

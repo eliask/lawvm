@@ -100,7 +100,8 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Literal, Optional, cast
+from typing import Any, Literal, cast
+from collections.abc import Iterable
 
 _LOG = logging.getLogger(__name__)
 
@@ -263,8 +264,8 @@ class GateAnchor:
     sid: str
     replay: SemanticStructureNode
     oracle: SemanticStructureNode
-    replay_index: Optional[StateIndex] = None
-    oracle_index: Optional[StateIndex] = None
+    replay_index: StateIndex | None = None
+    oracle_index: StateIndex | None = None
 
     def report(self) -> CTSFResidualReport:
         return residual_set_report(

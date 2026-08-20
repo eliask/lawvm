@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 import re
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.target_resolution import (
     SCOPE_CONFIDENCE_INFERRED_FROM_PAYLOAD,
@@ -289,10 +289,10 @@ def _normalized_source_child_kind(kind: str) -> str:
 
 def _fragment_substitution_source_sibling_except_occurrence(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+) -> dict[str, str] | None:
     text = " ".join((extracted_text or "").split())
     match = _SOURCE_SIBLING_EXCEPT_AS_MENTIONED_SUBSTITUTION_RE.search(text)
     if match is None or extracted_el is None:
@@ -352,7 +352,7 @@ def _effect_after_anchor_except_child_insert_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word inserted", "words inserted"}:
         return None
@@ -407,7 +407,7 @@ def _effect_negative_left_context_excluded_children_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word substituted", "words substituted"}:
         return None
@@ -471,11 +471,11 @@ def _source_mentions_subsection_target(text: str, target_label: str) -> bool:
 @dataclass(frozen=True)
 class UKTextFragmentLowering:
     target: LegalAddress
-    curr_action: Optional[str]
-    content_ir: Optional[dict[str, Any]]
-    fragment_subs: Optional[list[dict[str, Any]]]
-    op_text_match: Optional[str]
-    op_text_replacement: Optional[str]
+    curr_action: str | None
+    content_ir: dict[str, Any] | None
+    fragment_subs: list[dict[str, Any]] | None
+    op_text_match: str | None
+    op_text_replacement: str | None
     op_text_occurrence: int
     op_text_end_occurrence: int
     skip_effect: bool = False
@@ -486,11 +486,11 @@ def lower_uk_text_fragment_rewrite(
     *,
     effect: UKEffectRecord,
     effect_type: str,
-    curr_action: Optional[str],
-    content_ir: Optional[dict[str, Any]],
-    fragment_subs: Optional[list[dict[str, Any]]],
-    op_text_match: Optional[str],
-    op_text_replacement: Optional[str],
+    curr_action: str | None,
+    content_ir: dict[str, Any] | None,
+    fragment_subs: list[dict[str, Any]] | None,
+    op_text_match: str | None,
+    op_text_replacement: str | None,
     op_text_occurrence: int,
     op_text_end_occurrence: int,
     target: LegalAddress,
@@ -499,15 +499,15 @@ def lower_uk_text_fragment_rewrite(
     is_word_level: bool,
     heading_facet_target: bool,
     source_structural_payload_matches_target: bool,
-    source_carried_table_entry_paragraph_substitution: Optional[dict[str, Any]],
-    table_cell_selector: Optional[dict[str, Any]],
+    source_carried_table_entry_paragraph_substitution: dict[str, Any] | None,
+    table_cell_selector: dict[str, Any] | None,
     selector_rule_id: str,
-    structural_sibling_insert_detail: Optional[dict[str, Any]],
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    structural_sibling_insert_detail: dict[str, Any] | None,
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+    extracted_text: str | None,
+    lowering_extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTextFragmentLowering:
     """Lower source-carried word fragments into typed text patch fields."""
     # The canonical parser accepts text, while either extraction lane may be
@@ -518,7 +518,7 @@ def lower_uk_text_fragment_rewrite(
     # P1para owns the action formula. Resolve that source-parent production
     # before the generic structural-replace/insert early exits below; otherwise
     # a whole-schedule payload shape would discard a valid typed text patch.
-    source_carried_definition_entry_fragment: Optional[dict[str, str]] = None
+    source_carried_definition_entry_fragment: dict[str, str] | None = None
     if extracted_el is not None and _tag(extracted_el) in {"BlockAmendment", "InlineAmendment"}:
         source_carried_definition_entry_fragment = (
             _fragment_substitution_source_carried_definition_entry_insert(
@@ -1156,9 +1156,9 @@ def _table_column_parent_blocks_generic_at_end_insert(
     effect: UKEffectRecord,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
+    extracted_el: ET._Element | None,
     extracted_text: str,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> bool:
     if extracted_el is None or "table" not in str(target_ref or "").lower():
         return False
@@ -1210,17 +1210,17 @@ def _extract_text_fragment_substitutions(
     *,
     effect: UKEffectRecord,
     table_substitution_recognized: bool,
-    fragment_subs: Optional[list[dict[str, Any]]],
+    fragment_subs: list[dict[str, Any]] | None,
     heading_facet_target: bool,
-    source_carried_definition_child_text_omission_precheck: Optional[dict[str, Any]],
-    source_carried_table_entry_paragraph_substitution: Optional[dict[str, Any]],
+    source_carried_definition_child_text_omission_precheck: dict[str, Any] | None,
+    source_carried_table_entry_paragraph_substitution: dict[str, Any] | None,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     extracted_text: str,
-    lowering_extracted_text: Optional[str] = None,
-    lowering_rejections_out: Optional[list[dict[str, Any]]] = None,
+    lowering_extracted_text: str | None = None,
+    lowering_rejections_out: list[dict[str, Any]] | None = None,
     allow_heading_source_parent_full_replacement: bool = True,
     allow_source_parent_at_end_text_insert: bool = False,
     allow_source_parent_word_range_substitution: bool = False,
@@ -1877,10 +1877,10 @@ def _flat_target_paragraph_substitution_payload(
     effect: UKEffectRecord,
     target: LegalAddress,
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
-) -> Optional[dict[str, Any]]:
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+) -> dict[str, Any] | None:
     text = " ".join(str(extracted_text or "").split()).strip()
     if not text:
         return None
@@ -1930,7 +1930,7 @@ def _flat_target_paragraph_substitution_payload(
     }
 
 
-def _parse_flat_target_paragraph_substitution(text: str) -> Optional[tuple[str, str, str]]:
+def _parse_flat_target_paragraph_substitution(text: str) -> tuple[str, str, str] | None:
     lower = text.lower()
     marker = "for paragraph ("
     marker_index = lower.find(marker)
@@ -1977,17 +1977,17 @@ def _parse_flat_target_paragraph_substitution(text: str) -> Optional[tuple[str, 
 def _promote_text_fragment_substitutions(
     *,
     effect: UKEffectRecord,
-    curr_action: Optional[str],
+    curr_action: str | None,
     subs: list[dict[str, Any]],
     is_word_level: bool,
     target: LegalAddress,
     target_ref: str,
-    table_cell_selector: Optional[dict[str, Any]],
+    table_cell_selector: dict[str, Any] | None,
     selector_rule_id: str,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
     extracted_text: str,
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> UKTextFragmentLowering:
     subs = _scope_fragment_substitutions_to_source_definition_parent(
         fragments=subs,
@@ -2240,9 +2240,9 @@ def _refine_source_carried_child_text_target(
     target: LegalAddress,
     fragment: dict[str, Any],
     target_ref: str,
-    extracted_el: Optional[ET._Element],
-    extracted_text: Optional[str],
-    lowering_rejections_out: Optional[list[dict[str, Any]]],
+    extracted_el: ET._Element | None,
+    extracted_text: str | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> LegalAddress:
     if str(fragment.get("target_refinement") or "") != "source_carried_child_text":
         return target
@@ -2319,7 +2319,7 @@ def _refine_source_carried_child_text_target(
     return refined
 
 
-def _simple_quoted_omission_fragment(extracted_text: str) -> Optional[dict[str, str]]:
+def _simple_quoted_omission_fragment(extracted_text: str) -> dict[str, str] | None:
     open_quotes = "\"\u201c\u2018'"
     close_quotes = "\"\u201d\u2019'"
     m_omit = re.search(
@@ -2342,7 +2342,7 @@ def _effect_beginning_each_child_text_insert_fragment(
     *,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     text = " ".join(str(extracted_text or "").split())
     match = re.search(
         r"\bat\s+the\s+beginning\s+of\s+(?:each\s+of\s+)?"
@@ -2375,7 +2375,7 @@ def _effect_at_end_each_child_text_insert_fragment(
     *,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     text = " ".join(str(extracted_text or "").split())
     match = re.search(
         r"\bat\s+the\s+end\s+of\s+(?:each\s+of\s+)?"
@@ -2408,7 +2408,7 @@ def _effect_ordinal_sentence_beginning_repeal_fragment(
     *,
     effect_type: str,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word omitted", "words omitted", "word repealed", "words repealed"}:
         return None
@@ -2437,7 +2437,7 @@ def _effect_metadata_carried_quoted_words_repeal_fragment(
     *,
     effect_type: str,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word repealed", "words repealed", "word omitted", "words omitted"}:
         return None
@@ -2522,7 +2522,7 @@ def _effect_mixed_structural_text_rewrite_text_half_repeal_fragment(
     effect_type: str,
     extracted_text: str,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word repealed", "words repealed", "word omitted", "words omitted"}:
         return None
@@ -2558,7 +2558,7 @@ def _effect_mixed_structural_text_rewrite_text_half_repeal_fragment(
     }
 
 
-def _target_section_ref_pattern(target: LegalAddress) -> Optional[re.Pattern[str]]:
+def _target_section_ref_pattern(target: LegalAddress) -> re.Pattern[str] | None:
     if len(target.path) < 2 or target.path[0][0] != "section":
         return None
     section_label = _clean_num(target.path[0][1])
@@ -2603,7 +2603,7 @@ def _effect_metadata_carried_substituting_words_fragment(
     effect_type: str,
     extracted_text: str,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word substituted", "words substituted", "substituted for words"}:
         return None
@@ -2689,7 +2689,7 @@ def _effect_metadata_carried_after_ordinal_insert_fragment(
     *,
     effect_type: str,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word inserted", "words inserted"}:
         return None
@@ -2727,7 +2727,7 @@ def _effect_metadata_carried_after_substitute_insert_fragment(
     *,
     effect_type: str,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word inserted", "words inserted"}:
         return None
@@ -2761,7 +2761,7 @@ def _effect_after_anchor_substitute_tail_substitution_fragment(
     *,
     effect_type: str,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word substituted", "words substituted"}:
         return None
@@ -2789,7 +2789,7 @@ def _effect_metadata_carried_range_insert_substitution_fragment(
     *,
     effect_type: str,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect_type or "").lower().split())
     if norm_effect_type not in {"word substituted", "words substituted"}:
         return None
@@ -2809,7 +2809,7 @@ def _effect_metadata_carried_range_insert_substitution_fragment(
     }
 
 
-def _parse_metadata_carried_range_insert_substitution(text: str) -> Optional[tuple[str, str, str]]:
+def _parse_metadata_carried_range_insert_substitution(text: str) -> tuple[str, str, str] | None:
     lower = text.lower()
     search_at = 0
     while search_at < len(text):
@@ -2851,7 +2851,7 @@ def _parse_metadata_carried_range_insert_substitution(text: str) -> Optional[tup
     return None
 
 
-def _consume_metadata_carried_range_insert_prefix(lower: str, pos: int) -> Optional[int]:
+def _consume_metadata_carried_range_insert_prefix(lower: str, pos: int) -> int | None:
     if lower.startswith("the ", pos):
         pos += len("the ")
     if lower.startswith("word ", pos):
@@ -2913,7 +2913,7 @@ _QUOTE_PAIRS = {
 }
 
 
-def _read_quoted(text: str, start: int) -> Optional[tuple[str, int]]:
+def _read_quoted(text: str, start: int) -> tuple[str, int] | None:
     if start < 0 or start >= len(text):
         return None
     close_quote = _QUOTE_PAIRS.get(text[start])
@@ -2933,7 +2933,7 @@ def _skip_any_prefix(text: str, start: int, prefixes: tuple[str, ...]) -> int:
     return start
 
 
-def _parse_after_anchor_substitute_insert(text: str) -> Optional[tuple[str, str, str]]:
+def _parse_after_anchor_substitute_insert(text: str) -> tuple[str, str, str] | None:
     lower = text.lower()
     after_idx = lower.find("after ")
     if after_idx < 0:
@@ -2961,7 +2961,7 @@ def _effect_metadata_carried_at_end_substitute_insert_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word inserted", "words inserted"}:
         return None
@@ -2995,7 +2995,7 @@ def _effect_metadata_carried_at_end_substitute_insert_fragment(
     }
 
 
-def _parse_at_end_substitute_insert(text: str) -> Optional[tuple[str, str, str, str]]:
+def _parse_at_end_substitute_insert(text: str) -> tuple[str, str, str, str] | None:
     lower = text.lower()
     at_end_idx = lower.find("at the end of ")
     if at_end_idx < 0:
@@ -3032,7 +3032,7 @@ def _effect_metadata_carried_definition_at_end_add_insert_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word inserted", "words inserted"}:
         return None
@@ -3056,7 +3056,7 @@ def _effect_metadata_carried_definition_at_end_add_insert_fragment(
     }
 
 
-def _parse_definition_at_end_add_insert(text: str) -> Optional[tuple[str, str, str]]:
+def _parse_definition_at_end_add_insert(text: str) -> tuple[str, str, str] | None:
     lower = text.lower()
     definition_phrase = "in the definition of "
     definition_idx = lower.find(definition_phrase)
@@ -3097,7 +3097,7 @@ def _effect_metadata_carried_at_end_add_insert_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word inserted", "words inserted", "word added", "words added"}:
         return None
@@ -3153,7 +3153,7 @@ def _effect_metadata_carried_at_end_insert_quoted_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Lower ``In <unit>(<label>), [at [the] end insert | insert at [the] end] "<q>"``.
 
     This is the ``insert`` verb counterpart to the ``add`` verb handled by
@@ -3205,7 +3205,7 @@ def _effect_metadata_carried_at_end_insert_quoted_fragment(
     }
 
 
-def _parse_at_end_insert_quoted(text: str) -> Optional[tuple[str, str, str, str]]:
+def _parse_at_end_insert_quoted(text: str) -> tuple[str, str, str, str] | None:
     """Parse the two ``insert``-verb at-end word orders into a quoted tail payload.
 
     Order A: ``... at [the] end insert <quoted>``      (anchor then verb)
@@ -3296,7 +3296,7 @@ def _source_parent_label_at_end_insert(prefix: str) -> str:
     return prefix[start:end]
 
 
-def _parse_at_end_add_insert(text: str) -> Optional[tuple[str, str, str, str]]:
+def _parse_at_end_add_insert(text: str) -> tuple[str, str, str, str] | None:
     lower = text.lower()
     passive_add = re.search(
         r"\b(?:there\s+(?:is|are|shall\s+be)\s+added)\s+at\s+(?:the\s+)?end\b",
@@ -3472,7 +3472,7 @@ def _effect_target_scoped_each_child_after_word_insert_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word inserted", "words inserted"}:
         return None
@@ -3509,7 +3509,7 @@ def _effect_target_scoped_each_child_after_word_insert_fragment(
 
 def _parse_each_child_after_word_insert(
     text: str,
-) -> Optional[tuple[str, str, str, str, tuple[str, ...], str]]:
+) -> tuple[str, str, str, str, tuple[str, ...], str] | None:
     lower = text.lower()
     after_idx = lower.find("after ")
     if after_idx < 0:
@@ -3562,7 +3562,7 @@ def _effect_source_parent_carried_after_word_ordinal_insert_fragment(
     target: LegalAddress,
     extracted_el: ET._Element,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word inserted", "words inserted"}:
         return None
@@ -3589,7 +3589,7 @@ def _effect_source_parent_carried_after_word_ordinal_insert_fragment(
     }
 
 
-def _parse_parent_after_word_anchor(text: str) -> Optional[str]:
+def _parse_parent_after_word_anchor(text: str) -> str | None:
     lower = text.lower()
     after_idx = lower.find("after ")
     if after_idx < 0:
@@ -3658,7 +3658,7 @@ def _effect_child_qualified_range_substitution_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word substituted", "words substituted", "substituted for words"}:
         return None
@@ -3748,7 +3748,7 @@ def _effect_metadata_carried_definition_quoted_word_repeal_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word repealed", "words repealed", "word omitted", "words omitted"}:
         return None
@@ -3788,7 +3788,7 @@ def _effect_definition_anchor_tail_fragment(
     effect: UKEffectRecord,
     target: LegalAddress,
     extracted_text: str,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
     if norm_effect_type not in {"word substituted", "words inserted", "word inserted"}:
         return None
@@ -3816,7 +3816,7 @@ def _effect_definition_anchor_tail_fragment(
     return None
 
 
-def _parse_definition_anchor_tail_instruction(text: str) -> Optional[tuple[str, str]]:
+def _parse_definition_anchor_tail_instruction(text: str) -> tuple[str, str] | None:
     lower = text.lower()
     marker = "for the full stop at the end of the definition of "
     marker_index = lower.find(marker)

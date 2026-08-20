@@ -39,7 +39,7 @@ import datetime as dt
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Iterator, Optional
+from collections.abc import Iterable, Iterator
 
 from lawvm.finland.morphology import (
     MorphEntry,
@@ -88,8 +88,8 @@ class StatuteNameEntry:
 
     statute_id: str
     canonical_title: str
-    valid_from: Optional[dt.date] = None
-    valid_to: Optional[dt.date] = None
+    valid_from: dt.date | None = None
+    valid_to: dt.date | None = None
 
     def covers(self, as_of: dt.date) -> bool:
         """Whether this entry is in force at ``as_of`` (start-inclusive)."""
@@ -123,8 +123,8 @@ class Candidate:
 
     statute_id: str
     canonical_title: str
-    valid_from: Optional[dt.date]
-    valid_to: Optional[dt.date]
+    valid_from: dt.date | None
+    valid_to: dt.date | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,7 +143,7 @@ class RegistryResult:
     registry_status: str  # single | multiple | none
     candidates: tuple[Candidate, ...] = ()
     surface: str = ""
-    as_of: Optional[dt.date] = None
+    as_of: dt.date | None = None
     via_alias: bool = False
     """True iff the matched surface key was registered ONLY by the curated
     colloquial-nickname alias table (:mod:`statute_name_aliases`) and never by
@@ -232,7 +232,7 @@ def _harmony_fold(s: str) -> str:
     return s.replace("ä", "a").replace("ö", "o").replace("y", "u")
 
 
-def _final_syllable_onset(stem: str) -> Optional[str]:
+def _final_syllable_onset(stem: str) -> str | None:
     """Return the consonant onset cluster of ``stem``'s final syllable.
 
     The onset is the consonant run between the penultimate and final vowels
@@ -746,7 +746,7 @@ class StatuteNameRegistry:
     def _result_from_bucket(
         bucket: list[StatuteNameEntry],
         surface: str,
-        as_of: Optional[dt.date],
+        as_of: dt.date | None,
     ) -> RegistryResult:
         """Build a :class:`RegistryResult` from a matched entry bucket.
 
@@ -787,7 +787,7 @@ class StatuteNameRegistry:
     def lookup(
         self,
         name_surface: str,
-        as_of: Optional[dt.date] = None,
+        as_of: dt.date | None = None,
     ) -> RegistryResult:
         """Resolve a (possibly inflected) statute-name surface.
 
@@ -811,7 +811,7 @@ class StatuteNameRegistry:
     def lookup_content_word_set(
         self,
         fi_name_key: str,
-        as_of: Optional[dt.date] = None,
+        as_of: dt.date | None = None,
     ) -> RegistryResult:
         """FP-gated inflection-robust fallback: match a descriptive cite by content.
 
@@ -848,7 +848,7 @@ class StatuteNameRegistry:
     def lookup_content_word_set_folded(
         self,
         fi_name_key: str,
-        as_of: Optional[dt.date] = None,
+        as_of: dt.date | None = None,
     ) -> RegistryResult:
         """Last content-lane recall step: match on the TRAILING-VOWEL-FOLDED set.
 
@@ -876,12 +876,12 @@ class StatuteNameRegistry:
 
 def build_registry(
     entries: Iterable[
-        tuple[str, str, Optional[dt.date], Optional[dt.date]]
+        tuple[str, str, dt.date | None, dt.date | None]
         | tuple[str, str]
         | StatuteNameEntry
     ],
     *,
-    aliases: Optional[Iterable[StatuteNameAlias]] = STATUTE_NAME_ALIASES,
+    aliases: Iterable[StatuteNameAlias] | None = STATUTE_NAME_ALIASES,
 ) -> StatuteNameRegistry:
     """Build a :class:`StatuteNameRegistry` from canonical name->id entries.
 
@@ -907,7 +907,7 @@ def build_registry(
 
 def _coerce_entry(
     raw: (
-        tuple[str, str, Optional[dt.date], Optional[dt.date]]
+        tuple[str, str, dt.date | None, dt.date | None]
         | tuple[str, str]
         | StatuteNameEntry
     ),
@@ -963,7 +963,7 @@ def _entry_to_jsonable(entry: StatuteNameEntry) -> dict[str, object]:
 def _entry_from_jsonable(obj: dict[str, object]) -> StatuteNameEntry:
     """Inverse of :func:`_entry_to_jsonable`. Never fabricates a window."""
 
-    def _date(v: object) -> Optional[dt.date]:
+    def _date(v: object) -> dt.date | None:
         if not v:
             return None
         return dt.date.fromisoformat(str(v))
@@ -980,7 +980,7 @@ def serialize_entries(
     entries: Iterable[StatuteNameEntry],
     path: str | Path,
     *,
-    meta: Optional[dict[str, object]] = None,
+    meta: dict[str, object] | None = None,
 ) -> int:
     """Write ``entries`` to a JSON-lines registry artifact at ``path``.
 
@@ -1058,7 +1058,7 @@ def default_artifact_path() -> Path:
 def sample_entries_from_farchive(
     limit: int = 500,
     *,
-    archive_path: Optional[str] = None,
+    archive_path: str | None = None,
 ) -> list[StatuteNameEntry]:
     """Read a SAMPLE of ``(statute_id, title)`` entries from the farchive.
 
@@ -1106,7 +1106,7 @@ def sample_entries_from_farchive(
     return out
 
 
-def _extract_title_and_date(xb: bytes) -> tuple[str, Optional[dt.date]] | None:
+def _extract_title_and_date(xb: bytes) -> tuple[str, dt.date | None] | None:
     """Extract ``(title, enactment_date|None)`` from one statute XML blob.
 
     Returns ``None`` when the blob does not parse or carries no ``docTitle``.
@@ -1129,7 +1129,7 @@ def _extract_title_and_date(xb: bytes) -> tuple[str, Optional[dt.date]] | None:
     if not title:
         return None
 
-    valid_from: Optional[dt.date] = None
+    valid_from: dt.date | None = None
     work = tree.find(".//{*}FRBRWork")
     if work is not None:
         for d in work.findall("{*}FRBRdate"):
@@ -1159,7 +1159,7 @@ def _canonical_statute_id_from_finlex_text(text: str) -> str | None:
 
 def _extract_repealed_by_candidate(
     oracle_xb: bytes,
-) -> Optional[FinlexRepealedByCandidate]:
+) -> FinlexRepealedByCandidate | None:
     """Extract the Finlex ``repealedBy`` metadata as a non-authorizing candidate.
 
     Returns a typed witness when the oracle exposes both a repealing act
@@ -1203,7 +1203,7 @@ def _extract_repealed_by_candidate(
     )
 
 
-def _extract_repeal_date(oracle_xb: bytes) -> Optional[dt.date]:
+def _extract_repeal_date(oracle_xb: bytes) -> dt.date | None:
     """Extract a statute's REPEAL date from its consolidated oracle XML.
 
     Finlex publishes the repeal as authoritative consolidation metadata: a
@@ -1241,7 +1241,7 @@ def _extract_repeal_date(oracle_xb: bytes) -> Optional[dt.date]:
 
 def all_entries_from_farchive(
     *,
-    archive_path: Optional[str] = None,
+    archive_path: str | None = None,
     limit: int = 0,
 ) -> Iterator[StatuteNameEntry]:
     """STREAM every statute's ``(statute_id, title)`` from the farchive.

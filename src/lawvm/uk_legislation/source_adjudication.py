@@ -26,7 +26,8 @@ import re
 from collections import Counter
 from enum import StrEnum
 from functools import lru_cache
-from typing import Any, Iterable, NamedTuple
+from typing import Any, NamedTuple
+from collections.abc import Iterable
 
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 from lawvm.core.regex_safety import compile_classifier_regex

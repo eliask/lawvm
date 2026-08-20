@@ -48,7 +48,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.grammar.containers import ParsedContainer
@@ -134,7 +134,7 @@ def backref_rule_id(parsed: ParsedBackRef) -> str:
 # ---------------------------------------------------------------------------
 
 
-def recognize_backref(scan: _Scan, chapter: str = "", part: str = "") -> Optional[ParsedBackRef]:
+def recognize_backref(scan: _Scan, chapter: str = "", part: str = "") -> ParsedBackRef | None:
     """Recognize ``BACKREF PYKALA [sub_ref ...]`` — an anaphoric back-reference.
 
     Faithful to ``surface_parse._parse_backref_continuation`` plus the driver's
@@ -228,7 +228,7 @@ class ParsedChapterBackref:
     inner_section: ParsedSection
 
 
-def recognize_chapter_backref(scan: _Scan) -> Optional[ParsedChapterBackref]:
+def recognize_chapter_backref(scan: _Scan) -> ParsedChapterBackref | None:
     """Recognize ``BACKREF LUKU <section_ref>`` — a chapter-backref resumption.
 
     Faithful to ``surface_parse._parse_chapter_backref_target``: consume the
@@ -296,11 +296,11 @@ class ParsedPartBackref:
     """
 
     prefix_span: Span
-    inner_section: Optional[ParsedSection]
-    inner_chapter: Optional["ParsedContainer"]
+    inner_section: ParsedSection | None
+    inner_chapter: "ParsedContainer" | None
 
 
-def recognize_part_backref(scan: _Scan, part: str = "") -> Optional[ParsedPartBackref]:
+def recognize_part_backref(scan: _Scan, part: str = "") -> ParsedPartBackref | None:
     """Recognize ``BACKREF OSA <section_ref | chapter_ref>`` — a part resumption.
 
     Faithful to ``surface_parse._parse_part_backref_target``: consume the

@@ -31,7 +31,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from lxml import etree
 
@@ -74,9 +74,9 @@ class HEProjectionFailure:
     rule_id: str
     phase: str
     family: str
-    he_year: Optional[int]
-    he_number: Optional[int]
-    lang: Optional[str]
+    he_year: int | None
+    he_number: int | None
+    lang: str | None
     reason: str
     detail: str
     strict_disposition: str
@@ -123,12 +123,12 @@ class HEMinistryObservation:
 class HEProjectionResult:
     """Aggregated output of projecting one HE language variant."""
 
-    corpus_rows: List[Dict[str, Any]]
-    atom_rows: List[Dict[str, Any]]
-    law_ref_rows: List[Dict[str, Any]]
-    signature_rows: List[Dict[str, Any]]
-    failures: List[HEProjectionFailure]
-    observations: List[object]  # HEMissingMinistryObservation | HEMinistryObservation | RejectedRefCandidate
+    corpus_rows: list[dict[str, Any]]
+    atom_rows: list[dict[str, Any]]
+    law_ref_rows: list[dict[str, Any]]
+    signature_rows: list[dict[str, Any]]
+    failures: list[HEProjectionFailure]
+    observations: list[object]  # HEMissingMinistryObservation | HEMinistryObservation | RejectedRefCandidate
 
 
 # ---------------------------------------------------------------------------
@@ -154,7 +154,7 @@ _CONTAINER_ELEMENTS = frozenset([
 ])
 
 # hcontainer name attribute -> atom_type string
-_HCONTAINER_NAME_MAP: Dict[str, str] = {
+_HCONTAINER_NAME_MAP: dict[str, str] = {
     "rationale": "rationale",
     "introduction": "introduction",
     "section": "section",
@@ -185,7 +185,7 @@ def _classify_atom_type(element: etree._Element) -> str:
 def _element_text_content(element: etree._Element) -> str:
     """Extract all text content from an element, whitespace-collapsed."""
     import re as _re
-    parts: List[str] = []
+    parts: list[str] = []
     for text in element.itertext():
         parts.append(str(text))
     raw = "".join(parts)
@@ -209,15 +209,15 @@ def _extract_atoms_from_body(
     he_number: int,
     he_id: str,
     source_file: str,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Extract atom rows from mainBody element of a FULL_AKN HE.
 
     Walks the body tree depth-first. Each hcontainer / section / subsection /
     blockContainer is one atom row. Text content is capped at _TEXT_CONTENT_CAP.
     """
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
 
-    def _walk(node: etree._Element, parent_atom_id: Optional[str]) -> None:
+    def _walk(node: etree._Element, parent_atom_id: str | None) -> None:
         lname = _localname(node)
         if lname not in _CONTAINER_ELEMENTS:
             for child in node:
@@ -277,9 +277,9 @@ def _extract_signatures_from_conclusions(
     he_year: int,
     he_number: int,
     he_id: str,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Extract signature rows from the conclusions element."""
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     order = 0
 
     for elem in conclusions.iter():
@@ -331,7 +331,7 @@ def _build_act_wrapper_for_he_body(xml_bytes: bytes) -> bytes:
 
     If the HE has no mainBody, returns an empty act stub (no refs extracted).
     """
-    root: Optional[etree._Element] = None
+    root: etree._Element | None = None
     try:
         root = etree.fromstring(xml_bytes)
     except etree.XMLSyntaxError:
@@ -361,7 +361,7 @@ def _extract_law_refs_from_he_body(
     he_year: int,
     he_number: int,
     he_id: str,
-) -> Tuple[List[Dict[str, Any]], List[Any]]:
+) -> tuple[list[dict[str, Any]], list[Any]]:
     """Extract fi_he_law_refs rows by running the ReferenceMention extractor.
 
     Per brief: "Reuses feature #1's ReferenceMention extractor unchanged."
@@ -384,7 +384,7 @@ def _extract_law_refs_from_he_body(
 
     result = extract_all_reference_mentions(act_wrapped_bytes, he_source_id)
 
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for mention in result.mentions:
         row = reference_mention_to_row(mention)
         row["he_id"] = he_id
@@ -408,8 +408,8 @@ def project_he_from_xml(
     lang: str,
     source_file: str = "",
     source_zip_sha256: str = "",
-    ingest_timestamp: Optional[datetime] = None,
-    languages_in_he: Tuple[str, ...] = (),
+    ingest_timestamp: datetime | None = None,
+    languages_in_he: tuple[str, ...] = (),
     strict: bool = False,
 ) -> HEProjectionResult:
     """Project one HE language variant from its AKN XML bytes.
@@ -439,8 +439,8 @@ def project_he_from_xml(
         observations=[],
     )
 
-    root: Optional[etree._Element] = None
-    parse_err: Optional[str] = None
+    root: etree._Element | None = None
+    parse_err: str | None = None
     try:
         root = etree.fromstring(xml_bytes)
     except etree.XMLSyntaxError as exc:
@@ -532,7 +532,7 @@ def project_he_from_xml(
     is_structured = structural_tier == HEStructuralTier.FULL_AKN
 
     # --- fi_he_corpus row ---
-    corpus_row: Dict[str, Any] = {
+    corpus_row: dict[str, Any] = {
         "he_id": he_id,
         "he_year": he_year,
         "he_number": he_number,
@@ -610,13 +610,13 @@ def project_he_from_xml(
 # ---------------------------------------------------------------------------
 
 
-def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
     from lawvm.tools.export_persistence import write_jsonl
 
     return write_jsonl(path, rows)
 
 
-def _build_parquet_schemas() -> Dict[str, Any]:
+def _build_parquet_schemas() -> dict[str, Any]:
     """Build pinned Parquet schemas for each projection table."""
     try:
         import pyarrow as pa
@@ -723,7 +723,7 @@ def _attach_compile_metadata(table: Any, compile_metadata: Any) -> Any:
 
 def _try_write_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     schema: Any = None,
     compile_metadata: Any = None,
 ) -> bool:
@@ -766,12 +766,12 @@ def project_he_corpus(
     farchive_path: str = "data/fi_government_proposal.farchive",
     data_dir: str = "data/fi/v1",
     lang: str = "fin",
-    limit: Optional[int] = None,
+    limit: int | None = None,
     use_parquet: bool = True,
     strict: bool = False,
     verbose: bool = False,
-    compile_metadata: Optional[Any] = None,
-) -> Dict[str, int]:
+    compile_metadata: Any | None = None,
+) -> dict[str, int]:
     """Project fi_he_corpus, fi_he_atoms, fi_he_law_refs, fi_he_signatures.
 
     Reads from fi_government_proposal.farchive and writes to data/fi/v1/.
@@ -783,12 +783,12 @@ def project_he_corpus(
 
     farchive = Farchive(farchive_path, readonly=True)
 
-    all_corpus: List[Dict[str, Any]] = []
-    all_atoms: List[Dict[str, Any]] = []
-    all_law_refs: List[Dict[str, Any]] = []
-    all_signatures: List[Dict[str, Any]] = []
-    all_failures: List[Dict[str, Any]] = []
-    all_observations: List[Dict[str, Any]] = []
+    all_corpus: list[dict[str, Any]] = []
+    all_atoms: list[dict[str, Any]] = []
+    all_law_refs: list[dict[str, Any]] = []
+    all_signatures: list[dict[str, Any]] = []
+    all_failures: list[dict[str, Any]] = []
+    all_observations: list[dict[str, Any]] = []
 
     done = 0
     t_start = time.time()
@@ -843,7 +843,7 @@ def project_he_corpus(
             he_number = int(he_number_raw)
             source_zip_sha256 = str(meta.get("source_zip_sha256", ""))
             ingest_ts_str = str(meta.get("ingest_timestamp", ""))
-            ingest_timestamp: Optional[datetime] = None
+            ingest_timestamp: datetime | None = None
             if ingest_ts_str:
                 try:
                     ingest_timestamp = datetime.fromisoformat(ingest_ts_str)
@@ -886,7 +886,7 @@ def project_he_corpus(
                 })
 
             for obs in proj.observations:
-                obs_dict: Dict[str, Any] = {}
+                obs_dict: dict[str, Any] = {}
                 for attr_name in (
                     "rule_id", "he_year", "he_number", "lang",
                     "ministry_canonical_id", "ministry_show_as", "detail",
@@ -936,7 +936,7 @@ def project_he_corpus(
         out = Path(data_dir)
         out.mkdir(parents=True, exist_ok=True)
 
-        counts: Dict[str, int] = {}
+        counts: dict[str, int] = {}
         _tables = [
             ("fi_he_corpus", all_corpus),
             ("fi_he_atoms", all_atoms),
@@ -984,7 +984,7 @@ def main(args: Any) -> None:
     data_dir = getattr(args, "data_dir", None) or f"data/fi/{SCHEMA_VERSION}"
     lang = getattr(args, "lang", None) or "fin"
     limit_raw = getattr(args, "limit", None)
-    limit: Optional[int] = int(limit_raw) if limit_raw is not None else None
+    limit: int | None = int(limit_raw) if limit_raw is not None else None
     strict = getattr(args, "strict", False)
     verbose = getattr(args, "verbose", False)
     use_parquet = not getattr(args, "no_parquet", False)

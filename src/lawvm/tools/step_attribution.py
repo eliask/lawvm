@@ -26,7 +26,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, cast
 
 from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.replay_adjudication import SourceAdjudication
@@ -99,7 +99,7 @@ class StepAttributionResult:
     attr_unknown_pct: float      # CONTENT_DRIFT with no clear cause
     error: str = ""
     failure: StepAttributionFailure | None = None
-    section_results: List[SectionResult] = field(default_factory=list)
+    section_results: list[SectionResult] = field(default_factory=list)
 
 
 def _failure_result(failure: StepAttributionFailure) -> StepAttributionResult:
@@ -137,7 +137,7 @@ def _norm_num(s: str) -> str:
     return norm_section_label(s)
 
 
-def _section_sort_key(key: str) -> Tuple[int, str]:
+def _section_sort_key(key: str) -> tuple[int, str]:
     return section_key_sort_key(key)
 
 
@@ -145,12 +145,12 @@ def _section_sort_key(key: str) -> Tuple[int, str]:
 # Section extraction from oracle lxml tree and replay IRNode
 # ---------------------------------------------------------------------------
 
-def _extract_oracle_sections(oracle_root: Any) -> Dict[str, Any]:
+def _extract_oracle_sections(oracle_root: Any) -> dict[str, Any]:
     """Extract {section_path: lxml_element} from oracle XML."""
     return extract_oracle_sections(oracle_root)
 
 
-def _extract_replay_sections(ir_root: Any) -> Dict[str, Any]:
+def _extract_replay_sections(ir_root: Any) -> dict[str, Any]:
     """Extract {section_path: IRNode} from replay IR tree."""
     return extract_ir_sections(ir_root)
 
@@ -169,7 +169,7 @@ def _replay_section_text(node: Any) -> str:
 # Map failed/recovered ops to section keys they targeted
 # ---------------------------------------------------------------------------
 
-def _section_keys_from_failed_ops(failed_ops: List[Any]) -> set[str]:
+def _section_keys_from_failed_ops(failed_ops: list[Any]) -> set[str]:
     """Extract normalised section-key strings from FailedOp records."""
     keys: set[str] = set()
     for f in failed_ops:
@@ -186,7 +186,7 @@ _RECOVERY_FINDING_KINDS = {
 }
 
 
-def _section_keys_from_recovery_findings(findings: List[Any]) -> set[str]:
+def _section_keys_from_recovery_findings(findings: list[Any]) -> set[str]:
     """Extract section keys from section-scoped replay recovery findings."""
     keys: set[str] = set()
     for finding in findings:
@@ -347,12 +347,12 @@ def _run_single(
 
     all_keys = sorted(set(replay_secs) | set(oracle_secs), key=_section_sort_key)
 
-    section_results: List[SectionResult] = []
+    section_results: list[SectionResult] = []
     n_match = 0
     n_drift = 0
     n_extra = 0
     n_missing = 0
-    scores: List[float] = []
+    scores: list[float] = []
 
     for key in all_keys:
         r_node = replay_secs.get(key)
@@ -529,7 +529,7 @@ def _print_single(result: StepAttributionResult, verbose: bool) -> None:
 # Corpus mode helpers
 # ---------------------------------------------------------------------------
 
-def _load_bench_corpus() -> List[str]:
+def _load_bench_corpus() -> list[str]:
     here = Path(__file__).resolve()
     lawvm_dir = here.parents[3]
     primary = lawvm_dir / "data" / "finland" / "bench_corpus.csv"
@@ -554,7 +554,7 @@ def _worker(sid: str) -> StepAttributionResult:
 def _run_corpus(
     top: int,
     workers: int,
-    label: Optional[str],
+    label: str | None,
 ) -> None:
     sids = _load_bench_corpus()
     if not sids:
@@ -568,7 +568,7 @@ def _run_corpus(
     print(f"Running step-attribution for {total} statutes  "
           f"(workers={workers})...")
 
-    results: List[StepAttributionResult] = cast(List[StepAttributionResult], [None] * total)
+    results: list[StepAttributionResult] = cast(list[StepAttributionResult], [None] * total)
     done = 0
 
     if workers > 1:
@@ -695,7 +695,7 @@ def _run_corpus(
         print(f"\n  Saved: {out_path}")
 
 
-def _save_corpus_csv(results: List[StepAttributionResult], path: Path) -> None:
+def _save_corpus_csv(results: list[StepAttributionResult], path: Path) -> None:
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow([

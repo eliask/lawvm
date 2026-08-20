@@ -69,7 +69,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Any, Iterable, Literal, Optional, cast
+from typing import Any, Literal, cast
+from collections.abc import Iterable
 
 import aiohttp
 import yaml
@@ -189,14 +190,14 @@ class CorrectionItem:
     wrong_text: str
     correct_text: str
     confidence: str     # high | medium | low
-    table_meta: Optional[JsonRow] = None   # vision-only: {rows, cols, change_row, change_col, headers, format_only, highlight_text}
+    table_meta: JsonRow | None = None   # vision-only: {rows, cols, change_row, change_col, headers, format_only, highlight_text}
 
 
 @dataclass
 class CorrigendumExtraction:
-    amendment_id: Optional[str]         # e.g. "984/2018" — None if unparseable
+    amendment_id: str | None         # e.g. "984/2018" — None if unparseable
     corrections: list[CorrectionItem] = field(default_factory=list)
-    parse_error: Optional[str] = None   # set if LLM output was malformed
+    parse_error: str | None = None   # set if LLM output was malformed
 
 
 # ---------------------------------------------------------------------------
@@ -216,7 +217,7 @@ class CorrigendumApplyFailure:
     step: str                            # "<phase>.<step>" — e.g. "verify.read_source"
     exception_kind: str                  # type(exc).__name__
     detail: str = ""                     # str(exc), short
-    corrigendum_id: Optional[str] = None  # amendment_id / sid / op_id when known
+    corrigendum_id: str | None = None  # amendment_id / sid / op_id when known
     snippet: str = ""                   # offending bytes/text ≤400 chars (utf-8 replace)
 
     def render(self) -> str:
@@ -242,8 +243,8 @@ def _emit_corrigendum_failure(
     rule_id: str,
     step: str,
     exc: BaseException,
-    corrigendum_id: Optional[str] = None,
-    snippet: Optional[bytes | str] = None,
+    corrigendum_id: str | None = None,
+    snippet: bytes | str | None = None,
 ) -> None:
     """Emit a §1.10 named diagnostic for a swallowed corrigendum-pipeline
     failure.
@@ -974,7 +975,7 @@ def _parse_llm_lines(
     return CorrigendumExtraction(amendment_id=None, corrections=corrections)
 
 
-def _amendment_id_from_filename(pdf_name: str) -> Optional[str]:
+def _amendment_id_from_filename(pdf_name: str) -> str | None:
     """sk20180984_1.pdf → '984/2018'."""
     m = _PDF_NAME_RE.search(pdf_name)
     if not m:
@@ -1015,7 +1016,7 @@ def _looks_like_attachment_only_correction(
     return False
 
 
-def _verify_in_source(amendment_id: str, wrong_text: str) -> Optional[bool]:
+def _verify_in_source(amendment_id: str, wrong_text: str) -> bool | None:
     """Check if wrong_text can be matched in the amendment's source XML.
 
     Returns True (found), False (not found), None (amendment not in corpus / error).
@@ -1057,7 +1058,7 @@ def _verify_in_source(amendment_id: str, wrong_text: str) -> Optional[bool]:
         return None
 
 
-def _verify_in_source_xml(xml_bytes: bytes | None, wrong_text: str) -> Optional[bool]:
+def _verify_in_source_xml(xml_bytes: bytes | None, wrong_text: str) -> bool | None:
     if not xml_bytes or not wrong_text.strip():
         return None
     try:
@@ -1108,7 +1109,7 @@ def _verify_in_source_xml(xml_bytes: bytes | None, wrong_text: str) -> Optional[
         return None
 
 
-def _load_patch_rows(path: Optional[Path] = None) -> JsonRows:
+def _load_patch_rows(path: Path | None = None) -> JsonRows:
     target = Path(path) if path is not None else _OFFICIAL_TEXT
     return load_patch_records(target)
 
@@ -1254,20 +1255,20 @@ def _rows_from_corrections(
     statute_id: str,
     lang: str,
     amendment_id: str,
-    date_published: Optional[str],
+    date_published: str | None,
     source_tag: str,  # "regex", "llm", "both", "regex+llm", "vision", "vision+llm", etc.
     agreed: bool,
-    precomputed_verified: Optional[dict[str, bool | None]] = None,  # wrong_text -> bool|None, avoids double call
-    llm_extraction: Optional[JsonRows] = None,      # text LLM items, for audit
-    vision_extraction: Optional[JsonRows] = None,   # vision LLM items, for audit
-    regex_extraction: Optional[JsonRows] = None,    # regex items, for audit
-    expected_pair_count: Optional[int] = None,  # regex count of On:/Pitää olla: pairs in raw PDF
+    precomputed_verified: dict[str, bool | None] | None = None,  # wrong_text -> bool|None, avoids double call
+    llm_extraction: JsonRows | None = None,      # text LLM items, for audit
+    vision_extraction: JsonRows | None = None,   # vision LLM items, for audit
+    regex_extraction: JsonRows | None = None,    # regex items, for audit
+    expected_pair_count: int | None = None,  # regex count of On:/Pitää olla: pairs in raw PDF
 ) -> tuple[JsonRows, JsonRows]:
     """Build JSONL rows from a CorrectionItem list."""
     official_rows: JsonRows = []
     adjudication_rows: JsonRows = []
     for i, c in enumerate(corrections):
-        verified: Optional[int] = None
+        verified: int | None = None
         if c.type == "johtolause" and amendment_id and c.wrong_text:
             if precomputed_verified is not None and c.wrong_text in precomputed_verified:
                 v = precomputed_verified[c.wrong_text]
@@ -1309,8 +1310,8 @@ async def _classify_pdf(
     lang: str,
     dry_run: bool,
     verbose: bool,
-    xml_amendment_id: Optional[str] = None,
-    date_published: Optional[str] = None,
+    xml_amendment_id: str | None = None,
+    date_published: str | None = None,
     compare: bool = False,   # kept for CLI compat; now always runs both when LLM available
 ) -> dict[str, Any]:
     from lawvm.finland.corrigendum import (
@@ -1323,7 +1324,7 @@ async def _classify_pdf(
     amendment_id = xml_amendment_id or _amendment_id_from_filename(pdf_name) or ""
 
     text = _pdf_to_text(pdf_bytes)
-    expected_pair_count: Optional[int] = _count_pairs(text) if text else None
+    expected_pair_count: int | None = _count_pairs(text) if text else None
 
     # ---------------------------------------------------------------- sámi translation
     # "Lisätään saamenkielinen/saamenkieliset käännös/käännökset:" — a full translation
@@ -1986,7 +1987,7 @@ def _cmd_report(args) -> None:
 def build_manual_template_bundle(
     amendment_id: str,
     *,
-    db_path: Optional[Path] = None,
+    db_path: Path | None = None,
     include_all: bool = False,
 ) -> JsonBundle:
     """Build a manual-override scaffold bundle for one amendment.
@@ -2212,7 +2213,7 @@ def _xml_corrigendum_meta_by_pdf(records: JsonRows, cs) -> dict[str, dict[str, s
     return xml_meta_by_pdf
 
 
-def build_source_manifest_records(*, records_path: Optional[Path] = None) -> JsonRows:
+def build_source_manifest_records(*, records_path: Path | None = None) -> JsonRows:
     """Build one official provenance record per corrigendum PDF."""
     def _date_sort_key(value: object) -> tuple[int, int, int]:
         text = str(value or "").strip()
@@ -2351,7 +2352,7 @@ def build_source_manifest_bundle(
     return bundle
 
 
-def build_official_metadata_backfill(*, records_path: Optional[Path] = None) -> JsonBundle:
+def build_official_metadata_backfill(*, records_path: Path | None = None) -> JsonBundle:
     """Backfill missing official corrigendum metadata from XML refs and filenames."""
     path = records_path or _OFFICIAL_TEXT
     records = load_official_records(path)
@@ -2422,7 +2423,7 @@ def build_official_metadata_backfill(*, records_path: Optional[Path] = None) -> 
 def build_provenance_bundle(
     amendment_id: str,
     *,
-    db_path: Optional[Path] = None,
+    db_path: Path | None = None,
 ) -> JsonBundle:
     """Build an amendment-scoped corrigendum provenance and adjudication bundle."""
     path = db_path or _OFFICIAL_TEXT
@@ -2534,7 +2535,7 @@ def build_provenance_bundle(
 
 def build_overview_bundle(
     *,
-    db_path: Optional[Path] = None,
+    db_path: Path | None = None,
     limit: int = 10,
     live: bool = False,
 ) -> dict[str, Any]:
@@ -2713,7 +2714,7 @@ def build_review_bundle(
     statute_id: str,
     *,
     mode: str = "legal_pit",
-    db_path: Optional[Path] = None,
+    db_path: Path | None = None,
 ) -> JsonBundle:
     """Build a review bundle joining live disagreements to corrigendum evidence."""
     from lawvm.tools.oracle_check import _classify_statute
@@ -2911,7 +2912,7 @@ def build_review_bundle(
 
 def list_open_manual_candidates(
     *,
-    db_path: Optional[Path] = None,
+    db_path: Path | None = None,
     limit: int = 20,
     include_all: bool = False,
 ) -> JsonRows:
@@ -2967,7 +2968,7 @@ def list_open_manual_candidates(
 
 def build_open_manual_bundle(
     *,
-    db_path: Optional[Path] = None,
+    db_path: Path | None = None,
     limit: int = 20,
     include_all: bool = False,
 ) -> dict[str, object]:
@@ -3489,7 +3490,7 @@ def _pdf_page_count(pdf_bytes: bytes) -> int | None:
 _PDF_EXTRACT_MAX_PAGES = 3  # extract up to N pages; liite truncation cuts appendix body
 
 
-def _pdf_to_text(pdf_bytes: bytes, max_pages: int = _PDF_EXTRACT_MAX_PAGES) -> Optional[str]:
+def _pdf_to_text(pdf_bytes: bytes, max_pages: int = _PDF_EXTRACT_MAX_PAGES) -> str | None:
     """Extract text from first max_pages pages using pdftotext (poppler).
 
     Uses :class:`tempfile.TemporaryDirectory` so the intermediate PDF file is
@@ -3753,7 +3754,7 @@ async def _reextract_one(
     correct_text: str,
     op_id: str,
     xml_bytes: bytes,
-    pdf_bytes: Optional[bytes],
+    pdf_bytes: bytes | None,
 ) -> JsonBundle:
     """Two-phase span-based reextraction.
 

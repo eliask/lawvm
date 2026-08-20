@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.agreement_residual import AgreementResidual
 from lawvm.tools.fi_anchor_manifest import (
@@ -129,7 +129,7 @@ def split_anchors(
     )
 
 
-def _mean_struct_sim(anchors: tuple[AnchorObservation, ...]) -> Optional[float]:
+def _mean_struct_sim(anchors: tuple[AnchorObservation, ...]) -> float | None:
     """Mean per-anchor ``struct_sim`` (accuracy), or None when no anchors.
 
     ``struct_sim`` is the bench-commensurable per-anchor structural similarity
@@ -154,12 +154,12 @@ class StatuteHoldout:
     sid: str
     cutoff: str
     split: HoldoutSplit
-    train_acc: Optional[float]
-    holdout_acc: Optional[float]
+    train_acc: float | None
+    holdout_acc: float | None
     holdout_residuals: tuple[AgreementResidual, ...] = ()
 
     @property
-    def gap(self) -> Optional[float]:
+    def gap(self) -> float | None:
         """train_acc − holdout_acc (positive ⇒ accuracy DROPPED on holdout).
 
         Only defined for informative statutes (both sides populated); a positive
@@ -189,7 +189,7 @@ class StatuteHoldout:
         }
 
 
-def _window_end(obs: TouchObservation) -> Optional[str]:
+def _window_end(obs: TouchObservation) -> str | None:
     """Right endpoint of an observation window ``"t0..t1"`` (the divergence date)."""
     _, _, tail = obs.window.partition("..")
     return tail or None
@@ -266,17 +266,17 @@ class CorpusHoldout:
         return len(self.informative)
 
     @property
-    def mean_train_acc(self) -> Optional[float]:
+    def mean_train_acc(self) -> float | None:
         accs = [s.train_acc for s in self.informative if s.train_acc is not None]
         return sum(accs) / len(accs) if accs else None
 
     @property
-    def mean_holdout_acc(self) -> Optional[float]:
+    def mean_holdout_acc(self) -> float | None:
         accs = [s.holdout_acc for s in self.informative if s.holdout_acc is not None]
         return sum(accs) / len(accs) if accs else None
 
     @property
-    def mean_gap(self) -> Optional[float]:
+    def mean_gap(self) -> float | None:
         """Mean per-statute (train − holdout) gap over informative statutes.
 
         This is the headline generalization number. ~0 ⇒ the spec generalizes;
@@ -367,7 +367,7 @@ def _read_corpus_arg(values: list[str]) -> list[str]:
 
 
 def _print_report(report: CorpusHoldout) -> None:
-    def pct(x: Optional[float]) -> str:
+    def pct(x: float | None) -> str:
         return "  n/a" if x is None else f"{100 * x:6.2f}%"
 
     print(f"\n=== temporal holdout (cutoff T = {report.cutoff}) ===")

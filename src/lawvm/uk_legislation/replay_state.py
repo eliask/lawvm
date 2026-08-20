@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace as dc_replace
 from functools import lru_cache
-from typing import NamedTuple, Optional, Sequence
+from typing import NamedTuple
+from collections.abc import Sequence
 
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
@@ -107,26 +108,26 @@ def _snapshot_canonical_path_ordinals(
 
 class NodeIndexEntry(NamedTuple):
     node: IRNode
-    parent: Optional[IRNode]
-    index: Optional[int]
+    parent: IRNode | None
+    index: int | None
 
 
 class NodeLookupResult(NamedTuple):
-    node: Optional[IRNode]
-    parent: Optional[IRNode]
-    index: Optional[int]
+    node: IRNode | None
+    parent: IRNode | None
+    index: int | None
 
 
 class ParentIndexEntry(NamedTuple):
-    parent: Optional[IRNode]
-    index: Optional[int]
+    parent: IRNode | None
+    index: int | None
 
 
 class VersionedNodeLookup(NamedTuple):
     structure_mutation_serial: int
-    node: Optional[IRNode]
-    parent: Optional[IRNode]
-    index: Optional[int]
+    node: IRNode | None
+    parent: IRNode | None
+    index: int | None
 
 
 class UKCoWAncestorChainLocateFailed(Exception):
@@ -152,15 +153,15 @@ class UKCoWAncestorChainLocateFailed(Exception):
     """
 
     target: IRNode
-    parent: Optional[IRNode]
-    idx: Optional[int]
+    parent: IRNode | None
+    idx: int | None
 
     def __init__(
         self,
         *,
         target: IRNode,
-        parent: Optional[IRNode] = None,
-        idx: Optional[int] = None,
+        parent: IRNode | None = None,
+        idx: int | None = None,
     ) -> None:
         object.__setattr__(self, "target", target)
         object.__setattr__(self, "parent", parent)
@@ -183,8 +184,8 @@ class UKCoWAncestorChainLocateFailed(Exception):
 
 
 type TargetLookupKey = tuple[
-    tuple[tuple[str, Optional[str]], ...],
-    Optional[str],
+    tuple[tuple[str, str | None], ...],
+    str | None,
     tuple[tuple[int, int], ...],
     bool,
     bool,
@@ -194,7 +195,7 @@ type _RecursiveMatchAllKey = tuple[int, str, str]
 type _NodeTreePathIndex = dict[int, tuple[IRNode, TreePath]]
 type _NodeStructuralShape = tuple[
     object,
-    Optional[str],
+    str | None,
     tuple[_NodeStructuralShape, ...],
 ]
 _MISSING_NODE_LOOKUP = NodeLookupResult(node=None, parent=None, index=None)
@@ -245,22 +246,22 @@ def _identity_index(nodes: Sequence[IRNode], target: IRNode) -> int | None:
 
 class UKReplayStateMixin:
     statute: IRStatute
-    lo_ops_out: Optional[list[LegalOperation]]
-    mutation_events_out: Optional[list[MutationEvent]]
-    _current_mutation_op: Optional[LegalOperation]
+    lo_ops_out: list[LegalOperation] | None
+    mutation_events_out: list[MutationEvent] | None
+    _current_mutation_op: LegalOperation | None
     _uk_snapshot_physical_paths: list[TreePath]
     _repealed_target_prefixes: set[LegalAddress]
     _structure_mutation_serial: int
-    _eid_lookup_index: Optional[dict[str, NodeIndexEntry]]
+    _eid_lookup_index: dict[str, NodeIndexEntry] | None
     _eid_lookup_ambiguous: set[str]
-    _eid_node_root: Optional[dict[int, str]]
-    _eid_suffix_lookup_index: Optional[dict[tuple[str, str], NodeIndexEntry]]
+    _eid_node_root: dict[int, str] | None
+    _eid_suffix_lookup_index: dict[tuple[str, str], NodeIndexEntry] | None
     _eid_suffix_lookup_ambiguous: set[tuple[str, str]]
     _eid_search_cache: dict[tuple[str, bool], VersionedNodeLookup]
     _target_lookup_cache: dict[TargetLookupKey, VersionedNodeLookup]
     _recursive_match_cache: dict[tuple[int, str, str], VersionedNodeLookup]
     _recursive_match_all_cache: dict[_RecursiveMatchAllKey, tuple[int, tuple[UKCanonicalNodeMatch, ...]]]
-    _node_tree_path_index: Optional[_NodeTreePathIndex]
+    _node_tree_path_index: _NodeTreePathIndex | None
 
     def _invalidate_node_lookup_caches(self) -> None:
         """Drop every cache that holds *node-object references*.
@@ -437,7 +438,7 @@ class UKReplayStateMixin:
     def _add_node_tree_path_subtree(
         self,
         node: IRNode,
-        parent: Optional[IRNode],
+        parent: IRNode | None,
     ) -> None:
         if self._node_tree_path_index is None:
             return
@@ -655,8 +656,8 @@ class UKReplayStateMixin:
     def _index_eid_subtree(
         self,
         node: IRNode,
-        parent: Optional[IRNode],
-        idx: Optional[int],
+        parent: IRNode | None,
+        idx: int | None,
         index: dict[str, NodeIndexEntry],
         ambiguous: set[str],
         suffix_index: dict[tuple[str, str], NodeIndexEntry],
@@ -878,8 +879,8 @@ class UKReplayStateMixin:
     def _add_eid_lookup_subtree(
         self,
         node: IRNode,
-        parent: Optional[IRNode],
-        idx: Optional[int],
+        parent: IRNode | None,
+        idx: int | None,
     ) -> None:
         self._add_node_tree_path_subtree(node, parent)
         if self._eid_lookup_index is None:
@@ -1065,7 +1066,7 @@ class UKReplayStateMixin:
         root: IRNode,
         target_node: IRNode,
         path: tuple[int, ...] = (),
-    ) -> Optional[tuple[int, ...]]:
+    ) -> tuple[int, ...] | None:
         # CoW fallback callers often need the physical integer path for a node
         # whose eId is absent.  When the semantic path index is already warm,
         # use its identity-checked path as a bounded guide instead of walking
@@ -2099,8 +2100,8 @@ class UKReplayStateMixin:
     def _remove_node(
         self,
         node: IRNode,
-        parent: Optional[IRNode],
-        idx: Optional[int],
+        parent: IRNode | None,
+        idx: int | None,
     ) -> bool:
         removed_path = None
         if self.mutation_events_out is not None or self.lo_ops_out is not None:
@@ -2623,7 +2624,7 @@ class UKReplayStateMixin:
                 and child.label is not None
                 and child.label == snapshot_top[1]
             )
-        top_node: Optional[IRNode] = None
+        top_node: IRNode | None = None
         if snapshot_ordinals:
             ordinal = snapshot_ordinals[0][1]
             if 1 <= ordinal <= len(top_candidates):

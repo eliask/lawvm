@@ -8,7 +8,8 @@ import time
 from collections import Counter
 from dataclasses import dataclass, replace as dc_replace
 from datetime import date
-from typing import Any, List, Mapping, Optional, Sequence
+from typing import Any
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.apply_seam import (
     AppliedOp,
@@ -340,14 +341,14 @@ class UKReplayExecutor(
     def __init__(
         self,
         statute: IRStatute,
-        eid_map: Optional[dict[str, str]] = None,
-        text_map: Optional[dict[str, str]] = None,
+        eid_map: dict[str, str] | None = None,
+        text_map: dict[str, str] | None = None,
         verbose: bool = False,
-        lo_ops_out: Optional[List[LegalOperation]] = None,
-        adjudications_out: Optional[List[CompileAdjudication]] = None,
-        mutation_events_out: Optional[list[MutationEvent]] = None,
-        write_receipts_out: Optional[list[WriteReceipt]] = None,
-        write_audits_out: Optional[list[ObservedWriteAudit]] = None,
+        lo_ops_out: list[LegalOperation] | None = None,
+        adjudications_out: list[CompileAdjudication] | None = None,
+        mutation_events_out: list[MutationEvent] | None = None,
+        write_receipts_out: list[WriteReceipt] | None = None,
+        write_audits_out: list[ObservedWriteAudit] | None = None,
     ):
         # Sub-PR C (mutable_ir Wave N3d): store the input ``IRStatute`` directly.
         # All downstream mutation now goes through
@@ -373,7 +374,7 @@ class UKReplayExecutor(
         # debug stream shape, mirroring ``mutation_events_out`` / ``lo_ops_out``).
         self.write_receipts_out = write_receipts_out
         self.write_audits_out = write_audits_out
-        self._current_mutation_op: Optional[LegalOperation] = None
+        self._current_mutation_op: LegalOperation | None = None
         # Replay-owned physical paths touched by the current op. The timeline
         # snapshot channel uses these only when ``lo_ops_out`` is requested;
         # ``apply_op`` resets the list before every dispatch so a prior
@@ -1872,9 +1873,9 @@ class UKReplayExecutor(
             return
 
         target_eid = self._derive_target_eid(target)
-        node: Optional[IRNode]
-        parent: Optional[IRNode]
-        idx: Optional[int]
+        node: IRNode | None
+        parent: IRNode | None
+        idx: int | None
         node, parent, idx = None, None, None
         # An EID is only a unique identity when the source did not carry an
         # occurrence selector.  Duplicate enacted labels can legitimately
@@ -2218,12 +2219,12 @@ class UKReplayExecutor(
 def _prepare_replay_uk_ops(
     ops: Sequence[LegalOperation],
     *,
-    base_ir: Optional[IRStatute] = None,
+    base_ir: IRStatute | None = None,
     verbose: bool = False,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
 ) -> UKReplayPrepareResult:
     """Normalize replay ops so every entry point applies the same semantics."""
-    base_executor: Optional[UKReplayExecutor] = UKReplayExecutor(base_ir) if base_ir is not None else None
+    base_executor: UKReplayExecutor | None = UKReplayExecutor(base_ir) if base_ir is not None else None
     return prepare_replay_uk_ops(
         ops,
         base_executor=base_executor,
@@ -2236,24 +2237,24 @@ def replay_uk_ops(
     base: IRStatute,
     ops: Sequence[LegalOperation],
     *,
-    eid_map: Optional[dict[str, str]] = None,
-    text_map: Optional[dict[str, str]] = None,
+    eid_map: dict[str, str] | None = None,
+    text_map: dict[str, str] | None = None,
     allow_oracle_alignment: bool = True,
     verbose: bool = False,
-    lo_ops_out: Optional[List[LegalOperation]] = None,
-    adjudications_out: Optional[List[CompileAdjudication]] = None,
-    mutation_events_out: Optional[list[MutationEvent]] = None,
-    migration_events_out: Optional[list[MigrationEvent]] = None,
-    write_receipts_out: Optional[list[WriteReceipt]] = None,
-    write_audits_out: Optional[list[ObservedWriteAudit]] = None,
-    replay_phase_timings_out: Optional[dict[str, float]] = None,
-    applied_op_ids_out: Optional[set[str]] = None,
-    applied_op_id_counts_out: Optional["Counter[str]"] = None,
-    applied_op_outcomes_out: Optional[list[bool]] = None,
-    apply_terminals_out: Optional[list[UKApplyTerminal]] = None,
-    seam_observations_out: Optional[list[Finding]] = None,
-    effect_records: Optional[Sequence[UKEffectRecord]] = None,
-    effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
+    lo_ops_out: list[LegalOperation] | None = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
+    mutation_events_out: list[MutationEvent] | None = None,
+    migration_events_out: list[MigrationEvent] | None = None,
+    write_receipts_out: list[WriteReceipt] | None = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
+    replay_phase_timings_out: dict[str, float] | None = None,
+    applied_op_ids_out: set[str] | None = None,
+    applied_op_id_counts_out: "Counter[str]" | None = None,
+    applied_op_outcomes_out: list[bool] | None = None,
+    apply_terminals_out: list[UKApplyTerminal] | None = None,
+    seam_observations_out: list[Finding] | None = None,
+    effect_records: Sequence[UKEffectRecord] | None = None,
+    effect_diagnostics: Sequence[Mapping[str, Any]] | None = None,
 ) -> IRStatute:
     """Apply compiled UK legal operations to enacted base, return amended statute.
 
@@ -2374,10 +2375,10 @@ def replay_uk_ops(
     # caller may already request that ledger; otherwise collect a private,
     # env-gated copy for the guard only.  Ordinary replay stays byte-identical
     # and pays no event-allocation cost.
-    migration_capture: Optional[list[MutationEvent]] = (
+    migration_capture: list[MutationEvent] | None = (
         [] if migration_events_out is not None and mutation_events_out is None else None
     )
-    guard_mutation_events: Optional[list[MutationEvent]] = (
+    guard_mutation_events: list[MutationEvent] | None = (
         None
         if mutation_events_out is not None or migration_capture is not None or not guard_liveness_enabled
         else []
@@ -2392,7 +2393,7 @@ def replay_uk_ops(
     # public ``lo_ops_out`` projection.  The snapshots are evidence-only and
     # are consumed by the probe's exact witness binder; ordinary replay and
     # public output remain unchanged.
-    timeline_snapshot_sink: Optional[list[LegalOperation]] = (
+    timeline_snapshot_sink: list[LegalOperation] | None = (
         lo_ops_out
         if lo_ops_out is not None
         else []
@@ -2712,12 +2713,12 @@ def _run_uk_fold_exit_guard_liveness(
     base: IRStatute,
     replayed: IRStatute,
     accepted_ops: list[LegalOperation] | tuple[LegalOperation, ...],
-    mutation_events: Optional[list[MutationEvent]],
-    adjudications_out: Optional[list[CompileAdjudication]],
+    mutation_events: list[MutationEvent] | None,
+    adjudications_out: list[CompileAdjudication] | None,
     pit_date: str = "",
-    effect_records: Optional[Sequence[UKEffectRecord]] = None,
+    effect_records: Sequence[UKEffectRecord] | None = None,
     effect_diagnostics: Sequence[Mapping[str, Any]] = (),
-    replay_snapshots: Optional[Sequence[LegalOperation]] = None,
+    replay_snapshots: Sequence[LegalOperation] | None = None,
     fold_exit_adjudication_start: int = 0,
 ) -> None:
     """Run the opt-in UK fold-exit probes on the conserved production fold.

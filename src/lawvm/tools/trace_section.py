@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Literal
 
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.corpus import get_consolidated_oracle_context, get_ground_truth_tree
@@ -17,7 +17,7 @@ from lawvm.tools._section_debug import (
 from lawvm.tools.section_keys import extract_ir_sections, extract_oracle_sections
 
 
-def _resolve_side_section_key(section_filter: str, *candidate_sections: Dict[str, Any]) -> str:
+def _resolve_side_section_key(section_filter: str, *candidate_sections: dict[str, Any]) -> str:
     last_error: ValueError | None = None
     for sections in candidate_sections:
         if not sections:
@@ -43,7 +43,7 @@ def _resolve_side_section_key(section_filter: str, *candidate_sections: Dict[str
     raise ValueError("no sections available")
 
 
-def _next_amendment_id(statute_id: str, source_id: str, mode: Literal["official_consolidation", "legal_pit"]) -> Optional[str]:
+def _next_amendment_id(statute_id: str, source_id: str, mode: Literal["official_consolidation", "legal_pit"]) -> str | None:
     records, _, _ = _resolve_applicable_amendment_records(statute_id, mode)
     ids = [str(record["statute_id"]) for record in records]
     try:
@@ -61,8 +61,8 @@ def build_trace_bundle(
     section: str,
     mode: Literal["official_consolidation", "legal_pit"],
     *,
-    oracle_root: Optional[Any] = None,
-) -> Dict[str, Any]:
+    oracle_root: Any | None = None,
+) -> dict[str, Any]:
     next_source = _next_amendment_id(statute_id, source_id, mode)
     before_master = call_replay_xml(
         replay_xml,
@@ -128,13 +128,13 @@ def build_trace_bundle(
     }
 
 
-def _format_score(score: Optional[float]) -> str:
+def _format_score(score: float | None) -> str:
     if score is None:
         return "-"
     return f"{score:.1%}"
 
 
-def _format_text(bundle: Dict[str, Any]) -> str:
+def _format_text(bundle: dict[str, Any]) -> str:
     oracle_context = bundle.get("oracle_context") or {}
     return "\n".join(
         [

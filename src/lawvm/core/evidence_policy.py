@@ -28,7 +28,8 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Mapping, cast
+from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 

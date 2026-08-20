@@ -33,7 +33,6 @@ AGENTS.md discipline:
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from lawvm.core.locator import HierarchicalLocator, LocatorSegment
 
@@ -41,7 +40,7 @@ from lawvm.core.locator import HierarchicalLocator, LocatorSegment
 _YEAR_RE = re.compile(r"^\d{4}$")
 
 
-def parse_provision_ref_serialized(serialized: str) -> tuple[str, Optional[HierarchicalLocator]]:
+def parse_provision_ref_serialized(serialized: str) -> tuple[str, HierarchicalLocator | None]:
     """Parse a ProvisionRef.serialized() string into (statute_id, locator_or_None).
 
     The statute_id occupies the first two slash-separated tokens when the

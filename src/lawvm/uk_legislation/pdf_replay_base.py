@@ -28,7 +28,7 @@ shape.
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
@@ -41,7 +41,7 @@ UK_PDF_BASE_PROVENANCE_OVERRIDE_RULE_ID = (
 
 def _split_body_and_schedules(
     body: IRNode,
-) -> Tuple[IRNode, Tuple[IRNode, ...]]:
+) -> tuple[IRNode, tuple[IRNode, ...]]:
     """Lift top-level ``SCHEDULE`` children out of the body into supplements.
 
     The PDF grammar appends schedule subtrees as direct children of the body (it
@@ -51,8 +51,8 @@ def _split_body_and_schedules(
     into the supplements tuple, preserving order; non-schedule children stay in
     the body.
     """
-    kept: List[IRNode] = []
-    schedules: List[IRNode] = []
+    kept: list[IRNode] = []
+    schedules: list[IRNode] = []
     for child in body.children:
         if child.kind is IRNodeKind.SCHEDULE:
             schedules.append(child)
@@ -76,8 +76,8 @@ def pdf_ir_to_replay_base(
     statute_id: str,
     title: str = "",
     source_ref: str = "",
-    unbound_marginal_notes: Optional[List[Any]] = None,
-    extra_metadata: Optional[dict[str, Any]] = None,
+    unbound_marginal_notes: list[Any] | None = None,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> IRStatute:
     """Wrap a PDF-derived body ``IRNode`` into a replay-admissible ``IRStatute``.
 
@@ -134,7 +134,7 @@ def uk_pdf_layout_to_replay_base(
     statute_id: str,
     title: str = "",
     source_ref: str = "",
-    extra_metadata: Optional[dict[str, Any]] = None,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> IRStatute:
     """End-to-end: a segmented :class:`pdf_layout_uk.UKPdfLayout` → replay base.
 

@@ -8,7 +8,8 @@ from __future__ import annotations
 import hashlib
 import json
 from functools import lru_cache
-from typing import Any, Mapping, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.mutation_accounting import (
     MUTATION_ACCOUNTING_HARD_CODES,

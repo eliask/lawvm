@@ -26,7 +26,7 @@ empty oracle masquerading as "the consolidation matches the replay".
 from __future__ import annotations
 
 import re
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from lawvm.core.ir import IRStatute
 from lawvm.eu.eu_oracle_divergence import (
@@ -100,7 +100,7 @@ def build_consolidation_oracle(
     base_celex: str,
     as_of: str,
     fetch_consolidation: Callable[[str], bytes],
-    parse_fmx4_bytes: Optional[Callable[[bytes, str], IRStatute]] = None,
+    parse_fmx4_bytes: Callable[[bytes, str], IRStatute] | None = None,
 ) -> OracleComparison:
     """Acquire the sector-0 consolidation at ``as_of`` and diff it vs ``replayed``.
 
@@ -157,7 +157,7 @@ def enumerate_consolidation_series(
     *,
     endpoint: str | None = None,
     timeout_s: int = 60,
-    _fetch: Optional[Callable[[str, str, int], bytes]] = None,
+    _fetch: Callable[[str, str, int], bytes] | None = None,
 ) -> tuple[str, ...]:
     """Enumerate the SORTED dated sector-0 consolidated CELEXes of ``base_celex``.
 
@@ -224,8 +224,8 @@ def fetch_consolidation_bytes(
     *,
     language: str = "eng",
     timeout_s: int = 120,
-    _fetch_notice: Optional[Callable[[str, str, int], tuple[bytes, dict]]] = None,
-    _fetch_item: Optional[Callable[[str, int], tuple[bytes, dict]]] = None,
+    _fetch_notice: Callable[[str, str, int], tuple[bytes, dict]] | None = None,
+    _fetch_item: Callable[[str, int], tuple[bytes, dict]] | None = None,
 ) -> bytes:
     """Acquire the primary Formex bytes of the sector-0 consolidation at ``as_of``.
 

@@ -45,7 +45,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.helpers import canonical_structural_label
@@ -237,7 +237,7 @@ class AlignRow:
     schema: str
     work_id: str  # engine-canonical year/num, e.g. "2004/301"
     align_status: str  # terminal: TERMINAL_STATUSES
-    topology_match: Optional[bool]  # None for non-analyzable rows
+    topology_match: bool | None  # None for non-analyzable rows
     fin_universe_size: int
     swe_universe_size: int
     matched: int  # normalized addresses present in BOTH languages
@@ -245,7 +245,7 @@ class AlignRow:
     swe_only: int  # normalized addresses present only in swe
     collision_fin: int  # normalized addresses duplicated/colliding within fin
     collision_swe: int  # normalized addresses duplicated/colliding within swe
-    source_commensurate: Optional[bool]  # FRBRlanguage matches locator lang; None when unanalyzable
+    source_commensurate: bool | None  # FRBRlanguage matches locator lang; None when unanalyzable
     has_supplement_root: bool  # tree carries attachment/supplement components (v0 gap)
     fin_sha: str  # original main.xml sha256 ("" when absent/unread)
     swe_sha: str
@@ -272,7 +272,7 @@ def _local_name(tag: str) -> str:
 
 def _neutral_analysis(
     xml_bytes: bytes,
-) -> tuple[Optional[list[str]], Optional[list[str]], Optional[str], Optional[str], bool]:
+) -> tuple[list[str] | None, list[str] | None, str | None, str | None, bool]:
     """Return ``(raw, normalized, topology, frbr_language, has_supplement_root)``.
 
     Loads through the shared core (``xml_to_ir_node`` with NO Finland label
@@ -298,7 +298,7 @@ def _neutral_analysis(
     except etree.XMLSyntaxError:
         return None, None, None, None, False
     has_supplement = any(_local_name(el.tag) in ("attachment", "supplement") for el in tree.iter())
-    frbr: Optional[str] = None
+    frbr: str | None = None
     frbr_el = tree.find(".//{*}FRBRlanguage")
     if frbr_el is not None:
         frbr = frbr_el.get("language")
@@ -327,10 +327,10 @@ def _normalized_collisions(normalized: list[str]) -> set[str]:
 
 def _compare_pair(
     fin_norm: list[str],
-    fin_topo: Optional[str],
+    fin_topo: str | None,
     swe_norm: list[str],
-    swe_topo: Optional[str],
-) -> tuple[str, Optional[bool], int, int, int, set[str], set[str]]:
+    swe_topo: str | None,
+) -> tuple[str, bool | None, int, int, int, set[str], set[str]]:
     """Symmetric fin/swe structural comparison.
 
     Returns ``(status, topology_match, matched, fi_only, swe_only,
@@ -360,7 +360,7 @@ def _compare_pair(
     return status, topology_match, matched, fi_only, swe_only, collision_fin, collision_swe
 
 
-def _source_commensurability(fin_frbr: Optional[str], swe_frbr: Optional[str]) -> Optional[bool]:
+def _source_commensurability(fin_frbr: str | None, swe_frbr: str | None) -> bool | None:
     """Tri-state source-pair commensurability.
 
     ``True`` = both embedded ``FRBRlanguage`` values are present and match the
@@ -388,8 +388,8 @@ def _era(sid: str) -> str:
 def assess(
     archive: Any,
     *,
-    limit: Optional[int] = None,
-    works: Optional[list[str]] = None,
+    limit: int | None = None,
+    works: list[str] | None = None,
 ) -> AlignmentAccount:
     """Run the BL-STRUCT-01 address-universe alignment account over a read-only archive.
 

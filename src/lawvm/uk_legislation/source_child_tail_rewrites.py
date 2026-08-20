@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from lxml import etree as ET
 
@@ -94,14 +93,14 @@ _SOURCE_PREVIOUS_SIBLING_PARAGRAPHS_RE = re.compile(
 
 def _previous_structural_source_sibling(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
-) -> Optional[ET._Element]:
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
+) -> ET._Element | None:
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     if not ancestors or extracted_el is None:
         return None
     extracted_id = extracted_el.get("id")
-    previous: Optional[ET._Element] = None
+    previous: ET._Element | None = None
     for child in ancestors[0]:
         if child is extracted_el or (extracted_id and child.get("id") == extracted_id):
             return previous
@@ -112,8 +111,8 @@ def _previous_structural_source_sibling(
 
 def _previous_source_sibling_paragraph_target(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> tuple[str, str]:
     previous = _previous_structural_source_sibling(
         extracted_el=extracted_el,
@@ -132,8 +131,8 @@ def _previous_source_sibling_paragraph_target(
 
 def _previous_source_sibling_paragraph_pair(
     *,
-    extracted_el: Optional[ET._Element],
-    source_root: Optional[ET._Element],
+    extracted_el: ET._Element | None,
+    source_root: ET._Element | None,
 ) -> tuple[str, str, str]:
     previous = _previous_structural_source_sibling(
         extracted_el=extracted_el,
@@ -152,11 +151,11 @@ def _previous_source_sibling_paragraph_pair(
 
 def _fragment_substitution_source_carried_child_tail_repeal(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
+) -> dict[str, str] | None:
     """Resolve explicit "words following paragraph (x)" tail repeals.
 
     The source carries both the subsection and child anchor.  Lowering only
@@ -256,9 +255,9 @@ def _fragment_substitution_source_carried_child_tail_repeal(
 
 def _fragment_substitution_source_carried_child_list_tail_repeal(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Resolve explicit "words following the paragraphs" tail repeals."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -286,9 +285,9 @@ def _fragment_substitution_source_carried_child_list_tail_repeal(
 
 def _fragment_substitution_source_carried_child_tail_substitution(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-) -> Optional[dict[str, str]]:
+) -> dict[str, str] | None:
     """Resolve explicit "words after paragraph (x) substitute" tail rewrites."""
     text = " ".join((extracted_text or "").split()).strip()
     if not text:
@@ -323,11 +322,11 @@ def _fragment_substitution_source_carried_child_tail_substitution(
 
 def _fragment_substitution_source_carried_between_paragraphs_substitution(
     *,
-    extracted_text: Optional[str],
+    extracted_text: str | None,
     target: LegalAddress,
-    extracted_el: Optional[ET._Element] = None,
-    source_root: Optional[ET._Element] = None,
-) -> Optional[dict[str, str]]:
+    extracted_el: ET._Element | None = None,
+    source_root: ET._Element | None = None,
+) -> dict[str, str] | None:
     """Resolve "the word between those paragraphs" from source sibling context.
 
     The deictic phrase is only accepted when the immediately previous source

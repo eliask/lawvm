@@ -32,7 +32,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools.export_persistence import write_jsonl
@@ -65,7 +65,7 @@ class AmendmentChainRow:
     schema: str
     work_id: str
     align_status: str  # TERMINAL_STATUSES
-    topology_match: Optional[bool]
+    topology_match: bool | None
     fin_universe_size: int
     swe_universe_size: int
     matched: int
@@ -119,8 +119,8 @@ def _is_amendment_act(xml_bytes: bytes) -> bool:
 def assess(
     archive: Any,
     *,
-    limit: Optional[int] = None,
-    works: Optional[list[str]] = None,
+    limit: int | None = None,
+    works: list[str] | None = None,
 ) -> AmendmentChainAccount:
     """Run the amendment-chain binding census over a read-only archive.
 

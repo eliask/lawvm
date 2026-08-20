@@ -57,7 +57,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -280,7 +280,7 @@ def claim_from_dict(row: Any) -> ApplicationOverlayClaim:
 
 
 def _effect_application_modification_source_text(
-    effect: Any, extracted_source_text: Optional[str] = None
+    effect: Any, extracted_source_text: str | None = None
 ) -> str:
     """Best-effort source-text surface for an effect's application/modification binding.
 
@@ -374,8 +374,8 @@ def _scope_consistency_error(claim: ApplicationOverlayClaim) -> str:
 def validate_application_overlay_claim(
     claim: ApplicationOverlayClaim,
     *,
-    effect: Optional[Any] = None,
-    extracted_source_text: Optional[str] = None,
+    effect: Any | None = None,
+    extracted_source_text: str | None = None,
 ) -> ApplicationOverlayClaimValidation:
     """Deterministically validate one application-overlay (M5) claim.
 
@@ -608,7 +608,7 @@ class ApplicationOverlayGateResult:
     emitted: bool
     rule_id: str
     reason: str
-    finding: Optional[ApplicationOverlayFinding] = None
+    finding: ApplicationOverlayFinding | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

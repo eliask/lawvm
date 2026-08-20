@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
 from lawvm.finland.proof_surface_row_helpers import positive_int, string_sequence

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from lawvm.core.semantic_types import StructuralAction, structural_action_from_str
 from lawvm.uk_legislation.effects import _is_uk_repealed_by_effect_type
@@ -254,7 +253,7 @@ def _uk_effect_type_action(
     effect_type: str,
     *,
     has_metadata_renumber_targets: bool = False,
-) -> Optional[str]:
+) -> str | None:
     """Return the canonical lowering action implied by a UK effect type."""
     normalized_effect_type = str(effect_type or "").strip().lower()
     action = _UK_EFFECT_TYPE_ACTIONS.get(normalized_effect_type)

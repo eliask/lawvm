@@ -22,7 +22,8 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import date, datetime
 from collections.abc import Iterable
-from typing import Any, Literal, Mapping, Self, SupportsIndex, cast
+from typing import Any, Literal, Self, SupportsIndex, cast
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict
 

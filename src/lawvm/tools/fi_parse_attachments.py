@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from typing import Iterator, List, Optional, Tuple
+from collections.abc import Iterator
 
 from lawvm.finland.source_document import FI_PARSED_STORE
 from lawvm.ingest.parsed_store import (
@@ -49,7 +49,7 @@ def _classify(locator: str) -> str:
 
 def iter_finlex_pdf_locators(
     finlex_path: str = _FINLEX_DEFAULT, *, kind: str = "all"
-) -> Iterator[Tuple[str, str]]:
+) -> Iterator[tuple[str, str]]:
     """Yield ``(locator, source_role)`` for finlex PDF attachments, filtered by kind."""
     from farchive import Farchive
 
@@ -75,7 +75,7 @@ class ParseAttachmentsReport:
     parsed: int
     cache_hits: int
     failed: int
-    failures: Tuple[str, ...]
+    failures: tuple[str, ...]
 
 
 def _parse_one(
@@ -87,7 +87,7 @@ def _parse_one(
     spec: object,
     force: bool,
     modality: str,
-) -> Tuple[str, str, Optional[str]]:
+) -> tuple[str, str, str | None]:
     """Parse ONE attachment → ``(locator, status, detail)``; never raises.
 
     Opens its OWN derived-store connection in THIS worker thread. Farchive is
@@ -140,14 +140,14 @@ def parse_attachments_into_store(
     if verbose:
         print(f"  route: {spec.pipeline_id} ({spec.version}) | workers={workers}", flush=True)
 
-    items: List[Tuple[str, str]] = []
+    items: list[tuple[str, str]] = []
     for i, (loc, role) in enumerate(iter_finlex_pdf_locators(finlex_path, kind=kind)):
         if limit is not None and i >= limit:
             break
         items.append((loc, role))
 
     scanned = parsed = cache_hits = failed = 0
-    failures: List[str] = []
+    failures: list[str] = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = {
             pool.submit(

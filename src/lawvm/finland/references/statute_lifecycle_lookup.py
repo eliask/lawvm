@@ -45,7 +45,7 @@ import collections
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.finland.references.broken_detection import (
     BrokenReason,
@@ -136,8 +136,8 @@ class LifecycleCache:
             _extract_title_and_date,
         )
 
-        valid_from: Optional[date] = None
-        valid_to: Optional[date] = None
+        valid_from: date | None = None
+        valid_to: date | None = None
         saw_any = False
 
         try:
@@ -174,7 +174,7 @@ class LifecycleCache:
 
 
 def oracle_lifecycle_lookup(
-    store: "CorpusStore", *, cache: Optional[LifecycleCache] = None
+    store: "CorpusStore", *, cache: LifecycleCache | None = None
 ) -> LifecycleLookup:
     """Build a ``LifecycleLookup`` reading each act's window from the corpus XML.
 
@@ -191,7 +191,7 @@ def oracle_lifecycle_lookup(
 def registry_artifact_lifecycle_lookup(
     artifact_path: str | Path,
     *,
-    fallback: Optional[LifecycleLookup] = None,
+    fallback: LifecycleLookup | None = None,
 ) -> LifecycleLookup:
     """Build a ``LifecycleLookup`` from the pre-built statute-name registry artifact.
 
@@ -315,7 +315,7 @@ class DanglingCitationReport:
         return len(self.findings)
 
 
-def _resolved_body(store: "CorpusStore", sid: str) -> Optional[bytes]:
+def _resolved_body(store: "CorpusStore", sid: str) -> bytes | None:
     """Best available body XML for reference extraction (archive-only, no replay).
 
     Prefers the consolidated oracle (the in-force text), falling back to the
@@ -331,8 +331,8 @@ def scan_dangling_citations(
     statute_ids: list[str],
     store: "CorpusStore",
     *,
-    lifecycle_of: Optional[LifecycleLookup] = None,
-    current_as_of: Optional[date] = None,
+    lifecycle_of: LifecycleLookup | None = None,
+    current_as_of: date | None = None,
 ) -> DanglingCitationReport:
     """Scan ``statute_ids`` for citations to an ACT not in force at the citing date.
 

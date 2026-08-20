@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Literal
+from typing import Literal
+from collections.abc import Iterable
 from lawvm.core.ir import LegalAddress
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.finland.effective_date_authority import (

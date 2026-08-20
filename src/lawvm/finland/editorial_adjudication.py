@@ -80,7 +80,7 @@ from __future__ import annotations
 
 import importlib
 import re
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.mutation_boundary import TreePath, TreePathStep
@@ -244,7 +244,7 @@ def _find_slot_in_content(content: "IRNode", target_label: str) -> "IRNode | Non
 def _find_repeal_terminator_for_slot(
     target_addr: LegalAddress,
     timelines: dict[LegalAddress, ProvisionTimeline],
-) -> Optional[str]:
+) -> str | None:
     """Find the amendment id that repealed the provision at *target_addr*.
 
     Uses two strategies:
@@ -268,7 +268,7 @@ def _find_repeal_terminator_for_slot(
     # --- Strategy 1: direct slot timeline ---
     direct_tl = timelines.get(target_addr)
     if direct_tl is not None:
-        latest_repeal_src: Optional[str] = None
+        latest_repeal_src: str | None = None
         for version in direct_tl.versions:
             if _is_sourced_repeal_version(version):
                 src = version.source.statute_id if version.source else None
@@ -311,7 +311,7 @@ def _find_repeal_terminator_for_slot(
 
 def cross_check_stub_observations(
     observations: list[dict[str, Any]],
-    timelines: Optional[dict[LegalAddress, ProvisionTimeline]],
+    timelines: dict[LegalAddress, ProvisionTimeline] | None,
 ) -> list[dict[str, Any]]:
     """Cross-check a list of ``FINLEX_INLINE_REPEAL_STUB`` observations against timelines.
 

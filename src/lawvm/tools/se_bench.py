@@ -44,7 +44,8 @@ Mapping contract:
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.bench_comparator_registry import register_bench_comparator
 from lawvm.core.bench_contract import BenchStatus, BenchUnitResult

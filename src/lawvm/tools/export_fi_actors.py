@@ -20,7 +20,7 @@ import sys
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.actor_mention import actor_mention_to_row
 
@@ -40,7 +40,7 @@ class FIActorsExportFailure:
         object.__setattr__(self, "detail", self.detail[:400])
         object.__setattr__(self, "rule_id", self.rule_id[:120])
 
-    def to_dict(self) -> Dict[str, str]:
+    def to_dict(self) -> dict[str, str]:
         return {
             "rule_id": self.rule_id,
             "statute_id": self.statute_id,
@@ -58,8 +58,8 @@ def _load_corpus_store() -> Any:
 def _get_statute_xml(
     statute_id: str,
     store: Any,
-    diagnostics: Optional[List[Dict[str, Any]]] = None,
-) -> Optional[bytes]:
+    diagnostics: list[dict[str, Any]] | None = None,
+) -> bytes | None:
     """Get XML bytes for a statute from the corpus store.
 
     Returns None if the statute is not available.
@@ -81,14 +81,14 @@ def _get_statute_xml(
 def _project_actors_for_statute(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Project ActorMention rows for one statute.
 
     Returns (mention_rows, diagnostic_rows).
     """
     from lawvm.finland.actor_mention_extractor import extract_actor_mentions
 
-    diag_rows: List[Dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
     xml_bytes = _get_statute_xml(statute_id, store, diag_rows)
     if xml_bytes is None:
         if not diag_rows:
@@ -104,7 +104,7 @@ def _project_actors_for_statute(
 
     result = extract_actor_mentions(xml_bytes, statute_id)
 
-    mention_rows: List[Dict[str, Any]] = []
+    mention_rows: list[dict[str, Any]] = []
     for mention in result.mentions:
         row = actor_mention_to_row(mention)
         row["source_statute_id"] = statute_id
@@ -150,7 +150,7 @@ def _project_actors_for_statute(
     return mention_rows, diag_rows
 
 
-def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
     from lawvm.tools.export_persistence import write_jsonl
 
     return write_jsonl(path, rows)
@@ -173,7 +173,7 @@ def _attach_compile_metadata(table: Any, compile_metadata: Any) -> Any:
 
 def _try_write_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     compile_metadata: Any = None,
 ) -> bool:
     """Try to write rows as Parquet with optional compile metadata. Returns True if ok."""
@@ -213,12 +213,12 @@ def _try_write_parquet(
 
 
 def export_fi_actors(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    limit: Optional[int] = None,
-    compile_metadata: Optional[Any] = None,
+    limit: int | None = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Export fi_actors.parquet projection for a corpus of Finnish statutes.

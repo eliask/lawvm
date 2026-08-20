@@ -44,7 +44,6 @@ deterministic; an unlocatable target surfaces a finding, never a silent pass.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core.apply_seam import (
     ApplyProfile,
@@ -127,8 +126,8 @@ class USMaterializeOutcome:
 
 
 def _located_node_text_for(
-    op: LegalOperation, before_section: Optional[UscSection]
-) -> Optional[str]:
+    op: LegalOperation, before_section: UscSection | None
+) -> str | None:
     """The op's located target node text, or ``None`` for a whole-section op.
 
     Reuses US's EXISTING span-location code verbatim
@@ -148,7 +147,7 @@ def _located_node_text_for(
 
 
 def _us_materializer_factory(
-    before_section: Optional[UscSection],
+    before_section: UscSection | None,
 ):
     """Build a seam ``Materializer`` over :class:`CharSpanState` for US ops.
 
@@ -252,7 +251,7 @@ def us_public_law_authorization_rule_id(statute_id: str) -> str:
 
 def _mint_us_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Mint a typed ``ExecutionAuthorization`` from a US op's amending-PL identity.
 
     The authority a US op carries is its originating amending instrument: the
@@ -307,7 +306,7 @@ def _mint_us_execution_authorization(
 
 def _us_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """US ``authorization_resolver``: read a minted proof, else mint from source.
 
     Prefers an ``ExecutionAuthorization`` already minted onto the op's
@@ -324,7 +323,7 @@ def _us_execution_authorization(
 
 
 def us_apply_profile(
-    before_section: Optional[UscSection] = None,
+    before_section: UscSection | None = None,
     *,
     boundary_mode: str = "observe",
 ) -> ApplyProfile[CharSpanState]:
@@ -420,7 +419,7 @@ class _USAppliedOp:
     """
 
     applied: AppliedOp[CharSpanState]
-    boundary: Optional[CharSpanBoundaryVerdict]
+    boundary: CharSpanBoundaryVerdict | None
     observations: tuple[Observation, ...]
 
 
@@ -428,8 +427,8 @@ def apply_us_op(
     section_text: str,
     op: LegalOperation,
     *,
-    before_section: Optional[UscSection] = None,
-    provenance: Optional[OperationSource] = None,
+    before_section: UscSection | None = None,
+    provenance: OperationSource | None = None,
     source_statute: str = "",
     boundary_mode: str = "observe",
 ) -> _USAppliedOp:
@@ -463,7 +462,7 @@ def apply_us_op(
         profile=profile,
         source_statute=source_statute,
     )
-    boundary: Optional[CharSpanBoundaryVerdict] = None
+    boundary: CharSpanBoundaryVerdict | None = None
     observations: tuple[Observation, ...] = ()
     if applied.applied:
         proof = applied.invariant_account.mutation_boundary_proof
@@ -487,7 +486,7 @@ def apply_us_op(
     )
 
 
-def us_coverage_claim_for_op(op: LegalOperation) -> Optional[CoverageClaim]:
+def us_coverage_claim_for_op(op: LegalOperation) -> CoverageClaim | None:
     """The additive section-level coverage claim a landed US op contributes.
 
     US's coverage model is section-level oracle-row algebra (``dry_run.py``):

@@ -24,7 +24,8 @@ from difflib import SequenceMatcher
 from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Literal, Mapping, Optional, Set, Tuple, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.compile_result import AdmissibleBindingCoverage, SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind, coerce_recovery_kind
@@ -231,14 +232,14 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
 
     def __init__(
         self,
-        by_op_id: Optional[Dict[int, IRNode]] = None,
+        by_op_id: dict[int, IRNode] | None = None,
         *,
-        by_stable_op_id: Optional[Dict[str, IRNode]] = None,
-        stable_id_by_identity_key: Optional[Dict[int, str]] = None,
+        by_stable_op_id: dict[str, IRNode] | None = None,
+        stable_id_by_identity_key: dict[int, str] | None = None,
     ) -> None:
-        self._by_op_id: Dict[int, IRNode] = dict(by_op_id or {})
-        self._by_stable_op_id: Dict[str, IRNode] = dict(by_stable_op_id or {})
-        self._stable_id_by_identity_key: Dict[int, str] = dict(stable_id_by_identity_key or {})
+        self._by_op_id: dict[int, IRNode] = dict(by_op_id or {})
+        self._by_stable_op_id: dict[str, IRNode] = dict(by_stable_op_id or {})
+        self._stable_id_by_identity_key: dict[int, str] = dict(stable_id_by_identity_key or {})
 
     @staticmethod
     def _coerce_key(op_or_id: object) -> int:
@@ -255,7 +256,7 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
 
     def bind_stable_op_id(
         self,
-        op_id: Optional[str],
+        op_id: str | None,
         subsection: IRNode,
         *,
         identity_key: int | None = None,
@@ -266,7 +267,7 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
         if identity_key is not None:
             self._stable_id_by_identity_key[identity_key] = op_id
 
-    def for_op(self, op: AmendmentOp) -> Optional[IRNode]:
+    def for_op(self, op: AmendmentOp) -> IRNode | None:
         mapped = self._by_op_id.get(id(op))
         if mapped is not None:
             return mapped
@@ -274,7 +275,7 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
             return self._by_stable_op_id.get(op.op_id)
         return None
 
-    def for_stable_op_id(self, op_id: Optional[str]) -> Optional[IRNode]:
+    def for_stable_op_id(self, op_id: str | None) -> IRNode | None:
         if not op_id:
             return None
         return self._by_stable_op_id.get(op_id)
@@ -348,7 +349,7 @@ class ElaborationObservation:
 
     kind: str
     stage: str
-    detail: Dict[str, Any] | None = None
+    detail: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.detail is None:
@@ -359,7 +360,7 @@ class ElaborationObservation:
 class GroupPayloadNormalizationResult:
     """Normalized amendment payload and group ops for one target group."""
 
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     group_ops: tuple[AmendmentOp, ...]
     subsec_map: SubsectionSlotMap
     slot_assignment: "SubsectionSlotAssignmentResult | None" = None
@@ -387,7 +388,7 @@ class TableRowRewriteResult:
     """Result of resolving named/partial table-row operations to row targets."""
 
     group_ops: tuple[AmendmentOp, ...]
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     rewritten: bool = False
     rejected_ops: tuple[FailedOp, ...] = ()
     observation: ElaborationObservation | None = None
@@ -398,7 +399,7 @@ class InternalOrderedListRewriteResult:
     """Conserved result of splitting one sparse ordered-list operation."""
 
     group_ops: tuple[AmendmentOp, ...]
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     observation: ElaborationObservation | None = None
     rejected_ops: tuple[FailedOp, ...] = ()
 
@@ -427,7 +428,7 @@ class ContainerPayloadPruningResult:
     unpacking surface while new callers consume named evidence fields.
     """
 
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     changed: bool
     pruned_labels: tuple[str, ...] = ()
     before_child_paths: tuple[str, ...] = ()
@@ -444,7 +445,7 @@ class ContainerPayloadPruningResult:
 class SparseSubsectionElaborationResult:
     """Typed sparse subsection elaboration output before replay apply."""
 
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     group_ops: tuple[AmendmentOp, ...]
     subsec_map: SubsectionSlotMap
     source_pathologies: tuple[SourcePathology, ...]
@@ -640,30 +641,30 @@ class SubsectionSlotAssignmentResult:
     binding_admissibility_by_op_id: tuple[tuple[str, str], ...] = ()
     fallback_order_mismatches: tuple[FallbackOrderMismatch, ...] = ()
 
-    def for_op(self, op: AmendmentOp) -> Optional[IRNode]:
+    def for_op(self, op: AmendmentOp) -> IRNode | None:
         return self.subsec_map.for_op(op)
 
     def has_op(self, op: AmendmentOp) -> bool:
         return self.for_op(op) is not None
 
-    def for_stable_op_id(self, op_id: Optional[str]) -> Optional[IRNode]:
+    def for_stable_op_id(self, op_id: str | None) -> IRNode | None:
         return self.subsec_map.for_stable_op_id(op_id)
 
-    def has_stable_op_id(self, op_id: Optional[str]) -> bool:
+    def has_stable_op_id(self, op_id: str | None) -> bool:
         return self.for_stable_op_id(op_id) is not None
 
-    def has_binding(self, op_id: Optional[str], op: Optional[AmendmentOp] = None) -> bool:
+    def has_binding(self, op_id: str | None, op: AmendmentOp | None = None) -> bool:
         if self.has_stable_op_id(op_id):
             return True
         return op is not None and self.has_op(op)
 
-    def resolve_for_op(self, op: AmendmentOp, fallback: Optional[IRNode] = None) -> Optional[IRNode]:
+    def resolve_for_op(self, op: AmendmentOp, fallback: IRNode | None = None) -> IRNode | None:
         mapped = self.for_op(op)
         if mapped is not None:
             return mapped
         return fallback
 
-    def resolve_for_stable_op_id(self, op_id: Optional[str], fallback: Optional[IRNode] = None) -> Optional[IRNode]:
+    def resolve_for_stable_op_id(self, op_id: str | None, fallback: IRNode | None = None) -> IRNode | None:
         mapped = self.for_stable_op_id(op_id)
         if mapped is not None:
             return mapped
@@ -672,9 +673,9 @@ class SubsectionSlotAssignmentResult:
     def resolve_apply_subsection_ir(
         self,
         op: AmendmentOp,
-        fallback: Optional[IRNode] = None,
-        muutos_ir: Optional[IRNode] = None,
-    ) -> Optional[IRNode]:
+        fallback: IRNode | None = None,
+        muutos_ir: IRNode | None = None,
+    ) -> IRNode | None:
         """Return the effective subsection payload for late replay consumers."""
         mapped = self.for_op(op)
         if mapped is not None:
@@ -685,10 +686,10 @@ class SubsectionSlotAssignmentResult:
 
     def resolve_apply_subsection_ir_for_stable_op_id(
         self,
-        op_id: Optional[str],
-        fallback: Optional[IRNode] = None,
-        muutos_ir: Optional[IRNode] = None,
-    ) -> Optional[IRNode]:
+        op_id: str | None,
+        fallback: IRNode | None = None,
+        muutos_ir: IRNode | None = None,
+    ) -> IRNode | None:
         """Return the effective subsection payload for late-waist consumers keyed by stable op id."""
         mapped = self.for_stable_op_id(op_id)
         if mapped is not None:
@@ -699,10 +700,10 @@ class SubsectionSlotAssignmentResult:
 
     def resolve_apply_subsection_ir_for_binding(
         self,
-        op_id: Optional[str],
-        op: Optional[AmendmentOp],
-        fallback: Optional[IRNode] = None,
-    ) -> Optional[IRNode]:
+        op_id: str | None,
+        op: AmendmentOp | None,
+        fallback: IRNode | None = None,
+    ) -> IRNode | None:
         """Return the effective subsection payload for late-waist consumers.
 
         Precedence is:
@@ -730,12 +731,12 @@ class SubsectionSlotAssignmentResult:
             include_leftover_slot_count=include_leftover_slot_count,
         )
 
-    def binding_admissibility_for_stable_op_id(self, op_id: Optional[str]) -> Optional[str]:
+    def binding_admissibility_for_stable_op_id(self, op_id: str | None) -> str | None:
         if not (op_id or "").strip():
             return None
         return dict(self.binding_admissibility_by_op_id).get(str(op_id))
 
-    def has_owned_bound_payload_for_stable_op_id(self, op_id: Optional[str]) -> bool:
+    def has_owned_bound_payload_for_stable_op_id(self, op_id: str | None) -> bool:
         return self.binding_admissibility_for_stable_op_id(op_id) == "single"
 
     def with_subsec_map(self, subsec_map: SubsectionSlotMap) -> "SubsectionSlotAssignmentResult":
@@ -821,9 +822,9 @@ class PairedExpressionSparseRecoveryProof:
 
 def _paired_expression_sparse_recovery_proof(
     *,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     group_ops: Sequence[AmendmentOp],
-    assignment: Optional[SubsectionSlotAssignmentResult],
+    assignment: SubsectionSlotAssignmentResult | None,
     source_pathologies: Sequence[SourcePathology],
 ) -> PairedExpressionSparseRecoveryProof:
     """Prove the exact paired-expression sparse admission, or retain a residual.
@@ -970,7 +971,7 @@ class ExactSubsectionTrailingOmissionProof:
 class ExactSubsectionTrailingOmissionNormalization:
     """Canonical payload plus its exact terminal-omission proof, if any."""
 
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     assignment: SubsectionSlotAssignmentResult
     proof: ExactSubsectionTrailingOmissionProof | None = None
 
@@ -984,7 +985,7 @@ def _contains_omission_node(node: IRNode) -> bool:
 def _normalize_exact_subsection_terminal_omission(
     *,
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     group_ops: Sequence[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
     source_pathologies: Sequence[SourcePathology],
@@ -1103,11 +1104,11 @@ def _normalize_exact_subsection_terminal_omission(
 
 def _classify_payload_completeness(
     *,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-    assignment: Optional[SubsectionSlotAssignmentResult],
-    source_pathologies: List[SourcePathology],
-    observations: List[ElaborationObservation],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+    assignment: SubsectionSlotAssignmentResult | None,
+    source_pathologies: list[SourcePathology],
+    observations: list[ElaborationObservation],
     exact_trailing_omission_proof: (
         ExactSubsectionTrailingOmissionProof | None
     ) = None,
@@ -1282,8 +1283,8 @@ def _classify_payload_completeness(
 
 def _unsupported_payload_rejected_ops(
     *,
-    group_ops: List[AmendmentOp],
-    rejected_ops: List[FailedOp],
+    group_ops: list[AmendmentOp],
+    rejected_ops: list[FailedOp],
     payload_completeness: PayloadCompletenessWitness,
 ) -> tuple[FailedOp, ...]:
     if payload_completeness.kind != "unsupported":
@@ -1372,11 +1373,11 @@ class SubsectionSlotAssignmentState:
     """Mutable typed state for sparse subsection-slot assignment phases."""
 
     subsec_map: SubsectionSlotMap
-    used_subs: Set[int]
+    used_subs: set[int]
     sub_idx: int = 0
-    prev_mom: Optional[int] = None
-    binding_rule_by_op_id: Dict[int, str] = field(default_factory=dict)
-    binding_observations: List[ElaborationObservation] = field(default_factory=list)
+    prev_mom: int | None = None
+    binding_rule_by_op_id: dict[int, str] = field(default_factory=dict)
+    binding_observations: list[ElaborationObservation] = field(default_factory=list)
 
 
 def _obs(kind: str, stage: str, **detail: Any) -> ElaborationObservation:
@@ -2309,8 +2310,8 @@ def _assign_dense_local_slot_ops(
     offset = next(iter(offsets))
     if offset <= 0:
         return
-    bound_targets: List[int] = []
-    bound_labels: List[str] = []
+    bound_targets: list[int] = []
+    bound_labels: list[str] = []
     for op, (idx, sub) in zip(sorted_ops, sorted_subs, strict=True):
         target_view = _payload_target_view(op)
         state.subsec_map.assign(op, sub)
@@ -2658,7 +2659,7 @@ def _assign_fallback_plain_slot_ops(
     # later by exact label.  Without this guard a higher-numbered INSERT op
     # (e.g. INSERT mom 5) grabs the johd slot by position, leaving the johd op
     # with no content and the actual INSERT slot (label "3") unassigned.
-    reserved_intro_labels: Set[str] = {
+    reserved_intro_labels: set[str] = {
         str(_payload_target_view(op).target_paragraph)
         for op in slot_inputs.intro_subsec_ops
         if _payload_target_view(op).target_paragraph is not None
@@ -2753,8 +2754,8 @@ def _assign_fallback_plain_slot_ops(
 
 
 def _merge_sparse_plain_subsection_shell_continuations(
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
 ) -> SubsectionSlotAssignmentResult:
     """Move a shell-only slot to the previous intro and rebind the body slot.
@@ -3244,8 +3245,8 @@ def _normalize_assigned_intro_subparagraphs(subsec_map: SubsectionSlotMap) -> No
     for op_id, sub in list(subsec_map.items()):
         if not any(child.kind is IRNodeKind.PARAGRAPH for child in sub.children):
             continue
-        new_children: List[IRNode] = []
-        skip_indices: Set[int] = set()
+        new_children: list[IRNode] = []
+        skip_indices: set[int] = set()
         for i, child in enumerate(sub.children):
             if i in skip_indices:
                 continue
@@ -3295,11 +3296,11 @@ def _normalize_assigned_intro_subparagraphs(subsec_map: SubsectionSlotMap) -> No
 
 def prepare_payload_surface(
     ctx: PayloadElaborationContext,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
     profile: "ReplayProfile",
-    strict_profile: Optional["StrictProfile"],
-) -> Optional[IRNode]:
+    strict_profile: "StrictProfile" | None,
+) -> IRNode | None:
     """Expand live-state-dependent omission payloads before group filtering.
 
     Uses ``PayloadElaborationContext`` instead of raw ``master``.  All live
@@ -3361,8 +3362,8 @@ def prepare_payload_surface(
 
 def _single_plain_insert_sparse_payload_is_self_contained(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
 ) -> bool:
     """Return True when omission expansion would only import carried live slots.
 
@@ -3396,9 +3397,9 @@ def _single_plain_insert_sparse_payload_is_self_contained(
 
 def _prepare_sparse_subsection_payload_ir(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     """Prepare sparse subsection payload shapes before omission expansion.
 
     This groups the current intro/list subsection folds behind one explicit
@@ -3429,9 +3430,9 @@ def _prepare_sparse_subsection_payload_ir(
 
 def _fold_intro_list_continuation_subsection_before_omission(
     target_unit_kind: TargetUnitKind,
-    group_ops: Optional[List[AmendmentOp]],
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    group_ops: list[AmendmentOp] | None,
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     """Fold content-only continuation subsections into a preceding intro-list subsection.
 
     Some sparse section payloads serialize one changed moment as:
@@ -3473,7 +3474,7 @@ def _fold_intro_list_continuation_subsection_before_omission(
     }
 
     children = list(muutos_ir.children)
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     changed = False
     i = 0
     while i < len(children):
@@ -3588,9 +3589,9 @@ def _fold_intro_list_continuation_subsection_before_omission(
 
 def _split_fused_restarted_subsection_across_consecutive_replaces(
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> Tuple[Optional[IRNode], bool]:
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> tuple[IRNode | None, bool]:
     """Split one subsection when consecutive changed moments restart numbering inside it.
 
     Some malformed amendment payloads serialize two consecutive changed moments
@@ -3642,7 +3643,7 @@ def _split_fused_restarted_subsection_across_consecutive_replaces(
             node.kind is IRNodeKind.PARAGRAPH and node.label is not None and any(grand.kind is IRNodeKind.NUM for grand in node.children)
         )
 
-    split_idx: Optional[int] = None
+    split_idx: int | None = None
     for idx in range(1, len(children) - 1):
         child = children[idx]
         if child.kind is not IRNodeKind.PARAGRAPH or _is_numbered_paragraph(child):
@@ -3688,7 +3689,7 @@ def _split_fused_restarted_subsection_across_consecutive_replaces(
             children=tuple(tail_children),
         ),
     ]
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     replaced = False
     for child in muutos_ir.children:
         if child is merged_sub:
@@ -3703,9 +3704,9 @@ def _split_fused_restarted_subsection_across_consecutive_replaces(
 
 def _split_flattened_insert_subsection_tail(
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> Tuple[Optional[IRNode], bool]:
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> tuple[IRNode | None, bool]:
     """Split an explicit multi-moment INSERT payload flattened into one subsection.
 
     Some amendment XML serializes ``uusi 2 ja 3 momentti`` as one subsection
@@ -3775,7 +3776,7 @@ def _split_flattened_insert_subsection_tail(
             children=tuple(tail_children),
         ),
     ]
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     replaced = False
     for child in muutos_ir.children:
         if child is merged_sub:
@@ -3791,9 +3792,9 @@ def _split_flattened_insert_subsection_tail(
 def _fold_single_insert_subsection_list_tail(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> tuple[Optional[IRNode], dict[str, object] | None]:
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> tuple[IRNode | None, dict[str, object] | None]:
     """Fold a sibling tail into the one explicitly inserted list-shaped moment.
 
     Some historical Finlex XML serializes ``lisätään ... uusi N momentti`` as
@@ -3899,7 +3900,7 @@ class FlattenedListRow:
 class HeadingTaggedSubsectionPayloadResult:
     """Result for repairing a subsection body mis-tagged as a section heading."""
 
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     rewritten: bool = False
     target_paragraph: int | None = None
     heading_text_chars: int = 0
@@ -3909,7 +3910,7 @@ class HeadingTaggedSubsectionPayloadResult:
 class LeadingSubsectionHeadingPayloadResult:
     """Result for repairing a section heading mis-tagged as first subsection."""
 
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     rewritten: bool = False
     heading_text_chars: int = 0
     shifted_subsection_count: int = 0
@@ -3926,7 +3927,7 @@ _LEADING_SUBSECTION_HEADING_PAYLOAD_RULE = "ELAB.LEADING_SUBSECTION_HEADING_PAYL
 _TEXT_TABLE_ROW_CONTINUATION_RULE = "ELAB.TEXT_TABLE_ROW_CONTINUATION"
 
 
-def _flattened_list_row_from_text(text: str) -> Optional[FlattenedListRow]:
+def _flattened_list_row_from_text(text: str) -> FlattenedListRow | None:
     flat_text = " ".join(text.split())
     # lawvm-regex: owning_parser P-item-prefix flattened-list-row recognizer over normalized local text; lexer-shaped
     m = re.match(r"^(\d+|[a-z])\s*[\).]\s*(.+)$", flat_text, flags=re.I)
@@ -3938,7 +3939,7 @@ def _flattened_list_row_from_text(text: str) -> Optional[FlattenedListRow]:
     return FlattenedListRow(label=label, text=text, is_lettered=not label.isdigit())
 
 
-def _flattened_list_rows_from_subsection_ir(sub_ir: IRNode) -> Optional[list[FlattenedListRow]]:
+def _flattened_list_rows_from_subsection_ir(sub_ir: IRNode) -> list[FlattenedListRow] | None:
     if any(c.kind is IRNodeKind.SUBSECTION for c in sub_ir.children):
         return None
     if any(c.kind is IRNodeKind.PARAGRAPH for c in sub_ir.children):
@@ -3955,7 +3956,7 @@ def _flattened_list_rows_from_subsection_ir(sub_ir: IRNode) -> Optional[list[Fla
     return [row] if row is not None else None
 
 
-def _flattened_list_row_from_subsection_ir(sub_ir: IRNode) -> Optional[FlattenedListRow]:
+def _flattened_list_row_from_subsection_ir(sub_ir: IRNode) -> FlattenedListRow | None:
     rows = _flattened_list_rows_from_subsection_ir(sub_ir)
     return rows[0] if rows is not None and len(rows) == 1 else None
 
@@ -3983,10 +3984,10 @@ def _subparagraph_from_flattened_list_row(row: FlattenedListRow) -> IRNode:
     )
 
 
-def _collapse_flattened_list_rows(rows: List[FlattenedListRow]) -> Optional[List[IRNode]]:
-    paragraphs: List[IRNode] = []
-    numeric_labels: List[str] = []
-    current_numeric_idx: Optional[int] = None
+def _collapse_flattened_list_rows(rows: list[FlattenedListRow]) -> list[IRNode] | None:
+    paragraphs: list[IRNode] = []
+    numeric_labels: list[str] = []
+    current_numeric_idx: int | None = None
     current_accepts_subitems = False
 
     for row in rows:
@@ -4023,16 +4024,16 @@ def _append_subparagraph_to_paragraph(paragraph: IRNode, row: FlattenedListRow) 
 
 
 def _collapse_flattened_list_rows_after_existing_paragraphs(
-    existing_paragraphs: List[IRNode],
-    rows: List[FlattenedListRow],
-) -> Optional[List[IRNode]]:
+    existing_paragraphs: list[IRNode],
+    rows: list[FlattenedListRow],
+) -> list[IRNode] | None:
     paragraphs = list(existing_paragraphs)
     numeric_labels = [
         _norm_num_token(paragraph.label or "")
         for paragraph in paragraphs
         if paragraph.label and _norm_num_token(paragraph.label or "").isdigit()
     ]
-    current_numeric_idx: Optional[int] = None
+    current_numeric_idx: int | None = None
     current_accepts_subitems = False
     if paragraphs:
         for idx in range(len(paragraphs) - 1, -1, -1):
@@ -4077,8 +4078,8 @@ def _with_payload_normalization_rule(node: IRNode, rule_id: str) -> IRNode:
 
 def _normalize_heading_tagged_subsection_payload(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
 ) -> HeadingTaggedSubsectionPayloadResult:
     """Admit a body-bearing section heading as an explicitly targeted subsection.
 
@@ -4196,8 +4197,8 @@ def _looks_like_body_subsection_text(text: str) -> bool:
 
 def _normalize_leading_subsection_heading_payload(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
 ) -> LeadingSubsectionHeadingPayloadResult:
     """Promote a whole-section payload's orphan first subsection into a heading.
 
@@ -4283,9 +4284,9 @@ def _normalize_leading_subsection_heading_payload(
 
 def _collapse_intro_list_subsections_inside_section_ir(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     """Collapse intro-plus-numbered sibling subsections into one subsection payload.
 
     Some whole-section amendment bodies encode a numbered list as:
@@ -4318,7 +4319,7 @@ def _collapse_intro_list_subsections_inside_section_ir(
     if not has_whole_section_replace and not has_first_subsection_replace:
         return muutos_ir
 
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     changed = False
     i = 0
     children = list(muutos_ir.children)
@@ -4341,7 +4342,7 @@ def _collapse_intro_list_subsections_inside_section_ir(
             continue
 
         existing_paragraphs = [c for c in child.children if c.kind is IRNodeKind.PARAGRAPH]
-        rows: List[FlattenedListRow] = []
+        rows: list[FlattenedListRow] = []
         j = i + 1
         while j < len(children):
             row_group = None
@@ -4437,7 +4438,7 @@ def _single_item_tail_paragraph_label(sub: IRNode) -> str:
 
 def _single_item_tail_matches_explicit_target(
     sub: IRNode,
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
 ) -> bool:
     child_label = _norm_num_token(sub.label or "")
     if not child_label.isdigit():
@@ -4487,7 +4488,7 @@ def _has_numbered_paragraph_sequence(sub: IRNode) -> bool:
     return len(labels) >= 2 and labels[:2] == ("1", "2")
 
 
-def _content_only_non_item_subsection_text(sub: IRNode) -> Optional[str]:
+def _content_only_non_item_subsection_text(sub: IRNode) -> str | None:
     """Return unlabeled content-only subsection text, excluding list-item starts."""
     if len(sub.children) != 1:
         return None
@@ -4504,9 +4505,9 @@ def _content_only_non_item_subsection_text(sub: IRNode) -> Optional[str]:
 def _fold_split_target_subsection_intro_list_tail(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> tuple[Optional[IRNode], bool, dict[str, object]]:
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> tuple[IRNode | None, bool, dict[str, object]]:
     """Fold a source-split legal moment back into the explicitly targeted slot.
 
     Historical Finlex XML can serialize one legal ``N momentti`` as two adjacent
@@ -4589,9 +4590,9 @@ def _fold_split_target_subsection_intro_list_tail(
 def _fold_multi_target_subsection_list_wrapups(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> tuple[Optional[IRNode], dict[str, object] | None]:
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> tuple[IRNode | None, dict[str, object] | None]:
     """Fold content-only wrap-up slots into multiple explicit list moments.
 
     Some section payloads serialize each changed legal moment as two adjacent
@@ -4754,9 +4755,9 @@ def _shift_subsection_label(subsection: IRNode, *, at_or_after: int) -> IRNode:
 
 def _split_final_list_item_trailing_subsection(
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> tuple[Optional[IRNode], dict[str, object] | None]:
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> tuple[IRNode | None, dict[str, object] | None]:
     """Promote a detached sentence glued to the final list item into a moment.
 
     Historical amendment XML can encode a whole-section replacement as:
@@ -4879,9 +4880,9 @@ def _split_final_list_item_trailing_subsection(
 
 def _fold_split_omission_subsection_prefix_into_following_intro_list(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     """Fold split omission-bracketed subsection prefixes into one subsection.
 
     Some sparse whole-section payloads serialize one changed subsection as:
@@ -4944,7 +4945,7 @@ def _fold_split_omission_subsection_prefix_into_following_intro_list(
         if _norm_num_token(label)
     )
     children = list(muutos_ir.children)
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     changed = False
     i = 0
     while i < len(children):
@@ -4970,7 +4971,7 @@ def _fold_split_omission_subsection_prefix_into_following_intro_list(
             continue
 
         merged_intro_done = False
-        merged_children: List[IRNode] = []
+        merged_children: list[IRNode] = []
         for grandchild in nxt.children:
             if not merged_intro_done and grandchild.kind is IRNodeKind.INTRO:
                 merged_children.append(
@@ -5009,9 +5010,9 @@ def _fold_split_omission_subsection_prefix_into_following_intro_list(
 
 def _prune_carried_subsections_outside_single_target_moment_ir(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
-) -> tuple[Optional[IRNode], tuple[str, ...]]:
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
+) -> tuple[IRNode | None, tuple[str, ...]]:
     """Prune carried sibling moments from a section payload that only owns one moment.
 
     Some Finlex amendment XML serializes a whole current section even when the
@@ -5080,7 +5081,7 @@ def _prune_carried_subsections_outside_single_target_moment_ir(
     if not carried_subs:
         return muutos_ir, ()
 
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     for child in muutos_ir.children:
         if child.kind is IRNodeKind.SUBSECTION and child in carried_subs:
             continue
@@ -5093,8 +5094,8 @@ def _prune_carried_subsections_outside_single_target_moment_ir(
 def _fold_continuation_row_subsections_into_previous_subsection(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     """Fold row-like continuation subsections into the preceding subsection.
 
     Some Finnish amendment bodies encode a changed moment as:
@@ -5125,7 +5126,7 @@ def _fold_continuation_row_subsections_into_previous_subsection(
             return ""
         return irnode_to_text(child).strip()
 
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     changed = False
     i = 0
     while i < len(muutos_ir.children):
@@ -5142,7 +5143,7 @@ def _fold_continuation_row_subsections_into_previous_subsection(
             i += 1
             continue
 
-        continuation_rows: List[IRNode] = []
+        continuation_rows: list[IRNode] = []
         j = i + 1
         while j < len(muutos_ir.children):
             sibling = muutos_ir.children[j]
@@ -5225,9 +5226,9 @@ def _is_text_table_row_subsection(sub: IRNode) -> bool:
 
 def _fold_text_table_row_subsections_into_target_subsection(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     """Fold textual table-row sibling subsections into a single targeted moment."""
     if target_unit_kind != "section" or muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
         return muutos_ir
@@ -5299,7 +5300,7 @@ def _fold_text_table_row_subsections_into_target_subsection(
 def _normalize_item_like_target(
     ctx: PayloadElaborationContext,
     op: AmendmentOp,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     group_ops: list[AmendmentOp] | None = None,
 ) -> AmendmentOp:
     """Rewrite obvious item-like numeric subsection targets before apply ordering.
@@ -5389,12 +5390,12 @@ def _prune_container_payload_sections_shadowed_by_standalone_targets(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    muutos_ir: Optional[IRNode],
-    standalone_section_targets: Set[str],
+    muutos_ir: IRNode | None,
+    standalone_section_targets: set[str],
     *,
-    foreign_scoped_standalone_section_targets: Set[str] | None = None,
-    foreign_scoped_descendant_section_targets: Set[str] | None = None,
-    foreign_scoped_replace_section_targets: Set[str] | None = None,
+    foreign_scoped_standalone_section_targets: set[str] | None = None,
+    foreign_scoped_descendant_section_targets: set[str] | None = None,
+    foreign_scoped_replace_section_targets: set[str] | None = None,
     foreign_scoped_replace_section_target_scopes: (
         frozenset[StandaloneSectionTarget] | None
     ) = None,
@@ -5438,7 +5439,7 @@ def _prune_container_payload_sections_shadowed_by_standalone_targets(
         suffix = target_norm[len(base):]
         return bool(suffix) and suffix.isalpha()
 
-    def _scope_label_from_unique_path(section_label: str, scope_kind: str) -> Optional[str]:
+    def _scope_label_from_unique_path(section_label: str, scope_kind: str) -> str | None:
         """Look up a section's enclosing scope label from lookups.
 
         First tries a chapter-scoped match using the container's target_norm
@@ -5479,12 +5480,12 @@ def _prune_container_payload_sections_shadowed_by_standalone_targets(
     # For container targets (L/O), `container_member_labels` is the authority
     # for which section labels belong to the live container.
     master_container = ctx.live_node
-    live_member_labels: Set[str] = {
+    live_member_labels: set[str] = {
         _norm_num_token(label) for label in (ctx.container_member_labels or ()) if label
     }
 
     changed = False
-    pruned_labels: List[str] = []
+    pruned_labels: list[str] = []
     pruned_witnesses: list[PrunedPayloadSectionWitness] = []
     before_child_paths = _container_payload_section_child_paths(
         muutos_ir,
@@ -5536,7 +5537,7 @@ def _prune_container_payload_sections_shadowed_by_standalone_targets(
         and min(payload_numeric_labels) == 1
         and payload_numeric_labels == set(range(1, max(payload_numeric_labels) + 1))
     )
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     for child in muutos_ir.children:
         child_label = _norm_num_token(child.label or "")
         if child.kind is not IRNodeKind.SECTION or not child_label or child_label not in standalone_section_targets:
@@ -5680,7 +5681,7 @@ def _container_payload_section_child_paths(
     )
 
 
-def _container_pruning_is_expected_heading_only(group_ops: List[AmendmentOp]) -> bool:
+def _container_pruning_is_expected_heading_only(group_ops: list[AmendmentOp]) -> bool:
     """Return True when container-pruned sections are expected, not pathological.
 
     A normal Finnish pattern is:
@@ -5708,7 +5709,7 @@ def _container_pruning_is_expected_heading_only(group_ops: List[AmendmentOp]) ->
 
 def _container_pruning_is_expected_frontend_split(
     ctx: PayloadElaborationContext,
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
 ) -> bool:
     """Return True when container pruning is frontend-owned split behavior.
 
@@ -5740,9 +5741,9 @@ def _has_historical_top_level_kohta_subsection_ops(group_ops: Iterable[Amendment
 
 def _split_historical_top_level_kohta_payload_ir(
     target_unit_kind: TargetUnitKind,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     if (
         target_unit_kind != "section"
         or muutos_ir is None
@@ -5814,10 +5815,10 @@ def _align_sparse_omission_subsections_to_live(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: Optional[List[AmendmentOp]] = None,
-) -> Tuple[Optional[IRNode], bool]:
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp] | None = None,
+) -> tuple[IRNode | None, bool]:
     """Align omission-marked subsection payload labels to live subsection slots.
 
     Uses ``ctx.live_node`` (Class 2: local subtree).
@@ -5894,7 +5895,7 @@ def _align_sparse_omission_subsections_to_live(
         # order (e.g. "muutetaan 5 mom" before "lisätään uusi 3 mom"), which
         # would assign wrong labels without sorting here.
         target_iter = iter(str(label) for label in sorted(ordered_logical_targets))
-        new_children: List[IRNode] = []
+        new_children: list[IRNode] = []
         for child in muutos_ir.children:
             if child.kind is not IRNodeKind.SUBSECTION:
                 new_children.append(child)
@@ -5915,14 +5916,14 @@ def _align_sparse_omission_subsections_to_live(
         return muutos_ir, False
     if amend_subsecs and len(ordered_targets) == len(amend_subsecs):
         changed = False
-        desired_labels: List[str] = []
+        desired_labels: list[str] = []
         next_floor = 0
         for target in sorted(ordered_targets):
             desired = max(int(target), next_floor + 1)
             desired_labels.append(str(desired))
             next_floor = desired
         target_iter = iter(desired_labels)
-        new_children: List[IRNode] = []
+        new_children: list[IRNode] = []
         for child in muutos_ir.children:
             if child.kind is not IRNodeKind.SUBSECTION:
                 new_children.append(child)
@@ -5944,7 +5945,7 @@ def _align_sparse_omission_subsections_to_live(
     if amend_subsecs and len(explicit_targets) == len(amend_subsecs):
         changed = False
         target_iter = iter(str(label) for label in explicit_targets)
-        new_children: List[IRNode] = []
+        new_children: list[IRNode] = []
         for child in muutos_ir.children:
             if child.kind is not IRNodeKind.SUBSECTION:
                 new_children.append(child)
@@ -5976,7 +5977,7 @@ def _align_sparse_omission_subsections_to_live(
     logical_idx = 0
     slot_idx = 0
     changed = False
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
 
     for child in muutos_ir.children:
         if child.kind is IRNodeKind.OMISSION:
@@ -6016,12 +6017,12 @@ def _align_sparse_omission_subsections_to_live(
 
 
 def _rebase_item_targets_to_sparse_slot_labels(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
-) -> Tuple[List[AmendmentOp], bool]:
+) -> tuple[list[AmendmentOp], bool]:
     """Rebase item-targeted ops to the plain moment that shares their sparse slot."""
     changed = False
-    rebased: List[AmendmentOp] = []
+    rebased: list[AmendmentOp] = []
     for op in group_ops:
         mapped = assignment.for_op(op)
         target = _payload_target_view(op)
@@ -6089,7 +6090,7 @@ def _rebase_item_targets_to_sparse_slot_labels(
 
 
 def _rebase_numbered_table_offset_targets_to_sparse_slot_labels(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
 ) -> tuple[list[AmendmentOp], bool, list[dict[str, object]]]:
     """Rebase legal moment targets over Finlex table-as-subsection offsets."""
@@ -6158,10 +6159,10 @@ def _rebase_numbered_table_offset_targets_to_sparse_slot_labels(
 
 def _rebase_sparse_stale_predecessor_replace(
     ctx: PayloadElaborationContext,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
-) -> Tuple[List[AmendmentOp], bool, Dict[str, Any] | None]:
+) -> tuple[list[AmendmentOp], bool, dict[str, Any] | None]:
     """Rebase one sparse plain REPLACE when the live predecessor owns the slot.
 
     Some omission-preserving one-slot payloads target an official moment label
@@ -6268,9 +6269,9 @@ def _rebase_sparse_stale_predecessor_replace(
 
 
 def _rebase_duplicate_target_shifted_replace(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
-) -> Tuple[List[AmendmentOp], bool, Dict[str, Any] | None]:
+) -> tuple[list[AmendmentOp], bool, dict[str, Any] | None]:
     """Rebase duplicate-target sparse REPLACE ops onto their shifted successor slot.
 
     `_assign_duplicate_target_slot_ops()` already encodes one narrow legal shape:
@@ -6314,8 +6315,8 @@ def _rebase_duplicate_target_shifted_replace(
         return group_ops, False, None
 
     changed = False
-    detail: Dict[str, Any] | None = None
-    rebased_ops: List[AmendmentOp] = []
+    detail: dict[str, Any] | None = None
+    rebased_ops: list[AmendmentOp] = []
     for op in group_ops:
         target = _payload_target_view(op)
         if (
@@ -6387,8 +6388,8 @@ def _rebase_duplicate_target_shifted_replace(
 
 
 def _rebase_replaced_renumber_sources_to_destinations(
-    group_ops: List[AmendmentOp],
-) -> Tuple[List[AmendmentOp], bool, Dict[str, Any] | None]:
+    group_ops: list[AmendmentOp],
+) -> tuple[list[AmendmentOp], bool, dict[str, Any] | None]:
     """Rebase changed same-wave renumber sources to typed destinations.
 
     When the parser emits an explicit subsection ``RENUMBER N -> M`` for a
@@ -6414,7 +6415,7 @@ def _rebase_replaced_renumber_sources_to_destinations(
 
     changed = False
     details: list[dict[str, object]] = []
-    rebased_ops: List[AmendmentOp] = []
+    rebased_ops: list[AmendmentOp] = []
     for op in group_ops:
         target = _payload_target_view(op)
         if (
@@ -6460,10 +6461,10 @@ def _expand_post_omission_tail_insert_subsections(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> List[AmendmentOp]:
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> list[AmendmentOp]:
     """Expand lone tail subsection inserts across unlabeled post-omission siblings.
 
     Uses ``ctx.live_node`` (Class 2: local subtree) to count live subsections.
@@ -6523,7 +6524,7 @@ def _expand_post_omission_tail_insert_subsections(
         if trailing_labels not in (dense_local, dense_target):
             return group_ops
 
-    expanded_insert_ops: List[AmendmentOp] = []
+    expanded_insert_ops: list[AmendmentOp] = []
     for idx in range(len(trailing_subs)):
         target_paragraph = base_target.target_paragraph + idx
         expanded_op_id = base_op.op_id if idx == 0 else f"{base_op.op_id}_tail_{idx + 1}"
@@ -6548,7 +6549,7 @@ def _expand_post_omission_tail_insert_subsections(
                 lo=lo,
             )
         )
-    expanded_ops: List[AmendmentOp] = []
+    expanded_ops: list[AmendmentOp] = []
     for op in group_ops:
         if op is base_op:
             expanded_ops.extend(expanded_insert_ops)
@@ -6561,10 +6562,10 @@ def _split_sparse_omission_single_subsection_across_consecutive_replaces(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> Tuple[Optional[IRNode], bool]:
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> tuple[IRNode | None, bool]:
     """Split one merged sparse payload subsection across consecutive replaces.
 
     Uses ``ctx.live_node`` (Class 2: local subtree) to access live subsections
@@ -6681,7 +6682,7 @@ def _split_sparse_omission_single_subsection_across_consecutive_replaces(
     if not payload_text:
         return muutos_ir, False
 
-    split_points: List[int] = []
+    split_points: list[int] = []
     search_start = 0
     for target in targets[1:]:
         live_text = _collapse_ws(irnode_to_text(live_subs[target]))
@@ -6701,7 +6702,7 @@ def _split_sparse_omission_single_subsection_across_consecutive_replaces(
         split_points.append(pos)
         search_start = pos
 
-    chunks: List[str] = []
+    chunks: list[str] = []
     start = 0
     for pos in split_points + [len(payload_text)]:
         chunk = payload_text[start:pos].strip()
@@ -6722,7 +6723,7 @@ def _split_sparse_omission_single_subsection_across_consecutive_replaces(
         )
         for target, chunk in zip(targets, chunks, strict=True)
     ]
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     replaced = False
     for child in muutos_ir.children:
         if child is merged_sub:
@@ -6743,9 +6744,9 @@ _SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL_RULE = (
 def _split_single_target_subsection_carried_live_tail(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> tuple[Optional[IRNode], dict[str, object] | None]:
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> tuple[IRNode | None, dict[str, object] | None]:
     """Trim carried later live moments out of one explicitly targeted moment.
 
     Some historical Finlex amendment XML wraps the changed first moment together
@@ -6850,8 +6851,8 @@ def _split_single_target_subsection_carried_live_tail(
 
 
 def _build_subsection_override_map(
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
 ) -> SubsectionSlotMap:
     """Backward-compatible wrapper for the richer slot-assignment product."""
     return _build_subsection_slot_assignment(muutos_ir, group_ops).subsec_map
@@ -6868,8 +6869,8 @@ def _empty_subsection_slot_assignment() -> SubsectionSlotAssignmentResult:
 
 
 def _build_subsection_slot_assignment(
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
     surface: "PayloadSurface | None" = None,
 ) -> SubsectionSlotAssignmentResult:
     """Build the typed sparse subsection assignment product for one group.
@@ -6966,21 +6967,21 @@ def _assign_subsection_slots(
     # binding was deterministic ("single admissible"); > 1 means there were
     # competing slots with the same label ("ambiguous").  Ops assigned through
     # sequential/positional fallback (no exact label match) get "fallback".
-    binding_certificates: List[AdmissibleBindingCoverage] = []
-    binding_admissibility_by_op_id: Dict[str, str] = {}
+    binding_certificates: list[AdmissibleBindingCoverage] = []
+    binding_admissibility_by_op_id: dict[str, str] = {}
     # Positional-fallback bindings, captured in classifier order so that the
     # declared-target-order safety check (Move 2) can verify the slot indices
     # rise monotonically with the declared target moments.
-    fallback_bindings: List[
-        Tuple[int | None, str | None, str | None, int, str]
+    fallback_bindings: list[
+        tuple[int | None, str | None, str | None, int, str]
     ] = []  # (target_paragraph, target_item, target_special, payload_slot_index, amendment_id)
     # Pre-build label → count map across all payload slots
-    label_counts: Dict[str, int] = {}
+    label_counts: dict[str, int] = {}
     for sub in slot_inputs.amend_subs:
         norm_label = _norm_num_token(sub.label or "")
         if norm_label:
             label_counts[norm_label] = label_counts.get(norm_label, 0) + 1
-    binding_rule_by_key: Dict[Tuple[int | None, str | None, str | None, int], str] = {}
+    binding_rule_by_key: dict[tuple[int | None, str | None, str | None, int], str] = {}
     for op in all_slot_ops:
         assigned_idx = assigned_indices_by_op_id.get(id(op), -1)
         if assigned_idx < 0:
@@ -7097,8 +7098,8 @@ def _assign_subsection_slots(
 
 
 def _detect_fallback_order_mismatches(
-    fallback_bindings: Sequence[Tuple[int | None, str | None, str | None, int, str]],
-) -> Tuple[FallbackOrderMismatch, ...]:
+    fallback_bindings: Sequence[tuple[int | None, str | None, str | None, int, str]],
+) -> tuple[FallbackOrderMismatch, ...]:
     """Verify positional-fallback bindings honour declared target order.
 
     ``fallback_bindings`` holds ``(target_paragraph, target_item,
@@ -7119,8 +7120,8 @@ def _detect_fallback_order_mismatches(
         return ()
 
     def _declared_key(
-        entry: Tuple[int | None, str | None, str | None, int, str],
-    ) -> Tuple[int, str, str]:
+        entry: tuple[int | None, str | None, str | None, int, str],
+    ) -> tuple[int, str, str]:
         target_paragraph, target_item, target_special, _slot, _amend = entry
         return (
             target_paragraph if target_paragraph is not None else 0,
@@ -7129,7 +7130,7 @@ def _detect_fallback_order_mismatches(
         )
 
     ordered = sorted(fallback_bindings, key=_declared_key)
-    mismatches: List[FallbackOrderMismatch] = []
+    mismatches: list[FallbackOrderMismatch] = []
     prev_slot = ordered[0][3]
     prev_paragraph = ordered[0][0]
     for position, entry in enumerate(ordered[1:], start=2):
@@ -7153,10 +7154,10 @@ def _detect_fallback_order_mismatches(
 
 
 def _collect_subsection_slot_inputs(
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
     surface: "PayloadSurface | None" = None,
-) -> Optional[SubsectionSlotInputs]:
+) -> SubsectionSlotInputs | None:
     """Collect the typed sparse subsection-slot inputs for one group.
 
     When ``surface`` is provided, uses its pre-computed structural facts
@@ -7275,11 +7276,11 @@ def _attach_terminal_section_omission_to_tail_subsection(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
-) -> Tuple[Optional[IRNode], SubsectionSlotAssignmentResult]:
+) -> tuple[IRNode | None, SubsectionSlotAssignmentResult]:
     """Carry a section-level terminal omission onto the true live tail moment.
 
     Uses ``ctx.live_node`` (Class 2: local subtree).
@@ -7345,9 +7346,9 @@ def _attach_terminal_section_omission_to_tail_subsection(
 
 
 def _drop_item_replaces_missing_from_sparse_payload(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
-) -> Tuple[List[AmendmentOp], List[SourcePathology], List[FailedOp]]:
+) -> tuple[list[AmendmentOp], list[SourcePathology], list[FailedOp]]:
     """Drop item replaces that have no recoverable body in sparse omission payloads.
 
     Real Finland amendment bodies sometimes combine:
@@ -7403,9 +7404,9 @@ def _drop_item_replaces_missing_from_sparse_payload(
             return True
         return False
 
-    filtered: List[AmendmentOp] = []
-    pathologies: List[SourcePathology] = []
-    rejected: List[FailedOp] = []
+    filtered: list[AmendmentOp] = []
+    pathologies: list[SourcePathology] = []
+    rejected: list[FailedOp] = []
     for op in group_ops:
         target = _payload_target_view(op)
         if op.op_type != OpType.REPLACE or not target.target_item:
@@ -7449,10 +7450,10 @@ def _drop_item_replaces_missing_from_sparse_payload(
 
 
 def _drop_redundant_item_ops_claimed_by_sparse_slot(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
-    live_sec: Optional[IRNode] = None,
-) -> Tuple[List[AmendmentOp], List[FailedOp]]:
+    live_sec: IRNode | None = None,
+) -> tuple[list[AmendmentOp], list[FailedOp]]:
     """Drop redundant item INSERTs when the same slot already carries the item.
 
     An INSERT is redundant when another op in the same group will write the
@@ -7513,8 +7514,8 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
                         return True
         return False
 
-    filtered: List[AmendmentOp] = []
-    dropped: List[FailedOp] = []
+    filtered: list[AmendmentOp] = []
+    dropped: list[FailedOp] = []
     for op in group_ops:
         target = _payload_target_view(op)
         if op.op_type != OpType.INSERT or not target.target_item or target.target_paragraph is None:
@@ -7615,9 +7616,9 @@ def _drop_redundant_item_ops_claimed_by_sparse_slot(
 
 
 def _mixed_sparse_slot_cross_paragraph_bindings(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
-) -> List[ElaborationObservation]:
+) -> list[ElaborationObservation]:
     """Report one sparse slot reused across item ops and a different plain moment.
 
     This shape is a strong signal that one reproduced sparse subsection is
@@ -7628,7 +7629,7 @@ def _mixed_sparse_slot_cross_paragraph_bindings(
     That is usually an elaboration boundary problem, not something replay/apply
     should rediscover from the final tree.
     """
-    ops_by_slot: Dict[str, List[AmendmentOp]] = {}
+    ops_by_slot: dict[str, list[AmendmentOp]] = {}
     for op in group_ops:
         mapped = assignment.for_op(op)
         if mapped is None:
@@ -7638,7 +7639,7 @@ def _mixed_sparse_slot_cross_paragraph_bindings(
             continue
         ops_by_slot.setdefault(slot_key, []).append(op)
 
-    observations: List[ElaborationObservation] = []
+    observations: list[ElaborationObservation] = []
     for slot_label, slot_ops in sorted(ops_by_slot.items()):
         paragraphs = sorted(
             {
@@ -7675,7 +7676,7 @@ def _mixed_sparse_slot_cross_paragraph_bindings(
 
 
 def _split_mixed_sparse_slot_cross_paragraph_payloads(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
 ) -> tuple[SubsectionSlotAssignmentResult, list[ElaborationObservation]]:
     """Keep cross-paragraph item bodies out of a plain moment replacement.
@@ -7786,13 +7787,13 @@ def _split_mixed_sparse_slot_cross_paragraph_payloads(
 
 def _record_duplicate_item_slot_bindings(
     *,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     group_ops: Sequence[AmendmentOp],
     assignment: SubsectionSlotAssignmentResult,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
     ctx: PayloadElaborationContext,
-    source_pathologies: List[SourcePathology],
+    source_pathologies: list[SourcePathology],
 ) -> None:
     """Account duplicate item labels that required same-moment slot sharing.
 
@@ -7881,11 +7882,11 @@ def _elaborate_sparse_subsection_payload(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-    source_pathologies: List[SourcePathology],
-    surface: Optional[PayloadSurface] = None,
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+    source_pathologies: list[SourcePathology],
+    surface: PayloadSurface | None = None,
     prior_observations_for_completeness: tuple[ElaborationObservation, ...] = (),
 ) -> SparseSubsectionElaborationResult:
     """Run the sparse subsection elaboration tail as one typed phase.
@@ -7896,8 +7897,8 @@ def _elaborate_sparse_subsection_payload(
     so pre-computed structural facts are used instead of re-scanning raw IRNode
     children.
     """
-    observations: List[ElaborationObservation] = []
-    rejected_ops: List[FailedOp] = []
+    observations: list[ElaborationObservation] = []
+    rejected_ops: list[FailedOp] = []
     muutos_ir, removed_carried_subsections = _prune_carried_subsections_outside_single_target_moment_ir(
         target_unit_kind,
         group_ops,
@@ -8215,9 +8216,9 @@ def _paragraph_text_row_anchor(paragraph: IRNode) -> str:
 
 def _match_live_row_anchor(
     anchor: str,
-    live_by_anchor: Dict[str, IRNode],
+    live_by_anchor: dict[str, IRNode],
     row_anchor_aliases: Mapping[str, str] | None = None,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     key = _norm_row_anchor_text(anchor)
     if not key:
         return None
@@ -8243,7 +8244,7 @@ def _match_live_row_anchor(
         for candidate in tuple(candidates)
         if candidate in aliases and aliases[candidate]
     )
-    seen_candidates: Set[str] = set()
+    seen_candidates: set[str] = set()
     for candidate in candidates:
         if candidate in seen_candidates:
             continue
@@ -8252,7 +8253,7 @@ def _match_live_row_anchor(
         if exact is not None:
             return exact
 
-    best: Optional[IRNode] = None
+    best: IRNode | None = None
     best_score = 0.0
     second_best = 0.0
     for live_key, paragraph in live_by_anchor.items():
@@ -8274,9 +8275,9 @@ def _match_live_row_anchor(
 
 def _match_amendment_row_anchor(
     anchor: str,
-    amendment_by_anchor: Dict[str, IRNode],
+    amendment_by_anchor: dict[str, IRNode],
     row_anchor_aliases: Mapping[str, str] | None = None,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Match one target row to a source row carrying a compound label.
 
     A historical table payload can publish the replacement row as a compound
@@ -8315,7 +8316,7 @@ def _match_amendment_row_anchor(
     return candidates[0] if len(candidates) == 1 else None
 
 
-def _single_subsection_row_table(section: Optional[IRNode]) -> Optional[IRNode]:
+def _single_subsection_row_table(section: IRNode | None) -> IRNode | None:
     if section is None or section.kind != IRNodeKind.SECTION:
         return None
     subsections = [child for child in section.children if child.kind == IRNodeKind.SUBSECTION]
@@ -8341,7 +8342,7 @@ def _single_subsection_row_table(section: Optional[IRNode]) -> Optional[IRNode]:
     return subsection
 
 
-def _single_subsection_paragraph_row_list(section: Optional[IRNode]) -> Optional[IRNode]:
+def _single_subsection_paragraph_row_list(section: IRNode | None) -> IRNode | None:
     """Return a single-subsection paragraph-list when text can be row anchors.
 
     This is intentionally separate from ``_single_subsection_row_table``:
@@ -8381,7 +8382,7 @@ def _strip_table_header_prefix(text: str) -> str:
     return flat
 
 
-def _table_row_cell_texts(row: IRNode) -> List[str]:
+def _table_row_cell_texts(row: IRNode) -> list[str]:
     return [irnode_to_text(cell).strip() for cell in row.children if cell.kind == IRNodeKind.CELL]
 
 
@@ -8393,13 +8394,13 @@ def _province_anchor_from_header(header: str) -> str:
     return norm
 
 
-def _section_province_table(section: Optional[IRNode]) -> Optional[IRNode]:
+def _section_province_table(section: IRNode | None) -> IRNode | None:
     if section is None or section.kind is not IRNodeKind.SECTION:
         return None
     subsections = [child for child in section.children if child.kind == IRNodeKind.SUBSECTION]
     if len(subsections) != 1:
         return None
-    tables: List[IRNode] = []
+    tables: list[IRNode] = []
     for child in subsections[0].children:
         if child.kind != IRNodeKind.CONTENT:
             continue
@@ -8424,12 +8425,12 @@ class _ProvinceTableLayout:
     blocks: tuple[tuple[str, tuple[IRNode, ...]], ...]
 
 
-def _layout_province_table(table: IRNode) -> Optional[_ProvinceTableLayout]:
+def _layout_province_table(table: IRNode) -> _ProvinceTableLayout | None:
     rows = tuple(child for child in table.children if child.kind == IRNodeKind.ROW)
-    prefix_rows: List[IRNode] = []
-    blocks: List[tuple[str, tuple[IRNode, ...]]] = []
-    current_anchor: Optional[str] = None
-    current_block: List[IRNode] = []
+    prefix_rows: list[IRNode] = []
+    blocks: list[tuple[str, tuple[IRNode, ...]]] = []
+    current_anchor: str | None = None
+    current_block: list[IRNode] = []
     for row in rows:
         cells = _table_row_cell_texts(row)
         if len(cells) == 1 and cells[0] and "lääni" in cells[0].lower():
@@ -8453,12 +8454,12 @@ def _merge_province_table_rows(
     live_layout: _ProvinceTableLayout,
     amend_layout: _ProvinceTableLayout,
     named_rows: tuple[str, ...],
-) -> Optional[tuple[IRNode, ...]]:
+) -> tuple[IRNode, ...] | None:
     named_set = {_norm_row_anchor_text(row) for row in named_rows if row}
     if not named_set:
         return None
     amend_by_anchor = {anchor: block for anchor, block in amend_layout.blocks}
-    merged_rows: List[IRNode] = list(live_layout.prefix_rows or amend_layout.prefix_rows)
+    merged_rows: list[IRNode] = list(live_layout.prefix_rows or amend_layout.prefix_rows)
     changed = False
     for anchor, live_block in live_layout.blocks:
         if anchor in named_set and anchor in amend_by_anchor:
@@ -8472,17 +8473,17 @@ def _merge_province_table_rows(
 
 
 def _replace_section_table_rows(section: IRNode, merged_rows: tuple[IRNode, ...]) -> IRNode:
-    rebuilt_children: List[IRNode] = []
+    rebuilt_children: list[IRNode] = []
     for child in section.children:
         if child.kind != IRNodeKind.SUBSECTION:
             rebuilt_children.append(child)
             continue
-        rebuilt_sub_children: List[IRNode] = []
+        rebuilt_sub_children: list[IRNode] = []
         for sub_child in child.children:
             if sub_child.kind != IRNodeKind.CONTENT:
                 rebuilt_sub_children.append(sub_child)
                 continue
-            rebuilt_content_children: List[IRNode] = []
+            rebuilt_content_children: list[IRNode] = []
             for content_child in sub_child.children:
                 if content_child.kind != IRNodeKind.TABLE:
                     rebuilt_content_children.append(content_child)
@@ -8524,9 +8525,9 @@ def _rewrite_named_row_province_table_replaces(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
 ) -> TableRowRewriteResult:
     """Merge partial province-table payloads into the live province layout.
 
@@ -8576,9 +8577,9 @@ def _rewrite_named_row_table_replaces(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
 ) -> TableRowRewriteResult:
     """Resolve named row-table replaces into concrete row item targets.
 
@@ -8630,9 +8631,9 @@ def _rewrite_named_row_table_replaces(
             target_item=target.target_item,
         )
 
-    rewritten_ops: List[AmendmentOp] = []
+    rewritten_ops: list[AmendmentOp] = []
     rejected_ops: list[FailedOp] = []
-    relabelled_paragraphs: List[IRNode] = []
+    relabelled_paragraphs: list[IRNode] = []
     changed = False
     for op in group_ops:
         target = _payload_target_view(op)
@@ -8737,7 +8738,7 @@ def _rewrite_named_row_table_replaces(
         attrs=(dict(amend_sub.attrs) if amend_sub is not None else {}),
         children=tuple(rebuilt_subsection_children),
     )
-    rebuilt_section_children: List[IRNode] = []
+    rebuilt_section_children: list[IRNode] = []
     replaced = False
     for child in muutos_ir.children:
         if child.kind == IRNodeKind.SUBSECTION and not replaced:
@@ -8762,9 +8763,9 @@ def _rewrite_partial_whole_section_table_payload(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
 ) -> TableRowRewriteResult:
     """Rewrite partial table bodies into row-level replaces before broad-op drop.
 
@@ -8806,8 +8807,8 @@ def _rewrite_partial_whole_section_table_payload(
 
     live_by_anchor = {_row_anchor(paragraph): paragraph for paragraph in live_paragraphs if _row_anchor(paragraph)}
 
-    relabelled_paragraphs: List[IRNode] = []
-    rewritten_ops: List[AmendmentOp] = []
+    relabelled_paragraphs: list[IRNode] = []
+    rewritten_ops: list[AmendmentOp] = []
     base_op = whole_ops[0]
     for amend_paragraph in amend_paragraphs:
         anchor = _row_anchor(amend_paragraph)
@@ -8852,7 +8853,7 @@ def _rewrite_partial_whole_section_table_payload(
         attrs=dict(amend_sub.attrs),
         children=tuple(rebuilt_subsection_children),
     )
-    rebuilt_section_children: List[IRNode] = []
+    rebuilt_section_children: list[IRNode] = []
     replaced = False
     for child in muutos_ir.children:
         if child.kind == IRNodeKind.SUBSECTION and not replaced:
@@ -9190,9 +9191,9 @@ def _rewrite_named_row_table_repeals(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
 ) -> TableRowRewriteResult:
     """Resolve named row-table repeals into concrete row item targets.
 
@@ -9261,7 +9262,7 @@ def _rewrite_named_row_table_repeals(
 
     def _bridge_compound_row(
         named_row: str,
-        live_by_anchor: Dict[str, IRNode],
+        live_by_anchor: dict[str, IRNode],
     ) -> tuple[IRNode, str, str] | None:
         """Return ``(live_tail, source_anchor, replacement_target)`` uniquely.
 
@@ -9360,7 +9361,7 @@ def _rewrite_named_row_table_repeals(
     if not live_by_anchor:
         return _reject_all_unresolved()
 
-    rewritten_ops: List[AmendmentOp] = []
+    rewritten_ops: list[AmendmentOp] = []
     rejected_ops: list[FailedOp] = []
     changed = False
     bridge_details: list[dict[str, str]] = []
@@ -9380,8 +9381,8 @@ def _rewrite_named_row_table_repeals(
             rewritten_ops.append(op)
             continue
 
-        matched_rows: List[IRNode] = []
-        seen_labels: Set[str] = set()
+        matched_rows: list[IRNode] = []
+        seen_labels: set[str] = set()
         for named_row in named_rows:
             live_paragraph = _match_live_row_anchor(
                 named_row,
@@ -9459,10 +9460,10 @@ def _detect_sparse_subsection_tail_preservation_risk(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
-) -> List[SourcePathology]:
+    target_chapter: str | None,
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> list[SourcePathology]:
     """Detect sparse subsection payloads that omit untouched trailing live moments.
 
     Uses ``ctx.live_node`` (Class 2: local subtree).
@@ -9544,19 +9545,19 @@ def _detect_sparse_subsection_tail_preservation_risk(
 
 def elaborate_payload_against_live(
     ctx: PayloadElaborationContext,
-    group_ops: List[AmendmentOp],
-    muutos_ir: Optional[IRNode],
-    standalone_section_targets: Set[str],
+    group_ops: list[AmendmentOp],
+    muutos_ir: IRNode | None,
+    standalone_section_targets: set[str],
     *,
-    foreign_scoped_standalone_section_targets: Set[str] | None = None,
-    foreign_scoped_descendant_section_targets: Set[str] | None = None,
-    foreign_scoped_replace_section_targets: Set[str] | None = None,
+    foreign_scoped_standalone_section_targets: set[str] | None = None,
+    foreign_scoped_descendant_section_targets: set[str] | None = None,
+    foreign_scoped_replace_section_targets: set[str] | None = None,
     foreign_scoped_replace_section_target_scopes: (
         frozenset[StandaloneSectionTarget] | None
     ) = None,
     recodification_transfer_context: bool = False,
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = (),
-    surface: Optional[PayloadSurface] = None,
+    surface: PayloadSurface | None = None,
 ) -> GroupPayloadNormalizationResult:
     """Normalize one group's payload and target ops against live state.
 
@@ -9571,8 +9572,8 @@ def elaborate_payload_against_live(
     target_unit_kind = ctx.target_unit_kind
     target_norm = ctx.target_norm
     target_chapter = ctx.target_chapter
-    observations: List[ElaborationObservation] = []
-    rejected_ops: List[FailedOp] = []
+    observations: list[ElaborationObservation] = []
+    rejected_ops: list[FailedOp] = []
     table_row_repeals = _rewrite_named_row_table_repeals(
         ctx,
         target_unit_kind,

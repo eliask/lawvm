@@ -35,7 +35,7 @@ The assembler is a PURE function of the three reports plus a scope label.
 from __future__ import annotations
 
 import sys
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.tools.cross_reference_integrity_report import (
     render_cross_reference_integrity_report,
@@ -265,10 +265,10 @@ def render_reference_integrity_demo_report(
 def main(args: Any) -> None:
     import os
 
-    fi_refs_path: Optional[str] = getattr(args, "fi_refs", None)
-    out_path: Optional[str] = getattr(args, "out", None)
-    scope_label: Optional[str] = getattr(args, "scope_label", None)
-    eu_limit: Optional[int] = getattr(args, "eu_limit", None)
+    fi_refs_path: str | None = getattr(args, "fi_refs", None)
+    out_path: str | None = getattr(args, "out", None)
+    scope_label: str | None = getattr(args, "scope_label", None)
+    eu_limit: int | None = getattr(args, "eu_limit", None)
 
     from lawvm.tools.dangling_references import (
         CurrentStateExistenceOracle,

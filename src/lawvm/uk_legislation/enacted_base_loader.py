@@ -29,7 +29,7 @@ path — the XML lane is unchanged; this is purely additive for the PDF lane.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import IRNode, IRStatute
 
@@ -80,7 +80,7 @@ class EnactedBaseResult:
 
     base_ir: IRStatute
     source_lane: str
-    pdf_status: Optional[str] = None
+    pdf_status: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.base_ir) is not IRStatute:
@@ -108,7 +108,7 @@ def load_enacted_base(
     archive: Any,
     *,
     version_label: str = "enacted",
-    pit_date: Optional[str] = None,
+    pit_date: str | None = None,
     source_path: str = "<archive>",
 ) -> EnactedBaseResult:
     """Load the enacted replay base for *statute_id*, PDF-substituting empty stubs.
@@ -150,7 +150,7 @@ def _load_pdf_base(
     statute_id: str,
     enacted_bytes: bytes,
     archive: Any,
-) -> tuple[Optional[IRStatute], str]:
+) -> tuple[IRStatute | None, str]:
     """Try to build a PDF replay base for *statute_id*; return ``(base, status)``.
 
     ``base`` is None on any failure, with ``status`` naming the class:

@@ -14,7 +14,8 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Protocol, cast
+from typing import Any, Protocol, cast
+from collections.abc import Iterable, Mapping
 
 from lxml import etree
 

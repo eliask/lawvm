@@ -14,7 +14,8 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 import hashlib
 import json
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,

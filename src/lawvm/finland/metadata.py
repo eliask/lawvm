@@ -17,7 +17,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache, wraps
-from typing import TYPE_CHECKING, Callable, Iterator, Iterable, List, Literal, Optional, ParamSpec, Protocol, Set, Tuple, TypeVar, cast, runtime_checkable
+from typing import TYPE_CHECKING, Literal, ParamSpec, Protocol, TypeVar, cast, runtime_checkable
+from collections.abc import Callable, Iterator, Iterable
 
 import lxml.etree as etree
 
@@ -273,14 +274,14 @@ def _normalized_entry_into_force_text(
 # Johtolause verb normalisation constants
 # ---------------------------------------------------------------------------
 
-_VERB_NORM_TABLE: List[Tuple[str, str]] = [
+_VERB_NORM_TABLE: list[tuple[str, str]] = [
     # (participle_pattern, present_tense)
     (r'muuttan(?:ut|eet)', 'muutetaan'),
     (r'kumonn(?:ut|eet)', 'kumotaan'),
     (r'lisänn?(?:yt|eet)', 'lisätään'),
     (r'siirtän(?:yt|eet)', 'siirretään'),
 ]
-_VERB_NORM_PATTERNS: List[Tuple[re.Pattern[str], str]] = []
+_VERB_NORM_PATTERNS: list[tuple[re.Pattern[str], str]] = []
 for _part, _pres in _VERB_NORM_TABLE:
     # 5 positions: "on/ovat X", start-of-line, ", X", "sekä X", "ja X"
     _VERB_NORM_PATTERNS.append((re.compile(rf'\b(?:on|ovat)\s+{_part}\b', re.I), _pres))
@@ -290,7 +291,7 @@ for _part, _pres in _VERB_NORM_TABLE:
     _VERB_NORM_PATTERNS.append((re.compile(rf'\bja\s+{_part}\b', re.I), f'ja {_pres}'))
 
 
-_SPLIT_STRUCTURAL_VERB_REPAIRS: List[Tuple[re.Pattern[str], str]] = [
+_SPLIT_STRUCTURAL_VERB_REPAIRS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bmuute\s+taan\b", re.I), "muutetaan"),
 ]
 
@@ -765,7 +766,7 @@ def get_johtolause_source_selection(
 
 def _formula_block_text(formula_el: "etree._Element") -> str:
     blocks = cast(
-        List[etree._Element],
+        list[etree._Element],
         formula_el.xpath(
             f".//*[local-name()='block' and ({_ENACTING_BLOCK_PREDICATE})]"
         ),
@@ -776,7 +777,7 @@ def _formula_block_text(formula_el: "etree._Element") -> str:
 def _formula_outside_blocks_text(formula_el: "etree._Element") -> str:
     formula_copy = copy.deepcopy(formula_el)
     for node in cast(
-        List[etree._Element],
+        list[etree._Element],
         formula_copy.xpath(".//*[local-name()='blockContainer' or local-name()='block']"),
     ):
         parent = node.getparent()
@@ -799,7 +800,7 @@ def _operative_body_repeal_candidate(tree: "etree._Element") -> str:
 
     body_copy = copy.deepcopy(body)
     for node in cast(
-        List[etree._Element],
+        list[etree._Element],
         body_copy.xpath(
             ".//*[local-name()='hcontainer' and ("
             "@name='conclusions' or @name='signatures' or @name='attachments' or "
@@ -850,13 +851,13 @@ def get_johtolause_from_tree(tree: "etree._Element") -> str:
     # them all is safe and equivalent. When the caller owns the parsed tree,
     # restore notes afterward so source-model consumers keep the full witness.
     removed_notes: list[tuple[etree._Element, etree._Element, int]] = []
-    for _note in cast(List[etree._Element], tree.xpath(".//*[local-name()='authorialNote']")):
+    for _note in cast(list[etree._Element], tree.xpath(".//*[local-name()='authorialNote']")):
         _parent = _note.getparent()
         if _parent is not None:
             removed_notes.append((_note, _parent, _parent.index(_note)))
             _parent.remove(_note)
     try:
-        formula = cast(List[etree._Element], tree.xpath("//*[local-name()='formula' and @name='enactingClause']"))
+        formula = cast(list[etree._Element], tree.xpath("//*[local-name()='formula' and @name='enactingClause']"))
         if formula:
             formula_text = _element_text(formula[0])
             block_text = _formula_block_text(formula[0])
@@ -866,7 +867,7 @@ def get_johtolause_from_tree(tree: "etree._Element") -> str:
                 if not finlex_formula_has_operative_cue(outside_blocks):
                     raw = block_text
             return _strip_cross_law_description(raw)
-        blocks = cast(List[etree._Element], tree.xpath(
+        blocks = cast(list[etree._Element], tree.xpath(
             f"//*[local-name()='block' and ({_ENACTING_BLOCK_PREDICATE})]"
         ))
         raw = " ".join(_element_text(block) for block in blocks if _element_text(block))
@@ -1077,15 +1078,15 @@ class WholeLawValidityParse:
     toistaiseksi outer cap; an upper_cap bound can be terminated earlier.
     """
 
-    valid_until: Optional[dt.date]
+    valid_until: dt.date | None
     rule_id: str
     bound_kind: 'Literal["stated_expiry", "upper_cap"]'
-    source_phrase_kind: Optional[str]
+    source_phrase_kind: str | None
     earlier_termination_possible: bool
-    effective_from: Optional[dt.date] = None
-    antecedent_text: Optional[str] = None
-    antecedent_span: Optional[Tuple[int, int]] = None
-    ambiguous_years: Tuple[int, ...] = ()
+    effective_from: dt.date | None = None
+    antecedent_text: str | None = None
+    antecedent_span: tuple[int, int] | None = None
+    ambiguous_years: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1160,7 +1161,7 @@ class TemporarySectionExpiryOverride:
 
 def _anaphoric_antecedent_years(
     text: str, anaphor_abs_start: int
-) -> list[tuple[int, str, Tuple[int, int]]]:
+) -> list[tuple[int, str, tuple[int, int]]]:
     """Return plausible antecedent (year, text, span) triples for an anaphoric
     "sanotun/mainitun vuoden loppuun" at absolute offset ``anaphor_abs_start``.
 
@@ -1176,7 +1177,7 @@ def _anaphoric_antecedent_years(
         sentence_start = boundary.end()
     sentence = text[sentence_start:anaphor_abs_start]
     masked = _STATUTE_CITATION_RE.sub(lambda c: " " * len(c.group(0)), sentence)
-    out: list[tuple[int, str, Tuple[int, int]]] = []
+    out: list[tuple[int, str, tuple[int, int]]] = []
     # lawvm-regex: owning_parser V-validity anaphoric antecedent-year recognizer over masked sentence text
     for m in _VALIDITY_ANTECEDENT_YEAR_RE.finditer(masked):
         year = int(next(g for g in m.groups() if g))
@@ -1185,7 +1186,7 @@ def _anaphoric_antecedent_years(
     return out
 
 
-def parse_whole_law_validity(text: str) -> Optional[WholeLawValidityParse]:
+def parse_whole_law_validity(text: str) -> WholeLawValidityParse | None:
     """Parse the whole-law validity bound stated in ``text``, if any.
 
     ``text`` must already be normalised with ``_normalize_fi_parse_text``.
@@ -1386,7 +1387,7 @@ def parse_whole_law_validity(text: str) -> Optional[WholeLawValidityParse]:
     # parsed date an OUTER CAP on an open-ended validity, terminable earlier.
     # lawvm-regex: owning_parser V-validity upper-cap classifier (toistaiseksi) over already-classified remainder
     if parse.valid_until is not None and _VALIDITY_TOISTAISEKSI_RE.search(remainder):
-        phrase_kind: Optional[str] = None
+        phrase_kind: str | None = None
         # lawvm-regex: owning_parser V-validity cap-phrase discriminator (kau(v)emmin kuin)
         if _VALIDITY_CAP_KAUEMMIN_RE.search(remainder):
             phrase_kind = "toistaiseksi_ei_kauemmin_kuin"
@@ -1419,7 +1420,7 @@ def parse_whole_law_validity(text: str) -> Optional[WholeLawValidityParse]:
     return parse
 
 
-def whole_law_expiry_date_from_text(text: str) -> Optional[dt.date]:
+def whole_law_expiry_date_from_text(text: str) -> dt.date | None:
     """Date-only view of ``parse_whole_law_validity`` (kept for callers that
     need just the inclusive ``valid_until``)."""
     parse = parse_whole_law_validity(text)
@@ -1428,7 +1429,7 @@ def whole_law_expiry_date_from_text(text: str) -> Optional[dt.date]:
     return parse.valid_until
 
 
-def _amendment_effective_date(tree: "etree._Element") -> Optional[dt.date]:
+def _amendment_effective_date(tree: "etree._Element") -> dt.date | None:
     """Return effective date; delegates to _amendment_effective_date_with_step."""
     date, _step = _amendment_effective_date_with_step(tree)
     return date
@@ -1438,7 +1439,7 @@ def _amendment_expiry_date(
     tree: "etree._Element",
     *,
     raw_text: str | None = None,
-) -> Optional[dt.date]:
+) -> dt.date | None:
     """Return explicit expiry date for a temporary amendment when present.
 
     Matches three forms:
@@ -1521,7 +1522,7 @@ def _amendment_expiry_date(
     return None
 
 
-def _normalize_textual_statute_id(raw: str) -> Optional[str]:
+def _normalize_textual_statute_id(raw: str) -> str | None:
     raw = raw.strip()
     m = re.fullmatch(r'(\d{1,4})/(\d{4})', raw)
     if not m:
@@ -2267,7 +2268,7 @@ def separate_commencement_law_witnesses_for_targets(
     return resolved
 
 
-def _expand_section_range(start: str, end: str) -> Set[str]:
+def _expand_section_range(start: str, end: str) -> set[str]:
     """Expand an en-dash range like '16 a–16 g' into individual section labels.
 
     Both ``start`` and ``end`` have already been normalised (whitespace collapsed,
@@ -2309,7 +2310,7 @@ def _expand_section_range(start: str, end: str) -> Set[str]:
     return {s, e}
 
 
-def _parse_section_list_labels(raw: str) -> Set[str]:
+def _parse_section_list_labels(raw: str) -> set[str]:
     """Parse a Finnish section-list string into a set of normalised labels.
 
     Handles:
@@ -2350,7 +2351,7 @@ def _parse_section_list_labels(raw: str) -> Set[str]:
     items = re.split(
         r"\s*(?:[,;]|\bja\b|\bsekä\b)\s*", text.strip(), flags=re.IGNORECASE
     )
-    labels: Set[str] = set()
+    labels: set[str] = set()
     for item in items:
         # Drop the "§" marker and any trailing pykälä/momentti qualifier;
         # the section number (and any en-dash range / alpha suffix) precedes "§".
@@ -2441,7 +2442,7 @@ def _parse_whole_section_label_groups(
     return ((None, frozenset(labels)),) if labels else ()
 
 
-def _subsection_clause_section_labels(raw: str) -> Set[str]:
+def _subsection_clause_section_labels(raw: str) -> set[str]:
     """Section labels for a subsection-scoped sunset clause's ``group(1)``.
 
     The subsection anchors (``… §:n N momentti …``) capture in ``group(1)``
@@ -2815,9 +2816,9 @@ def _temporary_provision_expiry_overrides(
     return result
 
 
-def _whole_section_labels_from_body_ref_text(raw: str) -> Set[str]:
+def _whole_section_labels_from_body_ref_text(raw: str) -> set[str]:
     """Return only bare whole-section refs from a Finnish body-reference span."""
-    labels: Set[str] = set()
+    labels: set[str] = set()
     for target in parse_body_provision_tail(raw):
         if (
             target.subsection_num is None
@@ -2943,7 +2944,7 @@ def _temporary_section_expiry_overrides(
 
     def _append_override(
         target_mid: str,
-        labels: Set[str] | frozenset[str],
+        labels: set[str] | frozenset[str],
         expiry: dt.date,
         *,
         chapter: str | None = None,
@@ -3255,7 +3256,7 @@ def _temporary_section_expiry_overrides(
 def _temporary_section_expiry_override(
     tree: "etree._Element",
     source_statute_id: str,
-) -> Optional[TemporarySectionExpiryOverride]:
+) -> TemporarySectionExpiryOverride | None:
     """Return section-scoped expiry override metadata when present.
 
     Covers both:
@@ -3279,7 +3280,7 @@ def _temporary_section_expiry_override(
 def _section_commencement_effective_override(
     tree: "etree._Element",
     source_statute_id: str,
-) -> Optional[Tuple[str, dict[Optional[str], Set[str]], dt.date]]:
+) -> tuple[str, dict[str | None, set[str]], dt.date] | None:
     """Return whole-section commencement overrides from voimaantulo text.
 
     This is a narrow counterpart to ``_temporary_section_expiry_override`` for
@@ -3302,7 +3303,7 @@ def _section_commencement_effective_override(
         return None
 
     refs_text = match.group(1)
-    chapter_section_map: dict[Optional[str], Set[str]] = {}
+    chapter_section_map: dict[str | None, set[str]] = {}
     # A Finnish whole-section enumeration shares one terminal § sign:
     # "51 a ja 51 b §" defers BOTH 51 a and 51 b, not just the label
     # adjacent to the sign. Match the §-terminated label chain first, then
@@ -3390,7 +3391,7 @@ def _chapter_labels_from_commencement_subject(subject_text: str) -> tuple[str, .
 def _section_subsection_commencement_effective_override(
     tree: "etree._Element",
     source_statute_id: str,
-) -> Optional[Tuple[str, tuple[LegalAddress, ...], dt.date]]:
+) -> tuple[str, tuple[LegalAddress, ...], dt.date] | None:
     """Return exact child-address commencement overrides from voimaantulo text.
 
     Historically this surfaced only subsection-granular ``N §:n M momentti``
@@ -3413,7 +3414,7 @@ def _section_subsection_commencement_effective_override(
 def _section_subsection_commencement_effective_override_from_text(
     commencement_text: str,
     source_statute_id: str,
-) -> Optional[Tuple[str, tuple[LegalAddress, ...], dt.date]]:
+) -> tuple[str, tuple[LegalAddress, ...], dt.date] | None:
     """Parse one already-owned commencement source unit.
 
     The tree entry point above remains the public frontend seam.  Exact
@@ -3563,7 +3564,7 @@ def _section_subsection_commencement_effective_override_from_match(
 def _section_subsection_application_commencement_effective_override(
     tree: "etree._Element",
     source_statute_id: str,
-) -> Optional[Tuple[str, tuple[LegalAddress, ...], dt.date]]:
+) -> tuple[str, tuple[LegalAddress, ...], dt.date] | None:
     """Return exact child-address application-start overrides.
 
     This is intentionally narrower than ordinary transitional applicability
@@ -3703,7 +3704,7 @@ def _expand_commencement_subsection_labels(text: str) -> tuple[str, ...]:
     return tuple(labels)
 
 
-def _infer_expiry_date_from_temporary_payload_text(text: str) -> Optional[dt.date]:
+def _infer_expiry_date_from_temporary_payload_text(text: str) -> dt.date | None:
     """Infer expiry for temporary payloads whose scope is limited to tax years.
 
     Some older temporary Finland amendments are marked only by title/formula
@@ -3772,7 +3773,7 @@ def _expiry_date_precedes_effective_date(
 def _infer_section_expiry_from_temporary_body_text(
     tree: "etree._Element",
     section_label: str,
-) -> Optional[dt.date]:
+) -> dt.date | None:
     """Infer expiry from the text of one amendment-body section."""
     normalized_target = re.sub(r"[\s§]", "", _normalize_fi_parse_text(section_label)).lower()
     if not normalized_target:
@@ -3801,7 +3802,7 @@ def _commencement_expiry_override(
     source_statute_id: str,
     *,
     section_expiry_overrides: tuple[TemporarySectionExpiryOverride, ...] | None = None,
-) -> Optional[CommencementExpiryOverride]:
+) -> CommencementExpiryOverride | None:
     """Return expiry override metadata for amended voimaantulosäännös clauses.
 
     If the amended commencement clause scopes expiry to specific sections, the
@@ -3847,7 +3848,7 @@ def _commencement_expiry_override(
 
 def _chapter_expiry_from_base(
     tree: "etree._Element",
-) -> Optional[Tuple[str, dt.date]]:
+) -> tuple[str, dt.date] | None:
     """Return (chapter_label, expiry_date) if the base statute declares a chapter-scoped expiry.
 
     Matches patterns like:
@@ -3875,9 +3876,9 @@ _ISSUE_DATE_UNSET = object()
 def _amendment_effective_date_with_step(
     tree: "etree._Element",
     *,
-    precomputed_issue_date: Optional[dt.date] | object = _ISSUE_DATE_UNSET,
+    precomputed_issue_date: dt.date | None | object = _ISSUE_DATE_UNSET,
     resolve_separate_commencement: bool = True,
-) -> "tuple[Optional[dt.date], str]":
+) -> "tuple[dt.date | None, str]":
     """Return (effective_date, step_used) where step_used is one of:
     'metadata'  — authoritative dateEntryIntoForce element (step 1)
     'text_regex' — extracted by Finnish voimaantulo sentence regex (step 2, #33)
@@ -3894,7 +3895,7 @@ def _amendment_effective_date_with_step(
     if precomputed_issue_date is _ISSUE_DATE_UNSET:
         issued = _statute_issue_date(tree)
     else:
-        issued = cast(Optional[dt.date], precomputed_issue_date)
+        issued = cast(dt.date | None, precomputed_issue_date)
     # 2. Text regex "Tämä laki tulee voimaan..." gives actual effective date
     #    (differs from issuance date — Finnish laws often enter force later).
     #
@@ -3951,7 +3952,7 @@ def _amendment_effective_date_with_step(
 
 def _amendment_effective_date_for_comparability(
     tree: "etree._Element",
-) -> Optional[dt.date]:
+) -> dt.date | None:
     """Return amendment ordering date without global separate-law witness lookup.
 
     Bench-comparable oracle selection may inspect many candidate artifacts.  A
@@ -3969,9 +3970,9 @@ def _amendment_effective_date_for_comparability(
     return date
 
 
-def _statute_issue_date(tree: "etree._Element") -> Optional[dt.date]:
+def _statute_issue_date(tree: "etree._Element") -> dt.date | None:
     """Return the best available publication/issuance date from an AKN XML tree."""
-    doc_number_year: Optional[int] = None
+    doc_number_year: int | None = None
     doc_number_el = tree.find('.//{*}docNumber')
     if doc_number_el is not None:
         doc_number_text = etree.tostring(doc_number_el, method="text", encoding="unicode").strip()
@@ -3982,7 +3983,7 @@ def _statute_issue_date(tree: "etree._Element") -> Optional[dt.date]:
                 doc_number_year = int(m.group(1))
             except ValueError:
                 doc_number_year = None
-    def _signature_date() -> Optional[dt.date]:
+    def _signature_date() -> dt.date | None:
         signatures_text = _normalize_fi_parse_text(
             " ".join(
                 etree.tostring(el, method="text", encoding="unicode")
@@ -3997,7 +3998,7 @@ def _statute_issue_date(tree: "etree._Element") -> Optional[dt.date]:
             return None
         return parse_fi_day_month_year(m.group(1), m.group(2), m.group(3))
 
-    fallback_issued_generated: Optional[dt.date] = None
+    fallback_issued_generated: dt.date | None = None
     for el in tree.findall('.//{*}FRBRdate'):
         parsed = _parse_iso_date(el.get('date'))
         if parsed is None:
@@ -4023,7 +4024,7 @@ def _statute_issue_date(tree: "etree._Element") -> Optional[dt.date]:
 # Statute identifier helpers
 # ---------------------------------------------------------------------------
 
-def _statute_id_sort_key(statute_id: str) -> Tuple[int, int, str]:
+def _statute_id_sort_key(statute_id: str) -> tuple[int, int, str]:
     """Sort key for statute IDs of the form YYYY/NNN."""
     year, num = statute_id.split('/', 1)
     # lawvm-regex: owning_parser ID statute-id sort-key lexer over an already-split id component

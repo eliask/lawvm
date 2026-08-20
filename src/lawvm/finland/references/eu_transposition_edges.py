@@ -67,7 +67,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from lawvm.finland.references.eu_transposition import (
     TranspositionClaim,
@@ -134,17 +133,17 @@ class TranspositionEdge:
     """
 
     fi_citing_engine_id: str
-    eu_directive_celex: Optional[str]
+    eu_directive_celex: str | None
     directive_surface: str
     edge_kind: str
-    transposition_deadline: Optional[str]
-    fi_enactment_date: Optional[str]
+    transposition_deadline: str | None
+    fi_enactment_date: str | None
     timeliness: Timeliness
     binding_status: TranspositionStatus
     claim_surface: str
 
 
-def _classify_timeliness(*, deadline: Optional[str], fi_enactment_date: Optional[str]) -> Timeliness:
+def _classify_timeliness(*, deadline: str | None, fi_enactment_date: str | None) -> Timeliness:
     """Classify timeliness from the two dates — computed only when both are known.
 
     Precedence is honest, not optimistic: a missing FI enactment date dominates
@@ -161,7 +160,7 @@ def _classify_timeliness(*, deadline: Optional[str], fi_enactment_date: Optional
 
 
 def transposition_edge_for_claim(
-    claim: TranspositionClaim, *, fi_enactment_date: Optional[str] = None
+    claim: TranspositionClaim, *, fi_enactment_date: str | None = None
 ) -> TranspositionEdge:
     """Project ONE transposition claim into a typed :class:`TranspositionEdge`.
 
@@ -188,7 +187,7 @@ def transposition_edge_for_claim(
 
 
 def build_transposition_edges(
-    claims: list[TranspositionClaim], *, fi_enactment_date: Optional[str] = None
+    claims: list[TranspositionClaim], *, fi_enactment_date: str | None = None
 ) -> list[TranspositionEdge]:
     """Project a list of transposition claims into typed transposition edges.
 

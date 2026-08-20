@@ -14,7 +14,8 @@ New callers should use api.parse_clause() instead.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Optional, TypeVar, cast
+from typing import Any, TypeVar, cast
+from collections.abc import Callable
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
@@ -184,7 +185,7 @@ class Stream:
     def at_end(self) -> bool:
         return self.pos >= len(self.tokens)
 
-    def peek(self, offset: int = 0) -> Optional[Token]:
+    def peek(self, offset: int = 0) -> Token | None:
         idx = self.pos + offset
         return self.tokens[idx] if 0 <= idx < len(self.tokens) else None
 
@@ -212,13 +213,13 @@ class Stream:
 # A Parser is a callable: Stream → Optional[T]
 # Returns None on failure (and restores stream position).
 # Returns parsed value on success (stream advanced).
-Parser = Callable[[Stream], Optional[T]]
+Parser = Callable[[Stream], T | None]
 
 
 def tok(predicate: Callable[[Token], bool]) -> Parser[Token]:
     """Match a single token satisfying predicate."""
 
-    def _parse(s: Stream) -> Optional[Token]:
+    def _parse(s: Stream) -> Token | None:
         t = s.peek()
         if t is not None and predicate(t):
             s.pos += 1
@@ -241,7 +242,7 @@ def cat_case(category: str, case: str) -> Parser[Token]:
 def seq(*parsers: Parser[Any]) -> Parser[tuple[Any, ...]]:
     """Match a sequence of parsers. Returns tuple of results."""
 
-    def _parse(s: Stream) -> Optional[tuple[Any, ...]]:
+    def _parse(s: Stream) -> tuple[Any, ...] | None:
         saved = s.save()
         results: list[Any] = []
         for p in parsers:
@@ -296,7 +297,7 @@ def many(parser: Parser[T]) -> Parser[list[T]]:
 def sep_by1(item: Parser[T], sep: Parser[Any]) -> Parser[list[T]]:
     """One or more items separated by sep."""
 
-    def _parse(s: Stream) -> Optional[list[T]]:
+    def _parse(s: Stream) -> list[T] | None:
         first = item(s)
         if first is None:
             return None
@@ -334,7 +335,7 @@ def action(parser: Parser[T], fn: Callable[[T], Any]) -> Parser[Any]:
 # ---- Atomic matchers ----
 
 
-def _verb(s: Stream) -> Optional[SourceVerb]:
+def _verb(s: Stream) -> SourceVerb | None:
     """Match a VERB token, return verb code (M/K/L/S)."""
     t = s.peek()
     if t is not None and t.cat == "VERB":
@@ -349,7 +350,7 @@ _dash = cat("DASH")
 _uusi = cat("UUSI")
 
 
-def _sep(s: Stream) -> Optional[Token]:
+def _sep(s: Stream) -> Token | None:
     """Match a separator: comma, conjunction, comma+conjunction, or archaic 'a'.
 
     Archaic 'a' acts as 'ja' in pre-1980s texts:
@@ -437,7 +438,7 @@ def _sep(s: Stream) -> Optional[Token]:
 # ---- Number parsing ----
 
 
-def _number(s: Stream) -> Optional[str]:
+def _number(s: Stream) -> str | None:
     """Match a NUM token, return its text."""
     t = s.peek()
     if t is not None and t.cat == "NUM":
@@ -446,7 +447,7 @@ def _number(s: Stream) -> Optional[str]:
     return None
 
 
-def _letter(s: Stream) -> Optional[str]:
+def _letter(s: Stream) -> str | None:
     """Match a LETTER token, return its text."""
     t = s.peek()
     if t is not None and t.cat == "LETTER":
@@ -455,7 +456,7 @@ def _letter(s: Stream) -> Optional[str]:
     return None
 
 
-def _number_with_suffix(s: Stream) -> Optional[tuple[str, str]]:
+def _number_with_suffix(s: Stream) -> tuple[str, str] | None:
     """Match number + optional letter suffix. Returns (num, suffix)."""
     n = _number(s)
     if n is None:
@@ -464,7 +465,7 @@ def _number_with_suffix(s: Stream) -> Optional[tuple[str, str]]:
     return (n, suffix)
 
 
-def _renumber_number_with_suffix(s: Stream) -> Optional[tuple[tuple[str, str], bool]]:
+def _renumber_number_with_suffix(s: Stream) -> tuple[tuple[str, str], bool] | None:
     """Match renumber target number + optional suffix, tracking translative closure.
 
     Renumber targets use translative surface forms like ``52:ksi``.  The tokenizer
@@ -501,7 +502,7 @@ def _expand_range(start: tuple[str, str], end: tuple[str, str]) -> list[tuple[st
     return [start]
 
 
-def _number_list(s: Stream) -> Optional[list[tuple[str, str]]]:
+def _number_list(s: Stream) -> list[tuple[str, str]] | None:
     """Parse comma/conj/dash-separated list of numbers with optional suffixes.
 
     Handles ranges: "21–23" expands to [(21,""), (22,""), (23,"")].
@@ -544,7 +545,7 @@ def _number_list(s: Stream) -> Optional[list[tuple[str, str]]]:
     return results
 
 
-def _letter_list(s: Stream) -> Optional[list[str]]:
+def _letter_list(s: Stream) -> list[str] | None:
     """Parse comma/conj/dash-separated list of item letters.
 
     Handles simple coordinated item arms such as ``a ja h`` as well as
@@ -586,7 +587,7 @@ def _letter_list(s: Stream) -> Optional[list[str]]:
     return results
 
 
-def _renumber_target_list(s: Stream) -> Optional[list[tuple[str, str]]]:
+def _renumber_target_list(s: Stream) -> list[tuple[str, str]] | None:
     """Parse translative renumber targets without crossing clause commas.
 
     Accept only tightly-bound `NUM (CONJ|DASH NUM)*` sequences such as:
@@ -671,7 +672,7 @@ class SubRef:
 
     momentti: int = 0  # 0 = whole section
     item: str = ""
-    facet: Optional[FacetKind] = None
+    facet: FacetKind | None = None
     momentti_suffix: str = ""
 
 
@@ -693,7 +694,7 @@ def _consume_intro_token(s: Stream) -> bool:
     return False
 
 
-def _parse_after_gen_kohta(s: Stream) -> Optional[FacetKind]:
+def _parse_after_gen_kohta(s: Stream) -> FacetKind | None:
     """Check for JOHD after a genitive KOHTA under a momentti context.
 
     Consumes JOHD if present and returns FacetKind.INTRO.
@@ -708,7 +709,7 @@ def _parse_after_gen_kohta(s: Stream) -> Optional[FacetKind]:
     return None
 
 
-def _parse_descendant_coordination(s: Stream, mom_ctx: int = 0) -> Optional[list[SubRef]]:
+def _parse_descendant_coordination(s: Stream, mom_ctx: int = 0) -> list[SubRef] | None:
     """Recursive descendant-coordination parser for sub-references.
 
     Handles conjunction at any addressable level.  A trailing qualifier
@@ -858,7 +859,7 @@ def _parse_descendant_coordination(s: Stream, mom_ctx: int = 0) -> Optional[list
     return None
 
 
-def _sub_ref(s: Stream) -> Optional[list[SubRef]]:
+def _sub_ref(s: Stream) -> list[SubRef] | None:
     """Parse sub-reference after § token.
 
     Returns list because conjunctive lists produce multiple sub-refs:
@@ -991,7 +992,7 @@ def _is_heading_only_target(node: SurfaceTargetRef) -> bool:
     )
 
 
-def _part_ctx(s: Stream) -> Optional[str]:
+def _part_ctx(s: Stream) -> str | None:
     """Parse 'N osan' — part context in genitive."""
     saved = s.save()
     n = _number(s)
@@ -1004,7 +1005,7 @@ def _part_ctx(s: Stream) -> Optional[str]:
     return None
 
 
-def _chapter_ctx(s: Stream) -> Optional[str]:
+def _chapter_ctx(s: Stream) -> str | None:
     """Parse 'N luvun' — chapter context in genitive."""
     saved = s.save()
     n = _number(s)
@@ -1018,7 +1019,7 @@ def _chapter_ctx(s: Stream) -> Optional[str]:
     return None
 
 
-def _parse_backref_continuation(s: Stream) -> Optional[list[SubRef]]:
+def _parse_backref_continuation(s: Stream) -> list[SubRef] | None:
     """Parse backref continuation: [sep] BACKREF PYKALA sub_refs.
 
     Patterns:
@@ -1074,7 +1075,7 @@ def _parse_part_backref_target(
     verb: SourceVerb,
     chapter: str,
     part: str,
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse ``[sep] mainitun osan ...`` as a fresh target batch.
 
     After a whole-part target, clauses like ``mainitun osan 1 luvun 1 §:n
@@ -1108,7 +1109,7 @@ def _parse_chapter_backref_target(
     verb: SourceVerb,
     chapter: str,
     part: str,
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse ``[sep] mainitun luvun ...`` as a fresh target batch."""
     if not chapter:
         return None
@@ -1176,7 +1177,7 @@ def _maybe_wrap_scope_block(
     ]
 
 
-def _section_ref(s: Stream, verb: SourceVerb, chapter: str, part: str = "") -> Optional[list[SurfaceNode]]:
+def _section_ref(s: Stream, verb: SourceVerb, chapter: str, part: str = "") -> list[SurfaceNode] | None:
     """Parse section reference(s): [part_ctx] [chapter_ctx] number_list § sub_ref?
 
     Returns list of SurfaceTargetRef nodes, or a single SurfaceScopeBlock when
@@ -1416,7 +1417,7 @@ def _section_ref(s: Stream, verb: SourceVerb, chapter: str, part: str = "") -> O
 
 def _pykala_prefix_section_ref(
     s: Stream, verb: SourceVerb, chapter: str, part: str = ""
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse the genitive-plural prefix list form: ``pykälien <numlist>``.
 
     The suffix form places the structural noun after each number
@@ -1467,7 +1468,7 @@ def _pykala_prefix_section_ref(
     return nodes
 
 
-def _chapter_ref(s: Stream, verb: SourceVerb, part: str = "") -> Optional[list[SurfaceNode]]:
+def _chapter_ref(s: Stream, verb: SourceVerb, part: str = "") -> list[SurfaceNode] | None:
     """Parse chapter reference(s): [part_ctx] number_list LUKU [otsikko] [numero N:ksi]."""
     saved = s.save()
     pt = _part_ctx(s) or part
@@ -1502,7 +1503,7 @@ def _chapter_ref(s: Stream, verb: SourceVerb, part: str = "") -> Optional[list[S
         reversed_order = True
     else:
         s.pos += 1
-    chapter_facet: Optional[FacetKind] = None
+    chapter_facet: FacetKind | None = None
     if (t := s.peek()) and t.cat == "OTSIKKO":
         s.pos += 1
         chapter_facet = FacetKind.HEADING
@@ -1563,7 +1564,7 @@ def _chapter_ref(s: Stream, verb: SourceVerb, part: str = "") -> Optional[list[S
     return nodes
 
 
-def _part_ref(s: Stream, verb: SourceVerb, chapter: str = "") -> Optional[list[SurfaceNode]]:
+def _part_ref(s: Stream, verb: SourceVerb, chapter: str = "") -> list[SurfaceNode] | None:
     """Parse part reference(s): number_list OSA [otsikko | chapter_ref | section_ref]."""
     saved = s.save()
     nums = _number_list(s)
@@ -1611,7 +1612,7 @@ def _part_ref(s: Stream, verb: SourceVerb, chapter: str = "") -> Optional[list[S
             return sec_nodes
 
     # Whole-part target: "II osa" or "II osan otsikko"
-    part_facet: Optional[FacetKind] = None
+    part_facet: FacetKind | None = None
     if (t := s.peek()) and t.cat == "OTSIKKO":
         s.pos += 1
         part_facet = FacetKind.HEADING
@@ -1655,7 +1656,7 @@ def _part_ref(s: Stream, verb: SourceVerb, chapter: str = "") -> Optional[list[S
     return nodes
 
 
-def _nimike_ref(s: Stream, verb: SourceVerb) -> Optional[list[SurfaceNode]]:
+def _nimike_ref(s: Stream, verb: SourceVerb) -> list[SurfaceNode] | None:
     """Parse nimike (title) reference."""
     saved = s.save()
     _number_list(s)  # optional leading number (rare)
@@ -1716,7 +1717,7 @@ _APPENDIX_TAIL_BOUNDARY_CATS: frozenset[str] = frozenset(
 _APPENDIX_PART_ENTRY_WINDOW = 6
 
 
-def _appendix_part_selector(s: Stream) -> Optional[tuple[str, str]]:
+def _appendix_part_selector(s: Stream) -> tuple[str, str] | None:
     """At the cursor, match an appendix ``osa`` part-selector.
 
     Two label placements:
@@ -1805,7 +1806,7 @@ def _appendix_subpart_tail(s: Stream) -> list[tuple[str, str]]:
     return parts
 
 
-def _appendix_ref(s: Stream, verb: SourceVerb) -> Optional[list[SurfaceNode]]:
+def _appendix_ref(s: Stream, verb: SourceVerb) -> list[SurfaceNode] | None:
     """Parse appendix reference: [number_list] LIITE [number_list] [part-selectors]."""
     saved = s.save()
     pre_nums = _number_list(s)
@@ -1865,7 +1866,7 @@ def _appendix_ref(s: Stream, verb: SourceVerb) -> Optional[list[SurfaceNode]]:
 
 def _insertion_sub_target(
     s: Stream, verb: SourceVerb, sec: str, chapter: str, part: str, mom_ctx: int
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """After 'uusi', parse what is being inserted. Returns SurfaceNode list.
 
     Emits SurfaceInsertion nodes for insertion targets (momentti, kohta,
@@ -2030,7 +2031,7 @@ def _chapter_heading_insert_with_tail(
     s: Stream,
     *,
     part: str = "",
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse ``uusi N luvun otsikko [ja M §]`` insertion batches.
 
     This covers law-level insertions that introduce a new chapter heading and a
@@ -2109,7 +2110,7 @@ def _heading_placement_after_uusi(
     *,
     chapter: str = "",
     part: str = "",
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse ``uusi väliotsikko N §:n edelle`` after ``uusi`` has been consumed."""
     saved = s.save()
 
@@ -2152,7 +2153,7 @@ def _trailing_heading_placement_arm(
     *,
     chapter: str = "",
     part: str = "",
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse a target-first ``<num_list> §:n edelle uusi väliotsikko`` arm.
 
     Unlike ``_heading_placement_after_uusi`` (which parses the ``uusi``-first
@@ -2208,7 +2209,7 @@ def _trailing_heading_placement_arm(
 
 def _postfix_chapter_section_inserts(
     s: Stream, part: str = ""
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse a list of ``<num> § lukuun <chap>`` postfix-chapter insert arms.
 
     After ``lisätään ... uusi`` the new section can carry its destination
@@ -2228,7 +2229,7 @@ def _postfix_chapter_section_inserts(
     """
     saved = s.save()
 
-    def _arm() -> Optional[list[tuple[str, str]]]:
+    def _arm() -> list[tuple[str, str]] | None:
         """Parse one arm; return [(section_label, chapter_label), ...] or None.
 
         An arm is a (possibly coordinated) section list sharing one postfix
@@ -2245,7 +2246,7 @@ def _postfix_chapter_section_inserts(
             return None
         s.pos += 1  # consume §
         t = s.peek()
-        chap: Optional[str] = None
+        chap: str | None = None
         # Shape A: § lukuun N  (LUKU:ILL precedes its number)
         if t and t.cat == "LUKU" and t.case == "ILL":
             s.pos += 1
@@ -2300,7 +2301,7 @@ def _postfix_chapter_section_inserts(
     ]
 
 
-def _insertion(s: Stream, verb: SourceVerb, chapter: str, part: str = "") -> Optional[list[SurfaceNode]]:
+def _insertion(s: Stream, verb: SourceVerb, chapter: str, part: str = "") -> list[SurfaceNode] | None:
     """Parse all insertion patterns. Returns SurfaceNode list."""
     saved = s.save()
 
@@ -2975,7 +2976,7 @@ def _target(
     part: str = "",
     *,
     started_with_citation_span_hint: bool = False,
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Try each target rule in priority order. Returns SurfaceNode list."""
     saved_top = s.save()
 
@@ -3602,7 +3603,7 @@ def _consume_including_preceding_heading_target(
     chapter: str,
     *,
     part: str = "",
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Consume ``mukaanluettuna N §:n edellä olevan väliotsikon`` as a heading target.
 
     Historical Finnish amendment formulae can attach a named preceding-heading
@@ -3789,7 +3790,7 @@ def _lukuun_ottamatta_exception(
     verb: SourceVerb,
     chapter: str,
     part: str = "",
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse 'lukuun ottamatta (kuitenkaan)? <section_ref>' exception clause.
 
     Finnish amendment clauses use "lukuun ottamatta (kuitenkaan)?" to exclude
@@ -3900,7 +3901,7 @@ def _parse_anaphoric_determiner_insert(
     chapter: str,
     part: str,
     all_nodes: list[SurfaceNode],
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Resolve an anaphoric-determiner insert arm against the last target.
 
     Handles continuation arms whose target is named only by an anaphoric
@@ -4017,7 +4018,7 @@ def _current_section_renumber_tail(
     verb: SourceVerb,
     chapter: str,
     part: str = "",
-) -> Optional[list[SurfaceNode]]:
+) -> list[SurfaceNode] | None:
     """Parse SIIRTAA ``nykyinen N § uudeksi M §:ksi`` section relabel tails."""
     if verb != SourceVerb.SIIRTAA:
         return None
@@ -4887,7 +4888,7 @@ def _extract_section_context_from_nodes(
 
 def _parse_relabel_from_context(
     s: Stream,
-) -> Optional[SurfaceRelabelFromContext]:
+) -> SurfaceRelabelFromContext | None:
     """Parse a context-dependent section relabel pattern.
 
     Shape: ``joka siirretään [7 luvun] 61 §:ksi``
@@ -4921,7 +4922,7 @@ def _parse_relabel_from_context(
 
 def _parse_cross_verb_move_tail(
     s: Stream,
-) -> Optional[SurfaceCrossVerbMoveTail]:
+) -> SurfaceCrossVerbMoveTail | None:
     """Parse a cross-verb-group move retarget pattern.
 
     Shape: ``siirretään muutettu 85 b § 9 lukuun``

@@ -30,7 +30,7 @@ viewer/data/fi-301-2004 (the time-lens pack). Not wired into ci.sh (needs
 Playwright); run it manually after a viewer change.
 """
 
-from typing_extensions import override
+from typing import override
 import glob
 import importlib
 import os

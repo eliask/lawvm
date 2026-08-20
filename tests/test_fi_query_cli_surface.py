@@ -10,7 +10,7 @@ Per AGENTS.md §15: each subcommand needs:
 These tests use in-memory DuckDB fixtures (no real parquet files needed).
 """
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 import csv
 import io

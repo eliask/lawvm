@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from lxml import etree as ET
 from dataclasses import dataclass, replace
-from typing import Any, Optional, Protocol, Sequence
+from typing import Any, Protocol
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -111,7 +112,7 @@ _MIXED_BODY_HEADING_SPLIT_RULE_ID = (
 
 class _SingleLoweringResult(Protocol):
     handled: bool
-    op: Optional[LegalOperation]
+    op: LegalOperation | None
 
 
 class _BatchLoweringResult(Protocol):
@@ -122,8 +123,8 @@ class _BatchLoweringResult(Protocol):
 
 
 def _sole_source_amendment_payload(
-    extracted_el: Optional[ET._Element],
-) -> Optional[ET._Element]:
+    extracted_el: ET._Element | None,
+) -> ET._Element | None:
     """Return one source-owned amendment payload nested in a provision.
 
     The source-selection waist normally exposes the provision element (for
@@ -167,7 +168,7 @@ def _extend_handled_lowering_ops(
 
 @dataclass(frozen=True)
 class _ChainedInsertAnchorState:
-    preceding_eid: Optional[str] = None
+    preceding_eid: str | None = None
     preceding_eid_source: str = "effect_comments_after_clause"
 
 
@@ -182,11 +183,11 @@ class _EffectTargetLoweringInput:
     targets_str: list[str]
     original_targets_str: list[str]
     label_changing_substitutions: tuple[UKSourceLabelChangingSubstitution, ...]
-    replacement_leaf_override: Optional[str]
-    replacement_leaf_kind: Optional[str]
-    source_parent_substitution_range_payload: Optional[dict[str, Any]]
-    source_parent_at_end_added_payload: Optional[dict[str, Any]]
-    source_replaced_sibling_count: Optional[int]
+    replacement_leaf_override: str | None
+    replacement_leaf_kind: str | None
+    source_parent_substitution_range_payload: dict[str, Any] | None
+    source_parent_at_end_added_payload: dict[str, Any] | None
+    source_replaced_sibling_count: int | None
     mixed_heading_source_ref_by_target: dict[str, str]
     use_metadata_fallback: bool
     allow_payload_identity_synthesis: bool
@@ -194,13 +195,13 @@ class _EffectTargetLoweringInput:
     existing_ops_count: int
     effect_witness: UKEffectWitness
     extraction_witness: UKProvisionExtractionWitness
-    extracted_el: Optional[ET._Element]
-    payload_extracted_el: Optional[ET._Element]
-    extracted_text: Optional[str]
-    lowering_extracted_text: Optional[str]
-    source_root: Optional[ET._Element]
+    extracted_el: ET._Element | None
+    payload_extracted_el: ET._Element | None
+    extracted_text: str | None
+    lowering_extracted_text: str | None
+    source_root: ET._Element | None
     chained_insert_anchor: _ChainedInsertAnchorState
-    lowering_rejections_out: Optional[list[dict[str, Any]]]
+    lowering_rejections_out: list[dict[str, Any]] | None
     structured_crossheading_op_built: bool = False
     # True when the affecting Act's XML was a PDF-only metadata stub (no
     # extractable body); routes a resulting missing-payload rejection to the
@@ -842,13 +843,13 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         return unchanged
 
     curr_action = action
-    fragment_subs: Optional[list[dict[str, str]]] = None
+    fragment_subs: list[dict[str, str]] | None = None
     # Text-level fields (populated for text_replace / text_repeal ops)
-    op_text_match: Optional[str] = None
-    op_text_replacement: Optional[str] = None
+    op_text_match: str | None = None
+    op_text_replacement: str | None = None
     op_text_occurrence: int = 0
     op_text_end_occurrence: int = 0
-    source_definition_fragment_base_target: Optional[LegalAddress] = None
+    source_definition_fragment_base_target: LegalAddress | None = None
     if source_definition_text_fragments:
         curr_action = "text_replace"
         content_ir = None
@@ -966,7 +967,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     # also supplies a concrete anchor eId derived from the numeric-stem sibling.
     # Thread it forward so finalize_uk_target_operation uses the correct anchor.
     if substitution_insert_normalization.anchor_preceding_eid is not None:
-        chained_insert_anchor_override: Optional[_ChainedInsertAnchorState] = (
+        chained_insert_anchor_override: _ChainedInsertAnchorState | None = (
             _ChainedInsertAnchorState(
                 preceding_eid=substitution_insert_normalization.anchor_preceding_eid,
                 preceding_eid_source=substitution_insert_normalization.anchor_preceding_eid_source,

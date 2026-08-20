@@ -17,7 +17,7 @@ authorizations_supplied_count) flows through ``extra_detail``.
 """
 from __future__ import annotations
 
-from typing import Iterable, Iterator, Optional
+from collections.abc import Iterable, Iterator
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRStatute
@@ -53,9 +53,9 @@ _PROBE_SPEC = ProbeSpec(
 
 
 def probe_uk_overlay_authorization(
-    replayed: Optional[IRStatute],
+    replayed: IRStatute | None,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     authorizations: Iterable[ExecutionAuthorization] = (),
     source_statute: str = "",
 ) -> list[Finding]:

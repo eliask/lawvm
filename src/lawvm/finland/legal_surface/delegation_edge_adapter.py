@@ -48,7 +48,6 @@ extractor's ``quote`` convention so the surrounding-context field is unchanged.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from typing import List, Optional
 
 from lawvm.finland.delegation import (
     NS,
@@ -67,7 +66,7 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 def _scan_units(
     root: ET.Element[str],
-) -> List[tuple[ET.Element[str], str, str]]:
+) -> list[tuple[ET.Element[str], str, str]]:
     """The (element, section_num, eid) scan units — IDENTICAL walk to the regex.
 
     Mirrors :func:`lawvm.finland.delegation.extract_delegations`: prefer the
@@ -77,7 +76,7 @@ def _scan_units(
     so an edge built from a unit here is key-comparable to the regex edge from the
     same unit.
     """
-    units: List[tuple[ET.Element[str], str, str]] = []
+    units: list[tuple[ET.Element[str], str, str]] = []
     sections = root.findall(f".//{NS}section") + root.findall(f".//{NS}article")
     if not sections:
         body = root.find(f".//{NS}body")
@@ -101,8 +100,8 @@ def extract_delegations_canonical(
     xml_bytes: bytes,
     statute_id: str,
     *,
-    diagnostics_out: Optional[list[DelegationDiagnostic]] = None,
-) -> List[DelegationEdge]:
+    diagnostics_out: list[DelegationDiagnostic] | None = None,
+) -> list[DelegationEdge]:
     """Canonical forward-grant extractor producing production ``DelegationEdge``s.
 
     Drop-in replacement for :func:`lawvm.finland.delegation.extract_delegations`
@@ -131,7 +130,7 @@ def extract_delegations_canonical(
         )
         return []
 
-    edges: List[DelegationEdge] = []
+    edges: list[DelegationEdge] = []
     for elem, sec_num, unit_eid in _scan_units(root):
         unit_text = _elem_text_norm(elem)
         if not unit_text:
@@ -172,7 +171,7 @@ def extract_delegations_canonical(
 
 
 def _record_residuals(
-    diagnostics_out: Optional[list[DelegationDiagnostic]],
+    diagnostics_out: list[DelegationDiagnostic] | None,
     *,
     scan: DelegationGrantScan,
     statute_id: str,

@@ -38,7 +38,8 @@ import sys
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence, assert_never
+from typing import TYPE_CHECKING, Any, assert_never
+from collections.abc import Iterable, Mapping, Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchUnitResult

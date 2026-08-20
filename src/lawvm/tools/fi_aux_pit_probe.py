@@ -32,7 +32,8 @@ import datetime as dt
 import sys
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Iterable, Optional
+from typing import Any
+from collections.abc import Iterable
 
 import lxml.etree as etree
 
@@ -51,12 +52,12 @@ class SnapshotPlan:
     sid: str
     version_tag: str
     amendment_id: str
-    as_of: Optional[dt.date]
-    date_consolidated: Optional[dt.date]
+    as_of: dt.date | None
+    date_consolidated: dt.date | None
     reason: str = ""  # non-empty ⇒ snapshot could not be placed (skipped)
 
 
-def _amendment_as_of_date(archive: Any, amendment_id: str) -> Optional[dt.date]:
+def _amendment_as_of_date(archive: Any, amendment_id: str) -> dt.date | None:
     """As-of date for a snapshot's embedded amendment.
 
     Mirrors ``consolidated_store._is_self_comparable_with_tolerance`` exactly:
@@ -132,7 +133,7 @@ class SnapshotScore:
     sid: str
     version_tag: str
     amendment_id: str
-    as_of: Optional[dt.date]
+    as_of: dt.date | None
     struct_sim: float           # in [0,1]; -1.0 if oracle absent / not scored
     n_sections: int             # non-editorial section count (denominator)
     n_penalized: int

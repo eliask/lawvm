@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Optional, Tuple
+from typing import ClassVar
 
 # Plausible Finnish statute year window. Finland's statute corpus starts in the
 # 1734 lawbook era; the upper bound is a generous guard against typos.
@@ -87,7 +87,7 @@ def _is_plausible_year(token: str) -> bool:
     )
 
 
-def split_year_num(statute_id: str) -> Optional[Tuple[str, str]]:
+def split_year_num(statute_id: str) -> tuple[str, str] | None:
     """Return ``(year, num)`` for a ``year/num`` or ``num/year`` id, else ``None``.
 
     Disambiguates by which component is a plausible 4-digit year

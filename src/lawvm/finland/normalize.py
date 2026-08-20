@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
 from functools import lru_cache
-from typing import List, Optional, Set, Tuple, cast
+from typing import cast
 
 import lxml.etree as etree
 
@@ -130,7 +130,7 @@ _INSERT_ITEM_FALLBACK_RE = re.compile(
 
 @dataclass(frozen=True)
 class FallbackParseResult:
-    ops: List[AmendmentOp]
+    ops: list[AmendmentOp]
     regex_recognition_coverage: tuple[RegexRecognitionCoverage, ...] = ()
 
 
@@ -193,7 +193,7 @@ def _normalize_target_view(op: AmendmentOp) -> _NormalizeTargetView:
 # ---------------------------------------------------------------------------
 
 
-def _extract_grouped_container_targets(johto: str, noun: str) -> Set[str]:
+def _extract_grouped_container_targets(johto: str, noun: str) -> set[str]:
     """Extract coordinated bare-number refs that inherit a trailing container noun.
 
     Motivating example from `1998/745` / `2012/475`:
@@ -202,7 +202,7 @@ def _extract_grouped_container_targets(johto: str, noun: str) -> Set[str]:
     the visible `luku` token.
     """
     text = _RE_WHITESPACE.sub(" ", johto or "").replace("\xa0", " ")
-    labels: Set[str] = set()
+    labels: set[str] = set()
     # lawvm-regex: owning_parser N-container coordinated bare-number container-noun inheritance over passed-in johto (label-interpolated dynamic pattern, left inline per §1.11); part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
     # Per AGENTS.md §2.4/§2.7: ``re.finditer(rf"...\b{noun}\b", text)`` per
     # call compilations dominated compile cost across many provisions.  The set
@@ -242,9 +242,9 @@ TYPE_CODES = {"P", "L", "O"}
 _SECTION_TOKEN_RE = re.compile(r"\d+(?:\s*[a-z](?![a-z]))?", flags=re.I)
 
 
-def _expand_spaced_insert_label_list_ir(text: str) -> List[str]:
+def _expand_spaced_insert_label_list_ir(text: str) -> list[str]:
     """Expand numeric and same-base letter-suffix ranges from a johtolause label list."""
-    labels: List[str] = []
+    labels: list[str] = []
     for token in _RE_COMMA_OR_JA_ALT.split(text):
         token = token.strip().lower()
         if not token:
@@ -334,15 +334,15 @@ def _sec1_fallback_peg_skip_required(
     return not has_non_repeal_ops
 
 
-def _extract_insert_subsection_ops_fallback(cleaned: str) -> List[AmendmentOp]:
+def _extract_insert_subsection_ops_fallback(cleaned: str) -> list[AmendmentOp]:
     """Recover explicit ``§:ään uusi N momentti`` inserts from long johtolause.
 
     FALLBACK: Compensates for PEG3 missing subsection inserts in complex
     ``sellaisena kuin`` clauses.  Remove when PEG3 handles all
     ``§:ään ... uusi N momentti`` patterns — verify with bench.
     """
-    ops: List[AmendmentOp] = []
-    seen: Set[Tuple[str, int]] = set()
+    ops: list[AmendmentOp] = []
+    seen: set[tuple[str, int]] = set()
     # Body capture bounded to .{0,400}? per AGENTS.md §2.4 (same fix as
     # _INSERT_SUBSECTION_FALLBACK_RE above; this inline form is the
     # third-in-family instance so the rule-of-three applies — keep it in lock-step).
@@ -437,15 +437,15 @@ def _extract_insert_subsection_ops_fallback_with_coverage(
     return FallbackParseResult(ops=ops, regex_recognition_coverage=tuple(coverage_rows))
 
 
-def _extract_insert_item_ops_fallback(cleaned: str) -> List[AmendmentOp]:
+def _extract_insert_item_ops_fallback(cleaned: str) -> list[AmendmentOp]:
     """Recover explicit ``§:n N momenttiin uusi K kohta`` inserts from long johtolause.
 
     FALLBACK: Compensates for PEG3 missing item inserts inside mixed
     ``muutetaan ..., lisätään ...`` clause families with ``sellaisena kuin``
     provenance spans. Remove when PEG3 handles these mixed clauses natively.
     """
-    ops: List[AmendmentOp] = []
-    seen: Set[Tuple[str, int, str]] = set()
+    ops: list[AmendmentOp] = []
+    seen: set[tuple[str, int, str]] = set()
     # lawvm-regex: owning_parser N-insert-fallback item insert recognizer over passed-in johto; gated by allows_target_guessing; part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
     for m in _INSERT_ITEM_FALLBACK_RE.finditer(cleaned):
         sec = m.group(1)
@@ -535,7 +535,7 @@ def _extract_insert_item_ops_fallback_with_coverage(
     return FallbackParseResult(ops=ops, regex_recognition_coverage=tuple(coverage_rows))
 
 
-def _prune_shadowed_parent_subsection_insert_fallbacks(ops: List[AmendmentOp]) -> List[AmendmentOp]:
+def _prune_shadowed_parent_subsection_insert_fallbacks(ops: list[AmendmentOp]) -> list[AmendmentOp]:
     """Drop coarse fallback subsection inserts shadowed by explicit item inserts."""
     explicit_item_targets = {
         (
@@ -556,7 +556,7 @@ def _prune_shadowed_parent_subsection_insert_fallbacks(ops: List[AmendmentOp]) -
     }
     if not explicit_item_targets:
         return ops
-    pruned: List[AmendmentOp] = []
+    pruned: list[AmendmentOp] = []
     for op in ops:
         selector = op.target_selector
         target_section = selector.relative_path[0]
@@ -722,7 +722,7 @@ def _regex_label_clause_ignored_spans(
     return ignored_spans
 
 
-def _extract_insert_container_ops_fallback(cleaned: str) -> List[AmendmentOp]:
+def _extract_insert_container_ops_fallback(cleaned: str) -> list[AmendmentOp]:
     """Recover bounded container insert fallbacks.
 
     FALLBACK: Compensates for the new parser dropping chapter-scoped section
@@ -732,9 +732,9 @@ def _extract_insert_container_ops_fallback(cleaned: str) -> List[AmendmentOp]:
     insertion after surface parsing has declined. Root-level chapter and
     combined ``lakiin uusi N luku [ja M §]`` lanes remain parser-owned.
     """
-    ops: List[AmendmentOp] = []
-    seen_sections: Set[Tuple[str, str]] = set()
-    seen_parts: Set[str] = set()
+    ops: list[AmendmentOp] = []
+    seen_sections: set[tuple[str, str]] = set()
+    seen_parts: set[str] = set()
 
     # lawvm-regex: owning_parser N-insert-fallback root-part insert recognizer over passed-in johto; gated by allows_target_guessing; part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
     for m in _INSERT_ROOT_PART_FALLBACK_RE.finditer(cleaned):
@@ -779,8 +779,8 @@ def _extract_insert_container_ops_fallback_with_coverage(
     ops = _extract_insert_container_ops_fallback(cleaned)
     coverage_rows: list[RegexRecognitionCoverage] = []
     source_hash = regex_source_text_hash(cleaned)
-    seen_sections: Set[Tuple[str, str]] = set()
-    seen_parts: Set[str] = set()
+    seen_sections: set[tuple[str, str]] = set()
+    seen_parts: set[str] = set()
 
     # lawvm-regex: owning_parser N-insert-fallback root-part coverage-row builder (same recognizer); part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
     for m in _INSERT_ROOT_PART_FALLBACK_RE.finditer(cleaned):
@@ -845,7 +845,7 @@ def _extract_insert_container_ops_fallback_with_coverage(
 def _extract_root_replace_ops_from_body_fallback(
     johto: str,
     muutos_tree: etree._Element,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Recover whole-section replaces from generic ``muutetaan ..., seuraavasti:`` johtolause.
 
     Some amendment acts restate a small decision almost in full and use only a
@@ -880,7 +880,7 @@ def _extract_root_replace_ops_from_body_fallback(
     if body.find(".//{*}chapter") is not None or body.find(".//{*}part") is not None:
         return []
 
-    ops: List[AmendmentOp] = []
+    ops: list[AmendmentOp] = []
     for sec in direct_sections:
         num_el = sec.find("{*}num")
         if num_el is None or not (num_el.text or "").strip():
@@ -897,7 +897,7 @@ def _extract_root_replace_ops_from_body_fallback(
 # ---------------------------------------------------------------------------
 
 
-def _op_signature(op: AmendmentOp) -> Tuple[object, ...]:
+def _op_signature(op: AmendmentOp) -> tuple[object, ...]:
     target = _normalize_target_view(op)
     return (
         op.op_type,
@@ -931,23 +931,23 @@ def _same_root_insert_target(lhs: AmendmentOp, rhs: AmendmentOp) -> bool:
     )
 
 
-def _dedupe_fallback_ops_ir(ops: List[AmendmentOp]) -> List[AmendmentOp]:
-    deduped: List[AmendmentOp] = []
-    seen: Set[
-        Tuple[
+def _dedupe_fallback_ops_ir(ops: list[AmendmentOp]) -> list[AmendmentOp]:
+    deduped: list[AmendmentOp] = []
+    seen: set[
+        tuple[
             str,
             str,
             str,
-            Optional[int],
-            Optional[str],
-            Optional[str],
-            Optional[str],
-            Optional[str],
-            Optional[str],
+            int | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
         ]
     ] = set()
     for op in ops:
-        destination_label: Optional[str] = None
+        destination_label: str | None = None
         if op.lo is not None and op.lo.destination is not None:
             dest_path = tuple(op.lo.destination.path)
             if dest_path:
@@ -971,7 +971,7 @@ def _dedupe_fallback_ops_ir(ops: List[AmendmentOp]) -> List[AmendmentOp]:
     return deduped
 
 
-def _extract_replace_ops_from_muutetaan_tail(cleaned: str) -> List[AmendmentOp]:
+def _extract_replace_ops_from_muutetaan_tail(cleaned: str) -> list[AmendmentOp]:
     """Recover explicit REPLACE refs from a trailing `muutetaan ..., seuraavasti` clause.
 
     This is intentionally narrower than the broad fallback parser: it only looks
@@ -995,7 +995,7 @@ def _extract_replace_ops_from_muutetaan_tail(cleaned: str) -> List[AmendmentOp]:
     if re.search(r"\b(luku|osa|kohta|otsikko|johd|johdantokappale)\b", tail, flags=re.I):
         return []
 
-    refs: List[Tuple[str, Optional[str]]] = []
+    refs: list[tuple[str, str | None]] = []
     refs.extend(
         (_RE_WHITESPACE.sub("", sec), mom)
         # lawvm-regex: owning_parser N-tail-replace subsection ref recognizer; part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
@@ -1036,8 +1036,8 @@ def _extract_replace_ops_from_muutetaan_tail(cleaned: str) -> List[AmendmentOp]:
     return _dedupe_fallback_ops_ir(ops)
 
 
-def _expand_numeric_section_list_ir(text: str) -> List[str]:
-    labels: List[str] = []
+def _expand_numeric_section_list_ir(text: str) -> list[str]:
+    labels: list[str] = []
     for token in _RE_COMMA_OR_JA_ALT.split(text):
         token = token.strip()
         if not token:
@@ -1060,7 +1060,7 @@ def _expand_numeric_section_list_ir(text: str) -> List[str]:
 # ---------------------------------------------------------------------------
 
 
-def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
+def parse_ops_fallback_heuristic(johto: str) -> list[AmendmentOp]:
     """Deterministic rank-3 fallback for simple johtolause patterns (RETAINED).
 
     Gated by ``allows_target_guessing`` and fired by
@@ -1089,7 +1089,7 @@ def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
     ):
         # lawvm-regex: owning_parser N-fallback-heuristic verb-clause splitter; part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
         verb_matches = list(re.finditer(r"\b(kumotaan|muutetaan)\b", cleaned))
-        split_ops: List[AmendmentOp] = []
+        split_ops: list[AmendmentOp] = []
         for i, match in enumerate(verb_matches):
             start = match.start()
             end = verb_matches[i + 1].start() if i + 1 < len(verb_matches) else len(cleaned)
@@ -1107,7 +1107,7 @@ def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
         insert_subsection_ops + insert_item_ops + insert_container_ops
     )
 
-    repeal_range_ops: List[AmendmentOp] = []
+    repeal_range_ops: list[AmendmentOp] = []
     # lawvm-regex: owning_parser N-fallback-heuristic repeal-range op-minter over passed-in johto; gated by allows_target_guessing; part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
     for sec, start, end in re.findall(
         r"(\d+\s*[a-z]?)\s*§\s*:n\s*(\d+)\s*[–—―-]\s*(\d+)\s+moment(?:ti|in)",
@@ -1140,7 +1140,7 @@ def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
     # Remove cited statute numbers like "(64/2015)" so target extraction focuses on
     # the amended provision reference that follows the citation.
     cleaned = re.sub(r"\(\s*\d+/\d+\s*\)", " ", cleaned)
-    op_type: Optional[OpType] = None
+    op_type: OpType | None = None
     _KW_TO_OP: tuple[tuple[str, OpType], ...] = (
         ("muutetaan", OpType.REPLACE),
         ("muuttaa", OpType.REPLACE),
@@ -1157,7 +1157,7 @@ def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
             break
     if op_type is None:
         return repeal_range_ops if pure_repeal_range_clause else fallback_insert_ops
-    refs: List[Tuple[str, Optional[str]]] = []
+    refs: list[tuple[str, str | None]] = []
     refs.extend(
         (sec, mom)
         # lawvm-regex: owning_parser N-fallback-heuristic subsection-target recognizer; part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
@@ -1321,7 +1321,7 @@ def parse_ops_fallback_heuristic_with_coverage(
     )
 
 
-def parse_ops_title_fallback(title: str) -> List[AmendmentOp]:
+def parse_ops_title_fallback(title: str) -> list[AmendmentOp]:
     """Recover narrow title-only amendment semantics when the body yields no ops (RETAINED).
 
     Motivating statute: `1998/745` amendment `2005/636`, whose operative effect is
@@ -1341,7 +1341,7 @@ def parse_ops_title_fallback(title: str) -> List[AmendmentOp]:
     if not cleaned:
         return []
 
-    ops: List[AmendmentOp] = []
+    ops: list[AmendmentOp] = []
 
     # lawvm-regex: owning_parser N-title-fallback chapter-repeal title op-minter; part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)
     for chapter in re.findall(r"(\d+[a-z]?)\s+luvun\s+kumoamisesta", cleaned, flags=re.I):
@@ -1361,8 +1361,8 @@ def parse_ops_title_fallback(title: str) -> List[AmendmentOp]:
             )
         )
 
-    deduped: List[AmendmentOp] = []
-    seen: Set[Tuple[str, str, str]] = set()
+    deduped: list[AmendmentOp] = []
+    seen: set[tuple[str, str, str]] = set()
     for op in ops:
         target = _normalize_target_view(op)
         key = (

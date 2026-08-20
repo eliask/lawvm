@@ -31,7 +31,6 @@ high-assurance compiler must avoid.
 
 from __future__ import annotations
 
-from typing import Optional
 
 __all__ = ["roman_to_arabic", "arabic_to_roman"]
 
@@ -82,7 +81,7 @@ def arabic_to_roman(value: int) -> str:
     return "".join(out)
 
 
-def roman_to_arabic(token: str) -> Optional[int]:
+def roman_to_arabic(token: str) -> int | None:
     """Convert a Roman numeral token to its integer value.
 
     Returns ``None`` for the empty string, for tokens containing

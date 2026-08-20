@@ -43,7 +43,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Any
 
 from lawvm.core.source_document.extraction import (
     SourceManifestation,
@@ -72,7 +72,7 @@ class StructPageResult:
 
     build: "StructBuildResult"
     raw_content: str
-    images: Tuple["EmbeddedImage", ...] = ()
+    images: tuple["EmbeddedImage", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -487,7 +487,7 @@ class VisionPageProducer:
         self,
         *,
         base_url: str = DEFAULT_BASE_URL,
-        model: Optional[str] = None,
+        model: str | None = None,
         scale: float = 2.0,
         temperature: float = 0.0,
         max_tokens: int = 4096,
@@ -527,7 +527,7 @@ class VisionPageProducer:
         return "unresolved-vision-model"
 
     def _render_page_png(
-        self, pdf_bytes: bytes, page_num: int, *, scale: Optional[float] = None
+        self, pdf_bytes: bytes, page_num: int, *, scale: float | None = None
     ) -> bytes:
         import importlib
 
@@ -557,7 +557,7 @@ class VisionPageProducer:
             finally:
                 doc.close()
 
-    def _post_chat(self, payload: Dict[str, Any], *, page_num: int) -> str:
+    def _post_chat(self, payload: dict[str, Any], *, page_num: int) -> str:
         """POST a chat payload; return content. Raise on truncation / transport error."""
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
@@ -969,7 +969,7 @@ class VisionPageProducer:
     def _chat_tiled(
         self,
         thumb_b64: str,
-        crops_b64: "Tuple[str, ...]",
+        crops_b64: "tuple[str, ...]",
         *,
         page_num: int,
         total_expected: int,
@@ -1027,11 +1027,11 @@ class VisionPageProducer:
         self,
         manifestation: SourceManifestation,
         page_num: int,
-        regions: "Tuple[Tuple[BBox, int], ...]",
+        regions: "tuple[tuple[BBox, int], ...]",
         *,
         thumbnail_scale: float = 0.5,
         crop_dpi: int = 300,
-    ) -> "Tuple[str, ...]":
+    ) -> "tuple[str, ...]":
         """Batched "thumbnail + tiles" read of a SCANNED page (§9) → per-region text.
 
         Renders ONE low-res whole-page thumbnail (``thumbnail_scale``) plus one
@@ -1073,7 +1073,7 @@ class VisionPageProducer:
         return _parse_tiled_regions(raw, len(regions), page_num=page_num)
 
 
-def _parse_tiled_regions(content: str, n_regions: int, *, page_num: int) -> "Tuple[str, ...]":
+def _parse_tiled_regions(content: str, n_regions: int, *, page_num: int) -> "tuple[str, ...]":
     """Split a batched tiled reply into its ``n_regions`` per-region transcriptions.
 
     The reply is one labelled block per region (``I1`` … ``IN`` on their own lines,
@@ -1115,7 +1115,7 @@ def _parse_tiled_regions(content: str, n_regions: int, *, page_num: int) -> "Tup
     return tuple(out)
 
 
-def render_simulacrum_as_numbered_lines(nodes: "Tuple[object, ...]") -> str:
+def render_simulacrum_as_numbered_lines(nodes: "tuple[object, ...]") -> str:
     """Render a resolved page forest back to numbered ``[N] text`` lines (Decision 10).
 
     The convergence loop shows the model its OWN current reconstruction as numbered

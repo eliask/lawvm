@@ -18,7 +18,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Literal, Mapping, Sequence
+from typing import Literal
+from collections.abc import Mapping, Sequence
 
 from lawvm.api.document_projection import (
     DOCUMENT_NON_COORDINATE_KINDS,

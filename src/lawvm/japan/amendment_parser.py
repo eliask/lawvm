@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 import hashlib
 import re
-from typing import FrozenSet, Literal
+from typing import Literal
 
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.japan.amendment_ast import (
@@ -47,7 +47,7 @@ from lawvm.japan.amendment_ast import (
 from lawvm.japan.house_text import JPHouseManifestation, JPHouseSourceUnit
 
 
-ALL_JAPAN_AMENDMENT_FAMILIES: FrozenSet[str] = frozenset(
+ALL_JAPAN_AMENDMENT_FAMILIES: frozenset[str] = frozenset(
     {
         "exact_quote",
         "insert",
@@ -763,7 +763,7 @@ def _parse_exact_quote_canonical(
 def parse_japanese_amendments(
     manifestation: JPHouseManifestation,
     *,
-    allowed_families: FrozenSet[str] = ALL_JAPAN_AMENDMENT_FAMILIES,
+    allowed_families: frozenset[str] = ALL_JAPAN_AMENDMENT_FAMILIES,
 ) -> StageResult[JPAmendmentParse]:
     """Recognize supported ``改め文`` families in one source pass.
 

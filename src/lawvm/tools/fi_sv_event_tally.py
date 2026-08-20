@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 from collections.abc import Collection
-from typing import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.contracts import WireValue

@@ -8,7 +8,6 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 from lawvm.core.assessment_bundle import Occurrence, ReferenceExact
 from lawvm.finland import he_seqA_slice as slice_mod
@@ -67,7 +66,7 @@ class RxAuditPacketFailure:
 
     stage: str
     detail: str
-    page_index: Optional[int] = None
+    page_index: int | None = None
     rule_id: str = "lawvm_fi_he_rx_audit_packet_failure"
 
     def __post_init__(self) -> None:
@@ -137,9 +136,9 @@ class ProvisionLocation:
 
     page_index: int
     granularity: str
-    top_fraction: Optional[float]
-    bottom_fraction: Optional[float]
-    also_page_index: Optional[int]
+    top_fraction: float | None
+    bottom_fraction: float | None
+    also_page_index: int | None
 
 
 def _payload_anchors(payload: str, min_len: int = 10) -> list[str]:
@@ -188,7 +187,7 @@ def _locate_provision(
     payload: str,
     dpi: int,
     *,
-    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
+    failure_sink: list[RxAuditPacketFailure] | None = None,
 ) -> ProvisionLocation:
     """Locate a provision body in the PDF via the pdfium text-layer geometry (derivation only).
 
@@ -213,7 +212,7 @@ def _locate_provision(
         raise RxAuditPacketError("provision body could not be located on any PDF page")
     # Best-effort second page: if the located page misses many anchors that the NEXT page carries,
     # the body straddles the boundary — offer the next page too (full-page granularity for it).
-    also_index: Optional[int] = None
+    also_index: int | None = None
     if anchors and page_index + 1 < len(page_texts):
         here = sum(1 for a in anchors if a in page_texts[page_index])
         nxt = sum(1 for a in anchors if a in page_texts[page_index + 1])
@@ -234,10 +233,10 @@ def _locate_provision(
 
 def _frozen_source_region(
     pdf_bytes: bytes,
-    source_occ: Optional[Occurrence],
+    source_occ: Occurrence | None,
     dpi: int,
     *,
-    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
+    failure_sink: list[RxAuditPacketFailure] | None = None,
 ) -> ProvisionLocation:
     """Locate the Stage-A crop band from the FROZEN SOURCE occurrence ALONE (task #57).
 
@@ -270,7 +269,7 @@ def _select_source_crop_location(
     pdf_bytes: bytes,
     dpi: int,
     *,
-    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
+    failure_sink: list[RxAuditPacketFailure] | None = None,
 ) -> ProvisionLocation:
     """The Stage-A crop locus for a matched unit — bound to its FROZEN SOURCE occurrence (task #57).
 
@@ -289,8 +288,8 @@ def _band_fractions(
     page_index: int,
     anchors: list[str],
     *,
-    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
-) -> tuple[Optional[float], Optional[float], str]:
+    failure_sink: list[RxAuditPacketFailure] | None = None,
+) -> tuple[float | None, float | None, str]:
     """The provision band's page-top fractions from pdfium char boxes (best-effort geometry).
 
     Returns ``(top_fraction, bottom_fraction, granularity)``. Falls back to ``(None, None,
@@ -349,7 +348,7 @@ def _render_poppler(
     page_1based: int,
     dpi: int,
     *,
-    crop: Optional[tuple[int, int, int, int]] = None,
+    crop: tuple[int, int, int, int] | None = None,
 ) -> bytes:
     """Rasterize one page (or a crop band) to PNG bytes with poppler ``pdftocairo`` (independent renderer).
 
@@ -384,7 +383,7 @@ def _page_size_pts(
     pdf_bytes: bytes,
     page_index: int,
     *,
-    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
+    failure_sink: list[RxAuditPacketFailure] | None = None,
 ) -> tuple[float, float]:
     """(width_pts, height_pts) of a page (0.0, 0.0 if the backend is unavailable)."""
     try:
@@ -418,7 +417,7 @@ def _render_cell_images(
     loc: ProvisionLocation,
     dpi: int,
     *,
-    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
+    failure_sink: list[RxAuditPacketFailure] | None = None,
 ) -> list[RenderedImage]:
     """Render the poppler witness images for one cell: the covering page(s) + a best-effort band crop."""
     images: list[RenderedImage] = []

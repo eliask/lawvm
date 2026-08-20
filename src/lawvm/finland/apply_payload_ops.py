@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 from itertools import pairwise
-from typing import List, Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -39,7 +38,7 @@ _LEADING_NUMERIC_ITEM_RE = re.compile(r"^(\d+[a-z]?)\s*\)")
 _MAX_SHARED_TAIL_RECOVERY_FRAGMENTS = 4
 
 
-def _has_consecutive_numeric_labels(labels: List[str]) -> bool:
+def _has_consecutive_numeric_labels(labels: list[str]) -> bool:
     """Return True when labels contain at least two consecutive numeric items."""
     if len(labels) < 2:
         return False
@@ -67,9 +66,9 @@ def _is_plain_intro_only_subsection(sub: IRNode) -> bool:
 
 def _find_amend_paragraph(
     item_norm: str,
-    amend_sub: Optional[IRNode],
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    amend_sub: IRNode | None,
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     """Find a paragraph with matching label in the amendment subsection or muutos tree."""
 
     def _strip_leading_item_marker(text: str) -> str:
@@ -117,7 +116,7 @@ def _find_amend_paragraph(
             item_norm,
         )
 
-    def _leading_item_label(p: IRNode) -> Optional[str]:
+    def _leading_item_label(p: IRNode) -> str | None:
         for ch in p.children:
             if ch.kind in (IRNodeKind.INTRO, IRNodeKind.CONTENT) and ch.text:
                 text = ch.text.lstrip()
@@ -128,7 +127,7 @@ def _find_amend_paragraph(
                     return normalized_label_key(m.group(1))
         return None
 
-    def _paragraph_with_explicit_item_label(container: IRNode) -> Optional[IRNode]:
+    def _paragraph_with_explicit_item_label(container: IRNode) -> IRNode | None:
         for p in container.children:
             if p.kind != IRNodeKind.PARAGRAPH:
                 continue
@@ -137,7 +136,7 @@ def _find_amend_paragraph(
                 return _as_numbered_payload_paragraph(p, strip_marker=False)
         return None
 
-    def _numbered_subsection_as_item_paragraph(sub: IRNode) -> Optional[IRNode]:
+    def _numbered_subsection_as_item_paragraph(sub: IRNode) -> IRNode | None:
         num = next((child for child in sub.children if child.kind == IRNodeKind.NUM and child.text), None)
         if num is None or normalized_label_key(num.text) != item_norm:
             return None
@@ -190,7 +189,7 @@ def _find_amend_paragraph(
                     if p.kind == IRNodeKind.PARAGRAPH and p.label and normalized_label_key(p.label) == item_norm:
                         return p
 
-    def _check_subparagraph(container: IRNode) -> Optional[IRNode]:
+    def _check_subparagraph(container: IRNode) -> IRNode | None:
         for child in container.children:
             if child.kind in (IRNodeKind.SUBSECTION, IRNodeKind.PARAGRAPH):
                 for sp in child.children:
@@ -207,7 +206,7 @@ def _find_amend_paragraph(
         if result is not None:
             return result
 
-    def _check_flattened(sub: IRNode) -> Optional[IRNode]:
+    def _check_flattened(sub: IRNode) -> IRNode | None:
         has_paragraphs = any(c.kind == IRNodeKind.PARAGRAPH for c in sub.children)
         if has_paragraphs:
             return None
@@ -272,7 +271,7 @@ def _find_amend_paragraph(
                     )
                 return result
 
-    def _check_intro_keyed(sub: IRNode) -> Optional[IRNode]:
+    def _check_intro_keyed(sub: IRNode) -> IRNode | None:
         for p in sub.children:
             if p.kind != IRNodeKind.PARAGRAPH:
                 continue
@@ -296,9 +295,9 @@ def _find_amend_paragraph(
 
 
 def _find_amend_intro(
-    amend_sub: Optional[IRNode],
-    muutos_ir: Optional[IRNode],
-) -> Optional[IRNode]:
+    amend_sub: IRNode | None,
+    muutos_ir: IRNode | None,
+) -> IRNode | None:
     """Find an intro/content element in the amendment subsection or muutos tree."""
     if amend_sub is not None:
         intro = next((c for c in amend_sub.children if c.kind == IRNodeKind.INTRO), None)
@@ -323,7 +322,7 @@ def _sanitize_shared_tail_item_replace_paragraph_ir(
     amend_para: IRNode,
     *,
     para_idx: int,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Strip a malformed embedded shared-tail block from an item replace payload.
 
     The omission markers alone are not ownership evidence: Finland also uses
@@ -436,7 +435,7 @@ def _shared_tail_fragment_has_witness(
     )
 
 
-def _flattened_item_paragraph_from_subsection_ir(sub: IRNode) -> Optional[IRNode]:
+def _flattened_item_paragraph_from_subsection_ir(sub: IRNode) -> IRNode | None:
     """Promote a content-only item subsection like ``1) ...`` into a paragraph node."""
     has_paragraphs = any(c.kind == IRNodeKind.PARAGRAPH for c in sub.children)
     if has_paragraphs:
@@ -476,7 +475,7 @@ def _has_single_intro_numbered_item_list_ir(sub: IRNode) -> bool:
     return True
 
 
-def _collapse_intro_list_amend_subsection_ir(muutos_ir: Optional[IRNode]) -> Optional[IRNode]:
+def _collapse_intro_list_amend_subsection_ir(muutos_ir: IRNode | None) -> IRNode | None:
     """Collapse an intro-only first subsection plus item subsections into one subsection."""
     if muutos_ir is None:
         return None
@@ -487,7 +486,7 @@ def _collapse_intro_list_amend_subsection_ir(muutos_ir: Optional[IRNode]) -> Opt
     if not _is_plain_intro_only_subsection(first_sub):
         return None
 
-    paras: List[IRNode] = []
+    paras: list[IRNode] = []
     for sub in subs[1:]:
         direct_paras = [c for c in sub.children if c.kind == IRNodeKind.PARAGRAPH]
         if direct_paras:
@@ -536,7 +535,7 @@ def _make_item_repeal_placeholder_ir(paragraph: IRNode, op: AmendmentOp | Resolv
     return _relabel_paragraph_ir(placeholder, label)
 
 
-def _has_intro_list_moment_shape_ir(subsecs: List[IRNode]) -> bool:
+def _has_intro_list_moment_shape_ir(subsecs: list[IRNode]) -> bool:
     """True when subsection 1 is intro-only and subsection 2 carries item list of moment 1."""
     if len(subsecs) < 2:
         return False

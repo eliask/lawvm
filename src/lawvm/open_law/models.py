@@ -5,7 +5,6 @@ from typing import override
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Tuple
 
 from lawvm.core.ir import IRNode
 
@@ -56,7 +55,7 @@ class OpenLawOperation:
     sequence: int
     action: OpenLawAction
     doc: str
-    path: Tuple[str, ...]
+    path: tuple[str, ...]
     source_id: str
     effective: str = ""
     expire_date: str = ""
@@ -64,7 +63,7 @@ class OpenLawOperation:
     applicability: str = ""
     payload: IRNode | None = None
     raw_action: str = ""
-    diagnostics: Tuple["OpenLawFinding", ...] = ()
+    diagnostics: tuple["OpenLawFinding", ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,7 +86,7 @@ class OpenLawLifecycleTombstone:
 
     op_id: str
     doc: str
-    open_law_path: Tuple[str, ...]
+    open_law_path: tuple[str, ...]
     expire_date: str
     history: bool
     jurisdiction: str = "maryland_register"
@@ -107,6 +106,6 @@ class OpenLawFinding:
     kind: str
     message: str
     op_id: str = ""
-    path: Tuple[str, ...] = ()
+    path: tuple[str, ...] = ()
     blocking: bool = False
     source_pathology: bool = False

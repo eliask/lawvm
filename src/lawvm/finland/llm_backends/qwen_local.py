@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.manual_claims.proposal_backend import (
     ClaimProposalFrontierRow,
@@ -54,7 +54,7 @@ _SYSTEM_PROMPT = (
 _STATUTE_ID_RE = re.compile(r"^\d{1,4}/\d{4}$")
 
 
-def _check_server_reachable(*, findings_out: Optional[List[Finding]] = None) -> bool:
+def _check_server_reachable(*, findings_out: list[Finding] | None = None) -> bool:
     """Return True if the local server responds to a probe request.
 
     The probe may fail unexpectedly (DNS, connection refused, TLS, etc.).
@@ -160,7 +160,7 @@ def _extract_json_candidate(raw: str) -> str:
     return matches[-1] if matches else raw
 
 
-def _parse_chat_response(raw: str, schema: ClaimSchema) -> Tuple[Optional[dict[str, Any]], Optional[str]]:
+def _parse_chat_response(raw: str, schema: ClaimSchema) -> tuple[dict[str, Any] | None, str | None]:
     """Parse structured JSON from chat completion response.
 
     Returns (parsed_dict, error_str). If error_str is non-None, parsing failed.
@@ -260,7 +260,7 @@ class QwenLocalBackend:
 
         user_message = _build_user_message(frontier_row, schema, quoted_source)
 
-        request_body: Dict[str, Any] = {
+        request_body: dict[str, Any] = {
             "model": self.model_name,
             "messages": [
                 {"role": "system", "content": _SYSTEM_PROMPT},
@@ -288,7 +288,7 @@ class QwenLocalBackend:
 
         raw_response = ""
         model_id = self.model_name
-        _parse_error: Optional[str] = None
+        _parse_error: str | None = None
 
         req = urllib.request.Request(
             chat_url,
@@ -297,7 +297,7 @@ class QwenLocalBackend:
             method="POST",
         )
 
-        response_data: Optional[dict[str, Any]] = None
+        response_data: dict[str, Any] | None = None
         endpoint_used = "chat"
 
         try:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional, Protocol
+from typing import Any, Protocol
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.replay_adjudication import CompileAdjudication
@@ -24,13 +24,13 @@ class _HeadingReplaySelf(Protocol):
     def _find_parent_tuple_for_node(
         self,
         target_node: IRNode,
-    ) -> tuple[Optional[IRNode], Optional[int]]: ...
+    ) -> tuple[IRNode | None, int | None]: ...
 
     def _remove_node(
         self,
         node: IRNode,
-        parent: Optional[IRNode],
-        idx: Optional[int],
+        parent: IRNode | None,
+        idx: int | None,
     ) -> bool: ...
 
     def _record_repealed_target(self, target: LegalAddress) -> None: ...
@@ -42,7 +42,7 @@ class UKReplayHeadingApplyMixin:
         self: _HeadingReplaySelf,
         target: LegalAddress,
         node: IRNode,
-        parent: Optional[IRNode],
+        parent: IRNode | None,
         op: LegalOperation,
         selector: dict[str, Any],
     ) -> bool:

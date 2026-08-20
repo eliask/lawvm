@@ -53,7 +53,6 @@ ResolvedSurfaceClause.residuals rather than silently dropped.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
 
 from enum import Enum
 
@@ -137,7 +136,7 @@ class ResolutionWitness:
     resolution_kind: ResolutionKind = ResolutionKind.PASS_THROUGH
     antecedent_label: str = ""
     antecedent_chapter: str = ""
-    source_span: Optional[Tuple[int, int]] = None
+    source_span: tuple[int, int] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -175,15 +174,15 @@ class ResolvedTargetRef:
     label: str
     chapter: str = ""
     part: str = ""
-    sub_refs: Tuple[SurfaceSubRef, ...] = ()
-    notes: Tuple[str, ...] = ()
-    move_clause_target_unit_kind: Optional[TargetUnitKind] = None
+    sub_refs: tuple[SurfaceSubRef, ...] = ()
+    notes: tuple[str, ...] = ()
+    move_clause_target_unit_kind: TargetUnitKind | None = None
     is_exception: bool = False
     renumber_dest: str = ""
     renumber_dest_chapter: str = ""
     renumber_dest_part: str = ""
-    surface_witness: Optional[SurfaceWitness] = None
-    resolution_witness: Optional[ResolutionWitness] = None
+    surface_witness: SurfaceWitness | None = None
+    resolution_witness: ResolutionWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,8 +205,8 @@ class ResolvedHeadingPlacement:
     heading_text: str = ""
     chapter: str = ""
     part: str = ""
-    surface_witness: Optional[SurfaceWitness] = None
-    resolution_witness: Optional[ResolutionWitness] = None
+    surface_witness: SurfaceWitness | None = None
+    resolution_witness: ResolutionWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,9 +229,9 @@ class ResolvedInsertion:
     label: str
     chapter: str = ""
     part: str = ""
-    sub_target: Optional[SurfaceSubRef] = None
-    surface_witness: Optional[SurfaceWitness] = None
-    resolution_witness: Optional[ResolutionWitness] = None
+    sub_target: SurfaceSubRef | None = None
+    surface_witness: SurfaceWitness | None = None
+    resolution_witness: ResolutionWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,9 +250,9 @@ class ResolvedScopeBlock:
 
     scope_kind: ScopeKind
     scope_label: str
-    targets: Tuple[ResolvedNode, ...]
-    surface_witness: Optional[SurfaceWitness] = None
-    resolution_witness: Optional[ResolutionWitness] = None
+    targets: tuple[ResolvedNode, ...]
+    surface_witness: SurfaceWitness | None = None
+    resolution_witness: ResolutionWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,9 +270,9 @@ class ResolvedDescendantCoordination:
     """
 
     base: ResolvedTargetRef
-    arms: Tuple[SurfaceSubRef, ...]
-    surface_witness: Optional[SurfaceWitness] = None
-    resolution_witness: Optional[ResolutionWitness] = None
+    arms: tuple[SurfaceSubRef, ...]
+    surface_witness: SurfaceWitness | None = None
+    resolution_witness: ResolutionWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,11 +289,11 @@ class ResolvedTextAmend:
         resolution_witness: Resolution provenance.
     """
 
-    target: Optional[ResolvedTargetRef]
+    target: ResolvedTargetRef | None
     old_text: str = ""
     new_text: str = ""
-    surface_witness: Optional[SurfaceWitness] = None
-    resolution_witness: Optional[ResolutionWitness] = None
+    surface_witness: SurfaceWitness | None = None
+    resolution_witness: ResolutionWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,8 +312,8 @@ class ResolvedMetaClause:
 
     kind: MetaClauseKind
     text: str = ""
-    surface_witness: Optional[SurfaceWitness] = None
-    resolution_witness: Optional[ResolutionWitness] = None
+    surface_witness: SurfaceWitness | None = None
+    resolution_witness: ResolutionWitness | None = None
 
 
 # Resolved node union type
@@ -362,7 +361,7 @@ class ResolvedVerbGroup:
     """
 
     verb: VerbKind
-    nodes: Tuple[ResolvedNode, ...]
+    nodes: tuple[ResolvedNode, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,12 +389,12 @@ class ResolvedSurfaceClause:
                             Empty tuple means fully resolved.
     """
 
-    verb_groups: Tuple[ResolvedVerbGroup, ...]
-    meta_clauses: Tuple[SurfaceMetaClause, ...] = ()
-    text_amend_clauses: Tuple[SurfaceTextAmend, ...] = ()
-    target_version_bindings: Tuple[SurfaceTargetVersionBinding, ...] = ()
+    verb_groups: tuple[ResolvedVerbGroup, ...]
+    meta_clauses: tuple[SurfaceMetaClause, ...] = ()
+    text_amend_clauses: tuple[SurfaceTextAmend, ...] = ()
+    target_version_bindings: tuple[SurfaceTargetVersionBinding, ...] = ()
     source_text: str = ""
-    residuals: Tuple[ResolutionResidual, ...] = ()
+    residuals: tuple[ResolutionResidual, ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -859,7 +858,7 @@ def _resolve_text_amend(
 ) -> list[ResolvedNode]:
     """Resolve a SurfaceTextAmend — pass-through."""
     span = node.witness.source_span if node.witness else None
-    resolved_target: Optional[ResolvedTargetRef] = None
+    resolved_target: ResolvedTargetRef | None = None
     if node.target is not None:
         resolved_target = _lift_target_ref(node.target)
     return [

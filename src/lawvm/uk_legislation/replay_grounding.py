@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace as dc_replace
-from typing import Any, NamedTuple, Optional, Tuple
+from typing import Any, NamedTuple
 
 import Levenshtein
 
@@ -22,7 +22,7 @@ class _GroundingTextCandidate(NamedTuple):
     text: str
 
 
-def _grounding_eid(node: IRNode) -> Optional[str]:
+def _grounding_eid(node: IRNode) -> str | None:
     """Return the EID/id from a node's attrs, accepting both UK XML spellings."""
     return _uk_eid_value(node.attrs.get("eId") or node.attrs.get("id"))
 
@@ -31,7 +31,7 @@ def _find_best_oracle_path(
     oracle_id: str,
     oracle_paths_by_id: dict[str, list[str]],
     current_context: str,
-) -> Optional[str]:
+) -> str | None:
     candidates = oracle_paths_by_id.get(oracle_id, ())
     if not candidates:
         return None
@@ -47,7 +47,7 @@ def _find_best_oracle_path(
     return min(candidates, key=lambda candidate: len(candidate))
 
 
-def _grounding_clean_label(kind_name: str, label: Optional[str]) -> str:
+def _grounding_clean_label(kind_name: str, label: str | None) -> str:
     clean_label = _clean_num(label) if label else ""
     if not clean_label:
         return ""
@@ -83,8 +83,8 @@ _GROUNDING_TEXT_EXCLUDED_CHILD_KINDS = frozenset({"heading", "num", "title"})
 def _replace_grounding_node(
     node: IRNode,
     *,
-    attrs: Optional[dict[str, object]] = None,
-    children: Optional[list[IRNode]] = None,
+    attrs: dict[str, object] | None = None,
+    children: list[IRNode] | None = None,
 ) -> IRNode:
     """Return ``node`` unchanged when a grounding pass made no structural edit."""
     new_children = node.children if children is None else tuple(children)
@@ -198,15 +198,15 @@ class UKReplayGroundingMixin:
         # is unaffected by tree rebuilds. This preserves byte-identical dedup
         # semantics: matched events still suppress the cleared events queued by
         # the earlier passes for the same logical node.
-        pending_cleared_events: dict[Tuple[Any, ...], dict[str, object]] = {}
+        pending_cleared_events: dict[tuple[Any, ...], dict[str, object]] = {}
 
         def _alignment_event(
             node: IRNode,
             *,
-            before_eid: Optional[str],
-            after_eid: Optional[str],
+            before_eid: str | None,
+            after_eid: str | None,
             match_method: str,
-            match_key: Optional[str],
+            match_key: str | None,
         ) -> dict[str, object]:
             event: dict[str, object] = {
                 "rule_id": "uk_oracle_eid_alignment_adapter",
@@ -232,8 +232,8 @@ class UKReplayGroundingMixin:
         def _queue_cleared_alignment_event(
             node: IRNode,
             *,
-            path_key: Tuple[Any, ...],
-            before_eid: Optional[str],
+            path_key: tuple[Any, ...],
+            before_eid: str | None,
             match_method: str,
         ) -> None:
             if before_eid:
@@ -248,11 +248,11 @@ class UKReplayGroundingMixin:
         def _append_alignment_event(
             node: IRNode,
             *,
-            path_key: Tuple[Any, ...],
-            before_eid: Optional[str],
-            after_eid: Optional[str],
+            path_key: tuple[Any, ...],
+            before_eid: str | None,
+            after_eid: str | None,
             match_method: str,
-            match_key: Optional[str],
+            match_key: str | None,
         ) -> None:
             pending_cleared_events.pop(path_key, None)
             self.oracle_alignment_events.append(
@@ -285,7 +285,7 @@ class UKReplayGroundingMixin:
 
         def _clear_eids(
             node: IRNode,
-            path_key: Tuple[Any, ...],
+            path_key: tuple[Any, ...],
         ) -> IRNode:
             """Return a new IRNode with non-oracle EIDs cleared.
 
@@ -340,7 +340,7 @@ class UKReplayGroundingMixin:
         # not be overwritten with a generic local label.
         def _ensure_local_eid(
             node: IRNode,
-            path_key: Tuple[Any, ...],
+            path_key: tuple[Any, ...],
         ) -> IRNode:
             """Return a new IRNode with a reasonable local eId assigned.
 
@@ -404,7 +404,7 @@ class UKReplayGroundingMixin:
             parent_eid=None,
             ordinal=1,
             context="body",
-            path_key: Tuple[Any, ...] = (),
+            path_key: tuple[Any, ...] = (),
         ) -> IRNode:
             """Return a new IRNode with oracle-aligned eIds.
 

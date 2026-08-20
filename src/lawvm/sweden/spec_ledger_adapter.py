@@ -35,7 +35,8 @@ Run:  uv run python -m lawvm.tools.spec_ledger -j se 1999:280
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Dict, Iterator, List, Mapping
+from typing import Any
+from collections.abc import Iterator, Mapping
 
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
@@ -60,7 +61,7 @@ _SE_CLASSIFICATION_RULE_ID = "se_replay_classification_to_agreement_residual"
 # replay coherent — a finding, not our bug); ``replay_bug`` is ``lawvm_wrong`` (the §0
 # 3-way frontier the doctrine splits, defaulting to "suspect our own rule first");
 # ``unknown`` stays loud. Families absent here fall to "unknown".
-_SE_FAMILY_DISPOSITION: Dict[str, WitnessDisposition] = {
+_SE_FAMILY_DISPOSITION: dict[str, WitnessDisposition] = {
     "agreement": "unknown",  # never reaches a divergence row (agrees status filtered)
     "oracle_editorial_pathology": "oracle_suspect",
     "temporal_mismatch": "oracle_suspect",
@@ -69,7 +70,7 @@ _SE_FAMILY_DISPOSITION: Dict[str, WitnessDisposition] = {
 }
 
 
-def _load_se_rule_specs() -> Dict[str, str]:
+def _load_se_rule_specs() -> dict[str, str]:
     """Believed-spec catalog authored by a sibling agent; {} if absent."""
     try:
         from lawvm.tools.spec_ledger_se_catalog import _SE_RULE_SPECS
@@ -78,7 +79,7 @@ def _load_se_rule_specs() -> Dict[str, str]:
     return dict(_SE_RULE_SPECS)
 
 
-_SE_RULE_SPECS: Dict[str, str] = _load_se_rule_specs()
+_SE_RULE_SPECS: dict[str, str] = _load_se_rule_specs()
 
 
 def _se_classification_family_table() -> Mapping[str, tuple]:
@@ -104,7 +105,7 @@ def _row_is_divergence(classification: str, matched: bool, table: Mapping[str, t
     return status in {"frontier", "residual"}
 
 
-def se_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
+def se_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput]:
     """Turn Sweden's ``check_se_official_replay`` surface into neutral ledger inputs.
 
     ``sids`` are amending SFS ids (``YYYY:N``). ``mode`` is accepted for signature
@@ -125,8 +126,8 @@ def se_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
         rows = result.get("rows") or []
         base_sfs_id = str(result.get("base_sfs_id") or "")
 
-        firings: Dict[str, int] = defaultdict(int)
-        divergences: List[DivergenceRow] = []
+        firings: dict[str, int] = defaultdict(int)
+        divergences: list[DivergenceRow] = []
         for row in rows:
             classification = str(row.get("classification") or "")
             matched = bool(row.get("match"))
@@ -175,7 +176,7 @@ def _se_archive_path():
     return path
 
 
-def _load_se_bench_ids() -> List[str]:
+def _load_se_bench_ids() -> list[str]:
     """Amending SFS ids with compiled ops (the enumerable SE replay corpus).
 
     SE has no committed bench CSV; the corpus is every amending act carrying compiled

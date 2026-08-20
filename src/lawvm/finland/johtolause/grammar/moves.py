@@ -53,7 +53,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from lawvm.core.target_scope import TargetUnitKind
 from lawvm.finland.johtolause.grammar.combinators import Span
@@ -162,9 +161,9 @@ def _is_siirtaa(token: Token) -> bool:
     return token.verb_code == SourceVerb.SIIRTAA
 
 
-def _section_label(scan: _Scan) -> Optional[str]:
+def _section_label(scan: _Scan) -> str | None:
     """Read ``N [letter]`` and join into a section label (e.g. '85b')."""
-    ns: Optional[NumSuffix] = _number_with_suffix(scan)
+    ns: NumSuffix | None = _number_with_suffix(scan)
     if ns is None:
         return None
     return ns[0] + ns[1]
@@ -175,7 +174,7 @@ def _section_label(scan: _Scan) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
-def recognize_cross_verb_move_tail(scan: _Scan) -> Optional[ParsedMove]:
+def recognize_cross_verb_move_tail(scan: _Scan) -> ParsedMove | None:
     """Recognize ``[muutettu] N § [,] M lukuun`` (cross-verb move retarget).
 
     Mirrors ``surface_parse._parse_cross_verb_move_tail``. Returns a
@@ -217,7 +216,7 @@ def recognize_cross_verb_move_tail(scan: _Scan) -> Optional[ParsedMove]:
     )
 
 
-def recognize_relabel_from_context(scan: _Scan) -> Optional[ParsedMove]:
+def recognize_relabel_from_context(scan: _Scan) -> ParsedMove | None:
     """Recognize ``[N luvun] M §:ksi`` (direct relabel from context).
 
     Mirrors ``surface_parse._parse_relabel_from_context``. The source section
@@ -225,7 +224,7 @@ def recognize_relabel_from_context(scan: _Scan) -> Optional[ParsedMove]:
     """
     start = scan.pos
     dest_chapter = _chapter_ctx(scan) or ""
-    dest_num: Optional[NumSuffix] = _number_with_suffix(scan)
+    dest_num: NumSuffix | None = _number_with_suffix(scan)
     if dest_num is None:
         scan.goto(start)
         return None
@@ -243,7 +242,7 @@ def recognize_relabel_from_context(scan: _Scan) -> Optional[ParsedMove]:
     )
 
 
-def recognize_leading_move_destination_part(scan: _Scan) -> Optional[ParsedMove]:
+def recognize_leading_move_destination_part(scan: _Scan) -> ParsedMove | None:
     """Recognize a leading ``N osaan [,]`` move-group destination-part prefix.
 
     Mirrors ``surface_parse._leading_move_destination_part``. Faithful quirk: a
@@ -468,7 +467,7 @@ def apply_leading_move_destination_part(
     return out
 
 
-def recognize_inline_move_tail(scan: _Scan) -> Optional[ParsedMove]:
+def recognize_inline_move_tail(scan: _Scan) -> ParsedMove | None:
     """Recognize ``[,] [conj] jotka samalla siirretään [spans] N lukuun / N osaan``.
 
     Mirrors ``surface_parse._inline_move_clause_tail_destination`` (the
@@ -534,7 +533,7 @@ def recognize_inline_move_tail(scan: _Scan) -> Optional[ParsedMove]:
     return None
 
 
-def recognize_coordinated_section_move(scan: _Scan) -> Optional[ParsedMove]:
+def recognize_coordinated_section_move(scan: _Scan) -> ParsedMove | None:
     """Recognize ``joista X ja Y § [samalla] siirretään Z lukuun``.
 
     This recognizer owns syntax only.  It does not decide what ``joista`` refers
@@ -789,7 +788,7 @@ def retag_moved_targets(
 
         new_chapter = dest_chapter if dest_chapter else node.chapter
         new_part = dest_part if dest_part and not node.part else node.part
-        kind: Optional[TargetUnitKind] = (
+        kind: TargetUnitKind | None = (
             "chapter" if dest_chapter else "part" if dest_part else None
         )
         all_nodes[i] = SurfaceTargetRef(

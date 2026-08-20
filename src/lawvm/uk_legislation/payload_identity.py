@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace as dc_replace
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import IRNode, LegalAddress
@@ -122,7 +122,7 @@ def _synthesize_whole_schedule_payload_descendant_eids(
     *,
     target: LegalAddress,
     effect: UKEffectRecord,
-    lowering_records_out: Optional[list[dict[str, Any]]],
+    lowering_records_out: list[dict[str, Any]] | None,
     allow_payload_identity_synthesis: bool,
 ) -> IRNode:
     """Own local descendant IDs for whole-schedule payloads before replay.
@@ -248,7 +248,7 @@ def _synthesize_payload_descendant_eids(
     *,
     target: LegalAddress,
     effect: UKEffectRecord,
-    lowering_records_out: Optional[list[dict[str, Any]]],
+    lowering_records_out: list[dict[str, Any]] | None,
     allow_payload_identity_synthesis: bool,
 ) -> IRNode:
     """Own local descendant IDs for non-schedule source-backed payload trees."""
@@ -257,7 +257,7 @@ def _synthesize_payload_descendant_eids(
     explicit_eid = str(payload_node.attrs.get("eId") or "")
     foreign_id = str(payload_node.attrs.get("id") or "")
     root_eid = explicit_eid or foreign_id
-    retargeted_from: Optional[str] = None
+    retargeted_from: str | None = None
     # An inserted provision whose only identity is a foreign physical source id
     # (carried from the affecting act, e.g. ``p02828``) must be re-anchored to
     # the affected act's target-derived eId; otherwise the whole inserted

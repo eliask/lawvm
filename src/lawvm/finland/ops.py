@@ -23,7 +23,8 @@ from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
 from enum import StrEnum
 from functools import lru_cache
-from typing import TYPE_CHECKING, Dict, Iterable, List, Literal, Optional, Tuple, assert_never, cast
+from typing import TYPE_CHECKING, Literal, assert_never, cast
+from collections.abc import Iterable
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource, TextPatchSpec
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -387,10 +388,10 @@ _TARGET_GUESSING_PROVENANCE_TAGS = frozenset(
 def _derive_op_provenance(
     *,
     from_fallback: bool,
-    extraction_provenance_tags: Tuple[str, ...],
-    target_guessing_provenance_tags: Tuple[str, ...],
-    scope_provenance_tags: Tuple[str, ...],
-    witness_rule_id: Optional[str],
+    extraction_provenance_tags: tuple[str, ...],
+    target_guessing_provenance_tags: tuple[str, ...],
+    scope_provenance_tags: tuple[str, ...],
+    witness_rule_id: str | None,
     stamped_recognizers: frozenset["RecognizerId"] = frozenset(),
 ) -> OpProvenance | None:
     """Derive the typed :class:`OpProvenance` from an op's recovery markers.
@@ -1133,7 +1134,7 @@ def _selector_from_columns(
     )
 
 
-def _lo_path_dict(lo: _LegalOperation) -> Dict[str, str]:
+def _lo_path_dict(lo: _LegalOperation) -> dict[str, str]:
     """Return {kind: label} from LegalOperation target path (flat dict)."""
     return {k: v for k, v in lo.target.path}
 
@@ -1201,7 +1202,7 @@ def _path_updates_leave_path_unchanged(
     return True
 
 
-def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = None, **updates) -> _LegalOperation:
+def _lo_with_path_update(lo: _LegalOperation, target: LegalAddress | None = None, **updates) -> _LegalOperation:
     """Return new LO with target path fields updated.
 
     Pass value=None to remove a kind.
@@ -1234,13 +1235,13 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
         chapter = _last_path_label(lo.target.path, "chapter")
         if stored_scope is None or stored_scope.resolved_chapter == chapter:
             return lo
-    fields: Dict[str, str] = {k: v for k, v in base_target.path}
+    fields: dict[str, str] = {k: v for k, v in base_target.path}
     for k, v in updates.items():
         if v is None:
             fields.pop(k, None)
         else:
             fields[k] = str(v)
-    new_path: Tuple[Tuple[str, str], ...] = tuple(
+    new_path: tuple[tuple[str, str], ...] = tuple(
         (k, fields[k]) for k in _PATH_KINDS if k in fields
     )
     new_target = (
@@ -1249,7 +1250,7 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
         else dc_replace(base_target, path=new_path)
     )
     if dependency is not None:
-        dependency_fields: Dict[str, str] = {
+        dependency_fields: dict[str, str] = {
             k: v for k, v in dependency.target.path
         }
         dependency_depth = max(
@@ -1321,7 +1322,7 @@ class LegalOperationConversionSkip:
     finding_kind: str
     op_id: str
     action: str
-    target_path: Tuple[Tuple[str, str], ...]
+    target_path: tuple[tuple[str, str], ...]
     reason_code: str
     message: str
     blocking: bool = False
@@ -1517,30 +1518,30 @@ class AmendmentOp:
     # accepts the legacy ``target_*`` kwargs (or an ``lo`` carrier); both are
     # encoded to this single stored selector in ``__init__``.
     target_selector: TargetSelector = _DEFAULT_TARGET_SELECTOR
-    named_row_targets: Tuple[str, ...] = ()
-    numbered_table_targets: Tuple[str, ...] = ()
-    move_clause_target_unit_kind: Optional[TargetUnitKind] = None
+    named_row_targets: tuple[str, ...] = ()
+    numbered_table_targets: tuple[str, ...] = ()
+    move_clause_target_unit_kind: TargetUnitKind | None = None
     voimaantulo_repeal: bool = False
-    extraction_provenance_tags: Tuple[str, ...] = ()
-    target_guessing_provenance_tags: Tuple[str, ...] = ()
-    scope_provenance_tags: Tuple[str, ...] = ()
+    extraction_provenance_tags: tuple[str, ...] = ()
+    target_guessing_provenance_tags: tuple[str, ...] = ()
+    scope_provenance_tags: tuple[str, ...] = ()
     scope_confidence: ScopeConfidence | None = None
     source_statute: str = ""
-    source_issue_date: Optional[dt.date] = None
+    source_issue_date: dt.date | None = None
     source_title: str = ""
-    target_version_statute_id: Optional[str] = None
-    post_repeal_item_shift_label: Optional[str] = None
+    target_version_statute_id: str | None = None
+    post_repeal_item_shift_label: str | None = None
     post_repeal_item_shift_effect: PostRepealItemShiftEffect | None = None
-    body_chapter_move_from: Optional[str] = None
-    lo: Optional[_LegalOperation] = None
+    body_chapter_move_from: str | None = None
+    lo: _LegalOperation | None = None
     # Temporal classification — set when johtolause contains "väliaikaisesti"
     # or when the amending act carries an explicit validity interval.
     is_temporary: bool = False
     has_exact_bound_payload: bool = False
-    temporal_activation: Optional["ActivationRule"] = None
+    temporal_activation: "ActivationRule" | None = None
     preserve_explicit_heading_facet: bool = False
     # Parse-witness provenance (diagnostic only — zero replay semantics)
-    witness_rule_id: Optional[str] = None
+    witness_rule_id: str | None = None
     # Stored typed op-provenance (Phase-2 storage-collapse). REPLACE-DURABLE:
     # this is now an init field so ``dataclasses.replace`` re-passes the STORED
     # stamp from the source op, CARRYING it through instead of re-deriving. The
@@ -1653,9 +1654,9 @@ class AmendmentOp:
         self,
         *,
         source_statute: str,
-        source_issue_date: Optional[dt.date],
+        source_issue_date: dt.date | None,
         source_title: str,
-        lo: Optional[_LegalOperation],
+        lo: _LegalOperation | None,
     ) -> "AmendmentOp":
         """Attach source metadata without re-projecting an unchanged target.
 
@@ -1703,34 +1704,34 @@ class AmendmentOp:
         target_section: str = "",
         target_unit_kind: TargetUnitKind | None = None,
         target_kind: TargetKind | None = None,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
-        target_paragraph: Optional[int] = None,
-        target_item: Optional[str] = None,
-        target_subitem: Optional[str] = None,
-        target_special: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
+        target_paragraph: int | None = None,
+        target_item: str | None = None,
+        target_subitem: str | None = None,
+        target_special: str | None = None,
         target_selector: "TargetSelector | _TargetSelectorUnset" = _TARGET_SELECTOR_UNSET,
-        named_row_targets: Tuple[str, ...] = (),
-        numbered_table_targets: Tuple[str, ...] = (),
+        named_row_targets: tuple[str, ...] = (),
+        numbered_table_targets: tuple[str, ...] = (),
         move_clause_target_unit_kind: TargetUnitKind | None = None,
         voimaantulo_repeal: bool = False,
-        extraction_provenance_tags: Tuple[str, ...] = (),
-        target_guessing_provenance_tags: Tuple[str, ...] = (),
-        scope_provenance_tags: Tuple[str, ...] = (),
+        extraction_provenance_tags: tuple[str, ...] = (),
+        target_guessing_provenance_tags: tuple[str, ...] = (),
+        scope_provenance_tags: tuple[str, ...] = (),
         scope_confidence: ScopeConfidence | None = None,
         source_statute: str = "",
-        source_issue_date: Optional[dt.date] = None,
+        source_issue_date: dt.date | None = None,
         source_title: str = "",
-        target_version_statute_id: Optional[str] = None,
-        post_repeal_item_shift_label: Optional[str] = None,
+        target_version_statute_id: str | None = None,
+        post_repeal_item_shift_label: str | None = None,
         post_repeal_item_shift_effect: PostRepealItemShiftEffect | None = None,
-        body_chapter_move_from: Optional[str] = None,
-        lo: Optional[_LegalOperation] = None,
+        body_chapter_move_from: str | None = None,
+        lo: _LegalOperation | None = None,
         is_temporary: bool = False,
         has_exact_bound_payload: bool = False,
-        temporal_activation: Optional["ActivationRule"] = None,
+        temporal_activation: "ActivationRule" | None = None,
         preserve_explicit_heading_facet: bool = False,
-        witness_rule_id: Optional[str] = None,
+        witness_rule_id: str | None = None,
         _provenance: "OpProvenance | None | _ProvenanceUnset" = _PROVENANCE_UNSET,
         _stamped_recognizers: frozenset["RecognizerId"] = frozenset(),
         _from_fallback: bool = False,
@@ -1981,7 +1982,7 @@ class AmendmentOp:
         return projected
 
     @classmethod
-    def from_lo(cls, lo: _LegalOperation, idx: int) -> List[AmendmentOp]:
+    def from_lo(cls, lo: _LegalOperation, idx: int) -> list[AmendmentOp]:
         """Create AmendmentOp(s) from a LegalOperation.
 
         Returns [] only for inputs classified by
@@ -2017,7 +2018,7 @@ class AmendmentOp:
         validate_fi_repeal_payload(lo)
         base_id = lo.op_id or f"op_{idx}"
         move_clause_target_unit_kind = move_unit_kind_from_destination(lo.move_destination)
-        all_ops: List[AmendmentOp] = []
+        all_ops: list[AmendmentOp] = []
 
         target = lo.target
         path_dict = {k: v for k, v in target.path}
@@ -2089,8 +2090,8 @@ class AmendmentOp:
     @classmethod
     def extract_law_level_text_patches(
         cls,
-        lo_ops: List[_LegalOperation],
-    ) -> List["LawLevelTextPatch"]:
+        lo_ops: list[_LegalOperation],
+    ) -> list["LawLevelTextPatch"]:
         """Extract law-level text patches from LegalOperations.
 
         Law-level text patches have empty target paths and carry a text_patch
@@ -2100,7 +2101,7 @@ class AmendmentOp:
         Returns a list of LawLevelTextPatch objects.  The matching LOs are
         left in lo_ops (they are harmless in compile_timelines).
         """
-        patches: List["LawLevelTextPatch"] = []
+        patches: list["LawLevelTextPatch"] = []
         for lo in lo_ops:
             if lo.target.path:
                 continue
@@ -2242,7 +2243,7 @@ class LawLevelTextPatchApplyObservation:
 
 def _apply_law_level_text_patches(
     ir: IRNode,
-    patches: List[LawLevelTextPatch],
+    patches: list[LawLevelTextPatch],
 ) -> IRNode:
     """Apply law-level text replacements to the entire IR tree.
 
@@ -2263,7 +2264,7 @@ def _apply_law_level_text_patches(
 
 def _apply_law_level_text_patches_with_observations(
     ir: IRNode,
-    patches: List[LawLevelTextPatch],
+    patches: list[LawLevelTextPatch],
     *,
     reject_non_exact: bool = True,
 ) -> tuple[IRNode, tuple[LawLevelTextPatchApplyObservation, ...]]:
@@ -2429,22 +2430,22 @@ class ResolvedOp:
     """
 
     op: AmendmentOp
-    muutos_ir: Optional[IRNode]
-    cross_ir: Optional[IRNode]
-    amend_sub_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
+    cross_ir: IRNode | None
+    amend_sub_ir: IRNode | None
     target_norm: str
     target_unit_kind: TargetUnitKind = "section"
     op_id: str = ""
     # Transitional late-waist compatibility inputs. These are explicit
     # override hooks, not ordinary public runtime authority.
     _op_type_seed: OpType = OpType.REPLACE
-    _target_special_override: Optional[str] = None
+    _target_special_override: str | None = None
     move_clause_target_unit_kind: TargetUnitKind | None = None
-    move_clause_target_chapter: Optional[str] = None
-    move_clause_target_part: Optional[str] = None
-    post_repeal_item_shift_label: Optional[str] = None
+    move_clause_target_chapter: str | None = None
+    move_clause_target_part: str | None = None
+    post_repeal_item_shift_label: str | None = None
     post_repeal_item_shift_effect: PostRepealItemShiftEffect | None = None
-    body_chapter_move_from: Optional[str] = None
+    body_chapter_move_from: str | None = None
     named_row_targets: tuple[str, ...] = ()
     numbered_table_targets: tuple[str, ...] = ()
     voimaantulo_repeal: bool = False
@@ -2453,17 +2454,17 @@ class ResolvedOp:
     scope_provenance_tags: tuple[str, ...] = ()
     scope_confidence: ScopeConfidence | None = None
     is_temporary: bool = False
-    temporal_activation: Optional["ActivationRule"] = None
-    witness_rule_id: Optional[str] = None
+    temporal_activation: "ActivationRule" | None = None
+    witness_rule_id: str | None = None
     # Phase B override slots. Runtime code should consume the resolved_*
     # accessors below; these are explicit override hooks, not peer authority.
-    _op_source_override: Optional[OperationSource] = None
-    _target_address_override: Optional[LegalAddress] = None
-    _destination_address_override: Optional[LegalAddress] = None
-    _source_statute_override: Optional[str] = None
-    _source_issue_date_override: Optional[dt.date] = None
-    _source_title_override: Optional[str] = None
-    target_version_statute_id: Optional[str] = None
+    _op_source_override: OperationSource | None = None
+    _target_address_override: LegalAddress | None = None
+    _destination_address_override: LegalAddress | None = None
+    _source_statute_override: str | None = None
+    _source_issue_date_override: dt.date | None = None
+    _source_title_override: str | None = None
+    target_version_statute_id: str | None = None
     slot_assignment: "SubsectionSlotAssignmentResult | None" = None
     payload_completeness: "PayloadCompletenessWitness | None" = None
     # Grammar-owned source-scope fact bound during FI lowering. Apply and later
@@ -2611,16 +2612,16 @@ class ResolvedOp:
         cls,
         op: AmendmentOp,
         *,
-        muutos_ir: Optional[IRNode],
-        cross_ir: Optional[IRNode],
+        muutos_ir: IRNode | None,
+        cross_ir: IRNode | None,
         target_unit_kind: TargetUnitKind,
         target_norm: str,
-        target_chapter: Optional[str],
+        target_chapter: str | None,
         slot_assignment: "SubsectionSlotAssignmentResult | None" = None,
         payload_completeness: "PayloadCompletenessWitness | None" = None,
-        op_source: Optional[OperationSource] = None,
-        target_address: Optional[LegalAddress] = None,
-        destination_address: Optional[LegalAddress] = None,
+        op_source: OperationSource | None = None,
+        target_address: LegalAddress | None = None,
+        destination_address: LegalAddress | None = None,
         source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None,
     ) -> "ResolvedOp":
         """Build the late-waist Finland op from one compatibility-shell op."""
@@ -2816,7 +2817,7 @@ class ResolvedOp:
         rop.intent = _build_canonical_intent(rop)
         return rop
 
-    def resolved_amend_sub_ir(self) -> Optional[IRNode]:
+    def resolved_amend_sub_ir(self) -> IRNode | None:
         return self.amend_sub_ir
 
     def has_assigned_subsection_payload(self) -> bool:
@@ -3152,7 +3153,7 @@ class ResolvedOp:
             and self.effective_target_special is None
         )
 
-def _op_target_subsection_label(op: "AmendmentOp") -> Optional[str]:
+def _op_target_subsection_label(op: "AmendmentOp") -> str | None:
     """Return the AmendmentOp subsection coordinate as a bare structural label.
 
     ``FailedOp`` stores the subsection as a bare label so governance consumers
@@ -3181,16 +3182,16 @@ class FailedOp:
     reason: str
     target_section: str
     target_unit_kind: TargetUnitKind
-    target_chapter: Optional[str] = None
-    target_part: Optional[str] = None
+    target_chapter: str | None = None
+    target_part: str | None = None
     # Descendant coordinates of the failed target, carried as typed scope so
     # governance consumers never re-parse the rendered description. Both are
     # bare labels (e.g. subsection "2", item "3 a"), matching the structural
     # path labels rather than the human "N mom / M kohta" rendering.
-    target_subsection: Optional[str] = None
-    target_item: Optional[str] = None
+    target_subsection: str | None = None
+    target_item: str | None = None
     reason_code: str = ""
-    target_statute_id: Optional[str] = None
+    target_statute_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.target_unit_kind not in {"section", "chapter", "part"}:
@@ -3230,10 +3231,10 @@ class FailedOp:
         reason_code: str = "",
         target_section: str,
         target_unit_kind: TargetUnitKind,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
-        target_subsection: Optional[str] = None,
-        target_item: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
+        target_subsection: str | None = None,
+        target_item: str | None = None,
     ) -> "FailedOp":
         """Build a failed-op record from neutral structural scope."""
         return cls(
@@ -3341,14 +3342,14 @@ def _synthesize_target_address(
     target_item: str | None,
     target_subitem: str | None = None,
     target_special: str | None,
-) -> Optional[LegalAddress]:
+) -> LegalAddress | None:
     """Build a target LegalAddress from explicit late-waist construction inputs.
 
     This is a construction-time helper for ResolvedOp producers. Typed intent
     lowering should consume ``rop.resolved_target_address`` directly rather than
     reconstructing identity for itself.
     """
-    path_parts: List[Tuple[str, str]] = []
+    path_parts: list[tuple[str, str]] = []
 
     def _canonical_part(label: str | None) -> str | None:
         if not label:
@@ -3405,7 +3406,7 @@ def _synthesize_target_address(
         else:
             path_parts.append(("item", item_text))
 
-    special: Optional[FacetKind] = None
+    special: FacetKind | None = None
     if target_special in {"otsikko", "otsikko_edella"}:
         special = FacetKind.HEADING
     elif target_special == "johd":
@@ -4034,7 +4035,7 @@ class _IntentCompatStats:
 intent_compat_stats = _IntentCompatStats()
 
 # Maps legacy op_type strings → expected IntentKind values (as strings).
-_ACTION_TO_INTENT_KIND: Dict[str, str] = {
+_ACTION_TO_INTENT_KIND: dict[str, str] = {
     "REPLACE": "replace",
     "INSERT": "insert",
     "REPEAL": "repeal",
@@ -4043,7 +4044,7 @@ _ACTION_TO_INTENT_KIND: Dict[str, str] = {
 
 # Maps fine-grained NodeTarget unit_kind strings → coarse AmendmentOp target_kind codes.
 # Subsection and item targets both sit under a section (target_kind TargetKind.SECTION).
-_UNIT_KIND_TO_LEGACY_TARGET_KIND: Dict[str, TargetKind] = {
+_UNIT_KIND_TO_LEGACY_TARGET_KIND: dict[str, TargetKind] = {
     "section": TargetKind.SECTION,
     "subsection": TargetKind.SECTION,
     "item": TargetKind.SECTION,
@@ -4074,7 +4075,7 @@ def compat_target_kind_code_for_scope(
     return legacy_target_kind_for_unit_kind(target_unit_kind).value
 
 # Maps legacy target_special strings → expected FacetTarget.facet values.
-_SPECIAL_TO_FACET: Dict[str, FacetKind] = {
+_SPECIAL_TO_FACET: dict[str, FacetKind] = {
     "otsikko": FacetKind.HEADING,
     "otsikko_edella": FacetKind.HEADING,
     "johd": FacetKind.INTRO,
@@ -4086,7 +4087,7 @@ def _assert_intent_compat(
     intent: "CanonicalIntent",
     ctx_label: str,
     *,
-    findings_out: Optional[List[Finding]] = None,
+    findings_out: list[Finding] | None = None,
 ) -> None:
     """Cross-validate typed CanonicalIntent fields against late-waist fields.
 

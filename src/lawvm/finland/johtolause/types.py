@@ -7,7 +7,7 @@ frontend and related lowering helpers.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.semantic_types import FacetKind
@@ -53,7 +53,7 @@ class ParsedOp:
     momentti_suffix: str = ""
     subitem: str = ""
     special: str = ""
-    facet: Optional[FacetKind] = None
+    facet: FacetKind | None = None
     part: str = ""
     notes: tuple[str, ...] = ()
     # Source span: (start, end) token indices in the filtered stream.
@@ -71,8 +71,8 @@ class ParsedOp:
     renumber_dest_part: str = ""
     # Parse witness: records which construction rule produced this op and which
     # source spans were consumed. None = legacy (not yet instrumented).
-    witness: Optional[ParseWitness] = None
-    move_clause_target_unit_kind: Optional[TargetUnitKind] = None
+    witness: ParseWitness | None = None
+    move_clause_target_unit_kind: TargetUnitKind | None = None
 
     @property
     def typed_kind(self) -> TargetKind:

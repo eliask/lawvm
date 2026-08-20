@@ -10,7 +10,8 @@ a second prose parser and it does not search rendered or oracle text.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Literal, Sequence
+from typing import Literal
+from collections.abc import Sequence
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation

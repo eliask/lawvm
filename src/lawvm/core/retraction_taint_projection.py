@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Mapping, cast
+from typing import cast
+from collections.abc import Mapping
 
 from lawvm.core.build_consumption import (
     BuildConsumptionStatus,

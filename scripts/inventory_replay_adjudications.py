@@ -1,6 +1,6 @@
 """Inventory replay-facing adjudication kinds from replay pipeline source files."""
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 import argparse
 import ast

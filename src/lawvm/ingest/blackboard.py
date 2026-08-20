@@ -61,7 +61,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 from typing import override
 
@@ -234,19 +234,19 @@ class Mark:
     """
 
     kind: MarkKind
-    region: Tuple[SpanRef, ...]
+    region: tuple[SpanRef, ...]
     producer_id: str
     round: int
-    evidence_refs: Tuple[SpanRef, ...] = ()
+    evidence_refs: tuple[SpanRef, ...] = ()
     rationale: str = ""
-    claim: Optional[DeFacsimileClaim] = None
+    claim: DeFacsimileClaim | None = None
     # Present only on an ESCALATE mark: the full condition carrier (restarts as
     # data, resume state, suggested owner). A CONDITION stays live until a handler
     # picks a restart (journaled as an ``EscalationResolution``).
-    escalation: Optional["Escalation"] = None
+    escalation: "Escalation" | None = None
 
     @property
-    def region_key(self) -> Tuple[Tuple[int, Tuple[int, ...]], ...]:
+    def region_key(self) -> tuple[tuple[int, tuple[int, ...]], ...]:
         """Order-independent canonical identity of the region (for grouping)."""
         return tuple(sorted((r.page_num, r.node_path) for r in self.region))
 
@@ -315,9 +315,9 @@ class AffordanceRequest:
     """
 
     kind: AffordanceKind
-    args: Tuple[str, ...] = ()
-    bbox: Optional[Tuple[float, float, float, float]] = None
-    page_num: Optional[int] = None
+    args: tuple[str, ...] = ()
+    bbox: tuple[float, float, float, float] | None = None
+    page_num: int | None = None
     note_text: str = ""
 
 
@@ -370,19 +370,19 @@ class Workspace:
     same simulacra ⇒ a byte-identical workspace.
     """
 
-    marks: List[Mark] = field(default_factory=list)
-    notes: Dict[Tuple[Tuple[int, Tuple[int, ...]], ...], List[str]] = field(
+    marks: list[Mark] = field(default_factory=list)
+    notes: dict[tuple[tuple[int, tuple[int, ...]], ...], list[str]] = field(
         default_factory=dict
     )
     # region_key → the set of extra page numbers an EXPAND affordance widened the
     # region's window to (the multi-page-table carried-open-tail increment). Persisted
     # so a re-scheduling of the region sees the widened window.
-    expansions: Dict[Tuple[Tuple[int, Tuple[int, ...]], ...], List[int]] = field(
+    expansions: dict[tuple[tuple[int, tuple[int, ...]], ...], list[int]] = field(
         default_factory=dict
     )
     # The journaled (condition, chosen_restart, handler) resolutions — a cache-HIT
     # re-run replays the same resolution byte-identically (conditions-and-restarts).
-    resolutions: List["EscalationResolution"] = field(default_factory=list)
+    resolutions: list["EscalationResolution"] = field(default_factory=list)
     round: int = 0
 
     def post(self, mark: Mark) -> bool:
@@ -399,15 +399,15 @@ class Workspace:
         self.marks.append(mark)
         return True
 
-    def add_note(self, region: Tuple[SpanRef, ...], text: str) -> None:
+    def add_note(self, region: tuple[SpanRef, ...], text: str) -> None:
         key = tuple(sorted((r.page_num, r.node_path) for r in region))
         self.notes.setdefault(key, []).append(text)
 
-    def notes_for(self, region: Tuple[SpanRef, ...]) -> Tuple[str, ...]:
+    def notes_for(self, region: tuple[SpanRef, ...]) -> tuple[str, ...]:
         key = tuple(sorted((r.page_num, r.node_path) for r in region))
         return tuple(self.notes.get(key, ()))
 
-    def add_expansion(self, region: Tuple[SpanRef, ...], pages: Sequence[int]) -> None:
+    def add_expansion(self, region: tuple[SpanRef, ...], pages: Sequence[int]) -> None:
         key = tuple(sorted((r.page_num, r.node_path) for r in region))
         cur = self.expansions.setdefault(key, [])
         for p in pages:
@@ -415,7 +415,7 @@ class Workspace:
                 cur.append(p)
         cur.sort()
 
-    def expansion_for(self, region: Tuple[SpanRef, ...]) -> Tuple[int, ...]:
+    def expansion_for(self, region: tuple[SpanRef, ...]) -> tuple[int, ...]:
         key = tuple(sorted((r.page_num, r.node_path) for r in region))
         return tuple(self.expansions.get(key, ()))
 
@@ -457,14 +457,14 @@ class Workspace:
             )
         )
 
-    def unhandled_escalations(self) -> Tuple["Escalation", ...]:
+    def unhandled_escalations(self) -> tuple["Escalation", ...]:
         """The signaled conditions with NO journaled resolution (surfaced upward).
 
         A condition with no resolution is UNHANDLED — routed up until the terminal
         (human) handler picks a restart; NEVER silently swallowed.
         """
         resolved = {r.condition for r in self.resolutions}
-        out: List["Escalation"] = []
+        out: list["Escalation"] = []
         for m in self.marks:
             if m.kind is MarkKind.ESCALATE and m.escalation is not None:
                 if m.escalation not in resolved:
@@ -472,8 +472,8 @@ class Workspace:
         return tuple(out)
 
     def marks_for_region(
-        self, region_key: Tuple[Tuple[int, Tuple[int, ...]], ...]
-    ) -> List[Mark]:
+        self, region_key: tuple[tuple[int, tuple[int, ...]], ...]
+    ) -> list[Mark]:
         return [m for m in self.marks if m.region_key == region_key]
 
     def digest(self) -> str:
@@ -497,7 +497,7 @@ _PRESEED_PRODUCER = "preseed:metadata"
 
 def _open_continuation_crosses_edge(
     prev_page: PageSimulacrum, next_page: PageSimulacrum
-) -> Optional[Tuple[SpanRef, SpanRef]]:
+) -> tuple[SpanRef, SpanRef] | None:
     """Does an open continuation cue-chain cross the page edge between two pages?
 
     The last body node of ``prev_page`` ending WITHOUT terminal punctuation and the
@@ -505,7 +505,7 @@ def _open_continuation_crosses_edge(
     across the seam (a mid-sentence paragraph split at the page edge). Returns the
     (tail, head) SpanRef pair, or ``None`` when no such cue-chain exists.
     """
-    tail: Optional[Tuple[int, SourceDocumentNode]] = None
+    tail: tuple[int, SourceDocumentNode] | None = None
     for top_idx, node in enumerate(prev_page.nodes):
         meta = decode_metadata(node.attrs)
         if meta.furniture or not node.text.strip():
@@ -513,7 +513,7 @@ def _open_continuation_crosses_edge(
         tail = (top_idx, node)
     if tail is None:
         return None
-    head: Optional[Tuple[int, SourceDocumentNode]] = None
+    head: tuple[int, SourceDocumentNode] | None = None
     for top_idx, node in enumerate(next_page.nodes):
         meta = decode_metadata(node.attrs)
         if meta.furniture or not node.text.strip():
@@ -603,8 +603,8 @@ class SourceOutput:
     decides its region posts a DECISION mark and no live epistemic mark.
     """
 
-    marks: Tuple[Mark, ...] = ()
-    affordances: Tuple[AffordanceRequest, ...] = ()
+    marks: tuple[Mark, ...] = ()
+    affordances: tuple[AffordanceRequest, ...] = ()
 
 
 class KnowledgeSource:
@@ -619,14 +619,14 @@ class KnowledgeSource:
 
     source_id: str = "knowledge_source"
 
-    def wants(self, workspace: Workspace, region_key: Tuple[Tuple[int, Tuple[int, ...]], ...]) -> bool:
+    def wants(self, workspace: Workspace, region_key: tuple[tuple[int, tuple[int, ...]], ...]) -> bool:
         """Is this source applicable to the scheduled region? (default: yes)."""
         return True
 
     def run(
         self,
         workspace: Workspace,
-        region: Tuple[SpanRef, ...],
+        region: tuple[SpanRef, ...],
         simulacra: Sequence[PageSimulacrum],
     ) -> SourceOutput:
         raise NotImplementedError
@@ -646,7 +646,7 @@ class ViewFailure:
     """Typed witness for a detection-only VIEW affordance failure."""
 
     page_num: int
-    region: Tuple[SpanRef, ...]
+    region: tuple[SpanRef, ...]
     detail: str
     rule_id: str = "lawvm_blackboard_view_failed"
 
@@ -668,17 +668,17 @@ class DispatchContext:
     """Everything an affordance handler needs to act on a control line."""
 
     workspace: Workspace
-    region: Tuple[SpanRef, ...]
+    region: tuple[SpanRef, ...]
     simulacra: Sequence[PageSimulacrum]
     budget: BlackboardBudget
     used: BudgetLedger
-    manifestation: Optional[SourceManifestation] = None
-    crop_fn: Optional[CropFn] = None
+    manifestation: SourceManifestation | None = None
+    crop_fn: CropFn | None = None
     view_dpi: int = 200
     # Read results accumulated for the NEXT scheduling of this region.
-    view_bytes: List[bytes] = field(default_factory=list)
-    view_failures: List[ViewFailure] = field(default_factory=list)
-    expanded_pages: List[int] = field(default_factory=list)
+    view_bytes: list[bytes] = field(default_factory=list)
+    view_failures: list[ViewFailure] = field(default_factory=list)
+    expanded_pages: list[int] = field(default_factory=list)
 
 
 def _handle_view(ctx: DispatchContext, req: AffordanceRequest) -> None:
@@ -740,7 +740,7 @@ def _handle_expand(ctx: DispatchContext, req: AffordanceRequest) -> None:
     # Cap the widening at max_context_pages so a runaway EXPAND cannot blow the window.
     hi = min(hi, lo + ctx.budget.max_context_pages - 1)
     ctx.used.expansions_used += 1
-    added: List[int] = []
+    added: list[int] = []
     for n in range(lo, hi + 1):
         if n not in ctx.expanded_pages:
             ctx.expanded_pages.append(n)
@@ -827,7 +827,7 @@ def _handle_escalate(ctx: DispatchContext, req: AffordanceRequest) -> None:
 
 # The EXTENSIBLE dispatch table: a new affordance is one registration here, not a
 # control-flow edit. Every handler is (DispatchContext, AffordanceRequest) -> None.
-AFFORDANCE_DISPATCH: Dict[
+AFFORDANCE_DISPATCH: dict[
     AffordanceKind, Callable[[DispatchContext, AffordanceRequest], None]
 ] = {
     AffordanceKind.VIEW: _handle_view,
@@ -849,7 +849,7 @@ def dispatch_affordance(ctx: DispatchContext, req: AffordanceRequest) -> None:
     handler(ctx, req)
 
 
-def parse_affordance_line(line: str) -> Optional[AffordanceRequest]:
+def parse_affordance_line(line: str) -> AffordanceRequest | None:
     """Parse ONE control line into a typed ``AffordanceRequest`` (or ``None``).
 
     Line grammar (the LLM-guide line-based discipline — never JSON):
@@ -868,7 +868,7 @@ def parse_affordance_line(line: str) -> Optional[AffordanceRequest]:
     rest = toks[1:]
     if kind is AffordanceKind.VIEW:
         page_num = int(rest[0]) if rest and rest[0].lstrip("-").isdigit() else None
-        bbox: Optional[Tuple[float, float, float, float]] = None
+        bbox: tuple[float, float, float, float] | None = None
         if len(rest) >= 5:
             try:
                 bbox = (float(rest[1]), float(rest[2]), float(rest[3]), float(rest[4]))
@@ -892,8 +892,8 @@ def parse_affordance_line(line: str) -> Optional[AffordanceRequest]:
 class ScheduledRegion:
     """A region the controller schedules, with its scheduling priority."""
 
-    region_key: Tuple[Tuple[int, Tuple[int, ...]], ...]
-    region: Tuple[SpanRef, ...]
+    region_key: tuple[tuple[int, tuple[int, ...]], ...]
+    region: tuple[SpanRef, ...]
     priority: int  # lower = scheduled first
 
 
@@ -914,7 +914,7 @@ def _decided_region_keys(ws: Workspace) -> set:
     return {m.region_key for m in ws.marks if m.kind in _DECISION_KINDS}
 
 
-def _live_regions(ws: Workspace) -> List[ScheduledRegion]:
+def _live_regions(ws: Workspace) -> list[ScheduledRegion]:
     """The UNDECIDED / OPEN / CONTESTED regions, in deterministic schedule order.
 
     A region is LIVE when it carries an OPEN or CONTESTED epistemic mark, OR a
@@ -926,7 +926,7 @@ def _live_regions(ws: Workspace) -> List[ScheduledRegion]:
     # is precisely BETWEEN two decisions, so "decided" does not close it. Every
     # other region is closed once any decision owns it.
     contested = {m.region_key for m in ws.marks if m.kind is MarkKind.CONTESTED}
-    best: Dict[Tuple[Tuple[int, Tuple[int, ...]], ...], ScheduledRegion] = {}
+    best: dict[tuple[tuple[int, tuple[int, ...]], ...], ScheduledRegion] = {}
 
     def _consider(mark: Mark, priority: int) -> None:
         if mark.region_key in decided and mark.region_key not in contested:
@@ -955,7 +955,7 @@ def _detect_contests(ws: Workspace) -> bool:
     producers (e.g. one DECIDE_DROP, another DECIDE_KEEP). Returns whether any new
     CONTESTED mark was added (feeds the fixpoint detector).
     """
-    by_region: Dict[Tuple[Tuple[int, Tuple[int, ...]], ...], set] = {}
+    by_region: dict[tuple[tuple[int, tuple[int, ...]], ...], set] = {}
     for m in ws.marks:
         if m.kind in _DECISION_KINDS:
             by_region.setdefault(m.region_key, set()).add(m.kind)
@@ -978,7 +978,7 @@ def _detect_contests(ws: Workspace) -> bool:
 
 def _collect_routed_findings(
     ws: Workspace,
-) -> Tuple[Tuple["RereadRequest", ...], Tuple["Escalation", ...]]:
+) -> tuple[tuple["RereadRequest", ...], tuple["Escalation", ...]]:
     """Lift every ROUTING mark (GARBLE / ESCALATE) off the journal — never swallowed.
 
     GARBLE → a ``RereadRequest`` routed BACK to Level 1 (§8 re-read); ESCALATE → an
@@ -986,7 +986,7 @@ def _collect_routed_findings(
     composer. Deterministic order (journal append order) so the routed set is
     reproducible.
     """
-    rereads: List["RereadRequest"] = []
+    rereads: list["RereadRequest"] = []
     for m in ws.marks:
         if m.kind is MarkKind.GARBLE:
             reason = m.rationale
@@ -1012,7 +1012,7 @@ class RereadRequest:
     itself (SEAM NORM — L2 owns arrangement, never bytes).
     """
 
-    region: Tuple[SpanRef, ...]
+    region: tuple[SpanRef, ...]
     reason: str
     rationale: str = ""
 
@@ -1029,10 +1029,10 @@ class BlackboardResult:
     ledger: DeFacsimileLedger
     workspace: Workspace
     termination: str  # fixpoint | budget_exhausted
-    context_exhausted_regions: Tuple[Tuple[Tuple[int, Tuple[int, ...]], ...], ...]
-    rereads: Tuple[RereadRequest, ...] = ()
-    escalations: Tuple[Escalation, ...] = ()
-    view_failures: Tuple[ViewFailure, ...] = ()
+    context_exhausted_regions: tuple[tuple[tuple[int, tuple[int, ...]], ...], ...]
+    rereads: tuple[RereadRequest, ...] = ()
+    escalations: tuple[Escalation, ...] = ()
+    view_failures: tuple[ViewFailure, ...] = ()
 
 
 class BlackboardController:
@@ -1051,9 +1051,9 @@ class BlackboardController:
         self,
         sources: Sequence[KnowledgeSource],
         *,
-        budget: Optional[BlackboardBudget] = None,
-        manifestation: Optional[SourceManifestation] = None,
-        crop_fn: Optional[CropFn] = None,
+        budget: BlackboardBudget | None = None,
+        manifestation: SourceManifestation | None = None,
+        crop_fn: CropFn | None = None,
         view_dpi: int = 200,
     ) -> None:
         self._sources = list(sources)
@@ -1126,7 +1126,7 @@ class BlackboardController:
 
     def _promote(
         self, simulacra: Sequence[PageSimulacrum], workspace: Workspace
-    ) -> Tuple[DeFacsimileLedger, List[Tuple[Tuple[int, Tuple[int, ...]], ...]]]:
+    ) -> tuple[DeFacsimileLedger, list[tuple[tuple[int, tuple[int, ...]], ...]]]:
         """Lift the DECISION marks off the journal into a disjoint ledger.
 
         A DECISION mark carrying its ``DeFacsimileClaim`` promotes directly; the
@@ -1137,12 +1137,12 @@ class BlackboardController:
         ``context_exhausted`` — never a silent drop.
         """
         owned: set = set()
-        claims: List[DeFacsimileClaim] = []
+        claims: list[DeFacsimileClaim] = []
         # A CONTESTED region is resolved by the LATEST decision on it (a contest
         # resolver posts last); pre-compute the winning producer/round per contested
         # region so the earlier, superseded decision is skipped.
         contested = {m.region_key for m in workspace.marks if m.kind is MarkKind.CONTESTED}
-        latest_on_region: Dict[Tuple[Tuple[int, Tuple[int, ...]], ...], int] = {}
+        latest_on_region: dict[tuple[tuple[int, tuple[int, ...]], ...], int] = {}
         for i, m in enumerate(workspace.marks):
             if m.kind in _DECISION_KINDS and m.region_key in contested:
                 latest_on_region[m.region_key] = i
@@ -1166,7 +1166,7 @@ class BlackboardController:
         # Residue: any region still live (no decision) → deterministic fallback,
         # typed context_exhausted. Compute the whole-doc fallback ONCE and pick the
         # claims whose targets fall in a still-live, un-owned region.
-        exhausted: List[Tuple[Tuple[int, Tuple[int, ...]], ...]] = []
+        exhausted: list[tuple[tuple[int, tuple[int, ...]], ...]] = []
         live = _live_regions(workspace)
         if live:
             fallback = _deterministic_fallback_ledger(simulacra)
@@ -1218,10 +1218,10 @@ class SeamAdjudicatorSource(KnowledgeSource):
 
     def _window_for(
         self,
-        region: Tuple[SpanRef, ...],
+        region: tuple[SpanRef, ...],
         simulacra: Sequence[PageSimulacrum],
         expansion: Sequence[int] = (),
-    ) -> List[PageSimulacrum]:
+    ) -> list[PageSimulacrum]:
         pages_in_region = sorted({r.page_num for r in region})
         by_num = {p.page_num: p for p in simulacra}
         want: set[int] = set()
@@ -1240,7 +1240,7 @@ class SeamAdjudicatorSource(KnowledgeSource):
     def run(
         self,
         workspace: Workspace,
-        region: Tuple[SpanRef, ...],
+        region: tuple[SpanRef, ...],
         simulacra: Sequence[PageSimulacrum],
     ) -> SourceOutput:
         window = self._window_for(
@@ -1250,7 +1250,7 @@ class SeamAdjudicatorSource(KnowledgeSource):
         result = self._adj.adjudicate_region(  # ty: ignore[unresolved-attribute]
             window, region, workspace.marks_for_region(_region_key(region)), workspace.notes_for(region)
         )
-        marks: List[Mark] = []
+        marks: list[Mark] = []
         for claim in result.claims:
             marks.append(
                 Mark(
@@ -1267,8 +1267,8 @@ class SeamAdjudicatorSource(KnowledgeSource):
 
 
 def _region_key(
-    region: Tuple[SpanRef, ...]
-) -> Tuple[Tuple[int, Tuple[int, ...]], ...]:
+    region: tuple[SpanRef, ...]
+) -> tuple[tuple[int, tuple[int, ...]], ...]:
     return tuple(sorted((r.page_num, r.node_path) for r in region))
 
 
@@ -1282,10 +1282,10 @@ def defacsimile_blackboard(
     root_anchor: SourceAnchor,
     *,
     adjudicator: object = None,
-    budget: Optional[BlackboardBudget] = None,
-    manifestation: Optional[SourceManifestation] = None,
-    crop_fn: Optional[CropFn] = None,
-) -> Tuple[DeFacsimiledDocument, Workspace]:
+    budget: BlackboardBudget | None = None,
+    manifestation: SourceManifestation | None = None,
+    crop_fn: CropFn | None = None,
+) -> tuple[DeFacsimiledDocument, Workspace]:
     """Level 2 via the stigmergic blackboard (M3) — additive to the M1 single pass.
 
     Pre-seeds the workspace deterministically from the §3 metadata, then runs the
@@ -1297,11 +1297,11 @@ def defacsimile_blackboard(
     """
     workspace = preseed_workspace(simulacra)
 
-    sources: List[KnowledgeSource] = []
+    sources: list[KnowledgeSource] = []
     if adjudicator is not None and getattr(adjudicator, "is_available", lambda: True)():
         sources.append(SeamAdjudicatorSource(adjudicator))
 
-    ledger: Optional[DeFacsimileLedger] = None
+    ledger: DeFacsimileLedger | None = None
     if sources:
         controller = BlackboardController(
             sources,
@@ -1340,11 +1340,11 @@ def defacsimile_blackboard(
 # --------------------------------------------------------------------------- #
 
 
-def _spanref_json(ref: SpanRef) -> Dict[str, object]:
+def _spanref_json(ref: SpanRef) -> dict[str, object]:
     return {"page_num": ref.page_num, "node_path": list(ref.node_path)}
 
 
-def _claim_json(claim: DeFacsimileClaim) -> Dict[str, object]:
+def _claim_json(claim: DeFacsimileClaim) -> dict[str, object]:
     return {
         "op": claim.op.value,
         "targets": [_spanref_json(t) for t in claim.targets],
@@ -1356,7 +1356,7 @@ def _claim_json(claim: DeFacsimileClaim) -> Dict[str, object]:
     }
 
 
-def _escalation_json(e: "Escalation") -> Dict[str, object]:
+def _escalation_json(e: "Escalation") -> dict[str, object]:
     return {
         "origin_producer": e.origin_producer,
         "origin_level": e.origin_level.value,
@@ -1369,7 +1369,7 @@ def _escalation_json(e: "Escalation") -> Dict[str, object]:
     }
 
 
-def _mark_json(mark: Mark) -> Dict[str, object]:
+def _mark_json(mark: Mark) -> dict[str, object]:
     return {
         "kind": mark.kind.value,
         "region": [_spanref_json(r) for r in mark.region],
@@ -1459,7 +1459,7 @@ def deserialize_workspace(data: bytes) -> Workspace:
             rationale=_json_string_field(d, "rationale", default=""),
         )
 
-    marks: List[Mark] = []
+    marks: list[Mark] = []
     for md_raw in _json_sequence(payload, "marks"):
         md = _json_mapping(md_raw, field_name="marks[]")
         marks.append(

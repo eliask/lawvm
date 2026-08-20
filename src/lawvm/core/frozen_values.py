@@ -5,7 +5,8 @@ from copy import deepcopy
 from enum import Enum, StrEnum
 import json
 from math import isfinite
-from typing import Any, Dict, Mapping, Self, SupportsIndex, cast, override
+from typing import Any, Self, SupportsIndex, cast, override
+from collections.abc import Mapping
 
 _SCALAR_VALUE_TYPES = (str, int, float, bool, type(None))
 FROZEN_JSON_PROJECTION_RULE_ID = "frozen_values.json_projection_v1"
@@ -49,7 +50,7 @@ class FrozenDict(dict[str, Any]):
     def __copy__(self) -> "FrozenDict":
         return FrozenDict(self)
 
-    def __deepcopy__(self, memo: Dict[int, Any]) -> "FrozenDict":
+    def __deepcopy__(self, memo: dict[int, Any]) -> "FrozenDict":
         # FrozenDict is a boundary type: preserve the immutable wrapper and
         # deep-copy nested payloads so copied core objects remain safe.
         frozen = FrozenDict({deepcopy(k, memo): _freeze_value(deepcopy(v, memo)) for k, v in self.items()})
@@ -203,7 +204,7 @@ def _jsonable_value(value: Any, *, path: str) -> Any:
             )
         return enum_value
     if isinstance(value, dict):
-        out: Dict[str, Any] = {}
+        out: dict[str, Any] = {}
         # Call the built-in descriptor directly so a container subclass cannot
         # smuggle semantic behavior through an overridden ``items`` method.
         for key, inner in dict.items(value):

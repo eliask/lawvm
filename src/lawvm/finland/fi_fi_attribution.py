@@ -25,7 +25,8 @@ import json
 import multiprocessing as mp
 from pathlib import Path
 import re
-from typing import Any, Iterable, Literal, Mapping, Sequence, cast
+from typing import Any, Literal, cast
+from collections.abc import Iterable, Mapping, Sequence
 
 from rapidfuzz.distance import Indel
 

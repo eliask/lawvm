@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 import logging
 import re
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
@@ -178,7 +178,7 @@ def _is_trailing_only_omission_sub(sub: IRNode) -> bool:
 
 
 def _is_content_only_continuation_fragment(
-    subsecs: List[IRNode],
+    subsecs: list[IRNode],
     idx: int,
 ) -> bool:
     """Return True when a matched subsection is really a carried text fragment.
@@ -339,7 +339,7 @@ def _extract_predecessor_tail_paragraph_as_insert(
     *,
     target_paragraph: int,
     replacement_subsection: IRNode,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
 ) -> IRNode | None:
     """Lift a predecessor tail paragraph into a new inserted subsection.
 
@@ -1173,7 +1173,7 @@ def _merge_sparse_omission_item_rows_into_subsection(
 
 
 def _resolve_subsection_index(
-    subsecs: List[IRNode],
+    subsecs: list[IRNode],
     target_paragraph: int,
 ) -> int:
     """Compute the 0-based subsection index for a target_paragraph value."""
@@ -1187,7 +1187,7 @@ def _resolve_subsection_index(
     return n
 
 
-def _resolve_item_subsection_index(subsecs: List[IRNode], target_paragraph: int) -> int:
+def _resolve_item_subsection_index(subsecs: list[IRNode], target_paragraph: int) -> int:
     """Compute the item-side subsection index for intro-list moment shapes."""
     if _has_intro_list_moment_shape_ir(subsecs) and target_paragraph == 1:
         return 1
@@ -1195,9 +1195,9 @@ def _resolve_item_subsection_index(subsecs: List[IRNode], target_paragraph: int)
 
 
 def _resolve_subsection_index_with_fragment(
-    subsecs: List[IRNode],
+    subsecs: list[IRNode],
     target_paragraph: int,
-) -> tuple[Optional[int], Optional[int], bool]:
+) -> tuple[int | None, int | None, bool]:
     """Resolve target_paragraph and report any skipped stale continuation slot."""
     target_label = str(target_paragraph)
     exact_idx = next(
@@ -1211,7 +1211,7 @@ def _resolve_subsection_index_with_fragment(
     return exact_idx, None, False
 
 
-def _has_colon_led_intro_list_moment_shape(subsecs: List[IRNode]) -> bool:
+def _has_colon_led_intro_list_moment_shape(subsecs: list[IRNode]) -> bool:
     """True only for list-carrier shapes with an explicit colon-led intro."""
     if not _has_intro_list_moment_shape_ir(subsecs):
         return False
@@ -1225,9 +1225,9 @@ def _has_colon_led_intro_list_moment_shape(subsecs: List[IRNode]) -> bool:
 
 
 def _resolve_subsection_index_with_rebound_kind(
-    subsecs: List[IRNode],
+    subsecs: list[IRNode],
     target_paragraph: int,
-) -> tuple[Optional[int], Optional[int], Optional[RecoveryKind], bool]:
+) -> tuple[int | None, int | None, RecoveryKind | None, bool]:
     """Resolve a subsection index and classify any rebound shape explicitly."""
     n, stale_fragment_idx, rebound_from_fragment = _resolve_subsection_index_with_fragment(subsecs, target_paragraph)
     exact_match = n is not None and any(
@@ -1249,12 +1249,12 @@ def _apply_subsection_repeal(
     view: "_SubsectionApplyView | AmendmentOp | ResolvedOp",
     sec_path: list[TreePathStep],
     sec: IRNode,
-    subsecs: List[IRNode],
+    subsecs: list[IRNode],
     profile: ReplayProfile,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-) -> Optional["ReplayState"]:
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
+) -> "ReplayState" | None:
     """REPEAL a whole subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
     if view.op_type != "REPEAL" or not view.target_paragraph or view.target_item:
@@ -1348,14 +1348,14 @@ def _apply_subsection_replace(
     view: "_SubsectionApplyView | AmendmentOp | ResolvedOp",
     sec_path: list[TreePathStep],
     sec: IRNode,
-    subsecs: List[IRNode],
-    amend_sub: Optional[IRNode],
-    muutos_ir: Optional[IRNode],
+    subsecs: list[IRNode],
+    amend_sub: IRNode | None,
+    muutos_ir: IRNode | None,
     profile: ReplayProfile,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-) -> Optional["ReplayState"]:
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
+) -> "ReplayState" | None:
     """REPLACE a whole subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
     if view.op_type != "REPLACE" or view.target_item or view.target_special:
@@ -2103,13 +2103,13 @@ def _apply_subsection_insert(
     view: "_SubsectionApplyView | AmendmentOp | ResolvedOp",
     sec_path: list[TreePathStep],
     sec: IRNode,
-    subsecs: List[IRNode],
-    amend_sub: Optional[IRNode],
+    subsecs: list[IRNode],
+    amend_sub: IRNode | None,
     ctx_label: str,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    strict_profile: Optional[StrictProfile] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    strict_profile: StrictProfile | None = None,
     allow_expired_temporary_duplicate_label_replace: bool = False,
-) -> Optional["ReplayState"]:
+) -> "ReplayState" | None:
     """INSERT a new subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
     if view.op_type != "INSERT" or not (view.target_subsection_label or view.target_paragraph) or view.target_item:

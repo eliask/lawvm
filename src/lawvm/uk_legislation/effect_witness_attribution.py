@@ -20,7 +20,8 @@ blank.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Optional, Sequence
+from typing import Any
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -129,7 +130,7 @@ def _manual_frontier_by_effect_id(
 
 def _action_family_for(
     op: LegalOperation,
-    effect: Optional[UKEffectRecord],
+    effect: UKEffectRecord | None,
 ) -> str:
     """Return the action family for one compiled op.
 
@@ -147,7 +148,7 @@ def _action_family_for(
 
 
 def _adjudication_bucket_for(
-    frontier_row: Optional[Mapping[str, Any]],
+    frontier_row: Mapping[str, Any] | None,
 ) -> str:
     if frontier_row is None:
         return "compiled_no_manual_frontier_record"
@@ -157,8 +158,8 @@ def _adjudication_bucket_for(
 
 def _source_witness_for(
     op: LegalOperation,
-    effect: Optional[UKEffectRecord],
-    frontier_row: Optional[Mapping[str, Any]],
+    effect: UKEffectRecord | None,
+    frontier_row: Mapping[str, Any] | None,
     effect_row_id: str,
 ) -> UKEffectSourceWitness:
     affecting_act_id = ""
@@ -206,7 +207,7 @@ def _source_witness_for(
 
 def _phase_owner_for(
     op: LegalOperation,
-    frontier_row: Optional[Mapping[str, Any]],
+    frontier_row: Mapping[str, Any] | None,
 ) -> str:
     if frontier_row is not None:
         return uk_phase_owner_for_diagnostic(frontier_row)

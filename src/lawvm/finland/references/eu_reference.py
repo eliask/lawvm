@@ -39,7 +39,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import List, Optional
 
 from lawvm.finland.references.lemma_gate import (
     head_plural_external_local_forms,
@@ -242,14 +241,14 @@ class EuActRef:
     stays in the lane.
     """
 
-    form: Optional[str]
+    form: str | None
     number: str
     year: str
     raw: str
     start: int
     end: int
-    celex: Optional[str] = None
-    celex_type: Optional[str] = None
+    celex: str | None = None
+    celex_type: str | None = None
     role: str = "primary"
 
 
@@ -279,7 +278,7 @@ class OjRef:
 # ---------------------------------------------------------------------------
 
 
-def _tag_embedded_repeals(acts: List[EuActRef], text: str) -> List[EuActRef]:
+def _tag_embedded_repeals(acts: list[EuActRef], text: str) -> list[EuActRef]:
     """Tag EU-act spans named only as the object of a repeal as embedded provenance.
 
     Two opposite Finnish word orders are recognised, each by its own cue class so
@@ -329,7 +328,7 @@ def _tag_embedded_repeals(acts: List[EuActRef], text: str) -> List[EuActRef]:
     return [tagged.get(i, act) for i, act in enumerate(acts)]
 
 
-def recognize_eu_acts(text: str, *, dialect: str) -> List[EuActRef]:
+def recognize_eu_acts(text: str, *, dialect: str) -> list[EuActRef]:
     """Recognise EU-act citations in ``text`` for the given lane dialect.
 
     DIALECT_CROSS_REF: returns ALL matches across the N:o, year-first, and
@@ -347,7 +346,7 @@ def recognize_eu_acts(text: str, *, dialect: str) -> List[EuActRef]:
         ``[]`` if none match.
     """
     if dialect == DIALECT_CROSS_REF:
-        out: List[EuActRef] = []
+        out: list[EuActRef] = []
         # P1: (FORM) N:o NUMBER/YEAR  → groups (number, year)
         for m in _CR_EU_P1.finditer(text):
             out.append(EuActRef(
@@ -393,7 +392,7 @@ def recognize_eu_acts(text: str, *, dialect: str) -> List[EuActRef]:
     raise ValueError(f"unknown EU-reference dialect: {dialect!r}")
 
 
-def recognize_celex(text: str, *, dialect: str) -> List[EuActRef]:
+def recognize_celex(text: str, *, dialect: str) -> list[EuActRef]:
     """Recognise CELEX numbers in ``text`` for the given lane dialect.
 
     DIALECT_CROSS_REF: type chars restricted to R/L/D, case-sensitive.
@@ -405,7 +404,7 @@ def recognize_celex(text: str, *, dialect: str) -> List[EuActRef]:
         first; the first element of this list is that match).
     """
     if dialect == DIALECT_CROSS_REF:
-        out: List[EuActRef] = []
+        out: list[EuActRef] = []
         for m in _CR_CELEX.finditer(text):
             year, type_char, num_str = m.group(1), m.group(2), m.group(3)
             out.append(EuActRef(
@@ -416,7 +415,7 @@ def recognize_celex(text: str, *, dialect: str) -> List[EuActRef]:
         return out
 
     if dialect == DIALECT_PREPARATORY:
-        out2: List[EuActRef] = []
+        out2: list[EuActRef] = []
         for m in _PREP_CELEX.finditer(text):
             out2.append(EuActRef(
                 form=None, number=m.group("cn"), year=m.group("cy"),
@@ -443,7 +442,7 @@ class EuActIdSpan:
     end: int
 
 
-def recognize_eu_act_ids(text: str, *, dialect: str) -> List[EuActIdSpan]:
+def recognize_eu_act_ids(text: str, *, dialect: str) -> list[EuActIdSpan]:
     """Recognise paren EU act ids and their source-orientation id surface.
 
     DIALECT_DEFINED_TERMS: the two paren forms the defined-terms alias lane reads
@@ -458,7 +457,7 @@ def recognize_eu_act_ids(text: str, *, dialect: str) -> List[EuActIdSpan]:
     """
     if dialect != DIALECT_DEFINED_TERMS:
         raise ValueError(f"unknown EU-act-id dialect: {dialect!r}")
-    out: List[EuActIdSpan] = []
+    out: list[EuActIdSpan] = []
     for m in _DT_EU_NNUM.finditer(text):
         out.append(EuActIdSpan(
             id_surface=f"{m.group('number')}/{m.group('year')}",
@@ -472,7 +471,7 @@ def recognize_eu_act_ids(text: str, *, dialect: str) -> List[EuActIdSpan]:
     return out
 
 
-def recognize_eu_year_first_slash(text: str, *, dialect: str) -> List[EuActRef]:
+def recognize_eu_year_first_slash(text: str, *, dialect: str) -> list[EuActRef]:
     """Recognise the year-first slash form "YEAR/NUMBER/FORM" in ``text``.
 
     The companion to :func:`recognize_eu_acts`: ``recognize_eu_acts`` reads only
@@ -495,7 +494,7 @@ def recognize_eu_year_first_slash(text: str, *, dialect: str) -> List[EuActRef]:
         pat = _DIR_EU_YEAR_FIRST_SLASH
     else:
         raise ValueError(f"unknown EU-year-first-slash dialect: {dialect!r}")
-    out: List[EuActRef] = []
+    out: list[EuActRef] = []
     for m in pat.finditer(text):
         out.append(EuActRef(
             form=None, number=m.group("num"), year=m.group("year"),
@@ -509,13 +508,13 @@ def recognize_eu_year_first_slash(text: str, *, dialect: str) -> List[EuActRef]:
 # ---------------------------------------------------------------------------
 
 
-def recognize_oj_refs(text: str) -> List[OjRef]:
+def recognize_oj_refs(text: str) -> list[OjRef]:
     """Recognise Official-Journal references in ``text`` (all matches, in order).
 
     Single dialect: only the preparatory lane recognised OJ refs. Callers that
     want the first match take ``recognize_oj_refs(text)[0]`` when non-empty.
     """
-    out: List[OjRef] = []
+    out: list[OjRef] = []
     for m in _OJ_RE.finditer(text):
         out.append(OjRef(
             series=m.group("series"),
@@ -621,7 +620,7 @@ def classify_eu_instrument_type(window: str, *, default: str = "act") -> str:
     return best_type
 
 
-def eu_celex_type_for_head(head: str, *, default: Optional[str] = None) -> Optional[str]:
+def eu_celex_type_for_head(head: str, *, default: str | None = None) -> str | None:
     """CELEX type letter (L/R/D) for an EU-instrument-head surface ``head``.
 
     ``head`` is a SINGLE head token (possibly compound-prefixed, e.g.

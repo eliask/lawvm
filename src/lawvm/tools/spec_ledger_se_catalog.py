@@ -48,13 +48,12 @@ Every other ``"se_…"`` literal maps to exactly one believed-spec hypothesis he
 """
 from __future__ import annotations
 
-from typing import Dict
 
 # Believed-spec hypothesis per SE witness_rule_id.  Keys are the literal rule-id strings
 # bound to ``se_*`` constants (or passed inline as ``rule_id=`` / ``reason_code=`` /
 # ``kind=``) across ``src/lawvm/sweden/``.  Each value is a falsifiable one-line claim
 # about the law.
-_SE_RULE_SPECS: Dict[str, str] = {
+_SE_RULE_SPECS: dict[str, str] = {
     # --- Current-text parse surface residual families ------------------------------------
     "se_current_text_orphan_item_skipped": "A current-text item node whose parent subsection was not parsed is a typed residual, not silently dropped.",
     "se_current_text_orphan_temporal_marker_skipped": "A current-text temporal marker (U/I restriction) whose sibling section is not parsed is a typed residual, not silently dropped.",

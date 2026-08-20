@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from functools import lru_cache
 import re
-from typing import Optional
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_boundary import TreePathStep
@@ -91,7 +90,7 @@ _ACTIVE_PREFIX_RE = re.compile(
 )
 
 
-def _schedule_part_context_removed_target(target: LegalAddress) -> Optional[LegalAddress]:
+def _schedule_part_context_removed_target(target: LegalAddress) -> LegalAddress | None:
     """Drop a non-addressable schedule Part context from a paragraph target."""
 
     if _addr_container(target) != "schedule":
@@ -138,7 +137,7 @@ def _strip_schedule_note_label(label: str) -> str:
 
 
 @lru_cache(maxsize=32768)
-def _parse_schedule_group_note_target(ref: str) -> Optional[LegalAddress]:
+def _parse_schedule_group_note_target(ref: str) -> LegalAddress | None:
     """Parse deterministic UK schedule Group note targets without fake paragraphs.
 
     This intentionally covers only explicit ``Schedule + Group + Note`` carriers.
@@ -331,7 +330,7 @@ def _parse_affected_target(ref: str) -> LegalAddress:
     )
 
 
-def _split_stemmed_alnum(group: str) -> Optional[tuple[str, str]]:
+def _split_stemmed_alnum(group: str) -> tuple[str, str] | None:
     match = re.fullmatch(r"((?:\d+[A-Z]*|[A-Z]+\d+[A-Z]*))([A-Z])", group, re.I)
     if match is None:
         return None
@@ -378,7 +377,7 @@ def _is_sibling_group_family(groups: list[str]) -> bool:
     )
 
 
-def _expand_parenthesized_range(prefix: str, start_str: str, end_str: str) -> Optional[list[str]]:
+def _expand_parenthesized_range(prefix: str, start_str: str, end_str: str) -> list[str] | None:
     raw_start_str = start_str
     raw_end_str = end_str
     start_str = start_str.upper()
@@ -701,7 +700,7 @@ def _split_metadata_provisions(prov_str: str) -> list[str]:
             all_parts.append(p)
 
     carried_parts: list[str] = []
-    active_prefix: Optional[str] = None
+    active_prefix: str | None = None
     for p in all_parts:
         part = p.strip()
         if not part:

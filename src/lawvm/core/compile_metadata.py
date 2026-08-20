@@ -21,7 +21,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Mapping, Optional
+from typing import TYPE_CHECKING
+from collections.abc import Mapping
 
 from lawvm.core.provenance_graph import attestation_kind_registry_hash
 
@@ -101,9 +102,9 @@ class CompileMetadata:
     evidence_policy_fingerprint: str
     source_bundle_hash: str
     attestation_kind_registry_hash: str
-    interpretation_policy_fingerprint: Optional[str] = None
+    interpretation_policy_fingerprint: str | None = None
     build_id: str = ""
-    build_timestamp: Optional[datetime] = None
+    build_timestamp: datetime | None = None
 
     def __post_init__(self) -> None:
         if not self.provenance_graph_hash:
@@ -158,7 +159,7 @@ class CompileMetadata:
                     f"CompileMetadata.from_metadata_dict: key {key!r} must be non-empty"
                 )
 
-        build_timestamp: Optional[datetime] = None
+        build_timestamp: datetime | None = None
         raw_ts = d.get("lawvm.build_timestamp", "")
         if raw_ts:
             build_timestamp = datetime.fromisoformat(raw_ts)
@@ -200,9 +201,9 @@ def build_compile_metadata(
     profile: "StrictProfile",
     evidence_policy: "EvidencePolicyRegistry",
     source_bundle_hash: str,
-    interpretation_policy_fingerprint: Optional[str] = None,
+    interpretation_policy_fingerprint: str | None = None,
     build_id: str = "",
-    build_timestamp: Optional[datetime] = None,
+    build_timestamp: datetime | None = None,
 ) -> CompileMetadata:
     """Construct CompileMetadata from a graph + profile + policy triple.
 

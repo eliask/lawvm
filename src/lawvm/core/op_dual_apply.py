@@ -51,7 +51,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Hashable
 from dataclasses import dataclass
-from typing import Optional, Protocol
+from typing import Protocol
 
 from lawvm.core.lowering_lineage import (
     LineageIndependenceVerdict,
@@ -101,7 +101,7 @@ class SupportedOp(Protocol):
     @property
     def target(self) -> Hashable: ...
     @property
-    def payload(self) -> Optional[str]: ...
+    def payload(self) -> str | None: ...
     @property
     def lowering_id(self) -> str: ...
 
@@ -191,7 +191,7 @@ class DualApplyReceipt:
     independence_verdict: LineageIndependenceVerdict
     independently_lowered: bool
     equivalent: bool
-    residual_code: Optional[str]
+    residual_code: str | None
 
 
 #: Digest stand-in for an op that could not be applied at all (unsupported / malformed).
@@ -267,7 +267,7 @@ def dual_apply_equivalent(
     equal_state = src.state == ref.state
     equal_receipt = src.receipt == ref.receipt
     equivalent = equal_state and equal_receipt
-    residual_code: Optional[str]
+    residual_code: str | None
     if equivalent:
         residual_code = None
     elif not equal_state:

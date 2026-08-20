@@ -74,7 +74,8 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import Any, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -312,7 +313,7 @@ class AppropriatePlaceInsertClaim:
     claim_status: str = "proposed"
     relating_column_index_raw: str = ""
     table_rows: tuple[tuple[str, ...], ...] = ()
-    target_address: Optional[LegalAddress] = None
+    target_address: LegalAddress | None = None
 
     def to_dict(self) -> dict[str, Any]:
         row: dict[str, Any] = {
@@ -537,7 +538,7 @@ def _claim_target_address_from_data(value: Any) -> LegalAddress:
 
 
 def _effect_appropriate_place_source_text(
-    effect: Any, extracted_source_text: Optional[str] = None
+    effect: Any, extracted_source_text: str | None = None
 ) -> str:
     """Best-effort source-text surface for an effect's appropriate-place binding.
 
@@ -565,9 +566,9 @@ def _effect_appropriate_place_source_text(
 def validate_appropriate_place_claim(
     claim: AppropriatePlaceInsertClaim,
     *,
-    effect: Optional[Any] = None,
-    target_list: Optional[Sequence[str]] = None,
-    extracted_source_text: Optional[str] = None,
+    effect: Any | None = None,
+    target_list: Sequence[str] | None = None,
+    extracted_source_text: str | None = None,
 ) -> AppropriatePlaceClaimValidation:
     """Deterministically validate one appropriate-place insert claim.
 
@@ -869,7 +870,7 @@ def _target_address_error(claim: AppropriatePlaceInsertClaim) -> str:
 
 def _position_error(
     claim: AppropriatePlaceInsertClaim,
-    target_list: Optional[Sequence[str]],
+    target_list: Sequence[str] | None,
 ) -> str:
     if target_list is None:
         # No live view supplied: schema already proved the owned position is
@@ -919,7 +920,7 @@ class AppropriatePlaceInsertGateResult:
     rule_id: str
     reason: str
     anchor_eid: str = ""
-    operation: Optional[LegalOperation] = None
+    operation: LegalOperation | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -967,7 +968,7 @@ def _table_row_insert_operation(
     claim: AppropriatePlaceInsertClaim,
     *,
     sequence: int,
-    source: Optional[OperationSource],
+    source: OperationSource | None,
 ) -> LegalOperation:
     """Emit a table-row INSERT op the existing apply path materializes.
 
@@ -1047,7 +1048,7 @@ def _local_list_insert_operation(
     claim: AppropriatePlaceInsertClaim,
     *,
     sequence: int,
-    source: Optional[OperationSource],
+    source: OperationSource | None,
 ) -> LegalOperation:
     """Emit the existing typed non-schedule local-list insert carrier.
 
@@ -1117,9 +1118,9 @@ def gate_appropriate_place_insert(
     claim: AppropriatePlaceInsertClaim,
     *,
     sequence: int,
-    target_list: Optional[Sequence[str]] = None,
+    target_list: Sequence[str] | None = None,
     validated: bool = False,
-    source: Optional[OperationSource] = None,
+    source: OperationSource | None = None,
 ) -> AppropriatePlaceInsertGateResult:
     """Emit a replayable appropriate-place insert at the claimed position.
 

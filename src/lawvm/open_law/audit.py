@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence, Tuple
+from collections.abc import Sequence
 
 from lawvm.core.comparison_normalization import ComparisonNormalizationRule, project_ir_comparison_text
 from lawvm.core.ir import IRNode
@@ -25,7 +25,7 @@ class OpenLawAppliedMutation:
 
     op_id: str
     action: OpenLawAction
-    open_law_path: Tuple[str, ...]
+    open_law_path: tuple[str, ...]
     tree_path: TreePath
 
 
@@ -34,9 +34,9 @@ class OpenLawReplayResult:
     """Result of replaying Open Law operations against one IR tree."""
 
     tree: IRNode
-    mutations: Tuple[OpenLawAppliedMutation, ...]
-    findings: Tuple[OpenLawFinding, ...]
-    tombstones: Tuple[OpenLawLifecycleTombstone, ...] = ()
+    mutations: tuple[OpenLawAppliedMutation, ...]
+    findings: tuple[OpenLawFinding, ...]
+    tombstones: tuple[OpenLawLifecycleTombstone, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,12 +47,12 @@ class OpenLawSnapshotAuditResult:
     snapshot_matches_replay: bool
     changed_paths: TreePaths
     unexplained_paths: TreePaths
-    findings: Tuple[OpenLawFinding, ...]
+    findings: tuple[OpenLawFinding, ...]
 
 
 def failed_codification_findings(
     findings: Sequence[OpenLawFinding],
-) -> Tuple[OpenLawFinding, ...]:
+) -> tuple[OpenLawFinding, ...]:
     """Umbrella ``open_law_failed_codification_source_bug`` findings.
 
     Open Law is a cooperative structured-source regime: the publisher receives a
@@ -144,7 +144,7 @@ def replay_open_law_ops(tree: IRNode, ops: Sequence[OpenLawOperation], *, strict
     )
 
 
-def execute_open_law_expiry(op: OpenLawOperation) -> Tuple[OpenLawLifecycleTombstone, OpenLawFinding]:
+def execute_open_law_expiry(op: OpenLawOperation) -> tuple[OpenLawLifecycleTombstone, OpenLawFinding]:
     """Execute a ``codify:expire`` op into a typed jurisdiction tombstone.
 
     Expiry is a lifecycle operation whose deletion semantics are
@@ -537,7 +537,7 @@ def resolve_open_law_path(tree: IRNode, open_law_path: Sequence[str]) -> OpenLaw
     return OpenLawResolvedPath(path_status="resolved", tree_path=tuple(tree_path))
 
 
-def _segment_matches(current: IRNode, segment: str) -> Tuple[IRNode, ...]:
+def _segment_matches(current: IRNode, segment: str) -> tuple[IRNode, ...]:
     if segment == "heading":
         return tuple(child for child in current.children if _kind_str(child.kind) == "heading")
     if segment == "annos":

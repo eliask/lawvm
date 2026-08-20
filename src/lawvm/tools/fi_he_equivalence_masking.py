@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 from lawvm.tools.fi_he_ir_compare import (
     HE_OP_EQUIVALENCE_SPEC,

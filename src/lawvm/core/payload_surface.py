@@ -54,7 +54,6 @@ payload facts before live elaboration.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import FrozenSet, List, Optional, Tuple
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import _kind_str
@@ -99,14 +98,14 @@ class GroupSurface:
         lives inside a chapter, otherwise ``None``.
     """
 
-    body_ir: Optional[IRNode]
-    cross_heading_ir: Optional[IRNode]
+    body_ir: IRNode | None
+    cross_heading_ir: IRNode | None
     source_statute: str
 
     # Target identity fields — duplicated here so Stage 2 is self-contained
     target_unit_kind: TargetUnitKind
     target_norm: str
-    target_chapter: Optional[str]
+    target_chapter: str | None
 
     def __post_init__(self) -> None:
         if not self.target_norm:
@@ -191,15 +190,15 @@ class PayloadSurface:
         Provenance string propagated from ``GroupSurface``.
     """
 
-    section_ir: Optional[IRNode]
-    cross_heading_ir: Optional[IRNode]
+    section_ir: IRNode | None
+    cross_heading_ir: IRNode | None
 
-    omission_positions: Tuple[int, ...]
+    omission_positions: tuple[int, ...]
     subsection_count: int
     has_heading: bool
     has_intro: bool
     source_shape: PayloadSourceShape
-    tags: FrozenSet[str]
+    tags: frozenset[str]
 
     source_statute: str
 
@@ -261,8 +260,8 @@ def _child_is_omission(node: IRNode) -> bool:
 
 
 def build_payload_surface(
-    section_ir: Optional[IRNode],
-    cross_ir: Optional[IRNode] = None,
+    section_ir: IRNode | None,
+    cross_ir: IRNode | None = None,
     *,
     source_statute: str = "",
 ) -> "PayloadSurface":
@@ -302,7 +301,7 @@ def build_payload_surface(
         )
 
     # Scan children to derive structural facts
-    omission_positions: List[int] = []
+    omission_positions: list[int] = []
     subsection_count = 0
     has_heading = False
     has_intro = False
@@ -371,12 +370,12 @@ def build_payload_surface(
 
 
 def build_group_surface(
-    body_ir: Optional[IRNode],
-    cross_heading_ir: Optional[IRNode],
+    body_ir: IRNode | None,
+    cross_heading_ir: IRNode | None,
     source_statute: str,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
+    target_chapter: str | None,
 ) -> GroupSurface:
     """Build a ``GroupSurface`` from the raw Stage-1 extraction outputs.
 

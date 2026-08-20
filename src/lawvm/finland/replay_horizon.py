@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass
-from typing import Callable, Iterable, Literal, Optional
+from typing import Literal
+from collections.abc import Callable, Iterable
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
@@ -14,7 +15,7 @@ def oracle_version_future_repeal_only_uses_cutoff_date(
     *,
     compiled_ops: Iterable[dict[str, object]],
     oracle_version_amendment_id: str,
-    oracle_cutoff_iso: Optional[str],
+    oracle_cutoff_iso: str | None,
 ) -> bool:
     """Return True when a future-effective oracle-version amendment is repeal-only.
 
@@ -76,7 +77,7 @@ class ReplayHorizonRequest:
 
     mode: Literal["official_consolidation", "legal_pit"]
     as_of: str
-    cutoff_date: Optional[dt.date]
+    cutoff_date: dt.date | None
     amendment_records: list[dict[str, object]]
     oracle_version_amendment_id: str
     compiled_ops: Iterable[dict[str, object]]
@@ -93,13 +94,13 @@ class ReplayHorizonDecision:
 
     materialize_as_of: str
     expires_as_of: str
-    oracle_materialize_as_of: Optional[str]
+    oracle_materialize_as_of: str | None
 
 
 def choose_replay_horizon(request: ReplayHorizonRequest) -> ReplayHorizonDecision:
     """Choose PIT materialization and expiry horizons using the existing FI policy."""
-    oracle_materialize_as_of: Optional[str] = None
-    oracle_expiry_as_of: Optional[str] = None
+    oracle_materialize_as_of: str | None = None
+    oracle_expiry_as_of: str | None = None
     if request.mode == "official_consolidation":
         reflected_section_original_versions = frozenset(
             str(source_id)
@@ -116,7 +117,7 @@ def choose_replay_horizon(request: ReplayHorizonRequest) -> ReplayHorizonDecisio
             for source_id in request.oracle_absent_repeal_target_versions
             if str(source_id)
         )
-        oracle_cutoff_iso: Optional[str] = (
+        oracle_cutoff_iso: str | None = (
             request.cutoff_date.isoformat() if request.cutoff_date is not None else None
         )
         oracle_vid_id = request.oracle_version_amendment_id or ""
@@ -138,12 +139,12 @@ def choose_replay_horizon(request: ReplayHorizonRequest) -> ReplayHorizonDecisio
             oracle_effective = rec.get("effective_date")
             oracle_issue = rec.get("issue_date")
             rec_sid = rec.get("statute_id", "")
-            eff_iso: Optional[str] = None
+            eff_iso: str | None = None
             if isinstance(oracle_effective, dt.date):
                 eff_iso = oracle_effective.isoformat()
             elif isinstance(oracle_effective, str) and oracle_effective:
                 eff_iso = oracle_effective
-            iss_iso: Optional[str] = None
+            iss_iso: str | None = None
             if isinstance(oracle_issue, dt.date):
                 iss_iso = oracle_issue.isoformat()
             elif isinstance(oracle_issue, str) and oracle_issue:

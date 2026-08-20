@@ -21,7 +21,7 @@ parameter; the gap is computed from raw span offsets. Same graph → same edges.
 """
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Mapping
 
 from lawvm.core.legal_surface_graph import (
     LegalSurfaceGraph,

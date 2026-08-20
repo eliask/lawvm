@@ -29,7 +29,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
-from typing import Optional, Tuple
 
 
 # ---------------------------------------------------------------------------
@@ -114,12 +113,12 @@ class Producer:
 
     producer_kind: str
     """'operator' | 'llm' | 'tool'"""
-    handle: Optional[str]
+    handle: str | None
     """Human operator handle, or None for automated producers."""
-    model_id: Optional[str]
+    model_id: str | None
     """LLM model id when producer_kind='llm'."""
     timestamp: datetime
-    environment: Optional[str]
+    environment: str | None
     """e.g. 'lawvm-cli-v0.1', 'lawvm-propose-claims'"""
 
 
@@ -129,9 +128,9 @@ class SourceLocator:
 
     artifact_kind: str
     """'finlex_akn' | 'finlex_pdf' | 'external_archival' | ..."""
-    statute_id: Optional[str]
-    he_id: Optional[str]
-    version_id: Optional[str]
+    statute_id: str | None
+    he_id: str | None
+    version_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,10 +138,10 @@ class ClaimScope:
     """Scope of the claim within the statute."""
 
     statute_id: str
-    provision_ref: Optional[str]
+    provision_ref: str | None
     """e.g. 'chapter:2/section:5'"""
-    valid_at_start: Optional[date]
-    valid_at_end: Optional[date]
+    valid_at_start: date | None
+    valid_at_end: date | None
 
 
 # ---------------------------------------------------------------------------
@@ -174,31 +173,31 @@ class ManualCompilationClaim:
     claim_layer: ClaimLayer
     claim_scope: ClaimScope
 
-    target: Tuple[Tuple[str, object], ...]
+    target: tuple[tuple[str, object], ...]
     """Frozen representation of the typed target dict. Tuple of (key, value) pairs."""
-    value: Tuple[Tuple[str, object], ...]
+    value: tuple[tuple[str, object], ...]
     """Frozen representation of the typed value dict. Tuple of (key, value) pairs."""
 
     source_witness_type: SourceWitnessType
     producer: Producer
 
     cited_source_locator: SourceLocator
-    cited_source_span: Tuple[int, int]
+    cited_source_span: tuple[int, int]
     """Byte offsets into cited source artifact."""
     cited_source_hash: str
     """Full SHA-256 of the bytes at cited_source_span."""
-    dependency_fingerprint: Tuple[Tuple[str, str], ...]
+    dependency_fingerprint: tuple[tuple[str, str], ...]
     """(key, value) pairs: target identity + text-range hash + structural parent hash."""
 
-    valid_at: Tuple[date, Optional[date]]
-    supersedes: Tuple[str, ...]
+    valid_at: tuple[date, date | None]
+    supersedes: tuple[str, ...]
     """claim_ids this claim supersedes."""
-    supersession_delta_reason: Optional[str]
+    supersession_delta_reason: str | None
     """Required when supersedes is non-empty."""
-    disputes: Tuple[str, ...]
+    disputes: tuple[str, ...]
     """claim_ids this claim disputes."""
 
-    requested_profiles: Tuple[_ProfileTagDeprecated, ...]
+    requested_profiles: tuple[_ProfileTagDeprecated, ...]
     """Profile membership request — NOT assertion. Composer decides eligibility."""
     rationale: str
 
@@ -241,8 +240,8 @@ class ClaimStateEvent:
     revalidated | orphaned | consumed | needs_revalidation"""
     timestamp: datetime
     producer: Producer
-    old_status: Optional[str]
-    new_status: Optional[str]
+    old_status: str | None
+    new_status: str | None
     reason: str
 
 
@@ -283,14 +282,14 @@ class ExtractionFrontierRow:
     claim_kind: str
     """Which claim kind would fill this gap."""
     statute_id: str
-    provision_ref: Optional[str]
+    provision_ref: str | None
     slot: str
     """Which specific field is NULL/unknown."""
     severity: str
     """'high' | 'medium' | 'low' — priority for LLM proposal scheduling."""
     detected_at: datetime
     pipeline_run_id: str
-    citation_text: Optional[str] = None
+    citation_text: str | None = None
     """Literal citation text from the source (raw_text from inline_citations parquet).
     Passed to the LLM backend so it can produce a targeted resolution prompt.
     None for frontier rows produced from fi_refs parquet (no literal citation text available)."""

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Callable
+from collections.abc import Callable
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,

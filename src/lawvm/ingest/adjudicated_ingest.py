@@ -34,7 +34,7 @@ and tier assignment are pure and testable without a server.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional, Protocol, Tuple
+from typing import Protocol
 
 from lawvm.core.source_document.adjudication import Adjudicator
 from lawvm.core.source_document.anchors import SourceAnchor
@@ -47,7 +47,7 @@ from lawvm.core.source_document.ir import (
 )
 
 
-def reading_order_pages_from_pdf(pdf_bytes: bytes, *, max_pages: int = 500) -> List[str]:
+def reading_order_pages_from_pdf(pdf_bytes: bytes, *, max_pages: int = 500) -> list[str]:
     """Per-page reading-order text (pypdfium2) — the independent cross-witness.
 
     Discretionary/soft hyphens at line breaks (which pypdfium2 emits as U+FFFE /
@@ -162,7 +162,7 @@ def _struct_node_to_source_node(
 def _page_assurance(
     vision_text: str,
     reading_order_text: str,
-    adjudicator: Optional[Adjudicator],
+    adjudicator: Adjudicator | None,
     region: SourceAnchor,
 ) -> AssuranceTier:
     """Adjudicate the page's two independent reads → the page's assurance tier.
@@ -220,9 +220,9 @@ class StructIngestResult:
     """
 
     document: ComposedDocument
-    images: Tuple["object", ...]
-    struct_findings: Tuple[str, ...]
-    terminator_stats: Tuple[int, int]  # (terminated_command_lines, total_command_lines)
+    images: tuple["object", ...]
+    struct_findings: tuple[str, ...]
+    terminator_stats: tuple[int, int]  # (terminated_command_lines, total_command_lines)
 
 
 def struct_document_ingest(
@@ -230,7 +230,7 @@ def struct_document_ingest(
     *,
     vision: "object",
     page_element_producer: "object",
-    adjudicator: Optional[Adjudicator] = None,
+    adjudicator: Adjudicator | None = None,
     max_pages: int = 200,
     transcription_modality: str = "struct_span",
 ) -> "StructIngestResult":
@@ -250,9 +250,9 @@ def struct_document_ingest(
         )
     leaf_mode = _STRUCT_LEAF_MODE[transcription_modality]
     ro_pages = reading_order_pages_from_pdf(manifestation.source_bytes, max_pages=max_pages)
-    pages: List[Tuple[SourceDocumentNode, ...]] = []
+    pages: list[tuple[SourceDocumentNode, ...]] = []
     images_by_digest: dict = {}
-    findings: List[str] = []
+    findings: list[str] = []
     terminated = total = 0
 
     for idx, ro_text in enumerate(ro_pages):

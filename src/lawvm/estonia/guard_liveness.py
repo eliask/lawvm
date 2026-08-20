@@ -43,7 +43,7 @@ What lives here vs what does NOT:
 """
 from __future__ import annotations
 
-from typing import Dict, Final, FrozenSet
+from typing import Final
 
 # ---------------------------------------------------------------------------
 # Blocking rule_id inventory
@@ -63,7 +63,7 @@ from typing import Dict, Final, FrozenSet
 #
 # 24 distinct blocking rule_ids across 1 statutory signature
 # (``CompileAdjudication``) and 2 named helpers.
-EE_BLOCKING_RULE_IDS: Final[FrozenSet[str]] = frozenset(
+EE_BLOCKING_RULE_IDS: Final[frozenset[str]] = frozenset(
     {
         # --- Old-format META / ref-slice parse-time guards --------------------
         "ee_parse_old_format_unparsed_meta_rejected",
@@ -157,7 +157,7 @@ EE_BLOCKING_RULE_IDS: Final[FrozenSet[str]] = frozenset(
 # ``tests/test_ee_guard_liveness.py`` under the names recorded here, so the
 # ratchet gate (every blocking code is either in DRILLS or in DEBT) is
 # machine-enforced and the inspection surface is small.
-EE_FIRE_DRILL_COVERAGE: Final[FrozenSet[str]] = frozenset(
+EE_FIRE_DRILL_COVERAGE: Final[frozenset[str]] = frozenset(
     {
         # === Self-authored drills in tests/test_ee_guard_liveness.py ===
         # ``ee_replay_unsupported_action`` — drives HEADING_REPLACE through apply_ee_ops.
@@ -204,7 +204,7 @@ EE_FIRE_DRILL_COVERAGE: Final[FrozenSet[str]] = frozenset(
         # _precompose_pending_source_act_commencement). The drill name listed in
         # the comment is the canonical production-path witness locating the
         # violator + the assert. Cross-referenced by the
-        # ``notes_internal/_cross_ref_drills.py`` AST scan (2026-06-26).
+        #  AST scan (2026-06-26).
         # ``ee_ambiguous_single_occurrence_text_replace`` —
         # ``test_exact_target_insert_after_with_repeated_source_surface_emits_ambiguity``
         "ee_ambiguous_single_occurrence_text_replace",
@@ -303,7 +303,7 @@ EE_FIRE_DRILL_COVERAGE: Final[FrozenSet[str]] = frozenset(
 # the allowlist entry come down together.
 _EE_DRILL_FAMILY_HINT = "drill needs a known-violator witness statute + replay_ee_to_pit run asserting the blocking adjudication fires"
 
-EE_NO_FIRE_DRILL_YET: Dict[str, tuple[str, str]] = {
+EE_NO_FIRE_DRILL_YET: dict[str, tuple[str, str]] = {
     # The EE guard-liveness ratchet has achieved 100% fire-drill coverage:
     # every blocking rule_id in ``EE_BLOCKING_RULE_IDS`` is registered in
     # ``EE_FIRE_DRILL_COVERAGE``. This dict is empty at baseline. New
@@ -322,7 +322,7 @@ EE_NO_FIRE_DRILL_YET: Dict[str, tuple[str, str]] = {
 EE_NO_FIRE_DRILL_CEILING: Final[int] = len(EE_NO_FIRE_DRILL_YET)
 
 
-def enumerate_ee_blocking_rule_ids() -> FrozenSet[str]:
+def enumerate_ee_blocking_rule_ids() -> frozenset[str]:
     """Return the EE blocking-rule_id inventory.
 
     A frozen set so callers can compare without the option to mutate it.

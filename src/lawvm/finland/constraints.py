@@ -19,7 +19,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Iterator, List, Optional, Tuple, cast
+from typing import TYPE_CHECKING, cast
+from collections.abc import Iterator
 
 import lxml.etree as etree
 
@@ -161,7 +162,7 @@ class _MuutosNodeLookupCache:
     """
 
     node_queries: dict[
-        tuple[int, str, str, Optional[str], Optional[str]],
+        tuple[int, str, str, str | None, str | None],
         etree._Element | None,
     ]
     all_part_nodes: dict[int, list[etree._Element]]
@@ -194,8 +195,8 @@ def _find_muutos_node(
     muutos_tree: "etree._Element",
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str] = None,
-    target_part: Optional[str] = None,
+    target_chapter: str | None = None,
+    target_part: str | None = None,
 ):
     cache = _MUUTOS_NODE_LOOKUP_CACHE.get()
     if cache is None:
@@ -230,8 +231,8 @@ def _find_muutos_node_uncached(
     muutos_tree: "etree._Element",
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str] = None,
-    target_part: Optional[str] = None,
+    target_chapter: str | None = None,
+    target_part: str | None = None,
 ):
     """Return the lxml element in *muutos_tree* matching the target address.
 
@@ -256,7 +257,7 @@ def _find_muutos_node_uncached(
         num_el = el.find("{*}num")
         return (num_el.text or "").strip() if num_el is not None and num_el.text else ""
 
-    def _child_heading(el: "etree._Element") -> Optional["etree._Element"]:
+    def _child_heading(el: "etree._Element") -> "etree._Element" | None:
         heading = el.find("{*}heading")
         return heading if heading is not None else el.find("heading")
 
@@ -285,13 +286,13 @@ def _find_muutos_node_uncached(
     def _chapter_has_pseudo_markers(chapter_el: "etree._Element") -> bool:
         return any(_is_pseudo_chapter_marker_section(child) for child in chapter_el)
 
-    def _logical_chapter_segments(chapter_el: "etree._Element") -> list[tuple[str, str, Optional["etree._Element"], list["etree._Element"]]]:
+    def _logical_chapter_segments(chapter_el: "etree._Element") -> list[tuple[str, str, "etree._Element" | None, list["etree._Element"]]]:
         raw_num = _child_num_text(chapter_el)
         current_label = _normalize_chapter_label(raw_num)
         current_num_text = raw_num
         current_heading = _child_heading(chapter_el)
         current_children: list[etree._Element] = []
-        segments: list[tuple[str, str, Optional[etree._Element], list[etree._Element]]] = []
+        segments: list[tuple[str, str, etree._Element | None, list[etree._Element]]] = []
 
         for child in chapter_el:
             if _localname(child) in {"num", "heading"}:
@@ -312,7 +313,7 @@ def _find_muutos_node_uncached(
         template_chapter: "etree._Element",
         *,
         num_text: str,
-        heading_el: Optional["etree._Element"],
+        heading_el: "etree._Element" | None,
         children: list["etree._Element"],
     ) -> "etree._Element":
         chapter = copy.deepcopy(template_chapter)
@@ -407,7 +408,7 @@ def _find_muutos_node_uncached(
         cache.all_part_nodes[root_id] = nodes
         return nodes
 
-    def _logical_chapter_node(chapter_el: "etree._Element", wanted_label: str) -> Optional["etree._Element"]:
+    def _logical_chapter_node(chapter_el: "etree._Element", wanted_label: str) -> "etree._Element" | None:
         segments = _logical_chapter_segments(chapter_el)
         for label, num_text, heading_el, children in segments:
             if label != wanted_label:
@@ -426,7 +427,7 @@ def _find_muutos_node_uncached(
         chapter_el: "etree._Element",
         wanted_chapter: str,
         wanted_section: str,
-    ) -> tuple[bool, Optional["etree._Element"]]:
+    ) -> tuple[bool, "etree._Element" | None]:
         logical = _logical_chapter_node(chapter_el, wanted_chapter)
         if logical is None:
             return False, None
@@ -556,20 +557,20 @@ def _johtolause_mentions_section(johto: str, section_label: str) -> bool:
 class _FilterCtx:
     """Ambient data shared by all constraint predicates for a single group."""
 
-    muutos_ir: Optional[IRNode]
+    muutos_ir: IRNode | None
     johto: str
     muutos_tree: "etree._Element | None" = None
-    slot_assignment: Optional[SubsectionSlotAssignmentResult] = None
-    subsec_map: Optional[SubsectionSlotMap] = None
+    slot_assignment: SubsectionSlotAssignmentResult | None = None
+    subsec_map: SubsectionSlotMap | None = None
     source_model: "AmendmentSourceModel | None" = None
-    _has_heading: Optional[bool] = None
-    _is_lang_variant: Optional[bool] = None
+    _has_heading: bool | None = None
+    _is_lang_variant: bool | None = None
 
     def __post_init__(self) -> None:
         if self.subsec_map is None and self.slot_assignment is not None:
             self.subsec_map = self.slot_assignment.subsec_map
 
-    def mapped_subsection_for(self, op: AmendmentOp) -> Optional[IRNode]:
+    def mapped_subsection_for(self, op: AmendmentOp) -> IRNode | None:
         if self.slot_assignment is not None:
             return self.slot_assignment.resolve_for_op(op)
         return None
@@ -585,8 +586,8 @@ class _FilterCtx:
         self,
         target_unit_kind: TargetUnitKind,
         target_norm: str,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> bool:
         """Return whether the source body has this target.
 
@@ -744,8 +745,8 @@ class _FilterCtx:
 
 
 def _c_payload_language_scope(
-    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
-) -> Tuple[bool, str]:
+    op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx
+) -> tuple[bool, str]:
     """Reject body ops explicitly scoped to another language's wording.
 
     The Swedish payload preamble is source evidence only.  Once its typed
@@ -777,7 +778,7 @@ def _c_payload_language_scope(
     return False, "payload source scope names another language"
 
 
-def _c_language_variant(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx) -> Tuple[bool, str]:
+def _c_language_variant(op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx) -> tuple[bool, str]:
     """Drop section REPLACE/INSERT ops that only amend another language variant."""
     if ctx.has_amendment_section or not ctx.is_lang_variant:
         return True, ""
@@ -790,7 +791,7 @@ def _c_language_variant(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _Filte
     return True, ""
 
 
-def _c_false_positive_reference(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx) -> Tuple[bool, str]:
+def _c_false_positive_reference(op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx) -> tuple[bool, str]:
     """Drop ops that reflect internal cross-references, not real targets."""
     if ctx.has_amendment_section:
         return True, ""
@@ -812,7 +813,7 @@ def _c_false_positive_reference(op: AmendmentOp, all_ops: List[AmendmentOp], ctx
     return True, ""
 
 
-def _c_no_source_payload(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx) -> Tuple[bool, str]:
+def _c_no_source_payload(op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx) -> tuple[bool, str]:
     """Drop replace/insert section ops when no amendment section node exists."""
     if ctx.has_amendment_section:
         return True, ""
@@ -823,7 +824,7 @@ def _c_no_source_payload(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _Filt
     return True, ""
 
 
-def _c_no_heading_payload(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx) -> Tuple[bool, str]:
+def _c_no_heading_payload(op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx) -> tuple[bool, str]:
     """Drop heading ops when amendment section has no <heading>."""
     if not ctx.has_amendment_section:
         return True, ""
@@ -840,8 +841,8 @@ def _c_no_heading_payload(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _Fil
 
 
 def _c_whole_section_subsumes_children(
-    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
-) -> Tuple[bool, str]:
+    op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx
+) -> tuple[bool, str]:
     """Drop child ops when a whole-section REPLACE already covers the section.
 
     This covers paragraph/item children, whole-section INSERTs that would be
@@ -964,8 +965,8 @@ def _c_whole_section_subsumes_children(
 
 
 def _c_replace_when_insert_same_paragraph(
-    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
-) -> Tuple[bool, str]:
+    op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx
+) -> tuple[bool, str]:
     """Drop REPLACE when a same-paragraph INSERT is confirmed to carry the same slot.
 
     If subsection mapping is not yet available, collapse is deferred so the
@@ -1012,8 +1013,8 @@ def _c_replace_when_insert_same_paragraph(
 
 
 def _c_language_variant_replace_shadowed_by_sparse_insert(
-    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
-) -> Tuple[bool, str]:
+    op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx
+) -> tuple[bool, str]:
     """Drop subsection replaces when a mixed language-variant clause only carries insert payload.
 
     Some amendment clauses combine:
@@ -1065,8 +1066,8 @@ def _c_language_variant_replace_shadowed_by_sparse_insert(
 
 
 def _c_language_variant_plain_replace_shadowed_by_sparse_item_payload(
-    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
-) -> Tuple[bool, str]:
+    op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx
+) -> tuple[bool, str]:
     """Drop language-variant context replaces that hijack a sparse item payload."""
     if (
         not ctx.has_amendment_section
@@ -1177,8 +1178,8 @@ def _paragraph_labels(node: IRNode) -> tuple[str, ...]:
 
 
 def _c_fragmentary_parent_insert_shadowed_by_item_insert_payload(
-    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
-) -> Tuple[bool, str]:
+    op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx
+) -> tuple[bool, str]:
     """Drop parent subsection inserts that only carry explicit child item payload.
 
     Finnish sparse item amendments can compile both:
@@ -1230,8 +1231,8 @@ def _c_fragmentary_parent_insert_shadowed_by_item_insert_payload(
 
 
 def _c_child_item_insert_covered_by_parent_snapshot(
-    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
-) -> Tuple[bool, str]:
+    op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx
+) -> tuple[bool, str]:
     """Drop child item inserts already owned by a fuller parent snapshot.
 
     Temporary Finnish amendments can compile both:
@@ -1301,8 +1302,8 @@ def _c_child_item_insert_covered_by_parent_snapshot(
 
 
 def _c_internal_list_update_not_whole_section_replace(
-    op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx
-) -> Tuple[bool, str]:
+    op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx
+) -> tuple[bool, str]:
     """Drop literal whole-section replaces for `§:ssä olevaa ... luetteloa` clauses."""
     if (
         op.op_type != OpType.REPLACE
@@ -1324,7 +1325,7 @@ def _c_internal_list_update_not_whole_section_replace(
     return True, ""
 
 
-def _c_phantom_subsection(op: AmendmentOp, all_ops: List[AmendmentOp], ctx: _FilterCtx) -> Tuple[bool, str]:
+def _c_phantom_subsection(op: AmendmentOp, all_ops: list[AmendmentOp], ctx: _FilterCtx) -> tuple[bool, str]:
     """Drop subsection replace/insert ops with no mapped payload."""
     if not ctx.has_subsection_mapping:
         return True, ""
@@ -1358,12 +1359,12 @@ _OP_CONSTRAINTS = [
 
 
 def _filter_ops_by_constraints(
-    group_ops: List[AmendmentOp],
+    group_ops: list[AmendmentOp],
     ctx: _FilterCtx,
-    rejected_ops_out: List[FailedOp],
-) -> List[AmendmentOp]:
+    rejected_ops_out: list[FailedOp],
+) -> list[AmendmentOp]:
     """Apply all constraints in one pass, dropping ops that violate any."""
-    filtered: List[AmendmentOp] = []
+    filtered: list[AmendmentOp] = []
     for op in group_ops:
         keep = True
         for constraint in _OP_CONSTRAINTS:

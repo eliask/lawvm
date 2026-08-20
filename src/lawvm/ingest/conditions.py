@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Tuple
 
 from typing import override
 
@@ -71,9 +70,9 @@ class Escalation:
 
     origin_producer: str
     origin_level: OwnerLevel
-    region: Tuple[SpanRef, ...]
+    region: tuple[SpanRef, ...]
     violated_expectation: str  # the violated expectation, or the literal "unanticipated"
-    restarts: Tuple[Restart, ...]  # the valid ways to continue (offered as data)
+    restarts: tuple[Restart, ...]  # the valid ways to continue (offered as data)
     suggested_owner: OwnerLevel
     resume_state: str = ""  # signaler state needed to resume (compact, serializable)
     rationale: str = ""

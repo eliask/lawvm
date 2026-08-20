@@ -43,7 +43,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Mapping, Optional, cast
+from typing import cast
+from collections.abc import Mapping
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import LegalAddress
@@ -162,7 +163,7 @@ def run_per_op_closure_sweeps(
     is_strict: bool,
     source_statute: str,
     findings_out: list[Finding],
-    migration_ledger: Optional[MigrationLedger],
+    migration_ledger: MigrationLedger | None,
     section_attempt: FiSectionResolverAttempt | None = None,
 ) -> None:
     """Run all wave-2 per-op closure sweeps for one landed write.
@@ -992,7 +993,7 @@ def _sweep_scope_confidence_totality(
 # ---------------------------------------------------------------------------
 
 
-def _parsed_action_family(rop: ResolvedOp) -> Optional[str]:
+def _parsed_action_family(rop: ResolvedOp) -> str | None:
     """The originally-parsed action family for the op, as a normalized family.
 
     Prefer the typed core ``LegalOperation.action`` (the strongest carrier of the
@@ -1009,12 +1010,12 @@ def _parsed_action_family(rop: ResolvedOp) -> Optional[str]:
     return None
 
 
-def _resolved_action_family(rop: ResolvedOp) -> Optional[str]:
+def _resolved_action_family(rop: ResolvedOp) -> str | None:
     resolved = rop.resolved_action_type
     return str(resolved).upper() if resolved else None
 
 
-def _families_differ(parsed: Optional[str], resolved: Optional[str]) -> bool:
+def _families_differ(parsed: str | None, resolved: str | None) -> bool:
     """True iff the parsed and resolved action families are a genuine conversion.
 
     Both must be present and map to DIFFERENT occupancy-action families. The
@@ -1258,7 +1259,7 @@ def _sweep_payload_smuggling(
 # ---------------------------------------------------------------------------
 
 
-def _nominal_target_address(rop: ResolvedOp) -> Optional[LegalAddress]:
+def _nominal_target_address(rop: ResolvedOp) -> LegalAddress | None:
     """The originally-parsed (nominal) target address, before late-waist rebind."""
     amendment_op = rop.op
     legal_op = amendment_op.lo if amendment_op is not None else None
@@ -1267,7 +1268,7 @@ def _nominal_target_address(rop: ResolvedOp) -> Optional[LegalAddress]:
     return None
 
 
-def _address_key(address: Optional[LegalAddress]) -> tuple[tuple[str, str], ...]:
+def _address_key(address: LegalAddress | None) -> tuple[tuple[str, str], ...]:
     if address is None or not address.path:
         return ()
     return tuple((str(kind), str(label)) for kind, label in address.path)
@@ -1275,7 +1276,7 @@ def _address_key(address: Optional[LegalAddress]) -> tuple[tuple[str, str], ...]
 
 def _migration_backs_delta(
     rop: ResolvedOp,
-    migration_ledger: Optional[MigrationLedger],
+    migration_ledger: MigrationLedger | None,
 ) -> bool:
     """A migration/lineage event or a typed rekey witness backs the address delta.
 
@@ -1300,7 +1301,7 @@ def _sweep_unstated_migration(
     rop: ResolvedOp,
     source_statute: str,
     findings_out: list[Finding],
-    migration_ledger: Optional[MigrationLedger],
+    migration_ledger: MigrationLedger | None,
 ) -> None:
     """LS-10: an address-key delta is backed by a migration/rekey witness."""
     nominal = _address_key(_nominal_target_address(rop))

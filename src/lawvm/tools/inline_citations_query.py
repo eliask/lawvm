@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any
 
 from lawvm.tools._cli_duckdb import (
     find_source_file,
@@ -44,7 +44,7 @@ from lawvm.tools._cli_output import emit_rows
 _DEFAULT_DATA_DIR = "data/fi/v1"
 
 
-def _find_inline_citations_source(data_dir: str) -> Optional[Path]:
+def _find_inline_citations_source(data_dir: str) -> Path | None:
     """Return path to fi_inline_citations.parquet or .jsonl, preferring Parquet."""
     return find_source_file(data_dir, "fi_inline_citations")
 
@@ -52,12 +52,12 @@ def _find_inline_citations_source(data_dir: str) -> Optional[Path]:
 def _build_query(
     citations_source: str,
     *,
-    source_doc_id: Optional[str] = None,
-    source_doc_kind: Optional[str] = None,
-    kind: Optional[str] = None,
-    context: Optional[str] = None,
-    case_year: Optional[int] = None,
-    limit: Optional[int] = None,
+    source_doc_id: str | None = None,
+    source_doc_kind: str | None = None,
+    kind: str | None = None,
+    context: str | None = None,
+    case_year: int | None = None,
+    limit: int | None = None,
 ) -> str:
     """Build DuckDB SQL for fi_inline_citations with applied filters."""
     source_expr = source_expr_for_path(Path(citations_source))
@@ -78,7 +78,7 @@ def _build_query(
     select_cols = ", ".join(cols)
 
     # Build WHERE clauses
-    conditions: List[str] = []
+    conditions: list[str] = []
 
     if source_doc_id:
         conditions.append(f"source_doc_id = '{source_doc_id}'")
@@ -142,13 +142,13 @@ def _print_schema() -> None:
 
 def run_inline_citations(
     *,
-    source_doc_id: Optional[str] = None,
-    source_doc_kind: Optional[str] = None,
-    kind: Optional[str] = None,
-    context: Optional[str] = None,
-    case_year: Optional[int] = None,
-    as_of: Optional[str] = None,
-    limit: Optional[int] = None,
+    source_doc_id: str | None = None,
+    source_doc_kind: str | None = None,
+    kind: str | None = None,
+    context: str | None = None,
+    case_year: int | None = None,
+    as_of: str | None = None,
+    limit: int | None = None,
     data_dir: str = _DEFAULT_DATA_DIR,
     output_format: str = "table",
     jurisdiction: str = "fi",

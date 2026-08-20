@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.mutation_boundary import tree_path_to_diagnostic_string
@@ -19,7 +18,7 @@ class ProcessApplyProjectionContext:
     elaboration_observations: list[dict[str, object]]
     migration_ledger: MigrationLedger
     migration_ledger_initial_len: int
-    migration_events_out: Optional[list[MigrationEvent]]
+    migration_events_out: list[MigrationEvent] | None
     logger: logging.Logger
 
     def project(self) -> None:

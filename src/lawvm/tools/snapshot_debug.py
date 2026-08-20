@@ -21,7 +21,7 @@ Usage:
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Literal
+from typing import Any, Literal
 
 
 # ---------------------------------------------------------------------------
@@ -58,7 +58,7 @@ def build_snapshot_debug_bundle(
     source_id: str,
     mode: Literal["official_consolidation", "legal_pit"],
     target_path: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Capture lo_ops from process_muutoslaki and filter to the target address."""
     from lawvm.finland.amendment_selection import resolve_applicable_amendment_records as _resolve_applicable_amendment_records
     from lawvm.finland.corpus import get_corpus
@@ -99,8 +99,8 @@ def build_snapshot_debug_bundle(
     before_state = before_master.replay_fold_state
 
     # Run process_muutoslaki with lo_ops captured
-    lo_ops_out: List[Any] = []
-    restructure_plans_out: List[Any] = []
+    lo_ops_out: list[Any] = []
+    restructure_plans_out: list[Any] = []
     process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id=source_id,
@@ -119,7 +119,7 @@ def build_snapshot_debug_bundle(
     # Filter to target if specified
     filtered_ops = [lo for lo in lo_ops_out if _target_matches_lo(lo, target_path)]
 
-    def _serialize_lo(lo: Any) -> Dict[str, Any]:
+    def _serialize_lo(lo: Any) -> dict[str, Any]:
         target_str = "/".join(f"{k}:{v}" for k, v in lo.target.path)
         if lo.target.special:
             target_str += f"/{lo.target.special}"
@@ -128,7 +128,7 @@ def build_snapshot_debug_bundle(
         if lo.payload is not None:
             payload_text = irnode_to_text(lo.payload)
             payload_summary = f"{lo.payload.kind} ({len(lo.payload.children)} children)"
-        source_info: Dict[str, Any] = {}
+        source_info: dict[str, Any] = {}
         if lo.source is not None:
             source_info = {
                 "statute_id": lo.source.statute_id or "",
@@ -167,7 +167,7 @@ def build_snapshot_debug_bundle(
 # Text formatter
 # ---------------------------------------------------------------------------
 
-def _format_text(bundle: Dict[str, Any]) -> str:
+def _format_text(bundle: dict[str, Any]) -> str:
     lines = [
         f"Statute    : {bundle['statute_id']}",
         f"Amendment  : {bundle['source_id']}  "

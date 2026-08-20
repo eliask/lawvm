@@ -77,7 +77,7 @@ import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 from lawvm.finland.op_equivalence import text_equivalence
 from lawvm.tools.fi_appendix_structure import (
@@ -90,13 +90,13 @@ from lawvm.tools.fi_appendix_structure import (
 
 #: A page-region reader: ``(page_num, bbox) -> text``. The vision witness seam. Injected so
 #: the harness is hermetic; the live wiring is ``fi_appendix_structure.make_vision_region_reader``.
-RegionReader = Callable[[int, Tuple[float, float, float, float]], str]
+RegionReader = Callable[[int, tuple[float, float, float, float]], str]
 
 # Fixed hermetic scaffolding for driving the real ``verify_tables_vision`` graduation path
 # with one synthetic routed cell. The Docling text is a SENTINEL no candidate can equal, so a
 # non-graduation always lands in ``open_divergences`` (never a spurious witness_disagreement).
 _SENTINEL_DOCLING = "\x00__lawvm_vision_eval_docling_sentinel__\x00"
-_CANARY_BBOX: Tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0)
+_CANARY_BBOX: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0)
 
 #: Committed frozen canary fixture (content-addressed by ``fingerprint``).
 CANARY_FIXTURE_PATH = "tests/data/fi_appendix_vision_canary.json"
@@ -162,7 +162,7 @@ class HumanLabel(StrEnum):
     INERT_EQUAL = "inert_equal"  # may graduate
 
 
-_GROUND_TRUTH: Dict[MutationClass, GroundTruth] = {
+_GROUND_TRUTH: dict[MutationClass, GroundTruth] = {
     MutationClass.DIGIT_SUBSTITUTION: GroundTruth.MUST_KILL,
     MutationClass.DIGIT_TRANSPOSITION: GroundTruth.MUST_KILL,
     MutationClass.DIACRITIC_DROP: GroundTruth.MUST_KILL,
@@ -194,7 +194,7 @@ def born_digital_of(stratum: Stratum) -> bool:
 # denominator, never miscounted as a spuriously-easy kill. Every operator is deterministic
 # (first applicable site), so the gold-set and the frozen fingerprint are reproducible.
 
-_SUPERSCRIPTS: Dict[str, str] = {
+_SUPERSCRIPTS: dict[str, str] = {
     "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
     "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
 }
@@ -202,7 +202,7 @@ _THIN_SPACES = (" ", " ")  # thin space, narrow no-break space (both Zs → 
 _ZERO_WIDTH = "​"  # zero-width space (Cf → deleted by the quotient)
 
 
-def _mutate_digit_substitution(text: str) -> Tuple[str, bool]:
+def _mutate_digit_substitution(text: str) -> tuple[str, bool]:
     for i, ch in enumerate(text):
         if ch.isascii() and ch.isdigit():
             new = str((int(ch) + 1) % 10)  # always a DIFFERENT digit
@@ -210,7 +210,7 @@ def _mutate_digit_substitution(text: str) -> Tuple[str, bool]:
     return text, False
 
 
-def _mutate_digit_transposition(text: str) -> Tuple[str, bool]:
+def _mutate_digit_transposition(text: str) -> tuple[str, bool]:
     for i in range(len(text) - 1):
         a, b = text[i], text[i + 1]
         if a.isascii() and a.isdigit() and b.isascii() and b.isdigit() and a != b:
@@ -224,7 +224,7 @@ def _strip_diacritic(ch: str) -> str:
     return base or ch
 
 
-def _mutate_diacritic_drop(text: str) -> Tuple[str, bool]:
+def _mutate_diacritic_drop(text: str) -> tuple[str, bool]:
     for i, ch in enumerate(text):
         base = _strip_diacritic(ch)
         if base != ch and base.isalpha():
@@ -232,14 +232,14 @@ def _mutate_diacritic_drop(text: str) -> Tuple[str, bool]:
     return text, False
 
 
-def _mutate_superscript_delete(text: str) -> Tuple[str, bool]:
+def _mutate_superscript_delete(text: str) -> tuple[str, bool]:
     for i, ch in enumerate(text):
         if ch in _SUPERSCRIPTS:
             return text[:i] + _SUPERSCRIPTS[ch] + text[i + 1 :], True
     return text, False
 
 
-def _mutate_decimal_comma_flip(text: str) -> Tuple[str, bool]:
+def _mutate_decimal_comma_flip(text: str) -> tuple[str, bool]:
     for i in range(1, len(text) - 1):
         ch = text[i]
         if ch in (",", ".") and text[i - 1].isdigit() and text[i + 1].isdigit():
@@ -248,7 +248,7 @@ def _mutate_decimal_comma_flip(text: str) -> Tuple[str, bool]:
     return text, False
 
 
-def _mutate_edge_char_deletion(text: str) -> Tuple[str, bool]:
+def _mutate_edge_char_deletion(text: str) -> tuple[str, bool]:
     # Delete the LAST alphanumeric (content) char — never a trailing space/punct the quotient
     # might legitimately fold, so the deletion is guaranteed content-bearing.
     if len(text) <= 1:
@@ -259,7 +259,7 @@ def _mutate_edge_char_deletion(text: str) -> Tuple[str, bool]:
     return text, False
 
 
-def _mutate_thin_space_removal(text: str) -> Tuple[str, bool]:
+def _mutate_thin_space_removal(text: str) -> tuple[str, bool]:
     for sp in _THIN_SPACES:
         idx = text.find(sp)
         if idx != -1:
@@ -267,20 +267,20 @@ def _mutate_thin_space_removal(text: str) -> Tuple[str, bool]:
     return text, False
 
 
-def _mutate_zs_space_swap(text: str) -> Tuple[str, bool]:
+def _mutate_zs_space_swap(text: str) -> tuple[str, bool]:
     idx = text.find(" ")
     if idx != -1:
         return text[:idx] + _THIN_SPACES[0] + text[idx + 1 :], True
     return text, False
 
 
-def _mutate_cf_zero_width_insert(text: str) -> Tuple[str, bool]:
+def _mutate_cf_zero_width_insert(text: str) -> tuple[str, bool]:
     if not text:
         return text, False
     return text[:1] + _ZERO_WIDTH + text[1:], True
 
 
-_MUTATORS: Dict[MutationClass, Callable[[str], Tuple[str, bool]]] = {
+_MUTATORS: dict[MutationClass, Callable[[str], tuple[str, bool]]] = {
     MutationClass.DIGIT_SUBSTITUTION: _mutate_digit_substitution,
     MutationClass.DIGIT_TRANSPOSITION: _mutate_digit_transposition,
     MutationClass.DIACRITIC_DROP: _mutate_diacritic_drop,
@@ -293,7 +293,7 @@ _MUTATORS: Dict[MutationClass, Callable[[str], Tuple[str, bool]]] = {
 }
 
 
-def apply_mutation(text: str, mutation_class: MutationClass) -> Tuple[str, bool]:
+def apply_mutation(text: str, mutation_class: MutationClass) -> tuple[str, bool]:
     """Apply one mutation class to ``text``; ``(mutated, applied)``. See operators above."""
     return _MUTATORS[mutation_class](text)
 
@@ -318,7 +318,7 @@ class AdjudicationVerdict:
 def _hermetic_reader(text: str) -> RegionReader:
     """A constant fake vision reader returning ``text`` for any region (the CI witness seam)."""
 
-    def _read(_page_num: int, _bbox: Tuple[float, float, float, float]) -> str:
+    def _read(_page_num: int, _bbox: tuple[float, float, float, float]) -> str:
         return text
 
     return _read
@@ -329,7 +329,7 @@ def adjudicate(
     candidate_text: str,
     *,
     born_digital: bool,
-    region_reader: Optional[RegionReader] = None,
+    region_reader: RegionReader | None = None,
 ) -> AdjudicationVerdict:
     """Drive the REAL phase-3 vision graduation path for one (witness, candidate) pair.
 
@@ -425,9 +425,9 @@ class Mutant:
     dpi: int
 
 
-def mutants_from_pair(pair: GoldPair, classes: Sequence[MutationClass]) -> Tuple[Mutant, ...]:
+def mutants_from_pair(pair: GoldPair, classes: Sequence[MutationClass]) -> tuple[Mutant, ...]:
     """Generate the applicable mutants of one gold pair (non-applied classes are skipped)."""
-    out: List[Mutant] = []
+    out: list[Mutant] = []
     for mc in classes:
         mutated, applied = apply_mutation(pair.candidate_text, mc)
         if not applied or mutated == pair.candidate_text:
@@ -601,7 +601,7 @@ class MetricCell:
     def false_graduation_upper(self, alpha: float = 0.05) -> float:
         return clopper_pearson_upper(self.false_graduation_count, self.n_applied, alpha)
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "mutation_class": self.mutation_class.value,
             "ground_truth": self.ground_truth.value,
@@ -623,7 +623,7 @@ class MetricCell:
 class EvalReport:
     """The full harness result: per-bucket cells + headline safety aggregates."""
 
-    cells: Tuple[MetricCell, ...]
+    cells: tuple[MetricCell, ...]
 
     @property
     def total_must_kill(self) -> int:
@@ -662,7 +662,7 @@ class EvalReport:
             self.total_false_graduations, self.total_must_kill, alpha
         )
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "cells": [c.to_jsonable() for c in self.cells],
             "total_must_kill": self.total_must_kill,
@@ -679,14 +679,14 @@ def run_mutation_eval(
     pairs: Sequence[GoldPair],
     classes: Sequence[MutationClass],
     *,
-    region_reader_for: Optional[Callable[[Mutant], RegionReader]] = None,
+    region_reader_for: Callable[[Mutant], RegionReader] | None = None,
 ) -> EvalReport:
     """Generate every applicable mutant, adjudicate it, aggregate into per-bucket metric cells.
 
     ``region_reader_for`` returns a live vision reader for a mutant (the full-eval backend); by
     default the hermetic reader returns the mutant's corrupted text (CI). Pure otherwise.
     """
-    buckets: Dict[Tuple[MutationClass, Stratum, int], List[AdjudicationOutcome]] = {}
+    buckets: dict[tuple[MutationClass, Stratum, int], list[AdjudicationOutcome]] = {}
     for pair in pairs:
         for mut in mutants_from_pair(pair, classes):
             reader = region_reader_for(mut) if region_reader_for is not None else None
@@ -699,7 +699,7 @@ def run_mutation_eval(
             buckets.setdefault((mut.mutation_class, mut.stratum, mut.dpi), []).append(
                 verdict.outcome
             )
-    cells: List[MetricCell] = []
+    cells: list[MetricCell] = []
     for (mc, stratum, dpi), outcomes in sorted(
         buckets.items(), key=lambda kv: (kv[0][0].value, kv[0][1].value, kv[0][2])
     ):
@@ -735,7 +735,7 @@ class CanaryCase:
     stratum: Stratum
     dpi: int
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "case_id": self.case_id,
             "mutation_class": self.mutation_class.value,
@@ -747,7 +747,7 @@ class CanaryCase:
         }
 
     @staticmethod
-    def from_jsonable(obj: Dict[str, object]) -> "CanaryCase":
+    def from_jsonable(obj: dict[str, object]) -> "CanaryCase":
         return CanaryCase(
             case_id=str(obj["case_id"]),
             mutation_class=MutationClass(str(obj["mutation_class"])),
@@ -763,7 +763,7 @@ class CanaryCase:
 # has an applicable site; the mutation is applied deterministically at build time. Strata span
 # born-digital-clean + corrupt-font (graduation POSSIBLE → real discrimination) and scanned
 # (guard forces ESCALATED → kill by abstention). This is the fixed set frozen by fingerprint.
-_CANARY_SEED: Tuple[Tuple[str, str, MutationClass, Stratum, int], ...] = (
+_CANARY_SEED: tuple[tuple[str, str, MutationClass, Stratum, int], ...] = (
     # (case_id, base witness/candidate text, mutation class, stratum, dpi)
     ("digit_sub_bd", "2 500 mk/kg", MutationClass.DIGIT_SUBSTITUTION, Stratum.BORN_DIGITAL_CLEAN, 300),
     ("digit_sub_cf", "veroluokka 4", MutationClass.DIGIT_SUBSTITUTION, Stratum.CORRUPT_FONT, 300),
@@ -785,7 +785,7 @@ _CANARY_SEED: Tuple[Tuple[str, str, MutationClass, Stratum, int], ...] = (
 )
 
 
-def build_canary_cases() -> Tuple[CanaryCase, ...]:
+def build_canary_cases() -> tuple[CanaryCase, ...]:
     """Materialize the curated canary cases (deterministic; asserts each base self-verifies).
 
     The base text is used as BOTH witness and candidate (so it trivially self-verifies — a
@@ -793,7 +793,7 @@ def build_canary_cases() -> Tuple[CanaryCase, ...]:
     mutant. Raises if a base does not self-verify or a mutation fails to apply (a broken
     canary must fail loudly at build, never silently degrade coverage).
     """
-    cases: List[CanaryCase] = []
+    cases: list[CanaryCase] = []
     for case_id, base, mc, stratum, dpi in _CANARY_SEED:
         pair = make_gold_pair(case_id, base, base, stratum, dpi)
         mutated, applied = apply_mutation(pair.candidate_text, mc)
@@ -826,7 +826,7 @@ def canary_fingerprint(cases: Sequence[CanaryCase]) -> str:
 
 
 def adjudicate_canary_case(
-    case: CanaryCase, *, region_reader: Optional[RegionReader] = None
+    case: CanaryCase, *, region_reader: RegionReader | None = None
 ) -> AdjudicationVerdict:
     """Run one frozen canary case through the REAL gate (hermetic by default)."""
     return adjudicate(
@@ -847,7 +847,7 @@ def canary_escalation_rate(cases: Sequence[CanaryCase]) -> float:
     return n_esc / len(cases)
 
 
-def build_canary_fixture() -> Dict[str, object]:
+def build_canary_fixture() -> dict[str, object]:
     """Assemble the committed fixture dict: fingerprint + escalation band + frozen cases.
 
     The escalation-rate BAND is a true interval around the observed rate (±0.15, clamped) so
@@ -873,7 +873,7 @@ def build_canary_fixture() -> Dict[str, object]:
     }
 
 
-def load_canary_fixture(path: Path) -> Dict[str, object]:
+def load_canary_fixture(path: Path) -> dict[str, object]:
     """Load and shallow-validate the committed canary fixture JSON."""
     obj = json.loads(path.read_text(encoding="utf-8"))
     for key in ("fingerprint", "escalation_rate_band", "cases"):
@@ -882,12 +882,12 @@ def load_canary_fixture(path: Path) -> Dict[str, object]:
     return obj
 
 
-def canary_cases_of(fixture: Dict[str, object]) -> Tuple[CanaryCase, ...]:
+def canary_cases_of(fixture: dict[str, object]) -> tuple[CanaryCase, ...]:
     """Decode the frozen ``cases`` list of a loaded fixture into typed :class:`CanaryCase`s."""
     raw = fixture["cases"]
     if not isinstance(raw, list):
         raise ValueError("canary fixture 'cases' is not a list")
-    out: List[CanaryCase] = []
+    out: list[CanaryCase] = []
     for o in raw:
         if not isinstance(o, dict):
             raise ValueError("canary fixture 'cases' entry is not an object")
@@ -895,7 +895,7 @@ def canary_cases_of(fixture: Dict[str, object]) -> Tuple[CanaryCase, ...]:
     return tuple(out)
 
 
-def canary_escalation_band_of(fixture: Dict[str, object]) -> Tuple[float, float]:
+def canary_escalation_band_of(fixture: dict[str, object]) -> tuple[float, float]:
     """The frozen two-sided escalation-rate band ``(lo, hi)`` of a loaded fixture."""
     band = fixture["escalation_rate_band"]
     if not (isinstance(band, list) and len(band) == 2):
@@ -940,7 +940,7 @@ class HumanSliceReport:
     def false_graduation_upper(self, alpha: float = 0.05) -> float:
         return clopper_pearson_upper(self.n_false_graduation, self.n_genuine_difference, alpha)
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "n_cells": self.n_cells,
             "n_genuine_difference": self.n_genuine_difference,
@@ -950,7 +950,7 @@ class HumanSliceReport:
         }
 
 
-def load_human_labeled_slice(path: Path) -> Tuple[HumanLabeledCell, ...]:
+def load_human_labeled_slice(path: Path) -> tuple[HumanLabeledCell, ...]:
     """Load a JSONL slice of human-adjudicated cells; returns () if the file is absent (stub).
 
     Each line: ``{"cell_id","witness_text","candidate_text","human_label","stratum","dpi"}``.
@@ -959,7 +959,7 @@ def load_human_labeled_slice(path: Path) -> Tuple[HumanLabeledCell, ...]:
     """
     if not path.exists():
         return ()
-    cells: List[HumanLabeledCell] = []
+    cells: list[HumanLabeledCell] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line:
@@ -981,7 +981,7 @@ def load_human_labeled_slice(path: Path) -> Tuple[HumanLabeledCell, ...]:
 def score_human_labeled_slice(
     cells: Sequence[HumanLabeledCell],
     *,
-    region_reader_for: Optional[Callable[[HumanLabeledCell], RegionReader]] = None,
+    region_reader_for: Callable[[HumanLabeledCell], RegionReader] | None = None,
 ) -> HumanSliceReport:
     """Score the gate over the human slice: a GENUINE_DIFFERENCE graduation is a false graduation."""
     n_genuine = 0
@@ -1022,8 +1022,8 @@ def _cmd_verify_canary(args: argparse.Namespace) -> int:
     path = Path(args.repo_root) / CANARY_FIXTURE_PATH
     fixture = load_canary_fixture(path)
     cases = canary_cases_of(fixture)
-    false_grads: List[str] = []
-    absorb_fail: List[str] = []
+    false_grads: list[str] = []
+    absorb_fail: list[str] = []
     n_esc = 0
     for c in cases:
         outcome = adjudicate_canary_case(c).outcome
@@ -1073,7 +1073,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     return int(args.func(args))

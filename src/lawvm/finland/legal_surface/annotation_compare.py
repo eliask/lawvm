@@ -58,7 +58,7 @@ both sides are sorted by (byte_offset, node_id) before pairing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Optional
+from collections.abc import Mapping
 
 from lawvm.core.legal_surface_graph import LegalSurfaceGraph, SurfaceNode
 from lawvm.core.legal_surface_lens import SurfaceEdgeSeed
@@ -84,12 +84,12 @@ class _SpanNode:
     """A grammar mention or annotation witness reduced to its byte span + target."""
 
     node_id: str
-    byte_offset: Optional[int]
+    byte_offset: int | None
     byte_len: int
-    target_key: Optional[str]  # None when no comparable target (unparsed/open)
+    target_key: str | None  # None when no comparable target (unparsed/open)
 
     @property
-    def byte_end(self) -> Optional[int]:
+    def byte_end(self) -> int | None:
         if self.byte_offset is None:
             return None
         return self.byte_offset + self.byte_len
@@ -104,11 +104,11 @@ class _SpanNode:
         return self.byte_offset < o_end and other.byte_offset < s_end
 
 
-def _as_int(value: object) -> Optional[int]:
+def _as_int(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _grammar_target_key(payload: Mapping[str, object]) -> Optional[str]:
+def _grammar_target_key(payload: Mapping[str, object]) -> str | None:
     """Comparable target identity for a grammar reference_expr, or None.
 
     Uses the resolved provision ref string when present, else the bare target id.
@@ -124,7 +124,7 @@ def _grammar_target_key(payload: Mapping[str, object]) -> Optional[str]:
     return None
 
 
-def _witness_target_key(payload: Mapping[str, object]) -> Optional[str]:
+def _witness_target_key(payload: Mapping[str, object]) -> str | None:
     """Comparable target identity for an annotation witness, or None.
 
     Combines the href-resolved statute id and provision path. None when the href
@@ -139,7 +139,7 @@ def _witness_target_key(payload: Mapping[str, object]) -> Optional[str]:
     return tid.strip()
 
 
-def _span_node(node: SurfaceNode, *, target_key: Optional[str]) -> _SpanNode:
+def _span_node(node: SurfaceNode, *, target_key: str | None) -> _SpanNode:
     return _SpanNode(
         node_id=node.node_id,
         byte_offset=_as_int(node.payload.get("source_span_byte_offset")),
@@ -197,7 +197,7 @@ def _match(
     pairs: list[tuple[_SpanNode, _SpanNode]] = []
     g_only: list[_SpanNode] = []
     for g in grammar:
-        matched: Optional[_SpanNode] = None
+        matched: _SpanNode | None = None
         for w in witnesses:
             if w.node_id in used_w:
                 continue

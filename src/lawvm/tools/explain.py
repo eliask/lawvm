@@ -21,7 +21,7 @@ import difflib
 import io
 import re
 import sys
-from typing import Any, Dict, Literal, Optional, Tuple
+from typing import Any, Literal
 
 import Levenshtein
 from lxml import etree
@@ -280,7 +280,7 @@ def _section_sort_key(key: str):
     return section_key_sort_key(key)
 
 
-def _extract_sections(root: etree._Element) -> Dict[str, etree._Element]:
+def _extract_sections(root: etree._Element) -> dict[str, etree._Element]:
     return extract_oracle_sections(root)
 
 
@@ -294,8 +294,8 @@ def _score_pair(r_el: etree._Element, o_el: etree._Element) -> float:
     return Levenshtein.ratio(r, o)
 
 
-def _build_blame_map(compiled_ops: list[dict[str, Any]]) -> Dict[str, dict[str, Any]]:
-    blame: Dict[str, dict[str, Any]] = {}
+def _build_blame_map(compiled_ops: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    blame: dict[str, dict[str, Any]] = {}
     for op in compiled_ops:
         # Compiled ops use flat keys (target_norm, target_unit_kind, etc.)
         key = section_key_from_compiled_scope_row(op)
@@ -307,7 +307,7 @@ def _build_blame_map(compiled_ops: list[dict[str, Any]]) -> Dict[str, dict[str, 
     return blame
 
 
-def _lookup_blame_op(blame_map: Dict[str, dict[str, Any]], key: str) -> dict[str, Any]:
+def _lookup_blame_op(blame_map: dict[str, dict[str, Any]], key: str) -> dict[str, Any]:
     exact = blame_map.get(key)
     if exact is not None:
         return exact
@@ -329,7 +329,7 @@ def _get_pre_blame_sections(
     blame_source: str,
     mode: Literal["official_consolidation", "legal_pit"],
     oracle_selector: ConsolidatedArtifactSelector | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     from lawvm.finland.amendment_selection import resolve_applicable_amendment_records as _resolve_applicable_amendment_records
     from lawvm.finland.corpus import get_corpus
     from lawvm.finland.process_pipeline import process_muutoslaki
@@ -459,10 +459,10 @@ def _find_divergence_snippet(r_text: str, o_text: str, ctx: int = 15,
 def _diagnose(
     r_text: str,
     o_text: str,
-    blame_op: Optional[dict[str, Any]],
+    blame_op: dict[str, Any] | None,
     *,
     oracle_selector_mode: str = "latest_cached_editorial",
-) -> Tuple[str, str]:
+) -> tuple[str, str]:
     """Return (diagnosis_code, explanation) for a diverging provision."""
 
     o_without_temporary = strip_temporary_residue_annotations(o_text)
@@ -764,12 +764,12 @@ def _print_temporal_debug_block(
 
 def _explain_sync(
     sid: str,
-    section_filter: Optional[str],
+    section_filter: str | None,
     threshold: float,
     mode: Literal["official_consolidation", "legal_pit"],
     oracle_selector: ConsolidatedArtifactSelector | None = None,
     show_compile_summary: bool = False,
-    strict_profile: Optional["StrictProfile"] = None,
+    strict_profile: "StrictProfile" | None = None,
     show_facade: bool = False,
 ) -> None:
     compiled_ops: list[dict[str, Any]] = []
@@ -896,7 +896,7 @@ def _explain_sync(
     counts = {"ORACLE_STALE": 0, "REPLAY_EXTRA": 0, "REPLAY_MISSING": 0,
               "SOURCE_PATHOLOGY": 0, "EDITORIAL_CONVENTION": 0, "UNKNOWN": 0, "MISSING": 0}
     shown = 0
-    pre_blame_cache: Dict[str, Dict[str, Any]] = {}
+    pre_blame_cache: dict[str, dict[str, Any]] = {}
     oracle_suspect = _oracle_suspect_value(master)
 
     for key in all_keys:

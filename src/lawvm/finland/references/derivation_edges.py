@@ -77,7 +77,7 @@ import difflib
 import enum
 import math
 from dataclasses import dataclass, field
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.relation_edge import (
@@ -740,7 +740,7 @@ def build_model_code_kinship_edge(
 def build_conformance_absence_edge(
     *,
     citing_work_id: str,
-    directive_celex: Optional[str],
+    directive_celex: str | None,
     directive_surface: str,
     binding_status: str,
     corpus_version: str,
@@ -783,7 +783,7 @@ def build_conformance_absence_edge(
 def build_conformance_claim_edge(
     *,
     citing_work_id: str,
-    directive_celex: Optional[str],
+    directive_celex: str | None,
     directive_surface: str,
     binding_status: str,
     corpus_version: str,
@@ -1050,7 +1050,7 @@ def classify_model_code_candidate(
     source: FiProvision,
     target: FiProvision,
     corpus_version: str,
-) -> Optional[dict[str, JsonValue]]:
+) -> dict[str, JsonValue] | None:
     """Emit a MODEL-CODE resemblance edge iff the provisions resemble each other.
 
     A resemblance = matching normalized title skeletons. This is a discovery
@@ -1069,7 +1069,7 @@ def classify_model_code_candidate(
 def classify_conformance(
     *,
     citing_work_id: str,
-    directive_celex: Optional[str],
+    directive_celex: str | None,
     directive_surface: str,
     binding_status: str,
     corpus_version: str,
@@ -1102,7 +1102,7 @@ def classify_relationships(
     *,
     textual_candidates: Sequence[tuple[FiProvision, FiProvision]] = (),
     model_code_candidates: Sequence[tuple[FiProvision, FiProvision]] = (),
-    conformance_claims: Sequence[tuple[str, Optional[str], str, str]] = (),
+    conformance_claims: Sequence[tuple[str, str | None, str, str]] = (),
     citations: Sequence[tuple[FiProvision, str, bool]] = (),
     corpus_version: str,
 ) -> DerivationEdgeSet:

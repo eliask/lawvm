@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace as dc_replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, Optional, cast, final, get_args
+from typing import TYPE_CHECKING, Literal, cast, final, get_args
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue
 from lawvm.core.ir import (
@@ -1351,7 +1351,7 @@ class MaterializationCoverage:
 
     as_of: str
     query_type: Literal["governing", "in_force"]
-    territory: Optional[str] = None
+    territory: str | None = None
     selected_address_count: int = 0
     ambiguous_address_count: int = 0
     required_dimensions: tuple[str, ...] = ()
@@ -1392,7 +1392,7 @@ class MaterializationCoverage:
             )
 
 
-def _address_wire_path(address: Optional[LegalAddress]) -> tuple[dict[str, str], ...]:
+def _address_wire_path(address: LegalAddress | None) -> tuple[dict[str, str], ...]:
     if address is None:
         return ()
     return tuple({"kind": kind, "label": label} for kind, label in address.path)
@@ -1405,7 +1405,7 @@ class TimelineIssue:
 
     kind: TimelineIssueKind
     message: str
-    address: Optional[LegalAddress] = None
+    address: LegalAddress | None = None
     source_statute: str = ""
     witness_event_ids: tuple[str, ...] = ()
     witness_source_statutes: tuple[str, ...] = ()
@@ -1703,7 +1703,7 @@ class MaterializationResult:
     required_dimensions: tuple[str, ...] = ()
     ambiguous_addresses: tuple[LegalAddress, ...] = ()
     issues: tuple[TimelineIssue, ...] = ()
-    certificate: Optional[MaterializationCoverage] = None
+    certificate: MaterializationCoverage | None = None
     # Sourced-repeal tombstones dropped from the materialized IR tree. Each
     # record is an address whose selected version at PIT ``as_of`` carries
     # ``content=None`` and a sourced repeal (AGENTS.md §0 — over-repeal
@@ -1812,7 +1812,7 @@ class MaterializationResult:
             )
         blockers = (*account_blockers, *blockers)
         status = ProcessingStatus(kind="partial", blockers=blockers) if blockers else ProcessingStatus(kind="complete")
-        certificate_payload: Optional[dict[str, object]] = None
+        certificate_payload: dict[str, object] | None = None
         if self.certificate is not None:
             certificate_payload = {
                 "as_of": self.certificate.as_of,

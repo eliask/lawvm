@@ -10,7 +10,6 @@ projection.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.poland.amendatory import PLLoweredProgram, PLLoweringContext, lower_poland_program
@@ -51,7 +50,7 @@ def compile_poland_program(
     target_work_id: str,
     context: PLLoweringContext | None = None,
     source_article: str = "",
-    declared_scope: Optional[PLTargetRef] = None,
+    declared_scope: PLTargetRef | None = None,
     strict: bool = False,
 ) -> PLCompilationResult:
     """Parse, lower, dry-run, and replay one ordered Polish source program."""

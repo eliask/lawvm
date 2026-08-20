@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
-from typing import Iterable, Tuple
+from collections.abc import Iterable
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -38,7 +38,7 @@ def convert_open_law_element(element: ET.Element[str]) -> IRNode:
     return _convert_element(element)
 
 
-def wrap_open_law_body_with_prefix(tree: IRNode, prefix: Tuple[str, ...]) -> IRNode:
+def wrap_open_law_body_with_prefix(tree: IRNode, prefix: tuple[str, ...]) -> IRNode:
     """Wrap a partial Open Law tree in explicit carried parent context.
 
     Public bulk files may store a chapter subtree while codify actions use the
@@ -134,7 +134,7 @@ def _convert_annotations(element: ET.Element[str]) -> IRNode:
     )
 
 
-def _identity_children(element: ET.Element[str]) -> Tuple[IRNode, ...]:
+def _identity_children(element: ET.Element[str]) -> tuple[IRNode, ...]:
     out: list[IRNode] = []
     num = _first_child_text(element, "num")
     if num:
@@ -142,7 +142,7 @@ def _identity_children(element: ET.Element[str]) -> Tuple[IRNode, ...]:
     return tuple(out)
 
 
-def _converted_children(element: ET.Element[str]) -> Tuple[IRNode, ...]:
+def _converted_children(element: ET.Element[str]) -> tuple[IRNode, ...]:
     out: list[IRNode] = []
     for child in list(element):
         local = _local_name(child.tag)

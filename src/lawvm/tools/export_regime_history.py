@@ -15,7 +15,8 @@ import datetime as dt
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, cast
+from typing import cast
+from collections.abc import Iterable
 
 from lawvm.core.regime_history import (
     ClaimBoundary,

@@ -35,7 +35,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from lawvm.tools.reconcile import reconcile_provision
 
@@ -112,9 +112,9 @@ def _amendment_counts() -> dict[str, int]:
 
 def select_statutes(
     *,
-    sample: Optional[int],
+    sample: int | None,
     min_amendments: int = 1,
-    explicit_ids: Optional[list[str]] = None,
+    explicit_ids: list[str] | None = None,
 ) -> tuple[list[tuple[str, int]], dict[str, Any]]:
     """Return ([(statute_id, amendment_count), ...], selection_log).
 
@@ -166,7 +166,7 @@ def reconcile_statute(
     *,
     as_of: str,
     query_type: str = "in_force",
-    max_sections: Optional[int] = None,
+    max_sections: int | None = None,
 ) -> StatuteSweepResult:
     """Reconcile every (section) address of one statute at ``as_of``.
 
@@ -324,12 +324,12 @@ def _memoized_provision_replay():
 
 def run_sweep(
     *,
-    sample: Optional[int],
+    sample: int | None,
     as_of: str,
     query_type: str = "in_force",
     min_amendments: int = 1,
-    explicit_ids: Optional[list[str]] = None,
-    max_sections: Optional[int] = None,
+    explicit_ids: list[str] | None = None,
+    max_sections: int | None = None,
     verbose: bool = False,
 ) -> tuple[list[StatuteSweepResult], dict[str, Any]]:
     """Run the corpus-wide reconcile sweep. Returns (results, selection_log)."""
@@ -466,7 +466,7 @@ def write_reports(
     lines.append(f"# Reconcile Sweep — {label}")
     lines.append("")
     lines.append(
-        f"Generated {datetime.datetime.now(tz=datetime.timezone.utc).isoformat()}"
+        f"Generated {datetime.datetime.now(tz=datetime.UTC).isoformat()}"
     )
     lines.append("")
     lines.append("## Selection")
@@ -542,10 +542,10 @@ def main(args: Any) -> None:
     as_of = getattr(args, "as_of", "") or datetime.date.today().isoformat()
     query_type = getattr(args, "query_type", "in_force") or "in_force"
     sample_raw = getattr(args, "sample", None)
-    sample: Optional[int] = int(sample_raw) if sample_raw else None
+    sample: int | None = int(sample_raw) if sample_raw else None
     min_amendments = int(getattr(args, "min_amendments", 1) or 1)
     max_sections_raw = getattr(args, "max_sections", None)
-    max_sections: Optional[int] = int(max_sections_raw) if max_sections_raw else None
+    max_sections: int | None = int(max_sections_raw) if max_sections_raw else None
     label = getattr(args, "label", None) or f"sweep_{as_of}"
     out_dir = getattr(args, "out_dir", None) or "reports"
     verbose = bool(getattr(args, "verbose", False))
