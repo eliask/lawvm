@@ -503,7 +503,7 @@ def main(args: Any) -> None:
 
     out_dir = getattr(args, "out_dir", "")
     if out_dir:
-        from lawvm.tools.spec_ledger_report import persist_ledger
+        from lawvm.spec_ledger_report import persist_ledger
 
         json_path = persist_ledger(ledger, Path(out_dir))
         print(f"wrote {json_path}", file=sys.stderr)

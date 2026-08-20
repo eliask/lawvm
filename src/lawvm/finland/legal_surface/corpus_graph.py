@@ -95,7 +95,7 @@ from lawvm.finland.references.eu_transposition import (
     TranspositionClaim,
     recognize_transposition_claims,
 )
-from lawvm.tools.dangling_references import (
+from lawvm.finland.legal_surface.existence_oracle import (
     STATUS_EXISTENCE_UNKNOWN,
     REASON_UNKNOWN_NO_STATUTE_ID,
     ExistenceOracle,
@@ -656,7 +656,7 @@ def _default_existence_oracle(store: _StoreLike) -> ExistenceOracle | None:
     """
     if not hasattr(store, "read_oracle"):
         return None
-    from lawvm.tools.dangling_references import CurrentStateExistenceOracle
+    from lawvm.finland.legal_surface.existence_oracle import CurrentStateExistenceOracle
 
     return CurrentStateExistenceOracle(store)
 

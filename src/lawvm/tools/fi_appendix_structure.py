@@ -62,6 +62,19 @@ from collections.abc import Callable, Iterable, Sequence
 
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
 from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
+from lawvm.ingest.appendix_table_ir import (
+    ROUTE_NO_WITNESS_DEFERRED,
+    ROUTE_SELF_VERIFIED,
+    ROUTE_VISION_ESCALATE,
+    StructuredCell,
+    StructuredTable,
+    TableCellDivergence,
+    TableVerification,
+    TextRun,
+    recover_cell_bboxes_from_runs,
+    table_escalation_route,
+    _route_from_verdict,
+)
 from lawvm.ingest.corroboration import (
     CorroborationReceipt,
     EscalationKind,
@@ -275,58 +288,6 @@ def cross_witness(docling_text: Sequence[str], layer_text: str) -> CrossWitness:
 
 
 # --------------------------------------------------------------------------- #
-# Structured table IR (the deliverable representation) + structural sanity      #
-# --------------------------------------------------------------------------- #
-
-
-@dataclass(frozen=True, slots=True)
-class StructuredCell:
-    """One grid cell: position, text, header flag, and normalized bbox (points)."""
-
-    row: int
-    col: int
-    text: str
-    is_header: bool
-    bbox: tuple[float, float, float, float] | None
-
-
-@dataclass(frozen=True, slots=True)
-class StructuredTable:
-    """A machine-readable appendix table: rectangular cell grid + geometry."""
-
-    locator: str
-    page_num: int
-    table_index: int
-    n_rows: int
-    n_cols: int
-    caption: str
-    cells: tuple[StructuredCell, ...]
-
-    def cell_texts(self) -> tuple[str, ...]:
-        return tuple(c.text for c in self.cells)
-
-    def to_jsonable(self) -> dict[str, object]:
-        return {
-            "locator": self.locator,
-            "page_num": self.page_num,
-            "table_index": self.table_index,
-            "n_rows": self.n_rows,
-            "n_cols": self.n_cols,
-            "caption": self.caption,
-            "cells": [
-                {
-                    "row": c.row,
-                    "col": c.col,
-                    "text": c.text,
-                    "is_header": c.is_header,
-                    "bbox": list(c.bbox) if c.bbox is not None else None,
-                }
-                for c in self.cells
-            ],
-        }
-
-
-# --------------------------------------------------------------------------- #
 # EXACT cell verification (the phase-3 headline — not a coverage/recall score). #
 # --------------------------------------------------------------------------- #
 #
@@ -340,55 +301,6 @@ class StructuredTable:
 # table analog of phase-1/2 op-equivalence: exactness, not slop.
 
 
-@dataclass(frozen=True, slots=True)
-class TableCellDivergence:
-    """One cell where the independent bbox witness did not reproduce the Docling text.
-
-    ``descriptor`` is the vision model's short free-text reason (what it thinks is wrong / why it
-    punted) when this divergence carries a vision read (the ``escalated`` / ``open`` tie-break
-    buckets); it is empty for a deterministic-lane divergence (no model consulted).
-    """
-
-    row: int
-    col: int
-    docling_text: str
-    witness_text: str
-    descriptor: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class TableVerification:
-    """Per-table EXACT cross-witness cell verdict (Docling cells vs pdfium-in-bbox)."""
-
-    locator: str
-    page_num: int
-    table_index: int
-    n_cells: int
-    n_exact: int
-    n_no_witness: int
-    divergences: tuple[TableCellDivergence, ...]
-
-    @property
-    def exact(self) -> bool:
-        """True iff EVERY witnessable cell reproduced exactly (0 typed divergences)."""
-        return not self.divergences
-
-    def to_jsonable(self) -> dict[str, object]:
-        return {
-            "locator": self.locator,
-            "page_num": self.page_num,
-            "table_index": self.table_index,
-            "n_cells": self.n_cells,
-            "n_exact": self.n_exact,
-            "n_no_witness": self.n_no_witness,
-            "exact": self.exact,
-            "divergences": [
-                {"row": d.row, "col": d.col, "docling": d.docling_text, "witness": d.witness_text}
-                for d in self.divergences
-            ],
-        }
-
-
 #: A cell/block whose two decoders AGREE (A≡B modulo the inert quotient) can still carry a
 #: corruption signature in its agreed text — the shared-broken-CMap path where a broken ToUnicode
 #: CMap maps ``ä``→``‰`` / a Private-Use-Area glyph and BOTH the Docling TableFormer decoder and the
@@ -397,7 +309,6 @@ class TableVerification:
 #: belt-and-suspenders scan (``fi_appendix_vision_screen.scan_garble``) runs on the AGREED
 #: (Docling) text — the structured content kept for that unit — and DEMOTES it from exact to a
 #: routed divergence with a garble note when it is not clean. It NEVER promotes.
-#:
 #: It scans ONLY the agreed Docling text, NOT the pdfium witness: a genuine shared-CMap corruption
 #: corrupts the Docling text too (same broken font), so the Docling side alone catches it; scanning
 #: the witness would additionally fire on BENIGN witness-only artifacts the inert quotient already
@@ -491,30 +402,6 @@ def verify_table_exact(
 # unlock while staying strictly non-regressive. GUARD: if the column/row bands are not cleanly
 # separable (degenerate/overlapping bboxes) a char could map ambiguously, so the whole table
 # keeps the per-bbox read. Never crash, never drop a cell.
-
-
-@dataclass(frozen=True, slots=True)
-class TextRun:
-    """One pdfium text-layer run: its text and TOP-LEFT-origin bbox (points).
-
-    Same coordinate frame as :class:`StructuredCell` ``bbox`` so a run's centre lines up
-    directly with the cell/column/row bands (no flip needed at the reconciliation layer —
-    the pdfium bottom-left→top-left flip happens once where the runs are harvested).
-    """
-
-    text: str
-    x0: float
-    y0: float
-    x1: float
-    y1: float
-
-    @property
-    def center_x(self) -> float:
-        return (self.x0 + self.x1) / 2.0
-
-    @property
-    def center_y(self) -> float:
-        return (self.y0 + self.y1) / 2.0
 
 
 #: Bands closer than this (points) are treated as touching, not overlapping — Docling draws
@@ -645,113 +532,6 @@ def reconcile_table_witness(
 
 
 # --------------------------------------------------------------------------- #
-# PER-CELL BBOX RECOVERY: re-derive a bbox-less cell's geometry from the layer.  #
-# --------------------------------------------------------------------------- #
-#
-# A producer can emit a faithful cell GRID yet NO per-cell geometry — MinerU's HTML
-# cell grid is the motivating case (correct rowspan/colspan topology, no bboxes). Such
-# a grid cannot thread into the geometry-anchored shared path (``verify_table_exact`` /
-# the vision region tie-break / the derived-IR sink), every leg of which keys on a
-# cell's OWN bbox. This primitive RE-DERIVES each cell's bbox from the born-digital
-# text layer: it locates the cell's text as a UNIQUE contiguous run of page word-tokens
-# and returns the union of those tokens' char boxes as the cell's bbox. A cell whose
-# text is EMPTY, ABSENT, or AMBIGUOUS (matches more than one place — the common
-# numeric / ``%`` case, or a rotated / spanning cell the layer does not carry
-# contiguously) is TYPE-DEFERRED (absent from the map → the caller leaves its bbox
-# None, exactly like a no-witness cell). NEVER a faked / guessed box (the no-slop bar):
-# a bbox is emitted ONLY for a uniquely-located run, so a recovered bbox always
-# reproduces the cell text under the SAME inert quotient the shared witness uses.
-
-
-def _page_word_tokens(runs: Sequence[TextRun]) -> list[tuple[str, list[TextRun]]]:
-    """Group per-char page runs into whitespace-delimited word tokens (reading order, pure).
-
-    ``runs`` are the per-character text-layer runs (:func:`_page_text_runs`) in pdfium reading
-    order. A token is a maximal run of non-space chars; the kept space glyph flushes the current
-    token. Each token carries its own char runs so a matched token window can union their boxes.
-    """
-    tokens: list[tuple[str, list[TextRun]]] = []
-    cur_text: list[str] = []
-    cur_runs: list[TextRun] = []
-    for r in runs:
-        if r.text == " ":
-            if cur_runs:
-                tokens.append(("".join(cur_text), cur_runs))
-                cur_text, cur_runs = [], []
-            continue
-        cur_text.append(r.text)
-        cur_runs.append(r)
-    if cur_runs:
-        tokens.append(("".join(cur_text), cur_runs))
-    return tokens
-
-
-def _union_run_bbox(
-    runs: Sequence[TextRun],
-) -> tuple[float, float, float, float] | None:
-    """The top-left-origin union box of a set of text runs (``None`` if empty; pure)."""
-    if not runs:
-        return None
-    return (
-        min(r.x0 for r in runs),
-        min(r.y0 for r in runs),
-        max(r.x1 for r in runs),
-        max(r.y1 for r in runs),
-    )
-
-
-def recover_cell_bboxes_from_runs(
-    cells: Sequence[tuple[int, int, str]],
-    runs: Sequence[TextRun],
-) -> dict[tuple[int, int], tuple[float, float, float, float]]:
-    """Recover each grid cell's bbox by UNIQUELY locating its text in the page text layer (pure).
-
-    ``cells`` are ``(row, col, text)`` triples from a producer that emitted no per-cell geometry;
-    ``runs`` are the page's per-character text-layer runs (top-left points). Each cell's text is
-    tokenised and slid as a window over the page word-tokens: a window matches iff it is
-    byte-equal, or (only when NO window is byte-equal) :func:`text_equivalence`-equal — the SAME
-    legally-inert quotient the shared exact-verify uses (diacritic / case SENSITIVE, so a glyph
-    substitution does NOT match). The cell's bbox is the union of the matched tokens' char boxes
-    IFF EXACTLY ONE window matches. A cell with empty text, no match, or MORE THAN ONE match is
-    TYPE-DEFERRED (absent from the returned map → the caller leaves its bbox None). No faked
-    geometry: a returned bbox is always a real, unique text-layer footprint.
-    """
-    page_tokens = _page_word_tokens(runs)
-    token_texts = [t for t, _ in page_tokens]
-    n = len(page_tokens)
-    out: dict[tuple[int, int], tuple[float, float, float, float]] = {}
-    for row, col, text in cells:
-        ctoks = text.split()
-        k = len(ctoks)
-        if k == 0 or k > n:
-            continue  # empty spacer (nothing to locate) or longer than the whole page
-        cell_join = " ".join(ctoks)
-        # Fast pass: byte-exact contiguous windows (the common case; no quotient cost).
-        hits = [
-            i
-            for i in range(n - k + 1)
-            if " ".join(token_texts[i : i + k]) == cell_join
-        ]
-        if len(hits) == 0:
-            # No byte-exact window: fall back to the inert-quotient window scan (rare).
-            hits = [
-                i
-                for i in range(n - k + 1)
-                if text_equivalence(" ".join(token_texts[i : i + k]), text).equal
-            ]
-        if len(hits) != 1:
-            continue  # absent or ambiguous → type-defer (never a faked / guessed bbox)
-        i = hits[0]
-        window_runs: list[TextRun] = []
-        for j in range(i, i + k):
-            window_runs.extend(page_tokens[j][1])
-        bbox = _union_run_bbox(window_runs)
-        if bbox is not None:
-            out[(row, col)] = bbox
-    return out
-
-
-# --------------------------------------------------------------------------- #
 # META-LEVEL escalation routing (NOT a corruption-repair heuristic).            #
 # --------------------------------------------------------------------------- #
 #
@@ -769,12 +549,6 @@ def recover_cell_bboxes_from_runs(
 # names the routing verdict from the deterministic verdict; it does not attempt to
 # reconstruct any cell. ``VISION_ESCALATE`` is the only verdict that spends tokens.
 
-#: The deterministic lane verified every witnessable cell (0 divergences, ≥1 exact).
-ROUTE_SELF_VERIFIED = "self_verified"
-#: The deterministic witness could not verify ≥1 cell → send the table to vision.
-ROUTE_VISION_ESCALATE = "vision_escalate"
-#: No cell had a bbox witness at all → nothing for the deterministic lane to verify.
-ROUTE_NO_WITNESS_DEFERRED = "no_witness_deferred"
 #: STRUCTURAL MIS-ATTRIBUTION gate (Wire 2): an independent geometric re-grid disagrees with
 #: Docling's topology on a dual-merge-suspected table (phantom column / duplicated spanning
 #: header). Its cells' per-cell A≡B verdicts may all be exact yet the (row,col) binding is WRONG,
@@ -828,35 +602,6 @@ VISION_OUTCOME_ESCALATED = "escalated"
 #: The vision read corroborated NEITHER text decoder (all three disagree / incoherent) → a
 #: genuinely-open typed divergence for the adjudication tail.
 VISION_OUTCOME_OPEN = "open"
-
-
-def _route_from_verdict(*, has_divergence: bool, n_exact: int) -> str:
-    """Shared meta-routing rule (same contract for the table and text-block lanes).
-
-    A unit whose independent witness reproduced EVERY witnessable member exactly is
-    self-verified; one with ≥1 typed divergence is escalated to a vision second-witness
-    (never hand-repaired — the dominant failure is a corrupt text-layer witness); a unit
-    with nothing witnessable is deferred.
-    """
-    if has_divergence:
-        return ROUTE_VISION_ESCALATE
-    if n_exact > 0:
-        return ROUTE_SELF_VERIFIED
-    return ROUTE_NO_WITNESS_DEFERRED
-
-
-def table_escalation_route(verification: TableVerification) -> str:
-    """Meta-level routing verdict for one table's deterministic-witness result.
-
-    Pure. The phase-3 deterministic lane either SELF-VERIFIES a table (every
-    witnessable cell reproduced exactly) or it does not — and when it does not, the
-    honest response is to ESCALATE to a vision second-witness, never to hand-repair
-    the cells (the dominant failure is a corrupt text-layer witness, unrepairable in
-    the general case). A table with no witnessable cell is deferred.
-    """
-    return _route_from_verdict(
-        has_divergence=bool(verification.divergences), n_exact=verification.n_exact
-    )
 
 
 def table_route_with_structure(

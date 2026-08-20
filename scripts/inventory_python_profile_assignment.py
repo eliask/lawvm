@@ -103,7 +103,10 @@ _SHARED_SEMANTIC_MODULES = frozenset(
         "lawvm.contracts",
         "lawvm.graph_build",
         "lawvm.provision_state",
+        "lawvm.provision_state_response",
         "lawvm.replay_adjudication",
+        "lawvm.spec_ledger_report",
+        "lawvm.timeline_integrity",
         "lawvm.roman",
         "lawvm.spec_ledger",
     }

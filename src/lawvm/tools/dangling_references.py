@@ -73,27 +73,23 @@ import json
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Protocol
-
-from lawvm.core.locator import HierarchicalLocator, LocatorSegment
+from typing import Any
+from lawvm.finland.legal_surface.existence_oracle import (
+    STATUS_DANGLING,
+    STATUS_EXISTENCE_UNKNOWN,
+    STATUS_PRESENT,
+    CurrentStateExistenceOracle,
+    ExistenceOracle,
+)
 from lawvm.substrate.canonical_json import JsonValue, nfc
 
 _SCHEMA_DANGLING_ROW = "lawvm.dangling_reference_row.v1"
 _SCHEMA_DANGLING_REPORT = "lawvm.dangling_reference_report.v1"
 
-# AKN namespace + the placeholder element a non-materialized body carries.
-_AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-_CONTENT_ABSENT = "contentAbsent"
-
 # ---------------------------------------------------------------------------
 # The closed THREE-way status set (tag-don't-guess; an out-of-set value is a
 # typed finding, never a silently widened set).
 # ---------------------------------------------------------------------------
-STATUS_PRESENT = "PRESENT"
-STATUS_DANGLING = "DANGLING"
-STATUS_EXISTENCE_UNKNOWN = "EXISTENCE_UNKNOWN"
-
-#: The closed status set. A computed status outside it is a typed finding.
 DANGLING_STATUSES: frozenset[str] = frozenset(
     {STATUS_PRESENT, STATUS_DANGLING, STATUS_EXISTENCE_UNKNOWN}
 )
@@ -110,41 +106,6 @@ NON_RESOLVED_CONFIDENCES: frozenset[str] = frozenset(
 
 class DanglingReferenceError(ValueError):
     """A dangling-reference object violates a v1 invariant (out-of-set status)."""
-
-
-@dataclass(frozen=True, slots=True)
-class ExistenceLoadFailure:
-    """Bounded witness for an existence-oracle read or XML-parse failure."""
-
-    statute_id: str
-    stage: str
-    detail: str
-    rule_id: str = "lawvm_dangling_existence_load_failed"
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "statute_id", self.statute_id[:200])
-        object.__setattr__(self, "stage", self.stage[:80])
-        object.__setattr__(self, "detail", self.detail[:400])
-        object.__setattr__(self, "rule_id", self.rule_id[:120])
-
-    def to_dict(self) -> dict[str, str]:
-        return {
-            "rule_id": self.rule_id,
-            "statute": self.statute_id,
-            "stage": self.stage,
-            "detail": self.detail,
-        }
-
-
-# ---------------------------------------------------------------------------
-# Reason vocabulary for an EXISTENCE_UNKNOWN / DANGLING verdict (closed set).
-# ---------------------------------------------------------------------------
-REASON_PRESENT = "target_provision_present"
-REASON_DANGLING_ABSENT = "target_provision_absent_in_current_text"
-REASON_UNKNOWN_ACT_ABSENT = "target_act_absent_from_corpus"
-REASON_UNKNOWN_CONTENT_ABSENT = "target_act_body_not_materialized"
-REASON_UNKNOWN_NO_STATUTE_ID = "target_has_no_statute_identity"
-REASON_UNKNOWN_UNPARSEABLE_XML = "target_act_xml_unparseable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,200 +214,6 @@ class DanglingReferenceReport:
             "dangling_by_reason": dict(sorted(self.dangling_by_reason.items())),
             "dangling_rows": [r.to_canonical_dict() for r in self.dangling_rows],
         }
-
-
-# ---------------------------------------------------------------------------
-# The existence oracle — as-of-NOW, over the current consolidated text-state.
-# ---------------------------------------------------------------------------
-
-
-def _provision_ref_to_locator(
-    target_statute_id: str, target_provision_ref_str: str
-) -> HierarchicalLocator | None:
-    """Parse a ``target_provision_ref_str`` into a section/chapter locator.
-
-    ``target_provision_ref_str`` is the ``ProvisionRef.serialized()`` form:
-    ``statute_id[/chN]/section[/momentti][/kLABEL][/sLABEL]``. The STATUTE ID
-    MAY ITSELF CONTAIN A SLASH (e.g. ``1987/627``), so the prefix is stripped by
-    the explicit ``target_statute_id`` — NOT by splitting on the first ``/``
-    (that would mis-strip ``1987/627/17`` into ``627/17``). The momentti / kohta
-    / alakohta tail is below section granularity and intentionally dropped: the
-    existence check resolves to SECTION (and embedded CHAPTER) granularity only
-    (declared in the claim's boundary). Returns ``None`` when the ref carries no
-    in-act provision (act-level only).
-    """
-    rest = target_provision_ref_str
-    prefix = target_statute_id + "/"
-    if rest.startswith(prefix):
-        rest = rest[len(prefix) :]
-    elif rest == target_statute_id:
-        return None  # act-level only — no in-act provision to resolve
-    # else: ref does not carry the statute prefix; treat what remains as the path.
-    tokens = [t for t in rest.split("/") if t]
-    segments: list[LocatorSegment] = []
-    for tok in tokens:
-        if tok.startswith("ch"):
-            segments.append(LocatorSegment(kind="chapter", label=tok[2:]))
-        elif tok.startswith("k") or tok.startswith("s"):
-            # kohta (k) / alakohta (s) — below section granularity; not resolved.
-            continue
-        elif tok.isdigit() and segments and segments[-1].kind == "section":
-            # bare momentti (subsection) — below section granularity.
-            continue
-        else:
-            segments.append(LocatorSegment(kind="section", label=tok))
-    if not segments:
-        return None
-    return HierarchicalLocator(segments=tuple(segments))
-
-
-def _body_is_content_absent(root: Any) -> bool:
-    """True iff the act XML is a ``contentAbsent`` placeholder (no materialized body).
-
-    Finlex emits ``<hcontainer name="contentAbsent"/>`` for an act whose body was
-    not materialized (blocked / repealed-stub / never-fetched). Such an act EXISTS
-    in the corpus but carries no provisions to check, so any cited provision is
-    EXISTENCE_UNKNOWN, never DANGLING (the cardinal no-false-positive rule).
-    The check is conservative: it only treats the body as absent when the
-    placeholder is present AND no real section element exists.
-    """
-    has_section = False
-    has_absent = False
-    for el in root.iter():
-        tag = el.tag if isinstance(el.tag, str) else ""
-        eid = el.get("eId") or ""
-        if "sec_" in eid:
-            has_section = True
-        if tag.endswith("hcontainer") and el.get("name") == _CONTENT_ABSENT:
-            has_absent = True
-    return has_absent and not has_section
-
-
-class ExistenceOracle(Protocol):
-    """Structural interface ``build_dangling_report`` needs from an oracle.
-
-    Any object with a ``classify(target_statute_id, target_provision_ref_str) ->
-    (status, reason)`` method conforms — the production
-    :class:`CurrentStateExistenceOracle` and test doubles alike. Parameters are
-    positional-only so an implementer is free to name them differently.
-    """
-
-    def classify(
-        self, target_statute_id: str, target_provision_ref_str: str, /
-    ) -> tuple[str, str]: ...
-
-
-class CurrentStateExistenceOracle:
-    """As-of-NOW provision-existence oracle over the current consolidated oracle XML.
-
-    Reads the target act's current consolidated XML from the corpus store (the
-    Finlex oracle, free — NO replay), parses it, and resolves the cited provision
-    with the Finnish AKN section resolver. Returns one of the closed three-way
-    statuses + a closed-set reason. Per-act XML is cached so a hot dead target
-    cited from many statutes is parsed once.
-    """
-
-    def __init__(self, store: Any) -> None:
-        self._store = store
-        # statute_id -> (parsed_root_or_None, content_absent_bool, parse_ok_bool)
-        self._cache: dict[str, tuple[Any, bool, bool]] = {}
-        self.load_failures: list[ExistenceLoadFailure] = []
-        from lawvm.finland.section_resolver import FinnishAKNResolver
-
-        self._resolver = FinnishAKNResolver()
-
-    def _load(self, statute_id: str) -> tuple[Any, bool, bool]:
-        cached = self._cache.get(statute_id)
-        if cached is not None:
-            return cached
-        from lxml import etree
-
-        try:
-            xml = self._store.read_oracle(statute_id)
-        except Exception as exc:
-            self.load_failures.append(
-                ExistenceLoadFailure(
-                    statute_id=statute_id,
-                    stage="read_oracle",
-                    detail=f"{type(exc).__name__}: {exc}",
-                    rule_id="lawvm_dangling_existence_read_failed",
-                )
-            )
-            xml = None
-        if xml is None:
-            result = (None, False, False)  # act absent from corpus
-            self._cache[statute_id] = result
-            return result
-        try:
-            root = etree.fromstring(xml)
-        except Exception as exc:
-            self.load_failures.append(
-                ExistenceLoadFailure(
-                    statute_id=statute_id,
-                    stage="parse_xml",
-                    detail=f"{type(exc).__name__}: {exc}",
-                    rule_id="lawvm_dangling_existence_parse_failed",
-                )
-            )
-            result = (None, False, True)  # present but unparseable XML
-            # parse_ok False is encoded by root None + xml-was-present; use a
-            # dedicated 4th-state? No — keep it (None, content_absent=False,
-            # had_xml=True) and disambiguate via a sentinel below.
-            self._cache[statute_id] = (None, False, True)
-            return self._cache[statute_id]
-        content_absent = _body_is_content_absent(root)
-        result = (root, content_absent, True)
-        self._cache[statute_id] = result
-        return result
-
-    def classify(
-        self, target_statute_id: str, target_provision_ref_str: str
-    ) -> tuple[str, str]:
-        """Return ``(status, reason)`` for one resolved target.
-
-        Three-way, fail-loud: an act not in the corpus or with an unmaterialized
-        body is EXISTENCE_UNKNOWN (never DANGLING). DANGLING is returned ONLY when
-        the act is in the corpus, its body IS materialized, and the cited section
-        resolves to no element.
-        """
-        if not target_statute_id:
-            return (STATUS_EXISTENCE_UNKNOWN, REASON_UNKNOWN_NO_STATUTE_ID)
-
-        root, content_absent, had_xml = self._load(target_statute_id)
-        if not had_xml:
-            return (STATUS_EXISTENCE_UNKNOWN, REASON_UNKNOWN_ACT_ABSENT)
-        if root is None:
-            # had XML but parse failed.
-            return (STATUS_EXISTENCE_UNKNOWN, REASON_UNKNOWN_UNPARSEABLE_XML)
-        if content_absent:
-            return (STATUS_EXISTENCE_UNKNOWN, REASON_UNKNOWN_CONTENT_ABSENT)
-
-        locator = _provision_ref_to_locator(
-            target_statute_id, target_provision_ref_str
-        )
-        if locator is None:
-            # Act-level reference and the act IS materialized -> the cited unit
-            # (the whole act) is present.
-            return (STATUS_PRESENT, REASON_PRESENT)
-
-        element = self._resolver.resolve(root, locator)
-        if element is not None:
-            return (STATUS_PRESENT, REASON_PRESENT)
-
-        # Last-resort num-text match for a top-level bare-section locator (the
-        # resolver's own fallback for ``section:N`` against ``<num>`` text).
-        if (
-            len(locator.segments) == 1
-            and locator.segments[-1].kind == "section"
-        ):
-            by_num = self._resolver._find_by_num_text(  # noqa: SLF001 (intended reuse)
-                root, locator.segments[-1].label
-            )
-            if by_num is not None:
-                return (STATUS_PRESENT, REASON_PRESENT)
-
-        # Act materialized, provision does not resolve -> confidently absent.
-        return (STATUS_DANGLING, REASON_DANGLING_ABSENT)
 
 
 # ---------------------------------------------------------------------------

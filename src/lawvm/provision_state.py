@@ -11,7 +11,7 @@ from lawvm.core.temporal_scheduler import TemporalScheduleDelta
 from lawvm.core.timeline_results import (
     TimelineAbsenceAdmissionContext,
 )
-from lawvm.tools.provision_state import (
+from lawvm.provision_state_response import (
     build_provision_state_response,
     invalid_query_payload,
     invalid_provision_selector_payload,
@@ -19,7 +19,7 @@ from lawvm.tools.provision_state import (
     provision_selector_diagnostic,
     unsupported_jurisdiction_payload,
 )
-from lawvm.tools.timeline_integrity import TimelineBreak
+from lawvm.timeline_integrity import TimelineBreak
 
 @dataclass(frozen=True, slots=True)
 class ProvisionStateRuntime:
@@ -146,7 +146,7 @@ def compile_provision_state_runtime(
 
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
-    from lawvm.tools.timeline_integrity import (
+    from lawvm.timeline_integrity import (
         attach_effective_dates,
         timeline_breaks_from_findings,
     )

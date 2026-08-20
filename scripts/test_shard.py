@@ -3560,6 +3560,10 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # affected closure explicit: without this exact mapping a change to the
     # module is rejected as unknown and cannot receive a bounded CI gate.
     "src/lawvm/replay_adjudication.py": ("frontends", "modules"),
+    "src/lawvm/provision_state.py": ("frontends", "modules"),
+    "src/lawvm/provision_state_response.py": ("frontends", "modules"),
+    "src/lawvm/timeline_integrity.py": ("frontends", "modules"),
+    "src/lawvm/spec_ledger_report.py": ("frontends", "modules"),
     # Shared archive/corpus path validation is consumed by every frontend and
     # module shard; keep its affected closure explicit for the bounded gate.
     "src/lawvm/corpus_store.py": ("frontends", "modules"),

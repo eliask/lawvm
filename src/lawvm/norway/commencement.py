@@ -925,7 +925,7 @@ def build_no_commencement_backfill_artifact(
     current_law_titles: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Wrap a commencement work queue into a batchable evidence backfill artifact."""
-    from lawvm.tools.no_commencement_candidates import build_no_commencement_candidate_report
+    from lawvm.norway.commencement_candidates import build_no_commencement_candidate_report
 
     queue = build_no_work_queue(
         index,
@@ -1031,7 +1031,7 @@ def build_no_commencement_external_evidence_plan_artifact(
     current_law_titles: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Serialize an unresolved-only external evidence plan for Norway commencement."""
-    from lawvm.tools.no_commencement_candidates import build_no_commencement_candidate_report
+    from lawvm.norway.commencement_candidates import build_no_commencement_candidate_report
 
     backfill = build_no_commencement_backfill_artifact(
         index,

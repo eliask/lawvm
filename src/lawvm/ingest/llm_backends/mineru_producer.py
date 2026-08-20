@@ -110,7 +110,7 @@ from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 
 if TYPE_CHECKING:  # types-only; imported lazily at runtime (offline-importable)
     from lawvm.core.source_document.disposition import Disposition
-    from lawvm.tools.fi_appendix_structure import TableCellDivergence, TextRun
+    from lawvm.ingest.appendix_table_ir import TableCellDivergence, TextRun
 
 #: Default external mineru venv location (OUTSIDE the repo, gitignored). Overridable
 #: via ``LAWVM_MINERU_VENV``. The weights (~2.2 GB) + env (~1.3 GB) never enter the repo.
@@ -420,7 +420,7 @@ def lower_mineru_table(
     ``None`` map EVERY cell's bbox is ``None`` (byte-identical to the pre-recovery lowering).
     Imported here (not at module top) so this module does not hard-couple to the tools layer
     at import time."""
-    from lawvm.tools.fi_appendix_structure import StructuredCell, StructuredTable
+    from lawvm.ingest.appendix_table_ir import StructuredCell, StructuredTable
 
     origins = bbox_by_origin or {}
     cells = tuple(
@@ -480,7 +480,7 @@ def recover_mineru_table_bboxes(
     (empty / unlocatable) cells. Never fakes a bbox: a cell keeps ``bbox=None`` unless its text
     was uniquely located in ``runs``. With empty ``runs`` (the offline default) NOTHING recovers
     — every cell type-defers, byte-identical to the pre-recovery lowering."""
-    from lawvm.tools.fi_appendix_structure import recover_cell_bboxes_from_runs
+    from lawvm.ingest.appendix_table_ir import recover_cell_bboxes_from_runs
 
     triples = [(c.row, c.col, c.text) for c in table.cells]
     bbox_by_origin = recover_cell_bboxes_from_runs(triples, runs)
@@ -704,7 +704,7 @@ class MineruTableVerification:
     @property
     def divergences(self) -> tuple["TableCellDivergence", ...]:
         """Hard-divergence cells as typed ``TableCellDivergence`` (state carried as descriptor)."""
-        from lawvm.tools.fi_appendix_structure import TableCellDivergence
+        from lawvm.ingest.appendix_table_ir import TableCellDivergence
 
         return tuple(
             TableCellDivergence(
@@ -730,7 +730,7 @@ class MineruTableVerification:
 
     def to_table_verification(self):  # noqa: ANN201 (returns the appendix lane's IR)
         """Project to the appendix lane's ``TableVerification`` (for ``table_escalation_route``)."""
-        from lawvm.tools.fi_appendix_structure import TableVerification
+        from lawvm.ingest.appendix_table_ir import TableVerification
 
         return TableVerification(
             locator=self.locator,
@@ -1196,7 +1196,7 @@ def mineru_tables_for_page(
     production caller supplies the store-replayed ``content_list``, the pdfium page text, and the
     page runs (:func:`~lawvm.tools.fi_appendix_structure.page_text_runs_by_index`).
     """
-    from lawvm.tools.fi_appendix_structure import table_escalation_route
+    from lawvm.ingest.appendix_table_ir import table_escalation_route
 
     tables, deferred = mineru_tables_from_content_list(
         content_list, locator=locator, page_offset=page_offset
