@@ -1682,6 +1682,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_python_profile_assignment_ratchet.py",
         "test_core_ambient_effects_ratchet.py",
         "test_icontract_curtain_ratchet.py",
+        "test_core_exc_lazy_async_ratchet.py",
         "test_strict_profile_registry.py",
     ),
     "core_ir_contracts": (
@@ -2876,6 +2877,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_python_profile_assignment.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_ambient_effects.py": ("core_discipline_gates",),
     "scripts/inventory_icontract_usage.py": ("core_discipline_gates",),
+    "tests/data/semantic_exc_lazy_async_baseline.json": ("core_discipline_gates",),
+    "tests/test_core_exc_lazy_async_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_semantic_exc_lazy_async.py": ("core_discipline_gates",),
     # Ladder step 3 core discipline ratchets — explicit affected-path ownership so
     # edits to the gate or its baseline cannot map to misc.
     "tests/test_core_reflection_ratchet.py": ("core_discipline_gates",),

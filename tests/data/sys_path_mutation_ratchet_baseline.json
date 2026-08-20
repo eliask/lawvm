@@ -33,10 +33,12 @@
     "scripts/html_section_extractor.py": "standalone extractor bootstraps src/",
     "scripts/import_poland_eli.py": "standalone import script bootstraps repository root",
     "scripts/inventory_complexity.py": "inventory runner temporarily prepends src/ for imports",
+    "scripts/inventory_icontract_usage.py": "inventory runner temporarily prepends repo root for imports",
     "scripts/inventory_module_roles.py": "inventory runner temporarily prepends src/ for imports",
     "scripts/inventory_python_language_features.py": "inventory runner temporarily prepends src/ for imports",
     "scripts/inventory_python_profile_assignment.py": "inventory runner temporarily prepends repo root for imports",
     "scripts/inventory_semantic_ambient_effects.py": "inventory runner temporarily prepends repo root for imports",
+    "scripts/inventory_semantic_exc_lazy_async.py": "inventory runner temporarily prepends repo root for imports",
     "scripts/llm_extract_bench.py": "standalone bench script bootstraps src/",
     "scripts/measure_drift.py": "standalone drift script bootstraps src/",
     "scripts/migrate_to_farchive.py": "standalone migration script bootstraps src/",
@@ -86,10 +88,12 @@
     "scripts/html_section_extractor.py": 1,
     "scripts/import_poland_eli.py": 2,
     "scripts/inventory_complexity.py": 10,
+    "scripts/inventory_icontract_usage.py": 2,
     "scripts/inventory_module_roles.py": 5,
     "scripts/inventory_python_language_features.py": 5,
     "scripts/inventory_python_profile_assignment.py": 2,
     "scripts/inventory_semantic_ambient_effects.py": 2,
+    "scripts/inventory_semantic_exc_lazy_async.py": 2,
     "scripts/llm_extract_bench.py": 1,
     "scripts/measure_drift.py": 1,
     "scripts/migrate_to_farchive.py": 1,
@@ -104,5 +108,5 @@
     "scripts/w6_target_column_accessor_parity.py": 2,
     "src/lawvm/tools/corrigendum.py": 1
   },
-  "total_mutation_hits": 89
+  "total_mutation_hits": 93
 }
