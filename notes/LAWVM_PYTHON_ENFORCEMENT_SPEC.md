@@ -256,7 +256,10 @@ Capability-level gates (not one scanner per token):
   or demote the dependency);
 - semantic-profile `async def` / `await` / `async for` / `async with`;
 - fire-and-forget `create_task` / `ensure_future` without structured ownership;
-- generators escaping semantic APIs (PY-204 / PY-205);
+- generators escaping semantic APIs (PY-204 / PY-205 / Packet1 #9): generator
+  ``def`` bodies banked shrink-only; returning a genexp / ``map``/``filter`` /
+  lambda / raise-bearing nested closure is hard-zero; returning
+  ``iter``/``zip``/``reversed``/``finditer`` is banked shrink-only;
 - dangerous custom dunders that invent semantic protocols (PY-223);
 - `@lru_cache` / `@cache` / `@cached_property` in semantic-profile core+substrate
   (PY-320 / Packet1 #7): `cached_property` hard zero; decorator caches banked

@@ -2,11 +2,13 @@
 
 Enforcement: ``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`` §4.5 / §4.5a,
 ``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`` PY-400–PY-404,
-PY-204/205, PY-603.
+PY-204/205, PY-313, PY-603. Packet1 #9 adds return-escape teeth for genexp /
+map/filter / lambda / raise-bearing nested closures (hard-zero) and
+iter/zip/reversed/finditer returns (bankable).
 Scanner: ``scripts/inventory_semantic_exc_lazy_async.py``.
 Baseline: ``tests/data/semantic_exc_lazy_async_baseline.json`` (shrink-only
 banked sites; hard-zero for bare/broad except*, ExceptionGroup, finally
-control flow, and async tokens).
+control flow, async tokens, and Packet1 #9 delayed-failure escapes).
 
 Cousin gates: ``tests/test_core_ambient_effects_ratchet.py`` (ambient effects),
 ``tests/test_fail_loud_ratchet.py`` (owned swallow discipline in core/finland).
@@ -57,6 +59,11 @@ class TestSemanticExcLazyAsyncScanIntegrity:
             "lazy_public_generator",
             "lazy_private_generator",
             "lazy_contextmanager_yield",
+            "lazy_return_iterator",
+            "lazy_return_genexp",
+            "lazy_return_map_filter",
+            "lazy_return_lambda",
+            "lazy_return_delayed_failure_closure",
             "exc_bare_except",
             "exc_contextlib_suppress",
             "exc_exception_group",
@@ -247,6 +254,76 @@ class TestSemanticExcLazyAsyncGuardLiveness:
         )
         assert any(hit.kind == "lazy_contextmanager_yield" for hit in hits)
         assert not any(hit.kind == "lazy_public_generator" for hit in hits)
+
+    def test_outer_wrapping_nested_generator_is_not_itself_a_generator(self) -> None:
+        hits, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text="def outer():\n    def gen():\n        yield 1\n    return list(gen())\n",
+        )
+        assert any(hit.kind == "lazy_public_generator" and hit.label == "gen" for hit in hits)
+        assert not any(hit.kind == "lazy_public_generator" and hit.label == "outer" for hit in hits)
+
+    def test_return_genexp_is_hard_zero(self) -> None:
+        hits, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text="def f(items):\n    return (x for x in items)\n",
+        )
+        assert any(hit.kind == "lazy_return_genexp" for hit in hits)
+
+    def test_return_map_filter_is_hard_zero(self) -> None:
+        hits, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text="def f(items):\n    return map(str, items)\n",
+        )
+        assert any(hit.kind == "lazy_return_map_filter" for hit in hits)
+
+    def test_return_lambda_is_hard_zero(self) -> None:
+        hits, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text="def f(x):\n    return lambda: x + 1\n",
+        )
+        assert any(hit.kind == "lazy_return_lambda" for hit in hits)
+
+    def test_return_raise_bearing_nested_fn_is_hard_zero(self) -> None:
+        hits, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text=(
+                "def f(x):\n"
+                "    def check():\n"
+                "        if x is None:\n"
+                "            raise ValueError('bad')\n"
+                "        return x\n"
+                "    return check\n"
+            ),
+        )
+        assert any(hit.kind == "lazy_return_delayed_failure_closure" for hit in hits)
+
+    def test_return_pure_nested_key_fn_is_not_delayed_failure(self) -> None:
+        hits, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text=(
+                "def f(labels):\n"
+                "    def _key(label):\n"
+                "        return (label or '',)\n"
+                "    return _key\n"
+            ),
+        )
+        assert not any(hit.kind == "lazy_return_delayed_failure_closure" for hit in hits)
+        assert not any(hit.kind == "lazy_return_lambda" for hit in hits)
+
+    def test_return_iter_is_bankable_kind(self) -> None:
+        hits, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text="def __iter__(self):\n    return iter(self.items)\n",
+        )
+        assert any(hit.kind == "lazy_return_iterator" for hit in hits)
 
     def test_async_def_is_hard_zero(self) -> None:
         hits, _ = scan_source(

@@ -2,9 +2,14 @@
 """Generated semantic-profile exception, lazy, and async inventory (PY-EXC/LAZY/ASYNC).
 
 Scans semantic-profile modules (day-one scope: ``src/lawvm/core/**``) for
-PY-400–PY-404, PY-204/205, and PY-603 patterns listed in
-``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`` §4.5 / §4.5a and
+PY-400–PY-404, PY-204/205, PY-313 delayed-callable escapes, and PY-603
+patterns listed in ``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`` §4.5 / §4.5a and
 ``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`` §3.5–§3.9 / §3.11.
+
+Packet1 #9 extends the lazy curtain beyond generator ``def`` bodies: returning
+a genexp / ``map``/``filter`` / lambda, or a nested function whose body raises,
+is hard-zero; returning ``iter``/``zip``/``reversed``/``finditer`` is bankable
+shrink-only.
 
 Joins ``scripts/inventory_python_profile_assignment.py`` so only modules assigned
 ``primary_profile == "semantic"`` are in scope. Does not claim a full effect-audit
@@ -18,6 +23,7 @@ import ast
 import json
 import sys
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -30,7 +36,7 @@ from scripts.inventory_ast_bindings import (
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.semantic_exc_lazy_async"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 BASELINE_PATH = Path("tests/data/semantic_exc_lazy_async_baseline.json")
 
@@ -44,6 +50,9 @@ BANKABLE_KINDS = frozenset(
         "lazy_public_generator",
         "lazy_private_generator",
         "lazy_contextmanager_yield",
+        # Packet1 #9: iterator escape across a return (materialized-tuple
+        # ``__iter__`` / operational finditer); shrink-only until paid down.
+        "lazy_return_iterator",
     }
 )
 
@@ -62,6 +71,11 @@ _HARD_ZERO_HIT_KINDS = frozenset(
         "async_with",
         "async_create_task",
         "async_ensure_future",
+        # Packet1 #9: delayed work/failure past the call boundary (PY-204 / PY-313).
+        "lazy_return_genexp",
+        "lazy_return_map_filter",
+        "lazy_return_lambda",
+        "lazy_return_delayed_failure_closure",
     }
 )
 
@@ -171,11 +185,41 @@ def _is_contextmanager_function(node: ast.FunctionDef | ast.AsyncFunctionDef) ->
     return False
 
 
-def _function_has_yield(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    for inner in ast.walk(node):
-        if isinstance(inner, (ast.Yield, ast.YieldFrom)):
-            return True
-    return False
+_NESTED_SCOPE_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+
+
+def _iter_own_body_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """Yield AST nodes in ``node``'s body without descending into nested scopes."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, _NESTED_SCOPE_TYPES):
+            continue
+        stack: list[ast.AST] = [child]
+        while stack:
+            current = stack.pop()
+            yield current
+            for grandchild in ast.iter_child_nodes(current):
+                if isinstance(grandchild, _NESTED_SCOPE_TYPES):
+                    continue
+                stack.append(grandchild)
+
+
+def _function_has_own_yield(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """True when this function itself yields (nested generators do not count)."""
+    return any(
+        isinstance(inner, (ast.Yield, ast.YieldFrom)) for inner in _iter_own_body_nodes(node)
+    )
+
+
+def _nested_scope_has_raise(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> bool:
+    return any(isinstance(inner, ast.Raise) for inner in _iter_own_body_nodes(node))
+
+
+def _call_short_name(func: ast.expr) -> str:
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return ""
 
 
 def _finally_has_control_flow(finalbody: list[ast.stmt]) -> tuple[str, int] | None:
@@ -205,6 +249,8 @@ class _PatternVisitor(ast.NodeVisitor):
         self.bindings = bindings
         self.hits: list[PatternHit] = []
         self._seen: set[tuple[int, str, str]] = set()
+        self._fn_stack: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+        self._nested_defs_by_owner: list[dict[str, ast.FunctionDef | ast.AsyncFunctionDef]] = []
 
     def _record(self, kind: str, label: str, node: ast.AST) -> None:
         lineno = getattr(node, "lineno", 0)
@@ -283,15 +329,25 @@ class _PatternVisitor(ast.NodeVisitor):
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self._record("async_def", node.name, node)
-        self._record_generator_function(node)
-        self.generic_visit(node)
+        self._visit_function_like(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_function_like(node)
+
+    def _visit_function_like(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self._record_generator_function(node)
+        nested: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+        for stmt in node.body:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                nested[stmt.name] = stmt
+        self._fn_stack.append(node)
+        self._nested_defs_by_owner.append(nested)
         self.generic_visit(node)
+        self._nested_defs_by_owner.pop()
+        self._fn_stack.pop()
 
     def _record_generator_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
-        if not _function_has_yield(node):
+        if not _function_has_own_yield(node):
             return
         if _is_contextmanager_function(node):
             self._record("lazy_contextmanager_yield", node.name, node)
@@ -300,6 +356,44 @@ class _PatternVisitor(ast.NodeVisitor):
             self._record("lazy_private_generator", node.name, node)
         else:
             self._record("lazy_public_generator", node.name, node)
+
+    def visit_Return(self, node: ast.Return) -> None:
+        if self._fn_stack and node.value is not None:
+            self._record_lazy_return_escape(node, owner=self._fn_stack[-1])
+        self.generic_visit(node)
+
+    def _record_lazy_return_escape(
+        self,
+        node: ast.Return,
+        *,
+        owner: ast.FunctionDef | ast.AsyncFunctionDef,
+    ) -> None:
+        value = node.value
+        if value is None:
+            return
+        owner_label = owner.name
+        if isinstance(value, ast.GeneratorExp):
+            self._record("lazy_return_genexp", owner_label, node)
+            return
+        if isinstance(value, ast.Lambda):
+            self._record("lazy_return_lambda", owner_label, node)
+            return
+        if isinstance(value, ast.Name) and self._nested_defs_by_owner:
+            nested = self._nested_defs_by_owner[-1].get(value.id)
+            if nested is not None and _nested_scope_has_raise(nested):
+                self._record(
+                    "lazy_return_delayed_failure_closure",
+                    f"{owner_label}->{value.id}",
+                    node,
+                )
+                return
+        if isinstance(value, ast.Call):
+            short = _call_short_name(value.func)
+            if short in {"map", "filter"}:
+                self._record("lazy_return_map_filter", f"{owner_label}->{short}", node)
+                return
+            if short in {"iter", "zip", "reversed", "finditer"}:
+                self._record("lazy_return_iterator", f"{owner_label}->{short}", node)
 
 
 def scan_source(
@@ -566,6 +660,12 @@ def _default_site_note(site_key: str) -> str:
             "Mechanical @contextmanager yield (not a lazy semantic API); keep "
             "resource/lifetime scope local and non-semantic."
         )
+    if ":lazy_return_iterator:" in site_key:
+        return (
+            "Banked PY-204 iterator escape on return; materialize the complete "
+            "population before the semantic waist, or confine streaming to an "
+            "owned boundary protocol (Packet1 #9)."
+        )
     return (
         "Banked day-one semantic exception/lazy/async site; replace with typed "
         "boundary input or synchronous exact-value materialization."
@@ -578,10 +678,11 @@ def baseline_payload(report: dict[str, object]) -> dict[str, object]:
     return {
         "_doc": (
             "Shrink-only banked exception/lazy/async sites in semantic-profile "
-            "core modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one). Hard-zero "
-            "kinds (parse_failure, unknown_kind, bare/broad except*, "
-            "ExceptionGroup, finally control flow, async tokens) are never "
-            "banked. Regenerate with "
+            "core modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one; Packet1 #9 "
+            "return-escape kinds). Hard-zero kinds (parse_failure, unknown_kind, "
+            "bare/broad except*, ExceptionGroup, finally control flow, async "
+            "tokens, return genexp/map/filter/lambda/raise-bearing nested "
+            "closure) are never banked. Regenerate with "
             "`uv run python scripts/inventory_semantic_exc_lazy_async.py "
             "--update-baseline` after paying down sites. Does not authorize "
             "replay or prove full effect-audit completeness."
