@@ -1351,7 +1351,7 @@ def _resolve_targeted_amend_subsection_ir(
 
 
 def _with_payload_normalization_rule_ir(node: IRNode, rule_id: str) -> IRNode:
-    existing = node.attrs.get(_PAYLOAD_NORMALIZATION_RULE_ATTR, ())
+    existing = (node.attrs[_PAYLOAD_NORMALIZATION_RULE_ATTR] if _PAYLOAD_NORMALIZATION_RULE_ATTR in node.attrs else ())
     rules = tuple(existing) if isinstance(existing, tuple) else ((str(existing),) if existing else ())
     return IRNode(
         kind=node.kind,

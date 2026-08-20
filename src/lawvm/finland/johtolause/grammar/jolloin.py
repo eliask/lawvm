@@ -111,7 +111,7 @@ def build_jolloin_nodes(
     context_map = jolloin_contexts or {}
     nodes: list[SurfaceNode] = []
     for jm_pos in consumed_positions:
-        pairs = jolloin_renumber_pairs.get(jm_pos, [])
+        pairs = (jolloin_renumber_pairs[jm_pos] if jm_pos in jolloin_renumber_pairs else [])
         context_section, context_chapter = context_map.get(jm_pos, ("", ""))
         for pair in pairs:
             if pair.kind == "M":

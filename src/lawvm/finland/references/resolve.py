@@ -373,13 +373,13 @@ def resolve_successor_reference(
     while True:
         applicable = tuple(
             edge
-            for edge in by_pred.get(current, ())
+            for edge in (by_pred[current] if current in by_pred else ())
             if edge.effective_from <= as_of
             and _has_reference_substitution_evidence(edge)
         )
         future = tuple(
             edge
-            for edge in by_pred.get(current, ())
+            for edge in (by_pred[current] if current in by_pred else ())
             if edge.effective_from > as_of
             and _has_reference_substitution_evidence(edge)
         )

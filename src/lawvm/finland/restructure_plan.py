@@ -468,7 +468,7 @@ def build_restructure_plan(
                     chapter_label = target_section
                     chapter_key = (target_part, chapter_label)
                     # Gather body units under this chapter as subtree payload claims
-                    subtree_ids = tuple(body_unit_ids_by_chapter.get(chapter_key, []))
+                    subtree_ids = tuple(body_unit_ids_by_chapter[chapter_key] if chapter_key in body_unit_ids_by_chapter else [])
                     target_addr = (
                         f"part:{target_part}/chapter:{chapter_label}"
                         if target_part

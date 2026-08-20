@@ -340,7 +340,7 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
         ]
         if len(owners) != 1:
             return None
-        if section_label in chapter_section_map.get(None, set()):
+        if section_label in (chapter_section_map[None] if None in chapter_section_map else set()):
             return None
         return owners[0]
 
@@ -417,8 +417,8 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
             scoped_target = _scoped_target(lo)
             chap_label = next((v for k, v in reversed(scoped_target.path) if k == "chapter"), None)
             chap_label_norm = chap_label.lower() if chap_label else None
-            global_secs = chapter_section_map.get(None, set())
-            chap_secs = chapter_section_map.get(chap_label_norm, set()) if chap_label_norm else set()
+            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
+            chap_secs = (chapter_section_map[chap_label_norm] if chap_label_norm in chapter_section_map else set()) if chap_label_norm else set()
             if sec_label not in (global_secs | chap_secs):
                 continue
         eligible_indices.append(i)
@@ -458,8 +458,8 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
         if chapter_section_map is not None:
             chap_label = next((v for k, v in reversed(scoped_target.path) if k == "chapter"), None)
             chap_label_norm = chap_label.lower() if chap_label else None
-            global_secs = chapter_section_map.get(None, set())
-            chap_secs = chapter_section_map.get(chap_label_norm, set()) if chap_label_norm else set()
+            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
+            chap_secs = (chapter_section_map[chap_label_norm] if chap_label_norm in chapter_section_map else set()) if chap_label_norm else set()
             if sec_label not in (global_secs | chap_secs):
                 continue
         lo_ops_out[i] = dc_replace(lo, target=scoped_target, source=dc_replace(src, expires=""))
@@ -592,7 +592,7 @@ def _inject_pure_kumotaan_repeal_ops(
             ]
             if not target_chapters:
                 # Possibly listed under global (None) key only.
-                if label_lower in chap_map_sets.get(None, set()):
+                if label_lower in (chap_map_sets[None] if None in chap_map_sets else set()):
                     target_chapters = [None]
                 else:
                     target_chapters = [None]

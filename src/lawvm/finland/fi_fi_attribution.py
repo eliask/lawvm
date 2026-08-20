@@ -2249,7 +2249,7 @@ class FiFiCorpusLedger:
                 witness_id
                 for event in self.event_rows
                 for witness_id in event.table_projection_witness_ids
-                if witness_id not in table_witness_ids.get(event.statute_id, set())
+                if witness_id not in (table_witness_ids[event.statute_id] if event.statute_id in table_witness_ids else set())
             }
         )
         if orphan_table_witness_refs:
@@ -2568,7 +2568,7 @@ def merge_fi_fi_ledgers(
     ordered_events = tuple(
         event
         for statute_id in expected
-        for event in events_by_statute.get(statute_id, ())
+        for event in (events_by_statute[statute_id] if statute_id in events_by_statute else ())
     )
     merged = FiFiCorpusLedger(
         statute_rows=ordered_rows,
@@ -2953,7 +2953,7 @@ def build_fi_fi_replay_evidence(
                 "FI-FI landed promotion receipt disagrees with its typed "
                 f"operation frame: {operation.op_id}"
             )
-        existing_receipts = receipts_by_operation.get(landed_receipt.op_id, ())
+        existing_receipts = (receipts_by_operation[landed_receipt.op_id] if landed_receipt.op_id in receipts_by_operation else ())
         if existing_receipts and landed_receipt not in existing_receipts:
             raise ValueError(
                 "FI-FI replay receipt conflicts with the exact landed "
@@ -3014,7 +3014,7 @@ def build_fi_fi_replay_evidence(
             continue
         target_paths: list[tuple[tuple[str, str], ...]] = [tuple(operation.target.path)]
         receipt_rule_ids: list[str] = []
-        matched_receipts = receipts_by_operation.get(operation.op_id, ())
+        matched_receipts = (receipts_by_operation[operation.op_id] if operation.op_id in receipts_by_operation else ())
         if not matched_receipts:
             matched_receipts = _source_anchored_receipt_join(
                 operation,

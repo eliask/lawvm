@@ -53,7 +53,7 @@ from lawvm.tools.divergence_heuristics import replay_section_has_future_effectiv
 from lawvm.tools.divergence_core import has_inline_editorial_residue_marker
 from lawvm.tools._compile_report_record import report_record_from_facade
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
-from lawvm.finland.replay_products import fi_label_norm
+from lawvm.finland.replay_entrypoint import FiReplayCompileMetadata, fi_label_norm
 from lawvm.finland.oracle_comparison import (
     strip_editorial_annotations,
     strip_kumottu_attribution,
@@ -76,7 +76,6 @@ from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.statute import ReplayState, StatuteContext
-from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 
 PRE_BLAME_IMPROVEMENT_EPS = 0.01
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()

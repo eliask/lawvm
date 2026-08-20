@@ -16,6 +16,7 @@ from typing import ClassVar, TypeAlias, cast
 
 from lxml import etree
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue, content_address, is_content_hash

@@ -305,7 +305,7 @@ def _resolved_tree_hash(nodes: Sequence[StructBuildNode]) -> str:
         h.update(n.text.encode("utf-8"))
         h.update(b"\x00")
         if n.freeform is not None:
-            h.update(f"{n.freeform.bbox}|{n.freeform.reason}".encode("utf-8"))
+            h.update(f"{n.freeform.bbox}|{n.freeform.reason}".encode())
         if n.image is not None:
             h.update(n.image.digest.encode("utf-8"))
         h.update(b"\x01")  # open children

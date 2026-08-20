@@ -141,7 +141,7 @@ def _load_bench_run(label: str) -> list[dict] | None:
     path = candidates[-1]  # latest if multiple
 
     results = []
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             sid = row["statute_id"]
@@ -555,7 +555,7 @@ def _load_strict_run(label: str) -> dict[str, dict] | None:
     path = candidates[-1]
 
     result = {}
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             sid = row.get("statute_id", "").strip()
@@ -1510,7 +1510,7 @@ def _bucket_report_payload(rows: list[dict], top: int) -> dict[str, list[dict]]:
 def _save_frontier_csv(rows: list[dict], label: str) -> Path:
     reports_dir = _frontier_reports_dir()
     path = reports_dir / f"{label}_frontier.csv"
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(
             [

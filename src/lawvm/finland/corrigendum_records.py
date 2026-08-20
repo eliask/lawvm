@@ -329,7 +329,7 @@ def _merge_official_and_adjudications(
     for official in official_records:
         stable_id = str(official.get("stable_id") or "")
         row = dict(official)
-        row.update(adjudications_by_id.get(stable_id, {}))
+        row.update(adjudications_by_id[stable_id] if stable_id in adjudications_by_id else {})
         row["stable_id"] = stable_id
         combined.append(row)
     return combined

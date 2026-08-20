@@ -26,6 +26,7 @@ from collections.abc import Mapping
 import json
 from typing import ClassVar, TypeAlias, cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.clause_ast import ClauseAST, RefAmend, VerbGroup
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.operation_calculus import project_operation_identity
@@ -1893,10 +1894,10 @@ def _registered_source_nonclaim_owner_shape(
     )
     expected_owner = tuple(
         sorted(
-            (
+            
                 (code.value, FI_2026_87_SOURCE_RULE_ID, False)
                 for code in FI_ORDINARY_A3B_ALLOWED_SOURCE_RESIDUAL_CODES
-            )
+            
         )
     )
     return all(

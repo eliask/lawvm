@@ -17,10 +17,11 @@ caller — they close over the live ``state`` and many sinks — so this object 
 *only* the group bookkeeping, which is the part that is pure and self-contained.
 """
 from collections.abc import Mapping
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, is_dataclass
 from enum import Enum
 from typing import cast, final
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -29,11 +30,11 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
-from lawvm.core.provenance import MigrationEvent
+from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
-from lawvm.core.temporal import TemporalEvent
+from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline_temporal_events import TemporalEventSelectionAccount
 from lawvm.finland.ops import (
     OpType,
@@ -291,6 +292,64 @@ def _qualified_type_name(value: object) -> str:
     return f"{type(value).__module__}.{type(value).__qualname__}"
 
 
+_ROLLBACK_EVIDENCE_DATACLASS_FIELD_NAMES: dict[type[object], tuple[str, ...]] = {
+    ActivationRule: ("kind", "effective_date", "condition_ref", "raw_text"),
+    OperationSource: (
+        "statute_id",
+        "title",
+        "enacted",
+        "effective",
+        "expires",
+        "expires_original",
+        "expiry_chain",
+        "raw_text",
+        "source_anchor",
+        "corrected_by",
+        "commencement_source",
+        "commencement_title",
+        "authority_layer",
+        "legal_status",
+        "branch_id",
+        "scenario_id",
+        "expected_apply_count",
+    ),
+    TemporalEvent: (
+        "event_id",
+        "kind",
+        "scope",
+        "effective",
+        "expires",
+        "source",
+        "activation_rule",
+        "group_id",
+        "derived_from_effect_intent",
+        "target_operation",
+        "binding_mode",
+    ),
+    TemporalScope: (
+        "target_statute",
+        "exact_addresses",
+        "address_prefixes",
+        "predicates",
+        "include_future_descendants",
+    ),
+}
+
+
+def _rollback_evidence_dataclass_field_names(value: object, *, path: str) -> tuple[str, ...]:
+    cls = type(value)
+    registered = _ROLLBACK_EVIDENCE_DATACLASS_FIELD_NAMES.get(cls)
+    if registered is not None:
+        return registered
+    slots = getattr(cls, "__slots__", None)
+    if isinstance(slots, tuple) and slots:
+        return slots
+    raise TypeError(
+        "FI_ROLLBACK_EVIDENCE_UNREPRESENTABLE: "
+        f"{path} dataclass {_qualified_type_name(value)} has no registered field list"
+    )
+
+
 def _rollback_evidence_projection(value: object, *, path: str) -> JsonValue:
     """Detach the complete typed witness as canonical evidence-only JSON.
 
@@ -394,13 +453,16 @@ def _rollback_evidence_projection(value: object, *, path: str) -> JsonValue:
             "runtime_type": _qualified_type_name(value),
             "fields": [
                 {
-                    "name": field_info.name,
+                    "name": field_name,
                     "value": _rollback_evidence_projection(
-                        getattr(value, field_info.name),
-                        path=f"{path}.{field_info.name}",
+                        getattr(value, field_name),
+                        path=f"{path}.{field_name}",
                     ),
                 }
-                for field_info in fields(value)
+                for field_name in _rollback_evidence_dataclass_field_names(
+                    value,
+                    path=path,
+                )
             ],
         }
     raise TypeError(
@@ -764,7 +826,7 @@ class ApplyOpAudit:
 
     op_id: str
     description: str
-    disposition: str  # "APPLIED" | "APPLY_FAILED" | "NO_APPLY_PASS"
+    disposition: str  # "APPLIED | APPLY_FAILED" | "NO_APPLY_PASS"
 
     def __post_init__(self) -> None:
         if self.disposition not in ("APPLIED", "APPLY_FAILED", "NO_APPLY_PASS"):

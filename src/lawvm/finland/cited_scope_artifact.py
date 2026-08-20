@@ -769,7 +769,7 @@ class CitedVersionScopeArtifact:
             by_kind: dict[str, list[str]] = {}
             for kind, label in operation.target.path:
                 by_kind.setdefault(kind, []).append(label)
-            sections = by_kind.get("section", [])
+            sections = (by_kind["section"] if "section" in by_kind else [])
             # A section-local unsupported operation must not poison unrelated
             # section facts in the same typed source product.  It is still a
             # residual for that exact section, so a caller asking for it stays
@@ -1480,7 +1480,7 @@ class CitedScopeQueryBatch:
         rows: list[CitedScopeQueryRow] = []
         for section in requested:
             if section in scope_map:
-                facts = facts_by_section.get(section, ())
+                facts = (facts_by_section[section] if section in facts_by_section else ())
                 dependences = {fact.dependence for fact in facts}
                 rows.append(
                     CitedScopeQueryRow(
@@ -1520,7 +1520,7 @@ class CitedScopeQueryBatch:
                     )
                 )
                 continue
-            facts = facts_by_section.get(section, ())
+            facts = (facts_by_section[section] if section in facts_by_section else ())
             reason = projection.reason or artifact.declined_reason
             if not facts:
                 rows.append(

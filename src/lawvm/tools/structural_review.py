@@ -138,7 +138,7 @@ def _save_classification(key: str, classification: str, note: str, events: list[
         "event_count": len(events),
         "event_kinds": sorted(set(e.get("kind", "") for e in events)),
     }
-    with open(_REVIEW_FILE, "a") as f:
+    with open(_REVIEW_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
@@ -1502,7 +1502,7 @@ def corpus_scan(
 
     # Save detailed results
     _SCAN_RESULT.parent.mkdir(parents=True, exist_ok=True)
-    with open(_SCAN_RESULT, "w") as f:
+    with open(_SCAN_RESULT, "w", encoding="utf-8") as f:
         json.dump(results, f, ensure_ascii=False, indent=2)
     print(f"\nDetailed results: {_SCAN_RESULT}")
 

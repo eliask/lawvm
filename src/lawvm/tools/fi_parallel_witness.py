@@ -194,7 +194,7 @@ class PairRecord:
     """One pair's witness verdict (or a typed unreadable/read-error)."""
 
     pair_id: str
-    verdict: str  # "clean" | "disagreement" | "unreadable"
+    verdict: str  # "clean | disagreement" | "unreadable"
     n_disagreements: int
     result: ParallelWitnessResult | None
 

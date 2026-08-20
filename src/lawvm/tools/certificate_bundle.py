@@ -534,7 +534,7 @@ def _fi_materialization_stage(bundle: Any, as_of: str) -> "StageResult[Any]":
     coverage is the FI replay's own account (same materialization the rest of the
     bundle is built from) — no independent re-materialization that could diverge.
     """
-    from lawvm.finland.replay_products import build_replay_products
+    from lawvm.finland.replay_entrypoint import build_replay_products
 
     result = bundle.result
     products = build_replay_products(

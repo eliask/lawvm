@@ -96,7 +96,7 @@ class MorphEntry:
     morph_class: str
     head: str | None = None
     gradation: bool = False
-    single_k: str | None = None  # "zero" | "v" | "j"
+    single_k: str | None = None  # "zero | v" | "j"
     locative_series: str = "internal"  # internal | external
     form_overrides: dict[tuple[MorphCase, MorphNumber], str] = field(
         default_factory=dict,

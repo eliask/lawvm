@@ -39,7 +39,7 @@ Importable without circular deps: depends only on
 
 from dataclasses import dataclass
 from enum import Enum
-from functools import lru_cache
+from functools import lru_cache, cache
 
 from lawvm.finland.morphology import build_lemma_index, generate_forms, head_entry
 from lawvm.finland.morphology.api import MorphCase, MorphNumber
@@ -126,7 +126,7 @@ def lemma_gate(token: str, *, peeled_modifier: str | None = None) -> Decision:
     return Decision(GateVerdict.UNKNOWN, reason="out_of_closed_vocabulary")
 
 
-@lru_cache(maxsize=None)
+@cache
 def head_surface_forms(lemmas: tuple[str, ...]) -> tuple[str, ...]:
     """Every M1-generated inflected surface of the given statute-head ``lemmas``.
 
@@ -174,7 +174,7 @@ def head_surface_forms(lemmas: tuple[str, ...]) -> tuple[str, ...]:
 _PLURAL_LOCAL_ENDINGS: tuple[str, ...] = ("llA", "ltA", "lle", "ksi")
 
 
-@lru_cache(maxsize=None)
+@cache
 def head_plural_external_local_forms(lemmas: tuple[str, ...]) -> tuple[str, ...]:
     """Plural external-local-case surfaces of ``lemmas`` that M1 cannot generate.
 
@@ -241,7 +241,7 @@ _CHAPTER_HEAD_CASE_NUMBERS: tuple[tuple[str, str], ...] = (
 )
 
 
-@lru_cache(maxsize=None)
+@cache
 def chapter_head_alternation() -> str:
     """Regex ALTERNATION body of the ``luku`` (chapter) head's inflected surfaces.
 
@@ -283,7 +283,7 @@ _DEFINITIONS_HEADER_UNIT_SCOPE: dict[str, str] = {
 _DEFINITIONS_HEADER_CASE_NUMBERS: tuple[tuple[str, str], ...] = (("INE", "SG"),)
 
 
-@lru_cache(maxsize=None)
+@cache
 def definitions_header_unit_scopes() -> tuple[tuple[str, str], ...]:
     """M1-derived ``(surface, scope)`` pairs for a definitions-block header unit.
 
@@ -311,7 +311,7 @@ def definitions_header_unit_scopes() -> tuple[tuple[str, str], ...]:
     return tuple(sorted(pairs, key=lambda p: (-len(p[0]), p[0])))
 
 
-@lru_cache(maxsize=None)
+@cache
 def definitions_header_unit_alternation() -> str:
     """Regex ALTERNATION body of the definitions-block header scope units.
 
@@ -323,7 +323,7 @@ def definitions_header_unit_alternation() -> str:
     return "|".join(surface for surface, _scope in definitions_header_unit_scopes())
 
 
-@lru_cache(maxsize=None)
+@cache
 def definitions_header_unit_scope_map() -> dict[str, str]:
     """``surface -> scope`` map for a matched definitions-block header unit.
 
@@ -334,7 +334,7 @@ def definitions_header_unit_scope_map() -> dict[str, str]:
     return {surface.lower(): scope for surface, scope in definitions_header_unit_scopes()}
 
 
-@lru_cache(maxsize=None)
+@cache
 def head_case_forms(lemma: str, case_numbers: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
     """The M1-generated surfaces of ``lemma`` for the given ``(case, number)`` set.
 

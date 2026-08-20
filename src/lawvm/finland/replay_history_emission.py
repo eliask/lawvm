@@ -552,7 +552,7 @@ def _source_complete_chapter_member_inventory_result(
     if not matched_labels:
         return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON
     if matched_labels != source_child_labels or any(
-        len(parents_by_label.get(label, set())) != 1
+        len(parents_by_label[label] if label in parents_by_label else set()) != 1
         or sibling_counts.get(label) != 1
         for label in source_child_labels
     ):
@@ -3029,10 +3029,7 @@ def _placeholder_shadow_recovery_failure_reason(
     index = build_provision_label_index(before)
     candidates = tuple(
         _normalize_receipt_path_for_comparison(tuple(path))
-        for path in index.get(
-            ("section", normalized_label_key(resolved_path[0][1])),
-            (),
-        )
+        for path in (index[("section", normalized_label_key(resolved_path[0][1]))] if ("section", normalized_label_key(resolved_path[0][1])) in index else ())
     )
     if len(candidates) < 2 or target_path not in candidates:
         return "placeholder_shadow_candidate_account_invalid"
@@ -7046,10 +7043,7 @@ def _expired_temporary_section_insert_proof_failure_reason(
     base_index = build_provision_label_index(base_frame)
     base_matches = tuple(
         normalized
-        for raw_path in base_index.get(
-            ("section", normalized_label_key(target_path[-1][1])),
-            (),
-        )
+        for raw_path in (base_index[("section", normalized_label_key(target_path[-1][1]))] if ("section", normalized_label_key(target_path[-1][1])) in base_index else ())
         if (
             normalized := _normalize_receipt_path_for_comparison(
                 tuple(raw_path)
@@ -8847,7 +8841,7 @@ def _mixed_scope_idempotent_child_projection(
     for owner in group_rops:
         if owner is rop:
             continue
-        owner_evidence_items = evidence_by_rop.get(id(owner), ())
+        owner_evidence_items = (evidence_by_rop[id(owner)] if id(owner) in evidence_by_rop else ())
         if len(owner_evidence_items) != 1:
             continue
         owner_evidence = owner_evidence_items[0]
@@ -10023,7 +10017,7 @@ def emit_landed_exact_timeline_ops(
                                 if paired_source_payload_rule_id is not None
                                 else ()
                             ),
-                            *paired_facet_rules_by_parent.get(op_id, ()),
+                            *(paired_facet_rules_by_parent[op_id] if op_id in paired_facet_rules_by_parent else ()),
                         )
                     )
                 ),

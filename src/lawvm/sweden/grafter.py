@@ -43,7 +43,7 @@ Actionables
 
 from collections import Counter
 import contextvars
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import json
 from pathlib import Path
@@ -84,9 +84,11 @@ from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     OperationSource,
+    ScopePredicate,
     TextPatchSpec,
     TextSelector,
 )
+from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.ir_helpers import (
     irnode_from_dict,
     materialize_ir_statute_as_of,
@@ -1175,24 +1177,264 @@ def canonicalize_se_table_section_text(text: str) -> str:
     return " || ".join(rows)
 
 
+def _se_source_urls_to_dict(urls: SESourceUrls) -> dict[str, Any]:
+    return {
+        "official_sfs_doc_url": urls.official_sfs_doc_url,
+        "official_sfs_pdf_url": urls.official_sfs_pdf_url,
+        "rk_sfst_url": urls.rk_sfst_url,
+        "rk_beta_base_url": urls.rk_beta_base_url,
+        "rk_beta_current_url": urls.rk_beta_current_url,
+        "rk_sfsr_url": urls.rk_sfsr_url,
+        "riksdagen_sfs_url": urls.riksdagen_sfs_url,
+    }
+
+
+def _se_parliamentary_package_link_to_dict(link: SEParliamentaryPackageLink) -> dict[str, Any]:
+    return {
+        "sfs_id": link.sfs_id,
+        "prop_id": link.prop_id,
+        "bet_id": link.bet_id,
+        "rskr_id": link.rskr_id,
+        "eu_reference": link.eu_reference,
+        "riksdagen_document_urls": list(link.riksdagen_document_urls),
+    }
+
+
+def _se_amendment_register_entry_to_dict(entry: SEAmendmentRegisterEntry) -> dict[str, Any]:
+    return {
+        "base_sfs_id": entry.base_sfs_id,
+        "amending_sfs_id": entry.amending_sfs_id,
+        "amending_title": entry.amending_title,
+        "scope_text": entry.scope_text,
+        "effective_date": entry.effective_date,
+        "has_overgangsbestammelser": entry.has_overgangsbestammelser,
+        "preparatory_works": entry.preparatory_works,
+        "parliamentary_links": [
+            _se_parliamentary_package_link_to_dict(link)
+            for link in entry.parliamentary_links
+        ],
+        "raw_row_text": entry.raw_row_text,
+    }
+
+
+def se_source_record_to_dict(source_record: SESourceRecord) -> dict[str, Any]:
+    return {
+        "sfs_id": source_record.sfs_id,
+        "title": source_record.title,
+        "act_type": source_record.act_type,
+        "department": source_record.department,
+        "issued_date": source_record.issued_date,
+        "published_date": source_record.published_date,
+        "effective_markers": list(source_record.effective_markers),
+        "amended_through_sfs": source_record.amended_through_sfs,
+        "repealed": source_record.repealed,
+        "repealed_by_sfs": source_record.repealed_by_sfs,
+        "repeal_date": source_record.repeal_date,
+        "source_urls": _se_source_urls_to_dict(source_record.source_urls),
+        "source_text_kind": source_record.source_text_kind,
+        "source_confidence": source_record.source_confidence.value,
+        "parliamentary_links": [
+            _se_parliamentary_package_link_to_dict(link)
+            for link in source_record.parliamentary_links
+        ],
+        "amendment_register": [
+            _se_amendment_register_entry_to_dict(entry)
+            for entry in source_record.amendment_register
+        ],
+        "source_diagnostics": [dict(item) for item in source_record.source_diagnostics],
+    }
+
+
+def se_compile_adjudication_to_dict(item: CompileAdjudication) -> dict[str, Any]:
+    return {
+        "kind": item.kind,
+        "message": item.message,
+        "source_statute": item.source_statute,
+        "blocking": item.blocking,
+        "phase": item.phase,
+        "op_id": item.op_id,
+        "detail": dict(item.detail),
+    }
+
+
+def _se_official_provision_text_to_dict(item: SEOfficialProvisionText) -> dict[str, Any]:
+    return {"label": item.label, "text": item.text}
+
+
+def _se_official_heading_text_to_dict(item: SEOfficialHeadingText) -> dict[str, Any]:
+    return {"before_label": item.before_label, "text": item.text}
+
+
+def _se_official_appendix_text_to_dict(item: SEOfficialAppendixText) -> dict[str, Any]:
+    return {"label": item.label, "title": item.title, "text": item.text}
+
+
+def _se_text_patch_spec_to_dict(text_patch: TextPatchSpec) -> dict[str, Any]:
+    return {
+        "kind": str(text_patch.kind),
+        "selector": {
+            "match_text": text_patch.selector.match_text,
+            "occurrence": text_patch.selector.occurrence,
+        },
+        "replacement": text_patch.replacement,
+    }
+
+
 def se_official_act_text_to_dict(act_text: SEOfficialActText) -> dict[str, Any]:
-    return asdict(act_text)
+    return {
+        "sfs_id": act_text.sfs_id,
+        "title": act_text.title,
+        "act_type": act_text.act_type,
+        "amended_act_sfs_id": act_text.amended_act_sfs_id,
+        "is_amending_act": act_text.is_amending_act,
+        "published_date": act_text.published_date,
+        "issued_date": act_text.issued_date,
+        "enacting_clause": act_text.enacting_clause,
+        "effective_clause": act_text.effective_clause,
+        "affected_section_labels": list(act_text.affected_section_labels),
+        "provisions": [
+            _se_official_provision_text_to_dict(item) for item in act_text.provisions
+        ],
+        "inserted_headings": [
+            _se_official_heading_text_to_dict(item) for item in act_text.inserted_headings
+        ],
+        "appendices": [
+            _se_official_appendix_text_to_dict(item) for item in act_text.appendices
+        ],
+        "signatories": list(act_text.signatories),
+        "footnotes": list(act_text.footnotes),
+    }
 
 
 def se_official_clause_surface_to_dict(clause_surface: SEOfficialClauseSurface) -> dict[str, Any]:
-    return asdict(clause_surface)
+    return {
+        "sfs_id": clause_surface.sfs_id,
+        "title": clause_surface.title,
+        "amended_act_sfs_id": clause_surface.amended_act_sfs_id,
+        "is_amending_act": clause_surface.is_amending_act,
+        "enacting_clause": clause_surface.enacting_clause,
+        "effective_clause": clause_surface.effective_clause,
+        "affected_section_labels": list(clause_surface.affected_section_labels),
+        "repealed_section_labels": list(clause_surface.repealed_section_labels),
+        "renumber_pairs": [list(pair) for pair in clause_surface.renumber_pairs],
+        "replace_section_labels": list(clause_surface.replace_section_labels),
+        "inserted_section_labels": list(clause_surface.inserted_section_labels),
+        "inserted_appendix_labels": list(clause_surface.inserted_appendix_labels),
+        "effective_date": clause_surface.effective_date,
+    }
 
 
 def se_official_payload_surface_to_dict(payload_surface: SEOfficialPayloadSurface) -> dict[str, Any]:
-    return asdict(payload_surface)
+    return {
+        "provisions": [
+            _se_official_provision_text_to_dict(item) for item in payload_surface.provisions
+        ],
+        "inserted_headings": [
+            _se_official_heading_text_to_dict(item)
+            for item in payload_surface.inserted_headings
+        ],
+        "appendices": [
+            _se_official_appendix_text_to_dict(item) for item in payload_surface.appendices
+        ],
+    }
 
 
 def se_official_elaboration_to_dict(elaboration: SEOfficialElaboratedIntent) -> dict[str, Any]:
-    return asdict(elaboration)
+    return {
+        "clause_surface": se_official_clause_surface_to_dict(elaboration.clause_surface),
+        "payload_surface": se_official_payload_surface_to_dict(elaboration.payload_surface),
+        "issued_date": elaboration.issued_date,
+        "provision_labels": list(elaboration.provision_labels),
+        "supported_section_labels": list(elaboration.supported_section_labels),
+        "inserted_heading_labels": list(elaboration.inserted_heading_labels),
+        "appendix_labels": list(elaboration.appendix_labels),
+    }
+
+
+def _se_official_effect_plan_item_to_dict(item: SEOfficialEffectPlanItem) -> dict[str, Any]:
+    return {
+        "kind": item.kind,
+        "target_label": item.target_label,
+        "destination_label": item.destination_label,
+        "payload_label": item.payload_label,
+        "text_patch": (
+            _se_text_patch_spec_to_dict(item.text_patch)
+            if item.text_patch is not None
+            else None
+        ),
+        "is_temporal_expiry": item.is_temporal_expiry,
+        "expiry_boundary_date": item.expiry_boundary_date,
+    }
 
 
 def se_official_effect_plan_to_dict(plan: SEOfficialEffectsPlan) -> dict[str, Any]:
-    return asdict(plan)
+    return {
+        "sfs_id": plan.sfs_id,
+        "title": plan.title,
+        "amended_act_sfs_id": plan.amended_act_sfs_id,
+        "is_amending_act": plan.is_amending_act,
+        "enacting_clause": plan.enacting_clause,
+        "effective_clause": plan.effective_clause,
+        "effective_date": plan.effective_date,
+        "issued_date": plan.issued_date,
+        "elaboration": (
+            se_official_elaboration_to_dict(plan.elaboration)
+            if plan.elaboration is not None
+            else None
+        ),
+        "frontier_classification": plan.frontier_classification,
+        "frontier_detail": plan.frontier_detail,
+        "planned_items": [
+            _se_official_effect_plan_item_to_dict(item) for item in plan.planned_items
+        ],
+        "planned_operation_count": plan.planned_operation_count,
+    }
+
+
+def _se_expiry_override_to_dict(override: ExpiryOverride) -> dict[str, Any]:
+    return {
+        "source_statute_id": override.source_statute_id,
+        "source_title": override.source_title,
+        "enacted": override.enacted,
+        "effective": override.effective,
+        "new_expires": override.new_expires,
+        "section_labels": list(override.section_labels),
+    }
+
+
+def _se_operation_source_to_dict(source: OperationSource) -> dict[str, Any]:
+    return {
+        "statute_id": source.statute_id,
+        "title": source.title,
+        "enacted": source.enacted,
+        "effective": source.effective,
+        "expires": source.expires,
+        "expires_original": source.expires_original,
+        "expiry_chain": [
+            _se_expiry_override_to_dict(item) for item in source.expiry_chain
+        ],
+        "raw_text": source.raw_text,
+        "source_anchor": (
+            source.source_anchor.as_jsonable()
+            if source.source_anchor is not None
+            else None
+        ),
+        "corrected_by": source.corrected_by,
+        "commencement_source": source.commencement_source,
+        "commencement_title": source.commencement_title,
+        "authority_layer": source.authority_layer,
+        "legal_status": source.legal_status,
+        "branch_id": source.branch_id,
+        "scenario_id": source.scenario_id,
+        "expected_apply_count": source.expected_apply_count,
+    }
+
+
+def _se_scope_predicate_to_dict(predicate: ScopePredicate) -> dict[str, Any]:
+    return {
+        "dimension": predicate.dimension,
+        "includes": list(predicate.includes),
+    }
 
 
 def _record_se_official_act_payload_row_diagnostic(
@@ -1241,8 +1483,10 @@ def se_legal_operation_to_dict(op: LegalOperation) -> dict[str, Any]:
             if op.destination is not None
             else None
         ),
-        "source": asdict(op.source) if op.source is not None else None,
-        "applicability": [asdict(predicate) for predicate in op.applicability],
+        "source": _se_operation_source_to_dict(op.source) if op.source is not None else None,
+        "applicability": [
+            _se_scope_predicate_to_dict(predicate) for predicate in op.applicability
+        ],
         "provenance_tags": list(op.provenance_tags),
         "group_id": op.group_id,
         "text_patch": (

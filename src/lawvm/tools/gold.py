@@ -45,7 +45,7 @@ def _manifest_path() -> Path:
 def _load_manifest() -> dict[str, Any]:
     p = _manifest_path()
     if p.exists():
-        with open(p) as f:
+        with open(p, encoding="utf-8") as f:
             return json.load(f)
     return {"version": 1, "statutes": {}}
 
@@ -53,7 +53,7 @@ def _load_manifest() -> dict[str, Any]:
 def _save_manifest(manifest: dict[str, Any]) -> None:
     p = _manifest_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
 
 
@@ -280,7 +280,7 @@ def _cmd_verify(sid: str, mode: Literal["official_consolidation", "legal_pit"]) 
         print(f"  {sid}: gold file missing: {gold_path}")
         sys.exit(1)
 
-    with open(gold_path) as f:
+    with open(gold_path, encoding="utf-8") as f:
         statute_data = json.load(f)
 
     gold_provisions: dict[str, dict[str, Any]] = statute_data.get("provisions", {})
@@ -464,7 +464,7 @@ def _cmd_verify_strict(sid: str | None, mode: Literal["official_consolidation", 
     old_sentinel: set[str] = set()
     if sentinel_path.exists():
         try:
-            with open(sentinel_path) as f_old:
+            with open(sentinel_path, encoding="utf-8") as f_old:
                 old_sentinel = {
                     line.strip()
                     for line in f_old
@@ -474,7 +474,7 @@ def _cmd_verify_strict(sid: str | None, mode: Literal["official_consolidation", 
             pass
 
     # Save new sentinel CSV
-    with open(sentinel_path, "w") as f:
+    with open(sentinel_path, "w", encoding="utf-8") as f:
         f.write("statute_id\n")
         for s, _ in sorted(passing_statutes):
             f.write(f"{s}\n")
@@ -499,7 +499,7 @@ def _cmd_verify_strict(sid: str | None, mode: Literal["official_consolidation", 
 def _cmd_export(manifest: dict[str, Any], out_path: str | None) -> None:
     text = json.dumps(manifest, ensure_ascii=False, indent=2)
     if out_path:
-        with open(out_path, "w") as f:
+        with open(out_path, "w", encoding="utf-8") as f:
             f.write(text)
         print(f"Exported to {out_path}")
     else:

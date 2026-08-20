@@ -32,7 +32,7 @@ Determinism: the index is a pure function of (lemma set, M1 generation).  No
 
 import hashlib
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, cache
 from typing import TYPE_CHECKING
 
 from .api import MorphNumber
@@ -71,7 +71,7 @@ class LemmaIndex:
         single ranked pick.  An empty tuple means ``surface`` is outside the
         closed vocabulary (honest unknown, not a guess).
         """
-        return self._map.get(_normalize(surface), ())
+        return (self._map[_normalize(surface)] if _normalize(surface) in self._map else ())
 
     def fingerprint(self) -> str:
         """A stable hex digest identifying this index's closed vocabulary.
@@ -142,7 +142,7 @@ def _build(lemmas: tuple[str, ...] | None) -> LemmaIndex:
     return LemmaIndex(_map=frozen, lemmas=tuple(e.lemma for e in entries))
 
 
-@lru_cache(maxsize=None)
+@cache
 def _build_default() -> LemmaIndex:
     return _build(None)
 

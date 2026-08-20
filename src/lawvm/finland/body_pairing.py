@@ -1054,13 +1054,13 @@ def _find_matching_claim(
 
     # Priority 1: Exact (chapter, label) match
     if chapter:
-        exact = claim_index.get((part, chapter, label), [])
+        exact = (claim_index[(part, chapter, label)] if (part, chapter, label) in claim_index else [])
         candidates.extend(exact)
 
     # Priority 2: Wildcard ("", label) match — only claims with no chapter scope
-    wild = claim_index.get((part, "", label), [])
+    wild = (claim_index[(part, "", label)] if (part, "", label) in claim_index else [])
     if not wild and not part:
-        wild = claim_index.get(("", "", label), [])
+        wild = (claim_index[("", "", label)] if ("", "", label) in claim_index else [])
     candidates.extend(wild)
 
     # Priority 3: If body unit has no chapter context (chapter=""), check all
@@ -1390,7 +1390,7 @@ def enforce_pairing_invariants(
             )
 
     for chapter_label in sorted(unmatched_chapters):
-        child_statuses = chapter_statuses.get(chapter_label, [])
+        child_statuses = (chapter_statuses[chapter_label] if chapter_label in chapter_statuses else [])
         if "claimed_current" in child_statuses and any(
             status in {"claimed_foreign", "unmatched"} for status in child_statuses
         ):
@@ -1624,7 +1624,7 @@ def audit_statute_body_pairing(
 
     corpus = get_corpus_store()
     children = get_amendment_children()
-    amendment_ids = list(children.get(statute_id, []))
+    amendment_ids = list(children[statute_id] if statute_id in children else [])
 
     results: list[AmendmentPairingResult] = []
     for amendment_id in amendment_ids:

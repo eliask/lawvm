@@ -14,27 +14,405 @@ What it normalizes away vs. what it compares:
     field most likely to silently diverge (``consumed_count`` — see the contract)
     can never slip through an omission.
 
-The canonical form is produced by ``dataclasses.asdict`` (so new node types are
-captured with zero per-node maintenance) with enums rendered as ``Type.NAME`` and
-tuples as lists, leaving a JSON-safe value comparable with ``==`` and writable to
-the golden.
+The canonical form is produced by explicit per-type wire builders (enums rendered
+as ``Type.NAME`` and tuples as lists) leaving a JSON-safe value comparable with
+``==`` and writable to the golden.
 
 See ``notes/FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md`` for the contract this
 harness enforces.
 """
 
-from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
-from collections.abc import Callable
 
 from lawvm.contracts import WireValue
-from lawvm.finland.johtolause.surface_model import SurfaceClause
+from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
+from lawvm.finland.johtolause.surface_model import (
+    SurfaceBackRef,
+    SurfaceClause,
+    SurfaceCrossVerbMoveTail,
+    SurfaceDescendantCoordination,
+    SurfaceHeadingPlacement,
+    SurfaceInsertion,
+    SurfaceMetaClause,
+    SurfaceMoveTail,
+    SurfaceNode,
+    SurfaceRelabelFromContext,
+    SurfaceRenumberTail,
+    SurfaceScopeBlock,
+    SurfaceSubRef,
+    SurfaceTargetRef,
+    SurfaceTargetVersionBinding,
+    SurfaceTextAmend,
+    SurfaceValiotsikkoRef,
+    SurfaceVerbGroup,
+    SurfaceWitness,
+)
 
 # A surface parser conforms to the contract entry point:
 #   parse(tokens, jolloin_renumber_pairs=...) -> SurfaceClause
 SurfaceParser = Callable[..., SurfaceClause]
+
+# ---------------------------------------------------------------------------
+# Explicit wire builders (no dataclasses.asdict / fields probing).
+# ---------------------------------------------------------------------------
+
+
+def _surface_witness_wire(
+    witness: SurfaceWitness | None,
+    *,
+    omit_witness: bool,
+) -> dict[str, object] | None:
+    if witness is None:
+        return None
+    payload: dict[str, object] = {
+        "rule_id": witness.rule_id,
+        "source_span": witness.source_span,
+    }
+    if omit_witness:
+        return None
+    return payload
+
+
+def _dotted_coordinate_wire(
+    coordinate: DottedProvisionCoordinate | None,
+) -> dict[str, object] | None:
+    if coordinate is None:
+        return None
+    return {"parts": coordinate.parts}
+
+
+def _surface_sub_ref_wire(
+    sub: SurfaceSubRef,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    return {
+        "momentti": sub.momentti,
+        "item": sub.item,
+        "subitem": sub.subitem,
+        "facet": sub.facet,
+        "special": sub.special,
+        "dotted_coordinate": _dotted_coordinate_wire(sub.dotted_coordinate),
+        "momentti_suffix": sub.momentti_suffix,
+    }
+
+
+def _surface_target_ref_wire(
+    node: SurfaceTargetRef,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "kind": node.kind,
+        "label": node.label,
+        "chapter": node.chapter,
+        "part": node.part,
+        "sub_refs": [
+            _surface_sub_ref_wire(sub, omit_witness=omit_witness)
+            for sub in node.sub_refs
+        ],
+        "notes": node.notes,
+        "move_clause_target_unit_kind": node.move_clause_target_unit_kind,
+        "is_exception": node.is_exception,
+        "renumber_dest": node.renumber_dest,
+        "renumber_dest_chapter": node.renumber_dest_chapter,
+        "renumber_dest_part": node.renumber_dest_part,
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_scope_block_wire(
+    node: SurfaceScopeBlock,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "scope_kind": node.scope_kind,
+        "scope_label": node.scope_label,
+        "targets": [
+            surface_node_wire_dict(child, omit_witness=omit_witness)
+            for child in node.targets
+        ],
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_insertion_wire(
+    node: SurfaceInsertion,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "kind": node.kind,
+        "label": node.label,
+        "chapter": node.chapter,
+        "part": node.part,
+        "sub_target": (
+            None
+            if node.sub_target is None
+            else _surface_sub_ref_wire(node.sub_target, omit_witness=omit_witness)
+        ),
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_back_ref_wire(
+    node: SurfaceBackRef,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "referent_type": node.referent_type,
+        "sub_refs": [
+            _surface_sub_ref_wire(sub, omit_witness=omit_witness)
+            for sub in node.sub_refs
+        ],
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_heading_placement_wire(
+    node: SurfaceHeadingPlacement,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "target_section": node.target_section,
+        "heading_text": node.heading_text,
+        "chapter": node.chapter,
+        "part": node.part,
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_move_tail_wire(
+    node: SurfaceMoveTail,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "destination_chapter": node.destination_chapter,
+        "destination_part": node.destination_part,
+        "move_clause_target_unit_kind": node.move_clause_target_unit_kind,
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_renumber_tail_wire(
+    node: SurfaceRenumberTail,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {"new_label": node.new_label}
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_meta_clause_wire(
+    node: SurfaceMetaClause,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "kind": node.kind,
+        "text": node.text,
+        "scope": node.scope,
+        "temporal_shape": node.temporal_shape,
+        "effective_date": node.effective_date,
+        "target_instrument_id": node.target_instrument_id,
+        "target_instrument_version_ids": node.target_instrument_version_ids,
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_text_amend_wire(
+    node: SurfaceTextAmend,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "target": (
+            None
+            if node.target is None
+            else _surface_target_ref_wire(node.target, omit_witness=omit_witness)
+        ),
+        "old_text": node.old_text,
+        "new_text": node.new_text,
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_target_version_binding_wire(
+    node: SurfaceTargetVersionBinding,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "target_labels": node.target_labels,
+        "cited_statute_id": node.cited_statute_id,
+        "language": node.language,
+        "construction": node.construction,
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_valiotsikko_ref_wire(
+    node: SurfaceValiotsikkoRef,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {}
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_cross_verb_move_tail_wire(
+    node: SurfaceCrossVerbMoveTail,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "source_section_label": node.source_section_label,
+        "destination_chapter": node.destination_chapter,
+        "destination_part": node.destination_part,
+        "move_clause_target_unit_kind": node.move_clause_target_unit_kind,
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_relabel_from_context_wire(
+    node: SurfaceRelabelFromContext,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "destination_label": node.destination_label,
+        "destination_chapter": node.destination_chapter,
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def _surface_descendant_coordination_wire(
+    node: SurfaceDescendantCoordination,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "base": _surface_target_ref_wire(node.base, omit_witness=omit_witness),
+        "arms": [
+            _surface_sub_ref_wire(sub, omit_witness=omit_witness) for sub in node.arms
+        ],
+    }
+    if not omit_witness:
+        payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
+    return payload
+
+
+def surface_node_wire_dict(
+    node: SurfaceNode,
+    *,
+    omit_witness: bool = False,
+) -> dict[str, object]:
+    """Return an explicit wire dict for one surface node."""
+
+    if isinstance(node, SurfaceTargetRef):
+        return _surface_target_ref_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceScopeBlock):
+        return _surface_scope_block_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceInsertion):
+        return _surface_insertion_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceBackRef):
+        return _surface_back_ref_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceHeadingPlacement):
+        return _surface_heading_placement_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceMoveTail):
+        return _surface_move_tail_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceRenumberTail):
+        return _surface_renumber_tail_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceMetaClause):
+        return _surface_meta_clause_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceTextAmend):
+        return _surface_text_amend_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceValiotsikkoRef):
+        return _surface_valiotsikko_ref_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceCrossVerbMoveTail):
+        return _surface_cross_verb_move_tail_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceRelabelFromContext):
+        return _surface_relabel_from_context_wire(node, omit_witness=omit_witness)
+    if isinstance(node, SurfaceDescendantCoordination):
+        return _surface_descendant_coordination_wire(node, omit_witness=omit_witness)
+    raise TypeError(f"unsupported surface node type: {type(node).__name__}")
+
+
+def _surface_verb_group_wire(
+    group: SurfaceVerbGroup,
+    *,
+    omit_witness: bool,
+) -> dict[str, object]:
+    return {
+        "verb": group.verb,
+        "nodes": [
+            surface_node_wire_dict(node, omit_witness=omit_witness)
+            for node in group.nodes
+        ],
+    }
+
+
+def surface_clause_wire_dict(
+    model: SurfaceClause,
+    *,
+    omit_witness: bool = False,
+) -> dict[str, object]:
+    """Return an explicit wire dict for a parsed surface clause."""
+
+    return {
+        "verb_groups": [
+            _surface_verb_group_wire(group, omit_witness=omit_witness)
+            for group in model.verb_groups
+        ],
+        "meta_clauses": [
+            _surface_meta_clause_wire(clause, omit_witness=omit_witness)
+            for clause in model.meta_clauses
+        ],
+        "text_amend_clauses": [
+            _surface_text_amend_wire(clause, omit_witness=omit_witness)
+            for clause in model.text_amend_clauses
+        ],
+        "target_version_bindings": [
+            _surface_target_version_binding_wire(binding, omit_witness=omit_witness)
+            for binding in model.target_version_bindings
+        ],
+        "source_text": model.source_text,
+        "consumed_count": model.consumed_count,
+    }
+
 
 # ---------------------------------------------------------------------------
 # Canonicalization.
@@ -64,7 +442,7 @@ def canonicalize_surface_model(model: SurfaceClause) -> dict[str, WireValue]:
     diverged. Enums become ``Type.NAME`` and tuples become lists, so the result
     is comparable with ``==`` and serializable for the golden.
     """
-    canonical = _jsonify(asdict(model))
+    canonical = _jsonify(surface_clause_wire_dict(model))
     if not isinstance(canonical, dict):
         raise TypeError("surface model canonical form must be a mapping")
     return canonical

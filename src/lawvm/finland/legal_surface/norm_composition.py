@@ -406,9 +406,9 @@ class ConditionAttachmentPass:
         seeds: list[SurfaceEdgeSeed] = []
         for unit in self.units:
             unit_id = unit.source_unit_id
-            cue_nodes = cue_index.get(unit_id, [])
-            core_nodes = core_index.get(unit_id, [])
-            ref_nodes = ref_index.get(unit_id, [])
+            cue_nodes = (cue_index[unit_id] if unit_id in cue_index else [])
+            core_nodes = (core_index[unit_id] if unit_id in core_index else [])
+            ref_nodes = (ref_index[unit_id] if unit_id in ref_index else [])
             # Reuse the unit's populated token tape when present (the bundle sets
             # it); fall back to building one on demand. The tape view is typed
             # ``object | None`` on the unit, so narrow it before passing.
@@ -881,11 +881,11 @@ class DeonticFrameAttachmentPass:
         seeds: list[SurfaceEdgeSeed] = []
         for unit in self.units:
             unit_id = unit.source_unit_id
-            cores = core_index.get(unit_id, [])
+            cores = (core_index[unit_id] if unit_id in core_index else [])
             if not cores:
                 continue
-            delegs = deleg_index.get(unit_id, [])
-            sancts = sanct_index.get(unit_id, [])
+            delegs = (deleg_index[unit_id] if unit_id in deleg_index else [])
+            sancts = (sanct_index[unit_id] if unit_id in sanct_index else [])
             if not delegs and not sancts:
                 continue
             tape = unit.token_tape if isinstance(unit.token_tape, TokenTape) else None
@@ -942,7 +942,7 @@ class DeonticFrameAttachmentPass:
                             core_id=nid,
                             core_ref=ref,
                             core_kind=str(core_kind),
-                            targets=deleg_by_sent.get(sent_i, []),
+                            targets=(deleg_by_sent[sent_i] if sent_i in deleg_by_sent else []),
                             edge_kind=EDGE_DELEGATES_TO,
                             rule_id=RULE_DELEGATES_TO,
                             # delegates_to has a PRINCIPLED attachment index, not
@@ -960,7 +960,7 @@ class DeonticFrameAttachmentPass:
                             core_id=nid,
                             core_ref=ref,
                             core_kind=str(core_kind),
-                            targets=sanct_by_sent.get(sent_i, []),
+                            targets=(sanct_by_sent[sent_i] if sent_i in sanct_by_sent else []),
                             edge_kind=EDGE_SANCTIONED_BY,
                             rule_id=RULE_SANCTIONED_BY,
                         )
@@ -1179,10 +1179,10 @@ class DelegationInstrumentPass:
         seeds: list[SurfaceEdgeSeed] = []
         for unit in self.units:
             unit_id = unit.source_unit_id
-            frames = frame_index.get(unit_id, [])
+            frames = (frame_index[unit_id] if unit_id in frame_index else [])
             if not frames:
                 continue
-            instruments = instr_index.get(unit_id, [])
+            instruments = (instr_index[unit_id] if unit_id in instr_index else [])
             for fid, fref in frames:
                 node = graph.nodes[fid]
                 instrument_kind = str(node.payload.get("instrument_kind"))
@@ -1431,10 +1431,10 @@ class SanctionReferencePass:
         seeds: list[SurfaceEdgeSeed] = []
         for unit in self.units:
             unit_id = unit.source_unit_id
-            sancts = sanct_index.get(unit_id, [])
+            sancts = (sanct_index[unit_id] if unit_id in sanct_index else [])
             if not sancts:
                 continue
-            refs = ref_index.get(unit_id, [])
+            refs = (ref_index[unit_id] if unit_id in ref_index else [])
             if not refs:
                 # No reference nodes at all → every sanction is standalone.
                 for sid_, sref in sancts:
@@ -1706,10 +1706,10 @@ class NormSubjectAttachmentPass:
         seeds: list[SurfaceEdgeSeed] = []
         for unit in self.units:
             unit_id = unit.source_unit_id
-            cores = core_index.get(unit_id, [])
+            cores = (core_index[unit_id] if unit_id in core_index else [])
             if not cores:
                 continue
-            actors = actor_index.get(unit_id, [])
+            actors = (actor_index[unit_id] if unit_id in actor_index else [])
             for nid, ref in cores:
                 node = graph.nodes[nid]
                 seeds.extend(
@@ -1882,10 +1882,10 @@ class ProcedureGovernancePass:
         seeds: list[SurfaceEdgeSeed] = []
         for unit in self.units:
             unit_id = unit.source_unit_id
-            cores = core_index.get(unit_id, [])
+            cores = (core_index[unit_id] if unit_id in core_index else [])
             if not cores:
                 continue
-            procs = proc_index.get(unit_id, [])
+            procs = (proc_index[unit_id] if unit_id in proc_index else [])
             if not procs:
                 continue
             tape = unit.token_tape if isinstance(unit.token_tape, TokenTape) else None
@@ -1934,7 +1934,7 @@ class ProcedureGovernancePass:
                         core_id=nid,
                         core_ref=ref,
                         core_kind=str(core_kind),
-                        targets=proc_by_sent.get(sent_i, []),
+                        targets=(proc_by_sent[sent_i] if sent_i in proc_by_sent else []),
                     )
                 )
         return tuple(seeds)
@@ -2198,7 +2198,7 @@ class EnclosingAnaphoraPass:
         seeds: list[SurfaceEdgeSeed] = []
         for unit_id, anaphor_nodes in sorted(anaphor_index.items()):
             pidx = pidx_by_unit.get(unit_id)
-            core_nodes = core_index.get(unit_id, [])
+            core_nodes = (core_index[unit_id] if unit_id in core_index else [])
             for nid, ref in anaphor_nodes:
                 seeds.extend(
                     self._cue_edges(
@@ -2499,8 +2499,8 @@ class ForestStructuralAttachmentPass:
         seeds: list[SurfaceEdgeSeed] = []
         for unit in self.units:
             unit_id = unit.source_unit_id
-            cue_nodes = cue_index.get(unit_id, [])
-            core_nodes = core_index.get(unit_id, [])
+            cue_nodes = (cue_index[unit_id] if unit_id in cue_index else [])
+            core_nodes = (core_index[unit_id] if unit_id in core_index else [])
             if not cue_nodes or not core_nodes:
                 # No cue node to source from, or no core anywhere → nothing this
                 # pass can attach (the intra-sentence pass already tagged the

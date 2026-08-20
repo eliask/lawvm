@@ -509,7 +509,7 @@ def _unique_substantive_section_path(
     target_norm: str,
 ) -> Path | None:
     label_norm = normalized_label_key(target_norm)
-    matches = [_tops._as_path(path) for path in state.provision_index.get(("section", label_norm), [])]
+    matches = [_tops._as_path(path) for path in (state.provision_index[("section", label_norm)] if ("section", label_norm) in state.provision_index else [])]
     if len(matches) < 2:
         return None
 
@@ -810,7 +810,7 @@ def _prior_paragraph_labels_for_subsection_paths(
                 indexed_len=cur_len,
             )
         for child_path, labels in labels_by_path.items():
-            for event in events_by_parent_path.get(child_path, ()):
+            for event in (events_by_parent_path[child_path] if child_path in events_by_parent_path else ()):
                 if before_effective and event.effective and event.effective > before_effective:
                     continue
                 if event.action is StructuralAction.REPEAL:
@@ -1511,7 +1511,7 @@ def _append_snapshot_child_origin_unresolved_pathology(
             tuple(
                 (str(step[0]), str(step[1]))
                 for step in _snapshot_path_tuple_for_dedup(
-                    pathology.detail.get("target_path", ())
+                    pathology.detail["target_path"] if "target_path" in pathology.detail else ()
                 )
                 if isinstance(step, (list, tuple)) and len(step) == 2
             ),
@@ -1523,7 +1523,7 @@ def _append_snapshot_child_origin_unresolved_pathology(
             tuple(
                 str(value)
                 for value in _snapshot_path_tuple_for_dedup(
-                    pathology.detail.get("consumer_op_ids", ())
+                    pathology.detail["consumer_op_ids"] if "consumer_op_ids" in pathology.detail else ()
                 )
             ),
         )
@@ -2423,7 +2423,7 @@ def _emit_section_snapshot(
         if raw_path is None:
             return None
         label_norm = normalized_label_key(label)
-        if len(idx.get(("section", label_norm), [])) != 1:
+        if len(idx[("section", label_norm)] if ("section", label_norm) in idx else []) != 1:
             return None
         return _tops._as_path(raw_path)
 
@@ -2438,7 +2438,7 @@ def _emit_section_snapshot(
         label_norm = normalized_label_key(normalized_target_norm)
         matches = [
             _tops._as_path(path)
-            for path in state.provision_index.get(("section", label_norm), ())
+            for path in (state.provision_index[("section", label_norm)] if ("section", label_norm) in state.provision_index else ())
             if _tops.resolve(state.ir, _tops._as_path(path)) is not None
         ]
         chapter_scopes = {
@@ -3664,10 +3664,7 @@ def _emit_section_snapshot(
                 _account_unresolved_temporary_paragraph_children(
                     child_path,
                     child,
-                    preserve_paragraph_labels=preserve_labels_by_subsection.get(
-                        child_norm_label,
-                        set(),
-                    ),
+                    preserve_paragraph_labels=(preserve_labels_by_subsection[child_norm_label] if child_norm_label in preserve_labels_by_subsection else set()),
                 )
 
     def _account_carried_target_subsection_text_in_siblings(
@@ -4314,7 +4311,7 @@ def _emit_section_snapshot(
                     payload_items[_normalize_snapshot_item_label(flattened_item.label)] = flattened_item
                     used_flattened_item_payload = True
                     flattened_item_payload_count += 1
-            repealed_items = repealed_item_labels_by_subsection.get(label, set())
+            repealed_items = (repealed_item_labels_by_subsection[label] if label in repealed_item_labels_by_subsection else set())
             if not payload_items and not repealed_items:
                 assert subsection_payload is not None
                 final_payloads[label] = subsection_payload
@@ -4558,10 +4555,7 @@ def _emit_section_snapshot(
         base_node = _tops.resolve(base_ir, base_path) if base_path is not None else None
         if base_node is not None and base_node.kind is IRNodeKind.SECTION:
             return base_node
-        base_matches = base_provision_index.get(
-            ("section", normalized_label_key(normalized_target_norm)),
-            [],
-        )
+        base_matches = (base_provision_index[("section", normalized_label_key(normalized_target_norm))] if ("section", normalized_label_key(normalized_target_norm)) in base_provision_index else [])
         if len(base_matches) != 1:
             return None
         unique_base_node = _tops.resolve(base_ir, base_matches[0])
@@ -5020,7 +5014,7 @@ def _emit_section_snapshot(
     if (
         target_unit_kind == "section"
         and target_chapter
-        and len(state.provision_index.get(("section", normalized_label_key(normalized_target_norm)), [])) == 1
+        and len(state.provision_index[("section", normalized_label_key(normalized_target_norm))] if ("section", normalized_label_key(normalized_target_norm)) in state.provision_index else []) == 1
     ):
         current_path = tuple(resolved_path)
         prior_path: tuple[tuple[str, str], ...] | None = None
@@ -5794,7 +5788,7 @@ def _emit_section_snapshot(
                         result_cache=result_cache,
                         indexed_len=cur_len,
                     )
-                candidates = ops_by_path.get(normalized_child_path, [])
+                candidates = (ops_by_path[normalized_child_path] if normalized_child_path in ops_by_path else [])
                 cache = result_cache
                 cache_key = (normalized_child_path, len(lo_ops_out), op_source.effective)
                 cached = cache.get(cache_key)
@@ -5951,10 +5945,7 @@ def _emit_section_snapshot(
             _account_unresolved_temporary_paragraph_children(
                 child_path,
                 child,
-                preserve_paragraph_labels=explicitly_targeted_paragraph_labels_by_subsection.get(
-                    child_norm_label,
-                    set(),
-                ),
+                preserve_paragraph_labels=(explicitly_targeted_paragraph_labels_by_subsection[child_norm_label] if child_norm_label in explicitly_targeted_paragraph_labels_by_subsection else set()),
             )
             child_payload = child
             child_payload = _bind_scoped_item_payloads(child_payload, child_norm_label)
@@ -5972,7 +5963,7 @@ def _emit_section_snapshot(
                 # child snapshot carries the new paragraph set; counting it as
                 # prior would turn genuinely new inserted paragraphs into
                 # absent-target REPLACE ops that timeline compilation rejects.
-                prior_paragraph_labels = prior_paragraph_labels_by_path.get(child_path, set())
+                prior_paragraph_labels = (prior_paragraph_labels_by_path[child_path] if child_path in prior_paragraph_labels_by_path else set())
                 # Also capture whether the *pre-existing* latest snapshot of this
                 # subsection was a sparse ``preserve_unstated_tail`` payload. This
                 # must be read before the append below overwrites the latest op
@@ -6068,10 +6059,7 @@ def _emit_section_snapshot(
                 payload_paragraph_labels = {
                     _normalize_snapshot_item_label(grandchild.label) for grandchild in payload_paragraphs
                 }
-                explicitly_repealed_paragraph_labels = explicitly_repealed_paragraph_labels_by_subsection.get(
-                    child_norm_label,
-                    set(),
-                )
+                explicitly_repealed_paragraph_labels = (explicitly_repealed_paragraph_labels_by_subsection[child_norm_label] if child_norm_label in explicitly_repealed_paragraph_labels_by_subsection else set())
                 payload_paragraph_labels -= explicitly_repealed_paragraph_labels
                 if payload_paragraphs:
                     for paragraph in payload_paragraphs:

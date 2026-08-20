@@ -246,9 +246,9 @@ def _semantic_collapse_move_or_renumber_observations(
         if whole_count == 0 or (scoped_count == 0 and whole_count < 2):
             continue
         resolved_chapter = chapter_norm
-        matching_ops = section_replace_ops.get((chapter_norm, section_norm), [])
+        matching_ops = (section_replace_ops[(chapter_norm, section_norm)] if (chapter_norm, section_norm) in section_replace_ops else [])
         if not matching_ops:
-            matching_ops = section_replace_ops.get(("", section_norm), [])
+            matching_ops = (section_replace_ops[("", section_norm)] if ("", section_norm) in section_replace_ops else [])
         if not matching_ops and not chapter_norm:
             # When the parsed clause omitted an explicit chapter for a section
             # (e.g. "3 §:n" after a section scoped in a PART block), fall back

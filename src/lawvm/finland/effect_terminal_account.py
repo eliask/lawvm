@@ -1276,20 +1276,20 @@ class _TerminalFindingIndex:
         )
 
     def for_operation(self, *, source_statute: str, op_id: str) -> tuple[Finding, ...]:
-        exact = self.by_operation.get((source_statute, op_id), ())
-        wildcard = self.by_operation.get(("", op_id), ())
+        exact = (self.by_operation[(source_statute, op_id)] if (source_statute, op_id) in self.by_operation else ())
+        wildcard = (self.by_operation[("", op_id)] if ("", op_id) in self.by_operation else ())
         return exact + wildcard
 
     def for_source(self, source_statute: str) -> tuple[Finding, ...]:
-        return self.by_source.get(source_statute, ()) + self.by_source.get("", ())
+        return (self.by_source[source_statute] if source_statute in self.by_source else ()) + (self.by_source[""] if "" in self.by_source else ())
 
     def payload_bindings_for_source(self, source_statute: str) -> tuple[Finding, ...]:
-        return self.payload_bindings_by_source.get(source_statute, ()) + self.payload_bindings_by_source.get("", ())
+        return (self.payload_bindings_by_source[source_statute] if source_statute in self.payload_bindings_by_source else ()) + (self.payload_bindings_by_source[""] if "" in self.payload_bindings_by_source else ())
 
     def payload_candidates_for_source(
         self, source_statute: str
     ) -> tuple["_PayloadBindingCandidateRecord", ...]:
-        return self.payload_candidates_by_source.get(source_statute, ()) + self.payload_candidates_by_source.get("", ())
+        return (self.payload_candidates_by_source[source_statute] if source_statute in self.payload_candidates_by_source else ()) + (self.payload_candidates_by_source[""] if "" in self.payload_candidates_by_source else ())
 
 
 def _finding_mentions_op(finding: Finding, *, source_statute: str, op_id: str) -> bool:
@@ -2383,7 +2383,7 @@ def build_fi_sv_effect_terminal_account(
                 )
             )
             continue
-        audit_candidates = audits.get(audit_key, [])
+        audit_candidates = (audits[audit_key] if audit_key in audits else [])
         matching = [
             detail
             for detail in audit_candidates

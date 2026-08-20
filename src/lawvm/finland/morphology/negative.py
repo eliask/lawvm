@@ -56,7 +56,7 @@ Soundness / boundary:
 """
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, cache
 
 from .api import MorphCase, MorphEntry, MorphNumber
 from .generate import generate_forms
@@ -431,7 +431,7 @@ class NegativeParadigms:
         return modifier.lower() in self.determiner_modifiers
 
 
-@lru_cache(maxsize=None)
+@cache
 def negative_paradigms() -> NegativeParadigms:
     """Build the closed negative-paradigm index (memoized singleton)."""
     surfaces: list[_NegEntry] = []

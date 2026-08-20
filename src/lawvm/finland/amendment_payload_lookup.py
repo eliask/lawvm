@@ -312,7 +312,7 @@ def _has_direct_num_or_heading(el: etree._Element) -> bool:
 
 
 def _with_payload_normalization_rule(node: IRNode, rule_id: str) -> IRNode:
-    existing = node.attrs.get(_PAYLOAD_NORMALIZATION_RULE_ATTR, ())
+    existing = (node.attrs[_PAYLOAD_NORMALIZATION_RULE_ATTR] if _PAYLOAD_NORMALIZATION_RULE_ATTR in node.attrs else ())
     rules = (
         tuple(existing)
         if isinstance(existing, tuple)

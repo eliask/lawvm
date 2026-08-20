@@ -61,7 +61,7 @@ class SectionTextExtractionDiagnostic:
     """Diagnostic record emitted when section extraction encounters a problem.
 
     rule_id:  Stable identifier for the diagnostic condition.
-    phase:    'parse' | 'extract'.
+    phase:    "parse | extract".
     reason:   Human-readable description.
     blocking: True if the diagnostic stopped further extraction for this statute.
     """

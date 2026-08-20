@@ -1559,7 +1559,7 @@ def _build_kumotaan_target_candidate_account(
             label,
         )
         range_witnesses = tuple(
-            range_witnesses_by_selector.get(key, ())
+            range_witnesses_by_selector[key] if key in range_witnesses_by_selector else ()
         )
         scope_confidence = (
             KumotaanScopeConfidence.EXPLICIT_SOURCE_WITH_CONTEXT

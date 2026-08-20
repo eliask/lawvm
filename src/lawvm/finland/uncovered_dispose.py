@@ -156,7 +156,7 @@ class PastRepealVerdict:
 
     applies: bool       # the live slot is a repeal tombstone
     bypass: bool        # if applies: reinstate it (replace the placeholder)?
-    bypass_reason: str | None  # "tilalle_insert" | "whole_chapter_replace" | None
+    bypass_reason: str | None  # "tilalle_insert | whole_chapter_replace | None"
 
 
 def evaluate_past_repeal_guard(

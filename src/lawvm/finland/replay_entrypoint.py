@@ -1359,3 +1359,17 @@ def _oracle_selector_info(
         tolerance_applied=provenance.tolerance_applied,
         rejected_candidates=provenance.rejected_version_tags,
     )
+
+
+# Thin re-exports for tools CLI entry seams (layer import-graph ratchet).
+from lawvm.finland.replay_metadata import FiReplayCompileMetadata
+from lawvm.finland.replay_notices import reset_replay_verbose, set_replay_verbose
+from lawvm.finland.replay_pipeline import (
+    BlockingAmendmentSelectionResiduals,
+    prepare_replay_plan,
+)
+from lawvm.finland.replay_products import build_replay_products, fi_label_norm
+from lawvm.finland.replay_timeline_diagnostics import (
+    fi_bench_timeline_invariants_enabled,
+    fi_timeline_invariants_opt_in_enabled,
+)

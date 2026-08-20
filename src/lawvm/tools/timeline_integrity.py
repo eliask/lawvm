@@ -68,7 +68,7 @@ class TimelineBreak:
 
     amendment_id: str
     diagnostic_code: str
-    scope: str  # "statute" | "address" | "window"
+    scope: str  # "statute | address" | "window"
     target_unit_kind: str = ""
     target_section: str = ""
     target_chapter: str = ""

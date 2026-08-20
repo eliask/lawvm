@@ -127,7 +127,7 @@ def _reconcile_kind_alias(kind: str) -> frozenset[IRNodeKind]:
     canonical-direction rewrite picks one canonical form via
     :data:`_FI_KIND_ALIAS_CANONICAL_IR_STR`).
     """
-    return _FI_KIND_ALIAS_TO_IR.get(kind, frozenset())
+    return _FI_KIND_ALIAS_TO_IR[kind] if kind in _FI_KIND_ALIAS_TO_IR else frozenset()
 
 
 def _reconcile_path_step_kind(kind: str) -> str:

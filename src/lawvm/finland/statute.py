@@ -478,7 +478,7 @@ def _replace_provision_index_subtree(
         if key not in changed_keys:
             next_index[key] = paths
             continue
-        old_path_set = set(old_entries.get(key, ()))
+        old_path_set = set(old_entries[key] if key in old_entries else ())
         if not old_path_set:
             next_index[key] = list(paths)
             continue
@@ -509,7 +509,7 @@ def _replace_provision_index_subtree(
             return None
 
     for key, new_paths in new_entries.items():
-        existing = list(next_index.get(key, ()))
+        existing = list(next_index[key] if key in next_index else ())
         insert_at = first_removed_index.get(key)
         if insert_at is None:
             insert_at = insertion_positions.get(key, len(existing))

@@ -474,7 +474,7 @@ def build_ledger(
     """Aggregate neutral per-statute inputs into a ranked witness-attribution ledger.
 
     ``catalog`` maps rule_id -> believed_spec (unchanged). ``roles`` and ``falsifiers``
-    are OPTIONAL read-only sidecars (rule_id -> ``"S"|"P"`` and rule_id -> falsifier
+    are OPTIONAL read-only sidecars (rule_id -> ``"S | P"`` and rule_id -> falsifier
     sentence): supplying neither reproduces the pre-enrichment ledger byte-for-byte.
     They annotate the S/P sort and the Popper-falsifier per §3.5 / §3.2(4) of
      without any replay/apply change.

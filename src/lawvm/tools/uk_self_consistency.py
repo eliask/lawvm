@@ -481,7 +481,7 @@ def resolve_uk_statute_ids(args) -> list[str]:
     corpus_path = _uk_corpus_path(getattr(args, "full", False))
     ids: list[str] = []
     if corpus_path.exists():
-        with open(corpus_path, newline="") as f:
+        with open(corpus_path, newline="", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 sid = str(row.get("statute_id") or "").strip()

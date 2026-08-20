@@ -192,7 +192,7 @@ def load_adjudications(path: str) -> tuple[Adjudication, ...]:
     An unknown verdict string raises — a mislabelled adjudication must never silently vanish.
     """
     out: list[Adjudication] = []
-    with open(path, "r", encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if not line:

@@ -50,7 +50,7 @@ def finland_corrigendum_review_evidence_surface(
     ).to_dict()
     source_pathology_summary = cast(
         Mapping[str, WireValue],
-        source_pathology_report.get("summary", {}),
+        (source_pathology_report["summary"] if "summary" in source_pathology_report else {}),
     )
     source_pathology_rows = _mapping_sequence(source_pathology_report.get("rows"))
     unblamed_sections = _mapping_sequence(payload.get("unblamed_sections"))
@@ -73,19 +73,19 @@ def finland_corrigendum_review_evidence_surface(
         "source_pathology_kind_counts": dict(
             cast(
                 Mapping[str, WireValue],
-                source_pathology_summary.get("pathology_kind_counts", {}),
+                (source_pathology_summary["pathology_kind_counts"] if "pathology_kind_counts" in source_pathology_summary else {}),
             )
         ),
         "source_pathology_affected_phase_counts": dict(
             cast(
                 Mapping[str, WireValue],
-                source_pathology_summary.get("affected_phase_counts", {}),
+                (source_pathology_summary["affected_phase_counts"] if "affected_phase_counts" in source_pathology_summary else {}),
             )
         ),
         "source_pathology_suggested_lane_counts": dict(
             cast(
                 Mapping[str, WireValue],
-                source_pathology_summary.get("suggested_lane_counts", {}),
+                (source_pathology_summary["suggested_lane_counts"] if "suggested_lane_counts" in source_pathology_summary else {}),
             )
         ),
         "unblamed_section_count": len(unblamed_sections),

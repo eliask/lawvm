@@ -119,7 +119,7 @@ def _load_corpus_with_size(
     fall back to a stable (CSV-order) execution order.
     """
     pairs: list[tuple[str, int]] = []
-    with open(csv_path, newline="") as f:
+    with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None or "work_id" not in reader.fieldnames:
             raise ValueError(

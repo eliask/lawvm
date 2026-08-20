@@ -1984,7 +1984,7 @@ def run_curated_tests(nlp=None, verbose: bool = False) -> bool:
 
         expected = tc["expected"]
         ok = actual == expected
-        raw_features = tc.get("features", ())
+        raw_features = (tc["features"] if "features" in tc else ())
         if isinstance(raw_features, (set, list, tuple)):
             tc_features = {str(feature) for feature in raw_features}
         else:
@@ -2019,7 +2019,7 @@ def run_curated_tests(nlp=None, verbose: bool = False) -> bool:
     # Feature coverage summary
     all_expected: set[str] = set()
     for tc in CURATED_CASES:
-        features = tc.get("features", set())
+        features = (tc["features"] if "features" in tc else set())
         if isinstance(features, set):
             all_expected.update(str(feature) for feature in features)
     covered = feature_hits & all_expected

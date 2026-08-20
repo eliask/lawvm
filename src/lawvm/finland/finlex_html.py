@@ -241,7 +241,7 @@ def _extract_text_from_children(children: list[Any]) -> str:
 
 def _is_repealed(next_element: dict[str, Any]) -> bool:
     """Check if a section's nextElement indicates it was repealed (kumottu)."""
-    children = next_element.get('children', [])
+    children = (next_element['children'] if 'children' in next_element else [])
     full_text = _extract_text_from_children(children)
     return 'on kumottu' in full_text or 'har upphävts' in full_text
 
@@ -264,11 +264,11 @@ def _collect_headings_from_rsc(
     for h in headings:
         if not isinstance(h, dict):
             continue
-        elem = h.get('element', {})
+        elem = (h['element'] if 'element' in h else {})
         if not isinstance(elem, dict):
             continue
         heading_id = elem.get('headingId', '')
-        children = elem.get('children', [])
+        children = (elem['children'] if 'children' in elem else [])
         label = children[0].get('text', '') if children and isinstance(children[0], dict) else ''
 
         if heading_id not in seen_ids:
@@ -278,7 +278,7 @@ def _collect_headings_from_rsc(
             elif _is_chapter_heading_id(heading_id):
                 out_chapters.append(label)
 
-        sub = h.get('subHeadings', [])
+        sub = (h['subHeadings'] if 'subHeadings' in h else [])
         if sub:
             _collect_headings_from_rsc(sub, out_sections, out_chapters, seen_ids)
 
@@ -300,13 +300,13 @@ def _collect_heading_entries_from_rsc(
     for h in headings:
         if not isinstance(h, dict):
             continue
-        elem = h.get('element', {})
+        elem = (h['element'] if 'element' in h else {})
         if not isinstance(elem, dict):
             continue
         heading_id = elem.get('headingId', '')
-        children = elem.get('children', [])
+        children = (elem['children'] if 'children' in elem else [])
         label = children[0].get('text', '') if children and isinstance(children[0], dict) else ''
-        next_elem = h.get('nextElement', {}) or {}
+        next_elem = (h['nextElement'] if 'nextElement' in h else {}) or {}
 
         if heading_id not in seen_ids:
             seen_ids.add(heading_id)
@@ -324,7 +324,7 @@ def _collect_heading_entries_from_rsc(
             heading_text: str | None = None
             next_tag = next_elem.get('tagName', '')
             if next_tag == 'heading':
-                ne_children = next_elem.get('children', [])
+                ne_children = (next_elem['children'] if 'children' in next_elem else [])
                 heading_text = _extract_text_from_children(ne_children) or None
 
             if _is_section_heading_id(heading_id):
@@ -352,7 +352,7 @@ def _collect_heading_entries_from_rsc(
                 )
                 out.append(entry)
 
-        sub = h.get('subHeadings', [])
+        sub = (h['subHeadings'] if 'subHeadings' in h else [])
         if sub:
             _collect_heading_entries_from_rsc(sub, out, seen_ids)
 
@@ -396,7 +396,7 @@ def _parse_rsc_json_headings(text: str) -> HeadingResult | None:
     if not isinstance(fin_data, dict):
         return None
 
-    headings = fin_data.get('headings', [])
+    headings = (fin_data['headings'] if 'headings' in fin_data else [])
     if not isinstance(headings, list):
         return None
 
@@ -441,7 +441,7 @@ def _parse_rsc_json_heading_entries(text: str) -> list[HeadingEntry] | None:
     if not isinstance(fin_data, dict):
         return None
 
-    headings = fin_data.get('headings', [])
+    headings = (fin_data['headings'] if 'headings' in fin_data else [])
     if not isinstance(headings, list):
         return None
 
@@ -555,7 +555,7 @@ def _collect_seen_ids_from_json(text: str) -> set[str]:
     fin_data = fin[3]
     if not isinstance(fin_data, dict):
         return set()
-    headings = fin_data.get('headings', [])
+    headings = (fin_data['headings'] if 'headings' in fin_data else [])
     if not isinstance(headings, list):
         return set()
     seen: set[str] = set()

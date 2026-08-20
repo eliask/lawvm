@@ -206,7 +206,8 @@ class TargetKind(Enum):
                 return "nimike"
             case TargetKind.APPENDIX:
                 return "appendix"
-        assert_never(self)
+            case unreachable:
+                assert_never(unreachable)
 
 
 

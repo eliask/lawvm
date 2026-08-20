@@ -419,7 +419,7 @@ def _json_meta(raw: Any) -> Any:
 
     try:
         return json.loads(raw)
-    except ValueError, TypeError:
+    except (ValueError, TypeError):
         return raw
 
 
@@ -1295,7 +1295,7 @@ def _extract_blob_text(raw: bytes) -> str:
     parts: list[str] = []
     try:
         root = _json.loads(raw)
-    except ValueError, TypeError:
+    except (ValueError, TypeError):
         return ""
     stack: list[Any] = [root] if isinstance(root, dict) else []
     while stack:
@@ -2907,7 +2907,7 @@ def _parse_events_cursor(token: str) -> dict[str, object] | None:
     try:
         raw = base64.urlsafe_b64decode(token.encode())
         value = _json.loads(raw)
-    except ValueError, TypeError:
+    except (ValueError, TypeError):
         return None
     if not isinstance(value, dict):
         return None
@@ -2938,7 +2938,7 @@ def _parse_search_cursor(token: str) -> dict[str, object] | None:
     try:
         raw = base64.urlsafe_b64decode(token.encode())
         value = _json.loads(raw)
-    except ValueError, TypeError:
+    except (ValueError, TypeError):
         return None
     if not isinstance(value, dict) or not all(k in value for k in ("r", "j", "q", "n")):
         return None

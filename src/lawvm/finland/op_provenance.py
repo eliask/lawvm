@@ -51,7 +51,7 @@ without an import cycle).
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, assert_never, cast
 
 from lawvm.contracts import WireValue
 if TYPE_CHECKING:
@@ -483,8 +483,8 @@ def mode_for(profile: "StrictProfile | None", provenance: OpProvenance) -> Accep
         forbidden = not profile.allows_context_dependent_anchor_resolution
     elif surface is RecoverySurface.PAYLOAD:
         forbidden = not profile.allows_omission_expansion
-    else:  # pragma: no cover - exhaustive over RecoverySurface
-        raise ValueError(f"unhandled RecoverySurface: {surface!r}")
+    else:
+        assert_never(surface)
 
     return AcceptanceMode.STRICT if forbidden else AcceptanceMode.QUIRKS
 

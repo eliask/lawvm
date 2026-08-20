@@ -5,7 +5,7 @@ The primary archived source artifact is the official PDF plus a derived
 plain-text extraction produced by `pdftotext`.
 """
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from enum import StrEnum
 import html as _html
@@ -74,6 +74,8 @@ from lawvm.sweden.grafter import (
     se_official_doc_url,
     se_official_act_text_to_dict,
     se_pdf_bytes_to_text,
+    se_source_record_to_dict,
+    se_compile_adjudication_to_dict,
 )
 
 _DEFAULT_CACHE = Path(__file__).parent.parent.parent.parent / "data" / "sweden.farchive"
@@ -135,6 +137,17 @@ class SEOfficialArtifacts:
     pdf_locator: str
     pdf_text_url: str
     pdf_cleaned_text_url: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "sfs_id": self.sfs_id,
+            "doc_url": self.doc_url,
+            "doc_locator": self.doc_locator,
+            "pdf_url": self.pdf_url,
+            "pdf_locator": self.pdf_locator,
+            "pdf_text_url": self.pdf_text_url,
+            "pdf_cleaned_text_url": self.pdf_cleaned_text_url,
+        }
 
 
 @dataclass(frozen=True)
@@ -920,15 +933,11 @@ def _normalize_jsonable(value: object) -> object:
     return value
 
 
-def se_source_record_to_dict(source_record: SESourceRecord) -> dict[str, Any]:
-    return cast(dict[str, Any], _normalize_jsonable(asdict(source_record)))
-
-
 def se_source_bundle_to_dict(bundle: SESourceBundle) -> dict[str, Any]:
     return {
         "source_record": se_source_record_to_dict(bundle.source_record),
         "current_statute": bundle.current_statute.to_jsonable_dict(),
-        "official_artifacts": _normalize_jsonable(asdict(bundle.official_artifacts))
+        "official_artifacts": _normalize_jsonable(bundle.official_artifacts.to_dict())
         if bundle.official_artifacts is not None
         else None,
     }
@@ -1909,7 +1918,7 @@ def compile_se_official_ops_to_archive(archive: _ArchiveLike, sfs_id: str) -> Js
     except NotImplementedError:
         archive.store(
             se_official_ops_adjudications_locator(sfs_id),
-            _json_bytes(_normalize_jsonable([asdict(item) for item in adjudications])),
+            _json_bytes(_normalize_jsonable([se_compile_adjudication_to_dict(item) for item in adjudications])),
             storage_class="json",
         )
         archive_se_official_phase_artifacts_manifest(archive, sfs_id)
@@ -1918,7 +1927,7 @@ def compile_se_official_ops_to_archive(archive: _ArchiveLike, sfs_id: str) -> Js
     archive.store(se_official_ops_locator(sfs_id), _json_bytes(ops_json), storage_class="json")
     archive.store(
         se_official_ops_adjudications_locator(sfs_id),
-        _json_bytes(_normalize_jsonable([asdict(item) for item in adjudications])),
+        _json_bytes(_normalize_jsonable([se_compile_adjudication_to_dict(item) for item in adjudications])),
         storage_class="json",
     )
     archive_se_official_phase_artifacts_manifest(archive, sfs_id)
@@ -3697,9 +3706,11 @@ def check_se_official_replay(
         # Override the empty-list default at
         # ``_se_replay_unresolved_outcome`` line 3243 with the preserved
         # partial-witness projection (mirrors the success-path shape at line
-        # ~3728: ``"adjudications": [asdict(item) for item in
+        # ~3728: ``"adjudications": [se_compile_adjudication_to_dict(item) for item in
         # replay_adjudications]``).
-        raise_return["adjudications"] = [asdict(item) for item in replay_adjudications]
+        raise_return["adjudications"] = [
+            se_compile_adjudication_to_dict(item) for item in replay_adjudications
+        ]
         return raise_return
     skipped_op_ids = {item.op_id for item in replay_adjudications if item.op_id}
     finding_rows = adjudication_finding_evidence_rows(
@@ -3909,7 +3920,9 @@ def check_se_official_replay(
             for violation in se_statute_invariant_violation_records(replayed)
             if violation.message not in baseline_typed_invariant_messages
         ],
-        "adjudications": [asdict(item) for item in replay_adjudications],
+        "adjudications": [
+            se_compile_adjudication_to_dict(item) for item in replay_adjudications
+        ],
         "evidence": {
             "finding_rows": [row.to_dict() for row in finding_rows],
             # Typed evidence-plane residuals (§2.10 projection re-derivable
@@ -4329,7 +4342,7 @@ def archive_se_official_artifacts_manifest(
     bundle_data = load_se_bundle_from_archive(archive, official_artifacts.sfs_id)
     if bundle_data is None:
         return
-    bundle_data["official_artifacts"] = _normalize_jsonable(asdict(official_artifacts))
+    bundle_data["official_artifacts"] = _normalize_jsonable(official_artifacts.to_dict())
     source_record = bundle_data.get("source_record")
     if isinstance(source_record, dict):
         source_urls = source_record.get("source_urls")

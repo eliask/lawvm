@@ -443,9 +443,12 @@ def _read_amendment_candidates(
     residuals: list[AmendmentSourcePathology] = []
     list_witness_target_statute_ids: set[str] = set()
     broad_witness_target_statute_ids: set[str] = set()
+    child_edges = amendment_child_edges_by_parent()
     edge_kind_by_amendment = {
         amendment_id: edge_kind
-        for amendment_id, edge_kind in amendment_child_edges_by_parent().get(parent_id, ())
+        for amendment_id, edge_kind in (
+            child_edges[parent_id] if parent_id in child_edges else ()
+        )
     }
 
     def _candidate_from_qualification(
@@ -546,7 +549,10 @@ def _read_amendment_candidates(
             ),
         )
 
-    for amendment_id in amendment_children_by_parent().get(parent_id, ()):
+    amendment_children = amendment_children_by_parent()
+    for amendment_id in (
+        amendment_children[parent_id] if parent_id in amendment_children else ()
+    ):
         xml_bytes = corpus.read_source(amendment_id)
         if xml_bytes is None:
             # Conservation (AGENTS.md §1.8): a missing source artifact would
@@ -668,7 +674,7 @@ def _read_amendment_candidates(
         ] = []
         for pending in pending_rows:
             rows = (
-                witnesses_by_target.get(pending.separate_target_statute_id, ())
+                (witnesses_by_target[pending.separate_target_statute_id] if pending.separate_target_statute_id in witnesses_by_target else ())
                 if pending.separate_target_statute_id is not None
                 else ()
             )

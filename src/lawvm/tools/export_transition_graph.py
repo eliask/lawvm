@@ -2109,7 +2109,7 @@ CREATE TABLE meta (
 );
 CREATE TABLE source_artifacts (
     source_id    TEXT PRIMARY KEY,  -- canonical global id (statute/amendment)
-    kind         TEXT,              -- 'statute' | 'amendment'
+    kind         TEXT,              -- "statute | amendment"
     canonical_id TEXT,
     title        TEXT,
     url          TEXT,

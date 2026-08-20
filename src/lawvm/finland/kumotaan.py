@@ -295,7 +295,7 @@ def kumotaan_recycle_guard_result(johto: str) -> KumotaanRecycleGuardResult:
             for chapter, kum_sections in kumotaan_chapter_map.items():
                 mut_sections = {
                     section.lower()
-                    for section in muutetaan_chapter_map.get(chapter, [])
+                    for section in (muutetaan_chapter_map[chapter] if chapter in muutetaan_chapter_map else [])
                 }
                 for section in kum_sections:
                     if section.lower() in mut_sections:

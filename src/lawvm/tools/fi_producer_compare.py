@@ -471,7 +471,7 @@ class ProducerScore:
     """One producer's usefulness on one PDF (or a typed non-scored status)."""
 
     producer: str
-    score_status: str  # "scored" | "unavailable" | "failed"
+    score_status: str  # "scored | unavailable" | "failed"
     numeric_recall: float = 0.0
     numeric_precision: float = 0.0
     wer: float = 1.0
@@ -616,7 +616,7 @@ class PdfProducerReport:
     pdf_locator: str
     xml_locator: str | None
     stratum: str
-    pair_status: str  # "compared" | "failed"
+    pair_status: str  # "compared | failed"
     dominant_kind: str = "unappraised"
     page_kinds: dict[str, int] = field(default_factory=dict)
     scores: tuple[ProducerScore, ...] = ()

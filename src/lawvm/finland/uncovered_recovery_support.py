@@ -366,7 +366,7 @@ def synthetic_moment_group_ops(
     johto_moment_targets: dict[str, frozenset[int]],
 ) -> list[AmendmentOp]:
     """Synthesize paragraph-scoped REPLACE ops from johto moment mentions."""
-    moments = johto_moment_targets.get(_norm_num_token(label), ())
+    moments = (johto_moment_targets[_norm_num_token(label)] if _norm_num_token(label) in johto_moment_targets else ())
     if not moments:
         return []
     return [

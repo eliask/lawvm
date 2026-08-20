@@ -83,9 +83,9 @@ class CellRow:
 
     schema: str
     work_id: str  # engine-canonical year/num, e.g. "2004/301"
-    language: str  # "fin" | "swe"
-    cell_status: str  # "available" | "missing"  (richer taxonomy arrives in Phase 1)
-    original_status: str  # "available" | "missing"
+    language: str  # "fin | swe"
+    cell_status: str  # "available | missing"  (richer taxonomy arrives in Phase 1)
+    original_status: str  # "available | missing"
     original_locator: str
     original_sha256: str  # "" when not read (non-sampled) or absent
     pit_versions: tuple[str, ...]  # sorted cached consolidated version tags

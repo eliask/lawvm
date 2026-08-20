@@ -324,7 +324,7 @@ def _resolve_pairs(args) -> list[tuple[str, str, str]]:
     allowed = _LAW_SCHEMAS | (frozenset() if laws_only else _DECREE_SCHEMAS)
 
     pairs: list[tuple[str, str, str]] = []
-    with open(corpus_path, newline="") as f:
+    with open(corpus_path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             schema = (row.get("schema") or "").strip()
             if not explicit and schema and schema not in allowed:

@@ -595,10 +595,7 @@ def _single_body_section_subsection_labels(
 ) -> tuple[str | None, ...] | None:
     index = _source_body_label_index_for_tree(muutos_tree)
     if index is not None:
-        matches = index.direct_subsection_labels_by_section.get(
-            _norm_num_token(section_label),
-            (),
-        )
+        matches = (index.direct_subsection_labels_by_section[_norm_num_token(section_label)] if _norm_num_token(section_label) in index.direct_subsection_labels_by_section else ())
         return matches[0] if len(matches) == 1 else None
 
     sections = [
@@ -884,7 +881,7 @@ def _admit_additive_fallback_candidates(
 
     for candidate in candidates:
         identity = _additive_fallback_target_identity(candidate)
-        retained_owners = tuple(owners.get(identity, ()))
+        retained_owners = tuple(owners[identity] if identity in owners else ())
         if retained_owners:
             reject(
                 candidate,
@@ -905,10 +902,7 @@ def _admit_additive_fallback_candidates(
 
         stronger_scope_owners = tuple(
             owner
-            for owner in owners_by_claim.get(
-                _additive_fallback_claim_identity(candidate),
-                (),
-            )
+            for owner in (owners_by_claim[_additive_fallback_claim_identity(candidate)] if _additive_fallback_claim_identity(candidate) in owners_by_claim else ())
             if _additive_fallback_scope_is_weaker(candidate, owner)
         )
         if stronger_scope_owners:
@@ -1074,10 +1068,7 @@ def _parenthesized_payload_labels_for_section(
     index = _source_body_label_index_for_tree(muutos_tree)
     if index is not None:
         return set(
-            index.parenthesized_payload_labels_by_section.get(
-                _norm_num_token(section_label),
-                (),
-            )
+            index.parenthesized_payload_labels_by_section[_norm_num_token(section_label)] if _norm_num_token(section_label) in index.parenthesized_payload_labels_by_section else ()
         )
 
     labels: set[str] = set()
@@ -1245,7 +1236,7 @@ def _normalize_historical_top_level_kohta_subsection_ops(
 
     for section_label, labels in rewrite_sections.items():
         broad = broad_replaces[section_label]
-        emitted = sorted(emitted_labels_by_section.get(section_label, ()), key=lambda value: int(value))
+        emitted = sorted((emitted_labels_by_section[section_label] if section_label in emitted_labels_by_section else ()), key=lambda value: int(value))
         findings.append(
             Finding(
                 kind="ELAB.HISTORICAL_TOP_LEVEL_ITEM_AS_SUBSECTION",
@@ -3676,7 +3667,7 @@ def _direct_cited_section_scopes_from_parse_result(
         by_kind: dict[str, list[str]] = {}
         for kind, label in legal_op.target.path:
             by_kind.setdefault(kind, []).append(label)
-        sections = tuple(by_kind.get("section", ()))
+        sections = tuple(by_kind["section"] if "section" in by_kind else ())
         expanded_sections = {
             _norm_num_token(section)
             for section in sections
@@ -3833,7 +3824,7 @@ def _cached_cited_source_body_chapter_facts(
         chapter = _norm_num_token(next(iter(chapters)))
         if not chapter:
             continue
-        scopes = wrapper_index.section_scopes_by_label.get(section, frozenset())
+        scopes = wrapper_index.section_scopes_by_label[section] if section in wrapper_index.section_scopes_by_label else frozenset()
         part: str | None = None
         if len(scopes) == 1:
             candidate_part, candidate_chapter = next(iter(scopes))
@@ -4406,7 +4397,7 @@ def _is_unscoped_whole_section_insert_legal_operation(
     for kind, label in operation.target.path:
         by_kind.setdefault(kind, []).append(label)
     return (
-        len(by_kind.get("section", ())) == 1
+        len(by_kind["section"] if "section" in by_kind else ()) == 1
         and not by_kind.get("chapter")
         and not by_kind.get("part")
         and not set(by_kind).difference({"section"})
@@ -4947,7 +4938,7 @@ def _lift_explicit_scopes_from_cited_version_ops(
     for op in ops:
         cited_id = str(op.target_version_statute_id or "")
         target_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
-        scoped_target = cited_scope_map.get(cited_id, {}).get(target_norm)
+        scoped_target = (cited_scope_map[cited_id] if cited_id in cited_scope_map else {}).get(target_norm)
         if (
             not cited_id
             or not target_norm
@@ -5570,7 +5561,7 @@ def _flat_body_replace_scope_from_section_index(
     )
     index = _flat_body_bracketing_section_index(master=master, cache=cache)
     part_indexes = (
-        ((target_part, index.get(target_part, {})),)
+        ((target_part, (index[target_part] if target_part in index else {})),)
         if target_part is not None
         else tuple(index.items())
     )
@@ -5578,7 +5569,7 @@ def _flat_body_replace_scope_from_section_index(
     upper_by_distance: dict[tuple[int, int], set[tuple[str | None, str]]] = {}
     for _part, numbers in part_indexes:
         for sibling_num in range(target_num - 2, target_num + 3):
-            for sibling_order, scope in numbers.get(sibling_num, ()):
+            for sibling_order, scope in (numbers[sibling_num] if sibling_num in numbers else ()):
                 if sibling_order == target_order:
                     continue
                 numeric_distance = abs(sibling_num - target_num)
@@ -7027,10 +7018,7 @@ def _source_body_part_scope_completion(
             # intentional cross-part relocation.
             if master is not None and op.op_type is OpType.INSERT:
                 chapter_paths = tuple(
-                    master.provision_index.get(
-                        ("chapter", _norm_num_token(_frontend_target_view(op.target_selector).target_chapter)),
-                        (),
-                    )
+                    master.provision_index[("chapter", _norm_num_token(_frontend_target_view(op.target_selector).target_chapter))] if ("chapter", _norm_num_token(_frontend_target_view(op.target_selector).target_chapter)) in master.provision_index else ()
                 )
                 if len(chapter_paths) == 1:
                     live_part = next(
@@ -7198,7 +7186,7 @@ def _rewrite_whole_section_insert_to_operation_part_scope(
             rewritten_lo,
             provenance_tags=tuple(
                 dict.fromkeys(
-                    (
+                    
                         tag
                         for tag in rewritten_lo.provenance_tags
                         if tag
@@ -7206,7 +7194,7 @@ def _rewrite_whole_section_insert_to_operation_part_scope(
                             "chapter_scope_carry_forward",
                             "chapter_scope_from_explicit_chunk",
                         }
-                    )
+                    
                 )
             )
             + (_OPERATION_SOURCE_PART_SCOPE_TAG,),

@@ -25,7 +25,7 @@ def _load_corpus(
     tail: int | None,
 ) -> list[tuple[int, str]]:
     rows: list[tuple[int, str]] = []
-    with path.open(newline="") as handle:
+    with path.open(newline="", encoding="utf-8") as handle:
         sample = handle.read(2048)
         handle.seek(0)
         has_header = "statute_id" in sample.splitlines()[0]

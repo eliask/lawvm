@@ -103,7 +103,7 @@ def _load_corpus_csv(
     pairs: list[tuple[str, str, str]] = []
     meta: dict[str, tuple[int, str]] = {}
 
-    with open(csv_path, newline="") as f:
+    with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             schema = row.get("schema", "").strip()
@@ -695,7 +695,7 @@ def _save_results(results: list[_BenchResult], label: str) -> None:
     _BENCH_DIR.mkdir(parents=True, exist_ok=True)
     out_path = _BENCH_DIR / f"{label}.csv"
 
-    with open(out_path, "w", newline="") as f:
+    with open(out_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(
             [
@@ -761,7 +761,7 @@ def _save_results(results: list[_BenchResult], label: str) -> None:
         avg = sum(r.sec_match for r in ok) / len(ok)
         perfect = sum(1 for r in ok if r.sec_match == 1.0)
         write_header = not _HISTORY_CSV.exists()
-        with open(_HISTORY_CSV, "a", newline="") as f:
+        with open(_HISTORY_CSV, "a", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             if write_header:
                 w.writerow(["label", "n_total", "n_ok", "avg_sec_match", "n_perfect", "timestamp"])
@@ -786,7 +786,7 @@ def _show_run(label: str) -> None:
         sys.exit(1)
 
     results = []
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             results.append(
@@ -836,7 +836,7 @@ def _compare_runs(label_a: str, label_b: str) -> None:
             print(f"No run '{label}'", file=sys.stderr)
             sys.exit(1)
         data = {}
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             for row in csv.DictReader(f):
                 data[row["grupi_id"]] = float(row["sec_match"])
         return data
@@ -872,7 +872,7 @@ def _run_single_statute(statute_id: str, args) -> None:
     corpus_csv_path = Path(args.ee_corpus) if getattr(args, "ee_corpus", None) else _CORPUS_CSV
     pair = None
     if corpus_csv_path.exists():
-        with open(corpus_csv_path, newline="") as f:
+        with open(corpus_csv_path, newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
                 gid = row["grupi_id"].strip()
                 bid = row["base_id"].strip()
@@ -938,7 +938,7 @@ def main(args) -> None:
         if not _HISTORY_CSV.exists():
             print("No history yet. Run a bench first.")
             return
-        with open(_HISTORY_CSV) as f:
+        with open(_HISTORY_CSV, encoding="utf-8") as f:
             print(f.read())
         return
 

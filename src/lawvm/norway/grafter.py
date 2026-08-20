@@ -2938,7 +2938,7 @@ def _section_family_prefix(label: str) -> str | None:
     return None
 
 
-def _iter_paths(node: IRNode, prefix: tree_ops.Path | None = None) -> Generator[tree_ops.Path, None, None]:
+def _iter_paths(node: IRNode, prefix: tree_ops.Path | None = None) -> Generator[tree_ops.Path]:
     prefix = prefix or ()
     for child in node.children:
         path = prefix + ((str(child.kind), child.label or ""),)
@@ -5418,7 +5418,7 @@ def open_lovdata_archive(
     tar_bz2_path: str,
     *,
     rejected_items: list[RejectedItem[str]] | None = None,
-) -> Generator[tuple[str, bytes], None, None]:
+) -> Generator[tuple[str, bytes]]:
     """Yield ``(statute_id, bytes)`` pairs from a Lovdata public tarball.
 
     Members declaring more bytes than ``$LAWVM_MAX_ARCHIVE_MEMBER_BYTES`` are
@@ -5458,7 +5458,7 @@ def open_lovdata_amendment_archive(
     tar_bz2_path: str,
     *,
     rejected_items: list[RejectedItem[str]] | None = None,
-) -> Generator[tuple[str, bytes], None, None]:
+) -> Generator[tuple[str, bytes]]:
     """Yield ``(source_id, bytes)`` pairs from a Lovtidend tarball.
 
     Oversized members are skipped with a typed ``RejectedItem`` receipt when

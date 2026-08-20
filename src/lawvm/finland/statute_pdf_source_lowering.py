@@ -79,7 +79,7 @@ def iter_sections(root: IRNode) -> list[IRNode]:
 
 def _stable_local_id(label: str, body: str) -> str:
     """A STABLE, NON-POSITIONAL side-local id keyed on the section identity (label + body)."""
-    digest = hashlib.sha256(f"{label}\x00{body}".encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha256(f"{label}\x00{body}".encode()).hexdigest()[:16]
     return f"source:{digest}"
 
 

@@ -17,6 +17,7 @@ certificate disposition. Detail level does not change any hash.
 
 from typing import Any
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.api.domain import (
     DETAIL_AUDIT,
     DETAIL_SUMMARY,

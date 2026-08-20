@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, cache
 from pathlib import Path
 from typing import Any, cast
 from collections.abc import Iterable, Mapping, Sequence
@@ -2877,7 +2877,7 @@ def _attr(node: etree._Element, key: str) -> str:
     return node.attrib.get(key, "")
 
 
-@lru_cache(maxsize=None)
+@cache
 def _localname_of_tag(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 

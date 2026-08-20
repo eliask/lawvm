@@ -19,7 +19,7 @@ the physical ``WriteReceipt`` remains owned by the existing apply seam.
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, cast
 from collections.abc import Mapping, Sequence
@@ -807,11 +807,45 @@ def uk_statute_root_hash(statute: IRStatute) -> str:
     return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
+def _uk_effect_record_semantic_digest_row(effect: UKEffectRecord) -> dict[str, Any]:
+    """Explicit wire map for semantic digest (all fields except ``effect_id``)."""
+
+    return {
+        "effect_type": effect.effect_type,
+        "applied": effect.applied,
+        "requires_applied": effect.requires_applied,
+        "modified": effect.modified,
+        "affected_uri": effect.affected_uri,
+        "affected_class": effect.affected_class,
+        "affected_year": effect.affected_year,
+        "affected_number": effect.affected_number,
+        "affected_provisions": effect.affected_provisions,
+        "affecting_uri": effect.affecting_uri,
+        "affecting_class": effect.affecting_class,
+        "affecting_year": effect.affecting_year,
+        "affecting_number": effect.affecting_number,
+        "affecting_provisions": effect.affecting_provisions,
+        "affecting_title": effect.affecting_title,
+        "in_force_dates": effect.in_force_dates,
+        "metadata_only": effect.metadata_only,
+        "comments": effect.comments,
+        "affected_title": effect.affected_title,
+        "savings_references": effect.savings_references,
+        "affected_extent": effect.affected_extent,
+        "affecting_effects_extent": effect.affecting_effects_extent,
+        "affecting_territorial_application": effect.affecting_territorial_application,
+        "source_payload_provision": effect.source_payload_provision,
+        "source_table_column_recovery_rule_id": effect.source_table_column_recovery_rule_id,
+        "source_table_column_recovery": [
+            item.to_dict() for item in effect.source_table_column_recovery
+        ],
+    }
+
+
 def _effect_semantic_digest(effect: UKEffectRecord) -> str:
     """Hash all typed effect-row fields except the producer-assigned effect id."""
 
-    row = asdict(effect)
-    row.pop("effect_id", None)
+    row = _uk_effect_record_semantic_digest_row(effect)
     payload = json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
 

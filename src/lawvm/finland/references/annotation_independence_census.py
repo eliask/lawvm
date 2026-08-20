@@ -300,8 +300,8 @@ def census_one_statute(
     # Neutral per-target diff, per family.
     all_fams = set(with_targets) | set(without_targets)
     for fam in all_fams:
-        w = with_targets.get(fam, set())
-        wo = without_targets.get(fam, set())
+        w = (with_targets[fam] if fam in with_targets else set())
+        wo = (without_targets[fam] if fam in without_targets else set())
         f = fd(fam)
         both = w & wo
         f.both_same_target += len(both)

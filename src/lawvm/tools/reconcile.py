@@ -87,7 +87,7 @@ class OracleL1:
 
     text: str
     available: bool
-    basis: str  # "structural" | "inline_unsegmented" | "absent"
+    basis: str  # "structural | inline_unsegmented" | "absent"
     version_markers: list[str] = field(default_factory=list)
     notes: list[dict[str, Any]] = field(default_factory=list)
     straddling_notes: list[dict[str, Any]] = field(default_factory=list)

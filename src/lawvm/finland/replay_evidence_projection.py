@@ -407,7 +407,7 @@ def _append_strict_source_pathology_findings(
             str(pathology_detail.get("snapshot_source_statute") or ""),
             str(pathology_detail.get("reason_code") or ""),
             str(pathology_detail.get("consumer_rule_id") or ""),
-            ",".join(_pathology_string_tuple_for_dedup(pathology_detail.get("consumer_op_ids", ()))),
+            ",".join(_pathology_string_tuple_for_dedup(pathology_detail["consumer_op_ids"] if "consumer_op_ids" in pathology_detail else ())),
         )
 
     existing_rejections = {
@@ -429,7 +429,7 @@ def _append_strict_source_pathology_findings(
             str(pathology.detail.get("snapshot_source_statute") or ""),
             str(pathology.detail.get("reason_code") or ""),
             str(pathology.detail.get("consumer_rule_id") or ""),
-            ",".join(_pathology_string_tuple_for_dedup(pathology.detail.get("consumer_op_ids", ()))),
+            ",".join(_pathology_string_tuple_for_dedup(pathology.detail["consumer_op_ids"] if "consumer_op_ids" in pathology.detail else ())),
         )
         if key in existing_rejections:
             continue

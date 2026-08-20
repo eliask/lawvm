@@ -808,10 +808,10 @@ class FiPilotTimelinePitInclusionVerified:
                 else ""
             )
             fold_residual_details = ";".join(
-                (
+                
                     f"{residual.address}:{residual.reason_code}"
                     for residual in pilot_relevant_fold_residuals
-                )
+                
             )
             raise ValueError(
                 "FI pilot publication is not exactly included in one "

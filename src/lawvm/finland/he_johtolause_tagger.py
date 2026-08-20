@@ -34,7 +34,7 @@ stale reads.
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, UTC
 from enum import StrEnum
 from collections.abc import Callable
@@ -165,7 +165,7 @@ class CachedTag:
 class TagRow:
     """The persisted, self-describing tag provenance record — the TYPED carrier crossing the
     store seam (a named record, never a bare ``dict[str, Any]``). Its field names are exactly the
-    persisted JSON keys, so serialization is a mechanical :func:`dataclasses.asdict` round-trip."""
+    persisted JSON keys; wire shape is explicit via :meth:`to_wire`."""
 
     tag: str
     is_genuine: bool
@@ -175,6 +175,18 @@ class TagRow:
     window_sha256: str
     window_len: int
     created_at: str
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "tag": self.tag,
+            "is_genuine": self.is_genuine,
+            "tagger_id": self.tagger_id,
+            "prompt_fingerprint": self.prompt_fingerprint,
+            "schema_version": self.schema_version,
+            "window_sha256": self.window_sha256,
+            "window_len": self.window_len,
+            "created_at": self.created_at,
+        }
 
 
 class JohtolauseTagStore:
@@ -200,7 +212,7 @@ class JohtolauseTagStore:
         """Persist one tag row (deterministic sorted-keys JSON); returns the blob digest."""
         return self._fa.store(
             tag_locator(key),
-            json.dumps(asdict(row), ensure_ascii=False, sort_keys=True).encode("utf-8"),
+            json.dumps(row.to_wire(), ensure_ascii=False, sort_keys=True).encode("utf-8"),
             storage_class="he_johtolause_tag",
             metadata={"tag": row.tag, "tagger_id": row.tagger_id},
         )

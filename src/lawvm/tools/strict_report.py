@@ -62,7 +62,7 @@ from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.finland.ops import FailedOp
 from lawvm.replay_adjudication import SourceAdjudication
 from lawvm.tools._compile_report_record import report_record_from_facade
-from lawvm.finland.replay_metadata import FiReplayCompileMetadata
+from lawvm.finland.replay_entrypoint import FiReplayCompileMetadata
 
 _SOURCE_COMPLETENESS_ISSUE_KINDS: frozenset[str] = frozenset({
     "ELAB.SOURCE_PATHOLOGY",
@@ -818,7 +818,7 @@ def _default_corpus_path() -> str:
 
 def _load_corpus(corpus_path: str) -> list[tuple[int, str]]:
     """Load corpus CSV. Format: N,YEAR/NUM."""
-    with open(corpus_path, newline="") as f:
+    with open(corpus_path, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
     result = []
     for row in rows:
@@ -1284,7 +1284,7 @@ def _run_corpus(
 def _save_strict_run(results: list[dict[str, Any]], label: str, timestamp: str) -> Path:
     fname = f"{timestamp.replace(':', '').replace('-', '')[:15]}_{label}.csv"
     path = _strict_runs_dir() / fname
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(_STRICT_RUN_HEADER)
         for rec in results:
@@ -1457,7 +1457,7 @@ def _load_strict_run(label: str) -> list[dict[str, Any]] | None:
         return None
     path = candidates[-1]
     rows = []
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             row["source_incomplete"] = row["source_incomplete"] == "1"

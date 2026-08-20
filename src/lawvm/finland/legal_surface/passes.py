@@ -97,7 +97,7 @@ class DefinitionClosurePass:
             if not candidate_bindings:
                 continue
             # Bindings this use is already intrinsically tied to.
-            already = intrinsic_use_dsts.get(node_id, set())
+            already = (intrinsic_use_dsts[node_id] if node_id in intrinsic_use_dsts else set())
             # Cross-lens closure: a binding for this term entity that the lens did
             # NOT already wire intrinsically (e.g. from another lens/unit). In the
             # v0 single-lens setup this set is empty, so no edge is minted.

@@ -276,7 +276,7 @@ def _fault_truncated_section(
         node = body
         for i in full:
             node = node.children[i]
-        if len((node.text or "")) < 40:
+        if len(node.text or "") < 40:
             continue
         new_body = _rebuild_with_child_replaced(body, full, _trunc)
         clean = "clean" if key in clean_keys else "divergent"

@@ -3898,7 +3898,7 @@ def _run_bench_parallel_entries(
     progress_start: Callable[[int, int, Mapping[str, object]], None] | None = None,
     progress_start_offset: int = 0,
     progress_total: int | None = None,
-) -> Generator[_BenchResult, None, None]:
+) -> Generator[_BenchResult]:
     from concurrent.futures import Future, ProcessPoolExecutor, as_completed
 
     worker_config = (
@@ -4017,7 +4017,7 @@ def _run_bench(
     require_effect_accounting: bool = False,
     worker_max_tasks_per_child: int | None = None,
     progress_start: Callable[[int, int, Mapping[str, object]], None] | None = None,
-) -> Generator[_BenchResult, None, None]:
+) -> Generator[_BenchResult]:
     if workers > 1 or worker_max_tasks_per_child is not None:
         ordinary_corpus = list(corpus)
         heavy_corpus: list[dict[str, object]] = []
@@ -5492,7 +5492,7 @@ def _score_witness_labels(comparison_scope: str) -> tuple[str, str]:
 def _count_csv_data_rows(path: Path) -> int:
     if not path.exists():
         return 0
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         return max(sum(1 for _row in csv.reader(handle)) - 1, 0)
 
 
@@ -5522,7 +5522,7 @@ def _save_score_witness_rows(results: list[_BenchResult], label: str) -> int:
     for result in results:
         for row in _get_score_witness_dict_rows(result, label):
             if writer is None:
-                handle = open(out_path, "w", newline="")
+                handle = open(out_path, "w", newline="", encoding="utf-8")
                 writer = csv.DictWriter(handle, fieldnames=_SCORE_WITNESS_HEADERS)
                 writer.writeheader()
             writer.writerow(row)
@@ -5801,7 +5801,7 @@ def _history_needs_header() -> bool:
     if not _HISTORY_CSV.exists() or _HISTORY_CSV.stat().st_size == 0:
         return True
     latest_header: list[str] | None = None
-    with open(_HISTORY_CSV, newline="") as handle:
+    with open(_HISTORY_CSV, newline="", encoding="utf-8") as handle:
         for raw_row in csv.reader(handle):
             if raw_row and raw_row[0] == "label":
                 latest_header = raw_row
@@ -6139,7 +6139,7 @@ def _append_history(
     residual_claim_kind_counts = acc.residual_claim_kind_counts
 
     _HISTORY_CSV.parent.mkdir(parents=True, exist_ok=True)
-    with open(_HISTORY_CSV, "a", newline="") as handle:
+    with open(_HISTORY_CSV, "a", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(_HISTORY_HEADERS))
         if _history_needs_header():
             writer.writeheader()
@@ -6295,7 +6295,7 @@ def _history_rows() -> list[tuple[str, dict[str, str]]]:
     rows: list[tuple[str, dict[str, str]]] = []
     header: list[str] = []
     schema = "unknown"
-    with open(_HISTORY_CSV, newline="") as handle:
+    with open(_HISTORY_CSV, newline="", encoding="utf-8") as handle:
         for raw_row in csv.reader(handle):
             if not raw_row:
                 continue
@@ -6493,7 +6493,7 @@ def _save_results(results: list[_BenchResult], label: str) -> None:
     has_commencement = any(r.commencement_score >= 0.0 for r in results)
     has_commencement_error = any(r.commencement_error for r in results)
 
-    with open(out_path, "w", newline="") as f:
+    with open(out_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         # When commencement is active, lead with commencement_score as primary
         # "score" column and keep raw EID score as "raw_score".
@@ -6948,7 +6948,7 @@ def _load_run(label: str, *, include_diagnostics: bool = True) -> list[_BenchRes
         _load_bench_diagnostic_rows(label) if include_diagnostics else {}
     )
     results = []
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             statute_id = row["statute_id"]
@@ -7852,7 +7852,7 @@ def _build_corpus_csv(archive: Farchive, types: frozenset[str] | None = None) ->
     print(f"  Found {len(entries)} statutes with enacted + consolidated XML")
 
     _CORPUS_CSV.parent.mkdir(parents=True, exist_ok=True)
-    with open(_CORPUS_CSV, "w", newline="") as f:
+    with open(_CORPUS_CSV, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=_CORPUS_FIELDNAMES)
         w.writeheader()
         for e in entries:
@@ -7940,7 +7940,7 @@ def _load_default_corpus_index() -> dict[str, dict[str, object]]:
     if not _CORPUS_CSV.exists():
         return {}
     entries: dict[str, dict[str, object]] = {}
-    with open(_CORPUS_CSV, newline="") as f:
+    with open(_CORPUS_CSV, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         if not reader.fieldnames or "statute_id" not in reader.fieldnames:
             return {}
@@ -7953,7 +7953,7 @@ def _load_default_corpus_index() -> dict[str, dict[str, object]]:
 def _default_corpus_has_source_status_fields() -> bool:
     if not _CORPUS_CSV.exists():
         return False
-    with open(_CORPUS_CSV, newline="") as f:
+    with open(_CORPUS_CSV, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         fields = set(reader.fieldnames or ())
     return {"enacted_source_status", "oracle_source_status"}.issubset(fields)
@@ -7979,7 +7979,7 @@ def _load_corpus_csv(
             raise FileNotFoundError(f"Corpus CSV not found: {corpus_path}{hint}")
 
     entries = []
-    with open(corpus_path, newline="") as f:
+    with open(corpus_path, newline="", encoding="utf-8") as f:
         first_line = f.readline()
         f.seek(0)
         first_cells = [cell.strip() for cell in next(csv.reader([first_line]), [])]
@@ -8378,7 +8378,7 @@ def _write_curated_corpus(
 ) -> list[dict[str, object]]:
     selected = _stratified_source_complete_sample(entries, size=size, hard=hard)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with open(output, "w", newline="") as f:
+    with open(output, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=_CORPUS_FIELDNAMES)
         writer.writeheader()
         for entry in selected:
@@ -8787,11 +8787,11 @@ def main(args) -> None:
         witness_path = _score_witness_path(label)
         diag_path = _bench_diagnostics_path(label)
 
-        csv_file = open(csv_path, "w", newline="")
+        csv_file = open(csv_path, "w", newline="", encoding="utf-8")
         csv_writer = csv.writer(csv_file)
         csv_writer.writerow(headers)
 
-        witness_file = open(witness_path, "w", newline="")
+        witness_file = open(witness_path, "w", newline="", encoding="utf-8")
         witness_writer = csv.DictWriter(witness_file, fieldnames=_SCORE_WITNESS_HEADERS)
         witness_writer.writeheader()
 

@@ -113,15 +113,15 @@ class SEOverwriteEvent:
         :mod:`lawvm.core.assumption_register`)."""
         digest = hashlib.sha256()
         digest.update(b"se-overwrite-event-v0\x00")
-        digest.update(f"sfs={self.sfs_id}".encode("utf-8"))
+        digest.update(f"sfs={self.sfs_id}".encode())
         digest.update(b"\x00")
-        digest.update(f"loc={self.locator}".encode("utf-8"))
+        digest.update(f"loc={self.locator}".encode())
         digest.update(b"\x00")
-        digest.update(f"prior={self.prior_bytes_sha256}".encode("utf-8"))
+        digest.update(f"prior={self.prior_bytes_sha256}".encode())
         digest.update(b"\x00")
-        digest.update(f"new={self.new_bytes_sha256}".encode("utf-8"))
+        digest.update(f"new={self.new_bytes_sha256}".encode())
         digest.update(b"\x00")
-        digest.update(f"trigger={self.source_trigger}".encode("utf-8"))
+        digest.update(f"trigger={self.source_trigger}".encode())
         return f"sha256:{digest.hexdigest()}"
 
 

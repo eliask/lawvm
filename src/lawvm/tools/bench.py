@@ -54,10 +54,11 @@ from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
 from lawvm.finland.effect_lifecycle_projection import TEMPORAL_EFFECT_RULE_ID
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
-from lawvm.finland.replay_entrypoint import replay_xml
-from lawvm.finland.replay_timeline_diagnostics import (
+from lawvm.finland.replay_entrypoint import (
+    BlockingAmendmentSelectionResiduals,
     fi_bench_timeline_invariants_enabled,
     fi_timeline_invariants_opt_in_enabled,
+    replay_xml,
 )
 from lawvm.finland.proof_surfaces import finland_bench_run_evidence_surface
 from lawvm.finland.bench_run_manifest import (
@@ -188,7 +189,7 @@ def _bench_typed_blocked_residual(
     """
 
     from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
-    from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
+    from lawvm.finland.replay_entrypoint import BlockingAmendmentSelectionResiduals
 
     if isinstance(exc, BlockingAmendmentSelectionResiduals):
         diagnostics: Counter[str] = Counter()
@@ -4796,7 +4797,7 @@ def _section_score_with_warning_summary(
 
 def _load_corpus(corpus_path: str) -> list[tuple[int, str]]:
     """Load corpus CSV. Format: N,YEAR/NUM (N = amendment count)."""
-    with open(corpus_path, newline="") as f:
+    with open(corpus_path, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
     result = []
     for row in rows:
@@ -4842,7 +4843,7 @@ def _load_sv_corpus(corpus_path: str) -> list[tuple[int, str]]:
     two-column shape as well keeps an explicit ``--corpus`` override useful
     without changing the default curated lane.
     """
-    with open(corpus_path, newline="") as f:
+    with open(corpus_path, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
     result = []
     for row in rows:
@@ -5858,7 +5859,7 @@ def _save_run(
     has_lev = lev_sims is not None
     has_diagnostics = diagnostic_summaries is not None
     has_replay_elapsed = replay_elapsed is not None
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         header = ["amendments", "statute_id", "similarity"]
         if sec_sim_map and has_lev:
@@ -6001,7 +6002,7 @@ def _load_run_by_label(label: str) -> list[tuple[str, float]] | None:
     if path is None:
         return None
     results = []
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             sid = row["statute_id"]
@@ -6086,7 +6087,7 @@ def _load_run_lev_sims(label: str) -> dict[str, float] | None:
     if path is None:
         return None
     result: dict[str, float] = {}
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         if "lev_similarity" not in (reader.fieldnames or []):
             return None
@@ -6119,7 +6120,7 @@ def _append_history(timestamp: str, label: str, stats: dict) -> None:
     path = _history_path()
     write_header = not path.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", newline="") as f:
+    with open(path, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if write_header:
             w.writerow(HISTORY_HEADER)
@@ -6141,7 +6142,7 @@ def _load_history() -> list[dict]:
     path = _history_path()
     if not path.exists():
         return []
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 

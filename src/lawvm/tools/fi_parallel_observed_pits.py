@@ -61,10 +61,10 @@ class ObservedPitState:
 
     schema: str
     work_id: str
-    language: str  # "fin" | "swe"
+    language: str  # "fin | swe"
     version: str  # consolidated version tag
     history_status: str  # VERSIONED_OBSERVED
-    state_status: str  # "available" | "unreadable"
+    state_status: str  # "available | unreadable"
     locator: str
     sha256: str  # full hex of the source payload
     date_consolidated: str  # ISO "" when unreadable

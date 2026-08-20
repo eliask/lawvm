@@ -14,7 +14,7 @@ Dependencies:
 """
 
 import re
-from dataclasses import asdict, dataclass, replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -249,6 +249,17 @@ class CompiledOpTargetScope:
             target_item=str(rop.effective_target_item_label).strip() if rop.effective_target_item_label is not None else "",
             target_special=str(rop.effective_target_special).strip() if rop.effective_target_special is not None else "",
         )
+
+    def to_compiled_row_fields(self) -> dict[str, str]:
+        return {
+            "target_unit_kind": self.target_unit_kind,
+            "target_norm": self.target_norm,
+            "target_chapter": self.target_chapter,
+            "target_part": self.target_part,
+            "target_paragraph": self.target_paragraph,
+            "target_item": self.target_item,
+            "target_special": self.target_special,
+        }
 
 
 def _item_target_sort_key(item: str | None) -> tuple[int, int, str]:
@@ -658,7 +669,7 @@ def append_compiled_group_ops(
             # this field via op_provenance.serialized_bag_tags.
             "provenance": serialize_provenance(rop.provenance),
             "witness_rule_id": rop.witness_rule_id,
-            **asdict(target_scope),
+            **target_scope.to_compiled_row_fields(),
         }
         scope_confidence = projection_scope_confidence(
             scope_confidence=rop.scope_confidence,

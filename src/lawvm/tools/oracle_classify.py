@@ -65,7 +65,7 @@ def _classify(data: bytes) -> tuple[str, int, int, float, int, bool]:
 
 def _load_corpus(corpus_path: str) -> list[str]:
     sids = []
-    with open(corpus_path, newline="") as f:
+    with open(corpus_path, newline="", encoding="utf-8") as f:
         for row in csv.reader(f):
             if len(row) >= 2:
                 try:
@@ -126,7 +126,7 @@ def main(args) -> None:
         out.parent.mkdir(parents=True, exist_ok=True)
         fieldnames = ["statute_id", "oracle_type", "section_count", "kumottu_count",
                       "kumottu_fraction", "body_text_len", "has_gif"]
-        with open(out, "w", newline="") as f:
+        with open(out, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=fieldnames)
             w.writeheader()
             w.writerows(rows)

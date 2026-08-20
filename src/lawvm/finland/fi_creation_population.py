@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import ClassVar, cast
 from collections.abc import Iterable, Sequence
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath
@@ -682,7 +683,7 @@ def rebind_fi_creation_observations_to_canonical_operations(
         identity = observation.identity
         if identity is None or not identity.effect_id:
             continue
-        candidates = by_effect.get(identity.effect_id, [])
+        candidates = (by_effect[identity.effect_id] if identity.effect_id in by_effect else [])
         if len(candidates) == 1:
             observations[index] = replace(observation, identity=candidates[0])
         elif len(candidates) > 1:
@@ -758,7 +759,7 @@ def build_fi_creation_population_account(
                 )
             )
             continue
-        matches = by_key.get(canonical_key, [])
+        matches = (by_key[canonical_key] if canonical_key in by_key else [])
         if len(matches) == 0:
             rows.append(
                 FiCreationPopulationRow(

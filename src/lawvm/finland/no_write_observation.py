@@ -137,7 +137,7 @@ class FiNormalNoWriteObservation:
                 raise TypeError("normal no-write target_path has malformed steps")
             target_steps.append((step[0], step[1]))
         target_path = tuple(target_steps)
-        raw_prior = value.get("prior_repeal_operation_ids", [])
+        raw_prior = (value["prior_repeal_operation_ids"] if "prior_repeal_operation_ids" in value else [])
         if type(raw_prior) is not list:
             raise TypeError("normal no-write prior ids projection must be a list")
         prior_ids = cast(list[object], raw_prior)

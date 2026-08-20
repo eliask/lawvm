@@ -504,7 +504,7 @@ def validate_fi_staged_source_binding(
 class StatuteFreshness:
     """Freshness record for one statute."""
     sid: str
-    source: str          # "api_pit" | "not_found"
+    source: str          # "api_pit | not_found"
     pit_version: str     # e.g. "20210680", or "" if none
     last_seen: str       # ISO timestamp of latest observation, or ""
     age_days: float      # days since last_seen, or -1.0

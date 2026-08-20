@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.branch_authority import AuthorityLayer, LegalStatus
 from lawvm.core.canonical_intent import (
     CoverageMode,

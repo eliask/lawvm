@@ -408,7 +408,7 @@ def _audit_formats(sid: str, skip_api: bool = False, skip_html: bool = False) ->
     amend_path = default_graph / "amendments.json"
     if amend_path.exists():
         try:
-            with open(amend_path) as f:
+            with open(amend_path, encoding="utf-8") as f:
                 amends = json.load(f)
             r.amendments = amends.get(sid, [])
         except (NameError, TypeError, AttributeError):
@@ -658,7 +658,7 @@ def _corpus_staleness_scan(
     amend_path = graph_dir / "amendments.json"
     if amend_path.exists():
         try:
-            with open(amend_path) as f:
+            with open(amend_path, encoding="utf-8") as f:
                 amendments_index = json.load(f)
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
@@ -794,7 +794,7 @@ def cmd_staleness(args) -> None:
 
     # Write CSV (all entries)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_path, "w", newline="") as f:
+    with open(out_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow([
             "statute_id", "orig_sections", "cons_sections", "section_delta",
@@ -943,7 +943,7 @@ def cmd_html(args) -> None:
     exclude_range_headings = bool(getattr(args, "exclude_range_headings", False))
 
     if from_file:
-        with open(from_file) as f:
+        with open(from_file, encoding="utf-8") as f:
             sids = [line.strip() for line in f if line.strip()]
     else:
         sids = [sid for sid in getattr(args, "statute_ids", []) if sid]

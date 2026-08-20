@@ -4712,7 +4712,7 @@ def _prove_expired_temporary_section_insert_occupancy(
     )
     base_matches = tuple(
         normalized
-        for raw_path in base_index.get(section_key, ())
+        for raw_path in (base_index[section_key] if section_key in base_index else ())
         if (
             normalized := _normalize_receipt_path_for_comparison(
                 tuple(raw_path)
@@ -5053,7 +5053,7 @@ def _qualify_exact_complete_section_replace_from_observed_descendants(
     )
     live_matches = tuple(
         normalized
-        for raw_path in before_state.provision_index.get(section_key, ())
+        for raw_path in (before_state.provision_index[section_key] if section_key in before_state.provision_index else ())
         if (
             normalized := _normalize_receipt_path_for_comparison(
                 tuple(raw_path)
@@ -5148,7 +5148,7 @@ def _qualify_exact_absent_section_insert_from_observed_parent(
     )
     live_parent_matches = tuple(
         normalized
-        for raw_path in before_state.provision_index.get(chapter_key, ())
+        for raw_path in (before_state.provision_index[chapter_key] if chapter_key in before_state.provision_index else ())
         if (
             normalized := _normalize_receipt_path_for_comparison(
                 tuple(raw_path)
@@ -5203,7 +5203,7 @@ def _qualify_exact_target_from_observed_parent(
         section_key = ("section", normalized_label_key(bound_path[0][1]))
         live_paths = {
             _normalize_receipt_path_for_comparison(tuple(path))
-            for path in before_state.provision_index.get(section_key, ())
+            for path in (before_state.provision_index[section_key] if section_key in before_state.provision_index else ())
         }
         if live_paths == {candidate_path}:
             return candidate_path
@@ -5225,7 +5225,7 @@ def _qualify_exact_target_from_observed_parent(
     bound_section_suffix = bound_path[: section_index + 1]
     live_section_matches = {
         _normalize_receipt_path_for_comparison(tuple(path))
-        for path in before_state.provision_index.get(section_key, ())
+        for path in (before_state.provision_index[section_key] if section_key in before_state.provision_index else ())
         if len(path) >= len(bound_section_suffix)
         and _normalize_receipt_path_for_comparison(tuple(path))[
             -len(bound_section_suffix) :
@@ -5352,7 +5352,7 @@ def _qualify_exact_descendant_global_fallback_from_event(
     section_key = ("section", normalized_label_key(candidate[section_index][1]))
     live_section_paths = {
         _normalize_receipt_path_for_comparison(tuple(path))
-        for path in before_state.provision_index.get(section_key, ())
+        for path in (before_state.provision_index[section_key] if section_key in before_state.provision_index else ())
     }
     if live_section_paths != {section_host}:
         return None
@@ -5548,10 +5548,7 @@ def _placeholder_shadow_exact_target_path(
         return None
     candidates = tuple(
         _normalize_receipt_path_for_comparison(tuple(path))
-        for path in before_state.provision_index.get(
-            ("section", normalized_label_key(address.path[0][1])),
-            (),
-        )
+        for path in (before_state.provision_index[("section", normalized_label_key(address.path[0][1]))] if ("section", normalized_label_key(address.path[0][1])) in before_state.provision_index else ())
     )
     if len(candidates) < 2 or target_path not in candidates:
         return None
@@ -6924,25 +6921,25 @@ def _collect_op_write_receipt(
             migration_rule_ids=(shift_effect.rule_id,),
             pre_hashes={
                 receipt_address_string(path): structural_subtree_hash(
-                    (
+                    
                         resolve(prev_state.ir, path)
                         or resolve(
                             prev_state.ir,
                             (("hcontainer", ""),) + path,
                         )
-                    )
+                    
                 )
                 for path in declared_paths
             },
             post_hashes={
                 receipt_address_string(path): structural_subtree_hash(
-                    (
+                    
                         resolve(new_state.ir, path)
                         or resolve(
                             new_state.ir,
                             (("hcontainer", ""),) + path,
                         )
-                    )
+                    
                 )
                 for path in declared_paths
             },

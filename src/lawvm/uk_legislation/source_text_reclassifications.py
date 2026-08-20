@@ -836,7 +836,7 @@ def lower_quote_only_word_omission(
                     else "source_explicit_paragraph_refines_one_parenthetical_section_target"
                 ),
                 reason=(
-                    (
+                    
                         "UK schedule source calls a lettered item a paragraph; "
                         "the explicit subparagraph parent and label agreement "
                         "bind the existing item target without widening scope."
@@ -845,7 +845,7 @@ def lower_quote_only_word_omission(
                         "generic citation parser represented the one-parenthetical "
                         "section target at subsection level; lowering replaces only "
                         "that leaf kind after exact-label agreement."
-                    )
+                    
                 ),
                 effect=effect,
                 extracted_el=extracted_el,

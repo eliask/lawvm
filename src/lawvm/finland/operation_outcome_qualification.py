@@ -15,7 +15,7 @@ authority.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, Literal
+from typing import ClassVar, Final, Literal, assert_never
 
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.promotion_apply_batch import FiPromotionApplyBatchClosed
@@ -578,6 +578,8 @@ def _row(occurrence: FiPromotionApplyOccurrence) -> FiOperationOutcomeQualificat
             disposition = FiOperationOutcomeDisposition.REJECTED
             subtype = FiOperationOutcomeSubtype.UNCHECKABLE
             exception_witness_present = True
+    else:
+        assert_never(terminal)
 
     return FiOperationOutcomeQualificationRow(
         member_ordinal=occurrence.member_ordinal,

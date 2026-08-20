@@ -55,7 +55,7 @@ only from the fallback candidate list.  It changes no parsing or replay behaviou
 import json
 import multiprocessing
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import islice
 from typing import TYPE_CHECKING, TypeVar
@@ -193,6 +193,24 @@ class FallbackParentReplayImpact:
     diagnostic_code: str = ""
     diagnostic: str = ""
 
+    def to_coverage_report_dict(self) -> dict[str, object]:
+        return {
+            "amendment_id": self.amendment_id,
+            "parent_statute_id": self.parent_statute_id,
+            "status": self.status.value,
+            "canonical_op_ids": self.canonical_op_ids,
+            "failed_operation_reasons": self.failed_operation_reasons,
+            "applied_mutation_count": self.applied_mutation_count,
+            "failed_mutation_count": self.failed_mutation_count,
+            "skipped_mutation_count": self.skipped_mutation_count,
+            "anchored_write_receipt_op_ids": self.anchored_write_receipt_op_ids,
+            "pit_addresses": self.pit_addresses,
+            "finding_kinds": self.finding_kinds,
+            "blocking_finding_count": self.blocking_finding_count,
+            "diagnostic_code": self.diagnostic_code,
+            "diagnostic": self.diagnostic,
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class FallbackReplayImpactRow:
@@ -234,6 +252,23 @@ class FallbackReplayImpactRow:
             len(parent.failed_operation_reasons)
             for parent in self.parent_impacts
         )
+
+    def to_coverage_report_dict(self) -> dict[str, object]:
+        return {
+            "statute_id": self.statute_id,
+            "generalized_reason": self.generalized_reason,
+            "candidate_op_count": self.candidate_op_count,
+            "status": self.status.value,
+            "parent_impacts": [
+                parent.to_coverage_report_dict()
+                for parent in self.parent_impacts
+            ],
+            "pit_address_count": self.pit_address_count,
+            "applied_mutation_count": self.applied_mutation_count,
+            "anchored_write_receipt_count": self.anchored_write_receipt_count,
+            "canonical_op_count": self.canonical_op_count,
+            "failed_operation_count": self.failed_operation_count,
+        }
 
 
 @dataclass(frozen=True)
@@ -612,7 +647,7 @@ def rank_load_bearing_replay_impact(
     parents_by_amendment = _parents_by_amendment(amendment_children)
     amendments_by_parent: dict[str, list[str]] = {}
     for amendment_id in rows_by_id:
-        for parent_id in parents_by_amendment.get(amendment_id, ()):
+        for parent_id in (parents_by_amendment[amendment_id] if amendment_id in parents_by_amendment else ()):
             amendments_by_parent.setdefault(parent_id, []).append(amendment_id)
     tasks = tuple(
         (parent_id, tuple(sorted(amendment_ids)))
@@ -847,16 +882,7 @@ def result_to_json(result: FallbackCoverageResult) -> dict:
         ),
         "load_bearing_replay_impact_rows": (
             [
-                {
-                    **asdict(row),
-                    "pit_address_count": row.pit_address_count,
-                    "applied_mutation_count": row.applied_mutation_count,
-                    "anchored_write_receipt_count": (
-                        row.anchored_write_receipt_count
-                    ),
-                    "canonical_op_count": row.canonical_op_count,
-                    "failed_operation_count": row.failed_operation_count,
-                }
+                row.to_coverage_report_dict()
                 for row in replay_impact_rows
             ]
             if replay_impact_rows is not None

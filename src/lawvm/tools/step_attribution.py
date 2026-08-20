@@ -46,7 +46,7 @@ from lawvm.tools.section_keys import (
 class SectionResult:
     """Per-section comparison outcome."""
     key: str          # normalised section num key
-    section_status: str       # "match" | "content_drift" | "replay_extra" | "replay_missing"
+    section_status: str       # "match | content_drift" | "replay_extra | replay_missing"
     score: float      # Levenshtein similarity (1.0 for match/missing, -1.0 for extra)
     has_failed_op: bool = False   # a FailedOp targeted this section
     has_recovery_finding: bool = False  # a replay recovery finding targeted this section
@@ -536,7 +536,7 @@ def _load_bench_corpus() -> list[str]:
         print(f"ERROR: bench corpus not found: {csv_path}", file=sys.stderr)
         return []
     sids = []
-    with open(csv_path, newline="") as f:
+    with open(csv_path, newline="", encoding="utf-8") as f:
         for row in csv.reader(f):
             if len(row) >= 2:
                 sids.append(row[1].strip())
@@ -693,7 +693,7 @@ def _run_corpus(
 
 
 def _save_corpus_csv(results: list[StepAttributionResult], path: Path) -> None:
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow([
             "statute_id", "n_amendments",

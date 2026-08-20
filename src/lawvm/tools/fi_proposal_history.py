@@ -67,7 +67,7 @@ def run_fi_proposal_history(
     statute:
         Target statute ID, e.g. '2014/527'.
     lifecycle:
-        'all' | 'pending' | 'closed' | 'enacted' | 'rejected' — maps to finlex_state.
+        "all | pending" | "closed | enacted" | 'rejected' — maps to finlex_state.
     year_range:
         Optional 'Y1:Y2' string to narrow temporal window.
     ministry:
@@ -79,7 +79,7 @@ def run_fi_proposal_history(
     data_dir:
         Directory containing fi_he_corpus.parquet and fi_he_law_refs.parquet.
     output_format:
-        'table' | 'json' | 'jsonl' | 'csv'.
+        "table | json" | "jsonl | csv".
     jurisdiction:
         Must be 'fi'.
     """

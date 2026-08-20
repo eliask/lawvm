@@ -61,10 +61,10 @@ human-judged sid-list in :mod:`census_accounting`.
 """
 
 from collections import Counter
-from dataclasses import asdict
 from enum import Enum
 from typing import Any
 
+from lawvm.finland.johtolause.grammar.diff import surface_node_wire_dict
 from lawvm.finland.johtolause.surface_model import (
     ScopeKind,
     SurfaceClause,
@@ -142,7 +142,7 @@ def _node_witness(node: Any) -> tuple[str | None, tuple[int, int] | None]:
 def _node_content_signature(node: Any) -> tuple[Any, ...]:
     """An identity-free, provenance-free signature of a node's semantic content.
 
-    Built from ``dataclasses.asdict`` with the ``witness`` key dropped and enums
+    Built from explicit surface wire dicts with witness omitted and enums
     rendered by name, so two nodes compare equal iff every NON-provenance field
     is equal. Used both to decide "OLD node preserved identically" and to build
     the verb-group matching signature.
@@ -159,7 +159,11 @@ def _node_content_signature(node: Any) -> tuple[Any, ...]:
             return tuple(strip(x) for x in obj)
         return obj
 
-    return ("__type__", type(node).__name__, strip(asdict(node)))
+    return (
+        "__type__",
+        type(node).__name__,
+        strip(surface_node_wire_dict(node, omit_witness=True)),
+    )
 
 
 def _is_real_node(node: Any) -> bool:

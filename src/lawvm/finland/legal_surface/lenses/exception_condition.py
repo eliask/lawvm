@@ -227,7 +227,7 @@ def _scan_phrases(
     for i in range(len(tokens)):
         # try longest-first; first phrase that matches at i wins (mirrors the
         # regex alternation which is anchored at each position longest-first).
-        for phrase in phrases_by_first_word.get(tokens[i].normalized, ()):
+        for phrase in (phrases_by_first_word[tokens[i].normalized] if tokens[i].normalized in phrases_by_first_word else ()):
             last_idx = _try_match_phrase(tokens, i, phrase)
             if last_idx is None:
                 continue

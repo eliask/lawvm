@@ -443,7 +443,7 @@ def _parse_item_shift_with_extra_repeal(
             )
         token_span = (token_indices[0], token_indices[-1] + 1)
         discriminator = hashlib.sha256(
-            f"{scope_id}:{span[0]}:{span[1]}:{match.source_clause}".encode("utf-8")
+            f"{scope_id}:{span[0]}:{span[1]}:{match.source_clause}".encode()
         ).hexdigest()[:16]
         op_id = f"explicit_repeal_after_item_shift_{discriminator}"
         extra_repeal_target_paragraph = match.extra_repeal_target_paragraph
@@ -2105,6 +2105,7 @@ def _parse_moment_replace_clauses(johto: str) -> tuple[MomentTargetClause, ...]:
 
 def _parse_table_and_moment_replace_clauses(johto: str) -> tuple[MomentTargetClause, ...]:
     clauses: list[MomentTargetClause] = []
+    table_targets_by_section = _numbered_table_targets_by_section(johto)
     for match in _TABLE_AND_MOMENT_RE.finditer(johto or ""):
         section = _norm_num_token(match.group("section"))
         if not section:
@@ -2116,7 +2117,11 @@ def _parse_table_and_moment_replace_clauses(johto: str) -> tuple[MomentTargetCla
                 moment=int(match.group("moment")),
                 op_type=OpType.REPLACE,
                 raw_text=match.group(0),
-                table_labels=_numbered_table_targets_by_section(johto).get(section, ()),
+                table_labels=(
+                    table_targets_by_section[section]
+                    if section in table_targets_by_section
+                    else ()
+                ),
             )
         )
     return tuple(clauses)
@@ -2187,7 +2192,7 @@ def _supplement_mixed_explicit_clause_ops(
             section=clause.section,
             chapter=clause.chapter,
             moment=clause.moment,
-            numbered_table_targets=clause.table_labels or table_targets_by_section.get(clause.section, ()),
+            numbered_table_targets=clause.table_labels or (table_targets_by_section[clause.section] if clause.section in table_targets_by_section else ()),
             index=index,
         )
     for idx, clause in enumerate(bare_sections):

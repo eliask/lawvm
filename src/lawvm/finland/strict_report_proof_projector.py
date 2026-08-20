@@ -884,7 +884,7 @@ def finland_strict_report_ownership_closure_report(
         graph_snapshot_hash=str(certificate.get("graph_snapshot_hash") or ""),
         phase_report_ids=mapping_str_str(certificate.get("phase_report_ids")),
         closed=bool(certificate.get("closed")),
-        failed_gates=tuple(str(item) for item in certificate.get("failed_gates", ()) or ()),
+        failed_gates=tuple(str(item) for item in (certificate["failed_gates"] if "failed_gates" in certificate else ()) or ()),
         unowned_counts=mapping_str_int(certificate.get("unowned_counts")),
         owned_counts=mapping_str_int(certificate.get("owned_counts")),
         detail=mapping_or_empty(certificate.get("detail")),

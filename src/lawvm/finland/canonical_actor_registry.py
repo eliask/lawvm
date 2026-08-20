@@ -76,8 +76,8 @@ class CanonicalActor:
     Attributes:
         canonical_id:  Stable ID, e.g. 'fi.agency.ruokavirasto'.
         show_as:       Canonical display string, e.g. 'Ruokavirasto'.
-        actor_type:    'ministry' | 'agency' | 'government_level' | 'institution'.
-        level:         'state' | 'municipal' | 'regional' | 'eu'.
+        actor_type:    "ministry | agency" | "government_level | institution".
+        level:         "state | municipal" | "regional | eu".
         lifecycle:     Ordered list of LifecyclePeriod, oldest first.
         parent_id:     canonical_id of the parent ministry/body; or None.
         akn_org_id:    AKN ontology organization ID if known, e.g.
@@ -939,7 +939,7 @@ class ActorRegistry:
           - If ambiguous: canonical_id = None, candidate_ids = all matching IDs
           - If no match:  canonical_id = None, candidate_ids = []
         """
-        candidates = self._phrase_to_ids.get(phrase, [])
+        candidates = (self._phrase_to_ids[phrase] if phrase in self._phrase_to_ids else [])
         if len(candidates) == 1:
             return candidates[0], candidates
         if len(candidates) > 1:

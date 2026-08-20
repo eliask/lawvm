@@ -445,7 +445,7 @@ def parse_named_table_row_single_clauses_with_coverage(
         for match in pattern.finditer(text):
             if not coordinated and any(
                 start <= match.start() < end
-                for start, end in coordinated_spans.get(action, ())
+                for start, end in (coordinated_spans[action] if action in coordinated_spans else ())
             ):
                 # The coordinated recognizer owns the complete target list;
                 # do not emit a duplicate first-row claim from the ordinary

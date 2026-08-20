@@ -189,7 +189,7 @@ def result_to_json(result: HeuristicCensusResult) -> dict:
         "load_bearing_ops": {
             tag: result.load_bearing_ops[tag] for tag in HEURISTIC_TAGS
         },
-        "sample_sids": {tag: result.sample_sids.get(tag, []) for tag in HEURISTIC_TAGS},
+        "sample_sids": {tag: (result.sample_sids[tag] if tag in result.sample_sids else []) for tag in HEURISTIC_TAGS},
     }
 
 
@@ -205,7 +205,7 @@ def format_report(result: HeuristicCensusResult) -> str:
             f"  {tag:<32}: {result.load_bearing_statutes[tag]:6d} statutes  "
             f"{result.load_bearing_ops[tag]:6d} ops"
         )
-        sids = result.sample_sids.get(tag, [])
+        sids = (result.sample_sids[tag] if tag in result.sample_sids else [])
         if sids:
             lines.append(f"      sample sids: {', '.join(sids[:10])}")
     lines.append("=" * 72)

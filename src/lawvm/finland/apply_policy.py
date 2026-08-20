@@ -324,7 +324,7 @@ def _resolve_unscoped_placeholder_shadowed_by_unique_substantive(
     label_norm = normalized_label_key(target_norm)
     matches = [
         _tops._as_path(path)
-        for path in state.provision_index.get(("section", label_norm), [])
+        for path in (state.provision_index[("section", label_norm)] if ("section", label_norm) in state.provision_index else [])
     ]
     if len(matches) < 2:
         return None, None
@@ -447,9 +447,7 @@ def _resolve_section_path_with_fallbacks_core(
                     reason_code=fallback_reason,
                     rung_id=RUNG_PLACEHOLDER_SHADOW_FALLBACK,
                     global_candidate_count=len(
-                        state.provision_index.get(
-                            ("section", normalized_label_key(target_norm)), []
-                        )
+                        state.provision_index[("section", normalized_label_key(target_norm))] if ("section", normalized_label_key(target_norm)) in state.provision_index else []
                     ),
                 )
 
@@ -492,7 +490,7 @@ def _resolve_section_path_with_fallbacks_core(
         global_path = _tops.find(state.ir, "section", target_norm, label_index=_idx)
         if global_path is not None:
             label_norm = normalized_label_key(target_norm)
-            n_matches = len(_idx.get(("section", label_norm), []))
+            n_matches = len(_idx[("section", label_norm)] if ("section", label_norm) in _idx else [])
             if n_matches == 1:
                 return SectionPathResolution(
                     path=_tops._as_path(global_path),
@@ -505,7 +503,7 @@ def _resolve_section_path_with_fallbacks_core(
         global_path = _tops.find(state.ir, "section", target_norm, label_index=_idx)
         if global_path is not None:
             label_norm = normalized_label_key(target_norm)
-            n_matches = len(_idx.get(("section", label_norm), []))
+            n_matches = len(_idx[("section", label_norm)] if ("section", label_norm) in _idx else [])
             if n_matches == 1:
                 global_path = _tops._as_path(global_path)
                 global_chapter = _chapter_from_section_path(global_path)
@@ -772,7 +770,7 @@ def _move_rider_origin_path(
     label_norm = normalized_label_key(lookup_scope.target_norm)
     matches = [
         _tops._as_path(path)
-        for path in state.provision_index.get(("section", label_norm), [])
+        for path in (state.provision_index[("section", label_norm)] if ("section", label_norm) in state.provision_index else [])
     ]
     if len(matches) != 1:
         return None

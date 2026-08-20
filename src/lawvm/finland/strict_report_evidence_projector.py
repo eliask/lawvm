@@ -289,10 +289,10 @@ def finland_strict_report_evidence_surface(
         "total_op_count": int(ops_summary.get("total") or 0),
         "source_pathology_count": len(source_pathology_rows),
         "source_pathology_kind_counts": dict(
-            source_pathology_summary.get("pathology_kind_counts", {})
+            source_pathology_summary["pathology_kind_counts"] if "pathology_kind_counts" in source_pathology_summary else {}
         ),
         "source_pathology_affected_phase_counts": dict(
-            source_pathology_summary.get("affected_phase_counts", {})
+            source_pathology_summary["affected_phase_counts"] if "affected_phase_counts" in source_pathology_summary else {}
         ),
         "source_pathology_execution_authorization_count": len(source_pathology_authorizations),
         "source_pathology_execution_authorization_status_counts": dict(
@@ -361,10 +361,10 @@ def finland_strict_report_evidence_surface(
         ),
         "agreement_residual_count": len(agreement_report_rows),
         "agreement_residual_family_counts": dict(
-            agreement_report_summary.get("residual_family_counts", {})
+            agreement_report_summary["residual_family_counts"] if "residual_family_counts" in agreement_report_summary else {}
         ),
         "agreement_residual_status_counts": dict(
-            agreement_report_summary.get("residual_status_counts", {})
+            agreement_report_summary["residual_status_counts"] if "residual_status_counts" in agreement_report_summary else {}
         ),
         "agreement_materialization_kind": str(
             agreement_report_summary.get("materialization_kind") or ""
@@ -374,7 +374,7 @@ def finland_strict_report_evidence_surface(
         ),
         "mutation_boundary_proof_count": len(mutation_boundary_proofs),
         "source_completeness_status_count": 1 if source_completeness_row else 0,
-        "source_completeness": source_completeness_row.get("counts", {}) if source_completeness_row else {},
+        "source_completeness": (source_completeness_row["counts"] if "counts" in source_completeness_row else {}) if source_completeness_row else {},
         "source_completeness_issue_count": len(source_completeness_issues),
         "source_completeness_issue_kind_counts": count_by_field(
             source_completeness_issues,

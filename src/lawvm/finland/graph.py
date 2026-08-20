@@ -128,7 +128,10 @@ async def build_statute_graph_fi(sid: str) -> StatuteGraph:
             )
 
     # 5. Amendment chain (statutes that amend sid)
-    amendment_chain = get_amendment_children().get(sid, [])
+    amendment_children = get_amendment_children()
+    amendment_chain = (
+        amendment_children[sid] if sid in amendment_children else []
+    )
 
     graph = StatuteGraph(
         statute_id=sid,
@@ -236,7 +239,10 @@ async def build_statute_graph_fi_lightweight(sid: str) -> StatuteGraph:
     # (above), so cite + the surface-graph lens + this builder share one source
     # of truth for the authority-basis typing. No per-builder merge here.
 
-    amendment_chain = get_amendment_children().get(sid, [])
+    amendment_children = get_amendment_children()
+    amendment_chain = (
+        amendment_children[sid] if sid in amendment_children else []
+    )
 
     return StatuteGraph(
         statute_id=sid,

@@ -839,8 +839,8 @@ class FinlandSourceCrosswalkSink:
         rows: list[FinlandSourceRevisionPhysicalOccurrence] = []
         for configured_label in self.profile.target_labels:
             label_key = _source_label_key(configured_label)
-            spans = spans_by_label.get(label_key, [])
-            nodes = nodes_by_label.get(label_key, [])
+            spans = (spans_by_label[label_key] if label_key in spans_by_label else [])
+            nodes = (nodes_by_label[label_key] if label_key in nodes_by_label else [])
             if self.scan_error:
                 rows.append(
                     _terminal_occurrence(

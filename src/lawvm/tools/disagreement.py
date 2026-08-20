@@ -112,7 +112,7 @@ def _load_bench_run(label: str) -> list[tuple[str, float]]:
         sys.exit(1)
     path = candidates[-1]
     results: list[tuple[str, float]] = []
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             sid = row["statute_id"]

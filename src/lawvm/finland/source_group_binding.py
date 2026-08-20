@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 import json
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.clause_ast import ClauseAST, RefAmend, ScopedBlock, VerbGroup
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
@@ -721,7 +722,7 @@ def bind_fi_source_groups_to_canonical_stage(
             if member.key in duplicate_source_keys:
                 group_failed = True
                 continue
-            matches = canonical_by_key.get(member.key, [])
+            matches = (canonical_by_key[member.key] if member.key in canonical_by_key else [])
             if len(matches) != 1:
                 group_failed = True
                 residuals.append(

@@ -2498,9 +2498,9 @@ class AmendmentSourceModel:
         query = SourceBodyUnitQuery(unit_kind="section", label=wanted)
         if query in self._body_section_scope_cache:
             return self._body_section_scope_cache[query]
-        scopes = self._body_inventory_index().section_scopes_by_label.get(
-            wanted,
-            frozenset(),
+        scopes_by_label = self._body_inventory_index().section_scopes_by_label
+        scopes = (
+            scopes_by_label[wanted] if wanted in scopes_by_label else frozenset()
         )
         result = next(iter(scopes)) if len(scopes) == 1 else None
         self._body_section_scope_cache[query] = result
@@ -2628,9 +2628,10 @@ class AmendmentSourceModel:
         cached = self._body_lookup_cache.get(query)
         if cached is not None:
             return cached
-        candidates = self._body_inventory_index().units_by_lookup_key.get(
-            (query.unit_kind, query.label, query.chapter, query.part),
-            (),
+        units_by_lookup_key = self._body_inventory_index().units_by_lookup_key
+        lookup_key = (query.unit_kind, query.label, query.chapter, query.part)
+        candidates = (
+            units_by_lookup_key[lookup_key] if lookup_key in units_by_lookup_key else ()
         )
         if not candidates:
             lookup_status: Literal["unique", "missing", "ambiguous"] = "missing"
@@ -2673,9 +2674,9 @@ class AmendmentSourceModel:
         """Return True when the observed body carries a section in any chapter."""
         wanted = _norm_num_token(target_norm)
         part = _norm_num_token(target_part) if target_part else None
-        return part in self._body_section_wrapper_index().section_parts_by_label.get(
-            wanted,
-            frozenset(),
+        parts_by_label = self._body_section_wrapper_index().section_parts_by_label
+        return part in (
+            parts_by_label[wanted] if wanted in parts_by_label else frozenset()
         )
 
     def body_section_wrapper_scope(
@@ -2700,9 +2701,9 @@ class AmendmentSourceModel:
         )
         if query in self._body_section_wrapper_scope_cache:
             return self._body_section_wrapper_scope_cache[query]
-        scopes = self._body_section_wrapper_index().section_scopes_by_label.get(
-            wanted,
-            frozenset(),
+        scopes_by_label = self._body_section_wrapper_index().section_scopes_by_label
+        scopes = (
+            scopes_by_label[wanted] if wanted in scopes_by_label else frozenset()
         )
         if query.target_chapter is not None:
             scopes = frozenset(
@@ -2735,9 +2736,11 @@ class AmendmentSourceModel:
         the exact section under a chapter/part; ambiguity remains unresolved.
         """
         wanted = _norm_num_token(target_norm)
-        scopes = self._operation_body_section_wrapper_index().section_scopes_by_label.get(
-            wanted,
-            frozenset(),
+        scopes_by_label = (
+            self._operation_body_section_wrapper_index().section_scopes_by_label
+        )
+        scopes = (
+            scopes_by_label[wanted] if wanted in scopes_by_label else frozenset()
         )
         if target_chapter is not None:
             wanted_chapter = _norm_num_token(target_chapter)
@@ -2768,13 +2771,10 @@ class AmendmentSourceModel:
         wanted = _norm_num_token(target_norm)
         index = self._body_section_wrapper_index()
         if target_part is None:
-            chapters = index.section_chapters_by_label.get(wanted, frozenset())
+            chapters = index.section_chapters_by_label[wanted] if wanted in index.section_chapters_by_label else frozenset()
         else:
             part = _norm_num_token(target_part)
-            chapters = index.section_chapters_by_label_part.get(
-                (wanted, part),
-                frozenset(),
-            )
+            chapters = index.section_chapters_by_label_part[wanted, part] if (wanted, part) in index.section_chapters_by_label_part else frozenset()
         if len(chapters) != 1:
             return None
         return next(iter(chapters)) or None
@@ -3390,8 +3390,8 @@ class AmendmentSourceModel:
             # FI target and the payload source unit remain independently typed.
             binding_chapter = chapter if kind != "chapter" else None
             binding_part = part if kind != "part" else None
-            heading_targets = tuple(heading_targets_by_container.get(container, ()))
-            container_targets = tuple(targets_by_container.get(container, ()))
+            heading_targets = tuple(heading_targets_by_container[container] if container in heading_targets_by_container else ())
+            container_targets = tuple(targets_by_container[container] if container in targets_by_container else ())
             if (
                 kind == "section"
                 and self.payload_tree is not None
@@ -3719,9 +3719,11 @@ class AmendmentSourceModel:
         ):
             return None
 
-        matching_units = self._coverage_units_by_payload_ref_id().get(
-            source_ref.unit_id,
-            (),
+        coverage_units_by_payload_ref_id = self._coverage_units_by_payload_ref_id()
+        matching_units = (
+            coverage_units_by_payload_ref_id[source_ref.unit_id]
+            if source_ref.unit_id in coverage_units_by_payload_ref_id
+            else ()
         )
         body_lookup = self.lookup_body_unit(
             source_ref.unit_kind,
@@ -4449,12 +4451,12 @@ class AmendmentSourceModel:
         ] = {}
         for candidate in operation_candidates:
             operation_by_key[candidate.container_key] = (
-                *operation_by_key.get(candidate.container_key, ()),
+                *(operation_by_key[candidate.container_key] if candidate.container_key in operation_by_key else ()),
                 candidate,
             )
         for candidate in payload_candidates:
             payload_by_key[candidate.container_key] = (
-                *payload_by_key.get(candidate.container_key, ()),
+                *(payload_by_key[candidate.container_key] if candidate.container_key in payload_by_key else ()),
                 candidate,
             )
         pairs = tuple(
@@ -6604,7 +6606,7 @@ class AmendmentSourceModel:
         embedded_label_witnesses = tuple(
             str(label)
             for paragraph in operation_paragraphs
-            for label in paragraph.attrs.get(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, ())
+            for label in (paragraph.attrs[FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR] if FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR in paragraph.attrs else ())
         )
         if (
             not embedded_label_witnesses
@@ -6694,10 +6696,7 @@ class AmendmentSourceModel:
                     and extra_label
                     in {
                         str(label)
-                        for label in paragraph.attrs.get(
-                            FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
-                            (),
-                        )
+                        for label in (paragraph.attrs[FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR] if FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR in paragraph.attrs else ())
                     }
                 ),
                 None,
@@ -6711,7 +6710,7 @@ class AmendmentSourceModel:
                     ),
                 )
             embedded_by_predecessor[predecessor] = (
-                *embedded_by_predecessor.get(predecessor, ()),
+                *(embedded_by_predecessor[predecessor] if predecessor in embedded_by_predecessor else ()),
                 extra_label,
             )
         if any(
@@ -6733,7 +6732,7 @@ class AmendmentSourceModel:
         ):
             payload_content = payload_by_label[label][2]
             content_text = irnode_to_text(payload_content).strip()
-            for embedded_label in embedded_by_predecessor.get(label, ()):
+            for embedded_label in (embedded_by_predecessor[label] if label in embedded_by_predecessor else ()):
                 embedded_num = payload_by_label[embedded_label][1]
                 embedded_content = irnode_to_text(payload_by_label[embedded_label][2]).strip()
                 content_text = f"{content_text} {irnode_to_text(embedded_num).strip()} {embedded_content}".strip()
@@ -8262,7 +8261,7 @@ class AmendmentSourceModel:
             )
             if not operation_anchor or operation_anchor.startswith("-"):
                 continue
-            direct = payload_by_anchor.get(operation_anchor, [])
+            direct = (payload_by_anchor[operation_anchor] if operation_anchor in payload_by_anchor else [])
             if len(direct) == 1:
                 payload_anchor = _norm_row_anchor_text(
                     str(direct[0].attrs.get("row_anchor", ""))
@@ -8280,7 +8279,7 @@ class AmendmentSourceModel:
             signature = self._row_anchor_tail_signature(paragraph, operation_anchor)
             if len(signature) < 2:
                 continue
-            candidates = payload_by_signature.get(signature, [])
+            candidates = (payload_by_signature[signature] if signature in payload_by_signature else [])
             if len(candidates) != 1:
                 continue
             payload_anchor, _payload_paragraph = candidates[0]
@@ -8331,7 +8330,7 @@ class AmendmentSourceModel:
             part=_norm_num_token(target_part) if target_part is not None else None,
         )
         index = self._operation_section_index()
-        candidates = index.get(key, ())
+        candidates = (index[key] if key in index else ())
         return candidates[0] if len(candidates) == 1 else None
 
     def _operation_section_index(
@@ -8539,7 +8538,12 @@ class AmendmentSourceModel:
             ),
             part=_norm_num_token(source_ref.part or "") if source_ref.part else None,
         )
-        matching_units = self._coverage_units_by_payload_ref_id().get(source_ref.unit_id, ())
+        coverage_units_by_payload_ref_id = self._coverage_units_by_payload_ref_id()
+        matching_units = (
+            coverage_units_by_payload_ref_id[source_ref.unit_id]
+            if source_ref.unit_id in coverage_units_by_payload_ref_id
+            else ()
+        )
         body_lookup = self.lookup_body_unit(
             source_ref.unit_kind,
             source_ref.label,

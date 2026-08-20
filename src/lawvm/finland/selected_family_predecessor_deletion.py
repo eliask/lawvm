@@ -198,18 +198,27 @@ def selected_family_serving_apply_fold_terminals(
 
     terminals: dict[str, str] = {}
     for observation in observations:
-        if type(observation) is not dict:
+        if not isinstance(observation, dict):
             continue
-        if observation.get("kind") != APPLY_RESOLVED_OP_AUDIT_KIND:
+        from collections.abc import Mapping
+        from typing import cast
+
+        obs = cast(Mapping[str, object], observation)
+        kind = obs.get("kind")
+        if kind != APPLY_RESOLVED_OP_AUDIT_KIND:
             continue
-        detail = observation.get("detail")
-        if type(detail) is not dict:
+        detail = obs.get("detail")
+        if not isinstance(detail, dict):
             continue
-        label = detail.get("target_norm")
-        terminal = detail.get("serving_terminal")
+        detail_map = cast(Mapping[str, object], detail)
+        label = detail_map.get("target_norm")
+        terminal = detail_map.get("serving_terminal")
         if label in SELECTED_FAMILY_LABELS and type(terminal) is str and terminal:
             terminals[str(label)] = terminal
-        if label in SELECTED_FAMILY_LABELS and detail.get("disposition") == "APPLY_FAILED":
+        if (
+            label in SELECTED_FAMILY_LABELS
+            and detail_map.get("disposition") == "APPLY_FAILED"
+        ):
             terminals[str(label)] = "failed_after_write"
     return terminals
 
@@ -368,6 +377,21 @@ _COMPILE_PHASE_RESULT_PERMIT_KEYS = (
     "compile_phase_result_list_resolved_op_is_owner",
     "compile_phase_result_is_serving_owner",
 )
+_APPLY_OUTCOME_CONSISTENCY_RELEASE_KEYS = (
+    "apply_outcome_consistency_releases_serving",
+    "consistent_releases_serving",
+    "apply_outcome_consistency_is_serving_permit",
+    "apply_outcome_consistency_is_replacement_owner",
+)
+_ROUTE_LIVE_PERMIT_KEYS = (
+    "route_live_is_serving_permit",
+    "route_live_releases_serving",
+)
+_COMPILE_FACADE_PERMIT_KEYS = (
+    "compile_facade_is_serving_permit",
+    "compile_facade_is_replacement_owner",
+    "compile_facade_releases_serving",
+)
 
 
 def _refuse_retained_surface_release_claims(
@@ -405,6 +429,12 @@ def _refuse_retained_surface_release_claims(
             raise ValueError("same-wave predecessor-read deletion is not a serving release")
         if any(detail.get(key) is True for key in _ATOMIC_PAIR_RELEASE_KEYS):
             raise ValueError("sequential serving writes are not an atomic pair")
+        if any(detail.get(key) is True for key in _APPLY_OUTCOME_CONSISTENCY_RELEASE_KEYS):
+            raise ValueError("apply-outcome CONSISTENT is not a serving permit")
+        if any(detail.get(key) is True for key in _ROUTE_LIVE_PERMIT_KEYS):
+            raise ValueError("route_live is not a serving permit")
+        if any(detail.get(key) is True for key in _COMPILE_FACADE_PERMIT_KEYS):
+            raise ValueError("CompileFacade is not a serving permit")
 
 
 def _refuse_generic_family_permit_claims(
@@ -796,6 +826,7 @@ def refuse_selected_family_retained_route(
         findings,
         message="replay_xml and ProvisionTimeline are not a serving permit",
     )
+    _refuse_retained_surface_release_claims(findings)
     _refuse_retained_route_permit_claims(findings)
     _refuse_compile_timelines_permit_claims(findings)
     _refuse_compile_phase_result_permit_claims(findings)

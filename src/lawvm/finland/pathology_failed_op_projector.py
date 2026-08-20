@@ -78,7 +78,7 @@ def pathology_row(
             "target_label": pathology.target_label,
             "detail": dict(pathology.detail),
         }
-    detail = pathology.get("detail", {})
+    detail = (pathology["detail"] if "detail" in pathology else {})
     return {
         "code": str(pathology.get("code") or ""),
         "message": str(pathology.get("message") or ""),

@@ -218,7 +218,7 @@ def _pending_tombstones_for(
     """
     if tombstone_groups is None:
         return []
-    pending = list(tombstone_groups.get(parent_path, ()))
+    pending = list(tombstone_groups[parent_path] if parent_path in tombstone_groups else ())
     if not pending:
         return []
     existing: set[tuple[str, str]] = set()

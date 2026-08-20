@@ -22,7 +22,7 @@ is a HIT that runs the model ZERO more times.
 """
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, UTC
 from collections.abc import Callable
 
@@ -79,7 +79,7 @@ class CachedVerdict:
 class VerdictRow:
     """The persisted, self-describing verdict provenance record — the TYPED carrier crossing the
     store seam (a named record, never a bare ``dict[str, Any]``). Its field names are exactly the
-    persisted JSON keys, so serialization is a mechanical :func:`dataclasses.asdict` round-trip."""
+    persisted JSON keys; wire shape is explicit via :meth:`to_wire`."""
 
     verdict: str
     is_witness_disagreement: bool
@@ -91,6 +91,20 @@ class VerdictRow:
     left_len: int
     right_len: int
     created_at: str
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "verdict": self.verdict,
+            "is_witness_disagreement": self.is_witness_disagreement,
+            "adjudicator_id": self.adjudicator_id,
+            "prompt_fingerprint": self.prompt_fingerprint,
+            "schema_version": self.schema_version,
+            "left_sha256": self.left_sha256,
+            "right_sha256": self.right_sha256,
+            "left_len": self.left_len,
+            "right_len": self.right_len,
+            "created_at": self.created_at,
+        }
 
 
 class PayloadVerdictStore:
@@ -116,7 +130,7 @@ class PayloadVerdictStore:
         """Persist one verdict row (deterministic sorted-keys JSON); returns the blob digest."""
         return self._fa.store(
             verdict_locator(key),
-            json.dumps(asdict(row), ensure_ascii=False, sort_keys=True).encode("utf-8"),
+            json.dumps(row.to_wire(), ensure_ascii=False, sort_keys=True).encode("utf-8"),
             storage_class="he_payload_verdict",
             metadata={
                 "verdict": row.verdict,

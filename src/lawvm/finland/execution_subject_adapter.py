@@ -43,6 +43,7 @@ import copy as _copy
 import sys
 from typing import TYPE_CHECKING, cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.canonical_intent import (
     FacetTarget,
     Insert,
@@ -75,7 +76,12 @@ from lawvm.core.promotion_chain_carriers.hashing import (
     canonical_json_hash,
     is_content_hash,
 )
-from lawvm.core.provenance import OperationSource, SourceAnchor
+from lawvm.core.provenance import (
+    COMMENCED_STATUS,
+    ENACTED_AUTHORITY,
+    OperationSource,
+    SourceAnchor,
+)
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.op_provenance import (
     ConfidenceTier,
@@ -1360,13 +1366,33 @@ _SOURCE_PROJECTED = frozenset(
     {"statute_id", "enacted", "effective", "expires", "title", "source_anchor"}
 )
 
+_RESOLVED_OP_BLOCKED_FIELD_DEFAULTS: dict[str, object] = {
+    "move_clause_target_unit_kind": None,
+    "move_clause_target_chapter": None,
+    "move_clause_target_part": None,
+    "post_repeal_item_shift_label": None,
+    "post_repeal_item_shift_effect": None,
+    "body_chapter_move_from": None,
+    "named_row_targets": (),
+    "numbered_table_targets": (),
+    "voimaantulo_repeal": False,
+    "is_temporary": False,
+    "temporal_activation": None,
+    "target_version_statute_id": None,
+}
 
-def _field_default(field: _dc.Field[object]) -> object:
-    if field.default is not _dc.MISSING:
-        return field.default
-    if field.default_factory is not _dc.MISSING:  # type: ignore[misc]
-        return field.default_factory()
-    return _dc.MISSING
+_OPERATION_SOURCE_UNPROJECTED_FIELD_DEFAULTS: tuple[tuple[str, object], ...] = (
+    ("expires_original", ""),
+    ("expiry_chain", ()),
+    ("corrected_by", ""),
+    ("commencement_source", ""),
+    ("commencement_title", ""),
+    ("authority_layer", ENACTED_AUTHORITY),
+    ("legal_status", COMMENCED_STATUS),
+    ("branch_id", ""),
+    ("scenario_id", ""),
+    ("expected_apply_count", 1),
+)
 
 
 def _is_canonical_default(value: object, default: object) -> bool:
@@ -1912,12 +1938,10 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
     # `__eq__`-lying object `== None` all forge absence. Projected non-default
     # lanes (including the separately totalized exact-empty slot carrier) are
     # validated by their owner projectors below.
-    rop_fields = {field.name: field for field in _dc.fields(rop)}
     for name, disposition in _RESOLVED_OP_DISPOSITIONS.items():
         if disposition != _BLOCKED:
             continue
-        field = rop_fields.get(name)
-        default = _field_default(field) if field is not None else _dc.MISSING
+        default = _RESOLVED_OP_BLOCKED_FIELD_DEFAULTS.get(name, _dc.MISSING)
         if default is _dc.MISSING or not _is_canonical_default(getattr(rop, name), default):
             raise _block(
                 f"ResolvedOp.{name} is not at its exact v0 canonical default (a mistyped/forged "
@@ -2035,14 +2059,10 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
             "would consult apply-request fallback dates that this execution subject "
             "does not bind"
         )
-    for field in _dc.fields(source):
-        if field.name in _SOURCE_PROJECTED or field.name == "raw_text":
-            continue
-        # TYPE-AWARE canonical-default (sol V2-rework-8 HIGH 1): a plain `!= default` admits
-        # `expected_apply_count=True` (`True == 1`) and a `__eq__`-lying non-string `title` (`== ""`).
-        if not _is_canonical_default(getattr(source, field.name), _field_default(field)):
+    for field_name, default in _OPERATION_SOURCE_UNPROJECTED_FIELD_DEFAULTS:
+        if not _is_canonical_default(getattr(source, field_name), default):
             raise _block(
-                f"OperationSource.{field.name} is non-default; unprojected timeline metadata"
+                f"OperationSource.{field_name} is non-default; unprojected timeline metadata"
             )
 
     # FI action <-> materiality parity: Replace/Insert MUST carry payload; Relabel/Move MUST

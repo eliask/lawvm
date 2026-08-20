@@ -15,6 +15,7 @@ from typing import TypedDict, cast
 
 import lxml.etree as etree
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import (
@@ -2415,10 +2416,7 @@ def _cross_act_conclusions_are_closed_benign(
             return False
         paragraphs_by_name[group_name] = paragraphs
 
-    preliminary_paragraphs = paragraphs_by_name.get(
-        "preliminaryWork",
-        (),
-    )
+    preliminary_paragraphs = (paragraphs_by_name["preliminaryWork"] if "preliminaryWork" in paragraphs_by_name else ())
     signature_paragraphs = paragraphs_by_name["signatures"]
     for paragraph in preliminary_paragraphs:
         if any(

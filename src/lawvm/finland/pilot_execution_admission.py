@@ -18,14 +18,14 @@ around this boundary.  Replace the FI-local owner only when a shared
 state-store shape has survived heterogeneous frontend falsification.
 """
 
-from dataclasses import asdict, dataclass, is_dataclass
+from dataclasses import dataclass, is_dataclass
 from enum import StrEnum
 import hashlib
 from threading import RLock
 from typing import ClassVar, TypeAlias
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
@@ -64,6 +64,15 @@ from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
+from lawvm.finland.promotion_apply_occurrence import (
+    FiFailedApplyRecord,
+    FiMigrationEventRecord,
+    FiMigrationWitnessRecord,
+)
+from lawvm.finland.replay_findings import (
+    _serialize_apply_mutation_event,
+    _serialize_mutation_accounting_result,
+)
 from lawvm.finland.pilot_repeated_shadow import (
     FiPilotDryRunTransitionVerified,
     _build_fi_pilot_shadow_request,
@@ -575,6 +584,87 @@ FiPilotLocalCommitResult: TypeAlias = (
 )
 
 
+def _fi_pilot_legal_address_wire(address: LegalAddress) -> dict[str, object]:
+    return {
+        "path": address.path,
+        "ordinals": address.ordinals,
+        "root": address.root,
+        "special": None if address.special is None else address.special.value,
+    }
+
+
+def _fi_pilot_migration_witness_wire(
+    witness: FiMigrationWitnessRecord,
+) -> dict[str, object]:
+    return {
+        "disposition": witness.disposition.value,
+        "string_map_entries": witness.string_map_entries,
+        "residual_type": witness.residual_type,
+    }
+
+
+def _fi_pilot_migration_event_wire(
+    event: FiMigrationEventRecord,
+) -> dict[str, object]:
+    return {
+        "event_id": event.event_id,
+        "kind": event.kind,
+        "from_address": _fi_pilot_legal_address_wire(event.from_address),
+        "to_address": _fi_pilot_legal_address_wire(event.to_address),
+        "effective": event.effective,
+        "source_statute": event.source_statute,
+        "witness": _fi_pilot_migration_witness_wire(event.witness),
+    }
+
+
+def _fi_pilot_failed_apply_record_wire(
+    record: FiFailedApplyRecord,
+) -> dict[str, object]:
+    return {
+        "amendment_id": record.amendment_id,
+        "description": record.description,
+        "reason": record.reason,
+        "target_section": record.target_section,
+        "target_unit_kind": record.target_unit_kind,
+        "target_chapter": record.target_chapter,
+        "target_part": record.target_part,
+        "target_subsection": record.target_subsection,
+        "target_item": record.target_item,
+        "reason_code": record.reason_code,
+        "target_statute_id": record.target_statute_id,
+    }
+
+
+def _fi_pilot_finding_wire(finding: Finding) -> dict[str, object]:
+    return {
+        "kind": finding.kind,
+        "role": finding.role,
+        "stage": finding.stage,
+        "detail": dict(finding.detail),
+        "source_statute": finding.source_statute,
+        "blocking": finding.blocking,
+    }
+
+
+def _fi_pilot_lane_item_wire(item: object) -> dict[str, object]:
+    if type(item) is FiFailedApplyRecord:
+        return _fi_pilot_failed_apply_record_wire(item)
+    if type(item) is SourcePathology:
+        return dict(item.as_detail())
+    if type(item) is ApplyMutationEvent:
+        return _serialize_apply_mutation_event(item)
+    if type(item) is Finding:
+        return _fi_pilot_finding_wire(item)
+    if type(item) is MutationAccountingResult:
+        return _serialize_mutation_accounting_result(item)
+    if type(item) is FiMigrationEventRecord:
+        return _fi_pilot_migration_event_wire(item)
+    raise TypeError(
+        "FI pilot lane wire projection requires an exact supported typed carrier: "
+        f"{type(item).__name__}"
+    )
+
+
 def _fi_pilot_typed_lane_root(
     domain: str,
     items: tuple[object, ...],
@@ -585,7 +675,7 @@ def _fi_pilot_typed_lane_root(
             raise TypeError(
                 f"{domain} entries must be exact typed dataclass carriers"
             )
-        projections.append(asdict(item))
+        projections.append(_fi_pilot_lane_item_wire(item))
     return content_address(domain, projections)  # type: ignore[arg-type]
 
 

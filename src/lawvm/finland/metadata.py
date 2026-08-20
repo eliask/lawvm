@@ -1993,7 +1993,7 @@ def _separate_commencement_witness_index_for_targets(
     if _separate_commencement_witness_index.cache_info().currsize:
         full_index = _separate_commencement_witness_index()
         return {
-            target: full_index.get(target, ())
+            target: (full_index[target] if target in full_index else ())
             for target in valid_targets
         }
 
@@ -2134,7 +2134,7 @@ def separate_commencement_law_witness(
     )
     batch = _SEPARATE_COMMENCEMENT_BATCH.get()
     if batch is not None and normalized_target is not None:
-        rows = batch.get(normalized_target, ())
+        rows = (batch[normalized_target] if normalized_target in batch else ())
     else:
         rows = _separate_commencement_witnesses_for_target(target_statute_id)
     if len(rows) != 1:
@@ -2241,7 +2241,7 @@ def separate_commencement_law_witnesses_for_targets(
     for target in normalized_targets:
         target_year = valid_target_years.get(target)
         rows: list[SeparateCommencementLawWitness] = []
-        for row in index.get(target, ()):
+        for row in (index[target] if target in index else ()):
             source_year = _statute_id_year_for_separate_commencement_scan(
                 row.commencement_statute_id
             )

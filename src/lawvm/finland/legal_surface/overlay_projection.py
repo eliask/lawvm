@@ -348,7 +348,7 @@ def _overlay_status(
 def _overlay_id(statute_id: str, node_id: str) -> str:
     """Stable sha over statute_id + node_id (survives payload improvement, since
     node_id is the graph's stable surface identity)."""
-    digest = hashlib.sha256(f"{statute_id}\x1f{node_id}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{statute_id}\x1f{node_id}".encode()).hexdigest()
     return f"fi.overlay:{digest[:32]}"
 
 
@@ -369,7 +369,7 @@ def _links_json(
     entity/resolution endpoint with no own overlay. Sorted for determinism.
     """
     links: list[dict[str, object]] = []
-    for edge in outgoing_edges_by_node.get(node_id, ()):
+    for edge in (outgoing_edges_by_node[node_id] if node_id in outgoing_edges_by_node else ()):
         target_overlay_id = overlay_id_by_node.get(edge.dst)
         link: dict[str, object] = {"rel": edge.edge_kind}
         if target_overlay_id is not None:

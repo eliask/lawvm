@@ -114,7 +114,13 @@ class _ChapterSectionIndex:
         section_norm = _norm_num_token(section_label)
         chapter_norm = _norm_num_token(chapter_label)
         part_norm = _norm_num_token(part_label) if part_label else None
-        return section_norm in self.chapter_sections_by_part.get(part_norm, {}).get(chapter_norm, set())
+        part_map = (
+            self.chapter_sections_by_part[part_norm]
+            if part_norm in self.chapter_sections_by_part
+            else {}
+        )
+        sections = part_map[chapter_norm] if chapter_norm in part_map else set()
+        return section_norm in sections
 
     def section_chapters(
         self,
@@ -124,7 +130,12 @@ class _ChapterSectionIndex:
     ) -> set[str]:
         section_norm = _norm_num_token(section_label)
         part_norm = _norm_num_token(part_label) if part_label else None
-        return set(self.section_chapters_by_part.get(part_norm, {}).get(section_norm, set()))
+        part_map = (
+            self.section_chapters_by_part[part_norm]
+            if part_norm in self.section_chapters_by_part
+            else {}
+        )
+        return set(part_map[section_norm] if section_norm in part_map else set())
 
     def has_section_in_different_chapter(
         self,
@@ -959,8 +970,8 @@ def _section_chapter_candidates_in_base_ir(
     wanted_part = _norm_num_token(part_label) if part_label else None
     index = _base_section_chapter_index(base_ir)
     if wanted_part is None:
-        return index.chapters_by_section.get(wanted_section, ())
-    return index.chapters_by_section_part.get((wanted_section, wanted_part), ())
+        return (index.chapters_by_section[wanted_section] if wanted_section in index.chapters_by_section else ())
+    return (index.chapters_by_section_part[(wanted_section, wanted_part)] if (wanted_section, wanted_part) in index.chapters_by_section_part else ())
 
 
 def _unique_substantive_section_chapter(

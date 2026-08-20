@@ -334,9 +334,9 @@ class QwenLocalBackend:
         # before the answer phase. Fall back to reasoning_content so we can still
         # attempt JSON extraction from the reasoning trace.
         if endpoint_used == "chat" and response_data:
-            choices = response_data.get("choices", [])
+            choices = (response_data["choices"] if "choices" in response_data else [])
             if choices:
-                msg = choices[0].get("message", {})
+                msg = (choices[0]["message"] if "message" in choices[0] else {})
                 raw_response = msg.get("content", "") or msg.get("reasoning_content", "")
                 model_id = response_data.get("model", self.model_name)
         elif endpoint_used == "completion" and response_data:

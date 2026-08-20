@@ -102,7 +102,7 @@ class FreeformRegion:
     """
 
     node_path: tuple[int, ...]
-    kind: str  # "math" | "verbatim"
+    kind: str  # "math | verbatim"
     reason: str  # marginalia|complex_layout|image_baked|garbled_source|ambiguous|rotated|handwritten
     bbox: BBox | None
 

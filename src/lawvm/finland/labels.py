@@ -299,7 +299,7 @@ def parse_label(raw: str, unit_kind: str) -> AnyFinlandLabel:
         # should be AlphaSequence (handled below).
         return InsertableArabic(base=base, suffix=suffix)
 
-    roman_allowed = RomanOrdinal in _LABEL_SERIES.get(unit_kind, ())
+    roman_allowed = RomanOrdinal in (_LABEL_SERIES[unit_kind] if unit_kind in _LABEL_SERIES else ())
     if roman_allowed:
         # Try Roman numeral with optional trailing token: "II A", "V", "IV"
         # (for part, division, supplement, subitem)

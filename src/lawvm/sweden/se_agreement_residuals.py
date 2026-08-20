@@ -193,17 +193,17 @@ def _stable_residual_id(
     """
     digest = hashlib.sha256()
     digest.update(b"se-replay-row-v0\x00")
-    digest.update(f"sfs={amending_sfs_id}".encode("utf-8"))
+    digest.update(f"sfs={amending_sfs_id}".encode())
     digest.update(b"\x00")
-    digest.update(f"base={base_sfs_id}".encode("utf-8"))
+    digest.update(f"base={base_sfs_id}".encode())
     digest.update(b"\x00")
-    digest.update(f"section={section_label}".encode("utf-8"))
+    digest.update(f"section={section_label}".encode())
     digest.update(b"\x00")
-    digest.update(f"classification={classification}".encode("utf-8"))
+    digest.update(f"classification={classification}".encode())
     digest.update(b"\x00")
-    digest.update(f"replay_head={_text_head(replay_text_head)}".encode("utf-8"))
+    digest.update(f"replay_head={_text_head(replay_text_head)}".encode())
     digest.update(b"\x00")
-    digest.update(f"oracle_head={_text_head(oracle_text_head)}".encode("utf-8"))
+    digest.update(f"oracle_head={_text_head(oracle_text_head)}".encode())
     # ``sha256:<hex>`` form mirrors the substrate's leaf-hash string form so a
     # checker that loads residuals sees the standard content-addressed-prefix.
     return f"sha256:{digest.hexdigest()}"

@@ -350,7 +350,7 @@ def _find_existing_chapter_path(
         )
         if part_path is not None:
             chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
-            for chapter_path in state.provision_index.get(chapter_key, []):
+            for chapter_path in (state.provision_index[chapter_key] if chapter_key in state.provision_index else []):
                 if len(chapter_path) > len(part_path) and chapter_path[: len(part_path)] == part_path:
                     return tuple(chapter_path)
         # The part-scoped lookup missed. Before seeding a duplicate, treat a
@@ -378,7 +378,7 @@ def state_has_scoped_chapter(
         return any(
             len(chapter_path) > len(part_path)
             and chapter_path[: len(part_path)] == part_path
-            for chapter_path in state.provision_index.get(chapter_key, [])
+            for chapter_path in (state.provision_index[chapter_key] if chapter_key in state.provision_index else [])
         )
     return state.find("chapter", chapter_label) is not None
 
@@ -567,7 +567,7 @@ def _find_unique_section_path_outside_chapter(
 ) -> TreePath | None:
     matches = [
         tuple(path)
-        for path in state.provision_index.get(("section", _tops.normalized_label_key(section_label)), [])
+        for path in (state.provision_index[("section", _tops.normalized_label_key(section_label))] if ("section", _tops.normalized_label_key(section_label)) in state.provision_index else [])
     ]
     filtered: list[TreePath] = []
     for path in matches:

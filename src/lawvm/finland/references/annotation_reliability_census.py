@@ -344,7 +344,7 @@ _AKN_GOLD = 'xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"'
 def _gold_statute(body_inner: str) -> bytes:
     return (
         f"<akomaNtoso {_AKN_GOLD}><act><body>{body_inner}</body></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _gold_section(num: str, p_inner: str) -> str:

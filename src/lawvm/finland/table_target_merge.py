@@ -33,7 +33,7 @@ class NumberedTableMergeResult:
 
 
 def _with_table_merge_rule(node: IRNode, extra_rules: tuple[str, ...] = ()) -> IRNode:
-    existing = node.attrs.get(_PAYLOAD_NORMALIZATION_RULE_ATTR, ())
+    existing = (node.attrs[_PAYLOAD_NORMALIZATION_RULE_ATTR] if _PAYLOAD_NORMALIZATION_RULE_ATTR in node.attrs else ())
     rules = tuple(existing) if isinstance(existing, tuple) else ((str(existing),) if existing else ())
     return IRNode(
         kind=node.kind,

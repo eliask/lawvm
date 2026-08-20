@@ -346,7 +346,7 @@ def _materialization_root_move_paths(
         return ()
     if normalized_label_key(payload_label) != normalized_label_key(target_norm):
         return ()
-    matches = state.provision_index.get(("section", normalized_label_key(target_norm)), [])
+    matches = (state.provision_index[("section", normalized_label_key(target_norm))] if ("section", normalized_label_key(target_norm)) in state.provision_index else [])
     root_matches = [
         _tops._as_path(path)
         for path in matches

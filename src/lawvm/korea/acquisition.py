@@ -169,7 +169,7 @@ class UrllibKoreanTransport:
             chunks.extend(
                 (
                     f"--{boundary}\r\n".encode("ascii"),
-                    f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8"),
+                    f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode(),
                     value.encode("utf-8"),
                     b"\r\n",
                 )

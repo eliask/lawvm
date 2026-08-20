@@ -189,7 +189,7 @@ def _write_golden(
     corpus_hash = hashlib.sha1(
         "\n".join(f"{r.sid}:{r.fp}" for r in rows).encode("utf-8")
     ).hexdigest()
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(
             json.dumps(
                 {
@@ -217,7 +217,7 @@ def _write_golden(
 
 def _read_golden(path: str) -> dict[str, dict]:
     rows: dict[str, dict] = {}
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             obj = json.loads(line)
             if "_meta" in obj:

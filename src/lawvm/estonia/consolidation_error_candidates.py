@@ -84,7 +84,7 @@ class ConsolidationErrorCandidate:
     oracle_id: str
     address: str
     divergence_type: str
-    tier: str  # "strong" | "triage"
+    tier: str  # "strong | triage"
     residual_bucket: str
     residual_evidence: str | None
     witness_rule_id: str | None

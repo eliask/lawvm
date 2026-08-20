@@ -2,7 +2,7 @@
 import hashlib
 import json
 from datetime import datetime, UTC
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -36,6 +36,19 @@ class NOAmendmentIndexEntry:
     base_ids: tuple[str, ...] = ()
     n_ops: int = 0
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_id": self.source_id,
+            "archive": self.archive,
+            "member_name": self.member_name,
+            "effective_status": self.effective_status,
+            "effective_date": self.effective_date,
+            "raw_date_in_force": self.raw_date_in_force,
+            "title": self.title,
+            "base_ids": list(self.base_ids),
+            "n_ops": self.n_ops,
+        }
+
 
 @dataclass
 class NOAmendmentIndex:
@@ -54,7 +67,7 @@ class NOAmendmentIndex:
             "generated_at_utc": self.generated_at_utc,
             "archive_names": list(self.archive_names),
             "archive_metadata": self.archive_metadata,
-            "entries": [asdict(entry) for entry in self.entries],
+            "entries": [entry.to_dict() for entry in self.entries],
             "diagnostics": list(self.diagnostics),
         }
 

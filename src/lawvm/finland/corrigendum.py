@@ -85,6 +85,7 @@ import Levenshtein
 from lxml import etree
 import yaml
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
@@ -2518,7 +2519,7 @@ class CorrigendumPatchTable:
                 compatible_types = {corr_type}
             wrong_compact = "".join(wrong_norm.split())
             correct_compact = "".join(correct_norm.split())
-            for kept_corr_type, kept_wrong_norm, kept_correct_norm in _kept_text_pairs.get(amendment_id, []):
+            for kept_corr_type, kept_wrong_norm, kept_correct_norm in (_kept_text_pairs[amendment_id] if amendment_id in _kept_text_pairs else []):
                 if "::" in kept_corr_type:
                     kept_corr_type = kept_corr_type.split("::", 1)[0]
                 if kept_corr_type not in compatible_types:
@@ -2569,7 +2570,7 @@ class CorrigendumPatchTable:
                 _near_duplicate_ratio_cache[key] = ratio
                 return ratio
 
-            for kept in _kept_location_variants.get((amendment_id, norm_location), ()):
+            for kept in (_kept_location_variants[(amendment_id, norm_location)] if (amendment_id, norm_location) in _kept_location_variants else ()):
                 kept_wrong_compact = kept.wrong_compact
                 kept_correct_compact = kept.correct_compact
                 if not (
@@ -2593,7 +2594,7 @@ class CorrigendumPatchTable:
                 compatible_types = _STATUTE_BODY_TYPES | {"body_text"}
             else:
                 compatible_types = {corr_type}
-            for kept_corr_type, kept_wrong_norm, kept_correct_norm in _kept_text_pairs.get(amendment_id, []):
+            for kept_corr_type, kept_wrong_norm, kept_correct_norm in (_kept_text_pairs[amendment_id] if amendment_id in _kept_text_pairs else []):
                 if "::" in kept_corr_type:
                     kept_corr_type = kept_corr_type.split("::", 1)[0]
                 if kept_corr_type not in compatible_types:

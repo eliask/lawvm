@@ -337,7 +337,7 @@ def _same_source_later_applied_replace_shadow(
     apply_audits_by_source: Mapping[str, list[dict[str, object]]],
 ) -> dict[str, object] | None:
     source = gap.source_statute or ""
-    audits = apply_audits_by_source.get(source, [])
+    audits = (apply_audits_by_source[source] if source in apply_audits_by_source else [])
     if not audits:
         return None
     gap_detail = gap.detail

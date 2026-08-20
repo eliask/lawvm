@@ -979,7 +979,7 @@ def _collapse_redundant_statute_only(keys: set[str]) -> set[str]:
     precise_prefixes = {
         parts[0] + "/" + parts[1]
         for k in keys
-        if len((parts := k.split("/"))) >= 3 and parts[0].isdigit() and parts[1].isdigit()
+        if len(parts := k.split("/")) >= 3 and parts[0].isdigit() and parts[1].isdigit()
     }
     redundant = statute_only & precise_prefixes
     return keys - redundant
@@ -997,4 +997,4 @@ def full_oracle_reference_keys(
     """
     if not isinstance(ctx, _FullOracleContext):
         return set()
-    return set(ctx.by_segment.get(unit_text, set()))
+    return set(ctx.by_segment[unit_text] if unit_text in ctx.by_segment else set())

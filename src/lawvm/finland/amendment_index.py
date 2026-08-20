@@ -254,7 +254,7 @@ def _extract_explicit_cross_statute_vts_parents(
                 )
                 if issue_date is None:
                     continue
-                for candidate in parent_title_date_candidates.get(issue_date, ()):
+                for candidate in (parent_title_date_candidates[issue_date] if issue_date in parent_title_date_candidates else ()):
                     if candidate.statute_id != amendment_id:
                         dated_parent_candidates.setdefault(candidate.statute_id, candidate)
 
@@ -540,7 +540,7 @@ def build_amendment_index(
             )
             johtolause_cited_cache[amend_id] = cited
         if _johtolause_contradicts_parent(
-            cited, parent_id, candidate_parents_by_amend.get(amend_id, set())
+            cited, parent_id, (candidate_parents_by_amend[amend_id] if amend_id in candidate_parents_by_amend else set())
         ):
             _append_amendment_index_diagnostic(
                 diagnostics_out,
@@ -726,7 +726,7 @@ def _fingerprints_equivalent(
 
 def _read_csv_header(csv_path: Path) -> list[str]:
     try:
-        with open(csv_path, "r", encoding="utf-8") as f:
+        with open(csv_path, encoding="utf-8") as f:
             return next(csv.reader(f), [])
     except (OSError, StopIteration, csv.Error):
         return []
@@ -925,7 +925,7 @@ def _get_amendment_mappings_for_source_key(
     ensure_amendment_index(cs=None, csv_path=csv_path)
     children_by_parent: dict[str, list[str]] = {}
     child_edges_by_parent: dict[str, list[tuple[str, str]]] = {}
-    with open(csv_path, "r", encoding="utf-8") as f:
+    with open(csv_path, encoding="utf-8") as f:
         for row in csv.reader(f):
             if len(row) < 2 or row[0] == "amendment_id":
                 continue

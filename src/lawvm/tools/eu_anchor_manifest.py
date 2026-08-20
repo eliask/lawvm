@@ -767,7 +767,7 @@ class EUAmendmentEdgeRef:
     """
 
     celex: str
-    relation_kind: str  # "amends" | "corrects"
+    relation_kind: str  # "amends | corrects"
     entry_into_force: str = ""
     date_of_application: str = ""
 

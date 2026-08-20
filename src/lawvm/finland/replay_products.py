@@ -1879,7 +1879,7 @@ def _prove_vts_repeal_placeholder_projections(
             continue
         matching = tuple(
             operation
-            for operation in repeal_ops_by_address.get(tombstone.address, ())
+            for operation in (repeal_ops_by_address[tombstone.address] if tombstone.address in repeal_ops_by_address else ())
             if operation.source is not None
             and operation.source.statute_id == tombstone.source_statute
             and operation.source.effective == tombstone.effective

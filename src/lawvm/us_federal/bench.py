@@ -88,7 +88,7 @@ def _get_classification_index() -> Any:
         return None
     import json
     from lawvm.us_federal.classification_tables import ClassificationEntry, ClassificationIndex
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     entries = [ClassificationEntry(**e) for e in data["entries"]]
     _CLASSIFICATION_INDEX = ClassificationIndex(entries)

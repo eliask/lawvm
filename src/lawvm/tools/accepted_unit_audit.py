@@ -320,7 +320,7 @@ def _selection_rank(seed: int, claim_id: str) -> str:
     the input units and stable across runs; a different seed re-draws.
     """
     return hashlib.blake2b(
-        f"{seed}\x00{claim_id}".encode("utf-8"), digest_size=16
+        f"{seed}\x00{claim_id}".encode(), digest_size=16
     ).hexdigest()
 
 

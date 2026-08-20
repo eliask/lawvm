@@ -15389,6 +15389,27 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
 
     _add_viewer_arguments(export_viewer_p)
 
+    # --- generate-viewer-finding-catalog ---
+    from pathlib import Path as _ViewerCatalogPath
+
+    generate_finding_catalog_p = sub.add_parser(
+        "generate-viewer-finding-catalog",
+        parents=_P,
+        help="regenerate viewer/finding-catalog.js from FINDING_REGISTRY",
+        description=(
+            "Project the governed finding registry into the static JS catalog "
+            "consumed by the statute-timeline viewer. Explanation-only; grants "
+            "no replay or publication authority."
+        ),
+    )
+    generate_finding_catalog_p.add_argument(
+        "--output",
+        type=_ViewerCatalogPath,
+        default=None,
+        metavar="PATH",
+        help="optional output path (default: viewer/finding-catalog.js)",
+    )
+
     # --- export-markdown-git ---
     export_md_git_p = sub.add_parser(
         "export-markdown-git",
@@ -16090,6 +16111,7 @@ def _main_impl() -> None:
         "export-statute-family-db",
         "export-regime-history",
         "export-viewer-corpus",
+        "generate-viewer-finding-catalog",
         "export-markdown-git",
         "certificate-bundle",
         "pack-work",
@@ -17865,6 +17887,12 @@ def _main_impl() -> None:
 
         export_viewer_corpus_main(args)
 
+    elif args.command == "generate-viewer-finding-catalog":
+        from lawvm.tools.viewer_finding_catalog import write_viewer_finding_catalog_js
+
+        written = write_viewer_finding_catalog_js(args.output)
+        print(f"wrote {written}")
+
     elif args.command == "export-markdown-git":
         from lawvm.tools.export_markdown_git import main as export_markdown_git_main
 
@@ -18226,7 +18254,7 @@ def _main_impl() -> None:
                     from lawvm.us_federal.classification_tables import (
                         ClassificationEntry, ClassificationIndex,
                     )
-                    with open(_cls_path) as _f:
+                    with open(_cls_path, encoding="utf-8") as _f:
                         _cls_data = json.load(_f)
                     _cls_entries = [ClassificationEntry(**e) for e in _cls_data["entries"]]
                     _cls_index = ClassificationIndex(_cls_entries)
@@ -18415,7 +18443,7 @@ def main() -> None:
         # close stdout early.  Do not turn that consumer choice into a Python
         # traceback; redirect final interpreter flushes away from the closed fd.
         try:
-            sys.stdout = open(os.devnull, "w")
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")
         except OSError:
             pass
 

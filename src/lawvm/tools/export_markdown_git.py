@@ -793,7 +793,7 @@ def iter_fast_import_stream(commits: Iterable[FastImportCommit]) -> Iterator[byt
         yield _data_record(_ensure_lf(commit.message).encode("utf-8"))
         yield b"deleteall\n"
         for path, mark in marks_by_path.items():
-            yield f"M 100644 :{mark} {path}\n".encode("utf-8")
+            yield f"M 100644 :{mark} {path}\n".encode()
         yield f"reset refs/tags/as-of/{commit.effective_date}\n".encode("ascii")
         yield f"from :{commit_mark}\n".encode("ascii")
     if latest_commit_mark:
@@ -948,9 +948,9 @@ def iter_spooled_fast_import_stream(
         latest_commit_mark = commit_mark
         for path in sorted(delete_paths - set(marks_by_path)):
             _validate_fast_import_path(path)
-            yield f"D {path}\n".encode("utf-8")
+            yield f"D {path}\n".encode()
         for path, mark in marks_by_path.items():
-            yield f"M 100644 :{mark} {path}\n".encode("utf-8")
+            yield f"M 100644 :{mark} {path}\n".encode()
         previous_index_paths = current_index_paths
         previous_statute_paths = current_statute_paths
         yield f"reset refs/tags/as-of/{effective_date}\n".encode("ascii")

@@ -661,7 +661,7 @@ def analyze_coverage(
             continue
         # Chapter-free body unit covered by an unambiguous same-label,
         # chapter-qualified claim (chapter came from parent-tree resolution).
-        if not unit.parent_label and len(chapters_by_bare_claim.get(label_only_id, ())) == 1:
+        if not unit.parent_label and len(chapters_by_bare_claim[label_only_id] if label_only_id in chapters_by_bare_claim else ()) == 1:
             continue
 
         # Unit is unclaimed — classify disposition

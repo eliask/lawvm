@@ -10,6 +10,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace as dc_replace
 from typing import Literal
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core import tree_ops as _tops
 from lawvm.core.temporal import (
     TemporalEvent,
@@ -161,8 +162,8 @@ def _rewrite_lo_op_source_expiry(
         if chapter_section_map is not None:
             chap_label = next((v for k, v in reversed(target_path) if k == "chapter"), None)
             chap_label_norm = chap_label.lower() if chap_label else None
-            global_secs = chapter_section_map.get(None, set())
-            chap_secs = chapter_section_map.get(chap_label_norm, set()) if chap_label_norm else set()
+            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
+            chap_secs = (chapter_section_map[chap_label_norm] if chap_label_norm in chapter_section_map else set()) if chap_label_norm else set()
             if sec_label.lower() not in (global_secs | chap_secs):
                 continue
         lo_ops_out[i] = dc_replace(lo, source=dc_replace(src, expires=expiry_iso))
@@ -325,8 +326,8 @@ def _rewrite_lo_op_source_effective(
             sec_label = next((v for k, v in reversed(target_path) if k == "section"), "")
             chap_label = next((v for k, v in reversed(target_path) if k == "chapter"), None)
             chap_label_norm = chap_label.lower() if chap_label else None
-            global_secs = chapter_section_map.get(None, set())
-            chap_secs = chapter_section_map.get(chap_label_norm, set()) if chap_label_norm else set()
+            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
+            chap_secs = (chapter_section_map[chap_label_norm] if chap_label_norm in chapter_section_map else set()) if chap_label_norm else set()
             if sec_label.lower() not in (global_secs | chap_secs):
                 continue
         lo_ops_out[i] = dc_replace(
@@ -367,8 +368,8 @@ def _rewrite_lo_op_group_id(
             sec_label = next((v for k, v in reversed(target_path) if k == "section"), "")
             chap_label = next((v for k, v in reversed(target_path) if k == "chapter"), None)
             chap_label_norm = chap_label.lower() if chap_label else None
-            global_secs = chapter_section_map.get(None, set())
-            chap_secs = chapter_section_map.get(chap_label_norm, set()) if chap_label_norm else set()
+            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
+            chap_secs = (chapter_section_map[chap_label_norm] if chap_label_norm in chapter_section_map else set()) if chap_label_norm else set()
             if sec_label.lower() not in (global_secs | chap_secs):
                 continue
         lo_ops_out[i] = dc_replace(lo, group_id=new_group_id)
@@ -683,8 +684,8 @@ def _rewrite_compiled_op_activation_rule_effective(
         if chapter_section_map is not None:
             sec_label = str(op.get("target_norm") or "").lower()
             chap_label_raw = str(op.get("target_chapter") or "").strip().lower() or None
-            global_secs = chapter_section_map.get(None, set())
-            chap_secs = chapter_section_map.get(chap_label_raw, set()) if chap_label_raw else set()
+            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
+            chap_secs = (chapter_section_map[chap_label_raw] if chap_label_raw in chapter_section_map else set()) if chap_label_raw else set()
             if sec_label not in (global_secs | chap_secs):
                 continue
         op["activation_rule"] = {
@@ -861,8 +862,8 @@ def _rewrite_temporal_event_expiry(
             return False
         if chapter_section_map is None:
             return True
-        global_secs = chapter_section_map.get(None, set())
-        chapter_secs = chapter_section_map.get(chapter_label, set()) if chapter_label else set()
+        global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
+        chapter_secs = (chapter_section_map[chapter_label] if chapter_label in chapter_section_map else set()) if chapter_label else set()
         return section_label in (global_secs | chapter_secs)
 
     for i, event in enumerate(temporal_events):
@@ -921,8 +922,8 @@ def _clear_temporal_event_expiry(
         if section_label not in section_labels:
             continue
         if chapter_section_map is not None:
-            global_secs = chapter_section_map.get(None, set())
-            chapter_secs = chapter_section_map.get(chapter_label, set()) if chapter_label else set()
+            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
+            chapter_secs = (chapter_section_map[chapter_label] if chapter_label in chapter_section_map else set()) if chapter_label else set()
             if section_label not in (global_secs | chapter_secs):
                 continue
         if not event.expires and not source.expires:

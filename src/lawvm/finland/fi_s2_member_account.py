@@ -13,6 +13,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.clause_ast import ClauseAST, ClauseNode, RefAmend, ScopedBlock, VerbGroup
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath
@@ -2010,7 +2011,7 @@ def build_fi_s2_member_slot_scope_account(
         source_by_key.items(),
         key=lambda item: tuple(member.member_id for member in item[1]),
     ):
-        canonical_rows = canonical_by_key.get(key, [])
+        canonical_rows = (canonical_by_key[key] if key in canonical_by_key else [])
         if len(source_rows) == 1 and len(canonical_rows) == 1:
             source_member = source_rows[0]
             canonical_member = canonical_rows[0]
@@ -2063,7 +2064,7 @@ def build_fi_s2_member_slot_scope_account(
         canonical_by_key.items(),
         key=lambda item: tuple(member.member_id for member in item[1]),
     ):
-        source_rows = source_by_key.get(key, [])
+        source_rows = (source_by_key[key] if key in source_by_key else [])
         if len(source_rows) == 1 and len(canonical_rows) == 1:
             continue
         for canonical_member in canonical_rows:

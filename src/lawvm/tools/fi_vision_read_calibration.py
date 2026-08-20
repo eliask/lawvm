@@ -120,7 +120,7 @@ class GTItem:
 
     he_id: str
     page_index: int
-    kind: str  # "line" | "band" | "page"
+    kind: str  # "line | band" | "page"
     bbox: BBox | None  # None ⇒ whole page
     text: str
     lines: tuple[PageTextLine, ...]  # constituent lines (for reflow/aspect geometry)
@@ -635,7 +635,7 @@ class Config:
     """One grid cell — a full render+read+mechanism specification (one axis varied)."""
 
     name: str
-    variable: str  # which axis this cell isolates ("scale" | "crop" | "aspect" | ...)
+    variable: str  # which axis this cell isolates ("scale | crop" | "aspect" | ...)
     scale: float = 3.0
     crop: str = "single_line"
     aspect: str = "thin_strip_as_is"  # thin_strip_as_is|pad_to_square|reflow_k{2,3,4}_g{0,8}|overlap_{n}

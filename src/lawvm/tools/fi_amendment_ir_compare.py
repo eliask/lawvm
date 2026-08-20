@@ -1141,9 +1141,9 @@ class CompareResult:
 
     sid: str
     lang: str
-    compare_status: str  # "compared" | "xml_frame_only" | "pdf_annex_only" |
-    # "pdf_language_mismatch" | "appendix_only" | "pdf_read_empty" |
-    # "pdf_johtolause_unparsed" | "garble_suspect" | "error"  (johtolause_unparsed,
+    compare_status: str  # "compared | xml_frame_only" | "pdf_annex_only" |
+    # "pdf_language_mismatch | appendix_only" | "pdf_read_empty" |
+    # "pdf_johtolause_unparsed | garble_suspect" | "error"  (johtolause_unparsed,
     # read_empty, garble_suspect + error are non-benign pathologies surfaced for
     # adjudication / vision escalation, NOT clean benign strata)
     divergences: tuple[OpDivergence, ...]

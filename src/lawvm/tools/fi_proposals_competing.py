@@ -96,7 +96,7 @@ def run_fi_proposals_competing(
     data_dir:
         Directory containing fi_he_corpus.parquet + fi_he_law_refs.parquet.
     output_format:
-        'table' | 'json' | 'jsonl' | 'csv'.
+        "table | json" | "jsonl | csv".
     jurisdiction:
         Must be 'fi'.
     """

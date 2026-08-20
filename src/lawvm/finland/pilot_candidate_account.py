@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, TypeAlias, cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.candidate_set_coverage import (
     CANDIDATE_SET_COMPLETE,
     CandidateSetCoverage,

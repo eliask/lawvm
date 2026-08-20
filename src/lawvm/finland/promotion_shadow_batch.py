@@ -1038,15 +1038,17 @@ def _validate_bindings(
                         "atomic-group nominal target would rekey a distinct "
                         "live FI section slot"
                     )
-                live_label_paths = request.starting_state.provision_index.get(
-                    (
+                live_label_paths = (request.starting_state.provision_index[(
                         "section",
                         normalized_label_key(
                             target_equivalence.normalized_legal_path[-1][1]
                         ),
-                    ),
-                    (),
-                )
+                    )] if (
+                        "section",
+                        normalized_label_key(
+                            target_equivalence.normalized_legal_path[-1][1]
+                        ),
+                    ) in request.starting_state.provision_index else ())
                 if len(live_label_paths) != 1:
                     raise ValueError(
                         "atomic-group target label is not unique in the live "

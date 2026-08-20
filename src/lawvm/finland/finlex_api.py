@@ -298,7 +298,7 @@ def list_changed_since(
 
     Returns list of dicts with keys:
         akn_uri:     full fetch URL
-        status:      "MODIFIED" | "ADDED" | "DELETED"
+        status:      "MODIFIED | ADDED" | "DELETED"
         year:        str (parsed from URI)
         num:         str (parsed from URI)
         lang:        str (e.g. "fin")

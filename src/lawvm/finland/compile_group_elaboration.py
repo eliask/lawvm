@@ -522,7 +522,7 @@ def _payload_normalization_observation_rows(
         return rows
 
     def walk(node: IRNode, path: tuple[str, ...]) -> None:
-        raw_rules = node.attrs.get(_PAYLOAD_NORMALIZATION_RULE_ATTR, ())
+        raw_rules = (node.attrs[_PAYLOAD_NORMALIZATION_RULE_ATTR] if _PAYLOAD_NORMALIZATION_RULE_ATTR in node.attrs else ())
         rules = tuple(raw_rules) if isinstance(raw_rules, tuple) else ((str(raw_rules),) if raw_rules else ())
         for rule in rules:
             if not rule:

@@ -545,10 +545,7 @@ def _apply_uncovered_kumotaan_typed(
                 continue
             candidate_paths = tuple(
                 dict.fromkeys(
-                    state.provision_index.get(
-                        (node_kind, normalized_label_key(label)),
-                        (),
-                    )
+                    state.provision_index[(node_kind, normalized_label_key(label))] if (node_kind, normalized_label_key(label)) in state.provision_index else ()
                 )
             )
             existing_path = (

@@ -10,6 +10,7 @@ mutation.
 from dataclasses import dataclass
 from typing import cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,

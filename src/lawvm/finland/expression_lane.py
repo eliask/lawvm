@@ -688,11 +688,11 @@ def _project_payload_subsection_boundaries(
     missing_shell_labels: list[str] = []
     missing_shell_eids: list[str] = []
     for label, operation_matches in operation_sections.items():
-        payload_matches = payload_sections.get(label, [])
+        payload_matches = (payload_sections[label] if label in payload_sections else [])
         if len(operation_matches) != 1 or len(payload_matches) != 1:
             continue
         operation_section = operation_matches[0]
-        payload_section = projected_sections.get(label, ())
+        payload_section = (projected_sections[label] if label in projected_sections else ())
         if len(payload_section) != 1:
             continue
         payload_section = payload_section[0]
@@ -1584,7 +1584,7 @@ class FinlandExpressionLane:
         for chapter_label, operation_sections in sorted(
             operation_chapter_sections.items(), key=lambda item: _norm_num_token(item[0])
         ):
-            parts = operation_chapter_parts.get(chapter_label, set())
+            parts = (operation_chapter_parts[chapter_label] if chapter_label in operation_chapter_parts else set())
             if len(parts) != 1:
                 continue
             part_label = next(iter(parts)) or None
@@ -1603,7 +1603,7 @@ class FinlandExpressionLane:
             if not missing_sections:
                 continue
             operation_heading_next_sections = (
-                operation_chapter_cross_heading_next_sections.get(chapter_label, ())
+                operation_chapter_cross_heading_next_sections[chapter_label] if chapter_label in operation_chapter_cross_heading_next_sections else ()
             )
             for parent in tuple(projected_body.iter()):
                 if parent is target_chapter or _local_name(parent) not in {
@@ -1618,7 +1618,7 @@ class FinlandExpressionLane:
                     for index, child in enumerate(children)
                     if _local_name(child) == "section"
                     and _section_label(child) in missing_sections
-                    and operation_section_chapters.get(_section_label(child), set())
+                    and (operation_section_chapters[_section_label(child)] if _section_label(child) in operation_section_chapters else set())
                     == {chapter_label}
                 ]
                 if not candidate_indices:
@@ -1647,7 +1647,7 @@ class FinlandExpressionLane:
                         if (
                             not label
                             or label not in missing_sections
-                            or operation_section_chapters.get(label, set())
+                            or (operation_section_chapters[label] if label in operation_section_chapters else set())
                             != {chapter_label}
                         ):
                             valid_span = False

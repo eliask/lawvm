@@ -232,7 +232,7 @@ class DuplicateDefinitionLintPass:
         index = _index(graph)
         lints: list[SurfaceLint] = []
         for entity_id, entity in _entities(index):
-            binding_ids = sorted(set(index.entity_in_bindings.get(entity_id, [])))
+            binding_ids = sorted(set(index.entity_in_bindings[entity_id] if entity_id in index.entity_in_bindings else []))
             if len(binding_ids) <= 1:
                 continue
             term = _term_of(entity)
@@ -277,7 +277,7 @@ class UsedBeforeDefinitionLintPass:
             use_ref = use.source_ref
             if use_ref is None:
                 continue
-            for binding_id in index.use_out_bindings.get(use_id, []):
+            for binding_id in (index.use_out_bindings[use_id] if use_id in index.use_out_bindings else []):
                 binding = index.nodes.get(binding_id)
                 if binding is None or binding.source_ref is None:
                     continue

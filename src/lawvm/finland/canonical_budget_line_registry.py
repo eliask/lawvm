@@ -259,8 +259,8 @@ class BudgetLineRegistry:
           - If ambiguous: canonical_id = None, lines = all matching lines
           - If no match:  canonical_id = None, lines = []
         """
-        year_map = self._code_to_lines.get(year, {})
-        candidates = year_map.get(momentti_code, [])
+        year_map = (self._code_to_lines[year] if year in self._code_to_lines else {})
+        candidates = (year_map[momentti_code] if momentti_code in year_map else [])
         if len(candidates) == 1:
             return candidates[0].canonical_id, candidates
         if len(candidates) > 1:
@@ -296,7 +296,7 @@ class BudgetLineRegistry:
             else:
                 # Find the year this successor is active in
                 for check_year in sorted(self._id_to_line.keys()):
-                    if check_year > current_year and successor in self._id_to_line.get(check_year, {}):
+                    if check_year > current_year and successor in (self._id_to_line[check_year] if check_year in self._id_to_line else {}):
                         return successor, check_year
                 # Successor referenced but not in any later year's registry
                 break
@@ -304,7 +304,7 @@ class BudgetLineRegistry:
 
     def get_line(self, canonical_id: str, year: int) -> BudgetLine | None:
         """Get a BudgetLine by canonical_id for a specific year."""
-        return self._id_to_line.get(year, {}).get(canonical_id)
+        return (self._id_to_line[year] if year in self._id_to_line else {}).get(canonical_id)
 
     def get_line_any_year(self, canonical_id: str) -> BudgetLine | None:
         """Get a BudgetLine by canonical_id from any available year."""
@@ -320,7 +320,7 @@ class BudgetLineRegistry:
 
     def all_lines_for_year(self, year: int) -> list[BudgetLine]:
         """Return all budget lines for a given year."""
-        return list(self._lines_by_year.get(year, []))
+        return list(self._lines_by_year[year] if year in self._lines_by_year else [])
 
     def nearest_year(self, target_year: int) -> int | None:
         """Return the available year nearest to target_year.

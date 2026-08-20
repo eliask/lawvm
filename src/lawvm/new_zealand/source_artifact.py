@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.new_zealand.source_tree import (
     NZAmendInstruction,
     NZHistoryWitness,

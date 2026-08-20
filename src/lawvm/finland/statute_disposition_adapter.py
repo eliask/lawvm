@@ -146,7 +146,7 @@ def lower_reference_sections(xml_bytes: bytes) -> tuple[Occurrence, ...]:
         if not label:
             continue
         body = serialize_section_body_text(sec)
-        digest = hashlib.sha256(f"{label}\x00{body}".encode("utf-8")).hexdigest()[:16]
+        digest = hashlib.sha256(f"{label}\x00{body}".encode()).hexdigest()[:16]
         out.append(
             Occurrence(
                 side="reference",

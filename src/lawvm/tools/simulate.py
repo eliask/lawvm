@@ -546,7 +546,7 @@ def simulate_branch(
     as_of:
         Simulated date ISO string (default: proposed_voimaantulo or today).
     diff_from:
-        Baseline: 'current' | 'baseline' | YYYY-MM-DD.
+        Baseline: "current | baseline" | YYYY-MM-DD.
     detect_broken_refs:
         Flag refs in other statutes that would break.
     detect_actor_changes:

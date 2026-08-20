@@ -326,10 +326,7 @@ def find_scoped_section_insert_parent_path(
                     return None
             elif chapter_label:
                 if provision_index is not None:
-                    for candidate in provision_index.get(
-                        ("chapter", normalized_label_key(chapter_label)),
-                        (),
-                    ):
+                    for candidate in (provision_index[("chapter", normalized_label_key(chapter_label))] if ("chapter", normalized_label_key(chapter_label)) in provision_index else ()):
                         chapter_path = _tops._as_path(candidate)
                         if len(chapter_path) > len(part_path) and chapter_path[: len(part_path)] == part_path:
                             return chapter_path
@@ -409,7 +406,7 @@ def section_paths_for_label(
     label_norm = normalized_label_key(section_label)
     return tuple(
         path
-        for path in (_tops._as_path(raw_path) for raw_path in provision_index.get(("section", label_norm), ()))
+        for path in (_tops._as_path(raw_path) for raw_path in (provision_index[("section", label_norm)] if ("section", label_norm) in provision_index else ()))
         if path_matches_part_scope(path, target_part)
     )
 

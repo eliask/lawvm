@@ -69,7 +69,7 @@ def _load_refs_for_node(
         con:           Open DuckDB connection.
         refs_expr:     DuckDB table expression for fi_refs.
         node_ref:      Provision ref string to start from (statute_id or provision_ref_str).
-        direction:     "forward" | "reverse" | "both".
+        direction:     "forward | reverse" | "both".
         as_of:         Optional temporal filter date.
         include_broken: If False, exclude rows where cite_confidence = 'broken'.
 

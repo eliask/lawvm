@@ -4173,7 +4173,7 @@ def _apply_materialization(
 
     if _target_chapter and _same_norm_label(muutos_ir.label, _ts):
         label_norm = normalized_label_key(_ts)
-        matches = state.provision_index.get(("section", label_norm), [])
+        matches = (state.provision_index[("section", label_norm)] if ("section", label_norm) in state.provision_index else [])
         root_matches = [
             _tops._as_path(path)
             for path in matches

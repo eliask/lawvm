@@ -80,8 +80,8 @@ def ir_from_json(d: Mapping[str, Any]) -> IRNode:
         kind=kind,
         label=d.get("label"),
         text=d.get("text", ""),
-        attrs=d.get("attrs", {}),
-        children=tuple(ir_from_json(c) for c in d.get("children", [])),
+        attrs=(d["attrs"] if "attrs" in d else {}),
+        children=tuple(ir_from_json(c) for c in (d["children"] if "children" in d else [])),
     )
 
 
@@ -212,7 +212,7 @@ def load_cached_ir(pdf_bytes: bytes) -> tuple[IRNode, dict[str, Any]] | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return ir_from_json(data["ir"]), data.get("meta", {})
+        return ir_from_json(data["ir"]), (data["meta"] if "meta" in data else {})
     except (json.JSONDecodeError, KeyError):
         return None
 

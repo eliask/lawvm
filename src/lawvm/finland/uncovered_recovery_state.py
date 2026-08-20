@@ -146,7 +146,7 @@ class UncoveredCandidateAudit:
     section: str
     chapter: str
     part: str
-    disposition: str  # "INSERT" | "REPLACE" | "MERGE" | "ADOPT" | "OWNED" | "SKIP"
+    disposition: str  # "INSERT | REPLACE" | "MERGE | ADOPT" | "OWNED | SKIP"
     reason: str
     op_id: str = ""
     admission_rule_id: str = ""

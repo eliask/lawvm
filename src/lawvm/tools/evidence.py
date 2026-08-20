@@ -34,11 +34,10 @@ from lawvm.finland.source_witness_proof_projector import (
 )
 from lawvm.finland.corpus import get_consolidated_oracle_suspect_cache_only
 from lawvm.finland.compile import compile_fi_facade_from_replay
-from lawvm.finland.replay_metadata import FiReplayCompileMetadata
+from lawvm.finland.replay_entrypoint import FiReplayCompileMetadata, replay_xml
 from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.corpus import get_ground_truth_tree
-from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import (
     ReplayXmlRequest,
     ReplayXmlSinks,
@@ -933,7 +932,7 @@ def _bundle_matches_filters(
         return False
     if (
         sparse_leftovers_only
-        and int(((bundle.get("compiler_observations") or {}).get("sparse_leftover_count") or 0)) <= 0
+        and int((bundle.get("compiler_observations") or {}).get("sparse_leftover_count") or 0) <= 0
     ):
         return False
     if sparse_blocker_source:
@@ -1045,7 +1044,7 @@ def _bundle_matches_filters(
     if source_pathology_diagnostic_reason and source_pathology_diagnostic_reason not in {
         str(reason or "")
         for reason in (
-            str(((item.get("detail") or {}).get("diagnostic_reason") or ""))
+            str((item.get("detail") or {}).get("diagnostic_reason") or "")
             for item in (bundle.get("source_pathologies") or [])
             if isinstance(item, dict)
         )
@@ -1060,7 +1059,7 @@ def _bundle_matches_filters(
         return False
     if (
         html_noncommensurable_reason
-        and str(((bundle.get("html_topology") or {}).get("noncommensurable_reason") or ""))
+        and str((bundle.get("html_topology") or {}).get("noncommensurable_reason") or "")
         != html_noncommensurable_reason
     ):
         return False
@@ -1337,7 +1336,7 @@ def _review_bundles(
             target_label_text = str(pathology.get("target_label") or "")
             if target_label_text:
                 by_source_pathology_target_label[target_label_text] += 1
-            diagnostic_reason_text = str(((pathology.get("detail") or {}).get("diagnostic_reason") or ""))
+            diagnostic_reason_text = str((pathology.get("detail") or {}).get("diagnostic_reason") or "")
             if diagnostic_reason_text:
                 by_source_pathology_diagnostic_reason[diagnostic_reason_text] += 1
         for claim in bundle.get("proof_claims", []) or []:
@@ -1355,7 +1354,7 @@ def _review_bundles(
             claim_rule = str(claim.get("selected_inference_rule") or "")
             if claim_rule:
                 by_section_claim_inference_rule[claim_rule] += 1
-            alt_section = str(((claim.get("alternative_replay_match") or {}).get("best_replay_section") or ""))
+            alt_section = str((claim.get("alternative_replay_match") or {}).get("best_replay_section") or "")
             if alt_section:
                 by_alternative_replay_section[alt_section] += 1
             for defeated_kind in claim.get("defeated_candidate_kinds", []) or []:
@@ -1366,7 +1365,7 @@ def _review_bundles(
                 defeated_rule = str(defeated.get("inference_rule") or "")
                 if defeated_rule:
                     by_defeated_section_claim_inference_rule[defeated_rule] += 1
-        html_noncomm_reason = str(((bundle.get("html_topology") or {}).get("noncommensurable_reason") or ""))
+        html_noncomm_reason = str((bundle.get("html_topology") or {}).get("noncommensurable_reason") or "")
         if html_noncomm_reason:
             by_html_noncommensurable_reason[html_noncomm_reason] += 1
         evidence_context_diagnostics = _evidence_context_diagnostics(bundle)
@@ -1625,9 +1624,9 @@ def _review_bundles(
                 ),
                 "source_pathology_diagnostic_reasons": sorted(
                     {
-                        str(((item.get("detail") or {}).get("diagnostic_reason") or ""))
+                        str((item.get("detail") or {}).get("diagnostic_reason") or "")
                         for item in source_pathologies
-                        if str(((item.get("detail") or {}).get("diagnostic_reason") or ""))
+                        if str((item.get("detail") or {}).get("diagnostic_reason") or "")
                     }
                 ),
                 "source_pathologies": [
@@ -1635,14 +1634,14 @@ def _review_bundles(
                         "code": str(item.get("code") or ""),
                         "source_statute": str(item.get("source_statute") or ""),
                         "target_label": str(item.get("target_label") or ""),
-                        "diagnostic_reason": str(((item.get("detail") or {}).get("diagnostic_reason") or "")),
+                        "diagnostic_reason": str((item.get("detail") or {}).get("diagnostic_reason") or ""),
                     }
                     for item in source_pathologies
                     if (
                         str(item.get("code") or "")
                         or str(item.get("source_statute") or "")
                         or str(item.get("target_label") or "")
-                        or str(((item.get("detail") or {}).get("diagnostic_reason") or ""))
+                        or str((item.get("detail") or {}).get("diagnostic_reason") or "")
                     )
                 ],
                 "sparse_slot_binding_count": int(
@@ -1786,7 +1785,7 @@ def _review_bundles(
                     }
                 ),
                 "html_noncommensurable_reason": str(
-                    ((bundle.get("html_topology") or {}).get("noncommensurable_reason") or "")
+                    (bundle.get("html_topology") or {}).get("noncommensurable_reason") or ""
                 ),
                 "evidence_context_degradation_count": len(evidence_context_diagnostics),
                 "evidence_context_degradation_rails": sorted(

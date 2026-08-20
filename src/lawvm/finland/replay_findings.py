@@ -6,7 +6,6 @@ does not decide replay semantics.
 """
 
 from collections.abc import Mapping
-from dataclasses import asdict
 from typing import Any
 
 from lawvm.core.compile_result import SourcePathology
@@ -261,7 +260,15 @@ def _serialize_apply_mutation_invariant_report(report: MutationInvariantReport) 
 
 
 def _serialize_observed_write_audit(audit: ObservedWriteAudit) -> dict[str, object]:
-    return asdict(audit)
+    return {
+        "op_id": audit.op_id,
+        "observed_changed_paths": audit.observed_changed_paths,
+        "receipt_declared_paths": audit.receipt_declared_paths,
+        "undeclared_paths": audit.undeclared_paths,
+        "unobserved_declared_paths": audit.unobserved_declared_paths,
+        "audit_status": audit.audit_status,
+        "matched_rule_ids": audit.matched_rule_ids,
+    }
 
 
 def fold_timeline_authority_residual_finding(

@@ -36,7 +36,7 @@ invoking the finditer/search helpers.
 """
 import re
 from dataclasses import dataclass, replace
-from functools import lru_cache
+from functools import lru_cache, cache
 
 from lawvm.finland.references.lemma_gate import (
     head_plural_external_local_forms,
@@ -558,7 +558,7 @@ _EU_TYPE_LEMMAS: tuple[tuple[str, str], ...] = (
 _EU_TYPE_TO_CELEX: dict[str, str] = {"dir": "L", "reg": "R", "dec": "D"}
 
 
-@lru_cache(maxsize=None)
+@cache
 def _eu_type_form_table() -> tuple[tuple[str, str], ...]:
     """``(surface_form, type_code)`` for every inflected EU-instrument head form.
 

@@ -244,11 +244,11 @@ def _forest_modal_owned_intervals(
     """
     return tuple(
         sorted(
-            (
+            
                 (node.char_start, node.char_end)
                 for node in forest.syntax_nodes.values()
                 if MODAL_FAMILY_ID in node.families
-            )
+            
         )
     )
 

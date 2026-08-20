@@ -497,7 +497,7 @@ def _load_corpus(corpus_path: str | None, top: int | None) -> list[str]:
             corpus_path = str(fallback)
 
     sids: list[str] = []
-    with open(corpus_path, newline="") as f:
+    with open(corpus_path, newline="", encoding="utf-8") as f:
         for row in _csv.reader(f):
             if len(row) >= 2:
                 try:
@@ -635,7 +635,7 @@ def main(args: "argparse.Namespace") -> None:
             runs_dir.mkdir(parents=True, exist_ok=True)
             out_path = runs_dir / f"{label}_consistency.csv"
             import csv as _csv
-            with open(out_path, "w", newline="") as f:
+            with open(out_path, "w", newline="", encoding="utf-8") as f:
                 w = _csv.writer(f)
                 w.writerow(["sid", "verdict", "replay_sections", "timeline_entries",
                              "oracle_sections", "section_no_tl", "tl_no_section",

@@ -152,7 +152,7 @@ def _resolutions(index: _GraphIndex) -> list[tuple[str, SurfaceNode]]:
 
 def _expr_for(index: _GraphIndex, resolution_id: str) -> tuple[str, SurfaceNode] | None:
     """The reference_expr a resolution resolves (first by id; deterministic)."""
-    expr_ids = sorted(index.resolution_of_exprs.get(resolution_id, []))
+    expr_ids = sorted(index.resolution_of_exprs[resolution_id] if resolution_id in index.resolution_of_exprs else [])
     for expr_id in expr_ids:
         expr = index.nodes.get(expr_id)
         if expr is not None and expr.node_kind == "reference_expr":

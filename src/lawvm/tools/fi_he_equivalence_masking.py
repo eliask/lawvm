@@ -79,7 +79,7 @@ def _he_xml(clause: str, bodies: dict[str, str]) -> bytes:
         f"{clause_block}{wrapper}"
         "</hcontainer></hcontainer>"
         "</mainBody></act></akomaNtoso>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _pdf_page(clause: str, *, body5: str, body7: str) -> str:

@@ -1340,7 +1340,7 @@ def acquire_fi_proposals(
             def _phase1_read(group: _HEGroup) -> _HEReadResult:
                 """Phase 1: read zip + parse metadata (worker thread)."""
                 langs = tuple(
-                    sorted(he_lang_map.get((group.year, group.number), set()))
+                    sorted(he_lang_map[(group.year, group.number)] if (group.year, group.number) in he_lang_map else set())
                 )
                 with zip_lock:
                     return _read_he_group(

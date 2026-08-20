@@ -219,7 +219,7 @@ class ExecutableHEOp:
     implementation that produced it (this module's :data:`LOWERING_ID` on the reference side).
     """
 
-    action: str  # "replace" | "insert" | "repeal"
+    action: str  # "replace | insert" | "repeal"
     target: LegalAddress
     payload: str | None
     source_span: str

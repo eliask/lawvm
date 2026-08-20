@@ -33,6 +33,7 @@ The registered semantics `RENUMBER -> Relabel` and the facet `INSERT -> Replace`
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.canonical_intent import (
     ExecutionContract,
     FacetTarget,

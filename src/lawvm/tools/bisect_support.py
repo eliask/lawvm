@@ -611,7 +611,7 @@ def _section_bisect_support(
             actions = [
                 str(row.get("action") or "")
                 for row in compiled_rows
-                if str(((row.get("target") or {}).get("section") or "")) == section_label
+                if str((row.get("target") or {}).get("section") or "") == section_label
             ]
             blame_compiled_actions_for_section = sorted({action for action in actions if action})
             blame_only_repeal_without_payload = (

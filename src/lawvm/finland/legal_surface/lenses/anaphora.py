@@ -32,6 +32,7 @@ it ``unit.raw_text`` verbatim, so we build each ``SourceSpanRef`` DIRECTLY from
 ``locate_span`` — exact, and correct for repeated surfaces.
 """
 import hashlib
+from typing import assert_never
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
 from lawvm.core.legal_surface_lens import (
@@ -165,8 +166,10 @@ class AnaphoraLens:
                     n_resolved += 1
                 elif status is AnaphorStatus.AMBIGUOUS:
                     n_ambiguous += 1
-                else:
+                elif status is AnaphorStatus.OPEN:
                     n_open += 1
+                else:
+                    assert_never(status)
 
                 node_status = _graph_status(status)
                 source_ref = _span_ref(unit, ref)

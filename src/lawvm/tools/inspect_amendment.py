@@ -17,7 +17,11 @@ from lawvm.finland.group_plan import (
     coalesce_same_target_mixed_scope_section_groups as _coalesce_same_target_mixed_scope_section_groups,
     group_ops_by_target as _group_ops_by_target,
 )
-from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_entrypoint import (
+    replay_xml,
+    reset_replay_verbose as _reset_replay_verbose,
+    set_replay_verbose as _set_replay_verbose,
+)
 from lawvm.finland.citation_routing import extract_pending_amendment_target_id
 from lawvm.finland.corrigendum import extract_inline_corrections, get_patch_table
 from lawvm.finland.helpers import _norm_row_anchor_text
@@ -51,10 +55,6 @@ from lawvm.finland.compile_group_elaboration import (
     _merge_source_container_replacement_witness,
     _restore_source_heading_for_explicit_heading_facet,
     _source_complete_container_replacement_witness,
-)
-from lawvm.finland.replay_notices import (
-    reset_replay_verbose as _reset_replay_verbose,
-    set_replay_verbose as _set_replay_verbose,
 )
 from lawvm.finland.projection_rows import projection_row_from_finding
 from lawvm.tools._section_debug import summarize_node

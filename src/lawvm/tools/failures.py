@@ -89,7 +89,7 @@ def _load_bench_sids() -> list[str]:
     ]:
         if candidate.exists():
             sids = []
-            with open(candidate) as f:
+            with open(candidate, encoding="utf-8") as f:
                 for row in csv.reader(f):
                     if len(row) >= 2:
                         sids.append(row[1].strip())
@@ -111,7 +111,7 @@ def _load_imperfect_sids_from_bench(label: str) -> list[str] | None:
         return None
     path = candidates[-1]
     sids = []
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             sim_str = row.get("similarity", "ERR")

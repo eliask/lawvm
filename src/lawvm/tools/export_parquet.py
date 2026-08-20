@@ -149,7 +149,7 @@ def _load_corpus(corpus_path: str) -> list[tuple[int, str]]:
         # Amendment count not needed downstream for projection paths that
         # only care about the statute id; fill with 0 sentinel.
         return [(0, sid) for sid in ids]
-    with open(corpus_path, newline="") as f:
+    with open(corpus_path, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
     result = []
     for row in rows:

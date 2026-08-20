@@ -1163,7 +1163,7 @@ class MineruProducer:
             content_path = os.path.join(
                 out_dir, "page", "vlm", "page_content_list.json"
             )
-            with open(content_path, "r", encoding="utf-8") as fh:
+            with open(content_path, encoding="utf-8") as fh:
                 obj = json.load(fh)
             return obj if isinstance(obj, list) else []
 

@@ -249,7 +249,7 @@ class UncoveredRecoveryRun:
         target = rop.resolved_target_address
         if target is None:
             return
-        for binding in self.payload_bindings_by_target.get(target, ()):
+        for binding in (self.payload_bindings_by_target[target] if target in self.payload_bindings_by_target else ()):
             self.rstate.record_payload_binding(binding)
 
     def section_payload_ir(self, candidate: UncoveredSectionCandidate) -> IRNode | None:
@@ -589,7 +589,7 @@ class UncoveredRecoveryRun:
             chapter=amend_chapter_label,
             section=label,
         )
-        table_labels = self.johto_numbered_table_targets.get(_norm_num_token(label), frozenset())
+        table_labels = self.johto_numbered_table_targets[_norm_num_token(label)] if _norm_num_token(label) in self.johto_numbered_table_targets else frozenset()
         if table_labels and not self.johto_moment_targets.get(_norm_num_token(label)):
             table_merge = merge_numbered_table_targets_into_live_section(
                 existing,

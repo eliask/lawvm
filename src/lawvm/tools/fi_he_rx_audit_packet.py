@@ -112,7 +112,7 @@ class RenderedImage:
 
     region_id: str
     filename: str
-    kind: str  # "page" | "region_band"
+    kind: str  # "page | region_band"
     page_number: int  # 1-based
     dpi: int
     width_px: int
@@ -534,7 +534,7 @@ def _stage_a_template(audit_id: str, packet_root: str, region_ids: list[str]) ->
     return {
         "audit_id": audit_id,
         "packet_root": packet_root,
-        "readability": None,  # editor: "readable" | "unreadable" | "ambiguous"
+        "readability": None,  # editor: "readable | unreadable" | "ambiguous"
         "literal_visible_transcription": "",
         "operation_present": None,
         "action": "",

@@ -710,7 +710,7 @@ def _parse_exact_quote_canonical(
             (
                 f"{manifestation.digest}:exact_quote:{clause_start}:{end}:"
                 f"{old_open}:{old_close}:{new_open}:{new_close}"
-            ).encode("utf-8")
+            ).encode()
         ).hexdigest()[:24]
         clauses.append(
             JPAmendmentClause(
@@ -1807,7 +1807,7 @@ def _parse_mixed_quote_insert_segment(
             f"{manifestation.digest}:exact_quote:{global_start}:{quote_end}:"
             f"{global_old_open}:{global_start + old_close}:"
             f"{global_start + new_open}:{global_start + new_close}"
-        ).encode("utf-8")
+        ).encode()
     ).hexdigest()[:24]
     quote_clause = JPAmendmentClause(
         clause_id=clause_id,
@@ -2119,7 +2119,7 @@ def _clause_id(
     import hashlib
 
     return "jpclause:" + hashlib.sha256(
-        f"{manifestation.digest}:{family}:{start}:{end}".encode("utf-8")
+        f"{manifestation.digest}:{family}:{start}:{end}".encode()
     ).hexdigest()[:24]
 
 

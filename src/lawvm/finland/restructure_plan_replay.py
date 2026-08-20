@@ -418,7 +418,7 @@ def emit_restructure_plan_renumber_legal_operations(
     ) -> set[int]:
         matches: set[int] = set()
         for start in range(len(path)):
-            matches.update(index.get(path[start:], ()))
+            matches.update(index[path[start:]] if path[start:] in index else ())
         return matches
 
     emitted = 0

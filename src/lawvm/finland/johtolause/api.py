@@ -998,7 +998,7 @@ def _build_finland_clause_phase_surface(
             produced=produced,
             input_artifacts=input_artifacts,
             output_artifacts=output_artifacts,
-            diagnostic_ids=tuple(diagnostic_ids_by_phase.get(phase, ())),
+            diagnostic_ids=tuple(diagnostic_ids_by_phase[phase] if phase in diagnostic_ids_by_phase else ()),
             detail=detail or {},
         )
 

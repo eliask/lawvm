@@ -969,6 +969,6 @@ def _unique_global_section_path(
     if raw_path is None:
         return None
     label_norm = normalized_label_key(label)
-    if len(idx.get(("section", label_norm), [])) != 1:
+    if len(idx[("section", label_norm)] if ("section", label_norm) in idx else []) != 1:
         return None
     return raw_path

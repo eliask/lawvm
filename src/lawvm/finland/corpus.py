@@ -679,7 +679,8 @@ def get_consolidated_oracle_reflected_source_vts_children(
     """
     if corpus is None:
         corpus = _get_corpus_store()
-    child_edges = _get_amendment_child_edges_map().get(statute_id, [])
+    child_edges_map = _get_amendment_child_edges_map()
+    child_edges = (child_edges_map[statute_id] if statute_id in child_edges_map else [])
     source_vts_children = {
         amendment_id for amendment_id, edge_kind in child_edges if edge_kind == "source_vts_explicit"
     }
@@ -1220,7 +1221,7 @@ def get_consolidated_oracle_suspect(
         if xml_bytes is None:
             return None
         tree = parse_corpus_xml(xml_bytes)
-    except KeyError, FileNotFoundError:
+    except (KeyError, FileNotFoundError):
         return None
     eff_date = _amendment_effective_date(tree)
     if eff_date is not None and eff_date > cutoff_date:
@@ -1252,7 +1253,7 @@ def get_consolidated_oracle_suspect_cache_only(
     if corpus is None:
         try:
             corpus = _get_corpus_store_readonly()
-        except OSError, RuntimeError:
+        except (OSError, RuntimeError):
             return "", ""
 
     archive = _archive_from_source(corpus, allow_direct_source=False)
@@ -1297,8 +1298,9 @@ def get_consolidated_oracle_suspect_cache_only(
         if cutoff_date is None:
             return "", ""
 
+        amendment_children = _get_amendment_children_map()
         children = sorted(
-            _get_amendment_children_map().get(statute_id, ()),
+            (amendment_children[statute_id] if statute_id in amendment_children else ()),
             key=_statute_id_sort_key,
         )
         if not children:
@@ -1491,7 +1493,7 @@ def get_ground_truth(
         _dedup_children(
             parent,
             "section",
-            lambda el: _norm_num((el.find("{*}num").text if el.find("{*}num") is not None else "")) or None,
+            lambda el: _norm_num(el.find("{*}num").text if el.find("{*}num") is not None else "") or None,
         )
     for sec in root.findall(".//{*}section"):
         dedup_versioned_children(sec, "subsection")

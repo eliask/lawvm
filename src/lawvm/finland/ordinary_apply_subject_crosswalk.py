@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, TypeAlias
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.operation_calculus import (
     project_operation_identity,
