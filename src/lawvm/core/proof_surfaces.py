@@ -14,7 +14,7 @@ from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_rows,
     require_string_key_mapping,
@@ -46,7 +46,7 @@ class ProofSurfaceRow:
     authorization_ref: str = ""
     residual_refs: tuple[str, ...] = ()
     frontier_ref: str = ""
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "row_id", _required_string("row_id", self.row_id, owner="ProofSurfaceRow"))
@@ -107,8 +107,8 @@ class ProofSurface:
     profile_id: str = ""
     graph_snapshot_hash: str = ""
     generated_at: str = ""
-    claim_flags: Mapping[str, bool] = field(default_factory=dict)
-    summary: Mapping[str, JsonValue] = field(default_factory=dict)
+    claim_flags: Mapping[str, bool] = field(default_factory=FrozenDict)
+    summary: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
     rows: tuple[ProofSurfaceRow, ...] = ()
 
     def __post_init__(self) -> None:

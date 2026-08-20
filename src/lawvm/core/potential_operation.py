@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
@@ -92,12 +92,12 @@ class PotentialOperation:
     operation_family: str
     action: str = ""
     target: str = ""
-    source_anchor: Mapping[str, JsonValue] = field(default_factory=dict)
+    source_anchor: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
     refs: tuple[str, ...] = ()
     required_proofs: tuple[str, ...] = ()
     safe_default: str = ""
     forbidden_shortcuts: tuple[str, ...] = _POTENTIAL_OPERATION_REPORT_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (

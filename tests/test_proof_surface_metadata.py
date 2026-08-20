@@ -5,6 +5,7 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.proof_surfaces import (
     ProofSurface,
     ProofSurfaceRow,
@@ -195,3 +196,90 @@ def test_proof_surface_projection_rejects_untyped_nested_witness_identifiers() -
 
     with pytest.raises(TypeError, match=r"proof_surfaces\.row_string"):
         proof_surface_from_evidence_report(cast(Any, report))
+
+
+def test_proof_surface_map_defaults_are_frozen_dicts() -> None:
+    """Empty proof-surface maps must start as FrozenDict, not shared mutable dicts."""
+    row = ProofSurfaceRow(
+        row_id="row-1",
+        subject_id="fi:2001/1234",
+        row_kind="source_witness",
+        proof_status="reported",
+    )
+    surface = ProofSurface(
+        surface_id="fi:proof:defaults",
+        surface_kind="source_witness",
+        jurisdiction="fi",
+        rows=(row,),
+    )
+    assert type(row.detail) is FrozenDict
+    assert row.detail == FrozenDict()
+    assert type(surface.claim_flags) is FrozenDict
+    assert surface.claim_flags == FrozenDict(
+        {
+            "replay_claims": False,
+            "canonical_effect_claims": False,
+            "candidate_effect_claims": False,
+            "dry_run_claims": False,
+            "agreement_claims": False,
+        }
+    )
+    assert type(surface.summary) is FrozenDict
+    assert surface.summary == FrozenDict()
+
+
+def test_proof_surface_maps_survive_caller_dict_mutation_after_construct() -> None:
+    """Proof-surface maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    detail: dict[str, object] = {"witness": "source"}
+    claim_flags: dict[str, object] = {
+        "replay_claims": False,
+        "canonical_effect_claims": False,
+        "candidate_effect_claims": False,
+        "dry_run_claims": False,
+        "agreement_claims": False,
+    }
+    summary: dict[str, object] = {"count": 1, "nested": {"status": "open"}}
+    row = ProofSurfaceRow(
+        row_id="row-1",
+        subject_id="fi:2001/1234",
+        row_kind="source_witness",
+        proof_status="reported",
+        detail=cast(Any, detail),
+    )
+    surface = ProofSurface(
+        surface_id="fi:proof:1",
+        surface_kind="source_witness",
+        jurisdiction="fi",
+        claim_flags=cast(Any, claim_flags),
+        summary=cast(Any, summary),
+        rows=(row,),
+    )
+    expected_detail = dict(row.detail)
+    expected_flags = dict(surface.claim_flags)
+    expected_summary = dict(surface.summary)
+    detail["witness"] = "mutated"
+    detail["injected"] = True
+    claim_flags["replay_claims"] = True
+    claim_flags["injected"] = True
+    summary["count"] = 99
+    cast(dict[str, object], summary["nested"])["status"] = "mutated"
+    assert dict(row.detail) == expected_detail
+    assert dict(surface.claim_flags) == expected_flags
+    assert dict(surface.summary) == expected_summary
+    assert isinstance(row.detail, FrozenDict)
+    assert isinstance(surface.claim_flags, FrozenDict)
+    assert isinstance(surface.summary, FrozenDict)
+
+
+def test_proof_surface_map_direct_assignment_is_blocked() -> None:
+    row = replace(_row(), detail={"witness": "source"})
+    surface = replace(
+        _surface(),
+        summary={"count": 1},
+    )
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, row.detail)["witness"] = "mutated"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, surface.summary)["count"] = 2
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, surface.claim_flags)["replay_claims"] = True

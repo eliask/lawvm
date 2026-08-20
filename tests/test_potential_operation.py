@@ -6,6 +6,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.contracts import WireEncodingError
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.potential_operation import (
     POTENTIAL_OPERATION_COMPILED,
     PotentialOperation,
@@ -219,3 +220,50 @@ def test_potential_operation_keeps_valid_metadata_typed() -> None:
     assert operation.refs == ("2020/1",)
     assert operation.required_proofs == ("source_text_operation_cue_detector",)
     assert operation.safe_default == "accounting_only"
+
+
+def test_potential_operation_map_defaults_are_frozen_dicts() -> None:
+    """Empty potential-operation maps must start as FrozenDict, not shared mutable dicts."""
+    operation = _operation()
+    assert type(operation.source_anchor) is FrozenDict
+    assert operation.source_anchor == FrozenDict()
+    assert type(operation.detail) is FrozenDict
+    assert operation.detail == FrozenDict()
+
+
+def test_potential_operation_maps_survive_caller_dict_mutation_after_construct() -> None:
+    """Potential-operation maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    source_anchor: dict[str, object] = {
+        "span": "1:2",
+        "nested": {"locator": "a"},
+    }
+    detail: dict[str, object] = {"reason": "compiled", "nested": {"status": "open"}}
+    operation = replace(
+        _operation(),
+        source_anchor=cast(Any, source_anchor),
+        detail=cast(Any, detail),
+    )
+    expected_anchor = dict(operation.source_anchor)
+    expected_detail = dict(operation.detail)
+    source_anchor["span"] = "mutated"
+    source_anchor["injected"] = True
+    cast(dict[str, object], source_anchor["nested"])["locator"] = "mutated"
+    detail["reason"] = "mutated"
+    detail["injected"] = True
+    cast(dict[str, object], detail["nested"])["status"] = "mutated"
+    assert dict(operation.source_anchor) == expected_anchor
+    assert dict(operation.detail) == expected_detail
+    assert isinstance(operation.source_anchor, FrozenDict)
+    assert isinstance(operation.detail, FrozenDict)
+
+
+def test_potential_operation_map_direct_assignment_is_blocked() -> None:
+    operation = replace(
+        _operation(),
+        source_anchor={"span": "1:2"},
+        detail={"reason": "compiled"},
+    )
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, operation.source_anchor)["span"] = "mutated"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, operation.detail)["reason"] = "mutated"
