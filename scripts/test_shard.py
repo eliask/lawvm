@@ -1686,6 +1686,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # unowned swallow CM / finally CF+raise-replace hard zero; mechanical
         # @contextmanager + named_swallow banked shrink-only (core+substrate).
         "test_context_manager_suppress_cleanup_ratchet.py",
+        # Packet1 #2: shrink-only banked @property on frozen dataclass carriers;
+        # hard-zero cached_property + custom __get__/__set__/__delete__.
+        "test_descriptor_property_inertness_ratchet.py",
         "test_python_profile_assignment_ratchet.py",
         "test_core_ambient_effects_ratchet.py",
         "test_icontract_curtain_ratchet.py",
@@ -2897,6 +2900,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
     ),
     "tests/test_context_manager_suppress_cleanup_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_descriptor_property_inertness.py": ("core_discipline_gates",),
+    "tests/data/descriptor_property_inertness_baseline.json": ("core_discipline_gates",),
+    "tests/test_descriptor_property_inertness_ratchet.py": ("core_discipline_gates",),
     "tests/data/python_profile_assignment_baseline.json": ("core_discipline_gates",),
     "tests/data/semantic_ambient_effects_baseline.json": ("core_discipline_gates",),
     "tests/test_python_profile_assignment_ratchet.py": ("core_discipline_gates",),
@@ -3689,6 +3695,7 @@ ALL_SHARDS = ("all",)
 # (e.g. ``test_semantic_*.py`` in ``core_surface_semantic``).
 TEST_SHARD_OWNER_OVERRIDES: dict[str, str] = {
     "test_semantic_effect_audit_harness.py": "core_discipline_gates",
+    "test_semantic_decorator_caches_ratchet.py": "core_discipline_gates",
     "test_python_optimize_semantic_smoke.py": "core_discipline_gates",
 }
 
