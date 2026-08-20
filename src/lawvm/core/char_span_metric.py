@@ -239,9 +239,10 @@ class CharSpanRegionMetric:
         (the location used a different normalization) — the caller surfaces an
         unresolved declared span rather than the metric guessing one (§1.1).
         """
-        assert isinstance(state, CharSpanState), (
-            "CHAR_SPAN_METRIC.declared_region requires a CharSpanState"
-        )
+        if not isinstance(state, CharSpanState):
+            raise TypeError(
+                "CHAR_SPAN_METRIC.declared_region requires a CharSpanState"
+            )
         if state.located_node_text is None:
             return (0, len(state.section_text))
         return _locate_span_in(state.section_text, state.located_node_text)

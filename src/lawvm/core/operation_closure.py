@@ -487,7 +487,8 @@ def close_operation(
     # portable or positional fallback.
     if identity.occurrence_id is None:
         raise AssertionError("closed operation identity unexpectedly lacks occurrence id")
-    assert family is not None
+    if family is None:
+        raise AssertionError("closed operation unexpectedly lacks operation family")
     return OperationClosureResult(
         status="closed",
         closed=ClosedOperation(

@@ -893,7 +893,10 @@ def project_operation_identity(operation: LegalOperation) -> OperationIdentityPr
                 )
             )
         if not occurrence_residuals:
-            assert anchor is not None
+            if anchor is None:
+                raise ValueError(
+                    "operation occurrence identity unexpectedly lacks source anchor"
+                )
             occurrence_body = OccurrenceIdentityBody(
                 effect_id=effect_id,
                 source_unit_id=source.statute_id,

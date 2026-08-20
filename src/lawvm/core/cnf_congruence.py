@@ -480,8 +480,14 @@ def bind_cnf_operation_account(
             residuals=ordered_residuals,
         )
 
-    assert before_projection.cnf_root is not None
-    assert after_projection.cnf_root is not None
+    if before_projection.cnf_root is None:
+        raise ValueError(
+            "CNF operation account binding requires a complete before CNF root"
+        )
+    if after_projection.cnf_root is None:
+        raise ValueError(
+            "CNF operation account binding requires a complete after CNF root"
+        )
     transition_account = CNFTransitionAccount(
         before_projection_root=before_projection.cnf_root,
         after_projection_root=after_projection.cnf_root,

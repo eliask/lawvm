@@ -3578,7 +3578,10 @@ def compile_timelines(
                         blocked = True
                         continue
                     source_content = source_active.content
-                    assert source_content is not None
+                    if source_content is None:
+                        raise ValueError(
+                            "compile_timelines atomic range migration requires active source content"
+                        )
                     destination_active = source_snapshot.get(destination_address)
                     current_destination_timeline = timelines.get(destination_address)
                     current_destination_active = (

@@ -417,7 +417,8 @@ class LocalStageArtifactStore:
             # whichever result happened to publish last.
             existing = self.read(artifact.identity)
             if existing.status == "hit":
-                assert existing.artifact is not None
+                if existing.artifact is None:
+                    raise ValueError("cache hit must carry an artifact")
                 if existing.artifact.canonical_bytes() != encoded:
                     # Keep the comparison import local: the comparator owns a
                     # typed view over this envelope and imports ``StageArtifact``
@@ -457,7 +458,8 @@ class LocalStageArtifactStore:
         with self._publication_lock(expected_key):
             current = self.read(artifact.identity)
             if current.status == "hit":
-                assert current.artifact is not None
+                if current.artifact is None:
+                    raise ValueError("cache hit must carry an artifact")
                 current_bytes = current.artifact.canonical_bytes()
                 if current_bytes == encoded:
                     return path
@@ -905,7 +907,8 @@ class StageRuntime(Generic[PayloadT]):
         explanation = self._store.read(self.identity)
         if explanation.status != "hit":
             return _ReadCacheResult(explanation, None, explanation)
-        assert explanation.artifact is not None
+        if explanation.artifact is None:
+            raise ValueError("cache hit must carry an artifact")
         try:
             self._validate_artifact(explanation.artifact)
             self._authority_check(explanation.artifact, revalidator)
@@ -968,7 +971,10 @@ class StageRuntime(Generic[PayloadT]):
         )
 
         if cached is not None and serve_verified_cache:
-            assert cache_admitter is not None
+            if cache_admitter is None:
+                raise StageCacheAdmissionError(
+                    "verified cache serving requires a phase-local cache_admitter"
+                )
             try:
                 cache_admitter(cached)
             except (StageCacheAdmissionError, StageAuthorityRevalidationError) as exc:
@@ -1024,7 +1030,10 @@ class StageRuntime(Generic[PayloadT]):
         cache_writes = 0
         if self._store is not None and cached is None:
             if cache_explanation is not None and cache_explanation.status == "rejected":
-                assert observed is not None
+                if observed is None:
+                    raise ValueError(
+                        "rejected cache repair requires the observed cache explanation"
+                    )
                 self._store.repair_rejected(reference, observed)
             else:
                 self._store.write(reference)

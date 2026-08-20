@@ -192,7 +192,8 @@ def source_ref_from_locator(
     _validate_sha256_digest("artifact_digest", digest)
     if byte_range is not None:
         resolved_byte_range = _optional_span("byte_range", byte_range)
-        assert resolved_byte_range is not None
+        if resolved_byte_range is None:
+            raise ValueError("byte_range normalization produced None for non-None input")
     else:
         resolved_byte_range = locator.byte_span or (0, 0)
     return SourceRef(

@@ -572,8 +572,14 @@ def build_assessment_bundle(
             and u.candidate_payload == u.reference_payload
         )
         if rx_emittable:
-            assert u.candidate_payload is not None  # narrowed by rx_emittable  # noqa: S101
-            assert u.reference_payload is not None  # narrowed by rx_emittable  # noqa: S101
+            if u.candidate_payload is None:
+                raise ValueError(
+                    "reference-exact emission requires a candidate payload"
+                )
+            if u.reference_payload is None:
+                raise ValueError(
+                    "reference-exact emission requires a reference payload"
+                )
             cand_ref = f"cand:{u.unit_id}"
             ref_ref = f"ref:{u.unit_id}"
             ev_ref = f"ev:{u.unit_id}"

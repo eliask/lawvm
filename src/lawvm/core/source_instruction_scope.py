@@ -528,7 +528,10 @@ class SourceInstructionLocator:
                 "segmentation_policy_id": nfc(self.segmentation_policy_id or ""),
                 "segmentation_policy_version": nfc(self.segmentation_policy_version or ""),
             }
-        assert self.char_span is not None  # invariant established in __post_init__
+        if self.char_span is None:
+            raise ValueError(
+                "SourceInstructionLocator char_span discriminator requires char_span"
+            )
         return {"kind": "source_char_span", "char_span": [self.char_span[0], self.char_span[1]]}
 
     def canonical_key(self) -> dict[str, JsonValue]:
@@ -550,7 +553,10 @@ class SourceInstructionLocator:
                 f"@seg[{self.segmentation_policy_id}:{self.segmentation_policy_version}]"
             )
         else:
-            assert self.char_span is not None
+            if self.char_span is None:
+                raise ValueError(
+                    "SourceInstructionLocator char_span discriminator requires char_span"
+                )
             disc = f"@chars[{self.char_span[0]},{self.char_span[1]})"
         return _truncate(f"{self.container}:{self.target_work}/{path}{disc}", _MAX_STR_FIELD_LEN)
 

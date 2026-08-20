@@ -91,22 +91,34 @@ def normalize_comparison_text(
         before = normalized
         if rule.kind == "translation":
             translation = rule.translation
-            assert translation is not None
+            if translation is None:
+                raise ValueError(
+                    f"comparison normalization rule {rule.name!r} requires a translation table"
+                )
             normalized = normalized.translate(translation)
         elif rule.kind == "literal":
             normalized = normalized.replace(rule.old_text, rule.new_text)
         elif rule.kind == "regex":
             pattern = rule.pattern
-            assert pattern is not None
+            if pattern is None:
+                raise ValueError(
+                    f"comparison normalization rule {rule.name!r} requires a regex pattern"
+                )
             normalized = pattern.sub(rule.replacement, normalized)
         elif rule.kind == "placeholder":
             pattern = rule.pattern
-            assert pattern is not None
+            if pattern is None:
+                raise ValueError(
+                    f"comparison normalization rule {rule.name!r} requires a regex pattern"
+                )
             if pattern.fullmatch(normalized.strip()):
                 normalized = rule.replacement
         elif rule.kind == "callable":
             transform = rule.transform
-            assert transform is not None
+            if transform is None:
+                raise ValueError(
+                    f"comparison normalization rule {rule.name!r} requires a transform"
+                )
             normalized = transform(normalized)
         if normalized != before:
             fired.append(rule.name)

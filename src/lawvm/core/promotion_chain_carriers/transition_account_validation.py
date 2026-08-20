@@ -3260,15 +3260,6 @@ def preflight_transition_account_inputs(
                 actual=type(value).__name__,
             )
 
-    assert type(execution_subject) is ExecutionSubjectDescriptor
-    assert type(transition_context) is TransitionContextDescriptorV2
-    assert type(before_state) is ImmutableIRStateSnapshot
-    assert type(after_state) is ImmutableIRStateSnapshot
-    assert type(selection) is TransitionSelectionCoordinates
-    assert type(occurrence_population) is AccountLocalSubjectPopulation
-    assert type(resolver_evidence) is AccountLocalResolverEvidence
-    assert type(landed_evidence) is AccountLocalLandedEvidence
-    assert type(mutation_boundary_evidence) is AccountLocalMutationBoundaryEvidence
     if type(occupancy_proofs) is not tuple:
         return _rejected(
             TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,

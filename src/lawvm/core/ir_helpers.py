@@ -447,7 +447,8 @@ def structural_subtree_hash(node: "IRNode | None") -> str:  # pep649-forward-ref
         for child in n.children:
             child_fragment = _rec(child)
             if fragment_parts is not None:
-                assert scope is not None
+                if scope is None:
+                    raise ValueError("structural subtree hash fragment scope unexpectedly missing")
                 if child_fragment is None:
                     fragment_parts = None
                 else:
@@ -459,7 +460,8 @@ def structural_subtree_hash(node: "IRNode | None") -> str:  # pep649-forward-ref
         h.update(b"\x02")
         if fragment_parts is None:
             return None
-        assert scope is not None
+        if scope is None:
+            raise ValueError("structural subtree hash fragment scope unexpectedly missing")
         fragment_parts.append(b"\x02")
         fragment = b"".join(fragment_parts)
         scope.put_fragment(n, fragment)

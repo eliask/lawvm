@@ -234,8 +234,10 @@ def _interval_for_window(
     if len(exact) != 1:
         return None
     op = exact[0]
-    assert op.source is not None
-    assert isinstance(op.payload, IRNode)
+    if op.source is None:
+        raise ValueError("temporal write interval requires an exact source binding")
+    if not isinstance(op.payload, IRNode):
+        raise TypeError("temporal write interval requires an IRNode payload")
     payload_hash = irnode_content_hash(op.payload)
     interval = TemporalWriteInterval(
         write_id=_write_id(op, payload_hash),

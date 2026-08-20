@@ -202,7 +202,8 @@ def _mapping_view(
     ``TYPE_CHECKING``) touch >2 source files beyond ``adjudication_evidence.py``
     and are deferred per the D4 STOP-and-report guard.
     """
-    assert isinstance(adjudication, Mapping)
+    if not isinstance(adjudication, Mapping):
+        raise TypeError("_require_mapping_adjudication expects a mapping adjudication")
     return adjudication
 
 

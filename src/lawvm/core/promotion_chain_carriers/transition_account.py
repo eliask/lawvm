@@ -455,7 +455,8 @@ def _validate_string_mapping(
 ) -> dict[str, str]:
     if type(values) is not exact_type:
         raise TypeError(f"{field_name} must be exactly {exact_type.__name__}")
-    assert isinstance(values, Mapping)
+    if not isinstance(values, Mapping):
+        raise TypeError(f"{field_name} must be a mapping")
     captured = dict(values)
     for key, value in captured.items():
         key_text = _require_canonical_string(key, f"{field_name}.key", required=True)

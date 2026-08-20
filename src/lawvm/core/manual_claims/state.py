@@ -153,7 +153,8 @@ def project_state(
     if current_status is None:
         return None
 
-    assert last_updated is not None
+    if last_updated is None:
+        raise ValueError("claim state fold expected last_updated when status is present")
     return ClaimState(
         claim_id=claim_id,
         claim_state_status=ClaimStatus(current_status),

@@ -158,17 +158,42 @@ class CNFReplayContextEvidence:
     def as_context(self) -> CNFSelectedStateContext | None:
         if not self.complete:
             return None
-        assert self.jurisdiction is not None
-        assert self.frontend_id is not None
-        assert self.work_id is not None
-        assert self.as_of is not None
-        assert self.applicability_id is not None
-        assert self.language is not None
-        assert self.branch_id is not None
-        assert self.selected_source_id is not None
-        assert self.history_head is not None
-        assert self.source_account_head is not None
-        assert self.transition_account_head is not None
+        missing_after_complete = self.missing_fields
+        if missing_after_complete:
+            raise ValueError(
+                "CNF selected state context marked complete but missing "
+                + ", ".join(missing_after_complete)
+            )
+        if self.jurisdiction is None:
+            raise ValueError("CNF selected state context marked complete but jurisdiction is null")
+        if self.frontend_id is None:
+            raise ValueError("CNF selected state context marked complete but frontend_id is null")
+        if self.work_id is None:
+            raise ValueError("CNF selected state context marked complete but work_id is null")
+        if self.as_of is None:
+            raise ValueError("CNF selected state context marked complete but as_of is null")
+        if self.applicability_id is None:
+            raise ValueError(
+                "CNF selected state context marked complete but applicability_id is null"
+            )
+        if self.language is None:
+            raise ValueError("CNF selected state context marked complete but language is null")
+        if self.branch_id is None:
+            raise ValueError("CNF selected state context marked complete but branch_id is null")
+        if self.selected_source_id is None:
+            raise ValueError(
+                "CNF selected state context marked complete but selected_source_id is null"
+            )
+        if self.history_head is None:
+            raise ValueError("CNF selected state context marked complete but history_head is null")
+        if self.source_account_head is None:
+            raise ValueError(
+                "CNF selected state context marked complete but source_account_head is null"
+            )
+        if self.transition_account_head is None:
+            raise ValueError(
+                "CNF selected state context marked complete but transition_account_head is null"
+            )
         return CNFSelectedStateContext(
             jurisdiction=self.jurisdiction,
             frontend_id=self.frontend_id,
@@ -440,7 +465,10 @@ def qualify_replay_dossier(
             projection=None,
             blockers=tuple(blockers),
         )
-    assert dossier.selected_state_root is not None
+    if dossier.selected_state_root is None:
+        raise ValueError(
+            "CNF replay dossier qualification requires selected_state_root when context is complete"
+        )
     owner_qualification = qualify_materialized_ir_owner(
         dossier.owner,
         legal_state_root=dossier.selected_state_root,
