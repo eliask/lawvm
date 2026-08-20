@@ -1,9 +1,5 @@
 {
   "_doc": "Declining baseline for non-exhaustive enum-ish match/if-elif control flow in src/lawvm/core and src/lawvm/finland. Per-file counts may only FALL. Regenerate: uv run python tests/test_assert_never_exhaustiveness_ratchet.py --update-baseline",
-  "non_exhaustive_match_counts": {
-    "src/lawvm/core/cnf_congruence.py": 1,
-    "src/lawvm/core/regex_safety.py": 2,
-    "src/lawvm/finland/references/preparatory_reference_extractor.py": 1
-  },
-  "total_non_exhaustive_matches": 4
+  "non_exhaustive_match_counts": {},
+  "total_non_exhaustive_matches": 0
 }

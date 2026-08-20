@@ -293,48 +293,49 @@ def bind_cnf_operation_account(
             )
         )
     family = operation_family(operation)
-    if family is OperationFamily.REPLACE_NODE:
-        if operation.payload is None:
+    match family:
+        case OperationFamily.REPLACE_NODE:
+            if operation.payload is None:
+                residuals.append(
+                    CNFCongruenceResidual(
+                        CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                        "CNF4 whole-node REPLACE requires an identity-preserving payload",
+                        (operation_account.identity.effect_id,),
+                    )
+                )
+        case OperationFamily.INSERT_NODE:
+            if operation.payload is None:
+                residuals.append(
+                    CNFCongruenceResidual(
+                        CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                        "CNF4 whole-node INSERT requires a typed payload",
+                        (operation_account.identity.effect_id,),
+                    )
+                )
+            elif (
+                operation.target.special is not None
+                or operation.text_patch is not None
+                or operation.text_split is not None
+                or operation.parameter_update is not None
+                or operation.move_destination is not None
+                or operation.payload.kind.__str__() != operation.target.leaf_kind()
+                or (operation.payload.label or "") != operation.target.leaf_label()
+            ):
+                residuals.append(
+                    CNFCongruenceResidual(
+                        CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                        "CNF4 whole-node INSERT requires a structural payload matching the target",
+                        (operation_account.identity.effect_id,),
+                    )
+                )
+        case _:
             residuals.append(
                 CNFCongruenceResidual(
                     CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                    "CNF4 whole-node REPLACE requires an identity-preserving payload",
+                    "CNF4 bounded bridge admits only identity-preserving whole-node REPLACE or INSERT",
                     (operation_account.identity.effect_id,),
                 )
             )
-    elif family is OperationFamily.INSERT_NODE:
-        if operation.payload is None:
-            residuals.append(
-                CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                    "CNF4 whole-node INSERT requires a typed payload",
-                    (operation_account.identity.effect_id,),
-                )
-            )
-        elif (
-            operation.target.special is not None
-            or operation.text_patch is not None
-            or operation.text_split is not None
-            or operation.parameter_update is not None
-            or operation.move_destination is not None
-            or operation.payload.kind.__str__() != operation.target.leaf_kind()
-            or (operation.payload.label or "") != operation.target.leaf_label()
-        ):
-            residuals.append(
-                CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                    "CNF4 whole-node INSERT requires a structural payload matching the target",
-                    (operation_account.identity.effect_id,),
-                )
-            )
-    else:
-        residuals.append(
-            CNFCongruenceResidual(
-                CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                "CNF4 bounded bridge admits only identity-preserving whole-node REPLACE or INSERT",
-                (operation_account.identity.effect_id,),
-            )
-        )
     if family is OperationFamily.REPLACE_NODE and operation.payload is not None and (
         operation.target.special is not None
         or operation.text_patch is not None

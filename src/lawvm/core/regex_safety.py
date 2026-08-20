@@ -1393,26 +1393,29 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 known = True
                 in_testers: set[re.Pattern[str]] = set()
                 for iop, iarg in arg:
-                    if iop == _sre.NEGATE:
-                        return _FirstCharsResult(False, None, set())
-                    if iop == _sre.LITERAL:
-                        chars.update(_case_expand({iarg}, cur_flags))
-                    elif iop == _sre.RANGE:
-                        lo, hi = iarg
-                        if hi - lo > 512:
+                    match iop:
+                        case _sre.NEGATE:
+                            return _FirstCharsResult(False, None, set())
+                        case _sre.LITERAL:
+                            chars.update(_case_expand({iarg}, cur_flags))
+                        case _sre.RANGE:
+                            lo, hi = iarg
+                            if hi - lo > 512:
+                                known = False
+                            else:
+                                chars.update(
+                                    _case_expand(set(range(lo, hi + 1)), cur_flags)
+                                )
+                        case _sre.CATEGORY:
+                            cat_chars, tester = _resolve_category(iarg, cur_flags)
+                            if cat_chars is not None:
+                                chars.update(cat_chars)
+                                if tester is not None:
+                                    in_testers.add(tester)
+                            else:
+                                known = False
+                        case _:
                             known = False
-                        else:
-                            chars.update(_case_expand(set(range(lo, hi + 1)), cur_flags))
-                    elif iop == _sre.CATEGORY:
-                        cat_chars, tester = _resolve_category(iarg, cur_flags)
-                        if cat_chars is not None:
-                            chars.update(cat_chars)
-                            if tester is not None:
-                                in_testers.add(tester)
-                        else:
-                            known = False
-                    else:
-                        known = False
                 return _FirstCharsResult(False, (chars if known else None), in_testers)
             if op == _sre.SUBPATTERN:
                 _g, add_f, del_f, child = arg
