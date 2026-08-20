@@ -1,0 +1,7 @@
+{
+  "_doc": "Shrink-only banked icontract sites in semantic-profile modules (PY-313 / \u00a74.5a). Hard-zero kinds (parse_failure, unknown_kind) are never banked. Regenerate with `uv run python scripts/inventory_icontract_usage.py --update-baseline` after paying down sites. Target state is hard-zero (empty banked_sites).",
+  "banked_sites": [],
+  "kind_counts": {},
+  "schema_id": "lawvm.icontract_curtain",
+  "schema_version": 1
+}

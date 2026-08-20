@@ -58,8 +58,6 @@ from dataclasses import dataclass, field
 from typing import final
 from collections.abc import Iterable, Mapping
 
-import icontract
-
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -92,6 +90,24 @@ from lawvm.core.projection_rows import require_string_key_mapping
 OBSERVATION_ROLE: FindingRole = "observation"
 OBLIGATION_ROLE: FindingRole = "obligation"
 VIOLATION_ROLE: FindingRole = "violation"
+
+
+def _assert_merge_preserves_signal_counts[T](
+    left: "PhaseResult[T]",
+    right: "PhaseResult[T]",
+    merged: "PhaseResult[T]",
+) -> None:
+    for role in (OBSERVATION_ROLE, OBLIGATION_ROLE, VIOLATION_ROLE):
+        merged_count = sum(1 for finding in merged.findings() if finding.role == role)
+        max_input = max(
+            sum(1 for finding in left.findings() if finding.role == role),
+            sum(1 for finding in right.findings() if finding.role == role),
+        )
+        if merged_count < max_input:
+            raise ValueError(
+                "merged result must accumulate at least as many signals as either input"
+            )
+
 PHASE_RESULT_DETAIL_RULE_ID = "phase_result.typed_detail_mapping"
 PHASE_RESULT_STRING_FIELD_RULE_ID = "phase_result.string_field"
 PHASE_RESULT_DETAIL_ACCESS_RULE_ID = "phase_result.typed_detail_access"
@@ -569,27 +585,7 @@ class PhaseResult[T]:
         """Return the distinct activation-rule kinds carried by this phase."""
         return distinct_activation_rule_kinds(self.temporal_events)
 
-    @icontract.ensure(
-        lambda self, other, result: (
-            sum(1 for finding in result.findings() if finding.role == OBSERVATION_ROLE)
-            >= max(
-                sum(1 for finding in self.findings() if finding.role == OBSERVATION_ROLE),
-                sum(1 for finding in other.findings() if finding.role == OBSERVATION_ROLE),
-            )
-            and sum(1 for finding in result.findings() if finding.role == OBLIGATION_ROLE)
-            >= max(
-                sum(1 for finding in self.findings() if finding.role == OBLIGATION_ROLE),
-                sum(1 for finding in other.findings() if finding.role == OBLIGATION_ROLE),
-            )
-            and sum(1 for finding in result.findings() if finding.role == VIOLATION_ROLE)
-            >= max(
-                sum(1 for finding in self.findings() if finding.role == VIOLATION_ROLE),
-                sum(1 for finding in other.findings() if finding.role == VIOLATION_ROLE),
-            )
-        ),
-        "merged result must accumulate at least as many signals as either input",
-    )
-    def merge(self, other: "PhaseResult[T]") -> "PhaseResult[T]":  # pep649-forward-ref: self-type under icontract
+    def merge(self, other: "PhaseResult[T]") -> "PhaseResult[T]":  # pep649-forward-ref: self-type
         """Combine two PhaseResults, accumulating observations, obligations, and violations.
 
         The *later* stage's output wins.  All observations, obligations,
@@ -601,7 +597,7 @@ class PhaseResult[T]:
         Returns:
             A new PhaseResult with ``other.output`` and the union of signals.
         """
-        return PhaseResult(
+        merged = PhaseResult(
             output=other.output,
             findings=self.finding_ledger + other.finding_ledger,
             temporal_events=self.temporal_events + other.temporal_events,
@@ -622,6 +618,8 @@ class PhaseResult[T]:
                 subject="PhaseResult.effect_lifecycle_events",
             ),
         )
+        _assert_merge_preserves_signal_counts(self, other, merged)
+        return merged
 
     def findings(self) -> "tuple[Finding, ...]":  # pep649-forward-ref: runtime-name / icontract
         """Return the stored finding ledger."""
@@ -782,14 +780,8 @@ class PhaseBuilder[T]:
         for event in events:
             self.add_effect_lifecycle_event(event)
 
-    @icontract.ensure(
-        lambda self, result: (
-            len(result.findings()) == len(self._findings)
-        ),
-        "finish must capture all accumulated signals without loss",
-    )
     def finish(self, output: T) -> PhaseResult[T]:
-        return PhaseResult(
+        result = PhaseResult(
             output=output,
             findings=tuple(self._findings),
             temporal_events=tuple(self._temporal_events),
@@ -798,3 +790,8 @@ class PhaseBuilder[T]:
             effect_relations=tuple(self._effect_relations),
             effect_lifecycle_events=tuple(self._effect_lifecycle_events),
         )
+        if len(result.findings()) != len(self._findings):
+            raise ValueError(
+                "finish must capture all accumulated signals without loss"
+            )
+        return result

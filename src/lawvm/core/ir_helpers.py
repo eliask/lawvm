@@ -13,8 +13,6 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, ParamSpec, TypeVar
 from collections.abc import Callable, Iterator
 
-import icontract
-
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -392,16 +390,16 @@ def irnode_to_text(node: "IRNode") -> str:  # pep649-forward-ref: runtime-name /
     return " ".join(parts)
 
 
-@icontract.ensure(
-    lambda node, result: (node is None and result == "") or (node is not None and len(result) == 64),
-    "hash is empty for tombstone, 64 hex chars for live content",
-)
-def irnode_content_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: runtime-name / icontract
+def irnode_content_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: runtime-name
     """Return SHA-256 hex digest of irnode_to_text(node), or '' for None."""
     if node is None:
-        return ""
-    text = irnode_to_text(node)
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+        result = ""
+    else:
+        text = irnode_to_text(node)
+        result = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if (node is None and result != "") or (node is not None and len(result) != 64):
+        raise ValueError("hash is empty for tombstone, 64 hex chars for live content")
+    return result
 
 
 def structural_subtree_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: runtime-name / icontract

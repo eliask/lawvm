@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Callable
 
-import icontract
 import lxml.etree as etree
 
 from lawvm.core.frozen_values import FrozenDict
@@ -556,9 +555,25 @@ def _xml_table_to_ir(el: etree._Element) -> IRNode:
     return IRNode(kind=IRNodeKind.TABLE, children=tuple(rows))
 
 
-@icontract.require(lambda el: el is not None, "XML element must not be None")
-@icontract.ensure(lambda result: result.kind, "resulting IRNode must have a kind")
+def _require_irnode_kind(node: IRNode) -> IRNode:
+    if not node.kind:
+        raise ValueError("resulting IRNode must have a kind")
+    return node
+
+
 def xml_to_ir_node(
+    el: etree._Element,
+    label_postprocessor: Callable[[str, str], str] | None = None,
+    sink: _IngestSink | None = None,
+) -> IRNode:
+    if el is None:
+        raise ValueError("XML element must not be None")
+    return _require_irnode_kind(
+        _xml_to_ir_node_impl(el, label_postprocessor, sink)
+    )
+
+
+def _xml_to_ir_node_impl(
     el: etree._Element,
     label_postprocessor: Callable[[str, str], str] | None = None,
     sink: _IngestSink | None = None,
@@ -606,7 +621,7 @@ def xml_to_ir_node(
             if sink is not None:
                 sink.coverage.record_owned()
         elif child_kind in _STRUCTURAL_TAGS or child_kind in _TEXT_LEAF_TAGS:
-            children.append(xml_to_ir_node(child, label_postprocessor, sink))
+            children.append(_xml_to_ir_node_impl(child, label_postprocessor, sink))
             if sink is not None:
                 sink.coverage.record_owned()
         else:

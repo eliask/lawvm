@@ -559,8 +559,8 @@ def select_active_version_ex(
 # ---------------------------------------------------------------------------
 # compile_timelines: ops-first path
 # ---------------------------------------------------------------------------
-# TODO: Removed @icontract.ensure(lambda result: all(k.path for k in result))
-# because icontract's AST parser fails on the complex lambda in some call stacks
+# TODO: Removed postcondition (all(k.path for k in result)) — complex lambda
+# was fragile on some call stacks. Reintroduce as explicit typed check if needed.
 # (broke 2017/320 evidence-review with "Expected the module AST" error).
 # The invariant (all timeline keys have non-empty address paths) is enforced by
 # LegalAddress.__post_init__ which validates path elements at construction.

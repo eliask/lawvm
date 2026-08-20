@@ -44,8 +44,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import override
 
-import icontract
-
 class OccupancyAction(Enum):
     """Actions that cause occupancy transitions.
 
@@ -121,10 +119,6 @@ class OccupancyTransition:
 # This is the canonical operation-level occupancy contract.  It lives beside
 # ``VALID_TRANSITIONS`` so the transition vocabulary and the richer
 # expected/allowed/result policy cannot silently fork in another module.
-@icontract.invariant(
-    lambda self: self.primary_expected_from <= self.allowed_from,
-    "primary_expected_from must be a subset of allowed_from",
-)
 @dataclass(frozen=True)
 class OccupancyPolicy:
     """Typed occupancy contract for one legal operation.
@@ -142,8 +136,14 @@ class OccupancyPolicy:
     allowed_from: frozenset["OccupancyClass"]
     result: OccupancyClass
 
+    def __post_init__(self) -> None:
+        if not self.primary_expected_from <= self.allowed_from:
+            raise ValueError(
+                "primary_expected_from must be a subset of allowed_from"
+            )
+
     @staticmethod
-    def fresh_insert() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name / icontract
+    def fresh_insert() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name
         """New content in a slot that has never existed."""
         return OccupancyPolicy(
             primary_expected_from=frozenset({OccupancyClass.ABSENT}),
@@ -152,7 +152,7 @@ class OccupancyPolicy:
         )
 
     @staticmethod
-    def reenact_insert() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name / icontract
+    def reenact_insert() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name
         """Reinstatement of a repealed slot (or cleanup of a scaffold)."""
         return OccupancyPolicy(
             primary_expected_from=frozenset({OccupancyClass.TOMBSTONE}),
@@ -167,7 +167,7 @@ class OccupancyPolicy:
         )
 
     @staticmethod
-    def same_slot_replace() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name / icontract
+    def same_slot_replace() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name
         """Ordinary content update of a live node."""
         return OccupancyPolicy(
             primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
@@ -176,7 +176,7 @@ class OccupancyPolicy:
         )
 
     @staticmethod
-    def repeal_to_tombstone() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name / icontract
+    def repeal_to_tombstone() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name
         """Repeal a live slot, retaining an addressable tombstone."""
         return OccupancyPolicy(
             primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),

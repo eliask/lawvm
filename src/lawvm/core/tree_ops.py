@@ -1342,8 +1342,8 @@ def remove_at_required(tree: IRNode, path: Sequence[PathStep]) -> IRNode:
     return remove_at(tree, normalized_path)
 
 
-# NOTE: Removed complex @icontract.ensure (resolve() in lambda triggers
-# icontract AST parser failure on some call stacks — broke 2017/320).
+# NOTE: Removed postcondition check (resolve() in lambda was fragile on some
+# call stacks — broke 2017/320). Invariant is enforced by explicit checks now.
 # The invariant (parent gains exactly one child) is tested by hypothesis
 # stateful tests and exhaustive enumeration instead.
 def insert_sorted(

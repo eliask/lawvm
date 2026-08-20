@@ -12,7 +12,6 @@ dependencies = [
   "python-Levenshtein",
   "rapidfuzz",
   "zstandard>=0.21",
-  "icontract>=2.7.3",
   "ortools>=9.15.6755",
   "farchive @ git+https://github.com/eliask/farchive.git@5ec162e9d80a1ba96b0e6116198bc396b2950430",
   "pyarrow>=24.0.0",

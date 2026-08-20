@@ -130,7 +130,7 @@ from lawvm.finland.he_payload_verdict_store import (
 
 # Inlined from lawvm.core.invariant_detectors.SUPPORTED_INVARIANT_DETECTORS.
 # Used only as argparse choices= — no need to import the full module (which pulls
-# replay_lints, tree_ops, icontract) just to serve --help.
+# replay_lints, tree_ops) just to serve --help.
 # KEEP IN SYNC with invariant_detectors.py::SUPPORTED_INVARIANT_DETECTORS.
 # Drift is caught by tests/test_invariant_detectors.py::test_cli_inlined_choices_match.
 _INVARIANT_DETECTOR_CHOICES: tuple[str, ...] = (
@@ -2539,7 +2539,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
 
     # --- bench ---
     # Inlined from lawvm.tools.bench.register_cli to avoid importing bench.py
-    # at parser-build time (bench → grafter → lxml/icontract/johtolause = ~374 ms).
+    # at parser-build time (bench → grafter → lxml/johtolause = ~374 ms).
     # Dispatch in main() still imports bench lazily; this is pure argparse only.
     bench_p = sub.add_parser(
         "bench",
@@ -7341,7 +7341,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
 
     # --- frontier ---
     # Inlined from lawvm.tools.frontier.register_cli to avoid importing frontier.py
-    # at parser-build time (frontier → lxml/icontract/proof_surfaces ~127 ms standalone).
+    # at parser-build time (frontier → lxml/proof_surfaces ~127 ms standalone).
     # Dispatch in main() still imports frontier lazily; this is pure argparse only.
     frontier_p = sub.add_parser(
         "frontier",
