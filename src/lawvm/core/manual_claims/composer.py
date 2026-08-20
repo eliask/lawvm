@@ -30,6 +30,8 @@ import json
 from datetime import datetime, UTC
 from typing import assert_never
 
+from lawvm.core.utc_clock import Clock, resolve_clock
+
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.manual_claims.kind_registry import get_claim_kind_spec
 from lawvm.core.manual_claims.primitive import (
@@ -104,6 +106,8 @@ def _make_composed_event(
     reason_code: str,
     producer: Producer,
     strict_profile_name: str = "",
+    *,
+    clock: Clock | None = None,
 ) -> ClaimStateEvent:
     """Emit a ClaimStateEvent for each composition decision (authorized or not).
 
@@ -121,7 +125,7 @@ def _make_composed_event(
     return ClaimStateEvent(
         claim_id=claim.claim_id,
         event_kind="composed_for_build",
-        timestamp=datetime.now(tz=UTC),
+        timestamp=resolve_clock(clock)(),
         producer=producer,
         old_status=None,
         new_status=None,
@@ -150,6 +154,8 @@ def derive_composition_decision(
     build_id: str,
     precedence_registry: PrecedenceRegistry,
     phase_replay_gate: PhaseLocalReplayGate | None = None,
+    *,
+    clock: Clock | None = None,
 ) -> tuple[ClaimCompositionDecision, ClaimStateEvent]:
     """Composer-emitted authorization decision. NEVER author-set.
 
@@ -185,7 +191,7 @@ def derive_composition_decision(
         producer_kind="tool",
         handle=None,
         model_id=None,
-        timestamp=datetime.now(tz=UTC),
+        timestamp=resolve_clock(clock)(),
         environment="lawvm-composer",
     )
 
@@ -197,6 +203,7 @@ def derive_composition_decision(
         producer,
         precedence_registry,
         phase_replay_gate=phase_replay_gate,
+        clock=clock,
     )
     return decision, event
 
@@ -208,6 +215,8 @@ def derive_composition_decision_for_strict_profile(
     build_id: str,
     precedence_registry: PrecedenceRegistry,
     phase_replay_gate: PhaseLocalReplayGate | None = None,
+    *,
+    clock: Clock | None = None,
 ) -> tuple[ClaimCompositionDecision, ClaimStateEvent]:
     """Composer decision where StrictProfile is the source of authority.
 
@@ -221,7 +230,7 @@ def derive_composition_decision_for_strict_profile(
         producer_kind="tool",
         handle=None,
         model_id=None,
-        timestamp=datetime.now(tz=UTC),
+        timestamp=resolve_clock(clock)(),
         environment="lawvm-composer",
     )
     compatibility_profile, blocker = compatibility_profile_for_strict_profile(
@@ -245,6 +254,7 @@ def derive_composition_decision_for_strict_profile(
             blocker,
             producer,
             strict_profile_name=strict_profile.name,
+            clock=clock,
         )
         return decision, event
     return _derive(
@@ -256,6 +266,7 @@ def derive_composition_decision_for_strict_profile(
         precedence_registry,
         strict_profile_name=strict_profile.name,
         phase_replay_gate=phase_replay_gate,
+        clock=clock,
     )
 
 
@@ -312,6 +323,8 @@ def _derive(
     precedence_registry: PrecedenceRegistry,
     strict_profile_name: str = "",
     phase_replay_gate: PhaseLocalReplayGate | None = None,
+    *,
+    clock: Clock | None = None,
 ) -> tuple[ClaimCompositionDecision, ClaimStateEvent]:
     """Inner derivation — separated to make testing producer-independent."""
 
@@ -325,6 +338,7 @@ def _derive(
             reason_code,
             producer,
             strict_profile_name=strict_profile_name,
+            clock=clock,
         )
         return dec, evt
 
@@ -338,6 +352,7 @@ def _derive(
             reason_code,
             producer,
             strict_profile_name=strict_profile_name,
+            clock=clock,
         )
         return dec, evt
 

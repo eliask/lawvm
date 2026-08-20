@@ -1127,7 +1127,7 @@ class ClaimStore:
         if not self._states_dir.exists():
             return ()
         return tuple(
-            p.stem for p in self._states_dir.iterdir() if p.suffix == ".json"
+            sorted(p.stem for p in self._states_dir.iterdir() if p.suffix == ".json")
         )
 
     # --- by-kind convenience views ---
@@ -1158,10 +1158,10 @@ class ClaimStore:
         kind_dir = self._by_kind_dir / claim_kind
         if not kind_dir.exists():
             return ()
-        return tuple(p.stem for p in kind_dir.iterdir() if p.suffix == ".json")
+        return tuple(sorted(p.stem for p in kind_dir.iterdir() if p.suffix == ".json"))
 
     def list_all_claim_ids(self) -> tuple[str, ...]:
         """Return all claim_ids from objects/sha256/."""
         if not self._objects_dir.exists():
             return ()
-        return tuple(p.stem for p in self._objects_dir.iterdir() if p.suffix == ".json")
+        return tuple(sorted(p.stem for p in self._objects_dir.iterdir() if p.suffix == ".json"))

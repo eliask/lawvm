@@ -13,7 +13,6 @@ per-stream linearizable; it never claims cross-stream atomicity.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, UTC
 from enum import StrEnum
 import hashlib
 from pathlib import Path
@@ -26,6 +25,7 @@ from lawvm.core.promotion_chain_carriers.hashing import (
     canonical_json_hash,
     is_content_hash,
 )
+from lawvm.core.utc_clock import Clock, utc_now_iso
 from lawvm.substrate.canonical_json import nfc
 
 SEMANTIC_STREAM_STORE_SCHEMA = "lawvm.semantic_stream_store.v1"
@@ -145,10 +145,6 @@ def _hash(value: JsonValue, field_name: str) -> str:
 
 def _payload_hash(payload: bytes) -> str:
     return "sha256:" + hashlib.sha256(payload).hexdigest()
-
-
-def _timestamp() -> str:
-    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 def _generation(value: JsonValue, field_name: str) -> int:
@@ -402,6 +398,7 @@ class SemanticStreamStore:
         path: Path,
         *,
         fault_injector: Callable[[SemanticStoreFaultPhase], None] | None = None,
+        clock: Clock | None = None,
     ) -> None:
         if not isinstance(path, Path):
             raise TypeError("store path must be pathlib.Path")
@@ -409,6 +406,7 @@ class SemanticStreamStore:
             path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self._fault_injector = fault_injector
+        self._clock = clock
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -530,7 +528,14 @@ class SemanticStreamStore:
                     "INSERT INTO semantic_objects "
                     "(object_id, schema_id, payload, payload_length, payload_hash, created_at) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
-                    (identity, schema, payload, len(payload), expected, _timestamp()),
+                    (
+                        identity,
+                        schema,
+                        payload,
+                        len(payload),
+                        expected,
+                        utc_now_iso(clock=self._clock),
+                    ),
                 )
             connection.commit()
         except SemanticStoreError:
@@ -687,7 +692,7 @@ class SemanticStreamStore:
                     actual_generation=actual_generation,
                 )
 
-            committed_at = _timestamp()
+            committed_at = utc_now_iso(clock=self._clock)
             event_body = {
                 "schema": SEMANTIC_STREAM_EVENT_SCHEMA,
                 "stream_id": request.stream_id,

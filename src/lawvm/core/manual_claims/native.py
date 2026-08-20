@@ -18,9 +18,11 @@ Design
   - Retraction taint propagates via graph query, not stored taint (§9).
   - Producer identity is metadata, never a precedence input (§12.4).
 """
-from datetime import datetime, UTC
+from datetime import datetime
 from typing import TYPE_CHECKING
 from collections.abc import Iterable, Mapping
+
+from lawvm.core.utc_clock import Clock, resolve_clock
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_kernel import (
@@ -113,6 +115,8 @@ def submit_assertion(
     graph_store: GraphStore,
     assertion: ProvenanceAssertion,
     producer: Producer,
+    *,
+    clock: Clock | None = None,
 ) -> str:
     """Write a ProvenanceAssertion + claim_submitted attestation to the store.
 
@@ -136,6 +140,7 @@ def submit_assertion(
         ),
         producer=producer,
         payload=attest_payload,
+        clock=clock,
     )
     graph_store.write_attestation(attestation)
     return assertion.assertion_id
@@ -147,6 +152,8 @@ def attest(
     attestation_kind: str,
     payload: Mapping[str, JsonValue],
     producer: Producer,
+    *,
+    clock: Clock | None = None,
 ) -> str:
     """Emit an attestation of ``attestation_kind`` against ``subject_id``.
 
@@ -162,6 +169,7 @@ def attest(
         subject_ref=subject_ref,
         producer=producer,
         payload=payload,
+        clock=clock,
     )
     graph_store.write_attestation(attestation)
     return attestation.attestation_id
@@ -173,9 +181,10 @@ def _build_attestation(
     subject_ref: ArtifactRef,
     producer: Producer,
     payload: Mapping[str, JsonValue],
+    clock: Clock | None = None,
 ) -> ProvenanceAttestation:
     canonical_json_bytes(payload)
-    now = datetime.now(tz=UTC)
+    now = resolve_clock(clock)()
     temp = ProvenanceAttestation(
         attestation_id="__placeholder__",
         attestation_kind=kind,
