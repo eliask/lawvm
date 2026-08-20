@@ -99,7 +99,7 @@ def _lane_selection_body(evidence: SourceLaneSelectionEvidence) -> dict[str, Jso
         ],
     }
 
-def _detail_commitment(detail: Mapping[str, object]) -> str:
+def _detail_commitment(detail: Mapping[str, JsonValue]) -> str:
     return detail_commitment(_DOMAIN_SOURCE_LANE_DETAIL, detail)
 
 

@@ -674,7 +674,7 @@ def build_assessment_bundle(
     census = _derive_census(disposition_ledger)
     view_requirements = _exact_only_view_requirements(reference_exact_units, unit_universe)
 
-    bundle: dict[str, object] = {
+    bundle: dict[str, JsonValue] = {
         "schema_id": SCHEMA_ID,
         "producer_id": producer_id,
         "consumer_profile_id": consumer_profile_id,
@@ -699,7 +699,7 @@ def build_assessment_bundle(
 
 def _exact_only_view_requirements(
     reference_exact_units: Sequence[str], unit_universe: Sequence[Mapping[str, JsonValue]]
-) -> list[dict[str, object]]:
+) -> list[dict[str, JsonValue]]:
     """The NON-EMPTY exact-only view: one ``reference_exact``-basis requirement per RX cell.
 
     Empty ``view_requirements`` is rejected by the downstream assessment consumer's accepted-basis evaluator (a view must
@@ -754,7 +754,7 @@ def _enumeration_receipts(account: UniverseAccount) -> list[dict[str, JsonValue]
     ]
 
 
-def _coverage_receipts(account: UniverseAccount) -> list[dict[str, object]]:
+def _coverage_receipts(account: UniverseAccount) -> list[dict[str, JsonValue]]:
     """A single totality receipt: the class tally + the per-side enumeration-completeness verdict.
 
     ``enumeration_complete`` is the AND of both lanes' completeness; ``blocking_incomplete_enumeration``
@@ -869,10 +869,10 @@ def structural_check(bundle: Mapping[str, JsonValue]) -> None:
                     raise AssessmentBundleShapeError(f"{namespace}: grounding entry must be an object")
                 _req_str(g, "component_kind", f"{namespace}.grounding")
                 _req_str(g, "ref_hex", f"{namespace}.grounding")
-    cand_value: dict[str, object] = {
+    cand_value: dict[str, JsonValue] = {
         _req_str(c, "claim_ref", "candidate_claims"): c.get("value") for c in _rows(bundle, "candidate_claims")
     }
-    ref_value: dict[str, object] = {
+    ref_value: dict[str, JsonValue] = {
         _req_str(c, "claim_ref", "reference_claims"): c.get("value") for c in _rows(bundle, "reference_claims")
     }
     cand_refs = set(cand_value)

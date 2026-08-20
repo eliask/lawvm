@@ -31,6 +31,11 @@ mix — every leaf string in an identity-bearing slot is checked.
 import re
 from dataclasses import dataclass, field, is_dataclass
 from collections.abc import Iterable, Mapping, Sequence
+from typing import TypeVar
+
+from lawvm.substrate.canonical_json import JsonValue
+
+T = TypeVar("T")
 
 # ── Allowed exception ──────────────────────────────────────────────────────────
 #
@@ -41,7 +46,7 @@ SOURCE_RULE_ID_KEY = "source_rule_id"
 IDENTITY_AUDIT_REPORT_FINDINGS_RULE_ID = "identity_intrinsic_audit.report_findings"
 
 
-def _audit_dataclass_mapping(value: object) -> Mapping[str, object]:
+def _audit_dataclass_mapping(value: T) -> Mapping[str, JsonValue]:
     """Build a nested mapping for audit walking without dataclass reflection."""
     slots = getattr(type(value), "__slots__", None)
     if slots is not None:

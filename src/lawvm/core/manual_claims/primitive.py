@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
 
+from lawvm.substrate.canonical_json import JsonValue
+
 # ---------------------------------------------------------------------------
 # Enums
 # ---------------------------------------------------------------------------
@@ -172,9 +174,9 @@ class ManualCompilationClaim:
     claim_layer: ClaimLayer
     claim_scope: ClaimScope
 
-    target: tuple[tuple[str, object], ...]
+    target: tuple[tuple[str, JsonValue], ...]
     """Frozen representation of the typed target dict. Tuple of (key, value) pairs."""
-    value: tuple[tuple[str, object], ...]
+    value: tuple[tuple[str, JsonValue], ...]
     """Frozen representation of the typed value dict. Tuple of (key, value) pairs."""
 
     source_witness_type: SourceWitnessType

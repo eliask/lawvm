@@ -24,7 +24,9 @@ projection by silently dropping a field that the typed IR carries.
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import ClassVar, Final, NamedTuple, TypeGuard, Any
+from typing import ClassVar, Final, NamedTuple, TypeGuard
+
+from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.core.cnf_foundation import (
     CNFAttribute,
@@ -78,7 +80,7 @@ class CNFAdapterResidualCode(StrEnum):
     PARENT_BINDING_MISSING = "CNF.ADAPTER_PARENT_BINDING_MISSING"
 
 
-def _token(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
+def _token(value: JsonValue, field_name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise CNFSelectedStateAdapterError(
             f"{field_name} must be an exact string"
@@ -94,7 +96,7 @@ def _token(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _is_json_value(value: Any) -> TypeGuard[JsonValue]:
+def _is_json_value(value: JsonValue) -> TypeGuard[JsonValue]:
     """Check the substrate JSON shape without coercing an IR attribute."""
 
     if value is None or type(value) in {str, bool, int}:

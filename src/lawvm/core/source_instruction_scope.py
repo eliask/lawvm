@@ -98,8 +98,12 @@ from dataclasses import dataclass, field, replace
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, map_root
-from typing import Any
 from collections.abc import Mapping
+
+type _HostileScalar = str | bool | int | float | bytes | None
+type _HostileInput = (
+    _HostileScalar | tuple[_HostileInput, ...] | Mapping[str, _HostileInput]
+)
 
 class SourceInstructionScopeError(ValueError):
     """A source-instruction-scope object violates a v0 schema invariant."""
@@ -145,7 +149,7 @@ _MAX_POPULATION = 1_000_000
 
 
 def _exact_str(
-    value: Any, name: str, *, allow_empty: bool = False, max_len: int = _MAX_STR_FIELD_LEN
+    value: _HostileInput, name: str, *, allow_empty: bool = False, max_len: int = _MAX_STR_FIELD_LEN
 ) -> str:
     """Return ``value`` iff it is an EXACT ``str`` (not a subclass), within
     bounds. Rejects a lying ``str`` subclass (whose ``__eq__``/``__ne__`` could
@@ -165,7 +169,7 @@ def _exact_str(
     return value
 
 
-def _exact_bool(value: Any, name: str) -> bool:
+def _exact_bool(value: _HostileInput, name: str) -> bool:
     """Return ``value`` iff it is an EXACT ``bool``. Rejects ``int``/``str``/a
     truthy object supplied where a boolean claim is relied on."""
     if type(value) is not bool:
@@ -175,7 +179,7 @@ def _exact_bool(value: Any, name: str) -> bool:
     return value
 
 
-def _exact_int(value: Any, name: str, *, min_value: int) -> int:
+def _exact_int(value: _HostileInput, name: str, *, min_value: int) -> int:
     """Return ``value`` iff it is an EXACT ``int`` (``bool`` rejected — note
     ``type(True) is bool``, not ``int``) and ``>= min_value``."""
     if type(value) is not int:
@@ -189,7 +193,7 @@ def _exact_int(value: Any, name: str, *, min_value: int) -> int:
 
 
 def _exact_str_tuple(
-    value: Any, name: str, *, max_len: int, max_items: int, min_items: int = 0
+    value: _HostileInput, name: str, *, max_len: int, max_items: int, min_items: int = 0
 ) -> tuple[str, ...]:
     """Snapshot a caller collection into a fresh tuple of EXACT strings.
 
@@ -213,7 +217,7 @@ def _exact_str_tuple(
     return tuple(_exact_str(v, f"{name}[{i}]", max_len=max_len) for i, v in enumerate(value))
 
 
-def _require_bounded_tuple(value: Any, name: str, *, max_items: int) -> tuple[object, ...]:
+def _require_bounded_tuple(value: _HostileInput, name: str, *, max_items: int) -> tuple[_HostileInput, ...]:
     """Reject a non-tuple (an infinite/oversized generator can never be admitted)
     and bound its cardinality BEFORE any element is materialized/iterated. A tuple
     is already fully materialized, so ``len`` is safe and no unbounded iteration
@@ -551,7 +555,7 @@ class SourceInstructionLocator:
         return _truncate(f"{self.container}:{self.target_work}/{path}{disc}", _MAX_STR_FIELD_LEN)
 
 
-def _snapshot_locator(locator: Any) -> SourceInstructionLocator:
+def _snapshot_locator(locator: _HostileInput) -> SourceInstructionLocator:
     """Return a freshly-reconstructed EXACT :class:`SourceInstructionLocator`.
 
     Rejects a subclass and re-runs full validation over primitives read once, so
@@ -657,7 +661,7 @@ class SourceInstructionUnit:
         return {"schema": _SCHEMA_UNIT, **self._identity_body()}
 
 
-def _snapshot_unit(unit: Any) -> SourceInstructionUnit:
+def _snapshot_unit(unit: _HostileInput) -> SourceInstructionUnit:
     """Return a freshly-reconstructed EXACT :class:`SourceInstructionUnit`.
 
     Rejects a subclass (a subclass could override :attr:`occurrence_id`) and
@@ -790,7 +794,7 @@ class SourceInstructionStatus:
         return "enumerated_only"
 
 
-def _snapshot_status(instruction_status: Any) -> SourceInstructionStatus:
+def _snapshot_status(instruction_status: _HostileInput) -> SourceInstructionStatus:
     """Return a freshly-reconstructed EXACT :class:`SourceInstructionStatus`."""
     st = instruction_status
     if type(st) is not SourceInstructionStatus:
@@ -901,7 +905,7 @@ class DeclaredOccurrence:
         return leaf_hash(_DOMAIN_DECLARED, self.to_canonical_dict())
 
 
-def _snapshot_declared(declared: Any) -> DeclaredOccurrence:
+def _snapshot_declared(declared: _HostileInput) -> DeclaredOccurrence:
     if type(declared) is not DeclaredOccurrence:
         raise SourceInstructionScopeError(
             "declared_universe element must be an exact DeclaredOccurrence "
@@ -910,7 +914,7 @@ def _snapshot_declared(declared: Any) -> DeclaredOccurrence:
     return DeclaredOccurrence(unit=declared.unit, declaration_ref=declared.declaration_ref)
 
 
-def _snapshot_row(row: Any) -> SourceInstructionOccurrence:
+def _snapshot_row(row: _HostileInput) -> SourceInstructionOccurrence:
     if type(row) is not SourceInstructionOccurrence:
         raise SourceInstructionScopeError(
             "rows element must be an exact SourceInstructionOccurrence "
@@ -1023,7 +1027,7 @@ class ScopeDiscrepancy:
         }
 
 
-def _snapshot_discrepancy(discrepancy: Any, expected_kind: str, name: str) -> ScopeDiscrepancy:
+def _snapshot_discrepancy(discrepancy: _HostileInput, expected_kind: str, name: str) -> ScopeDiscrepancy:
     """Return a freshly-reconstructed EXACT :class:`ScopeDiscrepancy`, so a caller
     who later ``object.__setattr__``-mutates a discrepancy it passed cannot change
     a frozen :class:`ScopeReconciliation`. Also enforces the member's kind matches
@@ -1227,7 +1231,7 @@ class CanonicalSourceUnitBinding:
         return _binding_is_valid(self, manifest)
 
 
-def _binding_is_valid(binding: Any, manifest: "PilotScopeManifest") -> bool:
+def _binding_is_valid(binding: _HostileInput, manifest: "PilotScopeManifest") -> bool:
     """Module-owned, exact-type validity of a :class:`CanonicalSourceUnitBinding`
     (SOL-P0-P3-02). Structurally ``False`` — a subclass override of
     :meth:`CanonicalSourceUnitBinding.is_valid` cannot flip this, because the
@@ -1290,7 +1294,7 @@ class IndependentEnumerationCommitment:
         return _enumeration_commitment_is_valid(self, manifest)
 
 
-def _enumeration_commitment_is_valid(commit: Any, manifest: "PilotScopeManifest") -> bool:
+def _enumeration_commitment_is_valid(commit: _HostileInput, manifest: "PilotScopeManifest") -> bool:
     """Module-owned, exact-type validity of an
     :class:`IndependentEnumerationCommitment` (SOL-P0-P3-02). Structurally
     ``False`` — a subclass override of ``is_valid`` cannot flip it. FAIL CLOSED:
@@ -1342,8 +1346,8 @@ class _FinalMeta(type):
         mcls,
         name: str,
         bases: tuple[type, ...],
-        namespace: Mapping[str, Any],
-        **kwargs: Any,
+        namespace: Mapping[str, JsonValue],
+        **kwargs,
     ) -> type:
         for base in bases:
             if isinstance(base, _FinalMeta):
@@ -1396,7 +1400,7 @@ class DenominatorResult(metaclass=_FinalMeta):
     verdict: str
     reasons: tuple[str, ...]
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
+    def __init_subclass__(cls, **kwargs) -> None:
         # SOL-P0-P4-02 / P5-01: reject ordinary subclass definition as defense in
         # depth (a subclass could override __post_init__, is_eligible, or
         # to_canonical_dict to DISPLAY a forged eligible result). This raises alongside
@@ -1466,7 +1470,7 @@ def _eligible_denominator_result() -> DenominatorResult:
     return result
 
 
-def _snapshot_universe(universe: Any) -> ScopeUniverse:
+def _snapshot_universe(universe: _HostileInput) -> ScopeUniverse:
     """Return a freshly-reconstructed EXACT :class:`ScopeUniverse` from once-read
     primitives (SOL-P0-P2-04), so a caller who later
     ``object.__setattr__``-mutates the universe it passed (e.g. flipping
@@ -1525,7 +1529,7 @@ class PilotScopeManifest(metaclass=_FinalMeta):
     source_identity_proof: CanonicalSourceUnitBinding | None = None
     independent_enumeration_proof: IndependentEnumerationCommitment | None = None
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
+    def __init_subclass__(cls, **kwargs) -> None:
         # SOL-P0-P4-01 / P5-01: reject ORDINARY subclass definition. A subclass
         # overriding __post_init__ (without super) skips the exact-type guard, and
         # object.__new__ bypasses __init__ entirely, after which an overridden

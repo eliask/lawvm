@@ -16,7 +16,9 @@ identity or occupancy.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, TypeGuard, Any, assert_never
+from typing import ClassVar, Final, TypeGuard, assert_never
+
+from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.core.cnf_replay_dossier import CNFReplayContextEvidence
 from lawvm.core.cnf_foundation import CNF_OCCUPANCY_VALUES
@@ -76,7 +78,7 @@ class CNFReplayOwnerFrontierCode(StrEnum):
     EXACT_CONTEXT_OWNER_MISSING = "CNF.REPLAY_EXACT_CONTEXT_OWNER_MISSING"
 
 
-def _text(value: Any, field_name: str) -> str:
+def _text(value: JsonValue, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise CNFReplayOwnerFrontierError(
             f"{field_name} must be non-empty stripped text"
@@ -84,7 +86,7 @@ def _text(value: Any, field_name: str) -> str:
     return value
 
 
-def _hash(value: Any, field_name: str) -> str:
+def _hash(value: JsonValue, field_name: str) -> str:
     value = _text(value, field_name)
     if len(value) != 71 or not value.startswith("sha256:"):
         raise CNFReplayOwnerFrontierError(
@@ -327,7 +329,7 @@ def _binding_status(
     return CNFOwnerBindingStatus.BOUND if complete else CNFOwnerBindingStatus.PARTIAL
 
 
-def _is_typed_occupancy(value: Any) -> TypeGuard[str]:
+def _is_typed_occupancy(value: JsonValue) -> TypeGuard[str]:
     """Return whether an owner value belongs to the closed CNF vocabulary.
 
     ``CNFNodeIdentityBinding`` enforces this at its construction boundary, but

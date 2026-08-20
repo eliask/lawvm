@@ -98,28 +98,57 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from collections.abc import Iterable, Mapping
-from typing import Callable, NamedTuple, TypedDict, override
+from typing import Callable, NamedTuple, Protocol, TypedDict, override
 from types import ModuleType
 
 # Private CPython regex AST modules (LawVM floor is Python >= 3.14).
 _sre: ModuleType = importlib.import_module("re._parser")
 _sre_constants: ModuleType = importlib.import_module("re._constants")
 
-_MISSING_OPCODE = object()
+
+class _MissingOpcodeSentinel:
+    """Unique sentinel when a private ``re._parser`` opcode is absent."""
+
+
+class _SreParseState(Protocol):
+    flags: int
+
+
+class _SreSubPatternHolder(Protocol):
+    data: list[tuple["_SreOpcode", "_SreArg"]]
+    state: _SreParseState
+
+
+type _SreOpcode = int
+type _SreCategoryConstant = int
+type _SreArg = (
+    int
+    | tuple[int, int, int, "_SreWalkable"]
+    | tuple[int, list["_SreWalkable"]]
+    | tuple[int, int, "_SreWalkable"]
+    | tuple[int, "_SreWalkable", "_SreWalkable | None"]
+    | "_SreWalkable"
+    | None
+)
+type _SreToken = tuple[_SreOpcode, _SreArg]
+type _SreSubPattern = list[_SreToken]
+type _SreWalkable = _SreSubPattern | _SreSubPatternHolder
+
+_MISSING_OPCODE = _MissingOpcodeSentinel()
 try:
-    _POSSESSIVE_REPEAT: object | None = _sre.POSSESSIVE_REPEAT
+    _POSSESSIVE_REPEAT: _SreOpcode | None = _sre.POSSESSIVE_REPEAT
 except AttributeError:
     _POSSESSIVE_REPEAT = None
 try:
-    _ATOMIC_GROUP: object | None = _sre.ATOMIC_GROUP
+    _ATOMIC_GROUP: _SreOpcode | None = _sre.ATOMIC_GROUP
 except AttributeError:
     _ATOMIC_GROUP = None
 try:
-    _GROUPREF_EXISTS: object = _sre.GROUPREF_EXISTS
+    _GROUPREF_EXISTS: _SreOpcode | _MissingOpcodeSentinel = _sre.GROUPREF_EXISTS
 except AttributeError:
     _GROUPREF_EXISTS = _MISSING_OPCODE
 try:
-    _ANY_ALL: object | None = _sre.ANY_ALL
+    _ANY_ALL: _SreOpcode | None = _sre.ANY_ALL
 except AttributeError:
     _ANY_ALL = None
 
@@ -136,7 +165,7 @@ class _FirstCharsResult(NamedTuple):
     testers: set[re.Pattern[str]]
 
 
-def _subpattern_data(value: list[tuple[int, object]] | object) -> Iterable[tuple[int, object]]:
+def _subpattern_data(value: _SreWalkable) -> Iterable[_SreToken]:
     """Return parser tokens from a ``SubPattern`` or its list-shaped child.
 
     The parser adapter is the sole owner of this private CPython representation
@@ -339,7 +368,7 @@ def build_regex_prefilter(
       TRUE — no safe literal can be extracted.
     """
     tree = _sre.parse(pattern, flags)
-    repeat_ops: set[object] = {_sre.MAX_REPEAT, _sre.MIN_REPEAT}
+    repeat_ops: set[_SreOpcode] = {_sre.MAX_REPEAT, _sre.MIN_REPEAT}
     if _POSSESSIVE_REPEAT is not None:
         repeat_ops.add(_POSSESSIVE_REPEAT)
 
@@ -353,7 +382,7 @@ def build_regex_prefilter(
         lit_flags &= ~re.LOCALE  # LOCALE is bytes-only; strip for str patterns
         return Lit(text, int(lit_flags))
 
-    def _build_seq(sub: object, cur_flags: int) -> _PlanNode:
+    def _build_seq(sub: _SreWalkable, cur_flags: int) -> _PlanNode:
         parts: list[_PlanNode] = []
         run: list[int] = []
         run_flags: int | None = None
@@ -377,7 +406,7 @@ def build_regex_prefilter(
         flush()
         return _simplify(And(tuple(parts)), max_or=max_or)
 
-    def _build_token(op: int, arg: object, cur_flags: int) -> _PlanNode:
+    def _build_token(op: int, arg: _SreArg, cur_flags: int) -> _PlanNode:
         if op == _sre.LITERAL:
             return make_lit([arg], cur_flags)
         if op == _sre.SUBPATTERN:
@@ -876,8 +905,8 @@ def assert_prefilter_no_false_negatives(
 # membership of a specific non-ASCII char precisely (\\d does NOT match ``ä``;
 # \\w does) instead of conservatively assuming every non-ASCII char overlaps.
 # ---------------------------------------------------------------------------
-_CATEGORY_CHAR_SETS: dict[object, frozenset[int] | None] = {}
-_CATEGORY_TESTERS: dict[object, re.Pattern[str] | None] = {}
+_CATEGORY_CHAR_SETS: dict[_SreCategoryConstant, frozenset[int] | None] = {}
+_CATEGORY_TESTERS: dict[_SreCategoryConstant, re.Pattern[str] | None] = {}
 _CATEGORY_SETS_BUILT = False
 
 
@@ -907,7 +936,7 @@ def _build_category_char_sets() -> None:
     _t_space = re.compile(r"\s")
     _t_linebreak = re.compile("[\n\r\x0b\x0c\x1c\x1d\x1e\x85  ]")
 
-    def _sre_category_constant(name: str) -> object | None:
+    def _sre_category_constant(name: str) -> _SreCategoryConstant | None:
         if name == "CATEGORY_DIGIT":
             try:
                 return _sre_constants.CATEGORY_DIGIT
@@ -1104,7 +1133,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
     if _POSSESSIVE_REPEAT is not None:
         ALL_REPEATS.add(_POSSESSIVE_REPEAT)
 
-    def _walk(sub: object) -> Iterable[tuple[int, object]]:
+    def _walk(sub: _SreWalkable) -> Iterable[_SreToken]:
         for op, arg in _subpattern_data(sub):
             yield op, arg
             if op == SUBPATTERN:
@@ -1123,7 +1152,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                 if arg[2] is not None:
                     yield from _walk(arg[2])
 
-    def _nullable(sub: object) -> bool:
+    def _nullable(sub: _SreWalkable) -> bool:
         for op, arg in _subpattern_data(sub):
             if op == AT:
                 continue
@@ -1150,10 +1179,10 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                 return False
         return True
 
-    def _has_backtracking_repeat(sub: object) -> bool:
+    def _has_backtracking_repeat(sub: _SreWalkable) -> bool:
         # Do NOT descend into ATOMIC_GROUP: an atomic group discards its inner
         # backtracking points, so (?>a+)+ is not a nested-backtracking risk.
-        def _walk_no_atomic(s: object) -> Iterable[tuple[int, object]]:
+        def _walk_no_atomic(s: _SreWalkable) -> Iterable[_SreToken]:
             for op, arg in _subpattern_data(s):
                 if op == _ATOMIC_GROUP:
                     continue
@@ -1174,7 +1203,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
 
         return any(op in BACKTRACKING_REPEATS for op, _ in _walk_no_atomic(sub))
 
-    def _first_chars(sub: object, cur_flags: int) -> _FirstCharsResult:
+    def _first_chars(sub: _SreWalkable, cur_flags: int) -> _FirstCharsResult:
         """Return (nullable, charset_or_None, testers) — see adjacent_repeat_risks."""
         out: set[int] = set()
         testers: set[re.Pattern[str]] = set()
@@ -1268,7 +1297,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
             return True
         return False
 
-    def ambiguous_branch_inside_repeat(sub: object, cur_flags: int) -> bool:
+    def ambiguous_branch_inside_repeat(sub: _SreWalkable, cur_flags: int) -> bool:
         for op, arg in _walk(sub):
             if op == BRANCH:
                 seen: set[int] = set()
@@ -1331,7 +1360,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
     if _POSSESSIVE_REPEAT is not None:
         ALL_REPEAT.add(_POSSESSIVE_REPEAT)
 
-    def _first_chars(sub: object, cur_flags: int) -> _FirstCharsResult:
+    def _first_chars(sub: _SreWalkable, cur_flags: int) -> _FirstCharsResult:
         """Return (nullable, charset_or_None, testers).
 
         ``testers`` is a set of Unicode membership testers for any categories in
@@ -1416,7 +1445,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 return _FirstCharsResult(False, out, testers)
         return _FirstCharsResult(True, out, testers)
 
-    def _flatten_concat(sub: object, cur_flags: int) -> list[tuple[int, object, int]]:
+    def _flatten_concat(sub: _SreWalkable, cur_flags: int) -> list[tuple[int, _SreArg, int]]:
         """Flatten bare subpatterns into a token list, carrying effective flags.
 
         Carrying per-token flags is what lets ``(?i:a+)A+`` resolve each repeat
@@ -1431,10 +1460,10 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 flat.append((op, arg, cur_flags))
         return flat
 
-    def _is_zero_width(tok: tuple[int, object, int]) -> bool:
+    def _is_zero_width(tok: tuple[int, _SreArg, int]) -> bool:
         return tok[0] in (_sre.AT, _sre.ASSERT, _sre.ASSERT_NOT)
 
-    def _nullable_token(tok: tuple[int, object, int]) -> bool:
+    def _nullable_token(tok: tuple[int, _SreArg, int]) -> bool:
         """Conservatively, only ``lo == 0`` repeats can match empty.
 
         Returning False for anything else stops the look-ahead at the first
@@ -1443,7 +1472,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
         op, arg, _flags = tok
         return op in ALL_REPEAT and arg[0] == 0
 
-    def _repeat_sig(tok: tuple[int, object, int]) -> _RepeatSig | None:
+    def _repeat_sig(tok: tuple[int, _SreArg, int]) -> _RepeatSig | None:
         op, arg, tflags = tok
         if op not in BACKTRACKING_REPEAT:
             return None
@@ -1471,7 +1500,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
     tree = _sre.parse(pattern, flags)
     risks: list[str] = []
 
-    def _scan(sub: object, cur_flags: int, where: str = "$") -> None:
+    def _scan(sub: _SreWalkable, cur_flags: int, where: str = "$") -> None:
         flat = [tok for tok in _flatten_concat(sub, cur_flags) if not _is_zero_width(tok)]
         n = len(flat)
         for i in range(n):

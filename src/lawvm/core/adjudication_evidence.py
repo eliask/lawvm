@@ -293,7 +293,7 @@ def _canonical_identity_value(value: JsonValue, *, path: str) -> JsonValue:
     if value is None or type(value) in (str, int, float, bool):
         return value
     if isinstance(value, Mapping):
-        entries: list[tuple[str, object]] = []
+        entries: list[tuple[str, JsonValue]] = []
         for key, inner in value.items():
             if not isinstance(key, str):
                 raise TypeError(

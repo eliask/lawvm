@@ -17,7 +17,9 @@ portable capability and ``authorizes_mutation`` is permanently false.
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, Any
+from typing import ClassVar
+
+from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.substrate.source import SourceBundleVersion
 
@@ -29,7 +31,7 @@ _ADAPTER_DOMAIN = "source_account_to_promotion_dependency.v0"
 _DETAIL_DOMAIN = "source_account_to_promotion_dependency_detail.v0"
 _ADAPTER_VERSION = "v0"
 
-def _required_text(value: Any, field_name: str) -> str:
+def _required_text(value: JsonValue, field_name: str) -> str:
     if type(value) is not str or not value.strip():
         raise TypeError(f"{field_name} must be an exact non-empty string")
     return value.strip()

@@ -27,7 +27,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from enum import StrEnum
 import unicodedata
-from typing import ClassVar, Final, Any, TypeGuard
+from typing import ClassVar, Final, TypeGuard
+
+from lawvm.substrate.canonical_json import JsonValue
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
@@ -157,7 +159,7 @@ class CNFCheckStatus(StrEnum):
     INVALID = "invalid"
 
 
-def _string(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
+def _string(value: JsonValue, field_name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise CNFError(f"{field_name} must be an exact string")
     if not allow_empty and not value:
@@ -168,7 +170,7 @@ def _string(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
 
 
 def _closed_value(
-    value: Any,
+    value: JsonValue,
     enum_type: type[StrEnum],
     field_name: str,
 ) -> str:
@@ -184,14 +186,14 @@ def _closed_value(
     )
 
 
-def _token(value: Any, field_name: str) -> str:
+def _token(value: JsonValue, field_name: str) -> str:
     result = _string(value, field_name)
     if any(character.isspace() for character in result):
         raise CNFError(f"{field_name} must not contain whitespace")
     return result
 
 
-def _hash(value: Any, field_name: str) -> str:
+def _hash(value: JsonValue, field_name: str) -> str:
     result = _token(value, field_name)
     if not result.startswith("sha256:") or len(result) != 71:
         raise CNFError(f"{field_name} must be a sha256: hash")

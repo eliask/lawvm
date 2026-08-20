@@ -2,9 +2,12 @@
 
 from enum import StrEnum
 
+from typing import TypeVar
+
 from .dossier import PromotionDossier, validate_first_link_bindings
 from .evidence import AdjudicationDecision, AuthorizationAssessment, DryRunTransitionProof
 from .hashing import (
+    JsonValue,
     _require_enum,
     canonical_json_hash,
 )
@@ -26,18 +29,19 @@ from .types import (
     PromotionResidual,
     ProofCheckStatus,
 )
-from typing import Any
+
+T = TypeVar("T")
 
 def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
     """Return the first malformed public carrier path without dispatching values."""
 
-    def _check_string_fields(path: str, pairs: tuple[tuple[str, object], ...]) -> str:
+    def _check_string_fields(path: str, pairs: tuple[tuple[str, str], ...]) -> str:
         for name, value in pairs:
             if type(value) is not str:
                 return f"{path}.{name}"
         return ""
 
-    def _string_tuple(path: str, value: Any) -> str:
+    def _string_tuple(path: str, value: JsonValue) -> str:
         if type(value) is not tuple:
             return path
         for index, item in enumerate(value):
@@ -45,13 +49,13 @@ def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
                 return f"{path}[{index}]"
         return ""
 
-    def _registered(value: Any, enum_type: type[StrEnum]) -> bool:
+    def _registered(value: JsonValue, enum_type: type[StrEnum]) -> bool:
         if type(value) is not enum_type:
             return False
         raw_value = value._value_
         return type(raw_value) is str and enum_type._value2member_map_.get(raw_value) is value
 
-    def _dependency(path: str, value: Any) -> str:
+    def _dependency(path: str, value: JsonValue) -> str:
         if type(value) is not DependencyHead:
             return path
         bad = _check_string_fields(
@@ -643,7 +647,7 @@ def _mint_execution_permit_unchecked(
             actual="non_normalized_field",
         )
 
-    def _normalized_fields_match(original: Any, rebuilt: Any) -> bool:
+    def _normalized_fields_match(original: T, rebuilt: T) -> bool:
         return type(original) is type(rebuilt) and original == rebuilt
 
     normalized_fields_match = _normalized_fields_match

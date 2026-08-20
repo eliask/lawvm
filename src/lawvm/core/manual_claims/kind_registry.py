@@ -13,6 +13,8 @@ Frontends call register_claim_kind() at module import time to add their kinds.
 from dataclasses import dataclass
 from collections.abc import Callable
 
+from lawvm.substrate.canonical_json import JsonValue
+
 @dataclass(frozen=True, slots=True)
 class ClaimKindSpec:
     """Schema and validator references for one ClaimKind."""
@@ -30,9 +32,9 @@ class ClaimKindSpec:
     value_fields: tuple[str, ...]
     """Required keys in the value dict."""
 
-    span_validator: Callable[[object, object], "ValidationResult"] | None
+    span_validator: Callable[[JsonValue, JsonValue], "ValidationResult"] | None
     """Deterministic span-existence validator. None if not implemented yet."""
-    entailment_validator: Callable[[object, object], "ValidationResult"] | None
+    entailment_validator: Callable[[JsonValue, JsonValue], "ValidationResult"] | None
     """Deterministic entailment validator. None if not implemented yet."""
 
     is_semantic_compilation_claim: bool = False

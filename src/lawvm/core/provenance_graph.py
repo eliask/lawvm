@@ -727,7 +727,19 @@ def attestation_kind_registry_hash() -> str:
 # ---------------------------------------------------------------------------
 
 
-def _provenance_dataclass_wire(obj: object) -> dict[str, object]:
+def _provenance_dataclass_wire(
+    obj: Interval
+    | Signature
+    | Producer
+    | SourceRef
+    | ArtifactRef
+    | ProvenanceAssertion
+    | ProvenanceAttestation
+    | GraphNode
+    | GraphEdge
+    | ProvenanceGraph
+    | AttestationKindSpec,
+) -> dict[str, JsonValue]:
     """Explicit wire map for provenance dataclasses (no dataclass reflection)."""
     if isinstance(obj, Interval):
         return {"start": obj.start, "end": obj.end}

@@ -15,7 +15,9 @@ from datetime import date
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Any
+from typing import ClassVar
+
+from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.ir import IRNode, LegalOperation
@@ -147,7 +149,7 @@ def occupancy_slot_identity_for_resolver_path(target_path: TreePath) -> SlotIden
     return SlotIdentity(parent_path=parent_path, kind=kind, label=label)
 
 
-def _bounded_diagnostic(value: Any) -> str:
+def _bounded_diagnostic(value: JsonValue) -> str:
     if type(value) is not str:
         return f"<type:{type(value).__name__}>"
     if (
@@ -160,7 +162,7 @@ def _bounded_diagnostic(value: Any) -> str:
     return value
 
 
-def _canonical_required(value: Any, field_name: str) -> str:
+def _canonical_required(value: JsonValue, field_name: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if not value or value != value.strip() or value != nfc(value):
@@ -168,7 +170,7 @@ def _canonical_required(value: Any, field_name: str) -> str:
     return value
 
 
-def _canonical_optional(value: Any, field_name: str) -> str:
+def _canonical_optional(value: JsonValue, field_name: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if value != value.strip() or value != nfc(value):
@@ -176,7 +178,7 @@ def _canonical_optional(value: Any, field_name: str) -> str:
     return value
 
 
-def _bounded_occurrence_text(value: Any, field_name: str, *, required: bool) -> str:
+def _bounded_occurrence_text(value: JsonValue, field_name: str, *, required: bool) -> str:
     text = (
         _canonical_required(value, field_name)
         if required
@@ -189,7 +191,7 @@ def _bounded_occurrence_text(value: Any, field_name: str, *, required: bool) -> 
     return text
 
 
-def _owned_ref(value: Any, field_name: str, artifact_type: str) -> ArtifactRef:
+def _owned_ref(value: JsonValue, field_name: str, artifact_type: str) -> ArtifactRef:
     if type(value) is not ArtifactRef:
         raise TypeError(f"{field_name} must be exactly ArtifactRef")
     if value.artifact_type != artifact_type:
@@ -205,7 +207,7 @@ def _owned_ref(value: Any, field_name: str, artifact_type: str) -> ArtifactRef:
     )
 
 
-def _owned_untyped_ref(value: Any, field_name: str) -> ArtifactRef:
+def _owned_untyped_ref(value: JsonValue, field_name: str) -> ArtifactRef:
     if type(value) is not ArtifactRef:
         raise TypeError(f"{field_name} must be exactly ArtifactRef")
     artifact_type = _canonical_required(
@@ -214,7 +216,7 @@ def _owned_untyped_ref(value: Any, field_name: str) -> ArtifactRef:
     return _owned_ref(value, field_name, artifact_type)
 
 
-def _owned_profile(value: Any, field_name: str) -> SelectionProfile:
+def _owned_profile(value: JsonValue, field_name: str) -> SelectionProfile:
     if type(value) is not SelectionProfile:
         raise TypeError(f"{field_name} must be exactly SelectionProfile")
     return SelectionProfile(
@@ -246,7 +248,7 @@ def _owned_profile(value: Any, field_name: str) -> SelectionProfile:
     )
 
 
-def _owned_dependency_head(value: Any, field_name: str) -> DependencyHead:
+def _owned_dependency_head(value: JsonValue, field_name: str) -> DependencyHead:
     if type(value) is not DependencyHead:
         raise TypeError(f"{field_name} must be exactly DependencyHead")
     return DependencyHead(
@@ -847,7 +849,7 @@ CoreTransitionAccountPreflightOutcome = (
 )
 
 
-def _validated_rc0_validation_profile_id(value: Any) -> str:
+def _validated_rc0_validation_profile_id(value: JsonValue) -> str:
     if type(value) is not str:
         raise TypeError("validation_profile_id must be exactly str")
     if (
@@ -1649,7 +1651,7 @@ def _capture_selection(selection: TransitionSelectionCoordinates) -> TransitionS
     return owned
 
 
-def _exact_string_tuple(value: Any, field_name: str) -> tuple[str, ...]:
+def _exact_string_tuple(value: JsonValue, field_name: str) -> tuple[str, ...]:
     if type(value) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple")
     return tuple(

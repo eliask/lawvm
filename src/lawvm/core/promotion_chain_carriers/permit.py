@@ -25,7 +25,6 @@ exist yet; a landed write never mints authority.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
 
 from .hashing import (
     JsonValue,
@@ -403,7 +402,7 @@ _WHITELISTED_SCALAR_LEAF_TYPES: frozenset[type] = frozenset(
 )
 
 
-def _is_whitelisted_scalar_leaf(value: Any) -> bool:
+def _is_whitelisted_scalar_leaf(value: JsonValue) -> bool:
     """True iff ``value`` is an EXACT-typed whitelisted scalar leaf (P5-S0-01).
 
     A scalar leaf carries no nested decoded-JSON container, so it cannot hide a legacy
@@ -414,7 +413,7 @@ def _is_whitelisted_scalar_leaf(value: Any) -> bool:
 
 
 def reject_legacy_execution_permit(
-    candidate: LegacyExecutionPermitV1 | Mapping[str, object] | list[object],
+    candidate: LegacyExecutionPermitV1 | Mapping[str, JsonValue] | list[JsonValue],
 ) -> None:
     """Fail-closed rejection helper for the future strict lane (§1.3, S0-04).
 
@@ -516,7 +515,7 @@ def reject_legacy_execution_permit(
     )
 
 
-def _reject_legacy_shape_recursively(snapshot: dict[str, object]) -> None:
+def _reject_legacy_shape_recursively(snapshot: dict[str, JsonValue]) -> None:
     """Raise if an EXACT-dict snapshot carries the legacy permit shape (recursively).
 
     Reads the builtin (non-overridable) ``.get`` / membership of an exact ``dict``.
@@ -563,7 +562,7 @@ def _reject_legacy_shape_recursively(snapshot: dict[str, object]) -> None:
         _reject_legacy_in_nested_value(value)
 
 
-def _reject_legacy_in_nested_value(value: Any) -> None:
+def _reject_legacy_in_nested_value(value: JsonValue) -> None:
     """Recurse into a nested decoded value under the WHITELIST policy (P5-S0-01).
 
     Exact ``dict`` and exact ``list`` are traversed (a legacy shape hidden under ANY key

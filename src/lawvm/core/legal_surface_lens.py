@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
+
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.legal_surface_graph import (
     AuthorityRole,
@@ -35,6 +37,10 @@ SURFACE_ANALYSIS_CONTEXT_OPTIONS_RULE_ID = "legal_surface_lens.analysis_options_
 SURFACE_LENS_RESULT_COVERAGE_RULE_ID = "legal_surface_lens.result_coverage_mapping"
 
 # ── Minimal source substrate (§D4) ───────────────────────────────────────────
+
+
+class _Phase7LensAttachment(Protocol):
+    """Optional Phase-7 lens attachment; opaque at the substrate waist."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +58,7 @@ class SourceSurfaceUnit:
     source_hash: str
     source_ref: SourceSpanRef
     effective_interval: tuple[str | None, str | None] = (None, None)
-    metadata: Mapping[str, object] = field(default_factory=dict)
+    metadata: Mapping[str, JsonValue] = field(default_factory=dict)
 
     # Raw source bytes (e.g. the statute's AKN XML) — a TYPED view for the
     # adapter lenses that genuinely need to re-parse the original markup tree
@@ -67,14 +73,14 @@ class SourceSurfaceUnit:
     source_bytes: bytes | None = None
 
     # future optional views (Phase 7)
-    token_tape: object | None = None
-    morph_overlay: object | None = None
+    token_tape: _Phase7LensAttachment | None = None
+    morph_overlay: _Phase7LensAttachment | None = None
     # Optional clause/sentence segmentation view (a ``ClauseIndex``). Additive:
     # default ``None``, and the assembler's graph_id is computed only over node/
     # edge payloads + the subject — never over unit views — so populating this
     # cannot perturb the graph. Later attachment passes query it to ask "which
     # clause/sentence owns this span?" instead of a magic char window.
-    clause_index: object | None = None
+    clause_index: _Phase7LensAttachment | None = None
 
     def __post_init__(self) -> None:
         metadata = require_string_key_mapping(
@@ -128,7 +134,7 @@ class SurfaceAnalysisContext:
     """
 
     surface_time: str | None = None
-    options: Mapping[str, object] = field(default_factory=dict)
+    options: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         options = require_string_key_mapping(
@@ -155,7 +161,7 @@ class SurfaceNodeSeed:
     local_discriminator: str
     rule_id: str
     node_status: str
-    payload: Mapping[str, object]
+    payload: Mapping[str, JsonValue]
     authority_role: AuthorityRole = "surface_fact"
 
 
@@ -175,7 +181,7 @@ class SurfaceEdgeSeed:
     dst_local: str
     rule_id: str
     surface_edge_status: str
-    payload: Mapping[str, object]
+    payload: Mapping[str, JsonValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,7 +197,7 @@ class SurfaceResidualSeed:
     local_discriminator: str
     rule_id: str
     reason_code: str
-    payload: Mapping[str, object]
+    payload: Mapping[str, JsonValue]
     residual_status: str = "open"
 
 
@@ -204,7 +210,7 @@ class SurfaceLensResult:
     edge_seeds: tuple[SurfaceEdgeSeed, ...]
     residuals: tuple[SurfaceResidualSeed, ...]
     diagnostics: tuple[SurfaceDiagnostic, ...]
-    coverage: Mapping[str, object]
+    coverage: Mapping[str, JsonValue]
 
     def __post_init__(self) -> None:
         coverage = require_string_key_mapping(

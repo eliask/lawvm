@@ -16,7 +16,9 @@ grants replay or publication authority.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, Any
+from typing import ClassVar, Final
+
+from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.core.cnf_foundation import (
     CNFProfile,
@@ -55,7 +57,7 @@ class CNFReplayDossierBlockerCode(StrEnum):
     OWNER_PROJECTION_BLOCKED = "CNF.DOSSIER_OWNER_PROJECTION_BLOCKED"
 
 
-def _token(value: Any, field_name: str) -> str:
+def _token(value: JsonValue, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip() or "\x00" in value:
         raise CNFReplayDossierError(
             f"{field_name} must be non-empty canonical text"
@@ -63,7 +65,7 @@ def _token(value: Any, field_name: str) -> str:
     return value
 
 
-def _hash(value: Any, field_name: str) -> str:
+def _hash(value: JsonValue, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
         raise CNFReplayDossierError(f"{field_name} must be a sha256 content hash")
     try:

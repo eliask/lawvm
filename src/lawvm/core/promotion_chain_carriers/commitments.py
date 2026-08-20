@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from collections.abc import Callable
 from enum import Enum
 from threading import RLock
-from typing import TypeVar, Any
+from typing import TypeVar
 
 from lawvm.substrate.exporter import SCHEMA_CHECKPOINT
 from lawvm.substrate.canonical_json import nfc
@@ -111,7 +111,7 @@ class StableCaptureBoundary:
                 self._generation += 1
 
 
-def _exact_required(value: Any, field_name: str) -> str:
+def _exact_required(value: JsonValue, field_name: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if not value or value != value.strip():
@@ -121,7 +121,7 @@ def _exact_required(value: Any, field_name: str) -> str:
     return value
 
 
-def _exact_optional(value: Any, field_name: str) -> str:
+def _exact_optional(value: JsonValue, field_name: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if value != value.strip():
@@ -131,14 +131,14 @@ def _exact_optional(value: Any, field_name: str) -> str:
     return value
 
 
-def _exact_hash(value: Any, field_name: str) -> str:
+def _exact_hash(value: JsonValue, field_name: str) -> str:
     text = _exact_required(value, field_name)
     if not is_content_hash(text):
         raise ValueError(f"{field_name} must be a canonical sha256 content hash")
     return text
 
 
-def _exact_date(value: Any, field_name: str) -> str:
+def _exact_date(value: JsonValue, field_name: str) -> str:
     text = _exact_required(value, field_name)
     try:
         parsed = date.fromisoformat(text)
@@ -195,7 +195,7 @@ def _owned_profile(profile: SelectionProfile) -> SelectionProfile:
     )
 
 
-def _owned_untyped_artifact_ref(reference: Any, field_name: str) -> ArtifactRef:
+def _owned_untyped_artifact_ref(reference: JsonValue, field_name: str) -> ArtifactRef:
     if type(reference) is not ArtifactRef:
         raise TypeError(f"{field_name} must be exactly ArtifactRef")
     artifact_type = _exact_required(reference.artifact_type, f"{field_name}.artifact_type")
@@ -209,7 +209,7 @@ def _owned_untyped_artifact_ref(reference: Any, field_name: str) -> ArtifactRef:
 
 
 def _owned_artifact_ref(
-    reference: Any,
+    reference: JsonValue,
     field_name: str,
     expected_artifact_type: str,
 ) -> ArtifactRef:
@@ -229,7 +229,7 @@ def _artifact_ref_body(reference: ArtifactRef) -> dict[str, JsonValue]:
     }
 
 
-def _owned_schema_refs(values: Any) -> tuple[ArtifactRef, ...]:
+def _owned_schema_refs(values: JsonValue) -> tuple[ArtifactRef, ...]:
     if type(values) is not tuple:
         raise TypeError("schema_refs must be exactly tuple")
     refs = tuple(
@@ -243,7 +243,7 @@ def _owned_schema_refs(values: Any) -> tuple[ArtifactRef, ...]:
     return ordered
 
 
-def _owned_registry_refs(values: Any) -> tuple[ArtifactRef, ...]:
+def _owned_registry_refs(values: JsonValue) -> tuple[ArtifactRef, ...]:
     if type(values) is not tuple:
         raise TypeError("semantic registry refs must be exactly tuple")
     refs = tuple(
@@ -257,7 +257,7 @@ def _owned_registry_refs(values: Any) -> tuple[ArtifactRef, ...]:
     return ordered
 
 
-def _owned_heads(values: Any, field_name: str) -> tuple[DependencyHead, ...]:
+def _owned_heads(values: JsonValue, field_name: str) -> tuple[DependencyHead, ...]:
     if type(values) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple")
     captured: list[DependencyHead] = []

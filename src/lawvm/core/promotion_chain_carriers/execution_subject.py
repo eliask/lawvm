@@ -69,7 +69,7 @@ independent verifier (OLD minter stays `VERIFIER_ABSENT`).
 import json
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, TypeGuard
+from typing import TypeGuard
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import (
@@ -267,7 +267,7 @@ def closed_address_projection(address: LegalAddress | None) -> JsonValue:
     if not isinstance(address, LegalAddress):
         raise TypeError("closed_address_projection requires a LegalAddress or None")
 
-    def _kind_wire(kind: Any) -> str:
+    def _kind_wire(kind: JsonValue) -> str:
         # A few legacy frontend snapshot constructors put the owning
         # ``IRNodeKind`` enum in the path even though LegalAddress's canonical
         # waist is string-valued.  Normalize that typed enum at this closed

@@ -14,7 +14,7 @@ transition-account builder.
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import ClassVar, NamedTuple, Any
+from typing import ClassVar, NamedTuple
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import IRNode
@@ -120,7 +120,7 @@ class _CaptureBudget:
 
 
 def _capture_attr(
-    value: Any,
+    value: JsonValue,
     *,
     path: str,
     depth: int,
@@ -431,8 +431,8 @@ class ImmutableIRStateSnapshot:
                 self,
             )
 
-        def _closed_object(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
-            result: dict[str, object] = {}
+        def _closed_object(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
+            result: dict[str, JsonValue] = {}
             for key, value in pairs:
                 if key in result:
                     raise IRStateSnapshotError(

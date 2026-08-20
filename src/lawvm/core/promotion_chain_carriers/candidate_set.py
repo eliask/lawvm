@@ -210,7 +210,7 @@ def _coverage_projection(coverage: CandidateSetCoverage) -> dict[str, JsonValue]
     }
 
 
-def _detail_commitment(detail: Mapping[str, object]) -> str:
+def _detail_commitment(detail: Mapping[str, JsonValue]) -> str:
     return detail_commitment(_DOMAIN_COVERAGE_DETAIL, detail)
 
 

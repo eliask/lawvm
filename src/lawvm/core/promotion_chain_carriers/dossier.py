@@ -1,7 +1,7 @@
 """Root-committed promotion dossier."""
 
 from dataclasses import dataclass, field, is_dataclass
-from typing import Any
+from typing import TypeVar
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
 from lawvm.core.filter_result import (
@@ -66,7 +66,36 @@ from collections.abc import Mapping
 _CANDIDATE_FIELD_INVALID_ACTUAL = "invalid_candidate_field_runtime_type"
 _UNEXPECTED_RUNTIME_TYPE = "unexpected_runtime_type"
 
-_DATACLASS_INIT_FIELD_NAMES: dict[type[object], frozenset[str]] = {
+T = TypeVar("T")
+
+_CarrierInstance = (
+    SourceRecord
+    | Locator
+    | SourceManifestation
+    | SourceLocatorRef
+    | SourceUnit
+    | KeeperVersionHints
+    | SourceLaneAttempt
+    | SourceLaneSelectionEvidence
+    | SourceWitnessRecord
+    | SourceWitnessSet
+    | EffectiveTimeScope
+    | DependencyHead
+    | PromotionResidual
+    | CandidateRecord
+    | CandidateClaim
+    | AuthorizationAssessment
+    | DryRunTransitionProof
+    | AdjudicationDecision
+    | CandidateSet
+    | CandidateSetCoverage
+    | FilterResult
+    | PendingItem
+    | RejectedItem
+)
+_CarrierClass = type[_CarrierInstance]
+
+_DATACLASS_INIT_FIELD_NAMES: dict[_CarrierClass, frozenset[str]] = {
     SourceRecord: frozenset(
         {
             "jurisdiction",
@@ -312,7 +341,7 @@ _DATACLASS_INIT_FIELD_NAMES: dict[type[object], frozenset[str]] = {
 }
 
 
-def _init_field_names_for_type(carrier_type: type[object]) -> frozenset[str]:
+def _init_field_names_for_type(carrier_type: _CarrierClass) -> frozenset[str]:
     try:
         return _DATACLASS_INIT_FIELD_NAMES[carrier_type]
     except KeyError:
@@ -321,11 +350,11 @@ def _init_field_names_for_type(carrier_type: type[object]) -> frozenset[str]:
         ) from None
 
 
-def _init_field_names_for(value: object) -> frozenset[str]:
+def _init_field_names_for(value: _CarrierInstance) -> frozenset[str]:
     return _init_field_names_for_type(type(value))
 
 
-def _read_dataclass_init_field(value: Any, field_name: str) -> Any:
+def _read_dataclass_init_field(value: _CarrierInstance | PromotionDossier, field_name: str) -> JsonValue | _CarrierInstance:
     if isinstance(value, PromotionDossier):
         typed = value
         if field_name == "policy_id":
@@ -791,7 +820,7 @@ def _read_dataclass_init_field(value: Any, field_name: str) -> Any:
         raise AttributeError(field_name)
     raise TypeError(f'unsupported dataclass carrier: {type(value).__name__}')
 
-def _dataclass_init_field_map(value: Any) -> Mapping[str, Any]:
+def _dataclass_init_field_map(value: _CarrierInstance | PromotionDossier) -> Mapping[str, JsonValue]:
     if not is_dataclass(value):
         raise TypeError(f'expected dataclass instance, got {type(value).__name__}')
     return {
@@ -1062,12 +1091,12 @@ def _first_link_graph_type_mismatch(
 ) -> tuple[str, str, str] | None:
     """Return the first non-exact method-bearing node without invoking it."""
 
-    def _mismatch(path: str, value: Any, exact_type: type[object]) -> tuple[str, str, str] | None:
+    def _mismatch(path: str, value: T, exact_type: type[T]) -> tuple[str, str, str] | None:
         if type(value) is exact_type:
             return None
         return path, exact_type.__name__, _UNEXPECTED_RUNTIME_TYPE
 
-    def _string_sequence_mismatch(path: str, value: Any) -> tuple[str, str, str] | None:
+    def _string_sequence_mismatch(path: str, value: tuple[str, ...]) -> tuple[str, str, str] | None:
         found = _mismatch(path, value, tuple)
         if found is not None:
             return found
@@ -1499,12 +1528,12 @@ def _first_link_graph_type_mismatch(
 
 def _frozen_json_shape_mismatch(
     path: str,
-    value: Any,
+    value: JsonValue,
 ) -> tuple[str, str, str] | None:
     """Validate the immutable JSON subset admitted at the promotion waist."""
 
     active: set[int] = set()
-    stack: list[tuple[bool, str, object]] = [(False, path, value)]
+    stack: list[tuple[bool, str, JsonValue]] = [(False, path, value)]
     while stack:
         exiting, current_path, current = stack.pop()
         if exiting:
@@ -1519,7 +1548,7 @@ def _frozen_json_shape_mismatch(
         active.add(id(current))
         stack.append((True, current_path, current))
         if type(current) is FrozenDict:
-            children: list[tuple[str, object]] = []
+            children: list[tuple[str, JsonValue]] = []
             for key, inner in dict.items(current):
                 if type(key) is not str:
                     return f"{current_path}.key", "str", _UNEXPECTED_RUNTIME_TYPE
@@ -1534,12 +1563,12 @@ def _frozen_json_shape_mismatch(
 
 def _source_json_shape_mismatch(
     path: str,
-    value: Any,
+    value: JsonValue,
 ) -> tuple[str, str, str] | None:
     """Validate the mutable JSON shape explicitly declared by SourceUnit."""
 
     active: set[int] = set()
-    stack: list[tuple[bool, str, object]] = [(False, path, value)]
+    stack: list[tuple[bool, str, JsonValue]] = [(False, path, value)]
     while stack:
         exiting, current_path, current = stack.pop()
         if exiting:
@@ -1554,7 +1583,7 @@ def _source_json_shape_mismatch(
         active.add(id(current))
         stack.append((True, current_path, current))
         if type(current) is dict:
-            children: list[tuple[str, object]] = []
+            children: list[tuple[str, JsonValue]] = []
             for key, inner in current.items():
                 if type(key) is not str:
                     return f"{current_path}.key", "str", _UNEXPECTED_RUNTIME_TYPE
@@ -1570,14 +1599,14 @@ def _source_primitive_mismatch(
 ) -> tuple[str, str, str] | None:
     """Check source-plane primitive contracts before any canonical method call."""
 
-    def _exact(path: str, value: Any, expected: type[object]) -> tuple[str, str, str] | None:
+    def _exact(path: str, value: T, expected: type[T]) -> tuple[str, str, str] | None:
         if type(value) is expected:
             return None
         return path, expected.__name__, _UNEXPECTED_RUNTIME_TYPE
 
     def _registered_enum_member(
         path: str,
-        value: Any,
+        value: Availability | LogicalKind | SourceRole | QuirksDisposition,
         enum_type: type[Availability] | type[LogicalKind] | type[SourceRole] | type[QuirksDisposition],
     ) -> tuple[str, str, str] | None:
         if not isinstance(value, enum_type):
@@ -1590,7 +1619,7 @@ def _source_primitive_mismatch(
     exact = _exact
     registered_enum_member = _registered_enum_member
 
-    required_strings: tuple[tuple[str, object], ...] = (
+    required_strings: tuple[tuple[str, str], ...] = (
         ("source_witness_set.source_policy_fingerprint", source_set.source_policy_fingerprint),
     )
     for record_index, witness in enumerate(source_set.records):
@@ -1789,7 +1818,7 @@ def _source_primitive_mismatch(
     return None
 
 
-def _normalized_carrier_mismatch(path: str, value: Any, carrier_type: type[object]) -> tuple[str, str, str] | None:
+def _normalized_carrier_mismatch(path: str, value: _CarrierInstance, carrier_type: _CarrierClass) -> tuple[str, str, str] | None:
     """Reconstruct a carrier and compare every constructor field exactly."""
 
     init_field_names = _init_field_names_for_type(carrier_type)
@@ -1819,7 +1848,7 @@ def _first_link_normalization_mismatch(
 
     for index, witness in enumerate(source_set.records):
         prefix = f"source_witness_set.records[{index}]"
-        source_carriers: list[tuple[str, object, type[object]]] = [
+        source_carriers: list[tuple[str, _CarrierInstance, _CarrierClass]] = [
             (f"{prefix}.source_record", witness.source_record, SourceRecord),
             (
                 f"{prefix}.manifestation.locator",

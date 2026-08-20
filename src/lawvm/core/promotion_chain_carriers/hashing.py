@@ -5,7 +5,7 @@ import json
 import re
 from enum import StrEnum
 from collections.abc import Mapping, Sequence
-from typing import TypeAlias, Any
+from typing import TypeAlias
 
 JsonScalar: TypeAlias = str | int | bool | None
 JsonValue: TypeAlias = JsonScalar | Sequence["JsonValue"] | Mapping[str, "JsonValue"]
@@ -83,7 +83,7 @@ class CanonicalJsonError(ValueError):
     """A value cannot be encoded by the promotion-chain canonical JSON profile."""
 
 
-def _reject_non_canonical(value: Any, path: str = "<root>") -> None:
+def _reject_non_canonical(value: JsonValue, path: str = "<root>") -> None:
     """Reject values whose JSON encoding is ambiguous or non-portable."""
 
     if value is None or isinstance(value, (str, bool)):
@@ -149,8 +149,20 @@ def content_address(domain: str, value: JsonValue) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+type _DetailFoldInput = (
+    JsonValue
+    | bytes
+    | float
+    | set[JsonValue]
+    | frozenset[JsonValue]
+    | Mapping[str, JsonValue]
+    | tuple[JsonValue, ...]
+    | list[JsonValue]
+)
+
+
 def _canonicalize_detail(
-    value: Any,
+    value: _DetailFoldInput,
     _ancestors: tuple[int, ...] = (),
 ) -> JsonValue:
     """Deterministically fold an arbitrary value into a canonical-JSON-safe shape.
@@ -219,7 +231,7 @@ def _canonicalize_detail(
     return "type:" + type(value).__module__ + "." + type(value).__qualname__
 
 
-def detail_commitment(domain: str, detail: Mapping[str, object]) -> str:
+def detail_commitment(domain: str, detail: Mapping[str, JsonValue]) -> str:
     """Domain-separated commitment to an unnormalized ``detail`` mapping.
 
     The promotion waist requires such detail empty after named normalization; when
@@ -305,12 +317,12 @@ def _normalize_address(
     return tuple(normalized)
 
 
-def _require_enum(value: Any, enum_type: type[StrEnum], field_name: str) -> None:
+def _require_enum(value: JsonValue, enum_type: type[StrEnum], field_name: str) -> None:
     if not isinstance(value, enum_type):
         raise TypeError(f"{field_name} must be {enum_type.__name__}")
 
 
-def _require_bool(value: Any, field_name: str) -> bool:
+def _require_bool(value: JsonValue, field_name: str) -> bool:
     if not isinstance(value, bool):
         raise TypeError(f"{field_name} must be bool")
     return value
