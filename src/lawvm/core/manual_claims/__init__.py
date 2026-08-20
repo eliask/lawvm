@@ -7,7 +7,8 @@ The v2.2 four-record types (ManualCompilationClaim, ClaimState, ClaimStateEvent,
 ClaimCompositionDecision) are retained for one transition release.  New code
 should use the graph-native API in native.py.
 
-ProfileTag is DELETED per v3 design §10.  Importing it emits a DeprecationWarning.
+The deprecated v2.2 profile enum remains private to the transition records;
+new code uses StrictProfile + profile fingerprint instead.
 """
 from lawvm.core.manual_claims.primitive import (
     ClaimCompositionDecision,

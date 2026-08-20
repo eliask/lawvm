@@ -40,7 +40,7 @@ import ast
 import dataclasses
 import pathlib
 import re
-from typing import NamedTuple, override
+from typing import NamedTuple, Optional, override
 
 import pytest
 
@@ -178,7 +178,7 @@ def _decorator_kwargs(node: ast.expr) -> dict[str, ast.expr]:
     return {}
 
 
-def _is_true_value(value: ast.expr | None) -> bool:
+def _is_true_value(value: Optional[ast.expr]) -> bool:
     """Return True when ``value`` literal-evaluates to True.
 
     Recognises ``True``, ``1``, and other truthy ``ast.Constant`` values,
@@ -196,7 +196,7 @@ def _is_true_value(value: ast.expr | None) -> bool:
 
 def _extract_dataclass_decoration(
     cls_node: ast.ClassDef,
-) -> tuple[bool, bool] | None:
+) -> Optional[tuple[bool, bool]]:
     """Return ``(frozen, slots)`` for the first ``@dataclass`` on cls, or None."""
     for dec in cls_node.decorator_list:
         if not _is_dataclass_decorator(dec):

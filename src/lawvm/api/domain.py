@@ -20,10 +20,10 @@ import hashlib
 import json
 from dataclasses import dataclass, is_dataclass
 from datetime import datetime, UTC
-from typing import Any, Literal, cast
+from typing import Any, Literal, Union, cast
 from collections.abc import Mapping
 
-JsonValue = str | int | float | bool | None | 'list[JsonValue]' | 'dict[str, JsonValue]'
+JsonValue = Union[str, int, float, bool, None, "list[JsonValue]", "dict[str, JsonValue]"]
 
 # Closed maturity vocabulary (pro note b §8). Not marketing text.
 MATURITY_STABLE = "stable"
