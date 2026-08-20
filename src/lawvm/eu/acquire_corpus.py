@@ -46,9 +46,10 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.eu import eu_acquire, eu_enumerate
 from lawvm.eu.eu_acquire_closure import acquire_amendment_closure
@@ -616,8 +617,8 @@ def main(argv: list[str] | None = None) -> int:
     if sample_limit is not None and sample_limit <= 0:
         parser.error("--limit must be a positive integer")
 
-    snapshot_date = args.snapshot_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    fetched_at = datetime.now(timezone.utc)
+    snapshot_date = args.snapshot_date or datetime.now(UTC).strftime("%Y-%m-%d")
+    fetched_at = datetime.now(UTC)
 
     def progress(msg: str) -> None:
         print(msg, file=sys.stderr)

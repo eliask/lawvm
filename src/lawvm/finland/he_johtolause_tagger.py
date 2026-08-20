@@ -37,9 +37,9 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import StrEnum
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 
@@ -189,7 +189,7 @@ class JohtolauseTagStore:
         self._fa = Farchive(path)
         self.path = path
 
-    def get(self, key: str) -> Optional[TagRow]:
+    def get(self, key: str) -> TagRow | None:
         """Read a persisted tag row by key (``None`` on miss)."""
         span = self._fa.resolve(tag_locator(key))
         if span is None:
@@ -222,7 +222,7 @@ def _tag_row(tag: JohtolauseTag, window: str, *, tagger_id: str) -> TagRow:
         schema_version=_CACHE_SCHEMA_VERSION,
         window_sha256=hashlib.sha256(window.encode("utf-8")).hexdigest(),
         window_len=len(window),
-        created_at=datetime.now(tz=timezone.utc).isoformat(),
+        created_at=datetime.now(tz=UTC).isoformat(),
     )
 
 

@@ -9,7 +9,7 @@ import contextvars
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import TYPE_CHECKING, Literal, Optional, final
+from typing import TYPE_CHECKING, Literal, final
 
 from lawvm.core.canonical_intent import Move, Relabel
 from lawvm.contracts import WireValue
@@ -486,8 +486,8 @@ class ApplyResolvedOpRequest:
     replay_mode: Literal["official_consolidation", "legal_pit"]
     path_hint: tuple[tuple[str, str], ...] | None = None
     standalone_section_targets: frozenset[StandaloneSectionTarget] = frozenset()
-    migration_ledger: Optional[MigrationLedger] = None
-    strict_profile: Optional[StrictProfile] = None
+    migration_ledger: MigrationLedger | None = None
+    strict_profile: StrictProfile | None = None
     error_prefix: str = ""
     force_apply_pass: bool = False
     promotion_preapply_occupancy_input: FiPromotionPreApplyOccupancyInput | None = None
@@ -541,16 +541,14 @@ class ApplyResolvedOpSinks:
 
     write_receipts_out: list[WriteReceipt] = field(default_factory=list)
     write_audits_out: list[ObservedWriteAudit] = field(default_factory=list)
-    lo_ops_out: Optional[list[LegalOperation]] = None
-    failed_ops_out: Optional[list[FailedOp]] = None
-    source_pathologies_out: Optional[list[SourcePathology]] = None
-    mutation_events_out: Optional[list[ApplyMutationEvent]] = None
-    findings_out: Optional[list[Finding]] = None
-    observed_touch_results_out: Optional[list[MutationAccountingResult]] = None
-    promotion_preapply_occupancy_assessments_out: Optional[
-        list[FiPreApplyOccupancyAssessment]
-    ] = None
-    promotion_apply_occurrences_out: Optional[list[FiPromotionApplyOccurrence]] = None
+    lo_ops_out: list[LegalOperation] | None = None
+    failed_ops_out: list[FailedOp] | None = None
+    source_pathologies_out: list[SourcePathology] | None = None
+    mutation_events_out: list[ApplyMutationEvent] | None = None
+    findings_out: list[Finding] | None = None
+    observed_touch_results_out: list[MutationAccountingResult] | None = None
+    promotion_preapply_occupancy_assessments_out: list[FiPreApplyOccupancyAssessment] | None = None
+    promotion_apply_occurrences_out: list[FiPromotionApplyOccurrence] | None = None
     promotion_apply_terminal_residuals_out: list[FiPromotionApplyTerminalResidual] = field(
         default_factory=list
     )
@@ -1229,7 +1227,7 @@ def _enforce_selected_family_serving_authority(
     legal_operation: LegalOperation,
     landed_path: tuple[tuple[str, str], ...],
     observed_paths: TreePaths,
-    strict_profile: Optional[StrictProfile],
+    strict_profile: StrictProfile | None,
     source_statute: str,
     findings_out: list[Finding],
 ) -> None:
@@ -1344,7 +1342,7 @@ def _emit_selected_family_landed_non_applied_finding(
     disposition: ApplyDisposition,
     prev_state: ReplayState,
     new_state: ReplayState,
-    findings_out: Optional[list[Finding]],
+    findings_out: list[Finding] | None,
     source_statute: str,
 ) -> None:
     """Emit the landed-non-APPLIED barrier without a ResolvedOp envelope."""
@@ -1386,8 +1384,8 @@ def apply_selected_family_serving_member(
     sinks: ApplyResolvedOpSinks,
     amendment_id: str,
     affected_work_id: str,
-    strict_profile: Optional[StrictProfile],
-    migration_ledger: Optional[MigrationLedger],
+    strict_profile: StrictProfile | None,
+    migration_ledger: MigrationLedger | None,
 ) -> ApplyResolvedOpResult:
     """Write one admitted member from its Replace body, without ResolvedOp identity."""
 
@@ -2647,7 +2645,7 @@ def _apply_required_resolved_op(
                 findings_out=sinks.findings_out,
                 source_statute=request.amendment_id,
             )
-        undeclared_touch: Optional[MutationAccountingResult] = None
+        undeclared_touch: MutationAccountingResult | None = None
         undeclared_touch = cross_check_observed_vs_declared(
             prev_state,
             state,
@@ -2849,7 +2847,7 @@ def _emit_landed_non_applied_write_finding(
     disposition: ApplyDisposition,
     prev_state: ReplayState,
     new_state: ReplayState,
-    findings_out: Optional[list[Finding]],
+    findings_out: list[Finding] | None,
     source_statute: str,
     post_write_gate_exception: bool = False,
     post_write_gate_error: Exception | None = None,
@@ -2978,10 +2976,10 @@ def cross_check_observed_vs_declared(
     new_state: ReplayState,
     op_id: str,
     events: list[ApplyMutationEvent],
-    observed_touch_results_out: Optional[list[MutationAccountingResult]],
+    observed_touch_results_out: list[MutationAccountingResult] | None,
     *,
     observed_paths: TreePaths | None = None,
-) -> Optional[MutationAccountingResult]:
+) -> MutationAccountingResult | None:
     """Passively verify the op's observed tree diff against its declared events.
 
     Returns the undeclared-touch result when the observed diff is not fully
@@ -3269,10 +3267,10 @@ def _enforce_per_op_apply_authority(
     new_state: ReplayState,
     *,
     rop: ResolvedOp,
-    strict_profile: Optional[StrictProfile],
+    strict_profile: StrictProfile | None,
     source_statute: str,
-    findings_out: Optional[list[Finding]],
-    migration_ledger: Optional[MigrationLedger] = None,
+    findings_out: list[Finding] | None,
+    migration_ledger: MigrationLedger | None = None,
     observed_paths: TreePaths | None = None,
     replay_history_ops: tuple[LegalOperation, ...] | None = None,
     current_apply_findings: tuple[Finding, ...] = (),
@@ -3759,7 +3757,7 @@ def _gate_execution_authorization_at_op(
 def _gate_provenance_acceptance_at_op(
     *,
     rop: ResolvedOp,
-    strict_profile: Optional[StrictProfile],
+    strict_profile: StrictProfile | None,
     source_statute: str,
     findings_out: list[Finding],
 ) -> None:
@@ -3819,7 +3817,7 @@ def _gate_provenance_acceptance_at_op(
 
 def _resolve_op_execution_authorization(
     rop: ResolvedOp,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Resolve the per-op NEUTRAL :class:`ExecutionAuthorization` for a state-mutating op.
 
     AUTHORITY CONTAINMENT (S0-01). This closure NEVER derives replay/mutation
@@ -5393,9 +5391,9 @@ def _observed_change_is_attrs_only(
 def _classify_receipt_divergence_kind(
     receipt: WriteReceipt,
     *,
-    normalized_bound_path: Optional[tuple[tuple[str, str], ...]],
-    normalized_landed_path: Optional[tuple[tuple[str, str], ...]],
-) -> Optional[DivergenceKind]:
+    normalized_bound_path: tuple[tuple[str, str], ...] | None,
+    normalized_landed_path: tuple[tuple[str, str], ...] | None,
+) -> DivergenceKind | None:
     """Classify the receipt's bound→landed divergence (PR2).
 
     The typed witness the §0 prime directive demands for any
@@ -5556,10 +5554,10 @@ def _collect_op_write_receipt(
     new_state: ReplayState,
     *,
     rop: ResolvedOp,
-    strict_profile: Optional[StrictProfile],
+    strict_profile: StrictProfile | None,
     source_statute: str,
     sinks: ApplyResolvedOpSinks,
-    undeclared_touch: Optional[MutationAccountingResult] = None,
+    undeclared_touch: MutationAccountingResult | None = None,
     observed_paths: TreePaths | None = None,
     recovery_rule_ids: tuple[str, ...] = (),
     mutation_events: tuple[ApplyMutationEvent, ...] = (),
@@ -7229,7 +7227,7 @@ def apply_resolved_op_staged(
 
 
 def _staged_apply_coverage(
-    receipt: Optional[WriteReceipt],
+    receipt: WriteReceipt | None,
     undeclared_touch_present: bool,
 ) -> CoverageCertificate:
     """The receipt declared-footprint partition (violation iff undeclared touch)."""
@@ -7244,7 +7242,7 @@ def _staged_apply_coverage(
 
 
 def _staged_apply_residuals(
-    receipt: Optional[WriteReceipt],
+    receipt: WriteReceipt | None,
     undeclared_touch_present: bool,
 ) -> tuple[Residual, ...]:
     """REUSE the existing #3 structural + undeclared-touch residual signals.
@@ -7282,7 +7280,7 @@ def _staged_apply_residuals(
     return tuple(residuals)
 
 
-def _staged_apply_evidence(receipt: Optional[WriteReceipt]) -> EvidenceBundle:
+def _staged_apply_evidence(receipt: WriteReceipt | None) -> EvidenceBundle:
     """Project the receipt ``source_anchor`` quote-hash into a SourceWitness."""
     if receipt is None:
         return EMPTY_EVIDENCE

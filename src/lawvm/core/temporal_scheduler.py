@@ -12,7 +12,8 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, replace
-from typing import Any, Iterable, Mapping, Protocol, TypeIs
+from typing import Any, Protocol, TypeIs
+from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (

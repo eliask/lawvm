@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
-from typing import Any, ClassVar, Final, Iterable, Literal, Mapping, TypedDict, cast
+from typing import Any, ClassVar, Final, Literal, TypedDict, cast
+from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport

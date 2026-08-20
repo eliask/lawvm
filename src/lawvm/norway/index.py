@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
@@ -33,7 +33,7 @@ class NOAmendmentIndexEntry:
     archive: str
     member_name: str
     effective_status: str
-    effective_date: Optional[str] = None
+    effective_date: str | None = None
     raw_date_in_force: str = ""
     title: str = ""
     base_ids: tuple[str, ...] = ()
@@ -104,7 +104,7 @@ class NOAmendmentIndex:
             counts[entry.effective_status] = counts.get(entry.effective_status, 0) + 1
         return counts
 
-    def staleness_report(self, data_dir: Optional[Path] = None) -> dict[str, object]:
+    def staleness_report(self, data_dir: Path | None = None) -> dict[str, object]:
         data_dir = resolve_no_source_path(data_dir or Path(self.data_dir))
         if self.source_kind == "farchive":
             if not data_dir.exists():
@@ -160,7 +160,7 @@ class NOAmendmentIndex:
         }
 
 
-def build_no_amendment_index(data_dir: Optional[Path] = None) -> NOAmendmentIndex:
+def build_no_amendment_index(data_dir: Path | None = None) -> NOAmendmentIndex:
     data_dir = resolve_no_source_path(data_dir)
     source_meta = no_source_metadata(data_dir)
     archive_names = [str(item) for item in source_meta.get("archive_names", [])]
@@ -178,7 +178,7 @@ def build_no_amendment_index(data_dir: Optional[Path] = None) -> NOAmendmentInde
     index = NOAmendmentIndex(
         data_dir=str(data_dir),
         source_kind=str(source_meta.get("source_kind", "dir")),
-        generated_at_utc=datetime.now(timezone.utc).isoformat(),
+        generated_at_utc=datetime.now(UTC).isoformat(),
         archive_names=archive_names,
         archive_metadata=archive_metadata,
     )

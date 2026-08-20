@@ -22,9 +22,8 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Optional
 from typing import Any
 
 from lawvm.core.manual_claims.native import (
@@ -77,7 +76,7 @@ def _arg_str(args: object, name: str) -> str:
     return value
 
 
-def _arg_optional_str(args: object, name: str) -> Optional[str]:
+def _arg_optional_str(args: object, name: str) -> str | None:
     value = _arg_value(args, name, default=None)
     if value is None:
         return None
@@ -243,7 +242,7 @@ def _write_live_snapshot(store: GraphStore) -> str:
     return graph.snapshot_hash
 
 
-def _read_assertion_from_store(store: GraphStore, assertion_id: str) -> Optional[ProvenanceAssertion]:
+def _read_assertion_from_store(store: GraphStore, assertion_id: str) -> ProvenanceAssertion | None:
     obj_path = store._objects_dir() / f"{assertion_id}.json"
     if not obj_path.exists():
         return None
@@ -317,7 +316,7 @@ def _default_profile(allows_attested_reference_resolution: bool = True):
     )
 
 
-def _profile_from_cli_name(profile_name: Optional[str]):
+def _profile_from_cli_name(profile_name: str | None):
     from lawvm.core.compile_result import StrictProfile
 
     if profile_name in (None, "", "default", "fi_strict_with_attested_reference_resolution"):
@@ -549,7 +548,7 @@ def cmd_show(args: object) -> int:
         result = query_state_from_store(
             store, snap_hash, assertion_id,
             policy=policy, profile=profile,
-            at=datetime.now(tz=timezone.utc),
+            at=datetime.now(tz=UTC),
         )
         print(f"  authorized:           {result.authorized}")
         print(f"  policy_id:            {result.policy_id}")
@@ -580,11 +579,11 @@ def cmd_show(args: object) -> int:
 
 def cmd_list(args: object) -> int:
     """List assertions with optional filters."""
-    kind_filter: Optional[str] = getattr(args, "kind", None)
-    layer_filter: Optional[str] = getattr(args, "layer", None)
-    status_filter: Optional[str] = getattr(args, "status", None)
-    review_status_filter: Optional[str] = getattr(args, "review_status", None)
-    has_attestation_kind: Optional[str] = getattr(args, "has_attestation_kind", None)
+    kind_filter: str | None = getattr(args, "kind", None)
+    layer_filter: str | None = getattr(args, "layer", None)
+    status_filter: str | None = getattr(args, "status", None)
+    review_status_filter: str | None = getattr(args, "review_status", None)
+    has_attestation_kind: str | None = getattr(args, "has_attestation_kind", None)
     graph_store_root = _resolve_graph_store_root(args)
     store = _get_store(graph_store_root)
 

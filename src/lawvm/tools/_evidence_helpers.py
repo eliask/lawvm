@@ -10,7 +10,8 @@ import io
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any
+from collections.abc import Iterable
 
 from lawvm.core.evidence_support import (
     ORACLE_INCORRECT_DIAGNOSES as _ORACLE_INCORRECT_DIAGNOSES,
@@ -57,8 +58,8 @@ __all__ = [
 
 
 def _payload_materially_prefers_replay(
-    payload_vs_replay_score: Optional[float],
-    payload_vs_oracle_score: Optional[float],
+    payload_vs_replay_score: float | None,
+    payload_vs_oracle_score: float | None,
 ) -> bool:
     if payload_vs_replay_score is None or payload_vs_oracle_score is None:
         return False
@@ -102,10 +103,10 @@ def _section_key_from_labels(section_label: str, chapter_label: str = "") -> str
 
 
 def _build_support_lookup_maps(
-    items: List[Dict[str, Any]],
-) -> tuple[dict[tuple[str, str, str], Dict[str, Any]], dict[tuple[str, str], Dict[str, Any]]]:
-    by_source_chapter_label: dict[tuple[str, str, str], Dict[str, Any]] = {}
-    by_source_label_buckets: dict[tuple[str, str], list[Dict[str, Any]]] = defaultdict(list)
+    items: list[dict[str, Any]],
+) -> tuple[dict[tuple[str, str, str], dict[str, Any]], dict[tuple[str, str], dict[str, Any]]]:
+    by_source_chapter_label: dict[tuple[str, str, str], dict[str, Any]] = {}
+    by_source_label_buckets: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for item in items:
         section_key = str(item.get("section") or "")
         blame_source = str(item.get("blame_source") or "")
@@ -125,11 +126,11 @@ def _build_support_lookup_maps(
 
 
 def _lookup_support_row(
-    sec: Dict[str, Any],
-    exact_map: Dict[str, Dict[str, Any]],
-    by_source_chapter_label: Dict[tuple[str, str, str], Dict[str, Any]],
-    unique_by_source_label: Dict[tuple[str, str], Dict[str, Any]],
-) -> Optional[Dict[str, Any]]:
+    sec: dict[str, Any],
+    exact_map: dict[str, dict[str, Any]],
+    by_source_chapter_label: dict[tuple[str, str, str], dict[str, Any]],
+    unique_by_source_label: dict[tuple[str, str], dict[str, Any]],
+) -> dict[str, Any] | None:
     exact = exact_map.get(str(sec.get("section") or ""))
     if exact is not None:
         return exact
@@ -145,10 +146,10 @@ def _lookup_support_row(
     return unique_by_source_label.get((blame_source, section_label))
 
 
-def _subsection_texts(node) -> List[str]:
+def _subsection_texts(node) -> list[str]:
     from lawvm.tools._section_debug import render_node_text
 
-    texts: List[str] = []
+    texts: list[str] = []
     if node is None:
         return texts
     children = getattr(node, "children", None)
@@ -174,12 +175,12 @@ def _subsection_texts(node) -> List[str]:
 def _same_section_unmatched_oracle_subsections(
     replay_section_node,
     oracle_section_node,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     replay_subsections = _subsection_texts(replay_section_node)
     oracle_subsections = _subsection_texts(oracle_section_node)
     if not replay_subsections or not oracle_subsections:
         return {}
-    unmatched: List[Dict[str, Any]] = []
+    unmatched: list[dict[str, Any]] = []
     for oracle_text in oracle_subsections:
         best_score = max(
             (_section_similarity(oracle_text, replay_text) for replay_text in replay_subsections),
@@ -212,7 +213,7 @@ def _same_section_unmatched_oracle_subsections(
     }
 
 
-def _diagnosis_counts(section_results: Iterable[Dict]) -> Dict[str, int]:
+def _diagnosis_counts(section_results: Iterable[dict]) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for item in section_results:
         diag = str(item.get("diagnosis") or "")
@@ -222,10 +223,10 @@ def _diagnosis_counts(section_results: Iterable[Dict]) -> Dict[str, int]:
 
 
 def _same_chapter_alternative_replay_matches(
-    section_results: Iterable[Dict],
-    replay_section_texts: Dict[str, str],
-) -> Dict[str, Dict[str, Any]]:
-    matches: Dict[str, Dict[str, Any]] = {}
+    section_results: Iterable[dict],
+    replay_section_texts: dict[str, str],
+) -> dict[str, dict[str, Any]]:
+    matches: dict[str, dict[str, Any]] = {}
     for item in section_results:
         section = str(item.get("section") or "")
         oracle_text = str(item.get("oracle_text") or "")
@@ -261,10 +262,10 @@ def _same_chapter_alternative_replay_matches(
 
 
 def _same_chapter_oracle_range_matches(
-    section_results: Iterable[Dict],
-    oracle_sections: Dict[str, Any],
-) -> Dict[str, Dict[str, Any]]:
-    matches: Dict[str, Dict[str, Any]] = {}
+    section_results: Iterable[dict],
+    oracle_sections: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    matches: dict[str, dict[str, Any]] = {}
     for item in section_results:
         section = str(item.get("section") or "")
         if not section or section in oracle_sections:
@@ -295,16 +296,16 @@ def _same_chapter_oracle_range_matches(
 
 
 def _cross_chapter_same_label_oracle_matches(
-    section_results: Iterable[Dict],
-    oracle_sections: Dict[str, Any],
-) -> Dict[str, Dict[str, Any]]:
+    section_results: Iterable[dict],
+    oracle_sections: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
     from lawvm.tools._section_debug import render_node_text
 
     oracle_section_texts = {
         key: render_node_text(node)
         for key, node in oracle_sections.items()
     }
-    matches: Dict[str, Dict[str, Any]] = {}
+    matches: dict[str, dict[str, Any]] = {}
     for item in section_results:
         section = str(item.get("section") or "")
         replay_text = str(item.get("replay_text") or "")
@@ -354,10 +355,10 @@ def _cross_chapter_same_label_oracle_matches(
 
 
 def _cross_chapter_same_label_replay_matches(
-    section_results: Iterable[Dict],
-    replay_section_texts: Dict[str, str],
-) -> Dict[str, Dict[str, Any]]:
-    matches: Dict[str, Dict[str, Any]] = {}
+    section_results: Iterable[dict],
+    replay_section_texts: dict[str, str],
+) -> dict[str, dict[str, Any]]:
+    matches: dict[str, dict[str, Any]] = {}
     for item in section_results:
         section = str(item.get("section") or "")
         replay_text = str(item.get("replay_text") or "")
@@ -412,7 +413,7 @@ def _run_quietly(fn, *args, **kwargs):
 
 
 
-def _proof_contract() -> Dict:
+def _proof_contract() -> dict:
     return {
         "version": _PROOF_CONTRACT_VERSION,
         "proof_status": _PROOF_STATUS,
@@ -431,7 +432,7 @@ def _proof_contract() -> Dict:
     }
 
 
-def _obs(source: str, field: str, value, *, scope: str = "") -> Dict:
+def _obs(source: str, field: str, value, *, scope: str = "") -> dict:
     item = {"source": source, "field": field, "value": value}
     if scope:
         item["scope"] = scope
@@ -464,15 +465,15 @@ def _section_key_from_path(path) -> str:
 
 def _normalize_observation_streams(
     *,
-    elaboration_observations: Optional[Iterable[Any]] = None,
-    sparse_slot_bindings: Optional[Iterable[Any]] = None,
-    sparse_leftovers: Optional[Iterable[Any]] = None,
-    apply_mutation_events: Optional[Iterable[Any]] = None,
-    apply_mutation_invariant_reports: Optional[Iterable[Any]] = None,
-) -> List[Dict[str, Any]]:
+    elaboration_observations: Iterable[Any] | None = None,
+    sparse_slot_bindings: Iterable[Any] | None = None,
+    sparse_leftovers: Iterable[Any] | None = None,
+    apply_mutation_events: Iterable[Any] | None = None,
+    apply_mutation_invariant_reports: Iterable[Any] | None = None,
+) -> list[dict[str, Any]]:
     apply_mutation_events = tuple(apply_mutation_events or ())
     apply_mutation_invariant_reports = tuple(apply_mutation_invariant_reports or ())
-    normalized: List[Dict] = []
+    normalized: list[dict] = []
 
     def _observation_target_unit_kind(item: object) -> str:
         target_unit_kind = str(_observation_value(item, "target_unit_kind") or "").strip()

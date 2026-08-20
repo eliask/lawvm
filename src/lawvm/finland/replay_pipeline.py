@@ -5,7 +5,8 @@ import datetime as dt
 import hashlib
 from collections.abc import Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, replace as dataclasses_replace
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal
+from collections.abc import Callable
 
 from lxml import etree
 
@@ -213,37 +214,25 @@ class ReplayLegacySignalDestinations:
     them to become the working signal populations.
     """
 
-    findings_out: Optional[List[Finding]] = None
-    source_pathologies_out: Optional[List[Any]] = None
-    elaboration_observations_out: Optional[List[Any]] = None
-    sparse_slot_bindings_out: Optional[List[Any]] = None
-    sparse_leftovers_out: Optional[List[Any]] = None
-    regex_recognition_coverage_out: Optional[List[Any]] = None
-    commencement_expiry_overrides_out: Optional[List[EffectLifecycleOverride]] = None
-    mutation_events_out: Optional[List[Any]] = None
-    write_audits_out: Optional[List[Any]] = None
-    write_receipts_out: Optional[List[Any]] = None
-    migration_events_out: Optional[List[MigrationEvent]] = None
-    temporal_events_out: Optional[List[Any]] = None
-    restructure_plans_out: Optional[List[Any]] = None
-    source_witness_projections_out: Optional[
-        List["FiSourceWitnessProjection"]
-    ] = None
-    promotion_apply_occurrences_out: Optional[
-        List["FiPromotionApplyOccurrence"]
-    ] = None
-    ordinary_apply_subject_crosswalk_rejections_out: Optional[
-        List["FiOrdinaryApplySubjectCrosswalkRejection"]
-    ] = None
-    promotion_apply_terminal_residuals_out: Optional[
-        List["FiPromotionApplyTerminalResidual"]
-    ] = None
-    fi_creation_observations_out: Optional[
-        List["FiCreationApplyObservation"]
-    ] = None
-    fi_creation_canonical_members_out: Optional[
-        List["FiCreationCanonicalMember"]
-    ] = None
+    findings_out: list[Finding] | None = None
+    source_pathologies_out: list[Any] | None = None
+    elaboration_observations_out: list[Any] | None = None
+    sparse_slot_bindings_out: list[Any] | None = None
+    sparse_leftovers_out: list[Any] | None = None
+    regex_recognition_coverage_out: list[Any] | None = None
+    commencement_expiry_overrides_out: list[EffectLifecycleOverride] | None = None
+    mutation_events_out: list[Any] | None = None
+    write_audits_out: list[Any] | None = None
+    write_receipts_out: list[Any] | None = None
+    migration_events_out: list[MigrationEvent] | None = None
+    temporal_events_out: list[Any] | None = None
+    restructure_plans_out: list[Any] | None = None
+    source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None
+    promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None
+    ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None
+    promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None
+    fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None
+    fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None
 
     def export(
         self,
@@ -251,7 +240,7 @@ class ReplayLegacySignalDestinations:
     ) -> tuple[ReplayProjectionFailure, ...]:
         """Append private signal populations to terminal destinations."""
 
-        projections: tuple[tuple[Optional[List[Any]], list[Any], str], ...] = (
+        projections: tuple[tuple[list[Any] | None, list[Any], str], ...] = (
             (self.findings_out, signals.findings, "findings_out"),
             (self.source_pathologies_out, signals.source_pathologies, "source_pathologies_out"),
             (self.elaboration_observations_out, signals.elaboration_observations, "elaboration_observations_out"),
@@ -397,37 +386,25 @@ class ReplaySignalBuffers:
     def from_legacy_sinks(
         cls,
         *,
-        findings_out: Optional[List[Finding]] = None,
-        source_pathologies_out: Optional[List[Any]] = None,
-        elaboration_observations_out: Optional[List[Any]] = None,
-        sparse_slot_bindings_out: Optional[List[Any]] = None,
-        sparse_leftovers_out: Optional[List[Any]] = None,
-        regex_recognition_coverage_out: Optional[List[Any]] = None,
-        commencement_expiry_overrides_out: Optional[List[EffectLifecycleOverride]] = None,
-        mutation_events_out: Optional[List[Any]] = None,
-        write_audits_out: Optional[List[Any]] = None,
-        write_receipts_out: Optional[List[Any]] = None,
-        migration_events_out: Optional[List[MigrationEvent]] = None,
-        temporal_events_out: Optional[List[Any]] = None,
-        restructure_plans_out: Optional[List[Any]] = None,
-        source_witness_projections_out: Optional[
-            List["FiSourceWitnessProjection"]
-        ] = None,
-        promotion_apply_occurrences_out: Optional[
-            List["FiPromotionApplyOccurrence"]
-        ] = None,
-        ordinary_apply_subject_crosswalk_rejections_out: Optional[
-            List["FiOrdinaryApplySubjectCrosswalkRejection"]
-        ] = None,
-        promotion_apply_terminal_residuals_out: Optional[
-            List["FiPromotionApplyTerminalResidual"]
-        ] = None,
-        fi_creation_observations_out: Optional[
-            List["FiCreationApplyObservation"]
-        ] = None,
-        fi_creation_canonical_members_out: Optional[
-            List["FiCreationCanonicalMember"]
-        ] = None,
+        findings_out: list[Finding] | None = None,
+        source_pathologies_out: list[Any] | None = None,
+        elaboration_observations_out: list[Any] | None = None,
+        sparse_slot_bindings_out: list[Any] | None = None,
+        sparse_leftovers_out: list[Any] | None = None,
+        regex_recognition_coverage_out: list[Any] | None = None,
+        commencement_expiry_overrides_out: list[EffectLifecycleOverride] | None = None,
+        mutation_events_out: list[Any] | None = None,
+        write_audits_out: list[Any] | None = None,
+        write_receipts_out: list[Any] | None = None,
+        migration_events_out: list[MigrationEvent] | None = None,
+        temporal_events_out: list[Any] | None = None,
+        restructure_plans_out: list[Any] | None = None,
+        source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None,
+        promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None,
+        ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None,
+        promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None,
+        fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
+        fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None,
     ) -> "ReplaySignalBuffers":
         """Build private buffers and remember legacy destinations for export.
 
@@ -513,41 +490,21 @@ class ReplaySignalBuffers:
     def process_sinks(
         self,
         *,
-        compiled_ops_out: Optional[List[dict[str, object]]],
-        lo_ops_out: Optional[List[Any]],
-        failed_ops_out: Optional[List[Any]],
-        migration_events_out: Optional[List[MigrationEvent]],
-        temporal_events_out: Optional[List[Any]] = None,
-        pilot_local_transition_commits_out: Optional[
-            List["FiPilotLocalCommitResult"]
-        ] = None,
-        pilot_main_fold_publications_out: Optional[
-            List["FiPilotMainFoldPublicationResult"]
-        ] = None,
-        source_group_binding_results_out: Optional[
-            List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
-        ] = None,
-        ordinary_candidate_dossiers_out: Optional[
-            List["FiOrdinaryCandidateDossierResult"]
-        ] = None,
-        fi_s2_member_accounts_out: Optional[
-            List["FiS2MemberSlotScopeAccount"]
-        ] = None,
-        promotion_apply_occurrences_out: Optional[
-            List["FiPromotionApplyOccurrence"]
-        ] = None,
-        ordinary_apply_subject_crosswalk_rejections_out: Optional[
-            List["FiOrdinaryApplySubjectCrosswalkRejection"]
-        ] = None,
-        promotion_apply_terminal_residuals_out: Optional[
-            List["FiPromotionApplyTerminalResidual"]
-        ] = None,
-        fi_creation_observations_out: Optional[
-            List["FiCreationApplyObservation"]
-        ] = None,
-        fi_creation_canonical_members_out: Optional[
-            List["FiCreationCanonicalMember"]
-        ] = None,
+        compiled_ops_out: list[dict[str, object]] | None,
+        lo_ops_out: list[Any] | None,
+        failed_ops_out: list[Any] | None,
+        migration_events_out: list[MigrationEvent] | None,
+        temporal_events_out: list[Any] | None = None,
+        pilot_local_transition_commits_out: list["FiPilotLocalCommitResult"] | None = None,
+        pilot_main_fold_publications_out: list["FiPilotMainFoldPublicationResult"] | None = None,
+        source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None = None,
+        ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None = None,
+        fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None = None,
+        promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None,
+        ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None,
+        promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None,
+        fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
+        fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None,
     ) -> ProcessAmendmentSinks:
         fi_creation_observation_sink = (
             (
@@ -627,9 +584,9 @@ class ReplaySignalBuffers:
 def _checkpoint_signal_counts(
     signals: ReplaySignalBuffers,
     *,
-    compiled_ops_out: Optional[List[dict[str, object]]],
-    lo_ops_out: Optional[List[Any]],
-    failed_ops_out: Optional[List[Any]],
+    compiled_ops_out: list[dict[str, object]] | None,
+    lo_ops_out: list[Any] | None,
+    failed_ops_out: list[Any] | None,
 ) -> ReplayCheckpointSignalOffsets:
     """Snapshot current stream lengths for a typed checkpoint boundary."""
 
@@ -888,7 +845,7 @@ def prepare_replay_plan(
     label_postprocessor: Callable[[str, str], str],
     get_replay_profile: Callable[..., Any],
     resolve_applicable_amendment_records: Callable[..., AmendmentSelectionResolutionLike],
-    get_consolidated_oracle_suspect: Callable[..., Optional[str]],
+    get_consolidated_oracle_suspect: Callable[..., str | None],
     extract_inline_corrections: Callable[[bytes, str], tuple[list[Any], bytes]],
     include_attachment_supplements: bool = True,
     expression_lane: FinlandExpressionLane | None = None,
@@ -1112,7 +1069,7 @@ def prepare_replay_plan(
 
 def populate_replay_meta(
     plan: ReplayPlan,
-    replay_meta_out: Optional[MutableMapping[str, object]],
+    replay_meta_out: MutableMapping[str, object] | None,
 ) -> None:
     """Emit backward-compatible replay metadata from a typed replay plan."""
     if replay_meta_out is None:
@@ -1236,7 +1193,7 @@ def build_chapter_seed_finding(diagnostic: ChapterSeedDiagnostic) -> Finding:
 
 
 def append_chapter_seed_compiled_ops(
-    compiled_ops_out: Optional[List[Dict[str, object]]],
+    compiled_ops_out: list[dict[str, object]] | None,
     diagnostics: list[ChapterSeedDiagnostic],
 ) -> None:
     """Project chapter-seed repairs onto the compiled-op witness surface."""
@@ -1374,42 +1331,32 @@ def execute_replay_plan(
     future_repeals_for_index: Callable[..., Any],
     post_process_tree: Callable[[Any, bool], Any],
     check_tree_invariants: Callable[[Any], list[str]],
-    compiled_ops_out: Optional[List[Dict[str, object]]] = None,
-    lo_ops_out: Optional[List[Any]] = None,
-    failed_ops_out: Optional[List[Any]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    source_pathologies_out: Optional[List[Any]] = None,
-    elaboration_observations_out: Optional[List[Any]] = None,
-    sparse_slot_bindings_out: Optional[List[Any]] = None,
-    sparse_leftovers_out: Optional[List[Any]] = None,
-    regex_recognition_coverage_out: Optional[List[Any]] = None,
-    commencement_expiry_overrides_out: Optional[List[EffectLifecycleOverride]] = None,
-    mutation_events_out: Optional[List[Any]] = None,
-    write_audits_out: Optional[List[Any]] = None,
-    write_receipts_out: Optional[List[Any]] = None,
-    migration_events_out: Optional[List[MigrationEvent]] = None,
-    temporal_events_out: Optional[List[Any]] = None,
-    source_witness_projections_out: Optional[
-        List["FiSourceWitnessProjection"]
-    ] = None,
-    promotion_apply_occurrences_out: Optional[
-        List["FiPromotionApplyOccurrence"]
-    ] = None,
-    ordinary_apply_subject_crosswalk_rejections_out: Optional[
-        List["FiOrdinaryApplySubjectCrosswalkRejection"]
-    ] = None,
-    promotion_apply_terminal_residuals_out: Optional[
-        List["FiPromotionApplyTerminalResidual"]
-    ] = None,
-    fi_creation_observations_out: Optional[
-        List["FiCreationApplyObservation"]
-    ] = None,
+    compiled_ops_out: list[dict[str, object]] | None = None,
+    lo_ops_out: list[Any] | None = None,
+    failed_ops_out: list[Any] | None = None,
+    findings_out: list[Finding] | None = None,
+    source_pathologies_out: list[Any] | None = None,
+    elaboration_observations_out: list[Any] | None = None,
+    sparse_slot_bindings_out: list[Any] | None = None,
+    sparse_leftovers_out: list[Any] | None = None,
+    regex_recognition_coverage_out: list[Any] | None = None,
+    commencement_expiry_overrides_out: list[EffectLifecycleOverride] | None = None,
+    mutation_events_out: list[Any] | None = None,
+    write_audits_out: list[Any] | None = None,
+    write_receipts_out: list[Any] | None = None,
+    migration_events_out: list[MigrationEvent] | None = None,
+    temporal_events_out: list[Any] | None = None,
+    source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None,
+    promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None,
+    ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None,
+    promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None,
+    fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
     strict_profile: Any = None,
     logger: Any = None,
-    checkpoint_callback: Optional[ReplayCheckpointCallback] = None,
-    restructure_plans_out: Optional[List[Any]] = None,
-    signal_buffers: Optional[ReplaySignalBuffers] = None,
-    pilot_evidence_inputs: Optional["FiPilotReplayEvidenceInputs"] = None,
+    checkpoint_callback: ReplayCheckpointCallback | None = None,
+    restructure_plans_out: list[Any] | None = None,
+    signal_buffers: ReplaySignalBuffers | None = None,
+    pilot_evidence_inputs: "FiPilotReplayEvidenceInputs" | None = None,
     capture_source_group_bindings: bool = False,
     capture_ordinary_candidate_dossiers: bool = False,
     capture_fi_s2_member_accounts: bool = False,

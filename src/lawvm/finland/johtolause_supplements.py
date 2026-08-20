@@ -32,7 +32,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field, replace as dc_replace
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, List, cast
+from typing import TYPE_CHECKING, cast
 
 from lawvm.core.frontend_phase_surface import (
     FrontendDiagnostic,
@@ -354,9 +354,9 @@ class JolloinMomentRenumberClause:
 # ---------------------------------------------------------------------------
 
 
-def _parse_named_row_clauses(johto: str) -> List[NamedRowClause]:
+def _parse_named_row_clauses(johto: str) -> list[NamedRowClause]:
     """Parse named-row table clauses from johtolause text."""
-    clauses: List[NamedRowClause] = []
+    clauses: list[NamedRowClause] = []
 
     mixed = parse_named_table_row_mixed_clauses(johto)
     for clause in mixed:
@@ -664,7 +664,7 @@ def _item_shift_extra_repeal_binding_finding(
 
 
 def _tag_explicit_item_shift_after_repeal_hints(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
     *,
     amendment_id: str = "",
@@ -907,13 +907,13 @@ def _tag_explicit_item_shift_after_repeal_hints(
 
 
 def _supplement_missing_repeals_after_item_shift_clause(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
     *,
     scope_id: str,
     findings_out: list[Finding] | None = None,
     parser_evidence: ClauseParserEvidenceTape | None = None,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Recover coordinated repeal targets that PEG drops after a jolloin side-effect clause.
 
     Delegates to ``_parse_item_shift_with_extra_repeal`` for parsing; only
@@ -1050,9 +1050,9 @@ def _parse_jolloin_moment_renumber_clauses(
 
 
 def _supplement_jolloin_moment_renumber_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Recover scanner-owned ``jolloin`` subsection renumbers dropped by fallback parsing."""
 
     clauses = _parse_jolloin_moment_renumber_clauses(johto)
@@ -1201,7 +1201,7 @@ def supplemented_fi_effect_target_evidence(
 
     if not str(johto or "").strip():
         return ()
-    supplemented: List[AmendmentOp] = []
+    supplemented: list[AmendmentOp] = []
     supplemented = _supplement_item_and_moment_clause_ops(supplemented, johto)
     supplemented = _supplement_mixed_explicit_clause_ops(supplemented, johto)
     supplemented = _supplement_jolloin_moment_renumber_ops(supplemented, johto)
@@ -1225,12 +1225,12 @@ def supplemented_fi_effect_target_evidence(
 
 
 def _supplement_named_table_row_mixed_clause_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
     *,
     sectionless_body_payload: "SourcePayloadLookupResult | None" = None,
     parser_evidence: ClauseParserEvidenceTape | None = None,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Recover mixed repeal+replace row-table clauses that PEG flattens.
 
     Consumes the canonical mixed carrier directly so each action retains its
@@ -1509,13 +1509,13 @@ def _supplement_named_table_row_mixed_clause_ops(
 
 
 def _tag_named_table_row_single_clause_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
     *,
     amendment_id: str = "",
     findings_out: list[Finding] | None = None,
     parser_evidence: ClauseParserEvidenceTape | None = None,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Tag broad single-row table clauses so normalization can resolve them.
 
     Delegates to ``_parse_named_row_clauses`` for parsing; only performs the
@@ -1690,9 +1690,9 @@ def _with_numbered_table_targets(op: AmendmentOp, labels: tuple[str, ...]) -> Am
 
 
 def _tag_numbered_table_target_clause_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Attach explicit ``N §:n taulukko M`` targets to section replace ops."""
     targets_by_section = _numbered_table_targets_by_section(johto)
     if not targets_by_section:
@@ -2147,9 +2147,9 @@ def _parse_moment_insert_clauses(johto: str) -> tuple[MomentTargetClause, ...]:
 
 
 def _supplement_mixed_explicit_clause_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Recover explicit targets skipped by long mixed ``muutetaan`` lists."""
     item_clauses = _parse_item_replace_clauses(johto)
     bare_sections = _parse_bare_section_replace_clauses(johto)
@@ -2205,9 +2205,9 @@ def _supplement_mixed_explicit_clause_ops(
 
 
 def _supplement_item_and_moment_clause_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Recover explicit item and sparse moment targets flattened by PEG."""
     replace_clauses = _parse_item_and_moment_replace_clauses(johto)
     insert_clauses = _parse_item_insert_clauses(johto)
@@ -2395,11 +2395,11 @@ def _sparse_osalta_recovery_finding(
 
 
 def _supplement_sparse_osalta_row_omission_repeals(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     johto: str,
     *,
     amendment_id: str = "",
-) -> tuple[List[AmendmentOp], tuple[Finding, ...]]:
+) -> tuple[list[AmendmentOp], tuple[Finding, ...]]:
     """Add witnessed row-level repeals for sparse office-branch omissions."""
     clauses = _parse_sparse_osalta_row_omission_clauses(johto)
     if not clauses:

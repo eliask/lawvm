@@ -32,7 +32,8 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass, field, replace as dc_replace
 from datetime import date
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING, Callable, FrozenSet, Iterator, List, Mapping, Optional, ParamSpec, Sequence, TypeVar, cast
+from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast
+from collections.abc import Callable, Iterator, Mapping, Sequence
 
 import lxml.etree as etree
 
@@ -441,7 +442,7 @@ def _tree_title(tree: "etree._Element") -> str:
 
 
 def _ambiguous_unscoped_additive_fallback_insert_observation(
-    existing_ops: List[AmendmentOp],
+    existing_ops: list[AmendmentOp],
     fallback_op: AmendmentOp,
     *,
     amendment_id: str,
@@ -621,7 +622,7 @@ def _single_body_section_subsection_labels(
 
 
 def _single_payload_already_owned_fallback_insert_observation(
-    existing_ops: List[AmendmentOp],
+    existing_ops: list[AmendmentOp],
     fallback_op: AmendmentOp,
     *,
     amendment_id: str,
@@ -1006,11 +1007,11 @@ def _admit_additive_fallback_candidates(
 
 
 def _reject_overbroad_section_repeals_for_deep_targets(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     johto: str,
     amendment_id: str,
-) -> tuple[List[AmendmentOp], List[Finding]]:
+) -> tuple[list[AmendmentOp], list[Finding]]:
     """Reject whole-section repeals when the clause explicitly targets a deeper unit.
 
     PEG/sec1-fallback and coarse fallback can both under-specify dotted
@@ -1029,8 +1030,8 @@ def _reject_overbroad_section_repeals_for_deep_targets(
     if not deep_repeal_sections:
         return ops, []
 
-    kept: List[AmendmentOp] = []
-    findings: List[Finding] = []
+    kept: list[AmendmentOp] = []
+    findings: list[Finding] = []
     for op in ops:
         if (
             op.op_type == OpType.REPEAL
@@ -1060,7 +1061,7 @@ def _reject_overbroad_section_repeals_for_deep_targets(
     return kept, findings
 
 
-def _parser_produced_structural_targets(ops: List[LegalOperation]) -> bool:
+def _parser_produced_structural_targets(ops: list[LegalOperation]) -> bool:
     """True when grammar lowering yielded executable structural target ops."""
     structural_actions = {
         StructuralAction.REPEAL,
@@ -1158,13 +1159,13 @@ def _retarget_op_to_subsection(
 
 
 def _normalize_historical_top_level_kohta_subsection_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     johto: str,
     muutos_tree: "etree._Element",
     master: "ReplayState | None",
     amendment_id: str,
-) -> tuple[List[AmendmentOp], List[Finding]]:
+) -> tuple[list[AmendmentOp], list[Finding]]:
     """Map old top-level ``kohta`` wording onto sibling subsection targets.
 
     Some historical Finnish definition sections model parenthesized ``(1)``,
@@ -1177,7 +1178,7 @@ def _normalize_historical_top_level_kohta_subsection_ops(
     if master is None or not ops:
         return ops, []
 
-    findings: List[Finding] = []
+    findings: list[Finding] = []
     rewrite_sections: dict[str, set[str]] = {}
     broad_replaces: dict[str, AmendmentOp] = {}
 
@@ -1207,7 +1208,7 @@ def _normalize_historical_top_level_kohta_subsection_ops(
         return ops, []
 
     emitted_labels_by_section: dict[str, set[str]] = {section: set() for section in rewrite_sections}
-    output: List[AmendmentOp] = []
+    output: list[AmendmentOp] = []
     for op in ops:
         section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
         if op is broad_replaces.get(section_label):
@@ -1869,13 +1870,13 @@ def _is_target_version_recovery_deferred_candidate(
 
 
 def _attach_target_version_selectors(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     parse_result: ClauseParseResult | None,
     amendment_id: str,
     source_language_witness: SourceExpressionLanguageWitness | None,
     binding_product: _TargetVersionBindingProduct | None = None,
-) -> tuple[List[AmendmentOp], List[Finding]]:
+) -> tuple[list[AmendmentOp], list[Finding]]:
     """Attach explicit cited-version selectors from the parsed johtolause to ops.
 
     Finland clauses like ``23 § laissa 195/2015 sekä 24 c, 30 b ja 34 a § laissa
@@ -1894,7 +1895,7 @@ def _attach_target_version_selectors(
     ):
         return ops, []
     source_snippet = binding_product.source_snippet
-    findings: List[Finding] = list(binding_product.findings)
+    findings: list[Finding] = list(binding_product.findings)
     source_language = binding_product.source_language
     reject_all = binding_product.reject_all
     rejected_target_labels = set(binding_product.rejected_target_labels)
@@ -1952,7 +1953,7 @@ def _attach_target_version_selectors(
                 + 1
             )
 
-    patched: List[AmendmentOp] = []
+    patched: list[AmendmentOp] = []
     for op in ops:
         if _frontend_target_view(op.target_selector).target_unit_kind != "section" or not _frontend_target_view(op.target_selector).target_section:
             patched.append(op)
@@ -2443,11 +2444,11 @@ def _with_retimed_lo_if_derived_state_unchanged(
 
 
 def _restore_heading_facet_for_mixed_scope_section_replaces(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     parse_result: ClauseParseResult | None,
     amendment_id: str,
-) -> tuple[List[AmendmentOp], List[Finding]]:
+) -> tuple[list[AmendmentOp], list[Finding]]:
     """Restore heading-scoped replaces when the clause explicitly narrows scope."""
     if parse_result is None:
         return ops, []
@@ -4874,13 +4875,13 @@ def _cited_repealed_section_scope_for_replacement(
 
 
 def _lift_explicit_scopes_from_cited_version_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     master: "ReplayState",
     amendment_id: str,
     parent_id: str,
     parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Lift explicit chapter/part scope from cited amendment-owned section ops.
 
     This is the narrow Finland-local bridge for clauses like
@@ -4948,7 +4949,7 @@ def _lift_explicit_scopes_from_cited_version_ops(
     if not cited_scope_map:
         return ops
 
-    patched: List[AmendmentOp] = []
+    patched: list[AmendmentOp] = []
     for op in ops:
         cited_id = str(op.target_version_statute_id or "")
         target_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
@@ -5004,10 +5005,10 @@ def _lift_explicit_scopes_from_cited_version_ops(
 
 
 def _retime_ops_from_cited_version_effective_dates(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
-    findings_out: List[Finding] | None = None,
-) -> List[AmendmentOp]:
+    findings_out: list[Finding] | None = None,
+) -> list[AmendmentOp]:
     """Defer cited-version-targeted ops to the cited amendment's effective date.
 
     When a clause explicitly says a target is amended "sellaisena kuin ... laissa
@@ -5046,7 +5047,7 @@ def _retime_ops_from_cited_version_effective_dates(
         else:
             _store_cited_effective_date_cache(cited_id, None)
 
-    patched: List[AmendmentOp] = []
+    patched: list[AmendmentOp] = []
     for op in ops:
         cited_id = str(op.target_version_statute_id or "")
         lo = op.lo
@@ -6294,7 +6295,7 @@ def _infer_duplicate_section_scope_from_source_heading(
 
 def _renumbers_same_section_label_away(
     op: AmendmentOp,
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
 ) -> bool:
     """Return True when this amendment explicitly vacates ``op``'s label."""
     section_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
@@ -6347,7 +6348,7 @@ def _renumbered_section_labels_away(
 def _infer_recodification_vacated_insert_scope(
     *,
     op: AmendmentOp,
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     master: "ReplayState",
     source_model: "AmendmentSourceModel | None",
     renumbered_section_labels: frozenset[str] | None = None,
@@ -6465,7 +6466,7 @@ def _infer_letter_suffix_insert_chapter_from_stem_host(
 def _infer_corroborated_body_scope_for_live_stem_insert(
     *,
     op: AmendmentOp,
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     master: "ReplayState",
     source_model: "AmendmentSourceModel | None",
 ) -> tuple[str | None, str] | None:
@@ -7758,7 +7759,7 @@ def _source_anchor_from_parse_witness(
 
 
 def _enrich_ops_from_amendment_tree(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     amendment_id: str,
     muutos_tree: "etree._Element",
     master: "ReplayState | None" = None,
@@ -7770,7 +7771,7 @@ def _enrich_ops_from_amendment_tree(
     target_version_binding_product: _TargetVersionBindingProduct | None = None,
     parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
     parser_evidence: ClauseParserEvidenceTape | None = None,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Stamp source-statute metadata (date, title, expiry) onto every op.
 
     Pure ``(ops, amendment_id, tree) -> ops`` transform.  The lxml tree is read-only.
@@ -8409,7 +8410,7 @@ def _enrich_ops_from_amendment_tree(
             continue
         labels = override.labels
         section_expiry = override.expiry
-        next_patched: List[AmendmentOp] = []
+        next_patched: list[AmendmentOp] = []
         for op in patched:
             if (
                 _frontend_target_view(op.target_selector).target_unit_kind == "section"
@@ -8549,13 +8550,13 @@ def _body_text_for_temporary_op(
 
 
 def _tag_temporary_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     amendment_id: str,
     target_statute: str = "",
     muutos_tree: "etree._Element | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
-) -> tuple[List[AmendmentOp], List[TemporalEvent]]:
+) -> tuple[list[AmendmentOp], list[TemporalEvent]]:
     """Return a new list with ``is_temporary=True`` on every op.
 
     Called when the johtolause contains "väliaikaisesti" (or the source title
@@ -8578,8 +8579,8 @@ def _tag_temporary_ops(
     """
     from lawvm.finland.ops import temporary_signal_for_op
 
-    tagged: List[AmendmentOp] = []
-    temporal_events: List[TemporalEvent] = []
+    tagged: list[AmendmentOp] = []
+    temporal_events: list[TemporalEvent] = []
     for op in ops:
         if temporary_signal_for_op(op):
             tagged.append(op)
@@ -8602,11 +8603,11 @@ def _tag_temporary_ops(
 
 
 def _apply_inferred_payload_expiry_to_temporary_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     muutos_tree: "etree._Element | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Stamp inferred expiry on temporary ops when payload text names tax years.
 
     This is a bounded Finland-local recovery for older temporary tax provisions
@@ -8616,7 +8617,7 @@ def _apply_inferred_payload_expiry_to_temporary_ops(
     """
     from lawvm.finland.ops import temporary_signal_for_op
 
-    patched: List[AmendmentOp] = []
+    patched: list[AmendmentOp] = []
     for op in ops:
         lo = op.lo
         source = lo.source if (lo is not None and lo.source is not None) else None
@@ -8695,13 +8696,13 @@ def _explicit_payload_fixed_term_expiry_date(
 
 
 def _stamp_explicit_payload_fixed_term_expiry(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     muutos_tree: "etree._Element | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
-) -> List[AmendmentOp]:
+) -> list[AmendmentOp]:
     """Stamp explicit payload-local fixed-term expiry onto matching op sources."""
-    patched: List[AmendmentOp] = []
+    patched: list[AmendmentOp] = []
     for op in ops:
         lo = op.lo
         source = lo.source if (lo is not None and lo.source is not None) else None
@@ -8732,11 +8733,11 @@ def _stamp_explicit_payload_fixed_term_expiry(
 
 
 def _tag_expiring_source_ops(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     amendment_id: str,
     target_statute: str = "",
-) -> tuple[List[AmendmentOp], List[TemporalEvent]]:
+) -> tuple[list[AmendmentOp], list[TemporalEvent]]:
     """Promote ops with typed finite source expiry to temporary ops.
 
     Whole-amendment fixed-term clauses are parsed into ``OperationSource.expires``
@@ -8747,8 +8748,8 @@ def _tag_expiring_source_ops(
     """
     from lawvm.finland.ops import temporary_signal_for_op
 
-    tagged: List[AmendmentOp] = []
-    temporal_events: List[TemporalEvent] = []
+    tagged: list[AmendmentOp] = []
+    temporal_events: list[TemporalEvent] = []
     for op in ops:
         if temporary_signal_for_op(op):
             tagged.append(op)
@@ -8787,8 +8788,8 @@ class _TemporaryTargetScopes:
     no later stage has to infer an address level from a bare label.
     """
 
-    sections: FrozenSet[str]
-    chapters: FrozenSet[str] = frozenset()
+    sections: frozenset[str]
+    chapters: frozenset[str] = frozenset()
 
     def __contains__(self, label: object) -> bool:
         return label in self.sections
@@ -8826,7 +8827,7 @@ def _infer_temporary_targets_from_preceding_section_context(
     *,
     vaali_start: int,
     after_vaali: str,
-) -> FrozenSet[str]:
+) -> frozenset[str]:
     """Recover section-scoped temporariness for ``uusi N momentti`` clauses.
 
     Some mixed amendments scope ``väliaikaisesti`` only to a new subsection
@@ -8857,7 +8858,7 @@ def _infer_temporary_targets_from_preceding_section_context(
 
 def _extract_temporary_targets_from_johtolause(
     johto: str,
-) -> Optional[_TemporaryTargetScopes]:
+) -> _TemporaryTargetScopes | None:
     """Determine which structural labels are in the temporary scope.
 
     Returns:
@@ -8904,7 +8905,7 @@ def _extract_temporary_targets_from_johtolause(
     for m_vaali in _VAALIAIKAISESTI_RE.finditer(johto):
         after_vaali = johto[m_vaali.end():]
 
-        valid_labels: FrozenSet[str] = frozenset()
+        valid_labels: frozenset[str] = frozenset()
 
         # Find the first "§" after this "väliaikaisesti"
         pykala_pos = after_vaali.find('§')
@@ -9609,10 +9610,10 @@ def _act_wide_body_section_replace_findings(
 
 
 def _normalize_same_destination_move_replace_riders(
-    ops: List[AmendmentOp],
+    ops: list[AmendmentOp],
     *,
     amendment_id: str,
-) -> tuple[List[AmendmentOp], List[Finding]]:
+) -> tuple[list[AmendmentOp], list[Finding]]:
     """Bind a redundant typed move rider to its already-resolved destination.
 
     Some Finnish clauses say that a section is changed ``and at the same time
@@ -9626,8 +9627,8 @@ def _normalize_same_destination_move_replace_riders(
     text is consulted here and a mismatched rider remains untagged/rejected.
     """
 
-    normalized: List[AmendmentOp] = []
-    findings: List[Finding] = []
+    normalized: list[AmendmentOp] = []
+    findings: list[Finding] = []
     for op in ops:
         lo = op.lo
         scope = projection_scope_confidence(
@@ -9757,9 +9758,9 @@ def normalize_and_compile_ops(
     source_title: str,
     used_preamble_body_fallback: bool,
     parent_id: str = "",
-    strict_profile: Optional[StrictProfile] = None,
+    strict_profile: StrictProfile | None = None,
     parse_result: ClauseParseResult | None = None,
-    regex_recognition_coverage_out: Optional[List[RegexRecognitionCoverage]] = None,
+    regex_recognition_coverage_out: list[RegexRecognitionCoverage] | None = None,
     base_ir: IRNode | None = None,
     amendment_metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
@@ -9767,7 +9768,7 @@ def normalize_and_compile_ops(
     precomputed_normalized_legal_operations: _CitedScopeNormalizedOperationProduct
     | None = None,
     precomputed_legal_operation_product: _LegalOperationProduct | None = None,
-) -> "PhaseResult[List[AmendmentOp]]":
+) -> "PhaseResult[list[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
 
     Extracted from the ``if not _vts_ops_enrich_done:`` block in
@@ -9852,7 +9853,7 @@ def normalize_and_compile_ops(
         if source_model is not None and source_model.payload_tree is not None
         else muutos_tree
     )
-    frontend_findings_out: List[Finding] = []
+    frontend_findings_out: list[Finding] = []
 
     def extend_target_version_findings(
         candidate_findings: Sequence[Finding],
@@ -9877,8 +9878,8 @@ def normalize_and_compile_ops(
                 continue
             frontend_findings_out.append(finding)
 
-    def _strict_rejected_op_findings(candidate_ops: List[AmendmentOp], *, source: str) -> List[Finding]:
-        findings: List[Finding] = []
+    def _strict_rejected_op_findings(candidate_ops: list[AmendmentOp], *, source: str) -> list[Finding]:
+        findings: list[Finding] = []
         for op in candidate_ops:
             failed = FailedOp.from_scope(
                 amendment_id=amendment_id,
@@ -9916,7 +9917,7 @@ def normalize_and_compile_ops(
             )
         return findings
 
-    def _legal_operation_conversion_skip_findings(lo: LegalOperation) -> List[Finding]:
+    def _legal_operation_conversion_skip_findings(lo: LegalOperation) -> list[Finding]:
         skip = classify_legal_operation_conversion_skip(lo)
         if skip is None:
             return []
@@ -9972,12 +9973,12 @@ def normalize_and_compile_ops(
         raise ValueError(
             "precomputed legal operations require the owning ClauseParseResult"
         )
-    prechecked_legal_ops: List[LegalOperation] | None = None
+    prechecked_legal_ops: list[LegalOperation] | None = None
     parser_has_structural_targets = False
     # Rank-17: collect typed receipts for clause nodes the ingress seam cannot
     # lower (MetaClause/ItemShiftClause/NamedRowClause) so they stop being a
     # silent drop. Filled by whichever extraction call actually runs.
-    _ingress_lowering_diagnostics: List[ClauseAstLoweringDiagnostic] = []
+    _ingress_lowering_diagnostics: list[ClauseAstLoweringDiagnostic] = []
     if precomputed_legal_operation_product is not None:
         prechecked_legal_ops = list(
             precomputed_legal_operation_product.operations
@@ -10003,7 +10004,7 @@ def normalize_and_compile_ops(
         parent_id,
         parser_has_structural_targets=parser_has_structural_targets,
     )
-    legal_ops: List[LegalOperation] = []
+    legal_ops: list[LegalOperation] = []
     if not peg_skip_for_sec1_repeal_list:
         if parse_result_local is None:
             parse_result_local = _parse_clause_for_frontend_compile(
@@ -10114,7 +10115,7 @@ def normalize_and_compile_ops(
     #   None when the whole amendment is temporary (or when no temporariness).
     # _is_temporary_whole: True when the entire amendment is temporary
     #   (väliaikaisesti modifies the verb or the source title carries the flag).
-    _temporary_targets: Optional[_TemporaryTargetScopes] = None
+    _temporary_targets: _TemporaryTargetScopes | None = None
     _is_temporary_whole: bool = False
 
     if "väliaikais" in johto.lower():
@@ -10153,7 +10154,7 @@ def normalize_and_compile_ops(
                 base_ir=base_ir,
             )
             legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
-        ops: List[AmendmentOp] = []
+        ops: list[AmendmentOp] = []
         for i, lo in enumerate(legal_ops):
             converted_ops = AmendmentOp.from_lo(lo, i)
             if not converted_ops:
@@ -10436,7 +10437,7 @@ def normalize_and_compile_ops(
     # Tag temporary ops (väliaikaisesti).  This is a coarse signal; the live
     # TemporalEvent carrier still prefers commencement/expiry sentences when
     # they are available separately from the amendment body.
-    temporary_temporal_events: List[TemporalEvent] = []
+    temporary_temporal_events: list[TemporalEvent] = []
     if ops:
         ops = _stamp_explicit_payload_fixed_term_expiry(
             ops,
@@ -10464,7 +10465,7 @@ def normalize_and_compile_ops(
             # Scoped: only tag ops whose typed target level/label is in the
             # corresponding set.  A chapter label is never compared with a
             # section field by accident.
-            tagged_ops: List[AmendmentOp] = []
+            tagged_ops: list[AmendmentOp] = []
             for op in ops:
                 target_label = _norm_num_token(_frontend_target_view(op.target_selector).target_section or "")
                 if _frontend_target_view(op.target_selector).target_unit_kind == "chapter":
@@ -10502,7 +10503,7 @@ def normalize_and_compile_ops(
     if ops:
         from lawvm.finland.ops import temporary_signal_for_op
 
-        patched_ops: List[AmendmentOp] = []
+        patched_ops: list[AmendmentOp] = []
         for op in ops:
             if (
                 temporary_signal_for_op(op)
@@ -11051,8 +11052,8 @@ def normalize_and_compile_ops(
 
 
 def phase_result_to_canonical_op_stage(
-    phase_result: "PhaseResult[List[AmendmentOp]]",
-) -> "StageResult[List[AmendmentOp]]":
+    phase_result: "PhaseResult[list[AmendmentOp]]",
+) -> "StageResult[list[AmendmentOp]]":
     """Adapt the canonical-op ``PhaseResult`` onto the typed ``StageResult`` account.
 
     WAIST #6 (canonical-operation / normalize / effect-lowering). The existing
@@ -11090,8 +11091,8 @@ def phase_result_to_canonical_op_stage(
     )
 
     ops = phase_result.output
-    observations: List[Finding] = []
-    residuals: List[Residual] = []
+    observations: list[Finding] = []
+    residuals: list[Residual] = []
     evidence_witnesses = []
     for finding in phase_result.findings():
         if finding.role == "observation":
@@ -11150,14 +11151,14 @@ def normalize_and_compile_ops_staged(
     source_title: str,
     used_preamble_body_fallback: bool,
     parent_id: str = "",
-    strict_profile: Optional[StrictProfile] = None,
+    strict_profile: StrictProfile | None = None,
     parse_result: ClauseParseResult | None = None,
-    regex_recognition_coverage_out: Optional[List[RegexRecognitionCoverage]] = None,
+    regex_recognition_coverage_out: list[RegexRecognitionCoverage] | None = None,
     base_ir: IRNode | None = None,
     amendment_metadata: "_AmendmentTreeMetadata | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
-) -> "StageResult[List[AmendmentOp]]":
+) -> "StageResult[list[AmendmentOp]]":
     """StageResult-carried form of :func:`normalize_and_compile_ops` (WAIST #6).
 
     Calls the existing producer and adapts its ``PhaseResult`` onto the typed

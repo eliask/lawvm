@@ -44,7 +44,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Optional, Protocol, Union
+from typing import Literal, Protocol
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.insert_order import InsertOrder
@@ -152,8 +152,8 @@ class ExecutionContract:
     """
     occupancy: OccupancyPolicy
     coverage: CoverageMode = CoverageMode.EXACT
-    insert_order: Optional[InsertOrder] = None
-    placeholder: Optional[PlaceholderPolicy] = None
+    insert_order: InsertOrder | None = None
+    placeholder: PlaceholderPolicy | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -229,7 +229,7 @@ class TextTarget:
 
 
 # Union for type annotations
-CanonicalTarget = Union[NodeTarget, FacetTarget, TextTarget]
+CanonicalTarget = NodeTarget | FacetTarget | TextTarget
 
 
 def _require_kind(actual: IntentKind, expected: IntentKind, cls_name: str) -> None:
@@ -264,7 +264,7 @@ class Replace:
         Typical: same_slot_replace() occupancy, EXACT coverage.
     """
     kind: Literal[IntentKind.REPLACE]
-    target: Union[NodeTarget, FacetTarget]
+    target: NodeTarget | FacetTarget
     payload: _IRNodeLike
     contract: ExecutionContract
 
@@ -302,7 +302,7 @@ class Insert:
     target: NodeTarget
     payload: _IRNodeLike
     contract: ExecutionContract
-    anchor: Optional[LegalAddress] = None
+    anchor: LegalAddress | None = None
 
     def __post_init__(self) -> None:
         _require_kind(self.kind, IntentKind.INSERT, "Insert")
@@ -448,7 +448,7 @@ class Move:
 # Top-level union
 # ---------------------------------------------------------------------------
 
-CanonicalIntent = Union[Replace, Insert, Repeal, TextPatch, Relabel, Move]
+CanonicalIntent = Replace | Insert | Repeal | TextPatch | Relabel | Move
 
 
 # Observation-only cross-waist adapter.  This lives beside the canonical

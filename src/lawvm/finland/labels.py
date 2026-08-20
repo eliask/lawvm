@@ -24,7 +24,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Iterator, Union, cast
+from typing import cast
+from collections.abc import Iterator
 
 from lawvm.roman import roman_to_arabic as _roman_to_arabic_shared
 
@@ -144,13 +145,7 @@ class FinlandLabelSortKey:
 # Type alias for any Finland label
 # ---------------------------------------------------------------------------
 
-AnyFinlandLabel = Union[
-    InsertableArabic,
-    RomanOrdinal,
-    AlphaSequence,
-    ImplicitOrdinal,
-    SymbolicLabel,
-]
+AnyFinlandLabel = InsertableArabic | RomanOrdinal | AlphaSequence | ImplicitOrdinal | SymbolicLabel
 
 
 # ---------------------------------------------------------------------------

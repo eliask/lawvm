@@ -14,7 +14,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Iterator, Mapping
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO, cast
@@ -1481,9 +1481,9 @@ def _generated_datetime_for_zone(value: datetime | None, zone: ZoneInfo) -> date
 
 def _raw_git_date_for_datetime(value: datetime) -> tuple[int, str]:
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
+        value = value.replace(tzinfo=UTC)
     timestamp = max(0, int(value.timestamp()))
-    offset = value.utcoffset() or timezone.utc.utcoffset(value)
+    offset = value.utcoffset() or UTC.utcoffset(value)
     offset_seconds = int(offset.total_seconds()) if offset is not None else 0
     return timestamp, _git_timezone_offset(offset_seconds)
 

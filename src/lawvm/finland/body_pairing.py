@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import List, Literal, Optional, Union
+from typing import Literal
 
 import lxml.etree as etree
 
@@ -144,7 +144,7 @@ class PayloadAssignment:
 
     body_unit_id: str
     pairing_status: Literal["claimed_current", "claimed_foreign", "unmatched"]
-    claim: Optional[ClauseClaim] = None
+    claim: ClauseClaim | None = None
 
 
 @dataclass(frozen=True)
@@ -174,7 +174,7 @@ def _localname(el: etree._Element) -> str:
     return ""
 
 
-def _num_text(el: etree._Element) -> Optional[str]:
+def _num_text(el: etree._Element) -> str | None:
     """Return stripped text of the first <num> child, or None."""
     num_el = el.find("{*}num")
     if num_el is None:
@@ -312,7 +312,7 @@ def build_observed_body_inventory_with_wrapper_facts(
     if _body_view is None:
         body = _body_with_orphan_subsections_attached(body)
 
-    units: List[ObservedBodyUnit] = []
+    units: list[ObservedBodyUnit] = []
     seen_ids: set[str] = set()
     scope_sets: dict[str, set[tuple[str | None, str | None]]] = {}
     part_sets: dict[str, set[str | None]] = {}
@@ -552,7 +552,7 @@ def build_observed_body_inventory(
     muutos_tree: etree._Element,
     *,
     include_non_section_source_text: bool = True,
-) -> List[ObservedBodyUnit]:
+) -> list[ObservedBodyUnit]:
     """Extract observed body units while preserving the public list API."""
     return list(
         build_observed_body_inventory_with_wrapper_facts(
@@ -697,7 +697,7 @@ def clause_ast_from_amendment_ops(ops: list[AmendmentOp]) -> ClauseAST:
             if not path:
                 continue
 
-            special: Optional[FacetKind] = None
+            special: FacetKind | None = None
             if target_special:
                 special = {"otsikko": FacetKind.HEADING, "johd": FacetKind.INTRO}.get(target_special)
 
@@ -741,7 +741,7 @@ _ACTION_TO_CLAIM_KIND: dict[str, str] = {
 }
 
 
-def _extract_target_fields(node: Union[RefAmend, LabelAmend]) -> ExtractedTargetFields:
+def _extract_target_fields(node: RefAmend | LabelAmend) -> ExtractedTargetFields:
     """Extract normalized target fields from a RefAmend or LabelAmend target."""
     target = node.target
     if not target.path:
@@ -778,13 +778,13 @@ def _extract_target_fields(node: Union[RefAmend, LabelAmend]) -> ExtractedTarget
 
 
 def _claims_from_node(
-    node: Union[RefAmend, LabelAmend, ScopedBlock],
+    node: RefAmend | LabelAmend | ScopedBlock,
     verb_action: StructuralAction,
     target_statute_id: str,
     scope_chapter: str = "",
-) -> List[ClauseClaim]:
+) -> list[ClauseClaim]:
     """Recursively extract ClauseClaims from a single ClauseAST node."""
-    claims: List[ClauseClaim] = []
+    claims: list[ClauseClaim] = []
 
     if isinstance(node, ScopedBlock):
         # Extract chapter from scope if present
@@ -843,7 +843,7 @@ def _claims_from_node(
 def build_clause_claims(
     ast: ClauseAST,
     target_statute_id: str,
-) -> List[ClauseClaim]:
+) -> list[ClauseClaim]:
     """Build typed clause claims from a ClauseAST.
 
     Walks VerbGroups and their nodes (RefAmend, LabelAmend, ScopedBlock)
@@ -854,7 +854,7 @@ def build_clause_claims(
     For REPEAL ops, the claim marks the section as "claimed for repeal" —
     body content for that label should NOT be used as payload.
     """
-    claims: List[ClauseClaim] = []
+    claims: list[ClauseClaim] = []
 
     for vg in ast.verb_groups:
         for node in vg.nodes:
@@ -865,9 +865,9 @@ def build_clause_claims(
 
 
 def build_clause_claims_from_ops(
-    ops: Union[list[ParsedOp], list[AmendmentOp]],
+    ops: list[ParsedOp] | list[AmendmentOp],
     target_statute_id: str,
-) -> List[ClauseClaim]:
+) -> list[ClauseClaim]:
     """Legacy compat: build clause claims from ParsedOp or AmendmentOp lists.
 
     Directly extracts claims from op fields without going through ClauseAST.
@@ -881,7 +881,7 @@ def build_clause_claims_from_ops(
         "S": "RENUMBER",
     }
 
-    claims: List[ClauseClaim] = []
+    claims: list[ClauseClaim] = []
 
     for op in ops:
         # Determine op_type and target fields based on op shape
@@ -953,10 +953,10 @@ def build_clause_claims_from_ops(
 
 
 def assign_body_units(
-    inventory: List[ObservedBodyUnit],
-    claims: List[ClauseClaim],
+    inventory: list[ObservedBodyUnit],
+    claims: list[ClauseClaim],
     target_statute_id: str,
-) -> List[PayloadAssignment]:
+) -> list[PayloadAssignment]:
     """Pair observed body units with clause claims.
 
     Rules:
@@ -979,12 +979,12 @@ def assign_body_units(
     # the ("", label) wildcard bucket.  This is the fix for cross-chapter
     # misrouting: a chapter-scoped claim must NOT match body units in other
     # chapters via the wildcard bucket.
-    claim_index: dict[tuple[str, str, str], List[ClauseClaim]] = {}
+    claim_index: dict[tuple[str, str, str], list[ClauseClaim]] = {}
     for claim in claims:
         key = (claim.part, claim.chapter, claim.target_address)
         claim_index.setdefault(key, []).append(claim)
 
-    assignments: List[PayloadAssignment] = []
+    assignments: list[PayloadAssignment] = []
 
     for unit in inventory:
         if unit.kind == "chapter":
@@ -1035,10 +1035,10 @@ def _find_matching_claim(
     label: str,
     chapter: str,
     part: str,
-    claim_index: dict[tuple[str, str, str], List[ClauseClaim]],
+    claim_index: dict[tuple[str, str, str], list[ClauseClaim]],
     target_statute_id: str,
     kind_filter: str = "",
-) -> Optional[ClauseClaim]:
+) -> ClauseClaim | None:
     """Find best matching claim for a body unit.
 
     Preference order:
@@ -1053,7 +1053,7 @@ def _find_matching_claim(
     misrouting (e.g. INSERT chapter:5/section:18a claiming body unit in
     chapter 2 that also has label "18a").
     """
-    candidates: List[ClauseClaim] = []
+    candidates: list[ClauseClaim] = []
 
     # Priority 1: Exact (chapter, label) match
     if chapter:
@@ -1083,7 +1083,7 @@ def _find_matching_claim(
 
     # Deduplicate while preserving order
     seen: set[int] = set()
-    unique_candidates: List[ClauseClaim] = []
+    unique_candidates: list[ClauseClaim] = []
     for c in candidates:
         cid = id(c)
         if cid not in seen:
@@ -1105,10 +1105,10 @@ def _find_matching_claim(
 
 
 def assign_body_units_subtree_aware(
-    inventory: List[ObservedBodyUnit],
-    claims: List[ClauseClaim],
+    inventory: list[ObservedBodyUnit],
+    claims: list[ClauseClaim],
     target_statute_id: str,
-) -> List[PayloadAssignment]:
+) -> list[PayloadAssignment]:
     """Pair observed body units with clause claims, with subtree awareness.
 
     Extends ``assign_body_units`` with two additional rules:
@@ -1200,7 +1200,7 @@ def assign_body_units_subtree_aware(
     # Step 5: for each unmatched chapter unit whose label has only current-
     # statute claimed child sections, promote to claimed_current via the
     # parent adoption rule.
-    result: List[PayloadAssignment] = []
+    result: list[PayloadAssignment] = []
     for assignment in assignments:
         if assignment.pairing_status != "unmatched":
             result.append(assignment)
@@ -1282,8 +1282,8 @@ def assign_body_units_subtree_aware(
 
 
 def build_chapter_subtree_coverage(
-    inventory: List[ObservedBodyUnit],
-    claims: List[ClauseClaim],
+    inventory: list[ObservedBodyUnit],
+    claims: list[ClauseClaim],
     target_statute_id: str,
 ) -> dict[tuple[str, str], list[str]]:
     """Return a map of ``(part_label, chapter_label)`` → [section unit_ids].
@@ -1336,19 +1336,19 @@ def build_chapter_subtree_coverage(
 
 
 def enforce_pairing_invariants(
-    assignments: List[PayloadAssignment],
+    assignments: list[PayloadAssignment],
     statute_id: str,
     amendment_id: str,
-) -> List[PairingFinding]:
+) -> list[PairingFinding]:
     """Check that no foreign/unmatched units would be auto-inserted.
 
     Returns findings (not exceptions).  These should be surfaced in
     evidence/diagnostics.  All findings are blocking by default per
     Pro decision: enforcement is blocking finding, not warning-only.
     """
-    findings: List[PairingFinding] = []
+    findings: list[PairingFinding] = []
 
-    chapter_statuses: dict[str, List[str]] = {}
+    chapter_statuses: dict[str, list[str]] = {}
     unmatched_chapters: set[str] = set()
 
     for assignment in assignments:
@@ -1421,7 +1421,7 @@ def enforce_pairing_invariants(
 def should_use_body_section(
     label: str,
     chapter: str,
-    assignments: List[PayloadAssignment],
+    assignments: list[PayloadAssignment],
 ) -> bool:
     """Return True unless the body section is claimed_foreign or a REPEAL claim.
 
@@ -1541,7 +1541,7 @@ def analyze_amendment_pairing(
     amendment_root: etree._Element,
     *,
     xml_bytes: bytes,
-) -> Optional[AmendmentPairingResult]:
+) -> AmendmentPairingResult | None:
     """Run body pairing analysis on a single amendment.
 
     Parses the johtolause via parse_clause() to obtain ClauseAST, builds
@@ -1616,7 +1616,7 @@ def audit_statute_body_pairing(
     statute_id: str,
     *,
     mode: str = "legal_pit",
-) -> List[AmendmentPairingResult]:
+) -> list[AmendmentPairingResult]:
     """Run body pairing audit across all amendments for one statute.
 
     Returns a list of AmendmentPairingResult, one per amendment that
@@ -1629,7 +1629,7 @@ def audit_statute_body_pairing(
     children = get_amendment_children()
     amendment_ids = list(children.get(statute_id, []))
 
-    results: List[AmendmentPairingResult] = []
+    results: list[AmendmentPairingResult] = []
     for amendment_id in amendment_ids:
         xml_bytes = corpus.read_source(amendment_id)
         if xml_bytes is None:

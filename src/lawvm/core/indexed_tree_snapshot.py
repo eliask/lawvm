@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Iterable, Literal, Mapping, TypeAlias
+from typing import Literal, TypeAlias
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import (

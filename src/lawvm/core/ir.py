@@ -5,7 +5,8 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, FrozenSet, List, Literal, Mapping, Optional, Sequence, Tuple, cast, override
+from typing import Any, Literal, cast, override
+from collections.abc import Mapping, Sequence
 
 from typing import TYPE_CHECKING
 
@@ -125,10 +126,10 @@ class LegalAddress:
     distinct. See FABLE_UNIVERSAL_ALGEBRA §5.3 / §7 delta #6.
     """
 
-    path: Tuple[Tuple[str, str], ...]
-    special: Optional[FacetKind] = None
-    ordinals: Tuple[Tuple[int, int], ...] = ()
-    root: Optional[str] = None
+    path: tuple[tuple[str, str], ...]
+    special: FacetKind | None = None
+    ordinals: tuple[tuple[int, int], ...] = ()
+    root: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "path", tuple(self.path))
@@ -164,7 +165,7 @@ class LegalAddress:
         if self.root is not None and not self.root:
             raise ValueError("LegalAddress root, when set, must be a non-empty compartment name")
 
-    def ordinal_at(self, index: int) -> Optional[int]:
+    def ordinal_at(self, index: int) -> int | None:
         """Return the 1-indexed ordinal disambiguator for path element ``index``.
 
         ``None`` when the element carries no ordinal (resolve to the first match
@@ -177,7 +178,7 @@ class LegalAddress:
                 return ordinal
         return None
 
-    def root_kind(self) -> Optional[str]:
+    def root_kind(self) -> str | None:
         """Return the compartment root selector (``None`` for the statute body).
 
         A non-``None`` value names a first-class address-root compartment (SE
@@ -190,7 +191,7 @@ class LegalAddress:
     def depth(self) -> int:
         return len(self.path)
 
-    def parent(self) -> Optional[LegalAddress]:
+    def parent(self) -> LegalAddress | None:
         if len(self.path) <= 1:
             return None
         # Preserve any ancestor ordinals (the dropped leaf's ordinal, at index
@@ -220,7 +221,7 @@ class LegalAddress:
             for index in range(len(prefix.path))
         )
 
-    def has_path_prefix(self, prefix: "LegalAddress | Tuple[Tuple[str, str], ...]") -> bool:
+    def has_path_prefix(self, prefix: "LegalAddress | tuple[tuple[str, str], ...]") -> bool:
         """Return True when ``prefix`` matches this address path, ignoring facets."""
 
         prefix_path = prefix.path if isinstance(prefix, LegalAddress) else tuple(prefix)
@@ -251,7 +252,7 @@ class ScopePredicate:
     """A condition on when or where a provision version or operation applies."""
 
     dimension: str
-    includes: FrozenSet[str]
+    includes: frozenset[str]
 
     def __post_init__(self) -> None:
         if not self.dimension:
@@ -289,7 +290,7 @@ class TextSelector:
     # When ``None``, the existing single-anchor / last-occurrence semantics
     # (``occurrence``) apply unchanged, so this field is purely additive for
     # frontends that do not need it.
-    end_match_text: Optional[str] = None
+    end_match_text: str | None = None
     # When provided, overrides the legacy ``occurrence=-1`` ALL interpretation
     # in the materializer. ``"Last"`` forces treating the op as terminal-anchor:
     # replace the W-rightmost occurrence once (the period at the end of the
@@ -315,7 +316,7 @@ class TextPatchSpec:
 
     kind: TextPatchKindEnum
     selector: TextSelector
-    replacement: Optional[str] = None
+    replacement: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind in {TextPatchKindEnum.REPLACE, TextPatchKindEnum.APPEND} and self.replacement is None:
@@ -372,7 +373,7 @@ class TextSplitChildSpec:
 
     kind: IRNodeKind
     label: str
-    end_selector: Optional[TextSelector] = None
+    end_selector: TextSelector | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, IRNodeKind):
@@ -401,7 +402,7 @@ class TextSplitSpec:
     """
 
     prefix_selector: TextSelector
-    children: Tuple[TextSplitChildSpec, ...]
+    children: tuple[TextSplitChildSpec, ...]
     source_rule_id: str
 
     def __post_init__(self) -> None:
@@ -445,7 +446,7 @@ class TargetVersionDependency:
     source_statute_id: str
     target: LegalAddress
     rule_id: str
-    source_span: Tuple[int, int]
+    source_span: tuple[int, int]
 
     def __post_init__(self) -> None:
         if (
@@ -490,16 +491,16 @@ class LegalOperation:
     sequence: int
     action: StructuralAction
     target: LegalAddress
-    payload: Optional["IRNode"] = None
-    anchor: Optional[LegalAddress] = None
-    destination: Optional[LegalAddress] = None
-    source: Optional[OperationSource] = None
-    applicability: Tuple[ScopePredicate, ...] = ()
-    provenance_tags: Tuple[str, ...] = ()
-    text_patch: Optional[TextPatchSpec] = None
-    group_id: Optional[str] = None
-    witness_rule_id: Optional[str] = None
-    parse_witness: Optional["ParseWitness"] = None
+    payload: "IRNode" | None = None
+    anchor: LegalAddress | None = None
+    destination: LegalAddress | None = None
+    source: OperationSource | None = None
+    applicability: tuple[ScopePredicate, ...] = ()
+    provenance_tags: tuple[str, ...] = ()
+    text_patch: TextPatchSpec | None = None
+    group_id: str | None = None
+    witness_rule_id: str | None = None
+    parse_witness: "ParseWitness" | None = None
     # Frontend-owned typed riders. Core stores these carriers but does not
     # interpret jurisdiction-local values; ``scope_confidence`` is typed as
     # ``Optional[ScopeConfidence]`` (a marker protocol, see
@@ -508,7 +509,7 @@ class LegalOperation:
     # shape, §1.10 fail loud; §2.3 core does not interpret frontend-local
     # values). Frontends inherit the protocol explicitly so an AST scan can
     # keep producer-set == protocol-implementer-set.
-    scope_confidence: Optional[ScopeConfidence] = None
+    scope_confidence: ScopeConfidence | None = None
     # Neutral MOVE-scope destination address (§2.1 O5 / §5.3). Replaces the
     # former FI-specific ``move_clause_target_unit_kind`` string rider: instead
     # of smuggling a bare ``"chapter"``/``"part"`` unit-kind string on the
@@ -522,7 +523,7 @@ class LegalOperation:
     # frontend may also stamp on a destination-scoped REPLACE (FI's
     # "muutetaan X §, joka samalla siirretään Y lukuun"), so it is not guarded to
     # a single action — it is a typed side-channel like ``scope_confidence``.
-    move_destination: Optional[LegalAddress] = None
+    move_destination: LegalAddress | None = None
     # Per-op verbatim source substring (Option C / lightest source-anchor
     # seam): the literal source-clause text that produced THIS op, set where
     # the parser mints the LegalOperation. Distinct from the
@@ -555,28 +556,28 @@ class LegalOperation:
     # (``executable``/``effect_execution_authorization`` + ``forbidden_shortcuts``); core
     # never branches on this rider's contents beyond resolving its presence +
     # ``authorization_rule_id`` at the apply seam (§2.10 evidence-is-not-authority).
-    execution_authorization: Optional["ExecutionAuthorization"] = None
-    target_version_dependency: Optional[TargetVersionDependency] = None
+    execution_authorization: "ExecutionAuthorization" | None = None
+    target_version_dependency: TargetVersionDependency | None = None
     # A source-owned structural split carried by a RENUMBER operation.  The
     # core stores and validates the neutral carrier; jurisdiction frontends
     # mint it and replay/timeline consume only the typed selectors.
-    text_split: Optional[TextSplitSpec] = None
+    text_split: TextSplitSpec | None = None
     # Source-owned parameter-family fact (quantity/date/modality).  This is an
     # evidence carrier only: core stores and validates its neutral shape but
     # never interprets the value or treats it as replay authority.
-    parameter_update: Optional[ParameterUpdateSpec] = None
+    parameter_update: ParameterUpdateSpec | None = None
     # Typed sibling placement for INSERT.  This is deliberately optional for
     # compatibility with existing frontends whose sorted-family insertion is
     # resolved by their own lowering; a frontend that supplies an anchor must
     # carry the source-proven placement explicitly so replay cannot infer
     # before/after from raw prose or list order.
-    insert_order: Optional[InsertOrder] = None
+    insert_order: InsertOrder | None = None
     # A core-owned atomic same-parent relabel set carried by a RENUMBER
     # operation.  Frontends mint this only after their source-language range
     # proof; core validates/stores the typed carrier and never derives it from
     # raw text.  It follows existing optional riders so positional legacy
     # constructors retain their pre-range field order.
-    range_migration: Optional["RangeMigrationSpec"] = None
+    range_migration: "RangeMigrationSpec" | None = None
     # Compile-owned snapshot ownership for timeline/PIT.  Frontends set this
     # from a typed completeness witness; core does not reread payload attrs.
     snapshot_ownership: str = "unresolved"
@@ -988,8 +989,8 @@ class ProvisionVersion:
     enacted: str = ""
     expires: str = ""
     variant_kind: Literal["permanent", "temporary"] = "permanent"
-    content: Optional["IRNode"] = None
-    source: Optional[OperationSource] = None
+    content: "IRNode" | None = None
+    source: OperationSource | None = None
     operation_sequence: int = 0
     # ``Sequence[ScopePredicate]`` (the read-only covariant protocol) rather
     # than ``List[...]`` — matches the ``ProvisionTimeline.versions`` precedent
@@ -998,7 +999,7 @@ class ProvisionVersion:
     # or a tuple while stored mutation is impossible (§1.9 immutable carriers).
     applicability: Sequence[ScopePredicate] = field(default_factory=list)
     content_hash: str = ""
-    replay_origin: Optional[ProvisionWriteOrigin] = None
+    replay_origin: ProvisionWriteOrigin | None = None
     snapshot_ownership: str = "unresolved"
 
     def __post_init__(self) -> None:
@@ -1081,10 +1082,10 @@ class IRNode:
     """Immutable tree node used across the replay-facing IR."""
 
     kind: IRNodeKind
-    label: Optional[str] = None
+    label: str | None = None
     text: str = ""
     attrs: Mapping[str, Any] = field(default_factory=FrozenDict)
-    children: Tuple["IRNode", ...] = field(default_factory=tuple)
+    children: tuple["IRNode", ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         if not self.kind:
@@ -1111,7 +1112,7 @@ class IRStatute:
     statute_id: str
     title: str
     body: IRNode
-    supplements: Tuple[IRNode, ...] = field(default_factory=tuple)
+    supplements: tuple[IRNode, ...] = field(default_factory=tuple)
     metadata: Mapping[str, Any] = field(default_factory=FrozenDict)
 
     def __init__(
@@ -1120,8 +1121,8 @@ class IRStatute:
         statute_id: str,
         title: str,
         body: IRNode,
-        supplements: Optional[List[IRNode] | Tuple[IRNode, ...]] = None,
-        metadata: Optional[Dict[str, Any] | Mapping[str, Any]] = None,
+        supplements: list[IRNode] | tuple[IRNode, ...] | None = None,
+        metadata: dict[str, Any] | Mapping[str, Any] | None = None,
     ) -> None:
         object.__setattr__(self, "statute_id", statute_id)
         object.__setattr__(self, "title", title)

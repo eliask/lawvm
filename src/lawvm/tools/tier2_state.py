@@ -37,9 +37,10 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 
 # ---------------------------------------------------------------------------
@@ -57,7 +58,7 @@ class IncrementalState:
         used as a watermark for farchive ingest-order incremental scans.
     """
 
-    partition_hashes: Dict[str, str]
+    partition_hashes: dict[str, str]
     last_amendment_seen: str
 
 
@@ -141,7 +142,7 @@ def write_state(parquet_path: Path, state: ProjectionState) -> None:
     )
 
 
-def read_state(parquet_path: Path) -> Optional[ProjectionState]:
+def read_state(parquet_path: Path) -> ProjectionState | None:
     """Read and parse the .state.json for a parquet. Returns None if missing."""
     sp = state_path_for(parquet_path)
     if not sp.exists():
@@ -161,13 +162,13 @@ def make_state(
     schema_version: str,
     row_count: int,
     source_farchive_hash: str,
-    tier_1_dependencies: List[str],
-    tier_2_dependencies: Optional[List[str]] = None,
-    partition_hashes: Optional[Dict[str, str]] = None,
+    tier_1_dependencies: list[str],
+    tier_2_dependencies: list[str] | None = None,
+    partition_hashes: dict[str, str] | None = None,
     last_amendment_seen: str = "",
 ) -> ProjectionState:
     """Build a fresh ProjectionState with UTC timestamp."""
-    now_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_iso = datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return ProjectionState(
         projection_name=projection_name,
         schema_version=schema_version,
@@ -266,7 +267,7 @@ def write_projection_state_after_export(
     row_count: int,
     tier_1_dependencies: Sequence[str],
     schema_version: str = DEFAULT_SCHEMA_VERSION,
-    data_root: Optional[str] = None,
+    data_root: str | None = None,
 ) -> None:
     """Write/refresh a projection's .state.json after a dedicated export.
 

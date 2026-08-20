@@ -7,7 +7,8 @@ import io
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from inspect import Parameter, signature
-from typing import TYPE_CHECKING, Any, Callable, Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal
+from collections.abc import Callable
 
 if TYPE_CHECKING:
     from lawvm.core.replay_contracts import ReplayCheckpoint
@@ -120,12 +121,12 @@ class ReplayXmlRequest:
     parent_id: str
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation"
     stop_before: str = ""
-    strict_profile: Optional[StrictProfile] = None
-    corpus: Optional[CorpusStore] = None
+    strict_profile: StrictProfile | None = None
+    corpus: CorpusStore | None = None
     quiet: bool = False
     build_full_products: bool = True
     include_attachment_supplements: bool = True
-    checkpoint_callback: Optional[ReplayCheckpointCallback] = None
+    checkpoint_callback: ReplayCheckpointCallback | None = None
     as_of: str = ""
     strict_johto_temporal: bool = False
     oracle_selector: ConsolidatedArtifactSelector | None = None
@@ -145,83 +146,55 @@ class ReplayXmlRequest:
 class ReplayXmlSinks:
     """External artifact/evidence destinations for ``replay_xml``."""
 
-    compiled_ops_out: Optional[list[dict[str, object]]] = None
-    replay_meta_out: Optional[MutableMapping[str, object] | FiReplayMetadataSink] = None
-    lo_ops_out: Optional[list[LegalOperation]] = None
-    failed_ops_out: Optional[list[FailedOp]] = None
-    temporal_events_out: Optional[list[Any]] = None
-    source_pathologies_out: Optional[list[SourcePathology]] = None
-    mutation_events_out: Optional[list[Any]] = None
-    migration_ledger: Optional[list[Any]] = None
-    restructure_plans_out: Optional[list[Any]] = None
-    observations_out: Optional[list[Any]] = None
-    findings_out: Optional[list[Any]] = None
+    compiled_ops_out: list[dict[str, object]] | None = None
+    replay_meta_out: MutableMapping[str, object] | FiReplayMetadataSink | None = None
+    lo_ops_out: list[LegalOperation] | None = None
+    failed_ops_out: list[FailedOp] | None = None
+    temporal_events_out: list[Any] | None = None
+    source_pathologies_out: list[SourcePathology] | None = None
+    mutation_events_out: list[Any] | None = None
+    migration_ledger: list[Any] | None = None
+    restructure_plans_out: list[Any] | None = None
+    observations_out: list[Any] | None = None
+    findings_out: list[Any] | None = None
     # Live, pre-final-filter signal stream for checkpoint-account observers.
     # This is deliberately separate from ``findings_out`` (the terminal product
     # sink) so a callback cannot confuse a pre-projection prefix with the final
     # replay finding ledger.
-    checkpoint_findings_out: Optional[list["Finding"]] = None
-    observed_touch_results_out: Optional[list[Any]] = None
-    write_audits_out: Optional[list[Any]] = None
-    write_receipts_out: Optional[list["WriteReceipt"]] = None
-    source_group_binding_results_out: Optional[
-        list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
-    ] = None
+    checkpoint_findings_out: list["Finding"] | None = None
+    observed_touch_results_out: list[Any] | None = None
+    write_audits_out: list[Any] | None = None
+    write_receipts_out: list["WriteReceipt"] | None = None
+    source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None = None
     # Evidence-only FI R4b relative-selection account.  It is built from the
     # completed ReplayResult and never feeds the replay fold or selector.
-    fi_r4b_selection_accounts_out: Optional[
-        list["TimelineSelectionAccount"]
-    ] = None
+    fi_r4b_selection_accounts_out: list["TimelineSelectionAccount"] | None = None
     # Evidence-only A3b dossier sink. It is never consumed as replay input or
     # interpreted as a resolver/apply authorization.
-    ordinary_candidate_dossiers_out: Optional[
-        list["FiOrdinaryCandidateDossierResult"]
-    ] = None
+    ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None = None
     # Evidence-only fixed S2 member/slot/scope account sink.
-    fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]] = None
+    fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None = None
     # Evidence-only group-local S2 apply account. It composes the existing
     # member account with apply-owned occurrences and never authorizes replay.
-    fi_s2_group_apply_accounts_out: Optional[list["FiS2GroupApplyAccount"]] = None
-    source_witness_projections_out: Optional[
-        list["FiSourceWitnessProjection"]
-    ] = None
-    promotion_apply_occurrences_out: Optional[
-        list["FiPromotionApplyOccurrence"]
-    ] = None
+    fi_s2_group_apply_accounts_out: list["FiS2GroupApplyAccount"] | None = None
+    source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None
+    promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None
     # Evidence-only A6 sequential account derived from the real A3/A5 dossier
     # and apply-owned terminal occurrences. It is never replay input.
-    ordinary_operation_account_results_out: Optional[
-        list["FiOrdinaryOperationBatchResult"]
-    ] = None
-    ordinary_apply_subject_crosswalk_rejections_out: Optional[
-        list["FiOrdinaryApplySubjectCrosswalkRejection"]
-    ] = None
-    promotion_apply_terminal_residuals_out: Optional[
-        list["FiPromotionApplyTerminalResidual"]
-    ] = None
+    ordinary_operation_account_results_out: list["FiOrdinaryOperationBatchResult"] | None = None
+    ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None
+    promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None
     # FI-C0B evidence-only apply observations and the completed canonical
     # INSERT population account. Neither is replay input or authority.
-    fi_creation_observations_out: Optional[
-        list["FiCreationApplyObservation"]
-    ] = None
-    fi_creation_population_accounts_out: Optional[
-        list["FiCreationPopulationAccount"]
-    ] = None
-    fi_creation_c1_projections_out: Optional[
-        list["FiCreationC1ObservationProjection"]
-    ] = None
+    fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None
+    fi_creation_population_accounts_out: list["FiCreationPopulationAccount"] | None = None
+    fi_creation_c1_projections_out: list["FiCreationC1ObservationProjection"] | None = None
     # Inert transition artifacts and fail-closed residuals emitted from the
     # complete replay checkpoint boundary.  These are evidence outputs only;
     # replay never consumes them as state or authorization.
-    fi_transition_artifacts_out: Optional[
-        list["ReplayTransitionArtifactV0"]
-    ] = None
-    fi_transition_artifact_residuals_out: Optional[
-        list["FiFiReplayTransitionArtifactResidual"]
-    ] = None
-    pilot_timeline_pit_inclusions_out: Optional[
-        list["FiPilotReplayEntrypointInclusionResult"]
-    ] = None
+    fi_transition_artifacts_out: list["ReplayTransitionArtifactV0"] | None = None
+    fi_transition_artifact_residuals_out: list["FiFiReplayTransitionArtifactResidual"] | None = None
+    pilot_timeline_pit_inclusions_out: list["FiPilotReplayEntrypointInclusionResult"] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,12 +208,12 @@ class ResolvedReplayXmlCall:
     parent_id: str
     mode: Literal["official_consolidation", "legal_pit"]
     stop_before: str
-    strict_profile: Optional[StrictProfile]
-    corpus: Optional[CorpusStore]
+    strict_profile: StrictProfile | None
+    corpus: CorpusStore | None
     quiet: bool
     build_full_products: bool
     include_attachment_supplements: bool
-    checkpoint_callback: Optional[ReplayCheckpointCallback]
+    checkpoint_callback: ReplayCheckpointCallback | None
     as_of: str
     strict_johto_temporal: bool
     oracle_selector: ConsolidatedArtifactSelector | None
@@ -251,63 +224,37 @@ class ResolvedReplayXmlCall:
         Callable[["ReplayCheckpoint"], "FiFiTransitionAccountRootResolution"]
         | None
     )
-    compiled_ops_out: Optional[list[dict[str, object]]]
-    replay_meta_out: Optional[FiReplayMetadataSink]
-    lo_ops_out: Optional[list[LegalOperation]]
-    failed_ops_out: Optional[list[FailedOp]]
-    temporal_events_out: Optional[list[Any]]
-    source_pathologies_out: Optional[list[SourcePathology]]
-    mutation_events_out: Optional[list[Any]]
-    migration_ledger: Optional[list[Any]]
-    restructure_plans_out: Optional[list[Any]]
-    observations_out: Optional[list[Any]]
-    findings_out: Optional[list[Any]]
-    checkpoint_findings_out: Optional[list["Finding"]]
-    observed_touch_results_out: Optional[list[Any]]
-    write_audits_out: Optional[list[Any]]
-    write_receipts_out: Optional[list["WriteReceipt"]]
-    source_group_binding_results_out: Optional[
-        list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
-    ]
-    fi_r4b_selection_accounts_out: Optional[
-        list["TimelineSelectionAccount"]
-    ]
-    ordinary_candidate_dossiers_out: Optional[
-        list["FiOrdinaryCandidateDossierResult"]
-    ]
-    fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]]
-    fi_s2_group_apply_accounts_out: Optional[list["FiS2GroupApplyAccount"]]
-    source_witness_projections_out: Optional[
-        list["FiSourceWitnessProjection"]
-    ]
-    promotion_apply_occurrences_out: Optional[
-        list["FiPromotionApplyOccurrence"]
-    ]
-    ordinary_operation_account_results_out: Optional[
-        list["FiOrdinaryOperationBatchResult"]
-    ]
-    ordinary_apply_subject_crosswalk_rejections_out: Optional[
-        list["FiOrdinaryApplySubjectCrosswalkRejection"]
-    ]
-    promotion_apply_terminal_residuals_out: Optional[
-        list["FiPromotionApplyTerminalResidual"]
-    ]
-    fi_creation_observations_out: Optional[
-        list["FiCreationApplyObservation"]
-    ]
-    fi_creation_population_accounts_out: Optional[
-        list["FiCreationPopulationAccount"]
-    ]
-    fi_creation_c1_projections_out: Optional[
-        list["FiCreationC1ObservationProjection"]
-    ]
-    fi_transition_artifacts_out: Optional[list["ReplayTransitionArtifactV0"]]
-    fi_transition_artifact_residuals_out: Optional[
-        list["FiFiReplayTransitionArtifactResidual"]
-    ]
-    pilot_timeline_pit_inclusions_out: Optional[
-        list["FiPilotReplayEntrypointInclusionResult"]
-    ]
+    compiled_ops_out: list[dict[str, object]] | None
+    replay_meta_out: FiReplayMetadataSink | None
+    lo_ops_out: list[LegalOperation] | None
+    failed_ops_out: list[FailedOp] | None
+    temporal_events_out: list[Any] | None
+    source_pathologies_out: list[SourcePathology] | None
+    mutation_events_out: list[Any] | None
+    migration_ledger: list[Any] | None
+    restructure_plans_out: list[Any] | None
+    observations_out: list[Any] | None
+    findings_out: list[Any] | None
+    checkpoint_findings_out: list["Finding"] | None
+    observed_touch_results_out: list[Any] | None
+    write_audits_out: list[Any] | None
+    write_receipts_out: list["WriteReceipt"] | None
+    source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None
+    fi_r4b_selection_accounts_out: list["TimelineSelectionAccount"] | None
+    ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None
+    fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None
+    fi_s2_group_apply_accounts_out: list["FiS2GroupApplyAccount"] | None
+    source_witness_projections_out: list["FiSourceWitnessProjection"] | None
+    promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None
+    ordinary_operation_account_results_out: list["FiOrdinaryOperationBatchResult"] | None
+    ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None
+    promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None
+    fi_creation_observations_out: list["FiCreationApplyObservation"] | None
+    fi_creation_population_accounts_out: list["FiCreationPopulationAccount"] | None
+    fi_creation_c1_projections_out: list["FiCreationC1ObservationProjection"] | None
+    fi_transition_artifacts_out: list["ReplayTransitionArtifactV0"] | None
+    fi_transition_artifact_residuals_out: list["FiFiReplayTransitionArtifactResidual"] | None
+    pilot_timeline_pit_inclusions_out: list["FiPilotReplayEntrypointInclusionResult"] | None
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:

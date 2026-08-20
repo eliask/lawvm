@@ -50,7 +50,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import Span, cat_case
@@ -89,7 +88,7 @@ _DOC_GEN = cat_case("DOC", "GEN")
 _ALALUKU_STEM = "alalu"
 
 
-def _is_subheading_letter(tok: Optional[object]) -> bool:
+def _is_subheading_letter(tok: object | None) -> bool:
     """True iff ``tok`` is an UPPERCASE single-letter subheading label (``C``/``B``).
 
     Such a label lexes inconsistently across the corpus: a lone ``C``/``D`` is a
@@ -106,14 +105,14 @@ def _is_subheading_letter(tok: Optional[object]) -> bool:
     return len(text) == 1 and text.isalpha() and text.isupper()
 
 
-def _is_alaluku_word(tok: Optional[object]) -> bool:
+def _is_alaluku_word(tok: object | None) -> bool:
     """True iff ``tok`` is an ``alaluku`` ("sub-chapter") WORD in any inflection."""
     if tok is None or getattr(tok, "cat", None) != "WORD":
         return False
     return (getattr(tok, "text", "") or "").lower().startswith(_ALALUKU_STEM)
 
 
-def _consume_labelled_subheading(scan: _Scan) -> Optional[str]:
+def _consume_labelled_subheading(scan: _Scan) -> str | None:
     """Consume a letter-labelled intra-chapter subheading after the chapter scope.
 
     Called with the cursor positioned right after a ``N luvun`` chapter scope was
@@ -210,10 +209,10 @@ class ParsedContainer:
     form: ContainerForm
     span: Span
     nums: tuple[NumSuffix, ...] = ()
-    explicit_part: Optional[str] = None
-    facet: Optional[FacetKind] = None
+    explicit_part: str | None = None
+    facet: FacetKind | None = None
     renumber_targets: tuple[NumSuffix, ...] = ()
-    inner_chapter: Optional["ParsedContainer"] = None
+    inner_chapter: "ParsedContainer" | None = None
     # Appendix sub-edit tail: extra APPENDIX part-selector / coordinated-sibling
     # labels (``maksutaulukon I osan ... ja III osan``, ``1 liitteen ... ja 2
     # liitteen``) the base appendix ref would otherwise drop. Empty when no
@@ -229,7 +228,7 @@ class ParsedContainer:
 # ---------------------------------------------------------------------------
 
 
-def recognize_chapter_ref(scan: _Scan, part: str = "") -> Optional[ParsedContainer]:
+def recognize_chapter_ref(scan: _Scan, part: str = "") -> ParsedContainer | None:
     """Recognize a chapter reference, faithful to ``surface_parse._chapter_ref``.
 
     Forward form: ``[part_ctx] number_list LUKU [otsikko|johd]``.
@@ -274,7 +273,7 @@ def recognize_chapter_ref(scan: _Scan, part: str = "") -> Optional[ParsedContain
     else:
         scan.advance()  # consume LUKU
 
-    facet: Optional[FacetKind] = None
+    facet: FacetKind | None = None
     sub_label = ""
     if (t := scan.peek()) and t.cat == "OTSIKKO":
         scan.advance()
@@ -346,7 +345,7 @@ def recognize_chapter_ref(scan: _Scan, part: str = "") -> Optional[ParsedContain
 
 def recognize_chapter_scoped_subheading(
     scan: _Scan, chapter: str
-) -> Optional[ParsedContainer]:
+) -> ParsedContainer | None:
     """Recognize a chapter-scope-INHERITING labelled subheading (mid-list arm).
 
     A mid-list continuation arm with no chapter prefix of its own — the chapter
@@ -373,7 +372,7 @@ def recognize_chapter_scoped_subheading(
     )
 
 
-def recognize_part_ref(scan: _Scan) -> Optional[ParsedContainer]:
+def recognize_part_ref(scan: _Scan) -> ParsedContainer | None:
     """Recognize a part reference, faithful to ``surface_parse._part_ref``.
 
     Whole-part form: ``number_list OSA [otsikko]`` → PART target(s).
@@ -435,7 +434,7 @@ def recognize_part_ref(scan: _Scan) -> Optional[ParsedContainer]:
         scan.goto(saved_prefix)
 
     # Whole-part target: "II osa" or "II osan otsikko".
-    facet: Optional[FacetKind] = None
+    facet: FacetKind | None = None
     if (t := scan.peek()) and t.cat == "OTSIKKO":
         scan.advance()
         facet = FacetKind.HEADING
@@ -460,7 +459,7 @@ def recognize_part_ref(scan: _Scan) -> Optional[ParsedContainer]:
     )
 
 
-def recognize_nimike_ref(scan: _Scan) -> Optional[ParsedContainer]:
+def recognize_nimike_ref(scan: _Scan) -> ParsedContainer | None:
     """Recognize a nimike (statute title) reference, faithful to ``_nimike_ref``.
 
     ``[number_list] [DOC:GEN] NIMIKE`` → a single NIMIKE target, label "".
@@ -498,7 +497,7 @@ _APPENDIX_TAIL_BOUNDARY_CATS: frozenset[str] = frozenset(
 _APPENDIX_PART_ENTRY_WINDOW = 6
 
 
-def _appendix_part_selector(scan: _Scan) -> Optional[NumSuffix]:
+def _appendix_part_selector(scan: _Scan) -> NumSuffix | None:
     """At the cursor, match an appendix ``osa`` part-selector (both label placements).
 
     ``<num/roman> osa[n]`` (label precedes noun) or ``osa[n] <letter>`` (label
@@ -568,7 +567,7 @@ def _appendix_subpart_tail(scan: _Scan) -> list[NumSuffix]:
     return parts
 
 
-def recognize_appendix_ref(scan: _Scan) -> Optional[ParsedContainer]:
+def recognize_appendix_ref(scan: _Scan) -> ParsedContainer | None:
     """Recognize an appendix (liite) reference, faithful to ``_appendix_ref``.
 
     ``[number_list] LIITE [number_list] [part-selectors]`` → APPENDIX target(s). A
@@ -601,7 +600,7 @@ def recognize_appendix_ref(scan: _Scan) -> Optional[ParsedContainer]:
 
 def recognize_containers(
     scan: _Scan, chapter: str = "", part: str = ""
-) -> Optional[ParsedContainer]:
+) -> ParsedContainer | None:
     """Recognize one non-section container target at the cursor.
 
     Tries chapter → part → nimike → appendix, mirroring the old ``_target``
@@ -642,7 +641,7 @@ def recognize_containers(
 
 
 def _facet_sub_refs(
-    facet: Optional[FacetKind], sub_label: str = ""
+    facet: FacetKind | None, sub_label: str = ""
 ) -> tuple[SurfaceSubRef, ...]:
     if not facet:
         return ()

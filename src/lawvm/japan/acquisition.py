@@ -25,7 +25,7 @@ from concurrent.futures import (
     wait,
 )
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import ClassVar, Protocol, cast
 
@@ -345,11 +345,11 @@ def acquire_japan_corpus(
         destination = options.db_path
         print(f"Opening Japan farchive: {destination}", file=sys.stderr, flush=True)
 
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     report = JapanAcquisitionReport(
         run_id=run_id,
         destination=str(destination),
-        started_at=datetime.now(timezone.utc).isoformat(),
+        started_at=datetime.now(UTC).isoformat(),
         retry_only=options.retry_only,
     )
     with JapanArchiveWriterLease(destination):
@@ -388,7 +388,7 @@ def acquire_japan_corpus(
             _acquire_revision_xml(
                 archive, client, revisions, options, report, run_locator
             )
-            report.ended_at = datetime.now(timezone.utc).isoformat()
+            report.ended_at = datetime.now(UTC).isoformat()
             _store_report(archive, run_locator, report)
             archive.store(
                 "jp://acquisition/latest.json",
@@ -1524,7 +1524,7 @@ def _record_unhandled_coordinator_failure(
             disposition="terminal",
         ),
     )
-    report.ended_at = datetime.now(timezone.utc).isoformat()
+    report.ended_at = datetime.now(UTC).isoformat()
     _store_report(archive, run_locator, report)
 
 
@@ -1588,7 +1588,7 @@ def _store_report(
     ]
     queue_payload = {
         "run_id": report.run_id,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "items": retry_items,
         "count": len(retry_items),
     }

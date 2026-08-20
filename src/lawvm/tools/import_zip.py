@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 from pathlib import Path
 import re
@@ -22,7 +22,8 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
+from collections.abc import Callable
 
 from lawvm.corpus_store import akn_path_to_url, validate_farchive_create_path
 from lawvm.core.archive_safety import ArchiveMemberTooLarge, safe_zip_read
@@ -214,7 +215,7 @@ def _open_zip_source(zip_source: Path | str):
 
 def _zip_entry_mtime(info: zipfile.ZipInfo) -> datetime | None:
     try:
-        return datetime(*info.date_time, tzinfo=timezone.utc)
+        return datetime(*info.date_time, tzinfo=UTC)
     except ValueError:
         return None
 

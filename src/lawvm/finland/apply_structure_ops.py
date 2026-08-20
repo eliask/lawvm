@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import logging
 import re
 from dataclasses import replace as dc_replace
-from typing import TYPE_CHECKING, List, Optional, Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.phase_result import Finding
@@ -612,8 +612,8 @@ def _create_part_and_move_siblings(
     migration_ledger=None,
     effective: str = "",
     source_statute: str = "",
-    created_part_path_out: Optional[List[Path]] = None,
-    moved_chapter_paths_out: Optional[List[tuple[Path, Path]]] = None,
+    created_part_path_out: list[Path] | None = None,
+    moved_chapter_paths_out: list[tuple[Path, Path]] | None = None,
 ) -> IRNode:
     """Create a new PART, move the named sibling chapters into it, return updated IR.
 
@@ -779,7 +779,7 @@ def _move_section_payload_to_target_chapter(
     migration_ledger=None,
     effective: str = "",
     source_statute: str = "",
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
 ) -> IRNode:
     """Move a unique section payload into the target chapter and replace it there."""
     moved_ir = _tops.remove_at(tree, existing_path)
@@ -942,7 +942,7 @@ def _base_is_fully_chaptered_flat_regime(base_ir: IRNode) -> bool:
 def _tail_continuation_chapter_for_unscoped_section_insert(
     state: _IRStateLike,
     section_label: str,
-    base_ir: Optional[IRNode],
+    base_ir: IRNode | None,
 ) -> str | None:
     """Chapter a trailing unscoped section INSERT continues, under strict gates.
 
@@ -1072,7 +1072,7 @@ def _scoped_container_address_path(scoped_path: Path) -> tuple[tuple[str, str], 
 
 
 def _same_source_container_replace_precedes(
-    replay_history_ops: Optional[List[_LegalOperation]],
+    replay_history_ops: list[_LegalOperation] | None,
     *,
     scoped_path: Path,
     source_statute: str,
@@ -1096,7 +1096,7 @@ def _same_source_container_replace_precedes(
 
 
 def _same_source_targets_other_scoped_section_label(
-    replay_history_ops: Optional[List[_LegalOperation]],
+    replay_history_ops: list[_LegalOperation] | None,
     *,
     scoped_path: Path,
     source_statute: str,
@@ -1175,8 +1175,8 @@ def _consume_unscoped_root_duplicate_after_scoped_section_replace(
     scoped_path: Path,
     target_label: str,
     source_statute: str,
-    replay_history_ops: Optional[List[_LegalOperation]],
-    source_pathologies_out: Optional[List[SourcePathology]],
+    replay_history_ops: list[_LegalOperation] | None,
+    source_pathologies_out: list[SourcePathology] | None,
 ) -> IRNode:
     if not any(kind in {"chapter", "part"} for kind, _value in scoped_path[:-1]):
         return new_ir
@@ -1262,7 +1262,7 @@ def _insert_missing_chapter_scaffold_under_part(
 
 
 def _has_exact_cited_section_snapshot(
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     *,
     section_path: Path,
     cited_statute_id: str,
@@ -1282,7 +1282,7 @@ def _has_exact_cited_section_snapshot(
 
 
 def _unique_exact_cited_section_snapshot_path(
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     *,
     section_label: str,
     cited_statute_id: str,
@@ -1556,7 +1556,7 @@ def _normalize_container_unit_kind(target_unit_kind: object) -> TargetUnitKind:
     return cast(TargetUnitKind, text if text in {"chapter", "part"} else "chapter")
 
 
-def _container_otsikko_payload_heading(muutos_ir: IRNode) -> Optional[IRNode]:
+def _container_otsikko_payload_heading(muutos_ir: IRNode) -> IRNode | None:
     """Return the heading node a container otsikko REPLACE payload installs, if any.
 
     The amendment body for a chapter/part heading replacement may carry the new
@@ -1587,7 +1587,7 @@ def _container_otsikko_payload_heading_for_target(
     *,
     target_kind: str,
     target_label: str,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Return a heading owned by the target container payload.
 
     Some historical amendment payloads wrap the target chapter/part inside a
@@ -1641,19 +1641,19 @@ def _replace_container_heading_children(node: IRNode, amend_heading: IRNode) -> 
 def _apply_container_op(
     state,
     op: "_StructureApplyView | AmendmentOp | ResolvedOp",
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     profile: ReplayProfile,
     ctx_label: str,
-    base_ir: Optional[IRNode] = None,
+    base_ir: IRNode | None = None,
     standalone_section_targets: StandaloneSectionTargetsInput = None,
     mixed_sparse_insert: bool = False,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
     migration_ledger=None,
-    resolver_bindings_out: Optional[List[ResolverBinding]] = None,
-    write_receipts_out: Optional[List[WriteReceipt]] = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    strict_profile: Optional[StrictProfile] = None,
+    resolver_bindings_out: list[ResolverBinding] | None = None,
+    write_receipts_out: list[WriteReceipt] | None = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    findings_out: list[Finding] | None = None,
+    strict_profile: StrictProfile | None = None,
 ):
     """Apply container (chapter/part) operation via tree_ops."""
     view = _coerce_structure_apply_view(op)
@@ -1695,7 +1695,7 @@ def _apply_container_op(
     # the binding projector, never a replay failure — surface it loudly
     # under its own tag and fall back to the ladder path (identical by
     # construction), so the failure is visible but replay is not rerouted.
-    container_binding: Optional[ResolverBinding]
+    container_binding: ResolverBinding | None
     try:
         container_binding = container_resolver_binding(
             kind=kind,
@@ -1777,7 +1777,7 @@ def _apply_container_op(
         placeholder_consumed_paths: tuple[Path, ...] = (),
         recovery_rule_ids: tuple[str, ...] = (),
         migration_rule_ids: tuple[str, ...] = (),
-        pre_subtrees: tuple[tuple[Path, Optional[IRNode]], ...] = (),
+        pre_subtrees: tuple[tuple[Path, IRNode | None], ...] = (),
     ) -> None:
         """Record what this container INSERT actually landed (contract §4).
 
@@ -2494,8 +2494,8 @@ def _apply_container_op(
                 new_ch_children.append(child)
             muutos_ir = _tops._with_children(muutos_ir, new_ch_children)
 
-        created_part_paths: List[Path] = []
-        moved_chapter_paths: List[tuple[Path, Path]] = []
+        created_part_paths: list[Path] = []
+        moved_chapter_paths: list[tuple[Path, Path]] = []
         pre_scaffold_ir = state.ir
         if path is None and muutos_ir.kind is IRNodeKind.CHAPTER and muutos_ir.label:
             _ch_part_hint = muutos_ir.attrs.get("lawvm_amendment_part_hint")
@@ -2531,7 +2531,7 @@ def _apply_container_op(
         logger.debug("  %s → container insert (sorted)", ctx_label)
         new_ir = _tops.insert_sorted(state.ir, parent_path or (), muutos_ir)
 
-        placeholder_consumed: List[tuple[Path, Optional[IRNode]]] = []
+        placeholder_consumed: list[tuple[Path, IRNode | None]] = []
         for lbl in placeholder_labels_to_remove:
             _ph_path = state.find_section_path(lbl)
             ph_path = _tops._as_path(_ph_path) if _ph_path is not None else None
@@ -2589,13 +2589,13 @@ def _apply_whole_section_op(
     state,
     op: "_StructureApplyView | AmendmentOp | ResolvedOp",
     sec_path: Path | None,
-    muutos_ir: Optional[IRNode],
-    cross_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
+    cross_ir: IRNode | None,
     profile: ReplayProfile,
     ctx_label: str,
-    base_ir: Optional[IRNode] = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
+    base_ir: IRNode | None = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
     mixed_sparse_insert: bool = False,
     migration_ledger=None,
 ):
@@ -4076,12 +4076,12 @@ def _apply_whole_section_op(
 def _apply_materialization(
     state,
     op: "_StructureApplyView | AmendmentOp | ResolvedOp",
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     ctx_label: str,
     *,
     migration_ledger=None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    landed_paths_out: Optional[List[Path]] = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    landed_paths_out: list[Path] | None = None,
 ):
     """Materialize missing sections only for scoped or child-target recovery.
 
@@ -4342,8 +4342,8 @@ def _apply_materialization(
 
 def _normalize_subsection_target_hint_ir(
     op: AmendmentOp | ResolvedOp,
-    master_subsecs: List[IRNode],
-    amend_sub_ir: Optional[IRNode],
+    master_subsecs: list[IRNode],
+    amend_sub_ir: IRNode | None,
     ctx_label: str,
 ) -> AmendmentOp | ResolvedOp:
     """Normalize subsection target hint using IRNode data."""

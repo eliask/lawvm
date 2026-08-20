@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import replace as dc_replace
-from typing import TYPE_CHECKING, List, Optional, cast
+from typing import TYPE_CHECKING, cast
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.recovery_kind import RecoveryKind, coerce_recovery_kind
@@ -116,7 +116,7 @@ FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE = (
 
 
 def _emit_apply_op_skipped_witness(
-    findings_out: Optional[List[Finding]],
+    findings_out: list[Finding] | None,
     *,
     rop: ResolvedOp,
     reason_code: str,
@@ -292,7 +292,7 @@ def _build_relabel_write_receipt(
 
 
 def _append_observed_write_audit(
-    write_audits_out: Optional[List[ObservedWriteAudit]],
+    write_audits_out: list[ObservedWriteAudit] | None,
     *,
     before_ir: IRNode,
     after_ir: IRNode,
@@ -314,7 +314,7 @@ def _container_relabel_migration_rule_id(kind: str) -> str:
 def _materialization_root_move_allowances(
     state: "ReplayState",
     rop: ResolvedOp,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     sec_path: Path | None,
 ) -> tuple[DeclaredMutationAllowance, ...]:
     root_move_paths = _materialization_root_move_paths(state, rop, muutos_ir, sec_path)
@@ -337,7 +337,7 @@ def _materialization_root_move_allowances(
 def _materialization_root_move_paths(
     state: "ReplayState",
     rop: ResolvedOp,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     sec_path: Path | None,
 ) -> TreePaths:
     if sec_path is not None or muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
@@ -363,7 +363,7 @@ def _materialization_root_move_paths(
 def _whole_section_move_rebind_paths(
     state: "ReplayState",
     rop: ResolvedOp,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     sec_path: Path | None,
 ) -> TreePaths:
     if sec_path is not None or muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
@@ -430,7 +430,7 @@ def _whole_section_move_rebind_paths(
 def _whole_section_move_rebind_allowances(
     state: "ReplayState",
     rop: ResolvedOp,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     sec_path: Path | None,
 ) -> tuple[DeclaredMutationAllowance, ...]:
     rebind_paths = _whole_section_move_rebind_paths(state, rop, muutos_ir, sec_path)
@@ -553,14 +553,14 @@ def _parent_path(path: TreePath | None) -> TreePath | None:
     return path[:-1]
 
 
-def _section_heading_node(sec_node: Optional[IRNode]) -> Optional[IRNode]:
+def _section_heading_node(sec_node: IRNode | None) -> IRNode | None:
     if sec_node is None:
         return None
     return next((c for c in sec_node.children if c.kind is IRNodeKind.HEADING), None)
 
 
 def _section_heading_touch_paths(
-    before_sec: Optional[IRNode],
+    before_sec: IRNode | None,
     after_state: "ReplayState",
     sec_path: Path,
 ) -> tuple[TreePaths, TreePaths]:
@@ -595,7 +595,7 @@ def _section_heading_touch_paths(
 
 
 def _section_subtree_landed_touch_paths(
-    before_sec: Optional[IRNode],
+    before_sec: IRNode | None,
     after_state: "ReplayState",
     sec_path: Path,
 ) -> TreePaths:
@@ -1122,18 +1122,18 @@ def _apply_intent_section_level(
     ctx: "StatuteContext",
     profile: ReplayProfile,
     ctx_label: str,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     *,
     section_attempt: FiSectionResolverAttempt,
-    cross_ir: Optional[IRNode] = None,
-    failed_ops_out: Optional[List[FailedOp]] = None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-    path_hint: Optional[Path] = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    migration_ledger: Optional[MigrationLedger] = None,
+    cross_ir: IRNode | None = None,
+    failed_ops_out: list[FailedOp] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    findings_out: list[Finding] | None = None,
+    strict_profile: StrictProfile | None = None,
+    path_hint: Path | None = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    migration_ledger: MigrationLedger | None = None,
 ) -> "ReplayState":
     used_fallback_tags: tuple[str, ...] = ()
     base_ir = ctx.base_ir
@@ -1497,7 +1497,7 @@ def _apply_intent_section_level(
         return whole_result
 
     if sec_path is None:
-        mat_landed_paths: List[Path] = []
+        mat_landed_paths: list[Path] = []
         mat_result = _apply_materialization(
             state,
             rop,
@@ -1947,7 +1947,7 @@ def _apply_intent_section_level(
 
 
 def _record_unhandled_typed_target_failed_op(
-    failed_ops_out: Optional[List[FailedOp]],
+    failed_ops_out: list[FailedOp] | None,
     *,
     rop: ResolvedOp,
     rop_description: str,
@@ -1979,17 +1979,17 @@ def _apply_intent_container(
     ctx: "StatuteContext",
     profile: ReplayProfile,
     ctx_label: str,
-    muutos_ir: Optional[IRNode],
+    muutos_ir: IRNode | None,
     *,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    path_hint: Optional[Path] = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    findings_out: list[Finding] | None = None,
+    path_hint: Path | None = None,
     standalone_section_targets: StandaloneSectionTargetsInput = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    migration_ledger: Optional[MigrationLedger] = None,
-    strict_profile: Optional[StrictProfile] = None,
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    migration_ledger: MigrationLedger | None = None,
+    strict_profile: StrictProfile | None = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
 ) -> "ReplayState":
     base_ir = ctx.base_ir
     structure_view = _structure_apply_view_for_op(rop)
@@ -2000,7 +2000,7 @@ def _apply_intent_container(
         and structure_view.target_special is None
         and any(binding.op_type == "INSERT" for binding in rop.slot_assignment.sparse_slot_bindings)
     )
-    write_receipts: List[WriteReceipt] = []
+    write_receipts: list[WriteReceipt] = []
     container_result = _apply_container_op(
         state,
         structure_view,
@@ -2091,17 +2091,17 @@ def _apply_intent_replace(
     ctx_label: str,
     *,
     section_attempt: FiSectionResolverAttempt | None = None,
-    cross_ir: Optional[IRNode] = None,
-    failed_ops_out: Optional[List[FailedOp]] = None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-    path_hint: Optional[Path] = None,
+    cross_ir: IRNode | None = None,
+    failed_ops_out: list[FailedOp] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    findings_out: list[Finding] | None = None,
+    strict_profile: StrictProfile | None = None,
+    path_hint: Path | None = None,
     standalone_section_targets: StandaloneSectionTargetsInput = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    migration_ledger: Optional[MigrationLedger] = None,
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    migration_ledger: MigrationLedger | None = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
 ) -> "ReplayState":
     from lawvm.core.canonical_intent import FacetTarget, NodeTarget
 
@@ -2261,17 +2261,17 @@ def _apply_intent_insert(
     ctx_label: str,
     *,
     section_attempt: FiSectionResolverAttempt | None = None,
-    cross_ir: Optional[IRNode] = None,
-    failed_ops_out: Optional[List[FailedOp]] = None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-    path_hint: Optional[Path] = None,
+    cross_ir: IRNode | None = None,
+    failed_ops_out: list[FailedOp] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    findings_out: list[Finding] | None = None,
+    strict_profile: StrictProfile | None = None,
+    path_hint: Path | None = None,
     standalone_section_targets: StandaloneSectionTargetsInput = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    migration_ledger: Optional[MigrationLedger] = None,
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    migration_ledger: MigrationLedger | None = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
 ) -> "ReplayState":
     from lawvm.core.canonical_intent import NodeTarget
 
@@ -2380,15 +2380,15 @@ def _apply_intent_repeal(
     ctx_label: str,
     *,
     section_attempt: FiSectionResolverAttempt | None = None,
-    failed_ops_out: Optional[List[FailedOp]] = None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-    path_hint: Optional[Path] = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    migration_ledger: Optional[MigrationLedger] = None,
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    failed_ops_out: list[FailedOp] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    findings_out: list[Finding] | None = None,
+    strict_profile: StrictProfile | None = None,
+    path_hint: Path | None = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    migration_ledger: MigrationLedger | None = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
 ) -> "ReplayState":
     from lawvm.core.canonical_intent import NodeTarget
 
@@ -2489,9 +2489,9 @@ def apply_authorized_atomic_subsection_terminal_relabel(
     rop: ResolvedOp,
     authorization: AtomicSubsectionRelabelAuthorization,
     *,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    migration_ledger: Optional[MigrationLedger] = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    findings_out: list[Finding] | None = None,
+    migration_ledger: MigrationLedger | None = None,
 ) -> "ReplayState":
     """Apply the terminal member authorized by atomic-wave preflight.
 
@@ -2749,14 +2749,14 @@ def _apply_intent_relabel(
     profile: ReplayProfile,
     ctx_label: str,
     *,
-    failed_ops_out: Optional[List[FailedOp]] = None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    path_hint: Optional[Path] = None,
-    migration_ledger: Optional[MigrationLedger] = None,
-    strict_profile: Optional[StrictProfile] = None,
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    failed_ops_out: list[FailedOp] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    findings_out: list[Finding] | None = None,
+    path_hint: Path | None = None,
+    migration_ledger: MigrationLedger | None = None,
+    strict_profile: StrictProfile | None = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
 ) -> "ReplayState":
     def _emit_relabel_skip(
         *,
@@ -3460,12 +3460,12 @@ def _apply_intent_move(
     profile: ReplayProfile,
     ctx_label: str,
     *,
-    failed_ops_out: Optional[List[FailedOp]] = None,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    path_hint: Optional[Path] = None,
-    migration_ledger: Optional[MigrationLedger] = None,
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    failed_ops_out: list[FailedOp] | None = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    findings_out: list[Finding] | None = None,
+    path_hint: Path | None = None,
+    migration_ledger: MigrationLedger | None = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
 ) -> "ReplayState":
     source_addr = intent.source.address
     dest_parent_path = intent.destination_parent.path
@@ -3672,17 +3672,17 @@ def _apply_canonical_intent(
     profile: ReplayProfile,
     ctx_label: str,
     *,
-    cross_ir: Optional[IRNode] = None,
-    failed_ops_out: Optional[List[FailedOp]] = None,
-    source_pathologies_out: Optional[List[SourcePathology]] = None,
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
-    findings_out: Optional[List[Finding]] = None,
-    path_hint: Optional[Path] = None,
+    cross_ir: IRNode | None = None,
+    failed_ops_out: list[FailedOp] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
+    mutation_events_out: list[ApplyMutationEvent] | None = None,
+    findings_out: list[Finding] | None = None,
+    path_hint: Path | None = None,
     standalone_section_targets: StandaloneSectionTargetsInput = None,
-    migration_ledger: Optional[MigrationLedger] = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
-    strict_profile: Optional[StrictProfile] = None,
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    migration_ledger: MigrationLedger | None = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
+    strict_profile: StrictProfile | None = None,
+    write_audits_out: list[ObservedWriteAudit] | None = None,
     section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
     section_attempt_prepared: FiSectionResolverAttempt | None = None,
     section_attempts_out: list[FiSectionResolverAttempt] | None = None,

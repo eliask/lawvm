@@ -5,7 +5,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Iterable, Mapping, cast, overload
+from typing import Any, cast, overload
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.diagnostic_records import (
     BLOCKING_STRICT_DISPOSITIONS,

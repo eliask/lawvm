@@ -12,7 +12,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import replace
 
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
@@ -1365,8 +1365,8 @@ def _oracle_selector_info(
         return None
     _locator, provenance = _selected_consolidated_locator_and_provenance_for_statute(
         parent_id,
-        cast(Optional[CorpusStore], corpus),
-        selector=cast(Optional[ConsolidatedArtifactSelector], oracle_selector),
+        cast(CorpusStore | None, corpus),
+        selector=cast(ConsolidatedArtifactSelector | None, oracle_selector),
     )
     if provenance is None:
         return None

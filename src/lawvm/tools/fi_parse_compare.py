@@ -40,8 +40,8 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime, UTC
+from typing import Any
 
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
@@ -55,15 +55,15 @@ _GOV_FARCHIVE = "data/fi_government_proposal.farchive"
 # --------------------------------------------------------------------------- #
 
 
-def _ir_dict_text(node: Dict[str, Any]) -> str:
+def _ir_dict_text(node: dict[str, Any]) -> str:
     """Recover the reading text of a parsed-IR record (``to_jsonable_dict`` shape).
 
     Depth-first concatenation of every node's ``text`` — the reconstruction of the
     PDF the parse produced, from the cached IR dict.
     """
-    parts: List[str] = []
+    parts: list[str] = []
 
-    def _walk(n: Dict[str, Any]) -> None:
+    def _walk(n: dict[str, Any]) -> None:
         t = n.get("text")
         if t:
             parts.append(str(t))
@@ -76,7 +76,7 @@ def _ir_dict_text(node: Dict[str, Any]) -> str:
 
 def _source_node_text(root: SourceDocumentNode) -> str:
     """Recover the reading text of a live ``SourceDocumentNode`` tree."""
-    parts: List[str] = []
+    parts: list[str] = []
 
     def _walk(n: SourceDocumentNode) -> None:
         if n.text:
@@ -104,7 +104,7 @@ def xml_body_text(xml_bytes: bytes) -> str:
         body = root.find(".//{*}body")
     if body is None:
         body = root
-    chunks: List[str] = []
+    chunks: list[str] = []
     for t in body.itertext():
         if t is None:
             continue
@@ -131,17 +131,17 @@ class LaneReport:
     n_tables: int
     n_headings: int
     n_images: int
-    tier_histogram: Dict[str, int]
-    terminator_rate: Optional[float]
+    tier_histogram: dict[str, int]
+    terminator_rate: float | None
     words: frozenset = field(default_factory=frozenset)
 
 
-def _tree_stats(root: SourceDocumentNode) -> Tuple[int, int, int, int, int, Dict[str, int], str]:
+def _tree_stats(root: SourceDocumentNode) -> tuple[int, int, int, int, int, dict[str, int], str]:
     """(node_count, depth, tables, headings, images, tier_hist, reconstructed_text)."""
     node_count = 0
     tables = headings = images = 0
-    tiers: Dict[str, int] = {}
-    texts: List[str] = []
+    tiers: dict[str, int] = {}
+    texts: list[str] = []
 
     def _walk(n: SourceDocumentNode, depth: int) -> int:
         nonlocal node_count, tables, headings, images
@@ -182,7 +182,7 @@ def _coverage(candidate: frozenset, authoritative: frozenset) -> float:
 
 
 def _struct_lane_report(
-    manifestation: SourceManifestation, modality: str, max_pages: int, output_chars: List[int]
+    manifestation: SourceManifestation, modality: str, max_pages: int, output_chars: list[int]
 ) -> LaneReport:
     """Run a v2 struct lane over the whole PDF and summarize (fresh, no cache)."""
     from lawvm.ingest.adjudicated_ingest import struct_document_ingest
@@ -221,7 +221,7 @@ def _struct_lane_report(
 class _CharCountingVision:
     """VisionPageProducer wrapper that tallies the model's raw output chars per call."""
 
-    def __init__(self, sink: List[int], **kw: Any) -> None:
+    def __init__(self, sink: list[int], **kw: Any) -> None:
         from lawvm.ingest.llm_backends.vision_producer import VisionPageProducer
 
         self._inner = VisionPageProducer(**kw)
@@ -309,22 +309,22 @@ def _repetition_ratio(text: str) -> float:
 class AdjudicatedDiff:
     """The categorized XML-vs-PDF difference list + verdict from the model."""
 
-    categorized: Dict[str, Tuple[str, ...]]
+    categorized: dict[str, tuple[str, ...]]
     verdict: str
     raw: str
     repetition_ratio: float
     pathological_repetition: bool
-    finish_reason: Optional[str]
+    finish_reason: str | None
 
 
-def parse_categorized_diff(content: str) -> Tuple[Dict[str, Tuple[str, ...]], str]:
+def parse_categorized_diff(content: str) -> tuple[dict[str, tuple[str, ...]], str]:
     """Parse the model reply into ({CATEGORY: (line, …)}, verdict).
 
     Each output line is bucketed by its leading ``CATEGORY:`` label; the trailing
     ``VERDICT:`` line is extracted separately. Lines with no recognised prefix are
     ignored (commentary the model may add despite the prompt).
     """
-    buckets: Dict[str, List[str]] = {c: [] for c in _DIFF_CATEGORIES}
+    buckets: dict[str, list[str]] = {c: [] for c in _DIFF_CATEGORIES}
     verdict = ""
     for raw_line in content.splitlines():
         line = raw_line.strip()
@@ -355,8 +355,8 @@ class XmlPdfDiffAdjudicator:
     def __init__(
         self,
         *,
-        base_url: Optional[str] = None,
-        model: Optional[str] = None,
+        base_url: str | None = None,
+        model: str | None = None,
         temperature: float = 0.0,
         max_tokens: int = _DIFF_MAX_TOKENS,
         timeout: float = 300.0,
@@ -368,7 +368,7 @@ class XmlPdfDiffAdjudicator:
         self._temperature = temperature
         self._max_tokens = max_tokens
         self._timeout = timeout
-        self._last_finish_reason: Optional[str] = None
+        self._last_finish_reason: str | None = None
 
     def is_available(self) -> bool:
         try:
@@ -391,7 +391,7 @@ class XmlPdfDiffAdjudicator:
             pass
         return "qwen"
 
-    def _payload(self, system: str, user: str) -> Dict[str, Any]:
+    def _payload(self, system: str, user: str) -> dict[str, Any]:
         """Build the chat payload WITH the repetition-guard fields (guarded seam)."""
         return {
             "model": self._resolve_model(),
@@ -490,7 +490,7 @@ def evaluate_defacsimile_ab(
     baseline_pdf_text: str,
     defacsimiled_text: str,
     *,
-    adjudicator: Optional[XmlPdfDiffAdjudicator] = None,
+    adjudicator: XmlPdfDiffAdjudicator | None = None,
 ) -> DeFacsimileABReport:
     """Adjudicate baseline vs de-facsimiled reconstruction against the XML gold.
 
@@ -566,12 +566,12 @@ def _defacsimile_ab_to_json(ab: DeFacsimileABReport) -> dict:
 @dataclass(frozen=True, slots=True)
 class CompareReport:
     source_locator: str
-    lanes: Tuple[LaneReport, ...]
-    span_vs_full_char_ratio: Optional[float]
-    span_vs_full_overlap: Optional[float]
+    lanes: tuple[LaneReport, ...]
+    span_vs_full_char_ratio: float | None
+    span_vs_full_overlap: float | None
     # full-doc-vs-full-doc coverage of the authoritative XML words per lane.
-    xml_coverage: Dict[str, Optional[float]]
-    adjudicated_diff: Optional[AdjudicatedDiff] = None
+    xml_coverage: dict[str, float | None]
+    adjudicated_diff: AdjudicatedDiff | None = None
 
 
 def _overlap(a: frozenset, b: frozenset) -> float:
@@ -586,12 +586,12 @@ def run_compare(
     *,
     max_pages: int = 5000,
     include_patch: bool = True,
-    xml_gold_text: Optional[str] = None,
+    xml_gold_text: str | None = None,
     adjudicate: bool = False,
-    adjudicator: Optional[XmlPdfDiffAdjudicator] = None,
+    adjudicator: XmlPdfDiffAdjudicator | None = None,
 ) -> CompareReport:
     """Full-doc struct lanes over one PDF + (opt-in) intelligent XML-vs-PDF diff."""
-    lanes: List[LaneReport] = []
+    lanes: list[LaneReport] = []
     span_report = _struct_lane_report(manifestation, "struct_span", max_pages, [])
     lanes.append(span_report)
     full_report = _struct_lane_report(manifestation, "struct_full", max_pages, [])
@@ -606,14 +606,14 @@ def run_compare(
     )
     overlap = _overlap(span_report.words, full_report.words)
 
-    xml_coverage: Dict[str, Optional[float]] = {}
-    xml_words: Optional[frozenset] = None
+    xml_coverage: dict[str, float | None] = {}
+    xml_words: frozenset | None = None
     if xml_gold_text is not None:
         xml_words = _words(xml_gold_text)
         for lr in lanes:
             xml_coverage[lr.modality] = _coverage(lr.words, xml_words)
 
-    diff: Optional[AdjudicatedDiff] = None
+    diff: AdjudicatedDiff | None = None
     if adjudicate and xml_gold_text is not None:
         adj = adjudicator or XmlPdfDiffAdjudicator()
         # Adjudicate the primary (span) full-doc reconstruction against the XML
@@ -706,12 +706,12 @@ def _load_manifestation(
         source_bytes=data,
         locator=locator,
         source_role=source_role,
-        fetched_at=datetime.now(tz=timezone.utc),
+        fetched_at=datetime.now(tz=UTC),
         media_type="application/pdf",
     )
 
 
-def _xml_gold_text(gov_farchive: str, year: int, number: int, lang: str) -> Optional[str]:
+def _xml_gold_text(gov_farchive: str, year: int, number: int, lang: str) -> str | None:
     """Authoritative body text of the sibling ``main.xml`` gold (HE), or ``None``."""
     from farchive import Farchive
 
@@ -785,7 +785,7 @@ def _print_adjudicated_diff(diff: AdjudicatedDiff) -> None:
 
 
 def _report_to_json(report: CompareReport) -> dict:
-    out: Dict[str, Any] = {
+    out: dict[str, Any] = {
         "source_locator": report.source_locator,
         "span_vs_full_char_ratio": report.span_vs_full_char_ratio,
         "span_vs_full_overlap": report.span_vs_full_overlap,
@@ -822,7 +822,7 @@ def main(args: argparse.Namespace) -> None:
     """CLI handler for ``lawvm fi-parse-compare``."""
     farchive = args.farchive or _GOV_FARCHIVE
     manifestation = _load_manifestation(farchive, args.locator)
-    xml_gold_text: Optional[str] = None
+    xml_gold_text: str | None = None
     if args.he:
         year_s, _, num_s = args.he.partition("/")
         if year_s.isdigit() and num_s.isdigit():

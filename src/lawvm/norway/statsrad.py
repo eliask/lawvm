@@ -10,13 +10,14 @@ Artifacts are stored in the Norway Farchive under both:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Iterable, Protocol, cast
+from typing import Any, Protocol, cast
+from collections.abc import Iterable
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 from urllib.error import URLError
@@ -122,7 +123,7 @@ def _normalize_space(text: str) -> str:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def no_statsrad_index_url(page: int) -> str:

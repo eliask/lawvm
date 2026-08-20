@@ -23,9 +23,10 @@ import argparse
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
+from collections.abc import Callable, Iterator
 import tempfile
 import urllib.request
 import zipfile
@@ -124,7 +125,7 @@ def _open_zip_source(zip_source: Path | str) -> Iterator[Any]:
 
 def _zip_entry_mtime(info: zipfile.ZipInfo) -> datetime | None:
     try:
-        return datetime(*info.date_time, tzinfo=timezone.utc)
+        return datetime(*info.date_time, tzinfo=UTC)
     except ValueError:
         return None
 

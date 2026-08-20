@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from collections.abc import MutableMapping
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Literal, Optional, cast
+from typing import Any, Literal, cast
+from collections.abc import Callable
 
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.effect_lifecycle import (
@@ -84,7 +85,7 @@ class ReplayProductAssemblyRequest:
     signals: ReplaySignalBuffers
     build_full_products: bool
     strict_johto_temporal: bool
-    replay_meta_out: Optional[MutableMapping[str, object]]
+    replay_meta_out: MutableMapping[str, object] | None
     replay_print: Callable[[str], None]
     debug_enabled: bool
     debug_log: Callable[[str, object], None]

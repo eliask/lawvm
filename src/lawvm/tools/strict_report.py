@@ -22,7 +22,7 @@ import json
 import sys
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -2366,7 +2366,7 @@ def main(args: Any) -> None:
             print(f"ERROR: corpus empty or unparseable: {corpus_path}", file=sys.stderr)
             sys.exit(1)
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+        timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M")
         if label is None:
             label = f"strict_{timestamp.replace(':', '').replace('-', '')[:13]}"
 

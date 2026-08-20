@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Dict, Iterable, Literal, Optional, Set
+from typing import TYPE_CHECKING, Literal
+from collections.abc import Iterable
 
 if TYPE_CHECKING:
     from lawvm.core.source_read_result import SourceReadResult
@@ -110,123 +111,79 @@ class ResolvedProcessAmendmentCall:
     state: ReplayState
     ctx: StatuteContext
     replay_mode: Literal["official_consolidation", "legal_pit"]
-    compiled_ops_out: Optional[list[dict[str, object]]]
-    lo_ops_out: Optional[list[LegalOperation]]
+    compiled_ops_out: list[dict[str, object]] | None
+    lo_ops_out: list[LegalOperation] | None
     parent_id: str
-    failed_ops_out: Optional[list[FailedOp]]
-    strict_profile: Optional[StrictProfile]
-    chapter_seed_skip: Optional[Set[ChapterSeedSkipInput]]
-    corpus: Optional[CorpusStore]
-    future_repeals: Optional[Set[RepealTargetRef]]
-    source_pathologies_out: Optional[list[SourcePathology]]
-    elaboration_observations_out: Optional[list[Dict[str, object]]]
-    sparse_slot_bindings_out: Optional[list[Dict[str, object]]]
-    sparse_leftovers_out: Optional[list[Dict[str, object]]]
-    regex_recognition_coverage_out: Optional[list[RegexRecognitionCoverage]]
-    commencement_expiry_overrides_out: Optional[list[EffectLifecycleOverride]]
-    mutation_events_out: Optional[list[ApplyMutationEvent]]
-    mutation_invariant_reports_out: Optional[list[ApplyMutationInvariantReport]]
-    write_audits_out: Optional[list[ObservedWriteAudit]]
-    write_receipts_out: Optional[list[WriteReceipt]]
-    migration_events_out: Optional[list[MigrationEvent]]
-    temporal_events_out: Optional[list[TemporalEvent]]
-    prior_migration_events: Optional[Iterable[MigrationEvent]]
+    failed_ops_out: list[FailedOp] | None
+    strict_profile: StrictProfile | None
+    chapter_seed_skip: set[ChapterSeedSkipInput] | None
+    corpus: CorpusStore | None
+    future_repeals: set[RepealTargetRef] | None
+    source_pathologies_out: list[SourcePathology] | None
+    elaboration_observations_out: list[dict[str, object]] | None
+    sparse_slot_bindings_out: list[dict[str, object]] | None
+    sparse_leftovers_out: list[dict[str, object]] | None
+    regex_recognition_coverage_out: list[RegexRecognitionCoverage] | None
+    commencement_expiry_overrides_out: list[EffectLifecycleOverride] | None
+    mutation_events_out: list[ApplyMutationEvent] | None
+    mutation_invariant_reports_out: list[ApplyMutationInvariantReport] | None
+    write_audits_out: list[ObservedWriteAudit] | None
+    write_receipts_out: list[WriteReceipt] | None
+    migration_events_out: list[MigrationEvent] | None
+    temporal_events_out: list[TemporalEvent] | None
+    prior_migration_events: Iterable[MigrationEvent] | None
     prior_temporal_events: tuple[TemporalEvent, ...]
-    restructure_plans_out: Optional[list[StructuralTransformPlan]]
-    processed_amendment_titles: Optional[Dict[str, str]]
-    selection_metadata: Optional[SourceMetadataSeed]
-    expression_source_pair: Optional["FinlandExpressionSourcePair"]
-    expression_source_gap: Optional[FinlandExpressionSourceGap]
+    restructure_plans_out: list[StructuralTransformPlan] | None
+    processed_amendment_titles: dict[str, str] | None
+    selection_metadata: SourceMetadataSeed | None
+    expression_source_pair: "FinlandExpressionSourcePair" | None
+    expression_source_gap: FinlandExpressionSourceGap | None
     amendment_edge_kind: str
     # Private WAIST #6 carrier: the per-amendment canonical-op StageResult
     # population used by replay assembly; it is not a caller sink.
-    canonical_op_stages: Optional[
-        list["StageResult[list[ResolvedOp]]"]
-    ]
-    source_group_binding_results_out: Optional[
-        list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
-    ]
-    ordinary_candidate_dossiers_out: Optional[
-        list["FiOrdinaryCandidateDossierResult"]
-    ]
-    fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]]
-    source_witness_projections_out: Optional[
-        list["FiSourceWitnessProjection"]
-    ]
+    canonical_op_stages: list["StageResult[list[ResolvedOp]]"] | None
+    source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None
+    ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None
+    fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None
+    source_witness_projections_out: list["FiSourceWitnessProjection"] | None
     # Private returned-owner carrier for the exact staged source-read account.
-    source_read_results_out: Optional[list["SourceReadResult"]]
-    pilot_occurrence_scopes_out: Optional[list["FiPilotOccurrenceResult"]]
-    pilot_target_cue_accounts_out: Optional[list["FiPilotCueAccountResult"]]
-    pilot_candidate_accounts_out: Optional[list["FiPilotCandidateAccountResult"]]
-    pilot_label_trust_policy: Optional["FiPilotLabelTrustPolicy"]
-    pilot_closed_label_attestation: Optional["FiPilotClosedLabelAttestation"]
-    pilot_promotion_assessment_policy: Optional[
-        "FiPilotPromotionAssessmentPolicy"
-    ]
-    pilot_transition_context: Optional["TransitionContextDescriptorV2"]
-    pilot_transition_selection: Optional["TransitionSelectionCoordinates"]
-    pilot_local_namespace_owner: Optional["FiPilotLocalNamespaceHeadOwner"]
-    pilot_closed_label_accounts_out: Optional[
-        list["FiPilotClosedLabelAccountResult"]
-    ]
-    pilot_label_attestation_verifications_out: Optional[
-        list["FiPilotLabelAttestationVerificationResult"]
-    ]
-    pilot_candidate_population_qualifications_out: Optional[
-        list["FiPilotCandidatePopulationQualificationResult"]
-    ]
-    pilot_candidate_apply_joins_out: Optional[
-        list["FiPilotCandidateApplyJoinResult"]
-    ]
-    pilot_repeated_shadows_out: Optional[
-        list["FiPilotDryRunTransitionVerificationResult"]
-    ]
-    promotion_dossier_projection_results_out: Optional[
-        list["FiPilotPromotionDossierProjectionResult"]
-    ]
-    pilot_admitted_attempts_out: Optional[list["FiPilotLocalAdmissionResult"]]
-    pilot_local_transition_commits_out: Optional[
-        list["FiPilotLocalCommitResult"]
-    ]
-    pilot_main_fold_publications_out: Optional[
-        list["FiPilotMainFoldPublicationResult"]
-    ]
-    pilot_authorization_assessments_out: Optional[
-        list["FiPilotAuthorizationAssessmentResult"]
-    ]
-    promotion_apply_occurrences_out: Optional[
-        list["FiPromotionApplyOccurrence"]
-    ]
-    ordinary_apply_subject_crosswalk_rejections_out: Optional[
-        list["FiOrdinaryApplySubjectCrosswalkRejection"]
-    ]
-    promotion_apply_terminal_residuals_out: Optional[
-        list["FiPromotionApplyTerminalResidual"]
-    ]
-    fi_creation_observations_out: Optional[list["FiCreationApplyObservation"]]
-    fi_creation_canonical_members_out: Optional[list["FiCreationCanonicalMember"]]
-    source_formula_occurrence_request: Optional[
-        "FinlandSourceFormulaOccurrenceRequest"
-    ] = None
-    source_formula_occurrence_sink: Optional[
-        "_FinlandSourceFormulaOccurrenceSink"
-    ] = None
-    member_effect_populations_out: Optional[
-        list["FinlandAmendmentMemberEffectPopulation"]
-    ] = None
-    member_admission_accounts_out: Optional[
-        list["FinlandMemberAdmissionAccount"]
-    ] = None
-    member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None
-    member_parity_accounts_out: Optional[list["FinlandMemberParityAccount"]] = None
-    selected_family_cutover_accounts_out: Optional[
-        list["FinlandSelectedFamilyCutoverAssessment"]
-    ] = None
+    source_read_results_out: list["SourceReadResult"] | None
+    pilot_occurrence_scopes_out: list["FiPilotOccurrenceResult"] | None
+    pilot_target_cue_accounts_out: list["FiPilotCueAccountResult"] | None
+    pilot_candidate_accounts_out: list["FiPilotCandidateAccountResult"] | None
+    pilot_label_trust_policy: "FiPilotLabelTrustPolicy" | None
+    pilot_closed_label_attestation: "FiPilotClosedLabelAttestation" | None
+    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy" | None
+    pilot_transition_context: "TransitionContextDescriptorV2" | None
+    pilot_transition_selection: "TransitionSelectionCoordinates" | None
+    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner" | None
+    pilot_closed_label_accounts_out: list["FiPilotClosedLabelAccountResult"] | None
+    pilot_label_attestation_verifications_out: list["FiPilotLabelAttestationVerificationResult"] | None
+    pilot_candidate_population_qualifications_out: list["FiPilotCandidatePopulationQualificationResult"] | None
+    pilot_candidate_apply_joins_out: list["FiPilotCandidateApplyJoinResult"] | None
+    pilot_repeated_shadows_out: list["FiPilotDryRunTransitionVerificationResult"] | None
+    promotion_dossier_projection_results_out: list["FiPilotPromotionDossierProjectionResult"] | None
+    pilot_admitted_attempts_out: list["FiPilotLocalAdmissionResult"] | None
+    pilot_local_transition_commits_out: list["FiPilotLocalCommitResult"] | None
+    pilot_main_fold_publications_out: list["FiPilotMainFoldPublicationResult"] | None
+    pilot_authorization_assessments_out: list["FiPilotAuthorizationAssessmentResult"] | None
+    promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None
+    ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None
+    promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None
+    fi_creation_observations_out: list["FiCreationApplyObservation"] | None
+    fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None
+    source_formula_occurrence_request: "FinlandSourceFormulaOccurrenceRequest" | None = None
+    source_formula_occurrence_sink: "_FinlandSourceFormulaOccurrenceSink" | None = None
+    member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
+    member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None
+    member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None
+    member_parity_accounts_out: list["FinlandMemberParityAccount"] | None = None
+    selected_family_cutover_accounts_out: list["FinlandSelectedFamilyCutoverAssessment"] | None = None
 
 
 def resolve_process_amendment_call(
     request: ProcessAmendmentRequest,
-    sinks: Optional[ProcessAmendmentSinks] = None,
+    sinks: ProcessAmendmentSinks | None = None,
 ) -> ResolvedProcessAmendmentCall:
     """Project the public typed boundary into the internal runtime carrier."""
     sinks = sinks or ProcessAmendmentSinks()

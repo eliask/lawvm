@@ -17,7 +17,8 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable, cast
+from typing import cast
+from collections.abc import Iterable
 
 from lawvm.contracts import WireValue
 from lawvm.core.statute_family import FamilyTransitionEffect

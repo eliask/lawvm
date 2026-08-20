@@ -5,7 +5,8 @@ proof claims with tier classification.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, cast
+from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.section_evidence_context import (
     _scoped_html_noncommensurable_reason,
@@ -112,27 +113,27 @@ def _is_deterministic_payload_completeness_oracle_stale_support(
 
 def _build_section_claims(
     *,
-    section_results: List[Dict],
-    section_bisect: Optional[List[Dict]] = None,
-    alternative_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    oracle_range_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_oracle_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    html_topology: Optional[Dict[str, Any]] = None,
-    strict_fail_reasons: Optional[List[str]] = None,
-    timeline_addresses: Optional[set[str]] = None,
+    section_results: list[dict],
+    section_bisect: list[dict] | None = None,
+    alternative_replay_matches: dict[str, dict[str, Any]] | None = None,
+    oracle_range_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_oracle_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_replay_matches: dict[str, dict[str, Any]] | None = None,
+    html_topology: dict[str, Any] | None = None,
+    strict_fail_reasons: list[str] | None = None,
+    timeline_addresses: set[str] | None = None,
     oracle_suspect_detail: str = "",
-    section_strict_verdicts: Optional[Dict[str, Any]] = None,
-    section_invariant_violations: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+    section_strict_verdicts: dict[str, Any] | None = None,
+    section_invariant_violations: dict[str, list[dict[str, Any]]] | None = None,
     apply_phase_shadow_paths: frozenset[str] | None = None,
-) -> List[Dict]:
+) -> list[dict]:
     section_bisect = validate_section_bisect_rows(section_bisect)
     support_by_section = {
         str(item.get("section") or ""): item
         for item in (section_bisect or [])
         if str(item.get("section") or "")
     }
-    rows: List[Dict] = []
+    rows: list[dict] = []
     for item in section_results:
         section = str(item.get("section") or "")
         diagnosis = str(item.get("diagnosis") or "")
@@ -171,7 +172,7 @@ def _build_section_claims(
         negligible_blame_drop_on_preexisting_residue = _has_negligible_blame_drop_on_preexisting_residue(
             support
         )
-        candidates: List[Dict] = []
+        candidates: list[dict] = []
 
         if diagnosis in _ORACLE_INCORRECT_DIAGNOSES:
             candidates.append(
@@ -781,7 +782,7 @@ def _build_section_claims(
                         }
                     )
             if not candidates:
-                replay_support: Dict[str, Any] = {}
+                replay_support: dict[str, Any] = {}
                 if alternative_match:
                     replay_support.update(
                         {
@@ -879,24 +880,24 @@ def _build_section_claims(
 
 def _build_proof_claims(
     *,
-    section_results: List[Dict],
-    source_pathologies: List[Dict],
-    html_topology: Dict,
-    contingent_effective_sources: List[str],
-    corrigendum_support: List[Dict],
+    section_results: list[dict],
+    source_pathologies: list[dict],
+    html_topology: dict,
+    contingent_effective_sources: list[str],
+    corrigendum_support: list[dict],
     oracle_suspect_detail: str = "",
     oracle_suspect_pending: str = "",
-    section_bisect: Optional[List[Dict]] = None,
-    alternative_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    oracle_range_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_oracle_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    section_claims: Optional[List[Dict]] = None,
-) -> List[Dict]:
+    section_bisect: list[dict] | None = None,
+    alternative_replay_matches: dict[str, dict[str, Any]] | None = None,
+    oracle_range_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_oracle_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_replay_matches: dict[str, dict[str, Any]] | None = None,
+    section_claims: list[dict] | None = None,
+) -> list[dict]:
     section_bisect = validate_section_bisect_rows(section_bisect)
-    claims: List[Dict] = []
-    stale_sections: List[Dict] = []
-    replay_bug_sections: List[Dict] = []
+    claims: list[dict] = []
+    stale_sections: list[dict] = []
+    replay_bug_sections: list[dict] = []
     for item in section_results:
         diag = str(item.get("diagnosis") or "")
         # Use pre-computed similarity when available (from build_evidence_bundle),
@@ -2209,7 +2210,7 @@ def _build_proof_claims(
     return claims
 
 
-def _primary_proof_tier(claims: List[Dict]) -> str:
+def _primary_proof_tier(claims: list[dict]) -> str:
     seen = {str(item.get("tier") or "") for item in claims}
     for tier in _PRIMARY_TIER_ORDER:
         if tier in seen:
@@ -2224,19 +2225,19 @@ def _primary_proof_tier(claims: List[Dict]) -> str:
 
 def build_section_claims_typed(
     *,
-    section_results: List[Dict],
-    section_bisect: Optional[List[Dict]] = None,
-    alternative_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    oracle_range_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_oracle_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    cross_chapter_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
-    html_topology: Optional[Dict[str, Any]] = None,
-    strict_fail_reasons: Optional[List[str]] = None,
-    timeline_addresses: Optional[set[str]] = None,
+    section_results: list[dict],
+    section_bisect: list[dict] | None = None,
+    alternative_replay_matches: dict[str, dict[str, Any]] | None = None,
+    oracle_range_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_oracle_matches: dict[str, dict[str, Any]] | None = None,
+    cross_chapter_replay_matches: dict[str, dict[str, Any]] | None = None,
+    html_topology: dict[str, Any] | None = None,
+    strict_fail_reasons: list[str] | None = None,
+    timeline_addresses: set[str] | None = None,
     oracle_suspect_detail: str = "",
-    section_strict_verdicts: Optional[Dict[str, Any]] = None,
-    section_invariant_violations: Optional[Dict[str, List[Dict[str, Any]]]] = None,
-    chain_completeness_by_section: Optional[Dict[str, Any]] = None,
+    section_strict_verdicts: dict[str, Any] | None = None,
+    section_invariant_violations: dict[str, list[dict[str, Any]]] | None = None,
+    chain_completeness_by_section: dict[str, Any] | None = None,
     apply_phase_shadow_paths: frozenset[str] | None = None,
 ) -> list["ResolvedSectionClaims"]:
     """Typed section claim construction — produces identical output to legacy.
@@ -2268,19 +2269,19 @@ def build_section_claims_typed(
         section_results=section_results,
         section_bisect=section_bisect,
         alternative_replay_matches=cast(
-            Optional[Dict[str, AlternativeReplayMatch]],
+            dict[str, AlternativeReplayMatch] | None,
             alternative_replay_matches,
         ),
         oracle_range_matches=cast(
-            Optional[Dict[str, OracleRangeMatch]],
+            dict[str, OracleRangeMatch] | None,
             oracle_range_matches,
         ),
         cross_chapter_oracle_matches=cast(
-            Optional[Dict[str, CrossChapterOracleMatch]],
+            dict[str, CrossChapterOracleMatch] | None,
             cross_chapter_oracle_matches,
         ),
         cross_chapter_replay_matches=cast(
-            Optional[Dict[str, CrossChapterReplayMatch]],
+            dict[str, CrossChapterReplayMatch] | None,
             cross_chapter_replay_matches,
         ),
         html_topology=html_topology,
@@ -2293,7 +2294,7 @@ def build_section_claims_typed(
         apply_phase_shadow_paths=apply_phase_shadow_paths,
     )
 
-    results: List[ResolvedSectionClaims] = []
+    results: list[ResolvedSectionClaims] = []
     # Iterate in section_results order to match legacy row ordering
     for item in section_results:
         section = str(item.get("section") or "")

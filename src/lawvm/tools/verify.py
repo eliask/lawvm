@@ -30,7 +30,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
-from typing import List, Literal, Optional, cast
+from typing import Literal, cast
 
 from lxml import etree
 
@@ -147,8 +147,8 @@ def _phase_finding_to_visibility_issue(finding, context: str) -> Issue:
 def _build_verify_facade(
     *,
     replay_mode: Literal["official_consolidation", "legal_pit"],
-    structural_ops: List,
-    phase_results: List,
+    structural_ops: list,
+    phase_results: list,
 ) -> CompileFacade:
     """Build a bundle-aware facade for verifier replay output.
 
@@ -210,9 +210,9 @@ def _norm_label(s: str) -> str:
 # PARSE stage checks (XML tree)
 # ---------------------------------------------------------------------------
 
-def check_parse(tree: etree._Element, context: str = "") -> List[Issue]:
+def check_parse(tree: etree._Element, context: str = "") -> list[Issue]:
     """Check base statute XML well-formedness."""
-    issues: List[Issue] = []
+    issues: list[Issue] = []
 
     body = tree.find(".//{*}body")
     if body is None:
@@ -221,7 +221,7 @@ def check_parse(tree: etree._Element, context: str = "") -> List[Issue]:
         return issues
 
     # Check every section
-    all_sections = cast(List[etree._Element], body.xpath(".//*[local-name()='section']"))
+    all_sections = cast(list[etree._Element], body.xpath(".//*[local-name()='section']"))
     if not all_sections:
         issues.append(_issue("parse", "warning", "parse.no_sections",
                              "no <section> elements found in body", context))
@@ -233,7 +233,7 @@ def check_parse(tree: etree._Element, context: str = "") -> List[Issue]:
                                  "section has no <num> element", context))
 
     # Check for duplicate sibling section labels under each parent
-    for parent in cast(List[etree._Element], body.xpath(".//*[local-name()='chapter'] | .//*[local-name()='part'] "
+    for parent in cast(list[etree._Element], body.xpath(".//*[local-name()='chapter'] | .//*[local-name()='part'] "
                              "| .//*[local-name()='body']")):
         seen: dict[str, int] = {}
         for sec in parent:
@@ -252,8 +252,8 @@ def check_parse(tree: etree._Element, context: str = "") -> List[Issue]:
                                      context))
 
     # Check for empty chapters (no section children)
-    for ch in cast(List[etree._Element], body.xpath(".//*[local-name()='chapter']")):
-        secs = cast(List[etree._Element], ch.xpath(".//*[local-name()='section']"))
+    for ch in cast(list[etree._Element], body.xpath(".//*[local-name()='chapter']")):
+        secs = cast(list[etree._Element], ch.xpath(".//*[local-name()='section']"))
         if not secs:
             num = _num_text(ch) or "(unlabelled)"
             issues.append(_issue("parse", "warning", "parse.empty_chapter",
@@ -270,13 +270,13 @@ VALID_OP_TYPES = {"REPLACE", "REPEAL", "INSERT", "RENUMBER"}
 VALID_TARGET_KINDS = {"P", "L", "O"}  # section, chapter, part (N/A handled separately)
 
 
-def check_extract(ops, context: str = "") -> List[Issue]:
+def check_extract(ops, context: str = "") -> list[Issue]:
     """Check AmendmentOp list from the EXTRACT stage.
 
     ops may be AmendmentOp (from grafter.parse_ops) or ParsedOp (from peg.py).
     We check whichever fields are present.
     """
-    issues: List[Issue] = []
+    issues: list[Issue] = []
 
     if not ops:
         return issues
@@ -337,7 +337,7 @@ def check_extract(ops, context: str = "") -> List[Issue]:
 # Verify: PARSE only
 # ---------------------------------------------------------------------------
 
-def verify_parse(sid: str) -> List[Issue]:
+def verify_parse(sid: str) -> list[Issue]:
     cs = get_corpus()
     xml_bytes = cs.read_source(sid)
     if xml_bytes is None:
@@ -352,7 +352,7 @@ def verify_parse(sid: str) -> List[Issue]:
 # Verify: EXTRACT only (one amendment)
 # ---------------------------------------------------------------------------
 
-def verify_extract(sid: str, source_amendment_id: str) -> List[Issue]:
+def verify_extract(sid: str, source_amendment_id: str) -> list[Issue]:
     cs = get_corpus()
     xml_bytes = cs.read_source(source_amendment_id)
     if xml_bytes is None:
@@ -374,14 +374,14 @@ def verify_extract(sid: str, source_amendment_id: str) -> List[Issue]:
 # Verify: full pipeline (PARSE + EXTRACT per amendment + APPLY per amendment)
 # ---------------------------------------------------------------------------
 
-def _verify_full(sid: str, mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation") -> List[Issue]:
+def _verify_full(sid: str, mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation") -> list[Issue]:
     cs = get_corpus()
     xml_bytes = cs.read_source(sid)
     if xml_bytes is None:
         print(f"ERROR: statute {sid} not in zip", file=sys.stderr)
         sys.exit(1)
 
-    all_issues: List[Issue] = []
+    all_issues: list[Issue] = []
 
     # PARSE: base statute
     tree = etree.fromstring(xml_bytes)
@@ -393,8 +393,8 @@ def _verify_full(sid: str, mode: Literal["official_consolidation", "legal_pit"] 
     amendment_records, _, _ = _resolve_applicable_amendment_records(sid, mode)
     n = len(amendment_records)
 
-    lo_ops_out: List = []
-    phase_results: List = []
+    lo_ops_out: list = []
+    phase_results: list = []
 
     for i, rec in enumerate(amendment_records, start=1):
         amendment_id = str(rec["statute_id"])
@@ -466,7 +466,7 @@ def _verify_full(sid: str, mode: Literal["official_consolidation", "legal_pit"] 
     return all_issues
 
 
-def verify_full(sid: str, mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation") -> List[Issue]:
+def verify_full(sid: str, mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation") -> list[Issue]:
     return _verify_full(sid, mode)
 
 
@@ -479,7 +479,7 @@ def verify_observations(
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     *,
     show_facade: bool = False,
-) -> List[Issue]:
+) -> list[Issue]:
     """Validate PhaseResult finding kinds and temporal events for each amendment.
 
     For every amendment in the statute's chain:
@@ -504,7 +504,7 @@ def verify_observations(
     state = ReplayState(ir=ctx.base_ir)
     amendment_records, _, _ = _resolve_applicable_amendment_records(sid, mode)
 
-    all_issues: List[Issue] = []
+    all_issues: list[Issue] = []
     total_obs = 0
     distinct_kinds: set[str] = set()
     total_unregistered = 0
@@ -580,7 +580,7 @@ def verify_observations(
 
 
 def _print_facade_from_phase_results(
-    phase_results: List,
+    phase_results: list,
     *,
     sid: str,
     replay_mode: Literal["official_consolidation", "legal_pit"],
@@ -645,9 +645,9 @@ def _print_facade_from_phase_results(
 # ---------------------------------------------------------------------------
 
 def _verify_summary(
-    issues: List[Issue],
+    issues: list[Issue],
     sid: str,
-    stage: Optional[str],
+    stage: str | None,
     mode: str,
 ) -> VerifySummary:
     errors = [issue for issue in issues if issue.severity == "error"]
@@ -676,9 +676,9 @@ def _verify_summary(
 
 
 def _report(
-    issues: List[Issue],
+    issues: list[Issue],
     sid: str,
-    stage: Optional[str],
+    stage: str | None,
     *,
     json_output: bool = False,
     mode: str = "official_consolidation",

@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
-from typing import Optional, Sequence, cast
+from typing import cast
+from collections.abc import Sequence
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import StrictProfile
@@ -70,12 +71,12 @@ class CompileGroupScopeRecoveryRequest:
     master: ReplayState
     target_unit_kind: TargetUnitKind
     target_norm: str
-    target_chapter: Optional[str]
-    target_part: Optional[str]
+    target_chapter: str | None
+    target_part: str | None
     group_ops: list[AmendmentOp]
     inserted_chapter_labels: set[str]
     source_model: AmendmentSourceModel
-    strict_profile: Optional[StrictProfile]
+    strict_profile: StrictProfile | None
     johto: str = ""
     amendment_group_ops: tuple[AmendmentOp, ...] = ()
 
@@ -84,10 +85,10 @@ class CompileGroupScopeRecoveryRequest:
 class CompileGroupScopeRecoveryResult:
     """Recovered scope/action state for later compile-group phases."""
 
-    effective_target_chapter: Optional[str]
-    effective_target_part: Optional[str]
-    surface_target_chapter: Optional[str]
-    surface_target_part: Optional[str]
+    effective_target_chapter: str | None
+    effective_target_part: str | None
+    surface_target_chapter: str | None
+    surface_target_part: str | None
     group_ops: list[AmendmentOp]
     blocked: bool = False
 
@@ -368,7 +369,7 @@ def _group_has_live_scoped_target_path(
     *,
     target_norm: str,
     target_chapter: str,
-    target_part: Optional[str],
+    target_part: str | None,
 ) -> bool:
     if master.find_section_path(target_norm, target_chapter, target_part) is None:
         return False
@@ -497,10 +498,10 @@ def _body_chapter_corrected_ops(
     group_ops: list[AmendmentOp],
     *,
     target_norm: str,
-    target_chapter: Optional[str],
-    resolved_body_part: Optional[str],
+    target_chapter: str | None,
+    resolved_body_part: str | None,
     resolved_body_chapter: str,
-    body_chapter_move_from: Optional[str] = None,
+    body_chapter_move_from: str | None = None,
 ) -> list[AmendmentOp]:
     rewritten: list[AmendmentOp] = []
     for op in group_ops:
@@ -657,10 +658,10 @@ def _retargeted_live_section_ops(
     group_ops: list[AmendmentOp],
     *,
     target_norm: str,
-    target_chapter: Optional[str],
+    target_chapter: str | None,
     live_chapter: str,
-    live_part: Optional[str],
-    stale_part: Optional[str],
+    live_part: str | None,
+    stale_part: str | None,
     retarget_scope_source: str,
 ) -> list[AmendmentOp]:
     rewritten: list[AmendmentOp] = []
@@ -766,8 +767,8 @@ def _source_payload_has_subsection_label(
     source_model: AmendmentSourceModel,
     *,
     target_norm: str,
-    target_chapter: Optional[str],
-    target_part: Optional[str],
+    target_chapter: str | None,
+    target_part: str | None,
     subsection_label: str,
 ) -> bool:
     lookups = (
@@ -1472,7 +1473,7 @@ def _replacement_ops(
     group_ops: list[AmendmentOp],
     *,
     target_norm: str,
-    target_chapter: Optional[str],
+    target_chapter: str | None,
 ) -> list[AmendmentOp]:
     replacements: list[AmendmentOp] = []
     for op in group_ops:

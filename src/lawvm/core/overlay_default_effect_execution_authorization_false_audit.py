@@ -33,7 +33,7 @@ WHAT THIS DOES **NOT** YET DO (honest scope):
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -166,7 +166,7 @@ def _promotion_event_for_overlay_node(
     node: IRNode,
     statute_id: str,
     promotions: Mapping[str, ExecutionAuthorization],
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Return the matching promotion event for ``node`` if any, else ``None``.
 
     Keys ``promotions`` by the deterministic overlay subject-id (above). A

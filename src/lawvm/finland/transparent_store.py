@@ -44,9 +44,10 @@ import re
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Iterator, Protocol, Unpack, cast, runtime_checkable
+from typing import Any, Protocol, Unpack, cast, runtime_checkable
+from collections.abc import Iterator
 
 from lxml import etree
 
@@ -151,12 +152,12 @@ _FINLEX_SOURCE_LOCATOR_RE = re.compile(
 # ---------------------------------------------------------------------------
 
 def _utcnow_str() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _age_days(iso_ts: str) -> float:
-    dt = datetime.strptime(iso_ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - dt).total_seconds() / 86400.0
+    dt = datetime.strptime(iso_ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    return (datetime.now(UTC) - dt).total_seconds() / 86400.0
 
 
 def _parse_cached_pit_listing(raw: bytes) -> list[str]:
@@ -1560,8 +1561,7 @@ class TransparentCorpusStore(CorpusStore):
                 if row and row[0]:
                     epoch_ms = row[0]
                     # Convert ms epoch to ISO timestamp string
-                    from datetime import timezone
-                    dt = datetime.fromtimestamp(epoch_ms / 1000.0, tz=timezone.utc)
+                    dt = datetime.fromtimestamp(epoch_ms / 1000.0, tz=UTC)
                     last_seen = dt.strftime("%Y-%m-%dT%H:%M:%SZ")
                     age_days = _age_days(last_seen)
                     source = "api_pit"

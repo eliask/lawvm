@@ -23,7 +23,7 @@ import hashlib
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
+from collections.abc import Iterable
 
 
 class FamilyValidationError(ValueError):

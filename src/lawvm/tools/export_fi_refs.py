@@ -42,10 +42,11 @@ import json
 import sys
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, UTC
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple, cast
+from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.reference_mention import reference_mention_to_row
 from lawvm.core.statute_family import (
@@ -259,7 +260,7 @@ _DETERMINISTIC_ROW_EXTRAS = {
 }
 
 
-def _augment_row(row: Dict[str, Any], profile: ProfileTag, extras: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _augment_row(row: dict[str, Any], profile: ProfileTag, extras: dict[str, Any] | None = None) -> dict[str, Any]:
     """Add Slice 3 columns to a projection row."""
     result = dict(row)
     if extras:
@@ -280,7 +281,7 @@ def _load_corpus_store() -> Any:
     return get_corpus_store()
 
 
-def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
+def _get_statute_xml(statute_id: str, store: Any) -> bytes | None:
     """Read a statute oracle, preserving unexpected store failures.
 
     ``CorpusStore.read_oracle`` already returns ``None`` for an absent statute;
@@ -291,7 +292,7 @@ def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
     return store.read_oracle(statute_id)
 
 
-def _required_edge_str(row: Dict[str, Any], key: str, *, line_no: int) -> str:
+def _required_edge_str(row: dict[str, Any], key: str, *, line_no: int) -> str:
     value = row.get(key)
     if not isinstance(value, str) or not value:
         raise ValueError(
@@ -302,7 +303,7 @@ def _required_edge_str(row: Dict[str, Any], key: str, *, line_no: int) -> str:
 
 
 def _successor_effects_from_json(
-    row: Dict[str, Any], *, line_no: int
+    row: dict[str, Any], *, line_no: int
 ) -> tuple[FamilyTransitionEffect, ...]:
     """Parse explicit work-transition effects without inferring them from dates."""
 
@@ -334,7 +335,7 @@ def _successor_effects_from_json(
 
 
 def _successor_effect_evidence_from_json(
-    row: Dict[str, Any],
+    row: dict[str, Any],
     *,
     line_no: int,
     effects: tuple[FamilyTransitionEffect, ...],
@@ -360,7 +361,7 @@ def _successor_effect_evidence_from_json(
                 "load_reference_successor_edges: "
                 f"line {line_no} effect_evidence[{index}] must be a JSON object"
             )
-        raw = cast(Dict[str, Any], candidate)
+        raw = cast(dict[str, Any], candidate)
         effect_value = raw.get("effect")
         if not isinstance(effect_value, str):
             raise ValueError(
@@ -415,7 +416,7 @@ def _successor_effect_evidence_from_json(
     return tuple(records)
 
 
-def _required_claim_str(row: Dict[str, Any], key: str, *, line_no: int) -> str:
+def _required_claim_str(row: dict[str, Any], key: str, *, line_no: int) -> str:
     value = row.get(key)
     if not isinstance(value, str) or not value:
         raise ValueError(
@@ -425,7 +426,7 @@ def _required_claim_str(row: Dict[str, Any], key: str, *, line_no: int) -> str:
     return value
 
 
-def _required_claim_status(row: Dict[str, Any], *, line_no: int) -> ClaimStatus:
+def _required_claim_status(row: dict[str, Any], *, line_no: int) -> ClaimStatus:
     raw = _required_claim_str(row, "claim_status", line_no=line_no)
     try:
         return ClaimStatus(raw)
@@ -436,7 +437,7 @@ def _required_claim_status(row: Dict[str, Any], *, line_no: int) -> ClaimStatus:
         ) from exc
 
 
-def _required_review_status(row: Dict[str, Any], *, line_no: int) -> ReviewStatus:
+def _required_review_status(row: dict[str, Any], *, line_no: int) -> ReviewStatus:
     raw = _required_claim_str(row, "review_status", line_no=line_no)
     try:
         return ReviewStatus(raw)
@@ -448,7 +449,7 @@ def _required_review_status(row: Dict[str, Any], *, line_no: int) -> ReviewStatu
 
 
 def _required_validator_status(
-    row: Dict[str, Any], *, line_no: int
+    row: dict[str, Any], *, line_no: int
 ) -> ValidatorStatus:
     raw = _required_claim_str(row, "validator_status", line_no=line_no)
     try:
@@ -813,7 +814,7 @@ def _project_refs_for_statute(
     statute_id: str,
     store: Any,
     profile: ProfileTag,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Project ReferenceMention rows for one statute.
 
     SOURCE OF TRUTH (Pro r5 Phase 3 Stage 3): dispatches to the Legal Surface
@@ -831,7 +832,7 @@ def _project_refs_for_statute_via_extractor(
     statute_id: str,
     store: Any,
     profile: ProfileTag,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """PARITY ORACLE: project rows via the deterministic ReferenceMention extractor.
 
     This is the historical export path. It is NO LONGER the default writer (the
@@ -868,7 +869,7 @@ def _project_refs_for_statute_via_extractor(
         for m in mentions
     ]
 
-    diag_rows: List[Dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
     for diag in result.diagnostics:
         diag_rows.append({
             "statute_id": statute_id,
@@ -886,7 +887,7 @@ def _project_refs_for_statute_via_graph(
     statute_id: str,
     store: Any,
     profile: ProfileTag,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """SOURCE OF TRUTH: project rows via the Legal Surface Graph.
 
     Reads xml_bytes -> builds the Legal Surface Graph -> reconstructs
@@ -929,7 +930,7 @@ def _project_refs_for_statute_via_graph(
         for m in mentions
     ]
 
-    diag_rows: List[Dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
     return mention_rows, diag_rows
 
 
@@ -1000,7 +1001,7 @@ def _project_repealed_by_candidate_for_statute(
 def _project_refs_for_statute_deterministic(
     statute_id: str,
     store: Any,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """2-arg adapter for the DETERMINISTIC_ONLY profile.
 
     The parallel corpus mapper expects a ``(statute_id, store)`` projector. For
@@ -1019,7 +1020,7 @@ def _project_refs_for_statute_deterministic(
 
 def _load_accepted_inline_statute_claims(
     claims_base_dir: Path,
-) -> List[Any]:
+) -> list[Any]:
     """Load all accepted INLINE_STATUTE_RESOLUTION claims from storage.
 
     Returns list of (ManualCompilationClaim, ClaimState) pairs.
@@ -1048,13 +1049,13 @@ def _load_accepted_inline_statute_claims(
 
 
 def _apply_null_slot_fills(
-    mention_rows: List[Dict[str, Any]],
-    accepted_claims: List[Any],
+    mention_rows: list[dict[str, Any]],
+    accepted_claims: list[Any],
     profile: ProfileTag,
     build_id: str,
     precedence_registry: Any,
-    emitted_events: List[Any],
-) -> Tuple[List[Dict[str, Any]], List[Any]]:
+    emitted_events: list[Any],
+) -> tuple[list[dict[str, Any]], list[Any]]:
     """Fill NULL target_statute_id_str slots from accepted claims.
 
     For each accepted claim, find matching fi_refs rows by
@@ -1072,7 +1073,7 @@ def _apply_null_slot_fills(
     # Index rows by (statute_id, provision_ref_str, span_start, span_end)
     # The fi_refs row has source_statute_id, source_provision_ref_str,
     # source_span_byte_offset, source_span_len
-    def _row_key(row: Dict[str, Any]) -> tuple[object, object, object, object]:
+    def _row_key(row: dict[str, Any]) -> tuple[object, object, object, object]:
         return (
             row.get("source_statute_id", ""),
             row.get("source_provision_ref_str", ""),
@@ -1080,11 +1081,11 @@ def _apply_null_slot_fills(
             row.get("source_span_len"),
         )
 
-    row_index: Dict[tuple[object, object, object, object], int] = {
+    row_index: dict[tuple[object, object, object, object], int] = {
         _row_key(r): i for i, r in enumerate(mention_rows)
     }
     updated = list(mention_rows)
-    ambiguous_findings: List[AmbiguousClaimSet] = []
+    ambiguous_findings: list[AmbiguousClaimSet] = []
 
     # Group claims by their target key
     # claim.target = tuple of (key, value) pairs:
@@ -1151,7 +1152,7 @@ def _apply_null_slot_fills(
 # ---------------------------------------------------------------------------
 
 
-def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         for row in rows:
@@ -1161,7 +1162,7 @@ def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
 
 def _reference_successor_row_to_dict(
     row: "ReferenceSuccessorProjectionRow",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Serialize the typed successor projection row without changing its shape."""
     return {
         "source_work_id": row.source_work_id,
@@ -1194,7 +1195,7 @@ def _reference_successor_row_to_dict(
 
 def _repealed_by_candidate_row_to_dict(
     row: FinlexRepealedByCandidateProjectionRow,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Serialize a non-authorizing Finlex repealedBy candidate row."""
     return {
         "predecessor_work_id": row.predecessor_work_id,
@@ -1209,9 +1210,9 @@ def _repealed_by_candidate_row_to_dict(
     }
 
 
-def _successor_edge_to_dict(row: "StatuteSuccessorEdge") -> Dict[str, Any]:
+def _successor_edge_to_dict(row: "StatuteSuccessorEdge") -> dict[str, Any]:
     """Serialize an accepted successor edge without changing its authority shape."""
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "predecessor_work_id": row.predecessor_work_id,
         "successor_work_id": row.successor_work_id,
         "effective_from": row.effective_from.isoformat(),
@@ -1243,7 +1244,7 @@ def _successor_edge_to_dict(row: "StatuteSuccessorEdge") -> Dict[str, Any]:
     return result
 
 
-def _promotion_claim_to_dict(row: ReferenceSuccessorPromotionClaim) -> Dict[str, Any]:
+def _promotion_claim_to_dict(row: ReferenceSuccessorPromotionClaim) -> dict[str, Any]:
     """Serialize a reviewed promotion claim without changing its shape."""
     return {
         "predecessor_work_id": row.predecessor_work_id,
@@ -1261,7 +1262,7 @@ def _promotion_claim_to_dict(row: ReferenceSuccessorPromotionClaim) -> Dict[str,
 
 def _rejected_repealed_by_promotion_to_dict(
     rejection: RejectedRepealedByCandidatePromotion,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Serialize a rejected candidate-promotion receipt."""
     return {
         "candidate": _repealed_by_candidate_row_to_dict(rejection.candidate),
@@ -1273,7 +1274,7 @@ def _rejected_repealed_by_promotion_to_dict(
 
 def _rejected_promotion_claim_to_dict(
     rejection: RejectedReferenceSuccessorPromotionClaim,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Serialize a promotion-claim rejection receipt."""
     return {
         "claim": _promotion_claim_to_dict(rejection.claim),
@@ -1285,7 +1286,7 @@ def _rejected_promotion_claim_to_dict(
 
 def _reference_successor_frontier_row_to_dict(
     row: ReferenceSuccessorFrontierRow,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Serialize a non-authorizing successor frontier row."""
     return {
         "source_work_id": row.source_work_id,
@@ -1412,7 +1413,7 @@ def _repealed_by_candidates_arrow_schema(pa: Any) -> Any:
 
 def _try_write_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     profile: ProfileTag,
     compile_metadata: Any = None,
 ) -> bool:
@@ -1470,7 +1471,7 @@ def _try_write_parquet(
 
 def _try_write_reference_successors_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     compile_metadata: Any = None,
 ) -> bool:
     """Try to write successor rows as Parquet with pinned schema metadata."""
@@ -1516,7 +1517,7 @@ def _try_write_reference_successors_parquet(
 
 def _try_write_repealed_by_candidates_parquet(
     path: Path,
-    rows: List[Dict[str, Any]],
+    rows: list[dict[str, Any]],
     compile_metadata: Any = None,
 ) -> bool:
     """Try to write Finlex repealedBy candidate rows with pinned schema."""
@@ -1565,15 +1566,15 @@ def _try_write_repealed_by_candidates_parquet(
 
 
 def export_fi_refs(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     profile: ProfileTag = ProfileTag.DETERMINISTIC_ONLY,
     build_id: str = "default",
-    claims_base_dir: Optional[Path] = None,
-    compile_metadata: Optional[Any] = None,
+    claims_base_dir: Path | None = None,
+    compile_metadata: Any | None = None,
     workers: int = 0,
 ) -> int:
     """Export fi_refs__{profile}.parquet projection for a corpus of Finnish statutes.
@@ -1621,8 +1622,8 @@ def export_fi_refs(
             precedence_registry = load_precedence_registry(yaml_path)
 
     total = len(corpus)
-    all_mention_rows: List[Dict[str, Any]] = []
-    all_diag_rows: List[Dict[str, Any]] = []
+    all_mention_rows: list[dict[str, Any]] = []
+    all_diag_rows: list[dict[str, Any]] = []
 
     if profile == ProfileTag.DETERMINISTIC_ONLY:
         # No cross-statute post-processing: shard per statute and reassemble in
@@ -1652,9 +1653,9 @@ def export_fi_refs(
                 print(f"  [{i}/{total}] refs: {len(all_mention_rows):,} total ({elapsed:.1f}s last)")
 
     # For non-deterministic profiles, apply NULL-slot fills from claims
-    composition_events: List[Any] = []
-    consumed_claim_ids: List[str] = []
-    accepted_claims: List[Any] = []
+    composition_events: list[Any] = []
+    consumed_claim_ids: list[str] = []
+    accepted_claims: list[Any] = []
     if profile != ProfileTag.DETERMINISTIC_ONLY and precedence_registry is not None:
         accepted_claims = _load_accepted_inline_statute_claims(claims_base_dir)
         # Slice 5: strict-mode guard — refuse retracted claims
@@ -1715,15 +1716,15 @@ def export_fi_refs(
 
 
 def export_fi_reference_successors(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     successor_edges: Sequence["StatuteSuccessorEdge"],
     successor_as_of: date | str,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     statute_registry: "StatuteNameRegistry | None" = None,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
 ) -> int:
     """Export dated successor-reference projection rows for a Finnish corpus.
 
@@ -1742,7 +1743,7 @@ def export_fi_reference_successors(
     out.mkdir(parents=True, exist_ok=True)
 
     total = len(corpus)
-    all_successor_rows: List[Dict[str, Any]] = []
+    all_successor_rows: list[dict[str, Any]] = []
     for i, (_, statute_id) in enumerate(corpus, 1):
         rows = _project_reference_successors_for_statute_via_graph(
             statute_id,
@@ -1789,7 +1790,7 @@ def export_fi_reference_successors(
 
 
 def _project_repealed_by_candidates_for_corpus(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     store: Any,
 ) -> list[FinlexRepealedByCandidateProjectionRow]:
     rows: list[FinlexRepealedByCandidateProjectionRow] = []
@@ -1912,12 +1913,12 @@ def project_reference_successor_frontier_rows(
 
 
 def export_fi_repealed_by_candidates(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    limit: Optional[int] = None,
-    compile_metadata: Optional[Any] = None,
+    limit: int | None = None,
+    compile_metadata: Any | None = None,
 ) -> int:
     """Export Finlex ``repealedBy`` candidate witness rows for a Finnish corpus.
 
@@ -1936,7 +1937,7 @@ def export_fi_repealed_by_candidates(
     out.mkdir(parents=True, exist_ok=True)
 
     total = len(corpus)
-    all_candidate_rows: List[Dict[str, Any]] = []
+    all_candidate_rows: list[dict[str, Any]] = []
     for i, (_, statute_id) in enumerate(corpus, 1):
         row = _project_repealed_by_candidate_for_statute(statute_id, store)
         if row is not None:
@@ -1976,15 +1977,15 @@ def export_fi_repealed_by_candidates(
 
 
 def export_fi_reference_successors_from_promoted_candidates(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     promotion_claims: Sequence[ReferenceSuccessorPromotionClaim],
     successor_as_of: date | str,
     data_dir: str = ".tmp/projections",
     use_parquet: bool = True,
-    limit: Optional[int] = None,
+    limit: int | None = None,
     statute_registry: "StatuteNameRegistry | None" = None,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
 ) -> int:
     """Export successor rows using only explicitly promoted Finlex candidates.
 
@@ -2076,8 +2077,8 @@ def track_consumption_for_build(
     build_id: str,
     profile: ProfileTag,
     projection_artifact_path: str,
-    consumed_claim_ids: List[str],
-    affected_projection_rows: List[Dict[str, Any]],
+    consumed_claim_ids: list[str],
+    affected_projection_rows: list[dict[str, Any]],
     claims_base_dir: Path,
 ) -> None:
     """Emit a ClaimStateEvent(event_kind='consumed') for each consumed claim.
@@ -2093,7 +2094,7 @@ def track_consumption_for_build(
         ClaimStateEvent,
         Producer,
     )
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     if not consumed_claim_ids:
         return
@@ -2101,7 +2102,7 @@ def track_consumption_for_build(
     store = ClaimStore(claims_base_dir)
     row_hashes = [_hash_row(r) for r in affected_projection_rows]
 
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     producer = Producer(
         producer_kind="tool",
         handle=None,
@@ -2147,7 +2148,7 @@ def track_consumption_for_build(
 
 
 def _check_no_retracted_claims_in_strict(
-    accepted_claims: List[Any],
+    accepted_claims: list[Any],
     profile: ProfileTag,
 ) -> None:
     """For strict profile: raise if any claim to be consumed is retracted.

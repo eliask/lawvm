@@ -63,10 +63,9 @@ import os
 import re
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import List
 
 from lawvm.core.source_document.extraction import SourceManifestation
 
@@ -173,7 +172,7 @@ def fetch_he_draft(url: str, *, cache_dir: str = "") -> SourceManifestation:
         source_bytes=body,
         locator=url,
         source_role="government_proposal_draft",
-        fetched_at=datetime.now(tz=timezone.utc),
+        fetched_at=datetime.now(tz=UTC),
         media_type="application/pdf",
     )
 
@@ -189,7 +188,7 @@ class _AttachmentLinkParser(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__()
-        self.hrefs: List[str] = []
+        self.hrefs: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag.lower() != "a":
@@ -248,7 +247,7 @@ def resolve_dossier(dossier_id: str) -> tuple[str, ...]:
         return ()
 
     seen: set[str] = set()
-    out: List[str] = []
+    out: list[str] = []
     for href in parser.hrefs:
         absolute = _absolutize(href)
         if absolute not in seen:

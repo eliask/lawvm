@@ -15,7 +15,7 @@ import json
 import subprocess
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
@@ -215,7 +215,7 @@ def ingest_japan_bulk_xml(
         raise ValueError("max_member_bytes must be positive")
     if max_members is not None and max_members <= 0:
         raise ValueError("max_members must be positive when supplied")
-    started_at = datetime.now(timezone.utc).isoformat()
+    started_at = datetime.now(UTC).isoformat()
     zip_sha256, zip_size = _file_digest(zip_path)
     report = JapanBulkReport(
         archive_path=str(zip_path),
@@ -251,7 +251,7 @@ def ingest_japan_bulk_xml(
                 detail=str(exc)[:400],
             ),
         )
-        report.ended_at = datetime.now(timezone.utc).isoformat()
+        report.ended_at = datetime.now(UTC).isoformat()
         archive.store(
             progress_locator,
             _json_bytes(report.as_dict()),
@@ -413,7 +413,7 @@ def ingest_japan_bulk_xml(
         raise
     finally:
         zf.close()
-    report.ended_at = datetime.now(timezone.utc).isoformat()
+    report.ended_at = datetime.now(UTC).isoformat()
     payload = _json_bytes(report.as_dict())
     archive.store(
         bulk_manifest_locator(zip_sha256),
@@ -525,7 +525,7 @@ def _record_unhandled_bulk_failure(
             disposition="terminal",
         ),
     )
-    report.ended_at = datetime.now(timezone.utc).isoformat()
+    report.ended_at = datetime.now(UTC).isoformat()
     payload = _json_bytes(report.as_dict())
     archive.store(
         progress_locator,

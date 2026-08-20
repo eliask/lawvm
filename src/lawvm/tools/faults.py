@@ -30,7 +30,7 @@ import re
 import sqlite3
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from lxml import etree
@@ -369,7 +369,7 @@ def _build_evidence_bundle(row: sqlite3.Row) -> dict[str, Any]:
         f"https://www.finlex.fi/fi/lainsaadanto/{finlex_year}/{finlex_num_bare}#P{section}"
     )
 
-    fetched_ts = datetime.now(timezone.utc).isoformat()
+    fetched_ts = datetime.now(UTC).isoformat()
 
     verification_commands = [
         # Keep the legacy laki/ajantasa form here: it serves grep-able server-

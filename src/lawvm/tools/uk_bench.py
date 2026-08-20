@@ -38,18 +38,11 @@ from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Any,
-    Callable,
-    Dict,
-    Generator,
-    Iterable,
-    Mapping,
     NamedTuple,
-    Optional,
-    Sequence,
-    Set,
     TypedDict,
     cast,
 )
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchUnitResult
@@ -146,8 +139,8 @@ def _oracle_suspect_claim_store_residual(
     reason_code: str,
     reason: str,
     raw_preview: object,
-    row_index: Optional[int] = None,
-    exception: Optional[BaseException] = None,
+    row_index: int | None = None,
+    exception: BaseException | None = None,
 ) -> dict[str, Any]:
     """Project one malformed compare-only claim-store unit as evidence.
 
@@ -181,7 +174,7 @@ def _resolve_oracle_suspect_eids(
     ops: Sequence[Any],
     effects: Sequence[Any],
     oracle_eids: Iterable[str],
-    validations_out: Optional[list[dict[str, Any]]] = None,
+    validations_out: list[dict[str, Any]] | None = None,
 ) -> set[str]:
     """Load + validate authored oracle_suspect (D3) claims for *statute_id*.
 
@@ -649,9 +642,9 @@ def _partition_uk_replay_heavy_entries(
 # ---------------------------------------------------------------------------
 
 
-def _collect_eids(nodes: Sequence[IRNode], pit_date: Optional[str] = None) -> Set[str]:
+def _collect_eids(nodes: Sequence[IRNode], pit_date: str | None = None) -> set[str]:
     """Recursively collect all non-zombie eId/id attrs from an IR tree."""
-    eids: Set[str] = set()
+    eids: set[str] = set()
     for n in nodes:
         if is_zombie(n, pit_date):
             continue
@@ -662,7 +655,7 @@ def _collect_eids(nodes: Sequence[IRNode], pit_date: Optional[str] = None) -> Se
     return eids
 
 
-def _canonical_compare_index(eids: Set[str]) -> Dict[str, str]:
+def _canonical_compare_index(eids: set[str]) -> dict[str, str]:
     """Map each eId's numbering-scheme-canonical form → a raw representative.
 
     Roman section/part ordinals collapse onto their Arabic form so the oracle
@@ -671,13 +664,13 @@ def _canonical_compare_index(eids: Set[str]) -> Dict[str, str]:
     intra-side collision (a set never legitimately holds both ``section-II`` and
     ``section-2``).
     """
-    index: Dict[str, str] = {}
+    index: dict[str, str] = {}
     for eid in eids:
         index.setdefault(canonicalize_compare_eid(eid), eid)
     return index
 
 
-def _score_eids(enacted_eids: Set[str], oracle_eids: Set[str]) -> float:
+def _score_eids(enacted_eids: set[str], oracle_eids: set[str]) -> float:
     """Jaccard-style EID similarity score, numbering-scheme invariant.
 
     Compared on the Roman→Arabic-canonical form so an old Act's Roman section
@@ -692,14 +685,14 @@ def _score_eids(enacted_eids: Set[str], oracle_eids: Set[str]) -> float:
     return len(common) / denom
 
 
-def _score_commenced_eids(commenced_eids: Set[str], oracle_eids: Set[str]) -> float:
+def _score_commenced_eids(commenced_eids: set[str], oracle_eids: set[str]) -> float:
     """Score commenced EIDs only when the commencement lane has evidence."""
     if not commenced_eids:
         return -1.0
     return _score_eids(commenced_eids, oracle_eids)
 
 
-def _commenced_oracle_eids(oracle_eids: Set[str], commenced_eids: Set[str]) -> Set[str]:
+def _commenced_oracle_eids(oracle_eids: set[str], commenced_eids: set[str]) -> set[str]:
     """Return oracle EIDs within the same commencement lens as the left side.
 
     UK current XML may still expose not-yet-commenced provisions.  The
@@ -715,8 +708,8 @@ def _build_eid_score_witness_rows(
     *,
     comparison_scope: str,
     left_side: str,
-    left_eids: Set[str],
-    right_eids: Set[str],
+    left_eids: set[str],
+    right_eids: set[str],
     sample_limit: int = _SCORE_WITNESS_LIMIT,
 ) -> tuple[_BenchScoreWitnessRow, ...]:
     # Match on the numbering-scheme-canonical form (Roman↔Arabic), but display the
@@ -949,14 +942,14 @@ def _collect_text(node: IRNode) -> str:
     return " ".join(parts)
 
 
-def _extract_eid_texts(ir: "IRStatute", eids: Set[str]) -> Dict[str, str]:
+def _extract_eid_texts(ir: "IRStatute", eids: set[str]) -> dict[str, str]:
     """Map EID → normalized text content for the given set of EIDs.
 
     Walks body children and schedules; only collects nodes whose eId/id
     attr is in *eids*.  The returned text is normalized with _normalize_text
     to match the oracle text_map produced by extract_eid_map.
     """
-    texts: Dict[str, str] = {}
+    texts: dict[str, str] = {}
 
     def _walk(node: IRNode) -> str:
         parts: list[str] = []
@@ -1015,8 +1008,8 @@ class _TextSimilarityScore(NamedTuple):
 
 
 def _text_similarity_score(
-    source_texts: Dict[str, str],
-    oracle_texts: Dict[str, str],
+    source_texts: dict[str, str],
+    oracle_texts: dict[str, str],
     *,
     local_ratio_cache: dict[tuple[str, str], float] | None = None,
 ) -> _TextSimilarityScore:
@@ -1060,7 +1053,7 @@ class _UKCorpusSourceId:
     source_locator_form: str
 
 
-def _extract_corpus_source_id_from_url(url: str, suffix: str) -> Optional[_UKCorpusSourceId]:
+def _extract_corpus_source_id_from_url(url: str, suffix: str) -> _UKCorpusSourceId | None:
     """Extract a UK statute source id from a legislation.gov.uk XML URL.
 
     Most archive locators use ``type/YYYY/number``.  Multiple Choices repairs
@@ -1123,7 +1116,7 @@ def _uk_source_metadata_statute_id(
 
 def _build_corpus_index(
     archive: Farchive,
-    types: Optional[frozenset[str]] = None,
+    types: frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Enumerate statutes in the archive that have both enacted and current XML.
 
@@ -2150,7 +2143,7 @@ def _score_statute(
     entry: dict[str, Any],
     archive: Farchive,
     do_replay: bool = False,
-    repo_root: Optional[Path] = None,
+    repo_root: Path | None = None,
     do_commencement: bool = False,
     allow_metadata_backfill: bool = True,
     allow_oracle_alignment: bool = True,
@@ -2402,7 +2395,7 @@ def _score_statute(
             )
             raise
         _mark_phase("parse_oracle")
-        oracle_eids: Set[str] = set(oracle_eid_data.get("eid_map", {}).values())
+        oracle_eids: set[str] = set(oracle_eid_data.get("eid_map", {}).values())
         oracle_physical_eid_aliases = oracle_eid_data.get("physical_eid_aliases", {})
         oracle_visible_number_eid_aliases = oracle_eid_data.get("visible_number_eid_aliases", {})
 
@@ -2431,7 +2424,7 @@ def _score_statute(
         _mark_phase("score_enacted_eids")
 
         # ── Text similarity: enacted vs oracle ─────────────────────────
-        oracle_text_map: Dict[str, str] = oracle_eid_data.get("text_map", {})
+        oracle_text_map: dict[str, str] = oracle_eid_data.get("text_map", {})
         if score_text:
             # Compare text by canonical eId so Roman↔Arabic provisions align.
             enacted_texts = {
@@ -3893,7 +3886,7 @@ def _run_bench_parallel_entries(
     archive: Farchive,
     *,
     do_replay: bool,
-    repo_root: Optional[Path],
+    repo_root: Path | None,
     workers: int,
     do_commencement: bool,
     allow_metadata_backfill: bool,
@@ -4014,7 +4007,7 @@ def _run_bench(
     corpus: list[dict[str, Any]],
     archive: Farchive,
     do_replay: bool = False,
-    repo_root: Optional[Path] = None,
+    repo_root: Path | None = None,
     workers: int = 1,
     do_commencement: bool = False,
     allow_metadata_backfill: bool = True,
@@ -4161,8 +4154,8 @@ def _uk_address_string_to_compare_eid(address: str) -> str:
 
 def _source_backed_renumber_residual_kind(
     *,
-    only_in_replayed: Set[str],
-    only_in_oracle: Set[str],
+    only_in_replayed: set[str],
+    only_in_oracle: set[str],
     lowering_observations: Sequence[dict[str, Any]],
 ) -> str:
     if not only_in_oracle:
@@ -4182,8 +4175,8 @@ def _source_backed_renumber_residual_kind(
 def _classify_uk_residual_claim_for_bench(
     *,
     comparison_class: str,
-    only_in_replayed: Set[str],
-    only_in_oracle: Set[str],
+    only_in_replayed: set[str],
+    only_in_oracle: set[str],
     replay_adjudication_kind_counts: dict[str, int],
     lowering_observations: Sequence[dict[str, Any]] = (),
 ) -> _ResidualClaimClassification:
@@ -7855,7 +7848,7 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
 # ---------------------------------------------------------------------------
 
 
-def _build_corpus_csv(archive: Farchive, types: Optional[frozenset[str]] = None) -> None:
+def _build_corpus_csv(archive: Farchive, types: frozenset[str] | None = None) -> None:
     """Build or refresh data/uk/bench_corpus.csv from the archive."""
     print("Building UK bench corpus index from archive...")
     entries = _build_corpus_index(archive, types=types)
@@ -7970,9 +7963,9 @@ def _default_corpus_has_source_status_fields() -> bool:
 
 
 def _load_corpus_csv(
-    types: Optional[frozenset[str]] = None,
-    archive: Optional[Farchive] = None,
-    corpus_csv: Optional[Path] = None,
+    types: frozenset[str] | None = None,
+    archive: Farchive | None = None,
+    corpus_csv: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Load bench corpus from CSV.
 
@@ -8517,7 +8510,7 @@ def main(args) -> None:
 
     # Determine type filter
     types_arg = getattr(args, "types", None)
-    types_filter: Optional[frozenset[str]] = frozenset(types_arg) if types_arg else _DEFAULT_TYPES
+    types_filter: frozenset[str] | None = frozenset(types_arg) if types_arg else _DEFAULT_TYPES
 
     # --corpus-csv: build/refresh corpus CSV and exit
     if getattr(args, "corpus_csv", False):

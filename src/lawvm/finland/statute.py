@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, FrozenSet, Mapping, Optional, Set, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
+from collections.abc import Mapping
 
 import lxml.etree as etree
 
@@ -408,7 +409,7 @@ class StatuteContext:
 # ReplayState — fold accumulator, replaced not mutated
 # ---------------------------------------------------------------------------
 
-_PROVISION_INDEXED_KINDS: FrozenSet[str] = frozenset({"section", "chapter", "part"})
+_PROVISION_INDEXED_KINDS: frozenset[str] = frozenset({"section", "chapter", "part"})
 
 
 def _collect_provision_index_entries(node: IRNode, path: Path) -> LabelIndex:
@@ -432,7 +433,7 @@ def _collect_provision_index_entries(node: IRNode, path: Path) -> LabelIndex:
 def _subtree_insertion_positions_by_key(
     tree: IRNode,
     subtree_path: Path,
-    wanted_keys: FrozenSet[tuple[str, str]],
+    wanted_keys: frozenset[tuple[str, str]],
 ) -> tuple[dict[tuple[str, str], int], bool]:
     counts = {key: 0 for key in wanted_keys}
     insertion_positions: dict[tuple[str, str], int] = {}
@@ -567,17 +568,15 @@ class ReplayState:
     """
     ir: IRNode
     revision: int = 0
-    _index: Optional[LabelIndex] = field(default=None, repr=False)
-    _provision_index: Optional[LabelIndex] = field(default=None, repr=False)
-    _duplicate_section_labels: Optional[Set[str]] = field(default=None, repr=False)
-    _section_path_cache: Optional[
-        dict[tuple[str, Optional[str], Optional[str]], Optional[Path]]
-    ] = field(default=None, repr=False)
-    _resolve_cache: Optional[dict[Path, Optional[IRNode]]] = field(
+    _index: LabelIndex | None = field(default=None, repr=False)
+    _provision_index: LabelIndex | None = field(default=None, repr=False)
+    _duplicate_section_labels: set[str] | None = field(default=None, repr=False)
+    _section_path_cache: dict[tuple[str, str | None, str | None], Path | None] | None = field(default=None, repr=False)
+    _resolve_cache: dict[Path, IRNode | None] | None = field(
         default=None,
         repr=False,
     )
-    _indexed_snapshot: Optional[IndexedTreeSnapshot] = field(
+    _indexed_snapshot: IndexedTreeSnapshot | None = field(
         default=None,
         repr=False,
     )
@@ -702,7 +701,7 @@ class ReplayState:
         self._section_path_cache = None
 
     @property
-    def duplicate_section_labels(self) -> Set[str]:
+    def duplicate_section_labels(self) -> set[str]:
         """Section labels that appear under more than one labeled chapter."""
         if self._duplicate_section_labels is None:
             counts: dict[str, set[str]] = {}
@@ -729,9 +728,9 @@ class ReplayState:
         self,
         kind: str,
         label: str,
-        scope_kind: Optional[str] = None,
-        scope_label: Optional[str] = None,
-    ) -> Optional[Path]:
+        scope_kind: str | None = None,
+        scope_label: str | None = None,
+    ) -> Path | None:
         """Return path to the first node matching (kind, label), or None."""
         if kind in _PROVISION_INDEXED_KINDS and (
             scope_kind is None or scope_kind in _PROVISION_INDEXED_KINDS
@@ -761,7 +760,7 @@ class ReplayState:
                 return None
         return path
 
-    def resolve(self, path: Path) -> Optional[IRNode]:
+    def resolve(self, path: Path) -> IRNode | None:
         """Resolve a path once per immutable replay-state snapshot."""
         if self._resolve_cache is None:
             self._resolve_cache = {}
@@ -775,9 +774,9 @@ class ReplayState:
         self,
         kind: str,
         label: str,
-        scope_kind: Optional[str] = None,
-        scope_label: Optional[str] = None,
-    ) -> Optional[IRNode]:
+        scope_kind: str | None = None,
+        scope_label: str | None = None,
+    ) -> IRNode | None:
         """Return the IRNode at (kind, label), or None."""
         path = self.find(kind, label, scope_kind=scope_kind, scope_label=scope_label)
         return self.resolve(path) if path is not None else None
@@ -785,9 +784,9 @@ class ReplayState:
     def find_section(
         self,
         sec_num: str,
-        chapter_num: Optional[str] = None,
-        part_num: Optional[str] = None,
-    ) -> Optional[IRNode]:
+        chapter_num: str | None = None,
+        part_num: str | None = None,
+    ) -> IRNode | None:
         """Convenience: find a section node by number, optionally scoped to chapter/part."""
         path = self.find_section_path(sec_num, chapter_num, part_num)
         return self.resolve(path) if path is not None else None
@@ -795,9 +794,9 @@ class ReplayState:
     def find_section_path(
         self,
         target_norm: str,
-        target_chapter: Optional[str] = None,
-        target_part: Optional[str] = None,
-    ) -> Optional[Path]:
+        target_chapter: str | None = None,
+        target_part: str | None = None,
+    ) -> Path | None:
         """Convenience: find path to a section by number, optionally scoped to chapter/part."""
         # FI part lookup treats Roman and Arabic labels as the same scope;
         # canonicalize only the cache key so equivalent probes share an entry
@@ -840,11 +839,11 @@ class ReplayState:
         self._section_path_cache[cache_key] = path
         return path
 
-    def find_chapter(self, chap_num: str) -> Optional[IRNode]:
+    def find_chapter(self, chap_num: str) -> IRNode | None:
         """Convenience: find a chapter node by number."""
         return self.find_node("chapter", chap_num)
 
-    def find_part(self, part_num: str) -> Optional[IRNode]:
+    def find_part(self, part_num: str) -> IRNode | None:
         """Convenience: find a part node by number."""
         return self.find_node("part", part_num)
 
@@ -1635,8 +1634,8 @@ class ReplayResult:
         default=None, repr=False, compare=False
     )
     findings: tuple["Finding", ...] = field(default_factory=tuple, repr=False)
-    compile_facade: Optional["CompileFacade"] = field(default=None, repr=False)
-    oracle_selector_info: Optional[OracleSelectorInfo] = field(default=None, repr=False)
+    compile_facade: "CompileFacade" | None = field(default=None, repr=False)
+    oracle_selector_info: OracleSelectorInfo | None = field(default=None, repr=False)
     write_receipts: tuple[WriteReceipt, ...] = field(default_factory=tuple, repr=False)
 
     # ------------------------------------------------------------------
@@ -1707,7 +1706,7 @@ class ReplayResult:
         return source_pathology_rows_from_findings(self.findings)
 
     @property
-    def timelines(self) -> Optional["Timelines"]:
+    def timelines(self) -> "Timelines" | None:
         """Compiled provision timelines."""
         return self.products.timelines
 
@@ -1763,15 +1762,15 @@ class ReplayResult:
         return self.products.materialization_spec
 
     @property
-    def source_adjudication(self) -> Optional["SourceAdjudication"]:
+    def source_adjudication(self) -> "SourceAdjudication" | None:
         """Typed source/oracle comparability state."""
         return self.products.source_adjudication
 
     def find_section(
         self,
         sec_num: str,
-        chapter_num: Optional[str] = None,
-        part_num: Optional[str] = None,
-    ) -> Optional[IRNode]:
+        chapter_num: str | None = None,
+        part_num: str | None = None,
+    ) -> IRNode | None:
         """Find a section node by number, optionally scoped to chapter/part."""
         return self.state.find_section(sec_num, chapter_num, part_num)

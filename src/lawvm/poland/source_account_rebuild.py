@@ -9,7 +9,7 @@ observations plus named residuals; they are never treated as empty responses.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from hashlib import sha256
 from pathlib import Path
 from collections.abc import Sequence
@@ -83,7 +83,7 @@ class PLSourceAccountRebuildReport:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _observed_at(archive: PLRebuildArchive, locator: str) -> str:
@@ -92,8 +92,8 @@ def _observed_at(archive: PLRebuildArchive, locator: str) -> str:
         return "rebuild"
     observed = rows[-1].observed_from
     if observed.tzinfo is None:
-        observed = observed.replace(tzinfo=timezone.utc)
-    return observed.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        observed = observed.replace(tzinfo=UTC)
+    return observed.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _publication_from_detail_locator(locator: str) -> PLPublicationRef | None:

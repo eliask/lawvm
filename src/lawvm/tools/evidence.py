@@ -17,7 +17,8 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Literal, Optional, cast
+from typing import Any, Literal, cast
+from collections.abc import Iterable
 
 import yaml
 from lxml import etree
@@ -134,7 +135,7 @@ _ORACLE_TEMPORARY_SOURCE_RE = re.compile(
 )
 
 
-def _evidence_context_degradation(rail: str, exc: Exception) -> Dict[str, str]:
+def _evidence_context_degradation(rail: str, exc: Exception) -> dict[str, str]:
     return {
         "kind": "evidence_context_degraded",
         "rail": rail,
@@ -147,11 +148,11 @@ def _evidence_context_degradation_rows(
     *,
     statute_id: str,
     mode: str,
-    diagnostics: List[Dict[str, str]],
-) -> List[Dict[str, Any]]:
+    diagnostics: list[dict[str, str]],
+) -> list[dict[str, Any]]:
     from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow
 
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for diagnostic in diagnostics:
         rail = str(diagnostic.get("rail") or "unknown")
         rule_id = f"evidence_context_degraded:{rail}"
@@ -259,7 +260,7 @@ def _temporary_corpus_env(
             os.environ["LAWVM_TRANSPARENT_CACHE_ONLY"] = prior_cache_only
 
 
-def _normalize_uk_applicability_mode(applicability_mode: Optional[str]) -> str:
+def _normalize_uk_applicability_mode(applicability_mode: str | None) -> str:
     return str(applicability_mode or "effective_date_plus_feed_applied")
 
 
@@ -310,11 +311,11 @@ def _bundle_cache_path(
     corpus_store_mode: str = "",
     cache_only: bool = False,
     oracle_only: bool = False,
-    allow_metadata_backfill: Optional[bool] = None,
-    allow_oracle_alignment: Optional[bool] = None,
-    applicability_mode: Optional[str] = None,
-    authority_mode: Optional[str] = None,
-    allow_metadata_only_effects: Optional[bool] = None,
+    allow_metadata_backfill: bool | None = None,
+    allow_oracle_alignment: bool | None = None,
+    applicability_mode: str | None = None,
+    authority_mode: str | None = None,
+    allow_metadata_only_effects: bool | None = None,
 ) -> Path:
     safe_statute = re.sub(r"[^A-Za-z0-9._-]+", "_", str(statute_id or "").strip()) or "statute"
     effective_applicability_mode = _normalize_uk_applicability_mode(applicability_mode)
@@ -350,7 +351,7 @@ def _effective_bundle_cache_dir(
     return ""
 
 
-def _read_cached_bundle(path: Path) -> Optional[Dict]:
+def _read_cached_bundle(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -358,7 +359,7 @@ def _read_cached_bundle(path: Path) -> Optional[Dict]:
         return None
 
 
-def _write_cached_bundle(path: Path, bundle: Dict) -> None:
+def _write_cached_bundle(path: Path, bundle: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix(path.suffix + ".tmp")
     tmp_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -366,11 +367,11 @@ def _write_cached_bundle(path: Path, bundle: Dict) -> None:
 
 
 def _with_evidence_review_lanes(
-    bundle: Dict,
+    bundle: dict,
     *,
     review_lane: str,
     materialization_lane: str,
-) -> Dict:
+) -> dict:
     annotated = dict(bundle or {})
     annotated["evidence_review_lane"] = str(review_lane or "")
     annotated["evidence_review_materialization_lane"] = str(materialization_lane or "")
@@ -387,12 +388,12 @@ def _load_cached_review_bundle(
     cache_only: bool = False,
     bundle_cache_dir: str = "",
     oracle_only: bool = False,
-    allow_metadata_backfill: Optional[bool] = None,
-    allow_oracle_alignment: Optional[bool] = None,
-    applicability_mode: Optional[str] = None,
-    authority_mode: Optional[str] = None,
-    allow_metadata_only_effects: Optional[bool] = None,
-) -> tuple[bool, Optional[Dict], bool]:
+    allow_metadata_backfill: bool | None = None,
+    allow_oracle_alignment: bool | None = None,
+    applicability_mode: str | None = None,
+    authority_mode: str | None = None,
+    allow_metadata_only_effects: bool | None = None,
+) -> tuple[bool, dict | None, bool]:
     if not bundle_cache_dir:
         return False, None, False
     cache_path = _bundle_cache_path(
@@ -419,8 +420,8 @@ def _load_cached_review_bundle(
 
 
 def _normalize_compiler_observations(
-    replay_meta: Dict[str, object] | None,
-) -> List[Dict]:
+    replay_meta: dict[str, object] | None,
+) -> list[dict]:
     replay_meta = replay_meta or {}
     elaboration_observations = replay_meta.get("elaboration_observations")
     sparse_slot_bindings = replay_meta.get("sparse_slot_bindings")
@@ -447,9 +448,9 @@ def _normalize_compiler_observations(
 
 
 def _compiler_projection_rows(
-    projection_rows: Iterable[Dict[str, Any]] | None,
-) -> List[Dict[str, Any]]:
-    rows: List[Dict[str, Any]] = []
+    projection_rows: Iterable[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     malformed_indexes: list[int] = []
     for index, row in enumerate(projection_rows or ()):
         if isinstance(row, dict):
@@ -464,10 +465,10 @@ def _compiler_projection_rows(
 
 def _compiler_observation_summary(
     *,
-    replay_meta: Dict[str, object] | None,
-    projection_rows: Iterable[Dict[str, Any]] | None,
-    section_bisect: Optional[List[Dict]] = None,
-) -> Dict:
+    replay_meta: dict[str, object] | None,
+    projection_rows: Iterable[dict[str, Any]] | None,
+    section_bisect: list[dict] | None = None,
+) -> dict:
     normalized_records = _normalize_compiler_observations(replay_meta)
     projection_rows = _compiler_projection_rows(projection_rows)
     provenance_projection_rows: list[dict[str, str]] = []
@@ -630,7 +631,7 @@ def _compiler_observation_summary(
     sparse_rows = []
     # Pre-index normalized_records by section key to avoid O(B*R) nested scan.
     # Each bisect item needs records matching (section_key, blame_source OR empty source).
-    _records_by_section: Dict[str, List[Dict]] = defaultdict(list)
+    _records_by_section: dict[str, list[dict]] = defaultdict(list)
     for record in normalized_records:
         _rec_section = str(record.get("section") or "")
         if _rec_section:
@@ -793,8 +794,8 @@ _EVIDENCE_COMPAT_EXPORTS = (
 )
 
 
-def _load_bundle_artifacts(paths: Iterable[str]) -> List[Dict]:
-    bundles: List[Dict] = []
+def _load_bundle_artifacts(paths: Iterable[str]) -> list[dict]:
+    bundles: list[dict] = []
     for raw_path in paths:
         path = Path(str(raw_path))
         text = path.read_text(encoding="utf-8").strip()
@@ -836,7 +837,7 @@ def _display_primary_tier(primary: str, proof_kinds: set[str]) -> str:
     return primary
 
 
-def _claim_trigger_pairs(claims: Iterable[Dict]) -> List[str]:
+def _claim_trigger_pairs(claims: Iterable[dict]) -> list[str]:
     pairs: set[str] = set()
     for claim in claims:
         for obs in claim.get("trigger_observations", []) or []:
@@ -847,11 +848,11 @@ def _claim_trigger_pairs(claims: Iterable[Dict]) -> List[str]:
     return sorted(pairs)
 
 
-def _bundle_dict_rows(bundle: Dict, field: str) -> List[Dict[str, Any]]:
+def _bundle_dict_rows(bundle: dict, field: str) -> list[dict[str, Any]]:
     raw_rows = bundle.get(field, []) or []
     if not isinstance(raw_rows, list):
         raise ValueError(f"evidence bundle field {field} did not decode to a JSON array")
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     malformed_indexes: list[int] = []
     for index, item in enumerate(raw_rows):
         if isinstance(item, dict):
@@ -867,8 +868,8 @@ def _bundle_dict_rows(bundle: Dict, field: str) -> List[Dict[str, Any]]:
     return rows
 
 
-def _evidence_context_diagnostics(bundle: Dict) -> List[Dict[str, str]]:
-    diagnostics: List[Dict[str, str]] = []
+def _evidence_context_diagnostics(bundle: dict) -> list[dict[str, str]]:
+    diagnostics: list[dict[str, str]] = []
     for item in _bundle_dict_rows(bundle, "evidence_context_diagnostics"):
         diagnostics.append(
             {
@@ -882,7 +883,7 @@ def _evidence_context_diagnostics(bundle: Dict) -> List[Dict[str, str]]:
 
 
 def _bundle_matches_filters(
-    bundle: Dict,
+    bundle: dict,
     *,
     primary_tier: str = "",
     tier: str = "",
@@ -1142,9 +1143,9 @@ class ReviewConfig:
 
 
 def _review_bundles(
-    bundles: Iterable[Dict],
+    bundles: Iterable[dict],
     config: ReviewConfig | None = None,
-) -> Dict:
+) -> dict:
     config = config if config is not None else ReviewConfig()
     # Unpack into the locals the body already references, so the computation
     # below is byte-for-byte identical to the pre-refactor parameter wall.
@@ -1270,7 +1271,7 @@ def _review_bundles(
             if kind_text:
                 by_uk_replay_adjudication_kind[kind_text] += int(count or 0)
 
-    rows: List[Dict] = []
+    rows: list[dict] = []
     for bundle in ok_bundles:
         primary = str(bundle.get("primary_proof_tier") or "UNRESOLVED")
         proof_kind_set = {
@@ -1826,8 +1827,8 @@ def _review_bundles(
         )
 
     for row in rows:
-        exclusion_reasons: List[str] = []
-        mixed_replay_risk_reasons: List[str] = []
+        exclusion_reasons: list[str] = []
+        mixed_replay_risk_reasons: list[str] = []
         primary = str(row.get("primary_proof_tier") or "UNRESOLVED")
         proof_kinds = {str(kind or "") for kind in (row.get("proof_kinds") or []) if str(kind or "")}
         selected_section_claim_kinds = {
@@ -2027,14 +2028,14 @@ def _build_live_review_bundle_one(
     cache_only: bool = False,
     bundle_cache_dir: str = "",
     oracle_only: bool = False,
-    allow_metadata_backfill: Optional[bool] = None,
-    allow_oracle_alignment: Optional[bool] = None,
-    applicability_mode: Optional[str] = None,
-    authority_mode: Optional[str] = None,
-    allow_metadata_only_effects: Optional[bool] = None,
-) -> Dict:
+    allow_metadata_backfill: bool | None = None,
+    allow_oracle_alignment: bool | None = None,
+    applicability_mode: str | None = None,
+    authority_mode: str | None = None,
+    allow_metadata_only_effects: bool | None = None,
+) -> dict:
     jurisdiction = _assert_live_evidence_review_supported(jurisdiction)
-    cache_path: Optional[Path] = None
+    cache_path: Path | None = None
     if bundle_cache_dir:
         cache_path = _bundle_cache_path(
             bundle_cache_dir,
@@ -2146,24 +2147,24 @@ def _build_live_review_bundles(
     corpus_store_mode: str = "",
     cache_only: bool = False,
     bundle_cache_dir: str = "",
-    cache_stats_out: Optional[Dict[str, Any]] = None,
+    cache_stats_out: dict[str, Any] | None = None,
     oracle_only: bool = False,
-    allow_metadata_backfill: Optional[bool] = None,
-    allow_oracle_alignment: Optional[bool] = None,
-    applicability_mode: Optional[str] = None,
-    authority_mode: Optional[str] = None,
-    allow_metadata_only_effects: Optional[bool] = None,
-) -> List[Dict]:
+    allow_metadata_backfill: bool | None = None,
+    allow_oracle_alignment: bool | None = None,
+    applicability_mode: str | None = None,
+    authority_mode: str | None = None,
+    allow_metadata_only_effects: bool | None = None,
+) -> list[dict]:
     statute_id_list = [str(statute_id) for statute_id in statute_ids if str(statute_id)]
     if not statute_id_list:
         return []
     worker_count = max(1, int(workers or 1))
 
-    bundles: List[Optional[Dict]] = [None] * len(statute_id_list)
+    bundles: list[dict | None] = [None] * len(statute_id_list)
     cache_hits = 0
     cache_misses = 0
     cache_errors = 0
-    miss_items: List[tuple[int, str]] = []
+    miss_items: list[tuple[int, str]] = []
     for idx, statute_id in enumerate(statute_id_list):
         hit, cached_bundle, cache_error = _load_cached_review_bundle(
             statute_id,
@@ -2314,7 +2315,7 @@ def _oracle_corpus_statute_ids(
     jurisdiction: str = "fi",
     corpus_store_mode: str = "",
     cache_only: bool = False,
-) -> List[str]:
+) -> list[str]:
     normalized = str(jurisdiction or "fi").lower()
     if normalized == "uk":
         return _uk_oracle_corpus_statute_ids()
@@ -2338,7 +2339,7 @@ def _oracle_corpus_statute_ids(
         return sorted(str(sid) for sid in oracle_index.keys() if not is_known_missing_source(str(sid)))
 
 
-def _sort_by_chain_length_desc(sids: List[str]) -> List[str]:
+def _sort_by_chain_length_desc(sids: list[str]) -> list[str]:
     """Sort statute IDs longest-amendment-chain-first.
 
     Replay time scales with amendment count, so submitting the longest chains
@@ -2393,7 +2394,7 @@ def _extract_uk_statute_id(locator: str, suffix: str) -> str:
     return sid
 
 
-def _uk_oracle_corpus_statute_ids() -> List[str]:
+def _uk_oracle_corpus_statute_ids() -> list[str]:
     from farchive import Farchive
 
     if not _DEFAULT_UK_FARCHIVE.exists():
@@ -2416,7 +2417,7 @@ def _uk_oracle_corpus_statute_ids() -> List[str]:
     return sorted(enacted & current)
 
 
-def _ee_oracle_corpus_pairs() -> List[tuple[str, str]]:
+def _ee_oracle_corpus_pairs() -> list[tuple[str, str]]:
     """Return (base_id, oracle_id) pairs for EE live review.
 
     Uses the current/latest EE replayable corpus used for publication and
@@ -2430,7 +2431,7 @@ def _ee_oracle_corpus_pairs() -> List[tuple[str, str]]:
     return [(str(base_id), str(oracle_id)) for _, base_id, oracle_id in pairs]
 
 
-def _ee_oracle_corpus_statute_ids() -> List[str]:
+def _ee_oracle_corpus_statute_ids() -> list[str]:
     return [oracle_id for _, oracle_id in _ee_oracle_corpus_pairs()]
 
 
@@ -2513,9 +2514,9 @@ def _oracle_text_temporary_source_id(text: str) -> str:
 
 
 def _recover_oracle_artifact_blame_source(
-    item: Dict[str, Any],
+    item: dict[str, Any],
     *,
-    bisect_row: Optional[Dict[str, Any]] = None,
+    bisect_row: dict[str, Any] | None = None,
 ) -> str:
     blame_source = str(item.get("blame_source") or "")
     if blame_source:
@@ -2537,8 +2538,8 @@ def _recover_oracle_artifact_blame_source(
     return _oracle_text_repeal_source_id(oracle_text) or _oracle_text_temporary_source_id(oracle_text)
 
 
-def _ordered_unique_strings(values: Iterable[str]) -> List[str]:
-    result: List[str] = []
+def _ordered_unique_strings(values: Iterable[str]) -> list[str]:
+    result: list[str] = []
     seen: set[str] = set()
     for value in values:
         item = str(value or "").strip()
@@ -2549,7 +2550,7 @@ def _ordered_unique_strings(values: Iterable[str]) -> List[str]:
     return result
 
 
-def _oracle_artifact_chain_sources(item: Dict[str, Any], claim: Dict[str, Any]) -> List[str]:
+def _oracle_artifact_chain_sources(item: dict[str, Any], claim: dict[str, Any]) -> list[str]:
     if str(claim.get("selected_inference_rule") or "") != (
         "deterministic_sparse_same_section_drops_leave_oracle_stale"
     ):
@@ -2577,11 +2578,11 @@ def _oracle_artifact_chain_sources(item: Dict[str, Any], claim: Dict[str, Any]) 
 
 
 def _oracle_artifact_profile_for_section(
-    item: Dict[str, Any],
-    claim: Dict[str, Any],
+    item: dict[str, Any],
+    claim: dict[str, Any],
     *,
-    bisect_row: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    bisect_row: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     selected_kind = str(claim.get("selected_kind") or "")
     drop_sources = [str(v) for v in (item.get("drop_sources") or []) if str(v)]
     chain_sources = _ordered_unique_strings(item.get("chain_sources") or [])
@@ -2599,7 +2600,7 @@ def _oracle_artifact_profile_for_section(
             )
     complexity = "mixed"
     family = selected_kind or str(item.get("diagnosis") or "")
-    verification_gaps: List[str] = []
+    verification_gaps: list[str] = []
 
     if selected_kind == "oracle_section_stale":
         family = "oracle_section_stale"
@@ -2647,9 +2648,9 @@ def _oracle_artifact_profile_for_section(
 
 def _oracle_artifact_summary(
     *,
-    oracle_claims: List[Dict[str, Any]],
-    section_results: List[Dict[str, Any]],
-) -> Dict[str, Any]:
+    oracle_claims: list[dict[str, Any]],
+    section_results: list[dict[str, Any]],
+) -> dict[str, Any]:
     by_family = Counter()
     by_complexity = Counter()
     verification_gaps = Counter()
@@ -2714,7 +2715,7 @@ def _oracle_artifact_summary(
     }
 
 
-def _load_amendment_source_context(amendment_id: str) -> Dict[str, str]:
+def _load_amendment_source_context(amendment_id: str) -> dict[str, str]:
     from lawvm.finland.corpus import get_corpus
 
     result = {
@@ -2744,7 +2745,7 @@ def _load_amendment_source_context(amendment_id: str) -> Dict[str, str]:
     return result
 
 
-def _merge_review_summary(acc: Dict, chunk: Dict) -> None:
+def _merge_review_summary(acc: dict, chunk: dict) -> None:
     acc["bundle_count"] += int(chunk.get("bundle_count") or 0)
     acc["error_count"] += int(chunk.get("error_count") or 0)
     acc["processable_count"] += int(chunk.get("processable_count") or 0)
@@ -2764,7 +2765,7 @@ def _merge_review_summary(acc: Dict, chunk: Dict) -> None:
     acc["selected_count"] += int(chunk.get("selected_count") or 0)
 
 
-def _sorted_review_rows(rows: Iterable[Dict]) -> List[Dict]:
+def _sorted_review_rows(rows: Iterable[dict]) -> list[dict]:
     items = [dict(item or {}) for item in rows]
     items.sort(
         key=lambda item: (
@@ -2827,12 +2828,12 @@ def review_live_oracle_corpus(
     progress_path: str = "",
     output_path: str = "",
     resume: bool = False,
-    allow_metadata_backfill: Optional[bool] = None,
-    allow_oracle_alignment: Optional[bool] = None,
-    applicability_mode: Optional[str] = None,
-    authority_mode: Optional[str] = None,
-    allow_metadata_only_effects: Optional[bool] = None,
-) -> Dict:
+    allow_metadata_backfill: bool | None = None,
+    allow_oracle_alignment: bool | None = None,
+    applicability_mode: str | None = None,
+    authority_mode: str | None = None,
+    allow_metadata_only_effects: bool | None = None,
+) -> dict:
     jurisdiction = _assert_live_evidence_review_supported(jurisdiction)
     oracle_only = bool(ready_oracle_artifacts_only)
     effective_bundle_cache_dir = _effective_bundle_cache_dir(
@@ -2871,7 +2872,7 @@ def review_live_oracle_corpus(
     progress_target = Path(progress_path) if progress_path else None
     output_target = Path(output_path) if output_path else None
 
-    acc: Dict[str, Any] = {
+    acc: dict[str, Any] = {
         "bundle_count": 0,
         "error_count": 0,
         "processable_count": 0,
@@ -3060,7 +3061,7 @@ def review_live_oracle_corpus(
         limit=max(limit, 100000),
     )
 
-    def _process_one_bundle(bundle: Dict) -> None:
+    def _process_one_bundle(bundle: dict) -> None:
         """Merge a single completed bundle into acc and write progress/checkpoints."""
         single_review = _review_bundles([bundle], _review_config)
         _merge_review_summary(acc, single_review)
@@ -3094,7 +3095,7 @@ def review_live_oracle_corpus(
             output_target.write_text(json.dumps(acc, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # Serial cache-check pass; collect miss items for parallel execution.
-    pending_ids: List[str] = []
+    pending_ids: list[str] = []
     for statute_id in statute_ids[resume_index:]:
         hit, cached_bundle, cache_error = _load_cached_review_bundle(
             statute_id,
@@ -3242,7 +3243,7 @@ def review_bundle_artifacts(
     oracle_artifact_family: str = "",
     oracle_artifact_gap: str = "",
     limit: int = 20,
-) -> Dict:
+) -> dict:
     path_list = [str(path) for path in paths if str(path)]
     review = _review_bundles(
         (
@@ -3293,12 +3294,12 @@ def review_bundle_artifacts(
     return review
 
 
-def _load_manual_override_counts(path: Optional[Path] = None) -> Dict[str, int]:
+def _load_manual_override_counts(path: Path | None = None) -> dict[str, int]:
     target = Path(path) if path is not None else _SOURCE_DEFECT_DATASET
     if not target.exists():
         return {}
     data = yaml.safe_load(target.read_text(encoding="utf-8")) or []
-    counts: Dict[str, int] = defaultdict(int)
+    counts: dict[str, int] = defaultdict(int)
     if not isinstance(data, list):
         return {}
     for item in data:
@@ -3313,10 +3314,10 @@ def _load_manual_override_counts(path: Optional[Path] = None) -> Dict[str, int]:
 def _corrigendum_support_for_amendments(
     amendment_ids: Iterable[str],
     *,
-    patch_records: Optional[List[Dict]] = None,
-    source_records: Optional[List[Dict]] = None,
-    manual_override_counts: Optional[Dict[str, int]] = None,
-) -> List[Dict]:
+    patch_records: list[dict] | None = None,
+    source_records: list[dict] | None = None,
+    manual_override_counts: dict[str, int] | None = None,
+) -> list[dict]:
     wanted = {str(amendment_id) for amendment_id in amendment_ids if str(amendment_id)}
     if not wanted:
         return []
@@ -3326,7 +3327,7 @@ def _corrigendum_support_for_amendments(
         manual_override_counts if manual_override_counts is not None else _load_manual_override_counts()
     )
 
-    per_amendment_id: Dict[str, Dict] = {}
+    per_amendment_id: dict[str, dict] = {}
     for amendment_id in wanted:
         per_amendment_id[amendment_id] = {
             "amendment_id": amendment_id,
@@ -3380,8 +3381,8 @@ def build_evidence_bundle(
     mode: str = "legal_pit",
     include_bisect: bool = False,
     include_version_drift: bool = False,
-    compile_metadata: Optional[Any] = None,
-) -> Dict:
+    compile_metadata: Any | None = None,
+) -> dict:
     if compile_metadata is None:
         raise ValueError(
             "build_evidence_bundle: CompileMetadata is required for v3 substrate-locked "
@@ -3401,10 +3402,10 @@ def build_evidence_bundle(
     )
     oracle_suspect_detail, oracle_suspect_pending = get_consolidated_oracle_suspect_cache_only(statute_id)
 
-    replay_compiled_ops: List[Dict[str, object]] = []
-    replay_meta: Dict[str, object] = {}
-    replay_canonical_ops: List[Any] = []
-    replay_failed_ops: List[Any] = []
+    replay_compiled_ops: list[dict[str, object]] = []
+    replay_meta: dict[str, object] = {}
+    replay_canonical_ops: list[Any] = []
+    replay_failed_ops: list[Any] = []
     replay_result = _run_quietly(
         call_replay_xml,
         replay_xml,
@@ -3486,10 +3487,10 @@ def build_evidence_bundle(
     projection_rows = _compiler_projection_rows(report_record.get("projection_rows"))
     _strict_reasons = list(report_record.get("strict_fail_reasons") or [])
 
-    _evidence_context_diagnostics: List[Dict[str, str]] = []
+    _evidence_context_diagnostics: list[dict[str, str]] = []
 
     section_results = []
-    blame_amendment_ids: List[str] = []
+    blame_amendment_ids: list[str] = []
     for item in oracle_result.section_results:
         section_item = dict(item)
         section_item["similarity"] = round(
@@ -3528,8 +3529,8 @@ def build_evidence_bundle(
     # Trigger coverage certificates — one per contingent activation rule.
     # Built from compiled_ops that carry is_contingent=True and an activation_rule.
     # Uses the amendment_index to determine whether a commencement decree was found.
-    _trigger_coverages: List[Dict[str, Any]] = []
-    _trigger_coverage_search_failures: List[Dict[str, Any]] = []
+    _trigger_coverages: list[dict[str, Any]] = []
+    _trigger_coverage_search_failures: list[dict[str, Any]] = []
     if contingent_effective_sources:
         try:
             from lawvm.core.temporal import (
@@ -3546,7 +3547,7 @@ def build_evidence_bundle(
             _statute_amendment_children = tuple(str(c) for c in _amendment_children_map.get(statute_id, []) if str(c))
 
             # Collect contingent activation rules from compiled ops
-            _contingent_rules: List[_ActivationRule] = []
+            _contingent_rules: list[_ActivationRule] = []
             _seen_amendment_ids: set[str] = set()
             for _cop in replay_compiled_ops:
                 if not isinstance(_cop, dict):
@@ -3556,7 +3557,7 @@ def build_evidence_bundle(
                 _ar_value = _cop.get("activation_rule")
                 if not isinstance(_ar_value, dict):
                     continue
-                _ar_raw = cast(Dict[str, Any], _ar_value)
+                _ar_raw = cast(dict[str, Any], _ar_value)
                 _amendment_id = str(_cop.get("source_statute") or _cop.get("source") or "")
                 if _amendment_id not in contingent_effective_sources:
                     continue
@@ -3615,10 +3616,10 @@ def build_evidence_bundle(
     # bisect booleans/scores.  This keeps malformed evidence from acquiring
     # proof authority through Python truthiness or numeric coercion.
     section_bisect = validate_section_bisect_rows(section_bisect)
-    alternative_replay_matches: Dict[str, Dict[str, object]] = {}
-    oracle_range_matches: Dict[str, Dict[str, object]] = {}
-    cross_chapter_oracle_matches: Dict[str, Dict[str, object]] = {}
-    cross_chapter_replay_matches: Dict[str, Dict[str, object]] = {}
+    alternative_replay_matches: dict[str, dict[str, object]] = {}
+    oracle_range_matches: dict[str, dict[str, object]] = {}
+    cross_chapter_oracle_matches: dict[str, dict[str, object]] = {}
+    cross_chapter_replay_matches: dict[str, dict[str, object]] = {}
     if section_results:
         from lawvm.tools._section_debug import render_node_text
         from lawvm.tools.section_keys import extract_ir_sections
@@ -3812,7 +3813,7 @@ def build_evidence_bundle(
     # Content-based version drift detection.
     # Only runs when explicitly requested (expensive: re-replays up to 3x).
     # Enable via include_version_drift param or LAWVM_VERSION_DRIFT=1 env var.
-    _content_version_drift: Dict[str, Any] | None = None
+    _content_version_drift: dict[str, Any] | None = None
     _full_score = float(oracle_result.overall_score or 0.0)
     _want_drift = include_version_drift or os.environ.get("LAWVM_VERSION_DRIFT") == "1"
     if _want_drift and _full_score < 0.9999:
@@ -3858,7 +3859,7 @@ def build_evidence_bundle(
     )
 
     # Span-level anchor counts (L0 infrastructure proof)
-    _span_anchor_counts: Dict[str, int] | None = None
+    _span_anchor_counts: dict[str, int] | None = None
     _rr_anchors = ctx.replay_result
     if (
         _rr_anchors is not None
@@ -3880,13 +3881,13 @@ def build_evidence_bundle(
 
     # Body pairing analysis: detect foreign/unmatched/repeal-blocked body units
     # across the amendment chain.  Lightweight — reuses amendment XML from corpus.
-    _pairing_findings: List[Dict[str, Any]] | None = None
+    _pairing_findings: list[dict[str, Any]] | None = None
     try:
         from lawvm.finland.body_pairing import audit_statute_body_pairing
 
         _bp_results = audit_statute_body_pairing(statute_id, mode=mode)
         if _bp_results:
-            _pf_list: List[Dict[str, Any]] = []
+            _pf_list: list[dict[str, Any]] = []
             for _bpr in _bp_results:
                 if _bpr.has_anomalies:
                     _pf_list.append(_bpr.to_dict())
@@ -3986,12 +3987,12 @@ def build_uk_evidence_bundle(
     *,
     mode: str = "legal_pit",
     include_bisect: bool = False,
-    allow_metadata_backfill: Optional[bool] = None,
-    allow_oracle_alignment: Optional[bool] = None,
-    applicability_mode: Optional[str] = None,
-    authority_mode: Optional[str] = None,
-    allow_metadata_only_effects: Optional[bool] = None,
-) -> Dict:
+    allow_metadata_backfill: bool | None = None,
+    allow_oracle_alignment: bool | None = None,
+    applicability_mode: str | None = None,
+    authority_mode: str | None = None,
+    allow_metadata_only_effects: bool | None = None,
+) -> dict:
     from farchive import Farchive
     from lawvm.tools.uk_replay import _get_all_eids
     from lawvm.uk_legislation.oracle_align import align_uk_replay_to_oracle_with_report
@@ -4309,7 +4310,7 @@ def build_uk_evidence_bundle(
             effect_feed_parse_rejections_out=effect_feed_parse_rejections,
             effect_diagnostics_out=effect_diagnostics,
         )
-        replay_adjudications: List[Any] = []
+        replay_adjudications: list[Any] = []
         replayed_ir = _call_with_supported_kwargs(
             pipeline.apply_ops,
             base_ir,
@@ -4363,7 +4364,7 @@ def build_uk_evidence_bundle(
     only_in_replayed = sorted(compare_replayed - compare_oracle)
     only_in_oracle = sorted(compare_oracle - compare_replayed)
     core_comparison = is_core_uk_comparison(comparison_class)
-    authority_counts: Dict[str, int] = {}
+    authority_counts: dict[str, int] = {}
     metadata_backfill_op_count = 0
     text_rewrite_witness_op_count = 0
     fragment_substitution_runtime_note_fallback_count = 0
@@ -4536,8 +4537,8 @@ def build_uk_evidence_bundle(
         {"source": "uk_oracle_comparison", "field": "only_in_replayed_count", "value": len(only_in_replayed)},
         {"source": "uk_oracle_comparison", "field": "only_in_oracle_count", "value": len(only_in_oracle)},
     ]
-    proof_claims: List[Dict[str, Any]]
-    section_claims: List[Dict[str, Any]] = []
+    proof_claims: list[dict[str, Any]]
+    section_claims: list[dict[str, Any]] = []
     if not core_comparison:
         proof_claims = [
             {
@@ -4768,7 +4769,7 @@ def build_ee_evidence_bundle(
     *,
     mode: str = "legal_pit",
     include_bisect: bool = False,
-) -> Dict:
+) -> dict:
     from lawvm.estonia.fetch import extract_effective_date, fetch_rt_xml, open_rt_archive
     from lawvm.estonia.replay import replay_ee_to_pit
     from lawvm.estonia.residual_reporting import build_ee_residual_summary
@@ -4827,7 +4828,7 @@ def build_ee_evidence_bundle(
     )
     comparison_policy = build_ee_comparison_policy_summary()
 
-    section_claims: List[Dict[str, Any]] = []
+    section_claims: list[dict[str, Any]] = []
     matched_bucket_counts: Counter[str] = Counter()
     unknown_divergence_count = 0
     unknown_divergence_type_counts: Counter[str] = Counter()
@@ -4906,7 +4907,7 @@ def build_ee_evidence_bundle(
         },
     ]
 
-    proof_claims: List[Dict[str, Any]] = []
+    proof_claims: list[dict[str, Any]] = []
     if not result.divergences:
         proof_claims = [
             {
@@ -5071,8 +5072,8 @@ def build_oracle_proof_bundle(
     *,
     mode: str = "legal_pit",
     include_bisect: bool = False,
-    compile_metadata: Optional[Any] = None,
-) -> Dict:
+    compile_metadata: Any | None = None,
+) -> dict:
     if compile_metadata is None:
         from lawvm.core.compile_metadata_default import build_default_compile_metadata as _build_meta
 
@@ -5105,15 +5106,15 @@ def build_oracle_proof_bundle(
         for item in bundle.get("section_bisect", []) or []
         if str(item.get("section") or "")
     }
-    amendment_context_cache: Dict[str, Dict[str, str]] = {}
+    amendment_context_cache: dict[str, dict[str, str]] = {}
 
-    def _source_context(source_id: str) -> Dict[str, str]:
+    def _source_context(source_id: str) -> dict[str, str]:
         key = str(source_id or "")
         if key not in amendment_context_cache:
             amendment_context_cache[key] = _load_amendment_source_context(key)
         return amendment_context_cache[key]
 
-    support_by_amendment: Dict[str, Dict[str, Any]] = {}
+    support_by_amendment: dict[str, dict[str, Any]] = {}
     for item in bundle.get("supporting_amendments", []) or []:
         amendment_id = str(item.get("amendment_id") or "")
         if amendment_id:
@@ -5121,7 +5122,7 @@ def build_oracle_proof_bundle(
     enriched_supporting_amendments = []
 
     enriched_section_results = []
-    recovered_blame_sections: Dict[str, List[str]] = defaultdict(list)
+    recovered_blame_sections: dict[str, list[str]] = defaultdict(list)
     for item in bundle["section_results"]:
         section = str(item.get("section") or "")
         if not (str(item.get("diagnosis") or "") in _ORACLE_INCORRECT_DIAGNOSES or section in oracle_claim_sections):
@@ -5168,7 +5169,7 @@ def build_oracle_proof_bundle(
         enriched_section_results.append(enriched_item)
 
     for amendment_id in sorted(recovered_blame_sections):
-        item: Dict[str, Any] = support_by_amendment.get(amendment_id) or {
+        item: dict[str, Any] = support_by_amendment.get(amendment_id) or {
             "amendment_id": amendment_id,
             "blamed_sections": [],
             "official_item_count": 0,
@@ -5227,7 +5228,7 @@ def build_oracle_proof_bundle(
     }
 
 
-def _print_uk_error_bundle_context(bundle: Dict) -> None:
+def _print_uk_error_bundle_context(bundle: dict) -> None:
     if str(bundle.get("jurisdiction") or "") != "uk":
         return
     enacted_status = str(bundle.get("enacted_source_status") or "unknown")
@@ -5568,7 +5569,7 @@ def main(args) -> None:
         build_id="cli.evidence.fi",
     )
 
-    bundles: List[Dict] = []
+    bundles: list[dict] = []
     for statute_id in statute_ids:
         if command == "evidence":
             if jurisdiction == "uk":
@@ -5624,7 +5625,7 @@ def main(args) -> None:
             print(f"Saved: {saved}")
 
     if json_output:
-        payload: Dict | List[Dict]
+        payload: dict | list[dict]
         payload = bundles[0] if len(bundles) == 1 else bundles
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return

@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
 from functools import lru_cache
-from typing import TYPE_CHECKING, List, Optional, cast
+from typing import TYPE_CHECKING, cast
 
 from lawvm.core.canonical_intent import Move
 from lawvm.core.recovery_kind import RecoveryKind
@@ -557,11 +557,11 @@ def _prefer_unique_substantive_section_path_over_placeholder(
 
 
 def _snapshot_op_source(
-    group_rops: List[ResolvedOp],
+    group_rops: list[ResolvedOp],
     amendment_id: str,
     source_title: str,
-    source_issue_date: Optional[dt.date],
-    source_effective_date: Optional[dt.date],
+    source_issue_date: dt.date | None,
+    source_effective_date: dt.date | None,
 ) -> OperationSource:
     for rop in group_rops:
         source = rop.resolved_op_source
@@ -603,7 +603,7 @@ def _op_source_for_merge_base(op: AmendmentOp | ResolvedOp) -> OperationSource |
 
 
 def _base_provision_index_for_replay_history(
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     base_ir: IRNode | None,
 ) -> LabelIndex | None:
     if base_ir is None:
@@ -627,7 +627,7 @@ def _base_provision_index_for_replay_history(
 
 
 def _base_target_exists_for_replay_history(
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     base_ir: IRNode | None,
     target_path: Path,
 ) -> bool:
@@ -659,7 +659,7 @@ def _base_target_exists_for_replay_history(
 
 
 def _base_node_cache_for_replay_history(
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     base_ir: IRNode | None,
     cache_attr: str,
 ) -> dict[Path, IRNode | None] | None:
@@ -765,7 +765,7 @@ def _subsection_node_from_base_ir(
 def _prior_paragraph_labels_for_subsection_paths(
     *,
     child_paths: set[Path],
-    replay_history_ops: List[_LegalOperation],
+    replay_history_ops: list[_LegalOperation],
     base_ir: IRNode | None,
     before_effective: str,
     subsection_node_cache: dict[Path, IRNode | None] | None = None,
@@ -857,7 +857,7 @@ def _prior_paragraph_labels_for_subsection_paths(
 
 def _add_prior_paragraph_label_events_to_index(
     events_by_parent_path: dict[Path, list[_ParagraphLabelEvent]],
-    replay_history_ops: List[_LegalOperation],
+    replay_history_ops: list[_LegalOperation],
     *,
     start: int,
     stop: int,
@@ -907,7 +907,7 @@ def _section_snapshot_identity(path: Path) -> SectionSnapshotIdentity:
 
 
 def _snapshot_section_los_for_identity(
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     target_identity: SectionSnapshotIdentity,
 ) -> list[_LegalOperation]:
     """Return all snapshot_section_ LOs matching *target_identity*, in order.
@@ -949,7 +949,7 @@ def _snapshot_section_los_for_identity(
 
 def _add_section_snapshots_to_index(
     idx: dict[SectionSnapshotIdentity, list[int]],
-    replay_history_ops: List[_LegalOperation],
+    replay_history_ops: list[_LegalOperation],
     *,
     start: int,
     stop: int,
@@ -1032,7 +1032,7 @@ def _is_committed_exact_subsection_history_row(
 def _prior_non_temporary_section_snapshot_payload(
     *,
     section_path: Path,
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     current_effective: str,
     base_ir: IRNode | None,
     section_node_cache: dict[Path, IRNode | None] | None = None,
@@ -1079,7 +1079,7 @@ def _prior_non_temporary_section_snapshot_payload(
 def _latest_section_snapshot_payload(
     *,
     section_path: Path,
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
 ) -> _LegalOperation | None:
     if replay_history_ops is None:
         return None
@@ -1091,7 +1091,7 @@ def _latest_section_snapshot_payload(
 def _previous_section_snapshot_payload(
     *,
     section_path: Path,
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
 ) -> _LegalOperation | None:
     if replay_history_ops is None:
         return None
@@ -1104,10 +1104,10 @@ def _expired_temporary_section_merge_base(
     *,
     op: AmendmentOp | ResolvedOp,
     section_path: Path,
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     base_ir: IRNode | None,
     current_live_section: IRNode | None = None,
-    source_pathologies_out: Optional[list["SourcePathology"]] = None,
+    source_pathologies_out: list["SourcePathology"] | None = None,
 ) -> IRNode | None:
     """Return a safer structural merge base for expired temporary section state.
 
@@ -1177,7 +1177,7 @@ def _expired_temporary_section_merge_base_rebase_info(
     *,
     op: AmendmentOp | ResolvedOp,
     section_path: Path,
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
     current_live_section: IRNode | None = None,
 ) -> tuple[str | None, str | None]:
     """Classify whether the temporary merge-base fallback rebased to a safe live snapshot."""
@@ -1215,8 +1215,8 @@ def _expired_temporary_subsection_slot_can_be_consumed(
     op: AmendmentOp | ResolvedOp,
     section_path: Path,
     subsection_label: str,
-    replay_history_ops: List[_LegalOperation] | None,
-    source_pathologies_out: Optional[list["SourcePathology"]] = None,
+    replay_history_ops: list[_LegalOperation] | None,
+    source_pathologies_out: list["SourcePathology"] | None = None,
 ) -> bool:
     """Return whether a permanent INSERT may replace an expired temp slot.
 
@@ -1311,7 +1311,7 @@ def assess_exact_expired_temporary_subsection_slot(
     section_path: Path,
     subsection_label: str,
     live_destination: IRNode,
-    replay_history_ops: List[_LegalOperation] | None,
+    replay_history_ops: list[_LegalOperation] | None,
 ) -> ExactExpiredSubsectionSlotAssessment:
     """Prove an occupied terminal relabel destination from typed replay history.
 
@@ -1469,7 +1469,7 @@ def _snapshot_path_tuple_for_dedup(value: object) -> tuple[object, ...]:
 
 def _append_snapshot_child_origin_unresolved_pathology(
     *,
-    source_pathologies_out: Optional[list["SourcePathology"]],
+    source_pathologies_out: list["SourcePathology"] | None,
     source_statute: str,
     target_path: Path,
     snapshot: _LegalOperation,
@@ -1566,7 +1566,7 @@ def _append_snapshot_child_origin_unresolved_pathology(
     source_pathologies_out.append(pathology)
 
 
-def _resolved_destination_path_for_rop(rop: ResolvedOp) -> Optional[Path]:
+def _resolved_destination_path_for_rop(rop: ResolvedOp) -> Path | None:
     """Best-effort full destination path for a renumbered late-waist op."""
     if not rop.is_renumber_action:
         return None
@@ -1654,7 +1654,7 @@ def _stamp_complete_snapshot_owner(payload: IRNode) -> IRNode:
     return payload
 
 
-def _is_rebased_sparse_subsection_surface_exact(payload: IRNode, group_rops: List[ResolvedOp]) -> bool:
+def _is_rebased_sparse_subsection_surface_exact(payload: IRNode, group_rops: list[ResolvedOp]) -> bool:
     """Return True when sparse omission alignment produced an exact section surface.
 
     Historical absorbed-moment cases can replace a first and final subsection
@@ -1740,7 +1740,7 @@ def _payload_contains_relative_target(payload: IRNode, relative_path: Path) -> b
 def _timeline_target_exists(
     target_path: Path,
     *,
-    replay_history_ops: List[_LegalOperation],
+    replay_history_ops: list[_LegalOperation],
     base_ir: IRNode | None,
     before_effective: str = "",
 ) -> bool:
@@ -1764,7 +1764,7 @@ def _timeline_target_exists(
 
 
 def _timeline_exact_target_exists_in_history(
-    replay_history_ops: List[_LegalOperation],
+    replay_history_ops: list[_LegalOperation],
     target_path: Path,
     *,
     before_effective: str = "",
@@ -1806,7 +1806,7 @@ def _timeline_exact_target_exists_in_history(
 
 
 def _latest_target_op_for_path(
-    replay_history_ops: List[_LegalOperation],
+    replay_history_ops: list[_LegalOperation],
     target_path: Path,
 ) -> _LegalOperation | None:
     if not isinstance(replay_history_ops, ReplayLegalOperationCaptureList):
@@ -1858,7 +1858,7 @@ def _record_payload_descendant_paths(
 
 
 def _timeline_payload_target_exists_in_history(
-    replay_history_ops: List[_LegalOperation],
+    replay_history_ops: list[_LegalOperation],
     target_path: Path,
     *,
     before_effective: str = "",
@@ -1913,8 +1913,8 @@ def _timeline_payload_target_exists_in_history(
 def _container_replace_prior_child_paths(
     *,
     container_path: Path,
-    base_container_payload: Optional[IRNode],
-    replay_history_ops: List[_LegalOperation],
+    base_container_payload: IRNode | None,
+    replay_history_ops: list[_LegalOperation],
     child_kind: IRNodeKind = IRNodeKind.SECTION,
 ) -> dict[str, Path]:
     """Collect live direct-child paths a container REPLACE may need to retire.
@@ -2030,16 +2030,16 @@ def _section_payload_is_missing_descendant_insert(payload: IRNode, group_rops: l
 def _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
     *,
     state: "ReplayState",
-    authorized_live_path: Optional[Path],
-    payload: Optional[IRNode],
+    authorized_live_path: Path | None,
+    payload: IRNode | None,
     payload_from_muutos_ir: bool,
     payload_is_complete_owner: bool,
     group_rops: list[ResolvedOp],
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    source_pathologies_out: Optional[list["SourcePathology"]],
+    source_pathologies_out: list["SourcePathology"] | None,
     source_statute: str,
-) -> tuple[Optional[IRNode], bool]:
+) -> tuple[IRNode | None, bool]:
     """Keep the dense replay fold when item/subsection ops own the mutation."""
     if (
         payload is None
@@ -2154,22 +2154,22 @@ def _emit_section_snapshot(
     state: "ReplayState",
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    target_part: Optional[str],
-    group_rops: List[ResolvedOp],
-    lo_ops_out: List[_LegalOperation],
+    target_chapter: str | None,
+    target_part: str | None,
+    group_rops: list[ResolvedOp],
+    lo_ops_out: list[_LegalOperation],
     amendment_id: str,
     source_title: str,
-    source_issue_date: Optional[dt.date],
-    source_effective_date: Optional[dt.date],
-    base_ir: Optional[IRNode] = None,
-    path_hint: Optional[Path] = None,
-    migration_ledger: Optional["MigrationLedger"] = None,
+    source_issue_date: dt.date | None,
+    source_effective_date: dt.date | None,
+    base_ir: IRNode | None = None,
+    path_hint: Path | None = None,
+    migration_ledger: "MigrationLedger" | None = None,
     standalone_section_targets: StandaloneSectionTargetsInput = None,
-    source_pathologies_out: Optional[List["SourcePathology"]] = None,
+    source_pathologies_out: list["SourcePathology"] | None = None,
     source_pathologies: tuple["SourcePathology", ...] = (),
-    findings_out: Optional[List[Finding]] = None,
-    replay_history_ops: Optional[List[_LegalOperation]] = None,
+    findings_out: list[Finding] | None = None,
+    replay_history_ops: list[_LegalOperation] | None = None,
 ) -> None:
     """Emit a snapshot using the caller's direct replay-history ledger."""
     candidate_ops_out = lo_ops_out
@@ -2314,7 +2314,7 @@ def _emit_section_snapshot(
     def _timeline_target_exists_for_snapshot(
         target_path: Path,
         *,
-        replay_history_ops: List[_LegalOperation],
+        replay_history_ops: list[_LegalOperation],
         base_ir: IRNode | None,
         before_effective: str = "",
     ) -> bool:
@@ -2355,8 +2355,8 @@ def _emit_section_snapshot(
             cache[len_key] = exists
         return exists
 
-    resolved_path: Optional[Path] = None
-    payload: Optional[IRNode] = None
+    resolved_path: Path | None = None
+    payload: IRNode | None = None
     payload_from_muutos_ir = False
     complete_payload_is_live_fold = False
 
@@ -2381,7 +2381,7 @@ def _emit_section_snapshot(
     snapshot_not_before = source_effective_date.isoformat() if source_effective_date is not None else ""
     payload_is_complete_owner = False
 
-    def _project_snapshot_path(path: Optional[Path]) -> Optional[Path]:
+    def _project_snapshot_path(path: Path | None) -> Path | None:
         if not path:
             return path
         if migration_ledger is not None:
@@ -2420,7 +2420,7 @@ def _emit_section_snapshot(
                 labels.append(label)
         return labels
 
-    def _unique_global_section_path(label: str) -> Optional[Path]:
+    def _unique_global_section_path(label: str) -> Path | None:
         idx = state.provision_index
         raw_path = _tops.find(state.ir, "section", label, label_index=idx)
         if raw_path is None:
@@ -2430,7 +2430,7 @@ def _emit_section_snapshot(
             return None
         return _tops._as_path(raw_path)
 
-    def _unique_authorized_live_section_path() -> Optional[Path]:
+    def _unique_authorized_live_section_path() -> Path | None:
         """Resolve the exact live tree path without dropping typed scope.
 
         Timeline addresses may omit publisher wrappers such as ``hcontainer``.
@@ -2501,7 +2501,7 @@ def _emit_section_snapshot(
         ]
         return scoped[0] if len(scoped) == 1 else None
 
-    def _group_payload_kind() -> Optional[str]:
+    def _group_payload_kind() -> str | None:
         return target_unit_kind if target_unit_kind in {"section", "chapter", "part"} else None
 
     def _whole_target_repeal() -> bool:
@@ -2523,7 +2523,7 @@ def _emit_section_snapshot(
             return False
         return any(rop.is_repeal_action and rop.targets_subsection_only() for rop in group_rops)
 
-    def _complete_whole_section_source_payload() -> Optional[IRNode]:
+    def _complete_whole_section_source_payload() -> IRNode | None:
         """Return the source-owned section payload for exact whole-section snapshots.
 
         Snapshot emission normally observes post-apply replay state.  If the
@@ -2727,7 +2727,7 @@ def _emit_section_snapshot(
             return IRNodeKind.CHAPTER
         return None
 
-    def _complete_whole_container_source_child_labels() -> Optional[set[str]]:
+    def _complete_whole_container_source_child_labels() -> set[str] | None:
         """Return the authoritative child-label set of a complete container replace.
 
         A whole-container REPLACE whose source payload owns its full child surface
@@ -2779,10 +2779,10 @@ def _emit_section_snapshot(
 
     def _container_replace_orphan_child_labels(
         *,
-        authoritative_child_labels: Optional[set[str]],
+        authoritative_child_labels: set[str] | None,
         payload: IRNode,
         container_path: Path,
-        base_container_payload: Optional[IRNode],
+        base_container_payload: IRNode | None,
         action: StructuralAction,
     ) -> set[str]:
         """Return the post-apply direct children this container REPLACE retires.
@@ -2846,10 +2846,10 @@ def _emit_section_snapshot(
 
     def _whole_chapter_replace_is_sparse(
         *,
-        effective_labels: Optional[set[str]],
+        effective_labels: set[str] | None,
         payload: IRNode,
         container_path: Path,
-        base_container_payload: Optional[IRNode],
+        base_container_payload: IRNode | None,
     ) -> bool:
         """Whether this chapter REPLACE is a sparse/fragmentary amendment.
 
@@ -4447,10 +4447,10 @@ def _emit_section_snapshot(
             and all(rop.is_insert_action for rop in group_rops)
         )
 
-    def _find_normalized_container_path_in_tree(tree: IRNode, kind_name: str) -> Optional[Path]:
+    def _find_normalized_container_path_in_tree(tree: IRNode, kind_name: str) -> Path | None:
         kind_enum = _container_kind_for_name(kind_name)
 
-        def _search(node: IRNode, prefix: Path) -> Optional[Path]:
+        def _search(node: IRNode, prefix: Path) -> Path | None:
             for child in node.children:
                 child_path = prefix + ((_kind_str(child.kind), child.label or ""),)
                 kind_matches = (
@@ -4468,7 +4468,7 @@ def _emit_section_snapshot(
 
         return _search(tree, ())
 
-    def _lookup_container_path_in_tree(tree: IRNode, kind_name: str) -> Optional[Path]:
+    def _lookup_container_path_in_tree(tree: IRNode, kind_name: str) -> Path | None:
         label_index = (
             base_provision_index
             if tree is base_ir
@@ -4482,9 +4482,9 @@ def _emit_section_snapshot(
                 return _tops._as_path(raw_path)
         return _find_normalized_container_path_in_tree(tree, kind_name)
 
-    base_resolved_path_cache: tuple[bool, Optional[Path]] = (False, None)
+    base_resolved_path_cache: tuple[bool, Path | None] = (False, None)
 
-    def _base_resolved_path() -> Optional[Path]:
+    def _base_resolved_path() -> Path | None:
         nonlocal base_resolved_path_cache
         if base_resolved_path_cache[0]:
             return base_resolved_path_cache[1]
@@ -4552,7 +4552,7 @@ def _emit_section_snapshot(
         )
         return base_resolved_path_cache[1]
 
-    def _base_section_payload_for_complete_replacement() -> Optional[IRNode]:
+    def _base_section_payload_for_complete_replacement() -> IRNode | None:
         if base_ir is None or target_unit_kind != "section":
             return None
         if base_provision_index is None:
@@ -4572,7 +4572,7 @@ def _emit_section_snapshot(
             unique_base_node if unique_base_node is not None and unique_base_node.kind is IRNodeKind.SECTION else None
         )
 
-    def _latest_scoped_section_snapshot_path() -> Optional[Path]:
+    def _latest_scoped_section_snapshot_path() -> Path | None:
         if target_unit_kind != "section" or not target_chapter:
             return None
         candidates: list[Path] = []
@@ -4598,7 +4598,7 @@ def _emit_section_snapshot(
         candidate_parts = {next((label for kind, label in candidate if kind == "part"), "") for candidate in candidates}
         return candidates[0] if len(candidate_parts) == 1 else None
 
-    def _unique_prior_section_snapshot_path() -> Optional[Path]:
+    def _unique_prior_section_snapshot_path() -> Path | None:
         if target_unit_kind != "section" or target_chapter or target_part:
             return None
         if not _group_has_descendant_scoped_snapshot_mutations(group_rops):
@@ -4618,7 +4618,7 @@ def _emit_section_snapshot(
             return None
         return candidates[0]
 
-    def _base_container_payload() -> Optional[IRNode]:
+    def _base_container_payload() -> IRNode | None:
         if base_ir is None or target_unit_kind not in {"chapter", "part"}:
             return None
         kind_name = "chapter" if target_unit_kind == "chapter" else "part"
@@ -4627,7 +4627,7 @@ def _emit_section_snapshot(
             return None
         return _tops.resolve(base_ir, raw_path)
 
-    def _current_container_payload() -> Optional[IRNode]:
+    def _current_container_payload() -> IRNode | None:
         if target_unit_kind not in {"chapter", "part"}:
             return None
         kind_name = "chapter" if target_unit_kind == "chapter" else "part"
@@ -6425,10 +6425,10 @@ def _valid_target_group_path_hint(
     state: "ReplayState",
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    target_part: Optional[str],
-    path_hint: Optional[Path],
-) -> Optional[Path]:
+    target_chapter: str | None,
+    target_part: str | None,
+    path_hint: Path | None,
+) -> Path | None:
     if not path_hint:
         return None
     node = _tops.resolve(state.ir, path_hint)
@@ -6466,10 +6466,10 @@ def _valid_target_path_hint(
     *,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    target_part: Optional[str],
-    path_hint: Optional[Path],
-) -> Optional[Path]:
+    target_chapter: str | None,
+    target_part: str | None,
+    path_hint: Path | None,
+) -> Path | None:
     return _valid_target_group_path_hint(
         state=state,
         target_unit_kind=target_unit_kind,
@@ -6502,7 +6502,7 @@ def _with_replaced_provision_subtree_index(
     )
 
 
-def _same_norm_label(lhs: Optional[str], rhs: Optional[str]) -> bool:
+def _same_norm_label(lhs: str | None, rhs: str | None) -> bool:
     return bool(lhs) and bool(rhs) and normalized_label_key(lhs) == normalized_label_key(rhs)
 
 
@@ -6576,7 +6576,7 @@ def _resolve_parallel_container_path(
 
 
 def _find_insert_parent_path(
-    master_ir: IRNode, chapter_label: Optional[str], label_index: Optional[_tops.LabelIndex] = None
+    master_ir: IRNode, chapter_label: str | None, label_index: _tops.LabelIndex | None = None
 ) -> Path:
     """Find the parent path for inserting a section or container."""
     if chapter_label:
@@ -6610,7 +6610,7 @@ def _find_insert_parent_path(
     return _tops._as_path(pp) if pp else ()
 
 
-def _find_chapter_insert_parent_path(master_ir: IRNode, chapter_label: str, part_hint: Optional[str] = None) -> Path:
+def _find_chapter_insert_parent_path(master_ir: IRNode, chapter_label: str, part_hint: str | None = None) -> Path:
     """Find the parent path for inserting a new chapter in a part-structured statute.
 
     ``part_hint``, when provided, is the source-local target part label as
@@ -6641,12 +6641,12 @@ def _find_chapter_insert_parent_path(master_ir: IRNode, chapter_label: str, part
         return _tops._as_path(fam_path[:-1])
 
     new_key = default_label_sort_key(chapter_label)
-    best_part_path: Optional[Path] = None
+    best_part_path: Path | None = None
     best_chapter_key = (-1, "", 0)
 
     # Track first part (by lowest chapter key) for fallback when new chapter
     # is lower than all existing chapters.
-    first_part_path: Optional[Path] = None
+    first_part_path: Path | None = None
     first_part_min_key = (999999, "", 0)
 
     for part in parts:
@@ -6676,8 +6676,8 @@ def _find_chapter_insert_parent_path(master_ir: IRNode, chapter_label: str, part
 
 
 def _build_subsection_override_map(
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
 ) -> "SubsectionSlotMap":
     """DEPRECATED: backward-compat wrapper. No production callers remain."""
     from lawvm.finland.payload_normalize import _build_subsection_override_map as _impl
@@ -6686,8 +6686,8 @@ def _build_subsection_override_map(
 
 
 def _build_subsection_slot_assignment(
-    muutos_ir: Optional[IRNode],
-    group_ops: List[AmendmentOp],
+    muutos_ir: IRNode | None,
+    group_ops: list[AmendmentOp],
 ):
     """Backward-compat wrapper for the typed payload-normalization assignment builder."""
     from lawvm.finland.payload_normalize import _build_subsection_slot_assignment as _impl

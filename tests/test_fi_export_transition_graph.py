@@ -10,7 +10,7 @@ statute when the corpus is available (skipped otherwise).
 """
 
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 import copy
 import json
@@ -18,7 +18,8 @@ import os
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Sequence, cast
+from typing import Any, cast
+from collections.abc import Sequence
 
 import pytest
 
@@ -57,7 +58,7 @@ def _section(label: str, text: str) -> IRNode:
     )
 
 
-def _body(children: List[IRNode]) -> IRNode:
+def _body(children: list[IRNode]) -> IRNode:
     return IRNode(kind=IRNodeKind.BODY, children=tuple(children))
 
 
@@ -65,7 +66,7 @@ def _body(children: List[IRNode]) -> IRNode:
 #   D1 2010-01-01: sections 1,2 (originals)
 #   D2 2015-01-01: section 2 amended; section 3 inserted (temporary, expires D3)
 #   D3 2020-01-01: section 3 expires/reverts (gone); section 1 unchanged
-_TREES_BY_DATE: Dict[str, IRNode] = {
+_TREES_BY_DATE: dict[str, IRNode] = {
     "2010-01-01": _body([_section("1", "alpha"), _section("2", "beta")]),
     "2015-01-01": _body(
         [_section("1", "alpha"), _section("2", "beta-amended"), _section("3", "temp")]
@@ -90,7 +91,7 @@ def _subsection(label: str, text: str) -> IRNode:
     )
 
 
-def _section_with_subs(label: str, subs: List[IRNode]) -> IRNode:
+def _section_with_subs(label: str, subs: list[IRNode]) -> IRNode:
     return IRNode(
         kind=IRNodeKind.SECTION,
         label=label,
@@ -102,7 +103,7 @@ def _section_with_subs(label: str, subs: List[IRNode]) -> IRNode:
     )
 
 
-def _chapter(label: str, sections: List[IRNode]) -> IRNode:
+def _chapter(label: str, sections: list[IRNode]) -> IRNode:
     return IRNode(
         kind=IRNodeKind.CHAPTER,
         label=label,
@@ -137,7 +138,7 @@ def _deep_tree(s1_sub2_text: str, s2_present: bool) -> IRNode:
 # chapter:1/section:2 is removed at D3. A correct subsection-granular diff emits
 # exactly one transition at chapter:1/section:1/subsection:2 (D2) and one
 # delete at chapter:1/section:2/subsection:1 (D3) — never whole-chapter churn.
-_DEEP_TREES_BY_DATE: Dict[str, IRNode] = {
+_DEEP_TREES_BY_DATE: dict[str, IRNode] = {
     "2011-01-01": _deep_tree("v1", True),
     "2016-01-01": _deep_tree("v2", True),
     "2021-01-01": _deep_tree("v2", False),
@@ -569,7 +570,7 @@ def _fold_hash_checks_checkpoints(db_path: Path) -> None:
     # transition-graph.v1 hash-checked rows are folded from an empty covering
     # state. The explicit ``initial_state`` table is a history/localization
     # baseline and is intentionally not mixed into this fold.
-    live: Dict[str, str] = {}
+    live: dict[str, str] = {}
     ti = 0
     for date, expected_hash in checkpoints:
         while ti < len(transitions) and transitions[ti][1] == date:

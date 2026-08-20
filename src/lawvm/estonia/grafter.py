@@ -37,7 +37,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, List, Literal, Optional, Sequence, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
+from collections.abc import Sequence
 import xml.etree.ElementTree as ET
 
 if TYPE_CHECKING:
@@ -494,12 +495,12 @@ def _has_section_ref(text: str) -> bool:
     return _tr_old_format_has_section_ref(text)
 
 
-def _section_from_ops(ops: List[LegalOperation]) -> Optional[str]:
+def _section_from_ops(ops: list[LegalOperation]) -> str | None:
     """Return the section label from the first op that has one, else None."""
     return _tr_old_format_section_from_ops(ops)
 
 
-def _section_from_header_text(header_text: str) -> Optional[str]:
+def _section_from_header_text(header_text: str) -> str | None:
     """Extract an initial target section label from an old-format section header."""
     return _tr_old_format_section_from_header_text(header_text)
 
@@ -749,8 +750,8 @@ def parse_ee_amendment_ops(
     target_title: str = "",
     ref_effective: str = "",
     has_earlier_same_act_slice: bool = False,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-) -> List[LegalOperation]:
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> list[LegalOperation]:
     """Parse an amendment XML document → List[LegalOperation].
 
     Handles two schemas:
@@ -832,8 +833,8 @@ def _parse_ee_amendment_ops_body(
     target_title: str,
     ref_effective: str,
     has_earlier_same_act_slice: bool,
-    adjudications_out: Optional[list[CompileAdjudication]],
-) -> List[LegalOperation]:
+    adjudications_out: list[CompileAdjudication] | None,
+) -> list[LegalOperation]:
     """Body of :func:`parse_ee_amendment_ops` (raw-source context already set)."""
     generic_minister_ops = _parse_generic_minister_rename_ops(
         xml_bytes,
@@ -883,7 +884,7 @@ def _parse_ee_amendment_ops_body(
             *_text_merge_signature(op),
         )
 
-    def _augment_global_text_replace_exclusions(ops: List[LegalOperation]) -> None:
+    def _augment_global_text_replace_exclusions(ops: list[LegalOperation]) -> None:
         def _normalize_paths(raw_paths: object) -> tuple[tuple[tuple[str, str], ...], ...]:
             if not isinstance(raw_paths, (list, tuple)):
                 return ()
@@ -1004,7 +1005,7 @@ def _parse_ee_amendment_ops_body(
                         )
                     )
 
-    def _compose_global_text_replaces_into_later_payloads(ops: List[LegalOperation]) -> List[LegalOperation]:
+    def _compose_global_text_replaces_into_later_payloads(ops: list[LegalOperation]) -> list[LegalOperation]:
         """Apply same-source statute-wide lexical replacements to later payload text.
 
         Estonian amendments can first say that a word is replaced throughout the
@@ -1297,10 +1298,10 @@ def _parse_ee_amendment_ops_body(
         return composed
 
     def _merge_frontloaded_ops(
-        leading_ops: List[LegalOperation],
-        parsed_ops: List[LegalOperation],
-    ) -> List[LegalOperation]:
-        combined: List[LegalOperation] = []
+        leading_ops: list[LegalOperation],
+        parsed_ops: list[LegalOperation],
+    ) -> list[LegalOperation]:
+        combined: list[LegalOperation] = []
         seen: set[tuple[object, ...]] = set()
         for op in [*leading_ops, *parsed_ops]:
             key = _op_merge_key(op)
@@ -1310,11 +1311,11 @@ def _parse_ee_amendment_ops_body(
             combined.append(op)
         return [replace(op, sequence=seq) for seq, op in enumerate(combined, start=1)]
 
-    def _substantive_op_count(ops: List[LegalOperation]) -> int:
+    def _substantive_op_count(ops: list[LegalOperation]) -> int:
         return sum(1 for op in ops if op.action is not StructuralAction.META)
 
-    def _mark_no_target_out_of_body_ops(ops: List[LegalOperation]) -> List[LegalOperation]:
-        updated: List[LegalOperation] = []
+    def _mark_no_target_out_of_body_ops(ops: list[LegalOperation]) -> list[LegalOperation]:
+        updated: list[LegalOperation] = []
         for op in ops:
             if op.target.path:
                 updated.append(op)
@@ -1362,9 +1363,9 @@ def _parse_ee_amendment_ops_body(
         return updated
 
     def _prefer_old_format_html_parser(
-        preambul_ops: List[LegalOperation],
-        old_format_ops: List[LegalOperation],
-    ) -> List[LegalOperation]:
+        preambul_ops: list[LegalOperation],
+        old_format_ops: list[LegalOperation],
+    ) -> list[LegalOperation]:
         """Prefer source-section old-format lowering over header-prefixed preambul recovery."""
         rule_id = "ee_old_format_html_section_preferred_over_preambul_plain_body"
         numbered_item_rule_id = "ee_old_format_numbered_items_preferred_over_preambul_recovery"
@@ -1676,7 +1677,7 @@ def _parse_cross_act_transitional_section_repeals(
     *,
     source_id: str,
     target_title: str,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Extract explicit transitional clauses repealing sections of the target act.
 
     Example source shape:
@@ -1693,7 +1694,7 @@ def _parse_cross_act_transitional_section_repeals(
     pattern = _ee_cross_act_repeal_re(target_title)
     if pattern is None:
         return []
-    ops: List[LegalOperation] = []
+    ops: list[LegalOperation] = []
     for match in pattern.finditer(text):
         labels_surface = match.group("labels").strip(" .;")
         if re.search(r"\bl[oõ]i(?:ge|ked|ke|kes|kest|gete)\b|\bpunkt(?:i|id|e)?\b", labels_surface, re.IGNORECASE):
@@ -1734,8 +1735,8 @@ def _parse_constitutional_review_ops(
     *,
     source_id: str,
     target_title: str,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-) -> List[LegalOperation]:
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> list[LegalOperation]:
     """Handle Riigikohus constitutional-review judgments that invalidate provisions."""
     return _tr_parse_constitutional_review_ops(
         xml_bytes,
@@ -1758,8 +1759,8 @@ def _parse_ee_inline_directive_via_synthetic_paragrahv(
     ns_str: str,
     target_title: str,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-) -> List[LegalOperation]:
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> list[LegalOperation]:
     """Last-resort fallback for amendment acts whose directive text lives in
     ``<sisuTekst>`` blocks directly under ``<sisu>`` without a ``<paragrahv>``
     structural wrapper.
@@ -1837,15 +1838,15 @@ def _parse_preambul_single_target_ops(
     source_id: str,
     ns_str: str,
     target_title: str,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-) -> List[LegalOperation]:
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> list[LegalOperation]:
     """Handle single-target amendment acts expressed as preambul + one content block."""
     def _parse_synthetic_preambul_target(
         synthetic_root: XmlElement,
         synthetic_source_id: str,
         synthetic_ns_str: str,
         synthetic_target_title: str,
-    ) -> List[LegalOperation]:
+    ) -> list[LegalOperation]:
         default_ops = _parse_muutmisseadus_ops(
             synthetic_root,
             synthetic_source_id,
@@ -1933,7 +1934,7 @@ def _parse_parenthesized_target_html_block_ops(
     root: XmlElement,
     source_id: str,
     target_title: str,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Recover flat HTML blocks whose top-level ``(N)`` slices target different acts."""
     if not target_title:
         return []
@@ -2091,7 +2092,7 @@ def _parse_generic_minister_rename_ops(
     *,
     source_id: str,
     target_title: str,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Materialize the 2014 all-laws minister-title substitution as global ops."""
     if not target_title:
         return []
@@ -2107,7 +2108,7 @@ def _parse_generic_minister_rename_ops(
         title="ministrite ametinimetuste asendamine",
         raw_text="ministrite ametinimetuste asendamine",
     )
-    ops: List[LegalOperation] = []
+    ops: list[LegalOperation] = []
     plural_payload = IRNode(
         kind=IRNodeKind.CONTENT,
         text="valdkondade eest vastutavad ministrid",
@@ -2164,7 +2165,7 @@ def _parse_generic_ministry_reorganization_ops(
     *,
     source_id: str,
     target_title: str,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Materialize generic ministry reorganization acts as global text-replace ops."""
     if not target_title:
         return []
@@ -2195,7 +2196,7 @@ def _parse_generic_ministry_reorganization_ops(
         title="ministeeriumide ja nende valitsemisalade ümberkorraldamine",
         raw_text="ministeeriumide ja nende valitsemisalade ümberkorraldamine",
     )
-    ops: List[LegalOperation] = []
+    ops: list[LegalOperation] = []
     for seq, (old_title, new_title) in enumerate(_GENERIC_MINISTRY_RENAMES, start=1):
         if old_title.lower() not in xml_lower or new_title.lower() not in xml_lower:
             continue
@@ -2355,8 +2356,8 @@ def _parse_muutmisseadus_ops(
     source_id: str,
     ns_str: str = "",
     target_title: str = "",
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-) -> List[LegalOperation]:
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> list[LegalOperation]:
     """Parse muutmisseadus/muutmismaarus schema amendment XML.
 
     When target_title is provided and this is an omnibus act (amending multiple
@@ -2394,7 +2395,7 @@ def _parse_muutmisseadus_ops(
 
 def _parse_muutmisseadus_plain_paragraph_item_ops(
     root: XmlElement, source_id: str, ns_str: str = "", target_title: str = ""
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Recover explicit new-format HTML amendment items written as plain <p>N)</p> paragraphs."""
     ns_str = ns_str or NS_AMEND
 
@@ -2450,7 +2451,7 @@ def _parse_muutmisseadus_plain_paragraph_item_ops(
 
 def _parse_flat_html_plain_paragraph_item_ops(
     root: XmlElement, source_id: str, target_title: str = ""
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Recover direct single-target amendment HTML written as plain <p>N)</p> items."""
     if not target_title:
         return []
@@ -2519,7 +2520,7 @@ def _parse_old_format_direct_title_unnumbered_text_replace_ops(
     root: XmlElement,
     source_id: str,
     target_title: str,
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Extract one-paragraph old-format text rewrites under an exact target header."""
     if not target_title:
         return []
@@ -2651,8 +2652,8 @@ def _parse_old_format_amendment_ops(
     target_title: str = "",
     ref_effective: str = "",
     has_earlier_same_act_slice: bool = False,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-) -> List[LegalOperation]:
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> list[LegalOperation]:
     """Parse tyviseadus-schema amendment acts (pre-~2009 format).
 
     These acts amend multiple statutes in a single document. The CDATA HTML
@@ -2675,7 +2676,7 @@ def _parse_old_format_amendment_ops(
         fallback_effective=ref_effective,
     )
 
-    def _parse_plaintext_old_format_sections() -> List[LegalOperation]:
+    def _parse_plaintext_old_format_sections() -> list[LegalOperation]:
         local_ns = _detect_ns(root)
         plain_blocks: list[str] = []
         for el in root.iter():
@@ -2987,7 +2988,7 @@ def _parse_old_format_amendment_ops(
             fallback_effective=ref_effective,
         )
 
-    def _parse_paragraph_scoped_old_format_html_sections() -> List[LegalOperation]:
+    def _parse_paragraph_scoped_old_format_html_sections() -> list[LegalOperation]:
         if not target_title:
             return []
 
@@ -3101,7 +3102,7 @@ def _parse_old_format_amendment_ops(
     # Extract all CDATA / HTMLKonteiner blocks. Some RT old-format sources put
     # the target section wrapper in a preceding tavatekst sibling and the actual
     # numbered amendment items in the following HTMLKonteiner.
-    html_blocks: List[str] = []
+    html_blocks: list[str] = []
     pending_intro_html = ""
     for el in root.iter():
         tag = el.tag.split("}")[-1] if "}" in el.tag else el.tag
@@ -3185,7 +3186,7 @@ _EE_REF_SLICE_OP_FILTER_RULE = "ee_ref_slice_operation_filtered"
 def _record_old_format_ref_slice_filtered_ops(
     ops: Sequence[LegalOperation],
     *,
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     target_section_labels: tuple[str, ...],
     ref_effective: str,
 ) -> None:
@@ -3639,11 +3640,11 @@ _EE_OLD_FORMAT_COMMENCEMENT_WHOLE_ACT_DEFAULT_RULE = "ee_old_format_commencement
 
 def _apply_old_format_commencement_effects(
     root: XmlElement,
-    ops: List[LegalOperation],
+    ops: list[LegalOperation],
     *,
     target_section_labels: tuple[str, ...] = (),
     fallback_effective: str = "",
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Stamp old-format item-local commencement dates onto tagged operations."""
     item_effects, section_effects, whole_act_effective = _extract_old_format_commencement_effects(
         root,
@@ -3758,10 +3759,10 @@ def _extract_new_format_default_slice_ownership(
 
 def _apply_new_format_default_slice_effects(
     root: XmlElement,
-    ops: List[LegalOperation],
+    ops: list[LegalOperation],
     *,
     fallback_effective: str = "",
-) -> List[LegalOperation]:
+) -> list[LegalOperation]:
     """Assign new-format later-slice default ownership without mis-tagging general-order exceptions."""
     if not fallback_effective:
         return ops
@@ -3771,7 +3772,7 @@ def _apply_new_format_default_slice_effects(
     if not whole_act_effective and not general_order_items and not general_order_sections:
         return ops
 
-    def _stamp_empty_ops(effective: str) -> List[LegalOperation]:
+    def _stamp_empty_ops(effective: str) -> list[LegalOperation]:
         if not effective:
             return ops
         updated_ops: list[LegalOperation] = []
@@ -3839,7 +3840,7 @@ def _apply_new_format_default_slice_effects(
 # ---------------------------------------------------------------------------
 
 
-def _parse_section_blocks(content: str) -> List[IRNode]:
+def _parse_section_blocks(content: str) -> list[IRNode]:
     """Parse section blocks from content into a list of section IRNodes.
 
     Helper shared by _parse_chapter_payload for both chapter-level and
@@ -3853,7 +3854,7 @@ def _parse_section_blocks(content: str) -> List[IRNode]:
         r"(?=§\s*\d[\d\s]*\.\s*(?:[A-ZÕÄÖÜ0-9„«(]))",
         content,
     )
-    section_nodes: List[IRNode] = []
+    section_nodes: list[IRNode] = []
     for block in sect_blocks:
         block = block.strip()
         if not block or not block.startswith("§"):
@@ -3951,7 +3952,7 @@ def _parse_chapter_payload(content: str, chapter_label: str) -> IRNode:
     if re.search(div_pattern, content):
         # Split on division boundaries
         div_blocks = re.split(div_pattern, content)
-        children: List[IRNode] = []
+        children: list[IRNode] = []
         for dblock in div_blocks:
             dblock = dblock.strip()
             m_div = re.match(r"^(\d+)[.]\s*jagu\s+(.*?)(?=§\s*\d|$)", dblock, re.DOTALL)
@@ -4057,7 +4058,7 @@ def _parse_section_payload(text: str, kind: IRNodeKind = IRNodeKind.SECTION) -> 
     title_part = _strip_rt_editorial_parentheticals(title_part.replace("\x01", "").strip())
 
     # Build children from subsection parts
-    children: List[IRNode] = []
+    children: list[IRNode] = []
     for sp in subsection_parts:
         m = re.match(r"\(\s*(\d{1,3}(?:[\s_]\d{1,3})?)\s*\)\s*(.*)", sp, re.DOTALL)
         if m:
@@ -4278,7 +4279,7 @@ _EE_COMPOSE_GLOBAL_TEXT_REPLACE_EMPTY_OLD_SURFACE_RULE = (
 
 
 def _emit_compose_global_text_replace_empty_old_surface_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     op: LegalOperation,
     rewrite_old_surface: str,
@@ -4326,9 +4327,9 @@ def _emit_compose_global_text_replace_empty_old_surface_adjudication(
 
 
 def _emit_unrecognized_source_shape_if_zero_ops(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
-    parsed_ops: List[LegalOperation],
+    parsed_ops: list[LegalOperation],
     xml_bytes: bytes,
     root: Any,
     source_id: str,
@@ -4442,7 +4443,7 @@ def _ee_remove_omitted_inserted_item_labels_from_replace_range(
     parent_path: tree_ops.Path,
     payload: IRNode | None,
     op: LegalOperation,
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
 ) -> IRNode:
     """Remove live inserted item labels covered by an explicit plural replacement range."""
     if payload is None:
@@ -5305,7 +5306,7 @@ def _ee_global_text_replace(
                 replaced = re.sub(r"  +", " ", replaced)
                 replaced = re.sub(r" +([.,;:!?)])", r"\1", replaced)
                 replaced = re.sub(r",\s*,", ",", replaced)
-                new_text: Optional[str] = replaced.strip()
+                new_text: str | None = replaced.strip()
             else:
                 new_text = node.text
         else:
@@ -6341,7 +6342,7 @@ def _adjust_insert_subsection_label_for_repealed_ranges(parent: IRNode, label: s
     return label
 
 
-def _ee_resolve_full_path(body: IRNode, path: tree_ops.Path) -> Optional[tree_ops.Path]:
+def _ee_resolve_full_path(body: IRNode, path: tree_ops.Path) -> tree_ops.Path | None:
     """Resolve a (possibly flat) op path to a full path in the body tree.
 
     Estonian PEG ops emit flat paths like [('section', '29')] even when the
@@ -6438,7 +6439,7 @@ def _ee_resolve_full_path(body: IRNode, path: tree_ops.Path) -> Optional[tree_op
 def _ee_resolve_inline_item_singleton_subsection_path(
     body: IRNode,
     path: tree_ops.Path,
-) -> Optional[tree_ops.Path]:
+) -> tree_ops.Path | None:
     """Resolve ``section/item`` targets represented inline in a singleton subsection."""
     if len(path) != 2 or path[0][0] != "section" or path[1][0] != "item":
         return None
@@ -6461,7 +6462,7 @@ def _ee_resolve_unique_descendant_item_by_old_text(
     body: IRNode,
     path: tree_ops.Path,
     rewrite_spec: EETextRewriteSpec,
-) -> Optional[tree_ops.Path]:
+) -> tree_ops.Path | None:
     """Resolve ``section/item`` text rewrites to a unique descendant item witness."""
     if (
         len(path) != 2
@@ -6503,7 +6504,7 @@ def _ee_resolve_numbered_subsection_for_item_target_by_old_text(
     body: IRNode,
     path: tree_ops.Path,
     rewrite_spec: EETextRewriteSpec,
-) -> Optional[tree_ops.Path]:
+) -> tree_ops.Path | None:
     """Resolve ``section/item`` text rewrites to a same-number subsection witness."""
     if (
         len(path) != 2
@@ -6540,11 +6541,9 @@ def _ee_replace_inline_item_in_singleton_subsection(
     path: tree_ops.Path,
     payload: IRNode,
     op: LegalOperation,
-    adjudications_out: Optional[list[CompileAdjudication]],
-    declared_recovery_paths_out: Optional[list[tree_ops.Path]] = None,
-    declared_recovery_allowances_out: Optional[
-        list[DeclaredMutationAllowance]
-    ] = None,
+    adjudications_out: list[CompileAdjudication] | None,
+    declared_recovery_paths_out: list[tree_ops.Path] | None = None,
+    declared_recovery_allowances_out: list[DeclaredMutationAllowance] | None = None,
 ) -> IRNode:
     """Apply an explicit item replacement to an inline item list under subsection 1."""
     recovered_path = _ee_resolve_inline_item_singleton_subsection_path(body, path)
@@ -6609,7 +6608,7 @@ def _ee_replace_inline_item_in_singleton_subsection(
 def _ee_resolve_section_item_unique_descendant_path(
     body: IRNode,
     path: tree_ops.Path,
-) -> Optional[tree_ops.Path]:
+) -> tree_ops.Path | None:
     """Resolve ``section/item`` targets to a unique descendant item in that section."""
     if len(path) != 2 or path[0][0] != "section" or path[1][0] != "item":
         return None
@@ -6644,14 +6643,14 @@ def _ee_resolve_full_path_by_heading(
     path: tree_ops.Path,
     *,
     heading: str,
-) -> Optional[tree_ops.Path]:
+) -> tree_ops.Path | None:
     """Resolve duplicate-labeled containers by exact heading/title witness."""
     if not path or not heading:
         return None
     target_kind, target_label = path[-1]
     wanted_heading = _ee_normalize_heading_text(heading)
 
-    def _walk(node: IRNode, prefix: tree_ops.Path) -> Optional[tree_ops.Path]:
+    def _walk(node: IRNode, prefix: tree_ops.Path) -> tree_ops.Path | None:
         for child in node.children:
             if child.label is None:
                 child_path = prefix
@@ -6737,7 +6736,7 @@ def _ee_iter_section_parent_candidates(
     return candidates
 
 
-def _ee_resolve_parent_path(body: IRNode, path: tree_ops.Path) -> Optional[tree_ops.Path]:
+def _ee_resolve_parent_path(body: IRNode, path: tree_ops.Path) -> tree_ops.Path | None:
     """Resolve the parent path for an insert op.
 
     For a flat path like [('section', '29')] the parent is [] (body root),
@@ -6776,7 +6775,7 @@ def _ee_resolve_parent_path(body: IRNode, path: tree_ops.Path) -> Optional[tree_
             candidates = _ee_iter_section_parent_candidates(body)
 
             same_base_predecessors: list[tuple[int, tree_ops.Path]] = []
-            best_path: Optional[tree_ops.Path] = None
+            best_path: tree_ops.Path | None = None
             best_dist = float("inf")
             best_predecessor_rank = -2
 
@@ -6845,7 +6844,7 @@ def _ee_resolve_parent_path(body: IRNode, path: tree_ops.Path) -> Optional[tree_
 
             explicit_best = -1
             global_best_rank = -1
-            global_best_path: Optional[tree_ops.Path] = None
+            global_best_path: tree_ops.Path | None = None
             for sec_label, candidate_parent_path in _ee_iter_section_parent_candidates(body):
                 pred_rank = _predecessor_rank(sec_label)
                 if pred_rank < 0:
@@ -6942,7 +6941,7 @@ def _ee_resolved_boundary_prefixes(
     target_path = _address_to_path(op.target)
     prefixes: list[tree_ops.Path] = []
 
-    def _add(path: Optional[tree_ops.Path]) -> None:
+    def _add(path: tree_ops.Path | None) -> None:
         if path:
             prefixes.append(tuple(path))
 
@@ -6992,11 +6991,9 @@ def _ee_resolved_boundary_prefixes(
 def _ee_apply_op(
     body: IRNode,
     op: LegalOperation,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-    declared_recovery_paths_out: Optional[list[tree_ops.Path]] = None,
-    declared_recovery_allowances_out: Optional[
-        list[DeclaredMutationAllowance]
-    ] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
+    declared_recovery_paths_out: list[tree_ops.Path] | None = None,
+    declared_recovery_allowances_out: list[DeclaredMutationAllowance] | None = None,
 ) -> IRNode:
     """Apply one LegalOperation to the body IRNode, returning an updated tree.
 
@@ -7019,7 +7016,7 @@ def _ee_apply_op(
     """
 
     def _note_recovery_path(
-        recovered: Optional[tree_ops.Path], rule_id: str
+        recovered: tree_ops.Path | None, rule_id: str
     ) -> None:
         """Surface an intentional recovery retarget to the per-op boundary probe."""
         if declared_recovery_paths_out is not None and recovered:
@@ -7257,7 +7254,7 @@ def _ee_apply_op(
                             replaced = re.sub(r"  +", " ", replaced)
                             replaced = re.sub(r" +([.,;:!?)])", r"\1", replaced)
                             replaced = re.sub(r",\s*,", ",", replaced)
-                            new_text: Optional[str] = replaced.strip()
+                            new_text: str | None = replaced.strip()
                         else:
                             new_text = node.text
                     else:
@@ -9367,7 +9364,7 @@ def _ee_probe_op_mutation_boundary(
     after: IRNode,
     op: LegalOperation,
     op_id: str,
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     source_statute: str,
     declared_recovery_prefixes: Sequence[tree_ops.Path] = (),
 ) -> None:
@@ -9397,12 +9394,12 @@ def _ee_probe_op_mutation_boundary(
 
 
 def _append_ee_replay_adjudication(
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
     *,
     kind: str,
     message: str,
     op: LegalOperation,
-    detail: Optional[dict[str, Any]] = None,
+    detail: dict[str, Any] | None = None,
 ) -> None:
     """Append an Estonia replay adjudication when sink list is available."""
     if adjudications_out is None:
@@ -9439,7 +9436,7 @@ def _ee_relabel_duplicate_division_suffix_before_insert(
     *,
     insert_label: str,
     op: LegalOperation,
-    adjudications_out: Optional[list[CompileAdjudication]],
+    adjudications_out: list[CompileAdjudication] | None,
 ) -> IRNode:
     """Repair an old-format duplicate jagu run before a high-numbered insert.
 
@@ -9523,7 +9520,7 @@ def _ee_relabel_duplicate_division_suffix_before_insert(
     return tree_ops.replace_at(body, parent_path, new_parent)
 
 
-def _ee_section_snapshot_path(full_path: tree_ops.Path) -> Optional[tree_ops.Path]:
+def _ee_section_snapshot_path(full_path: tree_ops.Path) -> tree_ops.Path | None:
     """Return the section-level prefix of a fully-resolved op path.
 
     Given a full path like [('chapter','4'), ('section','29'), ('subsection','1')),
@@ -9581,7 +9578,7 @@ def _ee_text_replace_run_sort_key(op: LegalOperation) -> tuple[int, int, int, in
 
 def _ee_section_occupancy(
     op: LegalOperation, before_state: object, _after_state: object
-) -> Optional[OccupancyClass]:
+) -> OccupancyClass | None:
     """Resolve the before-occupancy of the whole SECTION slot an EE op targets (LS-03).
 
     The EE instantiation of the universal apply-seam ``occupancy_resolver`` hook
@@ -9663,7 +9660,7 @@ _EE_EXECUTION_AUTHORIZATION_RULE = "ee_amending_act_authorizes_apply"
 
 def _mint_ee_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Mint a typed ``ExecutionAuthorization`` from an EE op's amending-act identity.
 
     The authority an EE op carries is its source amending act: the act that
@@ -9717,7 +9714,7 @@ def _mint_ee_execution_authorization(
 
 def _ee_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """EE ``authorization_resolver``: read a minted proof, else mint from source.
 
     Prefers an ``ExecutionAuthorization`` already minted onto the op's
@@ -9758,7 +9755,7 @@ _EE_RECOVERED_SCOPE_CONFIDENCE_RUNGS: frozenset[str] = frozenset(
 )
 
 
-def _ee_op_provenance_acceptance(op: LegalOperation) -> Optional[OpAcceptance]:
+def _ee_op_provenance_acceptance(op: LegalOperation) -> OpAcceptance | None:
     """EE ``provenance_resolver``: the core-neutral AM-01 acceptance verdict.
 
     Reads EE's OWN derivation signal — the ``scope_confidence:<rung>`` tag in
@@ -9802,12 +9799,12 @@ def _ee_op_provenance_acceptance(op: LegalOperation) -> Optional[OpAcceptance]:
 
 def apply_ee_ops(
     statute: IRStatute,
-    ops: List[LegalOperation],
-    blame_map: Optional[dict[str, LegalOperation]] = None,
-    lo_ops_out: Optional[list[LegalOperation]] = None,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-    seam_observations_out: Optional[list[Finding]] = None,
-    write_receipts_out: Optional[list[WriteReceipt]] = None,
+    ops: list[LegalOperation],
+    blame_map: dict[str, LegalOperation] | None = None,
+    lo_ops_out: list[LegalOperation] | None = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
+    seam_observations_out: list[Finding] | None = None,
+    write_receipts_out: list[WriteReceipt] | None = None,
 ) -> IRStatute:
     """Apply LegalOperations to an Estonian IRStatute, returning an updated copy.
 
@@ -10438,7 +10435,7 @@ def apply_ee_ops(
             if action == "repeal":
                 # Node removed — find section-level ancestor that still exists.
                 # Walk up the op path to find the nearest surviving ancestor.
-                full_ancestor: Optional[tree_ops.Path] = None
+                full_ancestor: tree_ops.Path | None = None
                 for depth in range(len(op_target_path), 0, -1):
                     ancestor_path = _ee_resolve_full_path(body, tuple(op_target_path[:depth]))
                     if ancestor_path is not None:
@@ -10640,11 +10637,11 @@ def apply_ee_ops_conserved(
     statute: IRStatute,
     ops: list[LegalOperation] | tuple["LegalOperation", ...],
     *,
-    blame_map: Optional[dict[str, LegalOperation]] = None,
-    lo_ops_out: Optional[list[LegalOperation]] = None,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-    seam_observations_out: Optional[list[Finding]] = None,
-    write_receipts_out: Optional[list[WriteReceipt]] = None,
+    blame_map: dict[str, LegalOperation] | None = None,
+    lo_ops_out: list[LegalOperation] | None = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
+    seam_observations_out: list[Finding] | None = None,
+    write_receipts_out: list[WriteReceipt] | None = None,
 ) -> EEApplyResult:
     """Apply an Estonia op set with a typed conservation receipt (§1.8).
 

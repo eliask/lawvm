@@ -42,9 +42,10 @@ import json
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Mapping, Optional, Tuple
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.finland.he_branch_parser import (
     HEParseStatus,
@@ -115,12 +116,12 @@ def project_he_branch_ops(
     *,
     farchive_path: str = _DEFAULT_FARCHIVE,
     data_dir: str = _DEFAULT_DATA_DIR,
-    limit: Optional[int] = None,
-    year_range: Optional[Tuple[int, int]] = None,
+    limit: int | None = None,
+    year_range: tuple[int, int] | None = None,
     strict: bool = False,
     verbose: bool = False,
     dry_run: bool = False,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
 ) -> HEBranchProjectionRun:
     """Build fi_he_branch_ops.parquet from fi_government_proposal.farchive.
 
@@ -159,7 +160,7 @@ def project_he_branch_ops(
         sys.exit(1)
     Farchive = farchive_mod.Farchive
 
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     run = HEBranchProjectionRun(
         farchive_path=farchive_path,
         data_dir=data_dir,
@@ -234,7 +235,7 @@ def project_he_branch_ops(
         # Read blob from farchive. The farchive API exposes raw bytes via
         # get(locator); span metadata (if any) lives on the resolved StateSpan's
         # last_metadata. (Older resolve()/read(span)/meta(span) API is gone.)
-        blob: Optional[bytes] = None
+        blob: bytes | None = None
         metadata: dict[str, Any] = {}
         try:
             blob = farchive.get(loc)
@@ -329,7 +330,7 @@ def _write_parquet(
     rows: list[dict[str, Any]],
     *,
     data_dir: str,
-    compile_metadata: Optional[Any] = None,
+    compile_metadata: Any | None = None,
 ) -> None:
     """Write rows to fi_he_branch_ops.parquet under data_dir."""
     pa = importlib.import_module("pyarrow")
@@ -387,9 +388,9 @@ def main(args: object) -> None:
     farchive_path = str(getattr(args, "farchive", None) or _DEFAULT_FARCHIVE)
     data_dir = str(getattr(args, "data_dir", None) or _DEFAULT_DATA_DIR)
     limit_raw = getattr(args, "limit", None)
-    limit: Optional[int] = int(limit_raw) if limit_raw is not None else None
-    year_range_raw: Optional[str] = getattr(args, "year_range", None)
-    year_range: Optional[Tuple[int, int]] = None
+    limit: int | None = int(limit_raw) if limit_raw is not None else None
+    year_range_raw: str | None = getattr(args, "year_range", None)
+    year_range: tuple[int, int] | None = None
     if year_range_raw:
         parts = year_range_raw.split(":")
         if len(parts) == 2:

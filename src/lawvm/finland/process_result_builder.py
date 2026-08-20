@@ -9,7 +9,8 @@ projected as registered findings.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.source_read_result import SourceReadResult
@@ -151,14 +152,14 @@ class ProcessSignalBuffers:
 class ProcessCompatSinks:
     """Legacy process out-parameter sinks retained for CLI/test compatibility."""
 
-    failed_ops_out: Optional[List[FailedOp]]
-    source_pathologies_out: Optional[List[SourcePathology]]
-    elaboration_observations_out: Optional[List[dict[str, object]]]
-    sparse_slot_bindings_out: Optional[List[dict[str, object]]]
-    sparse_leftovers_out: Optional[List[dict[str, object]]]
-    commencement_expiry_overrides_out: Optional[List[EffectLifecycleOverride]]
-    mutation_events_out: Optional[List[ApplyMutationEvent]]
-    mutation_invariant_reports_out: Optional[List[ApplyMutationInvariantReport]]
+    failed_ops_out: list[FailedOp] | None
+    source_pathologies_out: list[SourcePathology] | None
+    elaboration_observations_out: list[dict[str, object]] | None
+    sparse_slot_bindings_out: list[dict[str, object]] | None
+    sparse_leftovers_out: list[dict[str, object]] | None
+    commencement_expiry_overrides_out: list[EffectLifecycleOverride] | None
+    mutation_events_out: list[ApplyMutationEvent] | None
+    mutation_invariant_reports_out: list[ApplyMutationInvariantReport] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,25 +170,25 @@ class ProcessAmendmentSinks:
     smaller PhaseResult-projection subset used by ``ProcessResultBuilder``.
     """
 
-    compiled_ops_out: Optional[List[dict[str, object]]] = None
-    lo_ops_out: Optional[List[LegalOperation]] = None
-    failed_ops_out: Optional[List[FailedOp]] = None
-    source_pathologies_out: Optional[List[SourcePathology]] = None
-    elaboration_observations_out: Optional[List[dict[str, object]]] = None
-    sparse_slot_bindings_out: Optional[List[dict[str, object]]] = None
-    sparse_leftovers_out: Optional[List[dict[str, object]]] = None
-    regex_recognition_coverage_out: Optional[List[RegexRecognitionCoverage]] = None
-    commencement_expiry_overrides_out: Optional[List[EffectLifecycleOverride]] = None
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None
-    mutation_invariant_reports_out: Optional[List[ApplyMutationInvariantReport]] = None
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None
-    write_receipts_out: Optional[List[WriteReceipt]] = None
-    migration_events_out: Optional[List[MigrationEvent]] = None
+    compiled_ops_out: list[dict[str, object]] | None = None
+    lo_ops_out: list[LegalOperation] | None = None
+    failed_ops_out: list[FailedOp] | None = None
+    source_pathologies_out: list[SourcePathology] | None = None
+    elaboration_observations_out: list[dict[str, object]] | None = None
+    sparse_slot_bindings_out: list[dict[str, object]] | None = None
+    sparse_leftovers_out: list[dict[str, object]] | None = None
+    regex_recognition_coverage_out: list[RegexRecognitionCoverage] | None = None
+    commencement_expiry_overrides_out: list[EffectLifecycleOverride] | None = None
+    mutation_events_out: list[ApplyMutationEvent] | None = None
+    mutation_invariant_reports_out: list[ApplyMutationInvariantReport] | None = None
+    write_audits_out: list[ObservedWriteAudit] | None = None
+    write_receipts_out: list[WriteReceipt] | None = None
+    migration_events_out: list[MigrationEvent] | None = None
     # Shared replay-owned temporal stream.  A later amendment may rewrite the
     # expiry of an earlier source operation; the postprocessor updates this
     # mutable stream in the same transaction as the historical operation list.
-    temporal_events_out: Optional[List[TemporalEvent]] = None
-    restructure_plans_out: Optional[List[StructuralTransformPlan]] = None
+    temporal_events_out: list[TemporalEvent] | None = None
+    restructure_plans_out: list[StructuralTransformPlan] | None = None
     # StageResult-endgame WAIST #6: the per-amendment canonical-op StageResult
     # account sink. ``compile_amendment_ops`` APPENDS the stage it already builds
     # (the same account that backs the typed-residual decline single-channel) so
@@ -195,127 +196,81 @@ class ProcessAmendmentSinks:
     # ``ReplayProducts.canonical_op_stage`` faithfully — NOT re-derived from the
     # stage-tagless union findings. The carrier only OBSERVES; the decline channel is
     # unchanged.
-    canonical_op_stages: Optional[
-        List["StageResult[list[ResolvedOp]]"]
-    ] = None
+    canonical_op_stages: list["StageResult[list[ResolvedOp]]"] | None = None
     # Evidence-only FI source-group qualification account. Replay never reads
     # this sink; it preserves the typed value/residual account for callers.
-    source_group_binding_results_out: Optional[
-        List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
-    ] = None
+    source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None = None
     # Evidence-only A3b sink for the exact 2026/87 ordinary-candidate dossier.
     # The process/replay fold never reads this carrier and it grants no
     # resolver, occurrence, or mutation authority.
-    ordinary_candidate_dossiers_out: Optional[
-        List["FiOrdinaryCandidateDossierResult"]
-    ] = None
+    ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None = None
     # Evidence-only fixed 2022/526 member/slot/scope account.  Replay never
     # consumes it and it carries no candidate, subject, or mutation authority.
-    fi_s2_member_accounts_out: Optional[List["FiS2MemberSlotScopeAccount"]] = None
+    fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None = None
     # Evidence-only source-root projection from the real staged acquisition.
     # This is not consumed by replay or promotion admission.
-    source_witness_projections_out: Optional[
-        List["FiSourceWitnessProjection"]
-    ] = None
+    source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None
     # Private source-acquisition account carrier.  Replay owns the immutable
     # returned projection; this is not a public capture sink or replay input.
-    source_read_results_out: Optional[List["SourceReadResult"]] = None
+    source_read_results_out: list["SourceReadResult"] | None = None
     # Evidence-only source/promotion sidecar for the pinned FI vertical. The
     # production process coordinator appends the exact source-root account
     # immediately after its staged source read; replay never consumes this sink.
-    pilot_occurrence_scopes_out: Optional[List["FiPilotOccurrenceResult"]] = None
+    pilot_occurrence_scopes_out: list["FiPilotOccurrenceResult"] | None = None
     # Evidence-only lexical/cue proposal derived from the reconciled pilot
     # occurrence. It is a process-local audit sink, never a replay input.
-    pilot_target_cue_accounts_out: Optional[List["FiPilotCueAccountResult"]] = None
+    pilot_target_cue_accounts_out: list["FiPilotCueAccountResult"] | None = None
     # Evidence-only D2 sidecar for the same pinned vertical. It consumes the
     # live parse result and canonical resolved-op stage, but replay never reads it.
-    pilot_candidate_accounts_out: Optional[List["FiPilotCandidateAccountResult"]] = None
+    pilot_candidate_accounts_out: list["FiPilotCandidateAccountResult"] | None = None
     # Exact human-review ledger and detached signature-verification result for
     # the pinned pilot. Both remain evidence-only and are never replay inputs.
-    pilot_closed_label_accounts_out: Optional[
-        List["FiPilotClosedLabelAccountResult"]
-    ] = None
-    pilot_label_attestation_verifications_out: Optional[
-        List["FiPilotLabelAttestationVerificationResult"]
-    ] = None
+    pilot_closed_label_accounts_out: list["FiPilotClosedLabelAccountResult"] | None = None
+    pilot_label_attestation_verifications_out: list["FiPilotLabelAttestationVerificationResult"] | None = None
     # Evidence-only join of the real candidate account and exact label account.
     # Its current carrier is deliberately incomplete and never read by replay.
-    pilot_candidate_population_qualifications_out: Optional[
-        List["FiPilotCandidatePopulationQualificationResult"]
-    ] = None
+    pilot_candidate_population_qualifications_out: list["FiPilotCandidatePopulationQualificationResult"] | None = None
     # Evidence-only join reconstructed from the exact production prefix-state
     # resolver attempt and the real pilot candidate account.
-    pilot_candidate_apply_joins_out: Optional[
-        List["FiPilotCandidateApplyJoinResult"]
-    ] = None
+    pilot_candidate_apply_joins_out: list["FiPilotCandidateApplyJoinResult"] | None = None
     # Process-local dry-run verification for the pinned FI profile.  The
     # production coordinator resolves caller-owned context/selection before
     # invoking two unpublished executions; the sink remains evidence-only.
-    pilot_repeated_shadows_out: Optional[
-        List["FiPilotDryRunTransitionVerificationResult"]
-    ] = None
+    pilot_repeated_shadows_out: list["FiPilotDryRunTransitionVerificationResult"] | None = None
     # Total projection result: a representable exact verified terminal becomes
     # the existing generic unresolved dossier; unrepresentable projections and
     # every upstream refusal remain typed and inspectable.
     # This sink never mints authority.
-    promotion_dossier_projection_results_out: Optional[
-        List["FiPilotPromotionDossierProjectionResult"]
-    ] = None
+    promotion_dossier_projection_results_out: list["FiPilotPromotionDossierProjectionResult"] | None = None
     # Process-local exact-head admission plus one isolated checked attempt.
     # This remains unpublished and grants no reusable capability.
-    pilot_admitted_attempts_out: Optional[
-        List["FiPilotLocalAdmissionResult"]
-    ] = None
+    pilot_admitted_attempts_out: list["FiPilotLocalAdmissionResult"] | None = None
     # One isolated process-local namespace-head swap. This is not an
     # authorized/public replay commit and does not mutate the main fold.
-    pilot_local_transition_commits_out: Optional[
-        List["FiPilotLocalCommitResult"]
-    ] = None
+    pilot_local_transition_commits_out: list["FiPilotLocalCommitResult"] | None = None
     # Sealed postcondition that the executor published the exact admitted
     # terminal after ordinary group finalization and supplemental recovery.
-    pilot_main_fold_publications_out: Optional[
-        List["FiPilotMainFoldPublicationResult"]
-    ] = None
+    pilot_main_fold_publications_out: list["FiPilotMainFoldPublicationResult"] | None = None
     # Evidence-only policy assessment for entry into the pilot's isolated dry
     # run. It never grants replay authority or an execution permit.
-    pilot_authorization_assessments_out: Optional[
-        List["FiPilotAuthorizationAssessmentResult"]
-    ] = None
+    pilot_authorization_assessments_out: list["FiPilotAuthorizationAssessmentResult"] | None = None
     # Evidence-only occurrence stream from the typed apply boundary.  It is
     # threaded here solely so replay-level FI–FI attribution can consume the
     # original member-bound no-write observation.
-    promotion_apply_occurrences_out: Optional[
-        List["FiPromotionApplyOccurrence"]
-    ] = None
-    ordinary_apply_subject_crosswalk_rejections_out: Optional[
-        List["FiOrdinaryApplySubjectCrosswalkRejection"]
-    ] = None
-    promotion_apply_terminal_residuals_out: Optional[
-        List["FiPromotionApplyTerminalResidual"]
-    ] = None
+    promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None
+    ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None
+    promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None
     # FI-C0B apply-local compact observations; evidence only.
-    fi_creation_observations_out: Optional[
-        List["FiCreationApplyObservation"]
-    ] = None
-    fi_creation_canonical_members_out: Optional[
-        List["FiCreationCanonicalMember"]
-    ] = None
+    fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None
+    fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None
     # Evidence-only carriage of the existing source formula occurrence account.
     # The private process sink appends exactly one row when explicitly requested.
-    source_formula_occurrence_results_out: Optional[
-        List["FinlandSourceFormulaOccurrenceResult"]
-    ] = None
-    member_effect_populations_out: Optional[
-        List["FinlandAmendmentMemberEffectPopulation"]
-    ] = None
-    member_admission_accounts_out: Optional[
-        List["FinlandMemberAdmissionAccount"]
-    ] = None
-    member_apply_accounts_out: Optional[List["FinlandMemberApplyAccount"]] = None
-    member_parity_accounts_out: Optional[List["FinlandMemberParityAccount"]] = None
-    selected_family_cutover_accounts_out: Optional[
-        List["FinlandSelectedFamilyCutoverAssessment"]
-    ] = None
+    source_formula_occurrence_results_out: list["FinlandSourceFormulaOccurrenceResult"] | None = None
+    member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
+    member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None
+    member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None
+    member_parity_accounts_out: list["FinlandMemberParityAccount"] | None = None
+    selected_family_cutover_accounts_out: list["FinlandSelectedFamilyCutoverAssessment"] | None = None
 
 
 @dataclass(slots=True)

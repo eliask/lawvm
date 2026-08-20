@@ -28,9 +28,10 @@ import json
 import re
 import sys
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any
+from collections.abc import Iterator
 
 from lawvm.core.manual_claims.native import (
     attest,
@@ -105,12 +106,12 @@ def register_fi_source_provider(corpus_root=None) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _get_store(graph_store_root: Optional[str]) -> GraphStore:
+def _get_store(graph_store_root: str | None) -> GraphStore:
     root = graph_store_root or _DEFAULT_GRAPH_ROOT
     return GraphStore(Path(root))
 
 
-def _cli_producer(model_id: Optional[str] = None) -> Producer:
+def _cli_producer(model_id: str | None = None) -> Producer:
     return Producer(
         producer_id=model_id or "lawvm.propose-claims.tool",
         producer_kind="llm" if model_id else "script",
@@ -136,7 +137,7 @@ def _make_backend(backend_name: str) -> ClaimProposalBackend:
 def _fetch_source_for_frontier(
     frontier_row: ClaimProposalFrontierRow,
     jurisdiction: str = "fi",
-) -> Optional[Tuple[bytes, str]]:
+) -> tuple[bytes, str] | None:
     row_fields = claim_proposal_row_fields(frontier_row)
     statute_id = row_fields.statute_id
     provision_ref = row_fields.provision_ref
@@ -204,7 +205,7 @@ def _proposed_triple_exists(
     claim_kind: str,
     target_json: str,
     value_json: str,
-) -> Optional[str]:
+) -> str | None:
     """Return assertion_id if a proposed (not reviewed) triple exists."""
     assertions_by_id: dict[str, dict[str, Any]] = {}
     reviewed_ids: set[str] = set()
@@ -306,7 +307,7 @@ def _run_validators(
     proposed: ProposedClaim,
     assertion: ProvenanceAssertion,
     source_bytes: bytes,
-) -> Tuple[bool, bool, bool, str]:
+) -> tuple[bool, bool, bool, str]:
     """Run schema + span + entailment.
 
     Returns (schema_ok, span_ok, entailment_ok, reason).
@@ -351,7 +352,7 @@ def _run_validators(
                 producer_kind="llm",
                 handle=None,
                 model_id=None,
-                timestamp=datetime.now(tz=timezone.utc),
+                timestamp=datetime.now(tz=UTC),
                 environment="propose-claims",
             ),
             cited_source_locator=SourceLocator(
@@ -488,11 +489,11 @@ def _process_one_frontier(
     source_bytes: bytes,
     cited_span_hash: str,
     statute_id: str,
-    he_id: Optional[str],
+    he_id: str | None,
     producer: Producer,
     *,
     verbose: bool = False,
-) -> Optional[str]:
+) -> str | None:
     schema = ClaimSchema(
         claim_kind=claim_kind,
         required_value_fields=("resolved_statute_id", "citation_form"),
@@ -591,7 +592,7 @@ _FRONTIER_SOURCE_DETERMINISTIC_REFS = "deterministic_refs"
 def _scan_frontier_inline_citations(
     data_dir: str,
     claim_kind: str,
-) -> List[ExtractionFrontierRow]:
+) -> list[ExtractionFrontierRow]:
     """Scan fi_inline_citations.parquet for rows where canonical_id is NULL.
 
     These are inline-body citations the deterministic extractor recognized
@@ -606,12 +607,12 @@ def _scan_frontier_inline_citations(
     """
     import importlib.util
 
-    frontier_rows: List[ExtractionFrontierRow] = []
+    frontier_rows: list[ExtractionFrontierRow] = []
     base = Path(data_dir)
     parquet_path = base / "fi_inline_citations.parquet"
     jsonl_path = base / "fi_inline_citations.jsonl"
 
-    def _process_row(row_dict: Dict) -> Optional[ExtractionFrontierRow]:
+    def _process_row(row_dict: dict) -> ExtractionFrontierRow | None:
         if row_dict.get("canonical_id"):
             return None  # already resolved by deterministic extractor
 
@@ -631,7 +632,7 @@ def _scan_frontier_inline_citations(
             provision_ref=provision_ref,
             slot="canonical_id",
             severity="medium",
-            detected_at=datetime.now(tz=timezone.utc),
+            detected_at=datetime.now(tz=UTC),
             pipeline_run_id="scan_inline_citations",
             citation_text=raw_text if raw_text else None,
         )
@@ -670,7 +671,7 @@ def _scan_frontier_inline_citations(
 def _scan_frontier_fi_refs(
     data_dir: str,
     claim_kind: str,
-) -> List[ExtractionFrontierRow]:
+) -> list[ExtractionFrontierRow]:
     """Scan fi_refs.parquet for NULL target_statute_id rows.
 
     NOTE: the deterministic extractor drops unresolvable citations entirely
@@ -680,12 +681,12 @@ def _scan_frontier_fi_refs(
     """
     import importlib.util
 
-    frontier_rows: List[ExtractionFrontierRow] = []
+    frontier_rows: list[ExtractionFrontierRow] = []
     base = Path(data_dir)
     parquet_path = base / "fi_refs.parquet"
     jsonl_path = base / "fi_refs.jsonl"
 
-    def _process_row(row_dict: Dict) -> Optional[ExtractionFrontierRow]:
+    def _process_row(row_dict: dict) -> ExtractionFrontierRow | None:
         target_id = row_dict.get("target_statute_id") or row_dict.get("target_statute_id_str")
         if target_id:
             return None
@@ -708,7 +709,7 @@ def _scan_frontier_fi_refs(
             provision_ref=provision_ref,
             slot="target_statute_id",
             severity="medium",
-            detected_at=datetime.now(tz=timezone.utc),
+            detected_at=datetime.now(tz=UTC),
             pipeline_run_id="scan_fi_refs",
         )
 
@@ -746,7 +747,7 @@ def _scan_frontier_fi_refs(
 def _scan_frontier_deterministic_refs(
     data_dir: str,
     claim_kind: str,
-) -> List[ExtractionFrontierRow]:
+) -> list[ExtractionFrontierRow]:
     """Scan fi_refs__deterministic_only.parquet for NULL target_statute_id rows.
 
     The deterministic-only refs export retains rows the extractor recognized
@@ -754,13 +755,13 @@ def _scan_frontier_deterministic_refs(
     """
     import importlib.util
 
-    frontier_rows: List[ExtractionFrontierRow] = []
+    frontier_rows: list[ExtractionFrontierRow] = []
     base = Path(data_dir)
 
     parquet_path = base / "fi_refs__deterministic_only.parquet"
     jsonl_path = base / "fi_refs__deterministic_only.jsonl"
 
-    def _process_row(row_dict: Dict) -> Optional[ExtractionFrontierRow]:
+    def _process_row(row_dict: dict) -> ExtractionFrontierRow | None:
         target_id = row_dict.get("target_statute_id") or row_dict.get("target_statute_id_str")
         if target_id:
             return None
@@ -780,7 +781,7 @@ def _scan_frontier_deterministic_refs(
             provision_ref=provision_ref,
             slot=slot,
             severity="medium",
-            detected_at=datetime.now(tz=timezone.utc),
+            detected_at=datetime.now(tz=UTC),
             pipeline_run_id="scan",
         )
 
@@ -818,7 +819,7 @@ def _scan_frontier_from_parquet(
     data_dir: str,
     claim_kind: str,
     frontier_source: str = _FRONTIER_SOURCE_INLINE_CITATIONS,
-) -> List[ExtractionFrontierRow]:
+) -> list[ExtractionFrontierRow]:
     """Dispatch to the appropriate frontier scanner by source name.
 
     frontier_source:
@@ -851,9 +852,9 @@ def _discover_gaps_from_he(
     he_id: str,
     data_dir: str,
     claim_kind: str,
-) -> List[GapDiscoveryRow]:
-    gap_rows: List[GapDiscoveryRow] = []
-    he_xml: Optional[bytes] = None
+) -> list[GapDiscoveryRow]:
+    gap_rows: list[GapDiscoveryRow] = []
+    he_xml: bytes | None = None
     source_failure: GapDiscoverySourceFailure | None = None
     try:
         from lawvm.finland.corpus import get_corpus_store
@@ -892,7 +893,7 @@ def _discover_gaps_from_he(
             statute_id=he_id,
             expected_target_key=f"resolved_statute_id={statute_id}",
             severity="low",
-            detected_at=datetime.now(tz=timezone.utc),
+            detected_at=datetime.now(tz=UTC),
             pipeline_run_id="gap-discovery",
         ))
 
@@ -906,7 +907,7 @@ def _discover_gaps_from_he(
 
 def cmd_propose_from_frontier(args: object) -> int:
     data_dir: str = getattr(args, "data_dir", "data/fi/v1")
-    graph_store_root: Optional[str] = (
+    graph_store_root: str | None = (
         getattr(args, "graph_store_root", None)
         or getattr(args, "claim_store_root", None)
     )
@@ -974,7 +975,7 @@ def cmd_propose_gap_discovery(args: object) -> int:
         return 1
 
     data_dir: str = getattr(args, "data_dir", "data/fi/v1")
-    graph_store_root: Optional[str] = (
+    graph_store_root: str | None = (
         getattr(args, "graph_store_root", None)
         or getattr(args, "claim_store_root", None)
     )
@@ -1027,7 +1028,7 @@ def cmd_propose_specific(args: object) -> int:
     he_arg = getattr(args, "he", None)
     he_id = he_arg if isinstance(he_arg, str) else ""
     kind: str = getattr(args, "kind", "fi.v1.INLINE_STATUTE_RESOLUTION")
-    graph_store_root: Optional[str] = (
+    graph_store_root: str | None = (
         getattr(args, "graph_store_root", None)
         or getattr(args, "claim_store_root", None)
     )
@@ -1050,7 +1051,7 @@ def cmd_propose_specific(args: object) -> int:
         provision_ref=None,
         slot="target_statute_id",
         severity="high",
-        detected_at=datetime.now(tz=timezone.utc),
+        detected_at=datetime.now(tz=UTC),
         pipeline_run_id="specific",
     )
 
@@ -1083,7 +1084,7 @@ def main(args: object) -> None:
 
     from_frontier: bool = getattr(args, "from_frontier", False)
     gap_discovery: bool = getattr(args, "gap_discovery", False)
-    he_id: Optional[str] = getattr(args, "he", None)
+    he_id: str | None = getattr(args, "he", None)
 
     if from_frontier:
         rc = cmd_propose_from_frontier(args)

@@ -7,7 +7,7 @@ lowers accepted assertions into ``SourceDocumentIR`` and, on acceptance, into
 the provenance graph as a ``lawvm.core.provenance_graph.ProvenanceAssertion``
 with ``layer="extraction"``. See AGENTS.md §0 (generators propose; typed
 validators authorize; replay consumes only authorized output) and the
-dependency admission rule in ``notes_internal/pro_on_unstructured_input_ingest_deps.md``.
+dependency admission rule.
 
 Producer identity REUSES ``lawvm.core.provenance_graph.Producer``:
 ``producer_kind`` is metadata for policy queries, NEVER a precedence input
@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, Tuple
+from typing import Protocol
 
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.source_document.anchors import SourceAnchor
@@ -135,7 +135,7 @@ class ExtractionAssertion:
     fragment_kind: str
     text: str
     anchor: SourceAnchor
-    uncertainty_flags: Tuple[str, ...] = ()
+    uncertainty_flags: tuple[str, ...] = ()
     raw_output_ref: str = ""
     """Digest/ref into the run's cached raw output (D8 reproducibility evidence)."""
 
@@ -168,7 +168,7 @@ class SourceExtractionBackend(Protocol):
         self,
         manifestation: SourceManifestation,
         affordances: ExtractionAffordances,
-    ) -> Tuple[ExtractionAssertion, ...]:
+    ) -> tuple[ExtractionAssertion, ...]:
         """Emit region-anchored extraction assertions for one source.
 
         Implementations MUST route only residual / low-confidence regions to

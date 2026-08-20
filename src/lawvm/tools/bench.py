@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 import csv
 from functools import lru_cache
 import hashlib
@@ -40,7 +40,8 @@ import sysconfig
 import time
 import warnings as py_warnings
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Mapping, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
+from collections.abc import Mapping
 
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
@@ -543,7 +544,7 @@ def _sv_terminal_coverage(
     master: Any,
     diagnostics: Counter[str],
     *,
-    coverage_out: Optional[List[FiSvEffectTerminalCoverage]] = None,
+    coverage_out: list[FiSvEffectTerminalCoverage] | None = None,
 ) -> tuple[str | None, Counter[str]]:
     """Require the typed FI→SV effect occurrence proof before scoring.
 
@@ -615,7 +616,7 @@ def _summarize_bench_replay_result_diagnostics(master: Any, captured_counts: Cou
     return merge_bench_diagnostic_counts(captured_counts, enrich_bench_finding_counts(master))
 
 
-def _merge_bench_structural_diagnostics(diagnostics: Counter[str], event_counts: Dict[str, int]) -> Counter[str]:
+def _merge_bench_structural_diagnostics(diagnostics: Counter[str], event_counts: dict[str, int]) -> Counter[str]:
     """Attach structural-diff event families to the persisted bench diagnostics."""
     merged = Counter(diagnostics)
     for kind, count in event_counts.items():
@@ -686,9 +687,9 @@ def _run_replay_with_bench_warning_capture(
     *,
     mode: Literal["official_consolidation", "legal_pit"],
     diagnostic_replay: bool,
-    replay_kwargs: Dict[str, Any],
+    replay_kwargs: dict[str, Any],
     lang: str = "fi",
-) -> Tuple[Any, Counter[str]]:
+) -> tuple[Any, Counter[str]]:
     unexpected_keys = set(replay_kwargs) - {
         "quiet",
         "build_full_products",
@@ -747,10 +748,10 @@ def _run_replay_with_bench_warning_capture(
 
 
 def _filter_by_amend_count(
-    corpus: List[Tuple[int, str]],
-    min_amend: Optional[int] = None,
-    max_amend: Optional[int] = None,
-) -> List[Tuple[int, str]]:
+    corpus: list[tuple[int, str]],
+    min_amend: int | None = None,
+    max_amend: int | None = None,
+) -> list[tuple[int, str]]:
     """Filter corpus by amendment count (first element of each tuple)."""
     result = [
         (c, sid) for c, sid in corpus if (min_amend is None or c >= min_amend) and (max_amend is None or c <= max_amend)
@@ -766,7 +767,7 @@ def _filter_by_amend_count(
     return result
 
 
-def _filter_by_decade(corpus: List[Tuple[int, str]], decade: str) -> List[Tuple[int, str]]:
+def _filter_by_decade(corpus: list[tuple[int, str]], decade: str) -> list[tuple[int, str]]:
     """Keep only statutes whose enactment year falls in the given decade string.
 
     decade: '1980s', '1990s', '2000s', etc.
@@ -799,13 +800,13 @@ def _is_empty_oracle(data: bytes) -> bool:
 
 
 def _apply_corpus_filters(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     filter_live: bool,
     filter_repealed: bool,
     filter_empty: bool = False,
     repealed_threshold: float = _REPEALED_THRESHOLD,
     lang: str = "fi",
-) -> List[Tuple[int, str]]:
+) -> list[tuple[int, str]]:
     """Apply --filter-live, --filter-repealed, and/or --filter-empty in a single ZIP pass.
 
     filter_live:     skip statutes whose latest oracle is contentAbsent.
@@ -828,10 +829,10 @@ def _apply_corpus_filters(
         labels.append("--filter-empty (≤3sec/0kumottu/<2000b)")
     print(f"Filtering {len(corpus)} statutes ({', '.join(labels)})...")
 
-    result: List[Tuple[int, str]] = []
-    skipped_absent: List[str] = []
-    skipped_repealed: List[str] = []
-    skipped_empty: List[str] = []
+    result: list[tuple[int, str]] = []
+    skipped_absent: list[str] = []
+    skipped_repealed: list[str] = []
+    skipped_empty: list[str] = []
     total = len(corpus)
 
     try:
@@ -981,7 +982,7 @@ def _load_runtime_estimates_cached(
         # the run's semantic order below.
         key=lambda path: path.name,
     )
-    candidates: List[Tuple[str, Path]] = []
+    candidates: list[tuple[str, Path]] = []
     # Only the newest bounded window is admissible scheduling evidence.  The
     # scorer remains independent of this optimization; missing history simply
     # uses the amendment-count order proxy.
@@ -1011,7 +1012,7 @@ def _load_runtime_estimates_cached(
                 continue
             candidates.append((evidence_timestamp, path))
     candidates.sort(key=lambda item: (item[0], item[1].name), reverse=True)
-    estimates: Dict[str, float] = {}
+    estimates: dict[str, float] = {}
     for _timestamp, path in candidates:
         try:
             handle = path.open(newline="", encoding="utf-8")
@@ -1047,7 +1048,7 @@ def _load_runtime_estimates_cached(
 
 def _load_runtime_estimates(
     *, mode: Literal["official_consolidation", "legal_pit"]
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Load bounded, cached scheduling evidence for one benchmark mode."""
 
     runs_dir = _runs_dir()
@@ -1062,10 +1063,10 @@ def _load_runtime_estimates(
 
 
 def _benchmark_execution_order(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     mode: Literal["official_consolidation", "legal_pit"],
-) -> List[Tuple[int, Tuple[int, str]]]:
+) -> list[tuple[int, tuple[int, str]]]:
     """Order work longest-first while preserving the caller's result indices.
 
     Historical elapsed time is the primary estimate.  Statutes absent from a
@@ -1086,11 +1087,11 @@ def _benchmark_execution_order(
 
 
 def _split_benchmark_lanes(
-    corpus_indexed: List[Tuple[int, Tuple[int, str]]],
+    corpus_indexed: list[tuple[int, tuple[int, str]]],
     *,
     mode: Literal["official_consolidation", "legal_pit"],
     workers: int,
-) -> Tuple[List[Tuple[int, Tuple[int, str]]], List[Tuple[int, Tuple[int, str]]]]:
+) -> tuple[list[tuple[int, tuple[int, str]]], list[tuple[int, tuple[int, str]]]]:
     """Separate historically heavy rows from the bounded parallel lane.
 
     The historical estimate is only a scheduling signal.  It never changes
@@ -1106,8 +1107,8 @@ def _split_benchmark_lanes(
     if not estimates:
         return [], corpus_indexed
 
-    serialized: List[Tuple[int, Tuple[int, str]]] = []
-    parallel: List[Tuple[int, Tuple[int, str]]] = []
+    serialized: list[tuple[int, tuple[int, str]]] = []
+    parallel: list[tuple[int, tuple[int, str]]] = []
     for indexed_item in corpus_indexed:
         _original_index, (_count, sid) = indexed_item
         estimate = estimates.get(sid)
@@ -1123,13 +1124,13 @@ def _split_benchmark_lanes(
 
 
 def _replay_runtime_budget_violations(
-    results: List[Tuple[int, str, float, str, float]],
+    results: list[tuple[int, str, float, str, float]],
     *,
     replay_elapsed: Mapping[str, float],
-) -> List[ReplayRuntimeViolation]:
+) -> list[ReplayRuntimeViolation]:
     """Return rows over the hard runtime budget, including unapproved slow rows."""
 
-    violations: List[ReplayRuntimeViolation] = []
+    violations: list[ReplayRuntimeViolation] = []
     for _count, sid, _similarity, status, _elapsed in results:
         measured = replay_elapsed.get(sid)
         if measured is None:
@@ -1203,7 +1204,7 @@ def _enforce_replay_runtime_budget(
 
 
 def _replay_runtime_budget_decision(
-    results: List[Tuple[int, str, float, str, float]],
+    results: list[tuple[int, str, float, str, float]],
     *,
     replay_elapsed: Mapping[str, float],
     allowed_slow_statute_ids: tuple[str, ...] = (),
@@ -4096,7 +4097,7 @@ def _score_one(
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     *,
     diagnostic_replay: bool = False,
-) -> Tuple[str, float, str]:
+) -> tuple[str, float, str]:
     if is_known_missing_source(sid):
         return sid, -1.0, "SOURCE_UNAVAILABLE"
     try:
@@ -4137,7 +4138,7 @@ def _collect_bench_semantic_event_evidence(
     *,
     text_scores: bool,
     lang: str,
-    semantic_event_rows_out: List[BenchSemanticDiffEventRow],
+    semantic_event_rows_out: list[BenchSemanticDiffEventRow],
     warning_counts: Counter[str],
 ) -> tuple[_BenchSemanticScore, Counter[str]]:
     """Collect comparison evidence without granting it scoring authority.
@@ -4175,11 +4176,11 @@ def _score_one_with_warning_summary(
     diagnostic_replay: bool = False,
     fast: bool = False,
     text_scores: bool = True,
-    replay_elapsed_out: Optional[List[float]] = None,
+    replay_elapsed_out: list[float] | None = None,
     lang: str = "fi",
-    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = None,
-    terminal_coverage_out: Optional[List[FiSvEffectTerminalCoverage]] = None,
-) -> Tuple[str, float, str, float, Counter[str]]:
+    semantic_event_rows_out: list[BenchSemanticDiffEventRow] | None = None,
+    terminal_coverage_out: list[FiSvEffectTerminalCoverage] | None = None,
+) -> tuple[str, float, str, float, Counter[str]]:
     """Return (sid, struct_sim, status, lev_sim, warning_counts).
 
     If *fast* is True, skip the expensive structural diff and use only
@@ -4538,7 +4539,7 @@ def _section_score(
     diagnostic_replay: bool = False,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     lang: str = "fi",
-) -> Tuple[str, float, float, str]:
+) -> tuple[str, float, float, str]:
     """Return (sid, text_sim, section_sim, status).
 
     text_sim:    standard Levenshtein on full text (existing metric).
@@ -4596,7 +4597,7 @@ def _section_score(
         if not oracle_secs:
             return sid, text_sim, -1.0, "NO_ORACLE_SECS"
 
-        scores: List[float] = []
+        scores: list[float] = []
         for key, o_el in oracle_secs.items():
             r_node = replay_secs.get(key)
             if r_node is None:
@@ -4641,11 +4642,11 @@ def _section_score_with_warning_summary(
     *,
     diagnostic_replay: bool = False,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
-    replay_elapsed_out: Optional[List[float]] = None,
+    replay_elapsed_out: list[float] | None = None,
     lang: str = "fi",
-    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = None,
-    terminal_coverage_out: Optional[List[FiSvEffectTerminalCoverage]] = None,
-) -> Tuple[str, float, float, str, Counter[str]]:
+    semantic_event_rows_out: list[BenchSemanticDiffEventRow] | None = None,
+    terminal_coverage_out: list[FiSvEffectTerminalCoverage] | None = None,
+) -> tuple[str, float, float, str, Counter[str]]:
     if is_known_missing_source(sid):
         return sid, -1.0, -1.0, "SOURCE_UNAVAILABLE", Counter()
     try:
@@ -4726,7 +4727,7 @@ def _section_score_with_warning_summary(
         if not oracle_secs:
             return sid, text_sim, -1.0, "NO_ORACLE_SECS", warning_counts
 
-        scores: List[float] = []
+        scores: list[float] = []
         for key, o_el in oracle_secs.items():
             r_node = replay_secs.get(key)
             if r_node is None:
@@ -4796,7 +4797,7 @@ def _section_score_with_warning_summary(
 # ---------------------------------------------------------------------------
 
 
-def _load_corpus(corpus_path: str) -> List[Tuple[int, str]]:
+def _load_corpus(corpus_path: str) -> list[tuple[int, str]]:
     """Load corpus CSV. Format: N,YEAR/NUM (N = amendment count)."""
     with open(corpus_path, newline="") as f:
         rows = list(csv.reader(f))
@@ -4837,7 +4838,7 @@ def _default_sv_corpus_path() -> str:
     return str(lawvm_dir / "data" / "finland" / "bench_corpus_sv.csv")
 
 
-def _load_sv_corpus(corpus_path: str) -> List[Tuple[int, str]]:
+def _load_sv_corpus(corpus_path: str) -> list[tuple[int, str]]:
     """Load an SV-lane corpus as ``(amendment_count, sid)`` rows.
 
     The curated file carries ``n_fi,n_sv,sid``; accepting the ordinary
@@ -4870,7 +4871,7 @@ def _verified_statutes_path() -> Path:
     return lawvm_dir / "notes" / "VERIFIED_STATUTES.csv"
 
 
-def _load_verified_statutes() -> Dict[str, tuple[str, int]]:
+def _load_verified_statutes() -> dict[str, tuple[str, int]]:
     """Load notes/VERIFIED_STATUTES.csv and return {statute_id: (status, min_correct_pct)}.
 
     For statutes with multiple rows, the most recent row by verified_date wins.
@@ -4882,7 +4883,7 @@ def _load_verified_statutes() -> Dict[str, tuple[str, int]]:
     if not path.exists():
         return {}
 
-    latest: Dict[str, tuple[str, str, int]] = {}  # sid -> (date, status, min_pct)
+    latest: dict[str, tuple[str, str, int]] = {}  # sid -> (date, status, min_pct)
     with path.open(newline="", encoding="utf-8") as f:
         reader = csv.DictReader(
             (line for line in f if not line.lstrip().startswith("#")),
@@ -4909,7 +4910,7 @@ def _load_verified_statutes() -> Dict[str, tuple[str, int]]:
 # ---------------------------------------------------------------------------
 
 
-def _compute_stats(results: List[Tuple[str, float, str]]) -> Dict:
+def _compute_stats(results: list[tuple[str, float, str]]) -> dict:
     ok = [(sid, sim) for sid, sim, st in results if sim >= 0]
     n = len(ok)
     if n == 0:
@@ -4927,12 +4928,12 @@ def _compute_stats(results: List[Tuple[str, float, str]]) -> Dict:
 
 
 def _oracle_stale_adjusted_stats(
-    results: List[Tuple[int, str, float, str, float]],
+    results: list[tuple[int, str, float, str, float]],
     *,
     workers: int,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
-    diagnostic_counts: Optional[Dict[str, Dict[str, int]]] = None,
-) -> Optional[Dict[str, Any]]:
+    diagnostic_counts: dict[str, dict[str, int]] | None = None,
+) -> dict[str, Any] | None:
     """Compute an oracle-stale-aware headline mean over the current bench rows.
 
     This is a reporting policy only: raw bench scores remain unchanged.  The
@@ -4958,8 +4959,8 @@ def _oracle_stale_adjusted_stats(
                 key = f"oracle_check:top_diagnosis:{top_diagnosis}"
                 counts[key] = counts.get(key, 0) + 1
 
-    kept: List[float] = []
-    excluded: List[str] = []
+    kept: list[float] = []
+    excluded: list[str] = []
     for sid, sim in valid_rows:
         oracle_info = oracle_checks.get(sid)
         if oracle_info and str(oracle_info.get("top_diagnosis") or "") == _ORACLE_STALE_DIAGNOSIS:
@@ -4989,7 +4990,7 @@ def _oracle_stale_adjusted_stats(
 
 
 def _score_one_with_meta(
-    args: Tuple[
+    args: tuple[
         int,
         str,
         Any,
@@ -4999,7 +5000,7 @@ def _score_one_with_meta(
         str,
         bool,
     ],
-) -> Tuple[
+) -> tuple[
     int,
     str,
     float,
@@ -5007,16 +5008,16 @@ def _score_one_with_meta(
     float,
     str,
     float,
-    Dict[str, int],
-    Optional[float],
+    dict[str, int],
+    float | None,
     tuple[BenchSemanticDiffEventRow, ...],
     FiSvEffectTerminalCoverage | None,
 ]:
     """Wrapper for parallel execution with optional evidence event rows."""
     count, sid, diagnostic_replay, mode, fast, text_scores, lang, collect_event_rows = args
     t0 = time.time()
-    replay_elapsed_out: List[float] = []
-    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = (
+    replay_elapsed_out: list[float] = []
+    semantic_event_rows_out: list[BenchSemanticDiffEventRow] | None = (
         [] if collect_event_rows else None
     )
     terminal_coverage_out: list[FiSvEffectTerminalCoverage] = []
@@ -5048,8 +5049,8 @@ def _score_one_with_meta(
 
 
 def _score_one_with_meta_section(
-    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"], str, bool],
-) -> Tuple[
+    args: tuple[int, str, bool, Literal["official_consolidation", "legal_pit"], str, bool],
+) -> tuple[
     int,
     str,
     float,
@@ -5057,8 +5058,8 @@ def _score_one_with_meta_section(
     str,
     float,
     str,
-    Dict[str, int],
-    Optional[float],
+    dict[str, int],
+    float | None,
     tuple[BenchSemanticDiffEventRow, ...],
     FiSvEffectTerminalCoverage | None,
 ]:
@@ -5068,8 +5069,8 @@ def _score_one_with_meta_section(
     """
     count, sid, diagnostic_replay, mode, lang, collect_event_rows = args
     t0 = time.time()
-    replay_elapsed_out: List[float] = []
-    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = (
+    replay_elapsed_out: list[float] = []
+    semantic_event_rows_out: list[BenchSemanticDiffEventRow] | None = (
         [] if collect_event_rows else None
     )
     terminal_coverage_out: list[FiSvEffectTerminalCoverage] = []
@@ -5125,19 +5126,19 @@ def _warm_fi_replay_indexes(*, verbose: bool) -> None:
 
 
 def _run_benchmark_section(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     verbose: bool = True,
     workers: int = 1,
     diagnostic_replay: bool = False,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
-    selection_as_of: Optional[date] = None,
-    diagnostic_summaries_out: Optional[Dict[str, str]] = None,
-    diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
-    replay_elapsed_out: Optional[Dict[str, float]] = None,
-    semantic_event_rows_out: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = None,
-    terminal_coverage_out: Optional[Dict[str, FiSvEffectTerminalCoverage]] = None,
+    selection_as_of: date | None = None,
+    diagnostic_summaries_out: dict[str, str] | None = None,
+    diagnostic_counts_out: dict[str, dict[str, int]] | None = None,
+    replay_elapsed_out: dict[str, float] | None = None,
+    semantic_event_rows_out: dict[str, tuple[BenchSemanticDiffEventRow, ...]] | None = None,
+    terminal_coverage_out: dict[str, FiSvEffectTerminalCoverage] | None = None,
     lang: str = "fi",
-) -> List[Tuple[int, str, float, float, str, float]]:
+) -> list[tuple[int, str, float, float, str, float]]:
     """Run benchmark with section-level scoring.
 
     Returns list of (count, sid, text_sim, section_sim, status, elapsed).
@@ -5201,10 +5202,10 @@ def _run_benchmark_section(
             terminal_coverage_out=terminal_coverage_out,
             lang=lang,
         )
-        rows_by_sid: Dict[str, List[Tuple[int, str, float, float, str, float]]] = {}
+        rows_by_sid: dict[str, list[tuple[int, str, float, float, str, float]]] = {}
         for row in (*serialized_results, *parallel_results):
             rows_by_sid.setdefault(row[1], []).append(row)
-        merged: List[Optional[Tuple[int, str, float, float, str, float]]] = [None] * total
+        merged: list[tuple[int, str, float, float, str, float] | None] = [None] * total
         for original_index, (_count, sid) in enumerate(corpus):
             candidates = rows_by_sid.get(sid)
             if not candidates:
@@ -5217,7 +5218,7 @@ def _run_benchmark_section(
     if workers > 1:
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
-        results: List[Tuple[int, str, float, float, str, float]] = cast(List[Tuple[int, str, float, float, str, float]], [None] * total)
+        results: list[tuple[int, str, float, float, str, float]] = cast(list[tuple[int, str, float, float, str, float]], [None] * total)
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
@@ -5274,11 +5275,11 @@ def _run_benchmark_section(
                     )
         return results
 
-    results_by_index: List[Optional[Tuple[int, str, float, float, str, float]]] = [None] * total
+    results_by_index: list[tuple[int, str, float, float, str, float] | None] = [None] * total
     for i, (orig_idx, (count, sid)) in enumerate(corpus_indexed, start=1):
         t0 = time.time()
-        replay_elapsed_out_row: List[float] = []
-        score_kwargs: Dict[str, Any] = {
+        replay_elapsed_out_row: list[float] = []
+        score_kwargs: dict[str, Any] = {
             "diagnostic_replay": diagnostic_replay,
             "mode": mode,
             "lang": lang,
@@ -5288,11 +5289,11 @@ def _run_benchmark_section(
         # the map, so only that path needs the optional keyword.
         if replay_elapsed_out is not None:
             score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
-        semantic_event_rows_out_row: Optional[List[BenchSemanticDiffEventRow]] = None
+        semantic_event_rows_out_row: list[BenchSemanticDiffEventRow] | None = None
         if semantic_event_rows_out is not None:
             semantic_event_rows_out_row = []
             score_kwargs["semantic_event_rows_out"] = semantic_event_rows_out_row
-        terminal_coverage_out_row: Optional[List[FiSvEffectTerminalCoverage]] = None
+        terminal_coverage_out_row: list[FiSvEffectTerminalCoverage] | None = None
         if terminal_coverage_out is not None:
             terminal_coverage_out_row = []
             score_kwargs["terminal_coverage_out"] = terminal_coverage_out_row
@@ -5326,21 +5327,21 @@ def _run_benchmark_section(
 
 
 def _run_benchmark(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     verbose: bool = True,
     workers: int = 1,
     diagnostic_replay: bool = False,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     fast: bool = False,
     text_scores: bool = True,
-    selection_as_of: Optional[date] = None,
-    diagnostic_summaries_out: Optional[Dict[str, str]] = None,
-    diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
-    replay_elapsed_out: Optional[Dict[str, float]] = None,
-    semantic_event_rows_out: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = None,
-    terminal_coverage_out: Optional[Dict[str, FiSvEffectTerminalCoverage]] = None,
+    selection_as_of: date | None = None,
+    diagnostic_summaries_out: dict[str, str] | None = None,
+    diagnostic_counts_out: dict[str, dict[str, int]] | None = None,
+    replay_elapsed_out: dict[str, float] | None = None,
+    semantic_event_rows_out: dict[str, tuple[BenchSemanticDiffEventRow, ...]] | None = None,
+    terminal_coverage_out: dict[str, FiSvEffectTerminalCoverage] | None = None,
     lang: str = "fi",
-) -> Tuple[List[Tuple[int, str, float, str, float]], Optional[Dict[str, float]]]:
+) -> tuple[list[tuple[int, str, float, str, float]], dict[str, float] | None]:
     """Run benchmark, optionally parallel with ProcessPoolExecutor.
 
     Returns (results, lev_sims) where:
@@ -5412,10 +5413,10 @@ def _run_benchmark(
             terminal_coverage_out=terminal_coverage_out,
             lang=lang,
         )
-        rows_by_sid: Dict[str, List[Tuple[int, str, float, str, float]]] = {}
+        rows_by_sid: dict[str, list[tuple[int, str, float, str, float]]] = {}
         for row in (*serialized_results, *parallel_results):
             rows_by_sid.setdefault(row[1], []).append(row)
-        merged: List[Optional[Tuple[int, str, float, str, float]]] = [None] * total
+        merged: list[tuple[int, str, float, str, float] | None] = [None] * total
         for original_index, (_count, sid) in enumerate(corpus):
             candidates = rows_by_sid.get(sid)
             if not candidates:
@@ -5423,7 +5424,7 @@ def _run_benchmark(
             merged[original_index] = candidates.pop()
         if any(row is None for row in merged):
             raise RuntimeError("benchmark execution lost a result row")
-        merged_lev_sims: Optional[Dict[str, float]]
+        merged_lev_sims: dict[str, float] | None
         if serialized_lev_sims is None and parallel_lev_sims is None:
             merged_lev_sims = None
         else:
@@ -5435,7 +5436,7 @@ def _run_benchmark(
         return [row for row in merged if row is not None], merged_lev_sims
 
     collect_lev_sims = text_scores or fast
-    lev_sims: Optional[Dict[str, float]] = {} if collect_lev_sims else None
+    lev_sims: dict[str, float] | None = {} if collect_lev_sims else None
 
     if workers > 1:
         # Warm only the compact amendment relationship map.  Do NOT build the
@@ -5451,7 +5452,7 @@ def _run_benchmark(
 
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
-        results: List[Tuple[int, str, float, str, float]] = cast(List[Tuple[int, str, float, str, float]], [None] * total)
+        results: list[tuple[int, str, float, str, float]] = cast(list[tuple[int, str, float, str, float]], [None] * total)
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
@@ -5509,11 +5510,11 @@ def _run_benchmark(
         return results, lev_sims
 
     # Sequential fallback
-    results_by_index: List[Optional[Tuple[int, str, float, str, float]]] = [None] * total
+    results_by_index: list[tuple[int, str, float, str, float] | None] = [None] * total
     for i, (orig_idx, (count, sid)) in enumerate(corpus_indexed, start=1):
         t0 = time.time()
-        replay_elapsed_out_row: List[float] = []
-        score_kwargs: Dict[str, Any] = {
+        replay_elapsed_out_row: list[float] = []
+        score_kwargs: dict[str, Any] = {
             "mode": mode,
             "diagnostic_replay": diagnostic_replay,
             "fast": fast,
@@ -5522,11 +5523,11 @@ def _run_benchmark(
         }
         if replay_elapsed_out is not None:
             score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
-        semantic_event_rows_out_row: Optional[List[BenchSemanticDiffEventRow]] = None
+        semantic_event_rows_out_row: list[BenchSemanticDiffEventRow] | None = None
         if semantic_event_rows_out is not None:
             semantic_event_rows_out_row = []
             score_kwargs["semantic_event_rows_out"] = semantic_event_rows_out_row
-        terminal_coverage_out_row: Optional[List[FiSvEffectTerminalCoverage]] = None
+        terminal_coverage_out_row: list[FiSvEffectTerminalCoverage] | None = None
         if terminal_coverage_out is not None:
             terminal_coverage_out_row = []
             score_kwargs["terminal_coverage_out"] = terminal_coverage_out_row
@@ -5683,11 +5684,11 @@ def _bench_manifest_path(run_path: Path) -> Path:
 
 
 def _finland_bench_run_dispositions(
-    results: List[Tuple[int, str, float, str, float]],
+    results: list[tuple[int, str, float, str, float]],
     *,
-    lev_sims: Optional[Dict[str, float]],
-    replay_elapsed: Optional[Mapping[str, float]],
-    diagnostic_counts: Optional[Mapping[str, Mapping[str, int]]] = None,
+    lev_sims: dict[str, float] | None,
+    replay_elapsed: Mapping[str, float] | None,
+    diagnostic_counts: Mapping[str, Mapping[str, int]] | None = None,
 ) -> tuple[FinlandBenchRunDisposition, ...]:
     """Convert every attempted legacy row into a typed manifest disposition."""
 
@@ -5798,8 +5799,8 @@ def _save_bench_diagnostic_sidecar(
     *,
     run_path: Path,
     label: str,
-    results: List[Tuple[int, str, float, str, float]],
-    diagnostic_counts: Dict[str, Dict[str, int]],
+    results: list[tuple[int, str, float, str, float]],
+    diagnostic_counts: dict[str, dict[str, int]],
 ) -> Path | None:
     """Persist structured per-statute diagnostic rows beside the bench CSV."""
     if not diagnostic_counts:
@@ -5831,13 +5832,13 @@ def _save_bench_diagnostic_sidecar(
 
 
 def _save_run(
-    results: List[Tuple[int, str, float, str, float]],
+    results: list[tuple[int, str, float, str, float]],
     label: str,
     timestamp: str,
-    section_results: Optional[List[Tuple[int, str, float, float, str, float]]] = None,
-    lev_sims: Optional[Dict[str, float]] = None,
-    diagnostic_summaries: Optional[Dict[str, str]] = None,
-    replay_elapsed: Optional[Mapping[str, float]] = None,
+    section_results: list[tuple[int, str, float, float, str, float]] | None = None,
+    lev_sims: dict[str, float] | None = None,
+    diagnostic_summaries: dict[str, str] | None = None,
+    replay_elapsed: Mapping[str, float] | None = None,
 ) -> Path:
     """Save per-statute results to bench_runs/.
 
@@ -5851,7 +5852,7 @@ def _save_run(
     path = _runs_dir() / fname
 
     # Build section_sim lookup keyed by sid
-    sec_sim_map: Dict[str, float] = {}
+    sec_sim_map: dict[str, float] = {}
     if section_results is not None:
         for row in section_results:
             _count, _sid, _text_sim, _section_sim, _status, _elapsed = row
@@ -5877,7 +5878,7 @@ def _save_run(
         w.writerow(header)
         for count, sid, sim, status, elapsed in results:
             sim_str = _format_similarity_for_csv(sim, status)
-            row_vals: List[Any] = [count, sid, sim_str]
+            row_vals: list[Any] = [count, sid, sim_str]
             if sec_sim_map:
                 ssim = sec_sim_map.get(sid, -1.0)
                 row_vals.append(_format_similarity_for_csv(ssim, status))
@@ -5908,30 +5909,30 @@ def _write_bench_evidence_surface(
     mode: str,
     lang: str = "fi",
     corpus_path: str,
-    stats: Dict[str, Any],
-    results: List[Tuple[int, str, float, str, float]],
+    stats: dict[str, Any],
+    results: list[tuple[int, str, float, str, float]],
     workers: int,
     section_score: bool,
     fast_mode: bool,
     diagnostic_replay: bool,
-    lev_sims: Optional[Dict[str, float]],
-    diagnostic_summaries: Dict[str, str],
-    oracle_stale_adjusted: Optional[Dict[str, Any]],
-    selection_as_of: Optional[str] = None,
-    replay_elapsed: Optional[Mapping[str, float]] = None,
+    lev_sims: dict[str, float] | None,
+    diagnostic_summaries: dict[str, str],
+    oracle_stale_adjusted: dict[str, Any] | None,
+    selection_as_of: str | None = None,
+    replay_elapsed: Mapping[str, float] | None = None,
     performance_gate_status: str = "pass",
-    performance_violations: Optional[List[ReplayRuntimeViolation]] = None,
+    performance_violations: list[ReplayRuntimeViolation] | None = None,
     performance_override_statute_ids: tuple[str, ...] = (),
     performance_override_justification: str = "",
-    manifest_path: Optional[Path] = None,
+    manifest_path: Path | None = None,
     dispositions: tuple[FinlandBenchRunDisposition, ...] = (),
-    semantic_event_sidecar_path: Optional[Path] = None,
+    semantic_event_sidecar_path: Path | None = None,
     semantic_event_row_count: int = 0,
     semantic_event_weighted_count: int = 0,
-    semantic_event_tally: Optional[Mapping[str, Any]] = None,
-    terminal_coverage_sidecar_path: Optional[Path] = None,
+    semantic_event_tally: Mapping[str, Any] | None = None,
+    terminal_coverage_sidecar_path: Path | None = None,
     terminal_coverage_row_count: int = 0,
-    terminal_stratum_tally: Optional[Mapping[str, Any]] = None,
+    terminal_stratum_tally: Mapping[str, Any] | None = None,
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
         summary for summary in diagnostic_summaries.values() if summary
@@ -5997,7 +5998,7 @@ def _write_bench_evidence_surface(
     return path
 
 
-def _load_run_by_label(label: str) -> Optional[List[Tuple[str, float]]]:
+def _load_run_by_label(label: str) -> list[tuple[str, float]] | None:
     """Load per-statute results for a labeled run. Returns [(sid, sim)]."""
     path = _run_path_by_label(label)
     if path is None:
@@ -6016,7 +6017,7 @@ def _load_run_by_label(label: str) -> Optional[List[Tuple[str, float]]]:
     return results
 
 
-def _run_path_by_label(label: str) -> Optional[Path]:
+def _run_path_by_label(label: str) -> Path | None:
     """Return the latest saved run CSV matching ``label``."""
     candidates = sorted(_runs_dir().glob(f"*_{label}.csv"))
     if not candidates:
@@ -6046,7 +6047,7 @@ def _load_run_verification_identity(
         return None, True, str(error)
 
 
-def _load_run_selection_as_of(label: str) -> Optional[str]:
+def _load_run_selection_as_of(label: str) -> str | None:
     """Load the FI oracle-selection horizon recorded next to a saved run."""
     run_path = _run_path_by_label(label)
     if run_path is None:
@@ -6064,7 +6065,7 @@ def _load_run_selection_as_of(label: str) -> Optional[str]:
     return None
 
 
-def _load_run_language(label: str) -> Optional[str]:
+def _load_run_language(label: str) -> str | None:
     """Load the expression language recorded for a saved benchmark run."""
     run_path = _run_path_by_label(label)
     if run_path is None:
@@ -6082,12 +6083,12 @@ def _load_run_language(label: str) -> Optional[str]:
     return None
 
 
-def _load_run_lev_sims(label: str) -> Optional[Dict[str, float]]:
+def _load_run_lev_sims(label: str) -> dict[str, float] | None:
     """Load lev_similarity column from a past run, if present."""
     path = _run_path_by_label(label)
     if path is None:
         return None
-    result: Dict[str, float] = {}
+    result: dict[str, float] = {}
     with open(path, newline="") as f:
         reader = csv.DictReader(f)
         if "lev_similarity" not in (reader.fieldnames or []):
@@ -6117,7 +6118,7 @@ HISTORY_HEADER = [
 ]
 
 
-def _append_history(timestamp: str, label: str, stats: Dict) -> None:
+def _append_history(timestamp: str, label: str, stats: dict) -> None:
     path = _history_path()
     write_header = not path.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -6139,7 +6140,7 @@ def _append_history(timestamp: str, label: str, stats: Dict) -> None:
         )
 
 
-def _load_history() -> List[Dict]:
+def _load_history() -> list[dict]:
     path = _history_path()
     if not path.exists():
         return []
@@ -6169,9 +6170,9 @@ def _fi_bench_unified_enabled() -> bool:
 
 
 def _fi_unit_results_from_rows(
-    flat: List[Tuple[str, float, str]],
+    flat: list[tuple[str, float, str]],
     *,
-    section_sims: Optional[Dict[str, float]] = None,
+    section_sims: dict[str, float] | None = None,
 ) -> list["BenchUnitResult"]:
     """Build contract ``BenchUnitResult``s from already-computed FI bench rows.
 
@@ -6232,7 +6233,7 @@ def _fi_unit_results_from_rows(
                     )
                 )
             continue
-        structural_err: Optional[float] = None
+        structural_err: float | None = None
         if section_sims is not None:
             sec = section_sims.get(sid)
             if sec is not None and sec >= 0:
@@ -6249,10 +6250,10 @@ def _fi_unit_results_from_rows(
 
 
 def _show_unified_summary_fi(
-    flat: List[Tuple[str, float, str]],
+    flat: list[tuple[str, float, str]],
     label: str,
     *,
-    section_sims: Optional[Dict[str, float]] = None,
+    section_sims: dict[str, float] | None = None,
 ) -> None:
     """Render the shared cross-jurisdiction summary for FI (env-var gated)."""
     from lawvm.core.bench_aggregate import render_summary
@@ -6263,12 +6264,12 @@ def _show_unified_summary_fi(
 
 
 def _show_summary(
-    results: List[Tuple[int, str, float, str, float]],
+    results: list[tuple[int, str, float, str, float]],
     label: str,
     *,
-    oracle_stale_adjusted: Optional[Dict[str, Any]] = None,
-    verified: Optional[Dict[str, tuple[str, int]]] = None,
-    lev_sims: Optional[Dict[str, float]] = None,
+    oracle_stale_adjusted: dict[str, Any] | None = None,
+    verified: dict[str, tuple[str, int]] | None = None,
+    lev_sims: dict[str, float] | None = None,
 ) -> None:
     flat = [(sid, sim, st) for _, sid, sim, st, _ in results]
     stats = _compute_stats(flat)
@@ -6374,10 +6375,10 @@ def _show_summary(
 
 
 def _show_worst(
-    results: List[Tuple[int, str, float, str, float]],
+    results: list[tuple[int, str, float, str, float]],
     top: int,
-    lev_sims: Optional[Dict[str, float]] = None,
-    verified: Optional[Dict[str, tuple[str, int]]] = None,
+    lev_sims: dict[str, float] | None = None,
+    verified: dict[str, tuple[str, int]] | None = None,
 ) -> None:
     ok = [(sid, sim) for _, sid, sim, st, _ in results if sim >= 0]
     worst = sorted(ok, key=lambda x: x[1])[:top]
@@ -6405,7 +6406,7 @@ def _show_worst(
         print(f"  {sid:12s}  err {(1 - sim) * 100:.2f}%{lev_part}{tag}")
 
 
-def _show_errors(results: List[Tuple[int, str, float, str, float]]) -> None:
+def _show_errors(results: list[tuple[int, str, float, str, float]]) -> None:
     """Print non-scored statutes at the very end so they're visible in tail output.
 
     Splits the sim<0 population into three genuinely different categories:
@@ -6451,7 +6452,7 @@ def _show_errors(results: List[Tuple[int, str, float, str, float]]) -> None:
         print("    Fix the crash or investigate with: uv run lawvm diff <SID>")
 
 
-def _show_history(rows: List[Dict]) -> None:
+def _show_history(rows: list[dict]) -> None:
     if not rows:
         print("No benchmark history yet.")
         return
@@ -6467,7 +6468,7 @@ def _show_history(rows: List[Dict]) -> None:
         )
 
 
-def _show_regressions(history: List[Dict]) -> None:
+def _show_regressions(history: list[dict]) -> None:
     if len(history) < 2:
         print("Need at least 2 benchmark runs to show regressions.")
         return
@@ -6530,11 +6531,11 @@ def _decade(sid: str) -> str:
         return "????"
 
 
-def _corpus_stats(corpus: List[Tuple[int, str]]) -> None:
+def _corpus_stats(corpus: list[tuple[int, str]]) -> None:
     """Print corpus statistics by decade: N statutes, amendment count distribution."""
     from collections import defaultdict
 
-    by_decade: Dict[str, List[int]] = defaultdict(list)
+    by_decade: dict[str, list[int]] = defaultdict(list)
     for count, sid in corpus:
         by_decade[_decade(sid)].append(count)
 
@@ -6556,18 +6557,18 @@ def _corpus_stats(corpus: List[Tuple[int, str]]) -> None:
         print(f"  {decade:<8}  {n:>5}  {zero:>7} ({zero * 100 // n:>2}%)  {avg:>10.1f}  {mx:>10}")
 
 
-def _show_by_decade(data: List[Tuple[str, float]], corpus: Optional[List[Tuple[int, str]]] = None) -> None:
+def _show_by_decade(data: list[tuple[str, float]], corpus: list[tuple[int, str]] | None = None) -> None:
     """Print score breakdown grouped by enactment decade.
 
     corpus: if provided, add mean amendment count column.
     """
     from collections import defaultdict
 
-    by_decade: Dict[str, List[float]] = defaultdict(list)
-    amend_by_decade: Dict[str, List[int]] = defaultdict(list)
+    by_decade: dict[str, list[float]] = defaultdict(list)
+    amend_by_decade: dict[str, list[int]] = defaultdict(list)
 
     # Build amendment count lookup from corpus if available
-    amend_map: Dict[str, int] = {}
+    amend_map: dict[str, int] = {}
     if corpus:
         for count, sid in corpus:
             amend_map[sid] = count
@@ -6599,7 +6600,7 @@ def _show_by_decade(data: List[Tuple[str, float]], corpus: Optional[List[Tuple[i
         print(row)
 
 
-def _show_run(label: str, top: int = 20, by_decade: bool = False, filter_decade: Optional[str] = None) -> None:
+def _show_run(label: str, top: int = 20, by_decade: bool = False, filter_decade: str | None = None) -> None:
     """Show worst performers from a past labeled run without re-running."""
     data = _load_run_by_label(label)
     if data is None:
@@ -6672,10 +6673,10 @@ def _show_compare(label_a: str, label_b: str, top: int = 20) -> None:
     shown_regressions = sorted(raw_regressions, key=lambda x: x[3])[:top]
     shown_improvements = sorted(raw_improvements, key=lambda x: -x[3])[:top]
 
-    proof_cache: Dict[str, dict[str, object]] = {}
+    proof_cache: dict[str, dict[str, object]] = {}
 
-    def with_proof(rows: List[Tuple[str, float, float, float]]) -> List[Tuple[str, float, float, float, dict[str, object]]]:
-        out: List[Tuple[str, float, float, float, dict[str, object]]] = []
+    def with_proof(rows: list[tuple[str, float, float, float]]) -> list[tuple[str, float, float, float, dict[str, object]]]:
+        out: list[tuple[str, float, float, float, dict[str, object]]] = []
         for sid, a, b, d in rows:
             proof = proof_cache.setdefault(sid, _bench_tail_proof_summary(sid))
             out.append((sid, a, b, d, proof))
@@ -6689,8 +6690,8 @@ def _show_compare(label_a: str, label_b: str, top: int = 20) -> None:
     mean_a = sum(sims_a) / len(sims_a) if sims_a else 0.0
     mean_b = sum(sims_b) / len(sims_b) if sims_b else 0.0
 
-    regression_tiers: Dict[str, int] = defaultdict(int)
-    improvement_tiers: Dict[str, int] = defaultdict(int)
+    regression_tiers: dict[str, int] = defaultdict(int)
+    improvement_tiers: dict[str, int] = defaultdict(int)
     for _sid, _a, _b, _d, proof in regressions:
         regression_tiers[str(proof.get("display_primary_tier") or "UNRESOLVED")] += 1
     for _sid, _a, _b, _d, proof in improvements:
@@ -6855,7 +6856,7 @@ def _diag_el_text(el) -> str:
     return xml_element_to_text(el)
 
 
-def _diag_extract_sections(root) -> Dict[str, Any]:
+def _diag_extract_sections(root) -> dict[str, Any]:
     from lawvm.tools.section_keys import extract_oracle_sections
 
     return extract_oracle_sections(root)
@@ -6886,7 +6887,7 @@ def _classify_section_pair(r_el, o_el, o_text: str) -> str:
 def _diagnose_run(
     label: str,
     top: int,
-    filter_decade: Optional[str],
+    filter_decade: str | None,
     *,
     lang: str = "fi",
 ) -> None:
@@ -6913,7 +6914,7 @@ def _diagnose_run(
     print(f"Diagnosing worst {len(worst)} statutes from run '{label}'...\n")
 
     agg: Counter[str] = Counter()
-    proof_tier_counts: Dict[str, int] = defaultdict(int)
+    proof_tier_counts: dict[str, int] = defaultdict(int)
     rows = []
 
     for sid, sim in worst:
@@ -6998,7 +6999,7 @@ def _diagnose_run(
 
 
 def _html_label_summary(
-    sids_and_scores: List[Tuple[str, float]], *, lang: str = "fi"
+    sids_and_scores: list[tuple[str, float]], *, lang: str = "fi"
 ) -> None:
     """Report HTML oracle freshness impact on bench scores.
 
@@ -7234,7 +7235,7 @@ def _fi_bench_worker_count(args: Any) -> int:
     return explicit
 
 
-def _fi_bench_pool_kwargs(selection_as_of: Optional[date]) -> Dict[str, Any]:
+def _fi_bench_pool_kwargs(selection_as_of: date | None) -> dict[str, Any]:
     """Build bounded FI worker-pool options with an explicit inherited-cache context.
 
     The FI runner deliberately warms read-only corpus indexes in the parent so
@@ -7244,7 +7245,7 @@ def _fi_bench_pool_kwargs(selection_as_of: Optional[date]) -> Dict[str, Any]:
     host exposes it; other platforms retain their default context.
     """
 
-    pool_kwargs: Dict[str, Any] = {}
+    pool_kwargs: dict[str, Any] = {}
     if "fork" in mp.get_all_start_methods():
         pool_kwargs["mp_context"] = mp.get_context("fork")
     if selection_as_of is not None:
@@ -7257,7 +7258,7 @@ def _fi_bench_selection_as_of(args: Any) -> date:
     """Return the FI bench oracle-selection horizon for this run."""
     raw = getattr(args, "selection_as_of", None)
     if not raw:
-        return datetime.now(timezone.utc).date()
+        return datetime.now(UTC).date()
     try:
         return datetime.strptime(str(raw), "%Y-%m-%d").date()
     except ValueError:
@@ -7309,7 +7310,7 @@ def _format_bench_run_banner(
 class _AllPitSnapshotResult:
     version_tag: str
     amendment_id: str
-    as_of: Optional[str]  # ISO date; None ⇒ unplaceable
+    as_of: str | None  # ISO date; None ⇒ unplaceable
     struct_sim: float     # in [0,1]; -1.0 ⇒ not scored (no/absent oracle)
     n_sections: int
     n_penalized: int
@@ -7321,22 +7322,22 @@ class _AllPitSnapshotResult:
 @dataclass(frozen=True)
 class _AllPitStatuteResult:
     sid: str
-    snapshots: Tuple[_AllPitSnapshotResult, ...]
+    snapshots: tuple[_AllPitSnapshotResult, ...]
     # §11.8 namespaced status kind (VOCAB-02): non-OK ⇒ statute-level failure
     # (e.g. ERROR:...).
     phase_status: str = "OK"
 
     @property
-    def scored(self) -> List[_AllPitSnapshotResult]:
+    def scored(self) -> list[_AllPitSnapshotResult]:
         return [s for s in self.snapshots if s.struct_sim >= 0.0]
 
     @property
-    def min_over_life(self) -> Optional[float]:
+    def min_over_life(self) -> float | None:
         scored = self.scored
         return min((s.struct_sim for s in scored), default=None)
 
     @property
-    def latest_scored(self) -> Optional[float]:
+    def latest_scored(self) -> float | None:
         for snap in reversed(self.snapshots):
             if snap.struct_sim >= 0.0:
                 return snap.struct_sim
@@ -7371,7 +7372,7 @@ def _all_pit_score_one_statute(sid: str) -> _AllPitStatuteResult:
     except Exception as exc:  # noqa: BLE001 — surface, don't crash the batch
         return _AllPitStatuteResult(sid=sid, snapshots=(), phase_status=f"ERROR:{exc}")
 
-    snapshots: List[_AllPitSnapshotResult] = []
+    snapshots: list[_AllPitSnapshotResult] = []
     for plan in plans:
         if plan.as_of is None:
             snapshots.append(
@@ -7425,15 +7426,15 @@ def _all_pit_score_one_statute(sid: str) -> _AllPitStatuteResult:
 
 
 def _run_all_pit(
-    sids: List[str],
+    sids: list[str],
     *,
     workers: int = 1,
     verbose: bool = True,
-) -> List[_AllPitStatuteResult]:
+) -> list[_AllPitStatuteResult]:
     """Drive the all_pit scorer over *sids*, optionally in parallel."""
     total = len(sids)
-    results: List[_AllPitStatuteResult] = cast(
-        List[_AllPitStatuteResult], [None] * total
+    results: list[_AllPitStatuteResult] = cast(
+        list[_AllPitStatuteResult], [None] * total
     )
     if workers > 1:
         # Warm only the compact amendment relationship map.  The consolidated
@@ -7490,7 +7491,7 @@ def _print_all_pit_statute(res: _AllPitStatuteResult, *, prefix: str = "") -> No
         f"  {'as_of':<12} {'version':<10} {'amend':<10} {'struct':>7} "
         f"{'secs':>5} {'pen':>4}  status"
     )
-    traj: List[str] = []
+    traj: list[str] = []
     for s in res.snapshots:
         as_of = s.as_of or "-"
         print(
@@ -7511,7 +7512,7 @@ def _print_all_pit_statute(res: _AllPitStatuteResult, *, prefix: str = "") -> No
         )
 
 
-def _show_all_pit_summary(results: List[_AllPitStatuteResult]) -> None:
+def _show_all_pit_summary(results: list[_AllPitStatuteResult]) -> None:
     """Print the all_pit aggregate: per-snapshot pool + headline min<latest."""
     ok = [r for r in results if r.phase_status == "OK"]
     failed = [r for r in results if r.phase_status != "OK"]
@@ -7550,13 +7551,13 @@ def _show_all_pit_summary(results: List[_AllPitStatuteResult]) -> None:
 
 
 def _run_all_pit_mode(
-    corpus: List[Tuple[int, str]],
+    corpus: list[tuple[int, str]],
     *,
     workers: int,
     anchor_touch: bool = False,
     chunked: bool = False,
-    chunk_size: Optional[int] = None,
-    run_dir: Optional[str] = None,
+    chunk_size: int | None = None,
+    run_dir: str | None = None,
     no_resume: bool = False,
 ) -> None:
     """Entry for ``lawvm bench --mode all_pit``: run + print + summarize.
@@ -7603,7 +7604,7 @@ def _run_all_pit_mode(
         _show_all_pit_anchor_touch(sids, workers=workers)
 
 
-def _show_all_pit_anchor_touch(sids: List[str], *, workers: int) -> None:
+def _show_all_pit_anchor_touch(sids: list[str], *, workers: int) -> None:
     """Append the frozen-anchor / touch-relation attribution report (#183).
 
     Runs the §3.3 attribution engine (per-anchor suspect gating + touch
@@ -7864,7 +7865,7 @@ def main(args) -> None:
         print(f"  Warm-oracle done: {n_fetched} statutes fetched from API.")
         print()
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M")
     if label is None:
         label = f"run_{timestamp.replace(':', '').replace('-', '')[:13]}"
 
@@ -7913,15 +7914,15 @@ def main(args) -> None:
     )
     print()
 
-    section_results: Optional[List[Tuple[int, str, float, float, str, float]]] = None
-    lev_sims: Optional[Dict[str, float]] = None
-    diagnostic_summaries: Dict[str, str] = {}
-    diagnostic_counts: Dict[str, Dict[str, int]] = {}
-    replay_elapsed: Dict[str, float] = {}
-    semantic_event_rows: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = (
+    section_results: list[tuple[int, str, float, float, str, float]] | None = None
+    lev_sims: dict[str, float] | None = None
+    diagnostic_summaries: dict[str, str] = {}
+    diagnostic_counts: dict[str, dict[str, int]] = {}
+    replay_elapsed: dict[str, float] = {}
+    semantic_event_rows: dict[str, tuple[BenchSemanticDiffEventRow, ...]] | None = (
         {} if not no_save else None
     )
-    terminal_coverage_rows: Optional[Dict[str, FiSvEffectTerminalCoverage]] = (
+    terminal_coverage_rows: dict[str, FiSvEffectTerminalCoverage] | None = (
         {} if not no_save and lang == "sv" else None
     )
     if section_score_mode:
@@ -7992,7 +7993,7 @@ def main(args) -> None:
         # the per-statute numbers already computed above; default output above is
         # unchanged. When section scoring ran, fold in the structural axis so the
         # FI worst-of headline binds on the worse of section/text divergence.
-        section_sims: Optional[Dict[str, float]] = None
+        section_sims: dict[str, float] | None = None
         if section_score_mode and section_results is not None:
             section_sims = {
                 sid: section_sim

@@ -14,9 +14,8 @@ from __future__ import annotations
 import importlib
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Optional
 
 from lawvm.core.manual_claims.native import attest, manual_claim_lifecycle_status
 from lawvm.core.provenance_graph import (
@@ -161,7 +160,7 @@ def _build_compat_claim(assertion: ProvenanceAssertion):
         producer_kind="tool",
         handle=None,
         model_id=None,
-        timestamp=datetime.now(tz=timezone.utc),
+        timestamp=datetime.now(tz=UTC),
         environment="validate-claims",
     )
     byte_range = assertion.source_refs[0].byte_range if assertion.source_refs else (0, 0)
@@ -323,9 +322,9 @@ def cmd_validate_one(args: object) -> int:
 
 def cmd_validate_all(args: object) -> int:
     graph_store_root = _resolve_graph_store_root(args)
-    kind_filter: Optional[str] = getattr(args, "kind", None)
-    status_filter: Optional[str] = getattr(args, "status", None)
-    missing_kind: Optional[str] = getattr(args, "missing_attestation_kind", None)
+    kind_filter: str | None = getattr(args, "kind", None)
+    status_filter: str | None = getattr(args, "status", None)
+    missing_kind: str | None = getattr(args, "missing_attestation_kind", None)
 
     store = _get_store(graph_store_root)
     assertions = _load_all_assertions(store)
@@ -364,7 +363,7 @@ def main(args: object) -> None:
     from lawvm.tools.cmd_propose_claims import register_fi_source_provider
     register_fi_source_provider()
 
-    assertion_id: Optional[str] = (
+    assertion_id: str | None = (
         getattr(args, "claim_id", None)
         or getattr(args, "assertion_id", None)
     )

@@ -74,7 +74,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, replace
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from lawvm.core.source_document.disposition import (
     Disposition,
@@ -126,6 +126,7 @@ from lawvm.tools.fi_he_op_equivalence_spec import (
     HEOpEquivalenceSpec,
     build_he_op_equivalence_spec,
 )
+from datetime import UTC
 
 _DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
 _AKN_PATH_PREFIX = "akn/fi/doc/government-proposal/"
@@ -415,7 +416,7 @@ def _korvataan_head_is_directive(flat: str, hstart: int, cite_end: int) -> bool:
     return _ENACTMENT_FORMULA in flat[cite_end : cite_end + _KORVATAAN_FORMULA_AFTER_CITE].lower()
 
 
-def _governing_cite_after(flat: str, lo: int, hi: int) -> "Optional[re.Match[str]]":
+def _governing_cite_after(flat: str, lo: int, hi: int) -> "re.Match[str] | None":
     """First GOVERNING statute cite "(NUM/YEAR)" in ``flat[lo:hi]``, skipping history-list ids.
 
     The GOVERNING (amended) act of a johtolause directive is cited right after the verb head
@@ -543,7 +544,7 @@ def _starts_with_toc_leader(flat: str, pos: int) -> bool:
     return False
 
 
-def _first_appendix_end(flat: str, *, aggressive: bool = False) -> "Optional[re.Match[str]]":
+def _first_appendix_end(flat: str, *, aggressive: bool = False) -> "re.Match[str] | None":
     """First GENUINE appendix-heading match in ``flat``, skipping table-of-contents entries.
 
     :data:`_LAKIEHDOTUS_END_RE` locates the "Rinnakkaistekstit"/"Liitteet" heading that opens
@@ -1888,7 +1889,7 @@ def _op_provision_section_token(target_ref: str) -> str:
 
 def _consequential_repeal_named_provisions(
     flat: str, sid: str
-) -> "Optional[tuple[bool, frozenset[str]]]":
+) -> "tuple[bool, frozenset[str]] | None":
     """The provisions of ``sid`` a COMMENCEMENT clause repeals — PER-provision (metric integrity).
 
     Returns ``None`` when ``flat`` carries no consequential-repeal of ``sid`` at all. Otherwise
@@ -2675,8 +2676,8 @@ def diff_proposed_payloads(
     pdf_bodies: dict[tuple[str, str], str],
     matched_ops: tuple[HEFlatOp, ...],
     *,
-    vision_reader: "Optional[VisionReader]" = None,
-    vision_reader_2: "Optional[VisionReader]" = None,
+    vision_reader: "VisionReader | None" = None,
+    vision_reader_2: "VisionReader | None" = None,
     vision_reader_2_lineage: str = QWEN_VISION,
     vision_reader_2_prior: str = _FI_LM_PRIOR,
     he_id: str = "",
@@ -2822,8 +2823,8 @@ def _corroborate_payload(
     xml_text: str,
     pdf_text: str,
     *,
-    vision_reader: "Optional[VisionReader]",
-    vision_reader_2: "Optional[VisionReader]" = None,
+    vision_reader: "VisionReader | None",
+    vision_reader_2: "VisionReader | None" = None,
     vision_reader_2_lineage: str = QWEN_VISION,
     vision_reader_2_prior: str = _FI_LM_PRIOR,
     he_id: str,
@@ -2831,7 +2832,7 @@ def _corroborate_payload(
     pdf_locator: str,
     witness_prompt: str,
     witness_model: str,
-) -> "Optional[_PayloadWitnessOutcome]":
+) -> "_PayloadWitnessOutcome | None":
     """Adjudicate a corrupt-font ``payload_mismatch`` via independent vision read(s).
 
     TWO IRREVERSIBLE STAGES keep SOURCE adjudication ⊥ REFERENCE comparison, so the XML can
@@ -3054,8 +3055,8 @@ class HECompareResult:
     #: the status is escalation-pending and a witness is present, ``escalation_pending`` is
     #: the typed pending confronted and ``corroboration_receipt`` the witness's record
     #: (``None`` if the witness could not read the region → the unit stays pending).
-    escalation_pending: Optional[EscalationPending] = None
-    corroboration_receipt: Optional[CorroborationReceipt] = None
+    escalation_pending: EscalationPending | None = None
+    corroboration_receipt: CorroborationReceipt | None = None
     #: PAYLOAD corroborations: ops a vision witness reconciled from ``payload_mismatch`` →
     #: ``payload_corroborated`` (0 / () on the free offline / cold-store lane). ``corroborated``
     #: is the count; ``payload_receipts`` the per-op receipts (the statistics substrate). NEVER
@@ -3209,7 +3210,7 @@ def _independent_dual_apply_census(
     exact = unavailable = disagreement = 0
     for op in matched_source_ops:
         try:
-            source_payload: Optional[str] = None
+            source_payload: str | None = None
             if op.action in ("replace", "insert"):
                 # The PDF body keyed by the PDF op's OWN (statute, section) — the genuine source
                 # reading, never the XML op's key.
@@ -3283,7 +3284,7 @@ def _independent_op_disposition_by_key(
     for op in matched_source_ops:
         key = _canon_ordinal_homograph_key(op.target_ref)
         try:
-            source_payload: Optional[str] = None
+            source_payload: str | None = None
             if op.action in ("replace", "insert"):
                 source_payload = pdf_bodies.get(
                     (_statute_id_of(op.target_ref), _section_label_of(op.target_ref))
@@ -3389,10 +3390,10 @@ def compare_he(
     *,
     he_year: int,
     he_number: int,
-    he_id: Optional[str] = None,
-    classify_fn: "Optional[Callable[[str], object]]" = None,
-    vision_reader: "Optional[VisionReader]" = None,
-    vision_reader_2: "Optional[VisionReader]" = None,
+    he_id: str | None = None,
+    classify_fn: "Callable[[str], object] | None" = None,
+    vision_reader: "VisionReader | None" = None,
+    vision_reader_2: "VisionReader | None" = None,
     vision_reader_2_lineage: str = QWEN_VISION,
     vision_reader_2_prior: str = _FI_LM_PRIOR,
     pdf_locator: str = "",
@@ -3517,11 +3518,11 @@ def _compare_pdf_witness(
     xml_flat: tuple[HEFlatOp, ...],
     hid: str,
     branch_id: str,
-    classify_fn: "Optional[Callable[[str], object]]",
+    classify_fn: "Callable[[str], object] | None",
     *,
     aggressive: bool,
-    vision_reader: "Optional[VisionReader]" = None,
-    vision_reader_2: "Optional[VisionReader]" = None,
+    vision_reader: "VisionReader | None" = None,
+    vision_reader_2: "VisionReader | None" = None,
     vision_reader_2_lineage: str = QWEN_VISION,
     vision_reader_2_prior: str = _FI_LM_PRIOR,
     pdf_locator: str = "",
@@ -3693,7 +3694,7 @@ def he_pdf_reading_text(
     absent/sparse (a scanned HE).
     """
     import hashlib
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from farchive import Farchive
     from lawvm.core.source_document.extraction import SourceManifestation
@@ -3735,7 +3736,7 @@ def he_pdf_reading_text(
         source_bytes=data,
         locator=pdf_locator,
         source_role="gazette",
-        fetched_at=datetime.now(tz=timezone.utc),
+        fetched_at=datetime.now(tz=UTC),
         media_type="application/pdf",
     )
     pages = _load_pages(man, max_pages)
@@ -3762,9 +3763,9 @@ _ESCALATION_STATUS_TO_KIND: dict[str, EscalationKind] = {
 def _maybe_corroborate(
     result: HECompareResult,
     *,
-    vision_reader: "Optional[VisionReader]",
+    vision_reader: "VisionReader | None",
     candidate_text: str,
-    region: Optional[str],
+    region: str | None,
     witness_prompt: str,
     witness_model: str,
 ) -> HECompareResult:
@@ -3802,12 +3803,12 @@ def compare_he_from_farchive(
     he_year: int,
     he_number: int,
     *,
-    he_id: Optional[str] = None,
+    he_id: str | None = None,
     lang: str = "fin",
     max_pages: int = 5000,
-    classify_fn: "Optional[Callable[[str], object]]" = None,
-    vision_reader: "Optional[VisionReader]" = None,
-    vision_reader_2: "Optional[VisionReader]" = None,
+    classify_fn: "Callable[[str], object] | None" = None,
+    vision_reader: "VisionReader | None" = None,
+    vision_reader_2: "VisionReader | None" = None,
     vision_reader_2_lineage: str = QWEN_VISION,
     vision_reader_2_prior: str = _FI_LM_PRIOR,
     witness_prompt: str = "",

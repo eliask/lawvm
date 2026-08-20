@@ -104,7 +104,8 @@ import json
 import os
 from dataclasses import dataclass, replace
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple, cast
+from typing import TYPE_CHECKING, cast
+from collections.abc import Sequence
 
 from lawvm.finland.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
@@ -206,8 +207,8 @@ class MineruTable:
     n_rows: int
     n_cols: int
     caption: str
-    cells: Tuple[MineruCell, ...]
-    bbox: Optional[Tuple[float, float, float, float]] = None
+    cells: tuple[MineruCell, ...]
+    bbox: tuple[float, float, float, float] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -229,17 +230,17 @@ class _TableGridParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self._row: int = -1  # incremented to 0 on the first <tr>
         self._col_cursor: int = 0
-        self._occupied: set[Tuple[int, int]] = set()
+        self._occupied: set[tuple[int, int]] = set()
         self._in_cell: bool = False
-        self._cur_text: List[str] = []
-        self._cur_span: Tuple[int, int] = (1, 1)
+        self._cur_text: list[str] = []
+        self._cur_span: tuple[int, int] = (1, 1)
         self._cur_is_header: bool = False
-        self._cur_origin: Tuple[int, int] = (0, 0)
-        self.cells: List[MineruCell] = []
+        self._cur_origin: tuple[int, int] = (0, 0)
+        self.cells: list[MineruCell] = []
         self.max_col: int = 0
 
     @staticmethod
-    def _span(attrs: Sequence[Tuple[str, Optional[str]]], name: str) -> int:
+    def _span(attrs: Sequence[tuple[str, str | None]], name: str) -> int:
         for key, val in attrs:
             if key == name:
                 try:
@@ -252,7 +253,7 @@ class _TableGridParser(HTMLParser):
         return 1
 
     def handle_starttag(
-        self, tag: str, attrs: List[Tuple[str, Optional[str]]]
+        self, tag: str, attrs: list[tuple[str, str | None]]
     ) -> None:
         if tag == "tr":
             self._row += 1
@@ -305,7 +306,7 @@ class _TableGridParser(HTMLParser):
             self._in_cell = False
 
 
-def parse_mineru_table_html(html: str) -> Tuple[Tuple[MineruCell, ...], int, int]:
+def parse_mineru_table_html(html: str) -> tuple[tuple[MineruCell, ...], int, int]:
     """Parse a MinerU ``<table>`` body into ``(cells, n_rows, n_cols)`` (PURE).
 
     ``cells`` are logical cells at their resolved top-left ``(row, col)`` with faithful
@@ -322,7 +323,7 @@ def parse_mineru_table_html(html: str) -> Tuple[Tuple[MineruCell, ...], int, int
 
 def _as_bbox(
     raw: object,
-) -> Optional[Tuple[float, float, float, float]]:
+) -> tuple[float, float, float, float] | None:
     """Coerce a MinerU ``[x0,y0,x1,y1]`` bbox to a float 4-tuple (None if malformed)."""
     if not isinstance(raw, (list, tuple)) or len(raw) != 4:
         return None
@@ -348,7 +349,7 @@ def mineru_tables_from_content_list(
     *,
     locator: str,
     page_offset: int = 1,
-) -> Tuple[Tuple[MineruTable, ...], Tuple[DeferredMineruTable, ...]]:
+) -> tuple[tuple[MineruTable, ...], tuple[DeferredMineruTable, ...]]:
     """Lower a MinerU ``*_content_list.json`` into ``(tables, deferred)`` (PURE).
 
     Every ``type == "table"`` block's ``table_body`` HTML is parsed into a
@@ -357,8 +358,8 @@ def mineru_tables_from_content_list(
     0-indexed ``page_idx`` + ``page_offset`` (MinerU is 0-indexed; the appendix IR is
     1-indexed). ``table_index`` is assigned in document order over the TABLE blocks.
     """
-    tables: List[MineruTable] = []
-    deferred: List[DeferredMineruTable] = []
+    tables: list[MineruTable] = []
+    deferred: list[DeferredMineruTable] = []
     t_idx = 0
     for raw_block in content_list:
         if not isinstance(raw_block, dict):
@@ -410,9 +411,7 @@ def mineru_tables_from_content_list(
 
 def lower_mineru_table(
     table: MineruTable,
-    bbox_by_origin: Optional[
-        Dict[Tuple[int, int], Tuple[float, float, float, float]]
-    ] = None,
+    bbox_by_origin: dict[tuple[int, int], tuple[float, float, float, float]] | None = None,
 ):  # noqa: ANN201 (return type is the lane's IR)
     """Lower a :class:`MineruTable` into the appendix lane's ``StructuredTable`` IR (PURE).
 
@@ -466,9 +465,9 @@ class BboxRecovery:
     n_recovered: int
     n_deferred_empty: int
     n_deferred_unlocatable: int
-    recovered: Tuple[Tuple[Tuple[int, int], Tuple[float, float, float, float]], ...]
+    recovered: tuple[tuple[tuple[int, int], tuple[float, float, float, float]], ...]
 
-    def as_map(self) -> Dict[Tuple[int, int], Tuple[float, float, float, float]]:
+    def as_map(self) -> dict[tuple[int, int], tuple[float, float, float, float]]:
         """The ``(row, col) -> bbox`` map (for :func:`lower_mineru_table`)."""
         return {origin: bbox for origin, bbox in self.recovered}
 
@@ -563,7 +562,7 @@ _DEFERRED_STATES = frozenset(
 #: The CLOSED set of per-cell verify states — :func:`cell_disposition` is TOTAL over exactly
 #: these; anything else FAILS LOUD (never a silent default). Keep in lock-step with the
 #: ``CELL_*`` constants above.
-MINERU_CELL_STATES: Tuple[str, ...] = (
+MINERU_CELL_STATES: tuple[str, ...] = (
     CELL_POSITION_VERIFIED,
     CELL_TEXT_PRESENT_IN_REGION,
     CELL_OWNERSHIP_CONFLICT,
@@ -670,7 +669,7 @@ class MineruTableVerification:
     locator: str
     page_num: int
     table_index: int
-    verdicts: Tuple[MineruCellVerdict, ...]
+    verdicts: tuple[MineruCellVerdict, ...]
 
     def state_count(self, state: str) -> int:
         return sum(1 for v in self.verdicts if v.state == state)
@@ -706,7 +705,7 @@ class MineruTableVerification:
         return sum(1 for v in self.verdicts if v.state in _DEFERRED_STATES)
 
     @property
-    def divergences(self) -> Tuple["TableCellDivergence", ...]:
+    def divergences(self) -> tuple["TableCellDivergence", ...]:
         """Hard-divergence cells as typed ``TableCellDivergence`` (state carried as descriptor)."""
         from lawvm.tools.fi_appendix_structure import TableCellDivergence
 
@@ -749,7 +748,7 @@ class MineruTableVerification:
 
 def _matching_windows(
     region_tokens: Sequence[str], cell_text: str
-) -> List[Tuple[int, int]]:
+) -> list[tuple[int, int]]:
     """The ``(start, width)`` token windows of ``region_tokens`` that equal ``cell_text`` (PURE).
 
     A window matches iff it is byte-equal, or (only when NO window is byte-equal)
@@ -776,8 +775,8 @@ def _matching_windows(
 
 def _witness_in_bbox(
     runs: "Sequence[TextRun]",
-    bbox: Tuple[float, float, float, float],
-) -> Tuple[str, List[int]]:
+    bbox: tuple[float, float, float, float],
+) -> tuple[str, list[int]]:
     """Read the text-layer runs whose CENTRE falls within ``bbox`` (``(text, run_indices)``; PURE).
 
     Reuses the recovered bbox geometry + each run's centre geometry (no new geometry primitive):
@@ -799,9 +798,7 @@ def verify_mineru_table_textlayer(
     region_text: str,
     *,
     runs: "Sequence[TextRun] | None" = None,
-    bbox_by_origin: Optional[
-        Dict[Tuple[int, int], Tuple[float, float, float, float]]
-    ] = None,
+    bbox_by_origin: dict[tuple[int, int], tuple[float, float, float, float]] | None = None,
 ) -> MineruTableVerification:
     """VERIFY GATE (POSITION-AWARE): verdict each MinerU cell against the born-digital layer.
 
@@ -829,7 +826,7 @@ def verify_mineru_table_textlayer(
     have_layer = bool(region_tokens) or bool(page_runs)
     claimed_runs: set[int] = set()
     claimed_tokens: set[int] = set()
-    verdicts: List[MineruCellVerdict] = []
+    verdicts: list[MineruCellVerdict] = []
     for c in table.cells:
         if not c.text.strip():
             verdicts.append(MineruCellVerdict(c.row, c.col, CELL_EMPTY, c.text))
@@ -929,7 +926,7 @@ class MineruTableStore:
 
     def get(
         self, artifact_digest: str, page_index: int, fingerprint: str
-    ) -> Optional[List[object]]:
+    ) -> list[object] | None:
         """The stored ``content_list`` for ``(digest, page, pins)``, or ``None`` (cold)."""
         span = self._fa.resolve(
             mineru_table_locator(artifact_digest, page_index, fingerprint)
@@ -1057,11 +1054,11 @@ class MineruProducer:
     def __init__(
         self,
         *,
-        store: Optional[MineruTableStore] = None,
-        pins: Optional[MineruPins] = None,
-        venv_path: Optional[str] = None,
+        store: MineruTableStore | None = None,
+        pins: MineruPins | None = None,
+        venv_path: str | None = None,
         device_policy: str = MINERU_DEVICE_CPU,
-        gpu_headroom_mb: Optional[int] = None,
+        gpu_headroom_mb: int | None = None,
     ) -> None:
         self._store = store
         self._pins = pins or MineruPins()
@@ -1111,7 +1108,7 @@ class MineruProducer:
         artifact_digest: str,
         *,
         live: bool = False,
-    ) -> Optional[List[object]]:
+    ) -> list[object] | None:
         """This page's MinerU ``content_list`` blocks (store-replayed, else optionally live).
 
         Store hit → replay (no subprocess). Cold + ``live=False`` → ``None`` (no subprocess,
@@ -1133,8 +1130,8 @@ class MineruProducer:
         return content_list
 
     def _run_subprocess(
-        self, pdf_bytes: bytes, pins: Optional[MineruPins] = None
-    ) -> List[object]:
+        self, pdf_bytes: bytes, pins: MineruPins | None = None
+    ) -> list[object]:
         """Run the external mineru CLI on ``pdf_bytes`` and read its content_list.
 
         THE FIREWALL BOUNDARY — the only impure code in this module, never run in CI. Writes

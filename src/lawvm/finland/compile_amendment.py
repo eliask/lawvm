@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING, Any, Literal, Optional, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.effect_lowering import lower_effect_intents_to_temporal_events
@@ -328,7 +328,7 @@ def _scope_recovered_ops_for_shadow_pruning(
     inserted_chapter_labels: set[str],
     source_model: AmendmentSourceModel,
     johto: str,
-    strict_profile: Optional[StrictProfile],
+    strict_profile: StrictProfile | None,
     recovery_results_out: dict[GroupTargetKey, PhaseResult[CompileGroupScopeRecoveryResult]] | None = None,
 ) -> list[AmendmentOp]:
     recovered_ops: list[AmendmentOp] = []
@@ -363,25 +363,21 @@ def compile_amendment_ops(
     source_model: AmendmentSourceModel,
     johto: str,
     replay_mode: Literal["official_consolidation", "legal_pit"],
-    compiled_ops_out: Optional[list[dict[str, object]]] = None,
-    strict_profile: Optional[StrictProfile] = None,
+    compiled_ops_out: list[dict[str, object]] | None = None,
+    strict_profile: StrictProfile | None = None,
     *,
     source_ref: str = "",
     source_title: str = "",
     target_statute: str = "",
-    canonical_op_stage_out: Optional[list[StageResult[list[ResolvedOp]]]] = None,
+    canonical_op_stage_out: list[StageResult[list[ResolvedOp]]] | None = None,
     upstream_findings: tuple[Finding, ...] = (),
     parse_result: "ClauseParseResult | None" = None,
     compile_group_observation: FinlandCompileGroupObservationRequest | None = None,
     member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None,
-    member_effect_populations_out: Optional[
-        list["FinlandAmendmentMemberEffectPopulation"]
-    ] = None,
-    member_admission_accounts_out: Optional[
-        list["FinlandMemberAdmissionAccount"]
-    ] = None,
-    member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None,
-    member_parity_accounts_out: Optional[list["FinlandMemberParityAccount"]] = None,
+    member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None,
+    member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None,
+    member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None,
+    member_parity_accounts_out: list["FinlandMemberParityAccount"] | None = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 

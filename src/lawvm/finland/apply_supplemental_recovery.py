@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Set, final
+from typing import TYPE_CHECKING, Literal, final
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -90,27 +90,27 @@ class ApplySupplementalRecoveryRequest:
 
     state: ReplayState
     ctx: StatuteContext
-    ops: List[AmendmentOp]
+    ops: list[AmendmentOp]
     source_model: AmendmentSourceModel
     johto: str
     amendment_id: str
     source_title: str
-    amendment_issue_date: Optional[dt.date]
-    amendment_effective_date: Optional[dt.date]
-    amendment_expiry_date: Optional[dt.date]
+    amendment_issue_date: dt.date | None
+    amendment_effective_date: dt.date | None
+    amendment_expiry_date: dt.date | None
     replay_mode: Literal["official_consolidation", "legal_pit"]
-    strict_profile: Optional[StrictProfile]
+    strict_profile: StrictProfile | None
     vts_ops_enrich_done: bool
-    future_repeals: Optional[Set[RepealTargetRef]]
+    future_repeals: set[RepealTargetRef] | None
     base_ir: IRNode
     pre_real_chapter_refs: tuple[ChapterRef, ...]
     pre_pseudo_chapter_refs: tuple[ChapterRef, ...]
     pre_chapter_membership_migrations: tuple[ChapterMembershipMigration, ...]
-    ch_to_part_before: Dict[str, str]
-    parts_before: Set[str]
-    executed_restructure_plan_ids: Set[str]
+    ch_to_part_before: dict[str, str]
+    parts_before: set[str]
+    executed_restructure_plan_ids: set[str]
     standalone_section_targets: frozenset[StandaloneSectionTarget]
-    migration_ledger: Optional[MigrationLedger]
+    migration_ledger: MigrationLedger | None
     primary_timeline_ownership: tuple[PrimaryTimelineOwnership, ...] = ()
     replay_history_ops: (
         tuple[LegalOperation, ...] | ReplayLegalOperationCaptureList | None
@@ -124,20 +124,18 @@ class ApplySupplementalRecoveryRequest:
 class ApplySupplementalRecoverySinks:
     """Mutable evidence/artifact channels for supplemental replay recovery."""
 
-    compiled_ops_out: Optional[List[Dict[str, object]]] = None
-    lo_ops_out: Optional[List[LegalOperation]] = None
-    canonical_op_stages: Optional[
-        List["StageResult[list[ResolvedOp]]"]
-    ] = None
-    failed_ops_out: Optional[List[FailedOp]] = None
-    source_pathologies_out: Optional[List[SourcePathology]] = None
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None
-    restructure_plans_out: Optional[List[StructuralTransformPlan]] = None
-    observations_out: Optional[List[Dict[str, object]]] = None
-    findings_out: Optional[List[Finding]] = None
-    observed_touch_results_out: Optional[List[MutationAccountingResult]] = None
-    write_audits_out: Optional[List[ObservedWriteAudit]] = None
-    write_receipts_out: Optional[List[WriteReceipt]] = None
+    compiled_ops_out: list[dict[str, object]] | None = None
+    lo_ops_out: list[LegalOperation] | None = None
+    canonical_op_stages: list["StageResult[list[ResolvedOp]]"] | None = None
+    failed_ops_out: list[FailedOp] | None = None
+    source_pathologies_out: list[SourcePathology] | None = None
+    mutation_events_out: list[ApplyMutationEvent] | None = None
+    restructure_plans_out: list[StructuralTransformPlan] | None = None
+    observations_out: list[dict[str, object]] | None = None
+    findings_out: list[Finding] | None = None
+    observed_touch_results_out: list[MutationAccountingResult] | None = None
+    write_audits_out: list[ObservedWriteAudit] | None = None
+    write_receipts_out: list[WriteReceipt] | None = None
 
 
 @final
@@ -150,8 +148,8 @@ class ApplySupplementalRecoveryResult:
 def _operation_source_for_uncovered_recovery(
     request: ApplySupplementalRecoveryRequest,
     *,
-    lo_ops_out: Optional[List[LegalOperation]],
-) -> Optional[OperationSource]:
+    lo_ops_out: list[LegalOperation] | None,
+) -> OperationSource | None:
     if lo_ops_out is None:
         return None
     return OperationSource(
@@ -180,12 +178,12 @@ def _operation_source_for_uncovered_recovery(
 def _emit_chapter_scaffold_ops(
     *,
     state: ReplayState,
-    chapter_refs: List[ChapterRef] | tuple[ChapterRef, ...],
+    chapter_refs: list[ChapterRef] | tuple[ChapterRef, ...],
     op_id_prefix: str,
     source: OperationSource,
     amendment_id: str,
-    lo_ops_out: List[LegalOperation],
-    source_pathologies_out: Optional[List[SourcePathology]],
+    lo_ops_out: list[LegalOperation],
+    source_pathologies_out: list[SourcePathology] | None,
     log_label: str,
     chapter_membership_migrations: tuple[ChapterMembershipMigration, ...] = (),
     base_ir: IRNode | None = None,
@@ -460,8 +458,8 @@ def run_apply_supplemental_recovery(
                     if restructure_result.executed:
                         executed_restructure_plan_ids.add(plan.amendment_id)
 
-        replaced_labels: List[str] = []
-        inserted_labels: List[str] = []
+        replaced_labels: list[str] = []
+        inserted_labels: list[str] = []
         for rop in uncov_rops:
             apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(

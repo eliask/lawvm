@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import errno
 import fcntl
 import json
@@ -125,7 +125,7 @@ class JapanArchiveWriterLease:
                         "schema_version": "japan.writer_lease.v1",
                         "pid": os.getpid(),
                         "archive": str(self.archive_path),
-                        "started_at": datetime.now(timezone.utc).isoformat(),
+                        "started_at": datetime.now(UTC).isoformat(),
                     },
                     metadata,
                     ensure_ascii=False,

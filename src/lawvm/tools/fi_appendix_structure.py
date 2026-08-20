@@ -57,16 +57,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import (
     Any,
-    Callable,
-    Dict,
-    Iterable,
-    List,
-    Optional,
-    Sequence,
-    Tuple,
-    Union,
     cast,
 )
+from collections.abc import Callable, Iterable, Sequence
 
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
 from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
@@ -89,6 +82,7 @@ from lawvm.tools.fi_appendix_vision_screen import (
     scan_garble,
     screen_and_route,
 )
+from datetime import UTC
 
 _FINLEX_DEFAULT = "data/finlex.farchive"
 
@@ -122,7 +116,7 @@ class AppendixFailure:
         object.__setattr__(self, "detail", self.detail[:400])
         object.__setattr__(self, "rule_id", self.rule_id[:120])
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "rule_id": self.rule_id,
             "stage": self.stage,
@@ -136,7 +130,7 @@ _MAX_APPENDIX_FAILURES = 128
 
 
 def _record_appendix_failure(
-    sink: Optional[List[AppendixFailure]],
+    sink: list[AppendixFailure] | None,
     *,
     stage: str,
     detail: str,
@@ -184,7 +178,7 @@ def _record_appendix_failure(
 _NUMBER_RE = re.compile(r"\d[\d.,]{0,40}")
 
 
-def number_tokens(text: str) -> Tuple[str, ...]:
+def number_tokens(text: str) -> tuple[str, ...]:
     """Extract numeric tokens, normalizing the decimal comma to a dot.
 
     Finnish statute tables write the decimal separator as a comma (``6,5``) and a
@@ -206,7 +200,7 @@ class NumericRecall:
 
     n_reference: int
     n_recovered: int
-    missing: Tuple[str, ...]
+    missing: tuple[str, ...]
 
     @property
     def recall(self) -> float:
@@ -228,7 +222,7 @@ def numeric_recall(reference_text: str, cell_texts: Sequence[str]) -> NumericRec
     for t in cell_texts:
         got.update(number_tokens(t))
     recovered = 0
-    missing: List[str] = []
+    missing: list[str] = []
     for tok, cnt in ref.items():
         have = min(cnt, got.get(tok, 0))
         recovered += have
@@ -248,8 +242,8 @@ class CrossWitness:
     n_shared: int
     n_docling_only: int
     n_layer_only: int
-    docling_only: Tuple[str, ...]
-    layer_only: Tuple[str, ...]
+    docling_only: tuple[str, ...]
+    layer_only: tuple[str, ...]
 
     @property
     def agreement(self) -> float:
@@ -295,7 +289,7 @@ class StructuredCell:
     col: int
     text: str
     is_header: bool
-    bbox: Optional[Tuple[float, float, float, float]]
+    bbox: tuple[float, float, float, float] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,12 +302,12 @@ class StructuredTable:
     n_rows: int
     n_cols: int
     caption: str
-    cells: Tuple[StructuredCell, ...]
+    cells: tuple[StructuredCell, ...]
 
-    def cell_texts(self) -> Tuple[str, ...]:
+    def cell_texts(self) -> tuple[str, ...]:
         return tuple(c.text for c in self.cells)
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "locator": self.locator,
             "page_num": self.page_num,
@@ -374,14 +368,14 @@ class TableVerification:
     n_cells: int
     n_exact: int
     n_no_witness: int
-    divergences: Tuple[TableCellDivergence, ...]
+    divergences: tuple[TableCellDivergence, ...]
 
     @property
     def exact(self) -> bool:
         """True iff EVERY witnessable cell reproduced exactly (0 typed divergences)."""
         return not self.divergences
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "locator": self.locator,
             "page_num": self.page_num,
@@ -428,7 +422,7 @@ def _agreed_text_garble_note(agreed_text: str) -> str:
 #: inert quotient is vacuously exact (an empty spacer cell); no divergence is emitted.
 def verify_table_exact(
     table: StructuredTable,
-    bbox_witness: Callable[[int, Tuple[float, float, float, float]], str],
+    bbox_witness: Callable[[int, tuple[float, float, float, float]], str],
 ) -> TableVerification:
     """Verify each cell EXACTLY against an independent in-bbox text witness.
 
@@ -441,7 +435,7 @@ def verify_table_exact(
     """
     n_exact = 0
     n_no_witness = 0
-    divergences: List[TableCellDivergence] = []
+    divergences: list[TableCellDivergence] = []
     for cell in table.cells:
         if cell.bbox is None:
             n_no_witness += 1
@@ -537,7 +531,7 @@ _BAND_SEPARATION_TOL = 1.0
 _LINE_Y_GAP = 3.0
 
 
-def _reconstruct_cell_text(runs: List[TextRun]) -> str:
+def _reconstruct_cell_text(runs: list[TextRun]) -> str:
     """Join a cell's assigned char/fragment runs in reading order (top→bottom, left→right).
 
     Runs are clustered into visual LINES by a vertical-centre gap; within a line they are
@@ -547,7 +541,7 @@ def _reconstruct_cell_text(runs: List[TextRun]) -> str:
     if not runs:
         return ""
     ordered = sorted(runs, key=lambda r: (r.center_y, r.x0))
-    lines: List[List[TextRun]] = [[ordered[0]]]
+    lines: list[list[TextRun]] = [[ordered[0]]]
     for r in ordered[1:]:
         if r.center_y - lines[-1][-1].center_y > _LINE_Y_GAP:
             lines.append([r])
@@ -560,9 +554,9 @@ def _reconstruct_cell_text(runs: List[TextRun]) -> str:
 
 def _axis_bands(
     cells: Sequence[StructuredCell], *, by_col: bool
-) -> Dict[int, Tuple[float, float]]:
+) -> dict[int, tuple[float, float]]:
     """Per-column x-band (``by_col``) or per-row y-band: union of that group's cell bboxes."""
-    bands: Dict[int, Tuple[float, float]] = {}
+    bands: dict[int, tuple[float, float]] = {}
     for c in cells:
         if c.bbox is None:
             continue
@@ -574,10 +568,10 @@ def _axis_bands(
     return bands
 
 
-def _bands_cleanly_separated(bands: Dict[int, Tuple[float, float]]) -> bool:
+def _bands_cleanly_separated(bands: dict[int, tuple[float, float]]) -> bool:
     """True iff no two bands OVERLAP by more than the touching tolerance (sweep by lo edge)."""
     ordered = sorted(bands.values())
-    prev_hi: Optional[float] = None
+    prev_hi: float | None = None
     for lo, hi in ordered:
         if prev_hi is not None and prev_hi - lo > _BAND_SEPARATION_TOL:
             return False
@@ -585,7 +579,7 @@ def _bands_cleanly_separated(bands: Dict[int, Tuple[float, float]]) -> bool:
     return True
 
 
-def _band_of(center: float, bands: Dict[int, Tuple[float, float]]) -> Optional[int]:
+def _band_of(center: float, bands: dict[int, tuple[float, float]]) -> int | None:
     """The single band key containing ``center`` (None if zero or — impossibly, given the
     clean-separation guard — more than one)."""
     hit = [k for k, (lo, hi) in bands.items() if lo <= center <= hi]
@@ -595,8 +589,8 @@ def _band_of(center: float, bands: Dict[int, Tuple[float, float]]) -> Optional[i
 def reconcile_table_witness(
     table: StructuredTable,
     runs: Sequence[TextRun],
-    per_bbox_fallback: Callable[[Tuple[float, float, float, float]], str],
-) -> Dict[Tuple[int, int], str]:
+    per_bbox_fallback: Callable[[tuple[float, float, float, float]], str],
+) -> dict[tuple[int, int], str]:
     """Build each cell's witness, rescuing UNDER-READ cells from page chars by x/y-band (pure).
 
     Returns a ``(row, col) -> witness_text`` map. The per-cell bbox read (``per_bbox_fallback``)
@@ -621,14 +615,14 @@ def reconcile_table_witness(
             for c in table.cells
             if c.bbox is not None
         }
-    buckets: Dict[Tuple[int, int], List[TextRun]] = defaultdict(list)
+    buckets: dict[tuple[int, int], list[TextRun]] = defaultdict(list)
     for run in runs:
         col = _band_of(run.center_x, col_bands)
         row = _band_of(run.center_y, row_bands)
         if col is None or row is None:
             continue  # a run outside the grid (page header/footer) — not a cell's content
         buckets[(row, col)].append(run)
-    witness: Dict[Tuple[int, int], str] = {}
+    witness: dict[tuple[int, int], str] = {}
     for c in table.cells:
         if c.bbox is None:
             continue
@@ -671,16 +665,16 @@ def reconcile_table_witness(
 # reproduces the cell text under the SAME inert quotient the shared witness uses.
 
 
-def _page_word_tokens(runs: Sequence[TextRun]) -> List[Tuple[str, List[TextRun]]]:
+def _page_word_tokens(runs: Sequence[TextRun]) -> list[tuple[str, list[TextRun]]]:
     """Group per-char page runs into whitespace-delimited word tokens (reading order, pure).
 
     ``runs`` are the per-character text-layer runs (:func:`_page_text_runs`) in pdfium reading
     order. A token is a maximal run of non-space chars; the kept space glyph flushes the current
     token. Each token carries its own char runs so a matched token window can union their boxes.
     """
-    tokens: List[Tuple[str, List[TextRun]]] = []
-    cur_text: List[str] = []
-    cur_runs: List[TextRun] = []
+    tokens: list[tuple[str, list[TextRun]]] = []
+    cur_text: list[str] = []
+    cur_runs: list[TextRun] = []
     for r in runs:
         if r.text == " ":
             if cur_runs:
@@ -696,7 +690,7 @@ def _page_word_tokens(runs: Sequence[TextRun]) -> List[Tuple[str, List[TextRun]]
 
 def _union_run_bbox(
     runs: Sequence[TextRun],
-) -> Optional[Tuple[float, float, float, float]]:
+) -> tuple[float, float, float, float] | None:
     """The top-left-origin union box of a set of text runs (``None`` if empty; pure)."""
     if not runs:
         return None
@@ -709,9 +703,9 @@ def _union_run_bbox(
 
 
 def recover_cell_bboxes_from_runs(
-    cells: Sequence[Tuple[int, int, str]],
+    cells: Sequence[tuple[int, int, str]],
     runs: Sequence[TextRun],
-) -> Dict[Tuple[int, int], Tuple[float, float, float, float]]:
+) -> dict[tuple[int, int], tuple[float, float, float, float]]:
     """Recover each grid cell's bbox by UNIQUELY locating its text in the page text layer (pure).
 
     ``cells`` are ``(row, col, text)`` triples from a producer that emitted no per-cell geometry;
@@ -727,7 +721,7 @@ def recover_cell_bboxes_from_runs(
     page_tokens = _page_word_tokens(runs)
     token_texts = [t for t, _ in page_tokens]
     n = len(page_tokens)
-    out: Dict[Tuple[int, int], Tuple[float, float, float, float]] = {}
+    out: dict[tuple[int, int], tuple[float, float, float, float]] = {}
     for row, col, text in cells:
         ctoks = text.split()
         k = len(ctoks)
@@ -750,7 +744,7 @@ def recover_cell_bboxes_from_runs(
         if len(hits) != 1:
             continue  # absent or ambiguous → type-defer (never a faked / guessed bbox)
         i = hits[0]
-        window_runs: List[TextRun] = []
+        window_runs: list[TextRun] = []
         for j in range(i, i + k):
             window_runs.extend(page_tokens[j][1])
         bbox = _union_run_bbox(window_runs)
@@ -929,7 +923,7 @@ TABLE_CELL_NO_WITNESS = "table_cell_no_witness"
 
 #: The CLOSED set of Docling table-cell states :func:`docling_cell_disposition` is TOTAL over;
 #: anything else FAILS LOUD (never a silent default).
-DOCLING_CELL_STATES: Tuple[str, ...] = (
+DOCLING_CELL_STATES: tuple[str, ...] = (
     TABLE_CELL_TWO_DECODER_EXACT,
     TABLE_CELL_WITNESS_DISAGREEMENT,
     TABLE_CELL_GARBLE,
@@ -948,7 +942,7 @@ def table_cell_disposition_states(
     verification: TableVerification,
     *,
     structural_disagreement: bool = False,
-) -> List[str]:
+) -> list[str]:
     """Per-cell Docling state for one GEOMETRY-RECONCILED table verdict (pure, total).
 
     Derives one :data:`DOCLING_CELL_STATES` member per cell of ``table`` from the
@@ -968,7 +962,7 @@ def table_cell_disposition_states(
     if structural_disagreement:
         return [TABLE_CELL_WITNESS_DISAGREEMENT for _ in table.cells]
     div_by_pos = {(d.row, d.col): d for d in verification.divergences}
-    states: List[str] = []
+    states: list[str] = []
     for c in table.cells:
         if c.bbox is None:
             states.append(TABLE_CELL_NO_WITNESS)
@@ -1026,15 +1020,15 @@ def docling_cell_disposition(state: str) -> "Disposition":
     )
 
 
-def docling_cell_status_counts(states: Iterable[str]) -> Dict[str, int]:
+def docling_cell_status_counts(states: Iterable[str]) -> dict[str, int]:
     """Tally the RAW Docling table-cell states (the census reconciliation denominator; pure)."""
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for state in states:
         counts[state] = counts.get(state, 0) + 1
     return counts
 
 
-def docling_cell_disposition_census(states: Iterable[str]) -> Dict[str, int]:
+def docling_cell_disposition_census(states: Iterable[str]) -> dict[str, int]:
     """Tally Docling table-cell states BY their typed :class:`Disposition` ``census_key`` (pure).
 
     The honest projection over the GEOMETRY-RECONCILED cells: each raw state is mapped through
@@ -1043,7 +1037,7 @@ def docling_cell_disposition_census(states: Iterable[str]) -> Dict[str, int]:
     positives — every key is ``unresolved:<reason>``; no ``reference_exact`` / ``corroborated`` key
     can appear. ``sum(values)`` equals ``sum(docling_cell_status_counts(states).values())``.
     """
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for state in states:
         key = census_key(docling_cell_disposition(state))
         counts[key] = counts.get(key, 0) + 1
@@ -1121,7 +1115,7 @@ class VisionRegionRead:
 #: scripted readers and the simplest production path) OR a full :class:`VisionRegionRead` (to
 #: signal an abstain / carry a descriptor + model id). The controller coerces via
 #: :func:`_as_vision_read`, so both shapes flow through one graduation path.
-VisionReadResult = Union[str, "VisionRegionRead"]
+VisionReadResult = str | 'VisionRegionRead'
 
 
 def _as_vision_read(result: VisionReadResult) -> VisionRegionRead:
@@ -1260,9 +1254,9 @@ class TableVisionVerification:
     page_num: int
     table_index: int
     n_routed: int
-    graduated: Tuple[TableCellGraduation, ...]
-    escalated: Tuple[TableCellDivergence, ...]
-    open_divergences: Tuple[TableCellDivergence, ...]
+    graduated: tuple[TableCellGraduation, ...]
+    escalated: tuple[TableCellDivergence, ...]
+    open_divergences: tuple[TableCellDivergence, ...]
 
     @property
     def n_graduated(self) -> int:
@@ -1286,7 +1280,7 @@ class TableVisionVerification:
         """True iff every routed cell the witness READ graduated (0 escalated, 0 open reads)."""
         return not self.escalated and not self.open_divergences
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "locator": self.locator,
             "page_num": self.page_num,
@@ -1334,12 +1328,12 @@ class TableVisionVerification:
 def verify_tables_vision(
     tables: Sequence[StructuredTable],
     det_verifications: Sequence[TableVerification],
-    region_reader: Callable[[int, Tuple[float, float, float, float]], VisionReadResult],
+    region_reader: Callable[[int, tuple[float, float, float, float]], VisionReadResult],
     *,
     born_digital: bool = True,
-    max_cells: Optional[int] = None,
-    structural_disagreement: Optional[Sequence[bool]] = None,
-) -> Tuple[TableVisionVerification, ...]:
+    max_cells: int | None = None,
+    structural_disagreement: Sequence[bool] | None = None,
+) -> tuple[TableVisionVerification, ...]:
     """Vision THIRD-WITNESS tie-break over the ``vision_escalate`` stratum (injectable reader).
 
     For every table the deterministic lane routed ``vision_escalate``, re-read ONLY its
@@ -1374,7 +1368,7 @@ def verify_tables_vision(
     it is SKIPPED (never re-read, never graduated) — the Wire-2 structural gate, so a topology-wrong
     dual-merge table cannot graduate topology-wrong. Omit (``None``) to disable the gate.
     """
-    out: List[TableVisionVerification] = []
+    out: list[TableVisionVerification] = []
     budget = max_cells
     for idx, (table, det) in enumerate(zip(tables, det_verifications, strict=True)):
         # WIRE 2 gate: a table the geometric re-grid convicts of a topology error must NOT graduate
@@ -1385,9 +1379,9 @@ def verify_tables_vision(
         if table_escalation_route(det) != ROUTE_VISION_ESCALATE:
             continue
         cells_by_pos = {(c.row, c.col): c for c in table.cells}
-        graduated: List[TableCellGraduation] = []
-        escalated: List[TableCellDivergence] = []
-        open_divergences: List[TableCellDivergence] = []
+        graduated: list[TableCellGraduation] = []
+        escalated: list[TableCellDivergence] = []
+        open_divergences: list[TableCellDivergence] = []
         for d in det.divergences:
             if budget is not None and budget <= 0:
                 break  # vision-spend budget exhausted; leave the rest un-read
@@ -1492,9 +1486,9 @@ class StructuredTextBlock:
     block_index: int
     kind: str
     text: str
-    bbox: Optional[Tuple[float, float, float, float]]
+    bbox: tuple[float, float, float, float] | None
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "locator": self.locator,
             "page_num": self.page_num,
@@ -1537,7 +1531,7 @@ class TextBlockVerification:
     n_blocks: int
     n_exact: int
     n_no_witness: int
-    divergences: Tuple[TextBlockDivergence, ...]
+    divergences: tuple[TextBlockDivergence, ...]
 
     @property
     def exact(self) -> bool:
@@ -1549,7 +1543,7 @@ class TextBlockVerification:
         """Blocks that had a bbox to cross-verify (exact + divergent; excludes no_witness)."""
         return self.n_exact + len(self.divergences)
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "locator": self.locator,
             "n_blocks": self.n_blocks,
@@ -1616,7 +1610,7 @@ def structured_text_block_from_node(
 
 def verify_text_blocks_exact(
     blocks: Sequence[StructuredTextBlock],
-    bbox_witness: Callable[[int, Tuple[float, float, float, float]], str],
+    bbox_witness: Callable[[int, tuple[float, float, float, float]], str],
 ) -> TextBlockVerification:
     """Verify each text block EXACTLY against an independent in-bbox pdfium witness.
 
@@ -1631,7 +1625,7 @@ def verify_text_blocks_exact(
     """
     n_exact = 0
     n_no_witness = 0
-    divergences: List[TextBlockDivergence] = []
+    divergences: list[TextBlockDivergence] = []
     locator = blocks[0].locator if blocks else ""
     for block in blocks:
         if block.bbox is None:
@@ -1678,7 +1672,7 @@ def _verify_text_blocks_against_pdfium(
     pdf_bytes: bytes,
     blocks: Sequence[StructuredTextBlock],
     *,
-    failure_sink: Optional[List[AppendixFailure]] = None,
+    failure_sink: list[AppendixFailure] | None = None,
 ) -> TextBlockVerification:
     """Exact-verify every text block via a per-bbox pdfium witness (the production seam).
 
@@ -1711,7 +1705,7 @@ def _verify_text_blocks_against_pdfium(
                 }
 
                 def bbox_witness(
-                    page_num: int, bbox: Tuple[float, float, float, float]
+                    page_num: int, bbox: tuple[float, float, float, float]
                 ) -> str:
                     reader = readers.get(page_num - 1)  # Docling 1-indexed → pdfium 0-indexed
                     return reader(bbox) if reader is not None else ""
@@ -1793,9 +1787,9 @@ class TextBlockVisionVerification:
 
     locator: str
     n_routed: int
-    graduated: Tuple[TextBlockGraduation, ...]
-    escalated: Tuple[TextBlockDivergence, ...]
-    open_divergences: Tuple[TextBlockDivergence, ...]
+    graduated: tuple[TextBlockGraduation, ...]
+    escalated: tuple[TextBlockDivergence, ...]
+    open_divergences: tuple[TextBlockDivergence, ...]
 
     @property
     def n_graduated(self) -> int:
@@ -1819,7 +1813,7 @@ class TextBlockVisionVerification:
         """True iff every routed block the witness READ graduated (0 escalated, 0 open reads)."""
         return not self.escalated and not self.open_divergences
 
-    def to_jsonable(self) -> Dict[str, object]:
+    def to_jsonable(self) -> dict[str, object]:
         return {
             "locator": self.locator,
             "n_routed": self.n_routed,
@@ -1868,11 +1862,11 @@ class TextBlockVisionVerification:
 def verify_text_blocks_vision(
     blocks: Sequence[StructuredTextBlock],
     verification: TextBlockVerification,
-    region_reader: Callable[[int, Tuple[float, float, float, float]], VisionReadResult],
+    region_reader: Callable[[int, tuple[float, float, float, float]], VisionReadResult],
     *,
     born_digital: bool = True,
-    max_cells: Optional[int] = None,
-) -> Optional[TextBlockVisionVerification]:
+    max_cells: int | None = None,
+) -> TextBlockVisionVerification | None:
     """Vision THIRD-WITNESS tie-break over a 0-grid appendix's ``vision_escalate`` blocks.
 
     The block-for-cell mirror of :func:`verify_tables_vision`. When the deterministic lane
@@ -1900,9 +1894,9 @@ def verify_text_blocks_vision(
     if text_block_escalation_route(verification) != ROUTE_VISION_ESCALATE:
         return None
     blocks_by_index = {b.block_index: b for b in blocks}
-    graduated: List[TextBlockGraduation] = []
-    escalated: List[TextBlockDivergence] = []
-    open_divergences: List[TextBlockDivergence] = []
+    graduated: list[TextBlockGraduation] = []
+    escalated: list[TextBlockDivergence] = []
+    open_divergences: list[TextBlockDivergence] = []
     budget = max_cells
     for d in verification.divergences:
         if budget is not None and budget <= 0:
@@ -1976,7 +1970,7 @@ def structured_table_from_node(
     row_nodes = tuple(
         c for c in node.children if c.kind is SourceDocumentNodeKind.TABLE_ROW
     )
-    cells: List[StructuredCell] = []
+    cells: list[StructuredCell] = []
     n_cols = 0
     for r_idx, row in enumerate(row_nodes):
         cell_nodes = tuple(
@@ -2021,7 +2015,7 @@ def structured_table_from_node(
 
 
 def _cluster_interval_count(
-    intervals: Sequence[Tuple[float, float]],
+    intervals: Sequence[tuple[float, float]],
     *,
     tol: float = 1.0,
     min_overlap_frac: float = 0.20,
@@ -2067,7 +2061,7 @@ def _cluster_interval_count(
     return len({find(i) for i in range(n)})
 
 
-def independent_grid_counts(table: StructuredTable) -> Tuple[int, int]:
+def independent_grid_counts(table: StructuredTable) -> tuple[int, int]:
     """Independent geometric ``(geo_rows, geo_cols)`` witness for a table (pure).
 
     Clusters the table's CELL BBOXES into geometric rows (y-interval single-linkage) and columns
@@ -2076,8 +2070,8 @@ def independent_grid_counts(table: StructuredTable) -> Tuple[int, int]:
     labels). A table with fewer than two bbox'd cells has no usable geometry, so it returns Docling's
     own ``(n_rows, n_cols)`` — geometry-concordant by construction, hence never gated.
     """
-    y_intervals: List[Tuple[float, float]] = []
-    x_intervals: List[Tuple[float, float]] = []
+    y_intervals: list[tuple[float, float]] = []
+    x_intervals: list[tuple[float, float]] = []
     for c in table.cells:
         bb = c.bbox
         if bb is None:
@@ -2103,7 +2097,7 @@ class StructuralSanity:
     rectangular: bool
     header_row_found: bool
     dual_table_merge_suspected: bool
-    repeated_header_labels: Tuple[str, ...]
+    repeated_header_labels: tuple[str, ...]
     n_bbox_cells: int
     n_cells: int
     detail: str
@@ -2186,42 +2180,42 @@ class StatuteTableReport:
     artifact_digest: str
     n_pages: int
     mean_text_chars_per_page: float
-    tables: Tuple[StructuredTable, ...]
-    sanities: Tuple[StructuralSanity, ...]
+    tables: tuple[StructuredTable, ...]
+    sanities: tuple[StructuralSanity, ...]
     numeric: NumericRecall
     crosswitness: CrossWitness
     note: str = ""
     #: Recoverable PDF/producer boundary failures retained as typed witnesses.
-    diagnostics: Tuple[AppendixFailure, ...] = ()
+    diagnostics: tuple[AppendixFailure, ...] = ()
     #: EXACT per-table cell verdicts (Docling cell ≡ pdfium-in-bbox, modulo op_equivalence).
     #: This is the HEADLINE — a table is verified only when every witnessable cell is exact.
-    verifications: Tuple[TableVerification, ...] = ()
+    verifications: tuple[TableVerification, ...] = ()
     #: VISION third-witness tie-break verdicts over the ``vision_escalate`` stratum (empty
     #: when the vision witness was not run): render-based graduation of routed cells whose
     #: independent vision read reproduces the pdfium witness (Docling outvoted).
-    vision_verifications: Tuple[TableVisionVerification, ...] = ()
+    vision_verifications: tuple[TableVisionVerification, ...] = ()
     #: TEXT-BLOCK LANE: for a 0-grid appendix with a text layer, the ordered verbatim text
     #: blocks (paragraphs / labelled formula lines) this PDF was structured into. Empty when
     #: the PDF yielded ≥1 grid table (the table lane owns it) or the text layer was sparse.
-    text_blocks: Tuple[StructuredTextBlock, ...] = ()
+    text_blocks: tuple[StructuredTextBlock, ...] = ()
     #: The single EXACT cross-witness verdict over ``text_blocks`` (None when the lane did
     #: not run): the 0-grid appendix as one verified-or-typed unit.
-    text_block_verification: Optional[TextBlockVerification] = None
+    text_block_verification: TextBlockVerification | None = None
     #: VISION third-witness tie-break over the text-block ``vision_escalate`` stratum (None when
     #: the vision witness was not run or the appendix self-verified): render-based graduation of
     #: routed blocks whose independent vision read reproduces the pdfium witness (Docling outvoted).
-    text_block_vision_verification: Optional[TextBlockVisionVerification] = None
+    text_block_vision_verification: TextBlockVisionVerification | None = None
     #: CORROBORATE-edge receipts for cells where the vision read materially disagreed with the
     #: deterministic grid (an open divergence) or a recall-screen suspect was confronted — each a
     #: jurisdiction-neutral :class:`CorroborationReceipt` (agreed / verdict_changed). Empty on the
     #: default (no-vision) path.
-    corroboration_receipts: Tuple[CorroborationReceipt, ...] = ()
+    corroboration_receipts: tuple[CorroborationReceipt, ...] = ()
     #: RECALL-screen suspects: self-verified cells the gestalt screen flagged (clipped / incomplete
     #: / implausible) as candidates to escalate. Empty unless a gestalt reader was injected.
-    screen_suspects: Tuple[RoutedVerdict, ...] = ()
+    screen_suspects: tuple[RoutedVerdict, ...] = ()
 
     @property
-    def text_block_route(self) -> Optional[str]:
+    def text_block_route(self) -> str | None:
         """Meta route for the 0-grid text-block appendix (None when the lane did not run)."""
         if self.text_block_verification is None:
             return None
@@ -2304,7 +2298,7 @@ class StatuteTableReport:
         )
 
     @property
-    def routes(self) -> Tuple[str, ...]:
+    def routes(self) -> tuple[str, ...]:
         """Per-table meta-level routing verdict (structural_disagreement / self-verified / vision / deferred)."""
         return tuple(
             table_route_with_structure(v, s)
@@ -2321,14 +2315,14 @@ class StatuteTableReport:
         """Tables the Wire-2 geometric re-grid convicted of a topology error (typed, not exact)."""
         return sum(1 for r in self.routes if r == ROUTE_STRUCTURAL_DISAGREEMENT)
 
-    def cell_disposition_states(self) -> List[str]:
+    def cell_disposition_states(self) -> list[str]:
         """Every table cell's Docling verify state over the GEOMETRY-RECONCILED verdicts (pure).
 
         Flattens :func:`table_cell_disposition_states` across the report's tables (each verdict's
         witness was the x-band-reconciled read), applying the Wire-2 topology gate per table. The
         raw denominator the :meth:`cell_disposition_census` reconciles against.
         """
-        states: List[str] = []
+        states: list[str] = []
         for table, verif, sanity in zip(
             self.tables, self.verifications, self.sanities, strict=True
         ):
@@ -2339,7 +2333,7 @@ class StatuteTableReport:
             )
         return states
 
-    def cell_disposition_census(self) -> Dict[str, int]:
+    def cell_disposition_census(self) -> dict[str, int]:
         """The honest per-cell Disposition census over the RECONCILED table cells (ZERO positives).
 
         Projects every cell through :func:`docling_cell_disposition`; the headline is this typed
@@ -2350,8 +2344,8 @@ class StatuteTableReport:
         """
         return docling_cell_disposition_census(self.cell_disposition_states())
 
-    def to_jsonable(self) -> Dict[str, object]:
-        payload: Dict[str, object] = {
+    def to_jsonable(self) -> dict[str, object]:
+        payload: dict[str, object] = {
             "locator": self.locator,
             "artifact_digest": self.artifact_digest,
             "n_pages": self.n_pages,
@@ -2457,7 +2451,7 @@ class StatuteTableReport:
         return payload
 
 
-def _page_texts(pdf_bytes: bytes) -> List[str]:
+def _page_texts(pdf_bytes: bytes) -> list[str]:
     """Per-page pdfium text-layer strings (lazy import; pdfium critical section)."""
     import importlib
 
@@ -2465,7 +2459,7 @@ def _page_texts(pdf_bytes: bytes) -> List[str]:
     with _PDFIUM_LOCK:
         doc = pdfium.PdfDocument(pdf_bytes)
         try:
-            out: List[str] = []
+            out: list[str] = []
             for i in range(len(doc)):
                 textpage = doc[i].get_textpage()
                 try:
@@ -2520,9 +2514,9 @@ def _page_text_runs(
     textpage: Any,
     page_height: float,
     *,
-    failure_sink: Optional[List[AppendixFailure]] = None,
+    failure_sink: list[AppendixFailure] | None = None,
     page_num: int | None = None,
-) -> List[TextRun]:
+) -> list[TextRun]:
     """Harvest the page text layer as PER-CHARACTER :class:`TextRun`s in TOP-LEFT points.
 
     Deliberately CHARACTER granularity, not pdfium's ``get_rect`` runs: those rects span a
@@ -2535,7 +2529,7 @@ def _page_text_runs(
     control chars — degenerate boxes, folded away downstream anyway — are dropped. Any pdfium
     hiccup on a char is skipped (never a crash).
     """
-    runs: List[TextRun] = []
+    runs: list[TextRun] = []
     try:
         n_chars = textpage.count_chars()
     # lawvm-failloud: retain a typed witness while keeping this optional text-layer lane live.
@@ -2580,8 +2574,8 @@ def _page_text_runs(
 def page_text_runs_by_index(
     pdf_bytes: bytes,
     *,
-    failure_sink: Optional[List[AppendixFailure]] = None,
-) -> Dict[int, List[TextRun]]:
+    failure_sink: list[AppendixFailure] | None = None,
+) -> dict[int, list[TextRun]]:
     """Per-page (0-indexed) per-character text-layer runs in top-left points (pdfium seam).
 
     Harvests every page's :class:`TextRun`s (same frame as :class:`StructuredCell` ``bbox``)
@@ -2617,11 +2611,11 @@ def page_text_runs_by_index(
 
 def _make_per_bbox_reader(
     textpage: Any,
-    page_height: Optional[float],
+    page_height: float | None,
     *,
-    failure_sink: Optional[List[AppendixFailure]] = None,
+    failure_sink: list[AppendixFailure] | None = None,
     page_num: int | None = None,
-) -> Callable[[Tuple[float, float, float, float]], str]:
+) -> Callable[[tuple[float, float, float, float]], str]:
     """Build the conservative per-cell bbox pdfium reader (the reconciliation FALLBACK).
 
     Reads the text inside a cell's OWN bbox (top-left points → pdfium bottom-left), with a
@@ -2630,7 +2624,7 @@ def _make_per_bbox_reader(
     reconstructs from whole runs and never insets.
     """
 
-    def read(bbox: Tuple[float, float, float, float]) -> str:
+    def read(bbox: tuple[float, float, float, float]) -> str:
         if textpage is None or page_height is None:
             return ""
         x0, y0, x1, y1 = bbox
@@ -2665,8 +2659,8 @@ def _verify_tables_against_pdfium(
     pdf_bytes: bytes,
     tables: Sequence[StructuredTable],
     *,
-    failure_sink: Optional[List[AppendixFailure]] = None,
-) -> Tuple[TableVerification, ...]:
+    failure_sink: list[AppendixFailure] | None = None,
+) -> tuple[TableVerification, ...]:
     """Exact-verify every table via GEOMETRY-RECONCILED pdfium witnesses (Fix-1 primary path).
 
     Opens the PDF ONCE, harvests every page's text-runs, and for each table reconstructs a
@@ -2694,7 +2688,7 @@ def _verify_tables_against_pdfium(
                     )
                     for i in range(len(doc))
                 }
-                results: List[TableVerification] = []
+                results: list[TableVerification] = []
                 for table in tables:
                     idx = table.page_num - 1  # Docling 1-indexed → pdfium 0-indexed
                     per_bbox = _make_per_bbox_reader(
@@ -2709,10 +2703,10 @@ def _verify_tables_against_pdfium(
 
                     def bbox_witness(
                         page_num: int,
-                        bbox: Tuple[float, float, float, float],
+                        bbox: tuple[float, float, float, float],
                         _table: StructuredTable = table,
-                        _recon: Dict[Tuple[int, int], str] = reconciled,
-                        _per: Callable[[Tuple[float, float, float, float]], str] = per_bbox,
+                        _recon: dict[tuple[int, int], str] = reconciled,
+                        _per: Callable[[tuple[float, float, float, float]], str] = per_bbox,
                     ) -> str:
                         # Resolve this bbox back to its (row,col) within the table so the
                         # reconciled witness is used; any bbox not reconciled (defensive)
@@ -2740,7 +2734,7 @@ def _verify_tables_against_pdfium(
 _VISION_REGION_DPI = 300
 
 
-def _pdf_page_heights(pdf_bytes: bytes) -> Dict[int, float]:
+def _pdf_page_heights(pdf_bytes: bytes) -> dict[int, float]:
     """1-indexed page_num → page height in points (for the top-left↔bottom-left flip).
 
     The StructuredCell bbox is top-left origin (points); ``render_region_crop`` wants
@@ -2774,8 +2768,8 @@ def make_vision_region_reader(
     locator: str,
     dpi: int = _VISION_REGION_DPI,
     expected_lines: int = 1,
-    failure_sink: Optional[List[AppendixFailure]] = None,
-) -> Callable[[int, Tuple[float, float, float, float]], VisionRegionRead]:
+    failure_sink: list[AppendixFailure] | None = None,
+) -> Callable[[int, tuple[float, float, float, float]], VisionRegionRead]:
     """Build the production render-based region reader (the injectable BLIND vision witness).
 
     Returns a ``region_reader(page_num, bbox) -> VisionRegionRead``. It renders JUST the cell's
@@ -2794,7 +2788,7 @@ def make_vision_region_reader(
     failure reason as the descriptor — never a crash, never a silent empty that graduates. Temp is
     pinned to 0 at the producer and the model id is recorded on each read (cache-invalidation key).
     Vision imports stay lazy here (determinism firewall)."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from lawvm.core.source_document.anchors import BBox
     from lawvm.core.source_document.extraction import SourceManifestation
@@ -2810,12 +2804,12 @@ def make_vision_region_reader(
         source_bytes=pdf_bytes,
         locator=locator,
         source_role="statute",
-        fetched_at=datetime.now(timezone.utc),
+        fetched_at=datetime.now(UTC),
         media_type="application/pdf",
     )
 
     def region_reader(
-        page_num: int, bbox: Tuple[float, float, float, float]
+        page_num: int, bbox: tuple[float, float, float, float]
     ) -> VisionRegionRead:
         h = heights.get(page_num)
         if h is None:
@@ -2856,7 +2850,7 @@ def make_vision_region_reader(
 def _resolve_producer_model_id(
     producer: Any,
     *,
-    failure_sink: Optional[List[AppendixFailure]] = None,
+    failure_sink: list[AppendixFailure] | None = None,
 ) -> str:
     """Best-effort vision model id for the cache key (a model bump must re-key the cache).
 
@@ -3001,7 +2995,7 @@ class VisionReadStore:
         self._fa = Farchive(path)
         self.path = path
 
-    def get(self, key: str) -> Optional[VisionReadRow]:
+    def get(self, key: str) -> VisionReadRow | None:
         """Read a persisted vision-read row by key (``None`` on miss)."""
         span = self._fa.resolve(vision_read_locator(key))
         if span is None:
@@ -3035,7 +3029,7 @@ def _vision_read_row(
     image_sha256: str,
 ) -> VisionReadRow:
     """Build the persisted vision-read evidence row (carries text + abstain + descriptor)."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     return VisionReadRow(
         text=read.text,
@@ -3046,19 +3040,19 @@ def _vision_read_row(
         render_fingerprint=render_fingerprint,
         image_sha256=image_sha256,
         schema_version=_VISION_READ_CACHE_SCHEMA,
-        created_at=datetime.now(tz=timezone.utc).isoformat(),
+        created_at=datetime.now(tz=UTC).isoformat(),
     )
 
 
 def make_cached_region_reader(
-    inner: Callable[[int, Tuple[float, float, float, float]], VisionReadResult],
+    inner: Callable[[int, tuple[float, float, float, float]], VisionReadResult],
     *,
     store: VisionReadStore,
     model_id: str,
     prompt_fingerprint: str,
     render_fingerprint: str,
-    crop_digest: Callable[[int, Tuple[float, float, float, float]], Optional[str]],
-) -> Callable[[int, Tuple[float, float, float, float]], VisionRegionRead]:
+    crop_digest: Callable[[int, tuple[float, float, float, float]], str | None],
+) -> Callable[[int, tuple[float, float, float, float]], VisionRegionRead]:
     """Wrap a region reader with the determinism-firewall cache (HIT = zero model calls).
 
     ``crop_digest(page_num, bbox) -> image-bytes-sha256`` is the deterministic hash of the rendered
@@ -3071,7 +3065,7 @@ def make_cached_region_reader(
     abstain on the same failure), never a crash.
     """
 
-    def cached(page_num: int, bbox: Tuple[float, float, float, float]) -> VisionRegionRead:
+    def cached(page_num: int, bbox: tuple[float, float, float, float]) -> VisionRegionRead:
         image_sha256 = crop_digest(page_num, bbox)
         if image_sha256 is None:
             return _as_vision_read(inner(page_num, bbox))
@@ -3106,7 +3100,7 @@ def make_region_crop_digester(
     artifact_digest: str,
     locator: str,
     dpi: int = _VISION_REGION_DPI,
-) -> Callable[[int, Tuple[float, float, float, float]], Optional[str]]:
+) -> Callable[[int, tuple[float, float, float, float]], str | None]:
     """Production image-bytes-hash source: render each region crop and SHA-256 its bytes.
 
     The crop is rendered by the SAME ``render_region_crop`` path the vision read uses (identical
@@ -3116,7 +3110,7 @@ def make_region_crop_digester(
     from lawvm.core.source_document.anchors import BBox
     from lawvm.core.source_document.extraction import SourceManifestation
     from lawvm.ingest.visual import RegionRenderFailure, render_region_crop
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     heights = _pdf_page_heights(pdf_bytes)
     manifestation = SourceManifestation(
@@ -3124,13 +3118,13 @@ def make_region_crop_digester(
         source_bytes=pdf_bytes,
         locator=locator,
         source_role="statute",
-        fetched_at=datetime.now(timezone.utc),
+        fetched_at=datetime.now(UTC),
         media_type="application/pdf",
     )
 
     def crop_digest(
-        page_num: int, bbox: Tuple[float, float, float, float]
-    ) -> Optional[str]:
+        page_num: int, bbox: tuple[float, float, float, float]
+    ) -> str | None:
         h = heights.get(page_num)
         if h is None:
             return None
@@ -3232,12 +3226,12 @@ class DerivedTableRow:
     n_cols: int
     grade: str
     caption: str
-    cells: Tuple[Dict[str, object], ...]
+    cells: tuple[dict[str, object], ...]
     code_fingerprint: str
     schema_version: str
     created_at: str
 
-    def to_json(self) -> Dict[str, object]:
+    def to_json(self) -> dict[str, object]:
         return {
             "artifact_digest": self.artifact_digest,
             "locator": self.locator,
@@ -3294,7 +3288,7 @@ class DerivedTableStore:
         self._fa = Farchive(path)
         self.path = path
 
-    def get(self, key: str) -> Optional[DerivedTableRow]:
+    def get(self, key: str) -> DerivedTableRow | None:
         """Read a persisted derived-table row by key (``None`` on miss)."""
         span = self._fa.resolve(derived_table_locator(key))
         if span is None:
@@ -3313,13 +3307,13 @@ class DerivedTableStore:
             metadata={"grade": row.grade, "artifact_digest": row.artifact_digest},
         )
 
-    def read_all(self) -> Tuple[DerivedTableRow, ...]:
+    def read_all(self) -> tuple[DerivedTableRow, ...]:
         """READER: surface every persisted verified table (the structured-law corpus view).
 
         Enumerates the sink's locators, rehydrates each row, and returns them sorted by
         ``(artifact_digest, table_index)`` for a deterministic corpus view — the consumed side
         that makes the verified structured-IR readable BACK, not a throwaway dump."""
-        rows: List[DerivedTableRow] = []
+        rows: list[DerivedTableRow] = []
         for loc in self._fa.locators():
             if not loc.startswith("fi_appendix_structured_table/"):
                 continue
@@ -3336,7 +3330,7 @@ class DerivedTableStore:
         self._fa.close()
 
 
-def _derived_cells(table: StructuredTable) -> Tuple[Dict[str, object], ...]:
+def _derived_cells(table: StructuredTable) -> tuple[dict[str, object], ...]:
     """The consumable cell grid of a verified table (row/col/text/is_header; geometry dropped)."""
     return tuple(
         {"row": c.row, "col": c.col, "text": c.text, "is_header": c.is_header}
@@ -3346,7 +3340,7 @@ def _derived_cells(table: StructuredTable) -> Tuple[Dict[str, object], ...]:
 
 def eligible_derived_tables(
     report: "StatuteTableReport",
-) -> Tuple[Tuple[StructuredTable, str], ...]:
+) -> tuple[tuple[StructuredTable, str], ...]:
     """The (table, grade) pairs eligible for the derived-IR sink.
 
     A ``self_verified`` table (deterministic exact, structurally sane) lands at grade
@@ -3355,7 +3349,7 @@ def eligible_derived_tables(
     :data:`GRADE_EXACT_VISUAL` — the whole table is now verified. A topology-wrong / open /
     deferred / partially-read table is NOT eligible (never a half-verified table into the corpus)."""
     vv_by_index = {vv.table_index: vv for vv in report.vision_verifications}
-    out: List[Tuple[StructuredTable, str]] = []
+    out: list[tuple[StructuredTable, str]] = []
     for table, route in zip(report.tables, report.routes, strict=True):
         if route == ROUTE_SELF_VERIFIED:
             out.append((table, GRADE_SELF_VERIFIED))
@@ -3379,7 +3373,7 @@ def write_derived_tables(
     The consumed side ``write_tables_jsonl`` never had: self_verified + fully-vision-graduated
     tables land content-addressed (keyed by artifact_digest + table_index + the quotient-contract
     fingerprint) so the structured-law corpus reads verified IR BACK."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     n = 0
     for table, grade in eligible_derived_tables(report):
@@ -3402,7 +3396,7 @@ def write_derived_tables(
                 cells=_derived_cells(table),
                 code_fingerprint=code_fingerprint,
                 schema_version=_DERIVED_IR_SCHEMA,
-                created_at=datetime.now(tz=timezone.utc).isoformat(),
+                created_at=datetime.now(tz=UTC).isoformat(),
             ),
         )
         n += 1
@@ -3434,10 +3428,10 @@ def _cell_unit_id(locator: str, table_index: int, row: int, col: int) -> str:
 
 def _corroboration_receipts(
     vision_verifications: Sequence[TableVisionVerification],
-    screen_pendings: Sequence[Tuple[EscalationPending, str]],
+    screen_pendings: Sequence[tuple[EscalationPending, str]],
     *,
     witness_model: str,
-) -> Tuple[CorroborationReceipt, ...]:
+) -> tuple[CorroborationReceipt, ...]:
     """Emit a corroboration RECEIPT for every disagreeing cell — the corroborate edge.
 
     Two disagreement sources ride ONE edge: (a) each vision ``open_divergence`` (the witness read
@@ -3447,8 +3441,8 @@ def _corroboration_receipts(
     a fresh vision read). Both are confronted through :func:`corroborate`, whose canonical
     primitives decide agreed/verdict_changed — no hand-rolled comparison. Returns the receipts (the
     statistics substrate the adjudicator consumes; an unreadable confront yields no receipt)."""
-    receipts: List[CorroborationReceipt] = []
-    pendings: List[Tuple[EscalationPending, str]] = []
+    receipts: list[CorroborationReceipt] = []
+    pendings: list[tuple[EscalationPending, str]] = []
     for vv in vision_verifications:
         for d in vv.open_divergences:
             pendings.append(
@@ -3484,10 +3478,8 @@ def _screen_recall_suspects(
     tables: Sequence[StructuredTable],
     verifications: Sequence[TableVerification],
     gestalt_region_reader: GestaltRegionReader,
-    vision_region_reader: Optional[
-        Callable[[int, Tuple[float, float, float, float]], VisionReadResult]
-    ],
-) -> Tuple[Tuple[RoutedVerdict, ...], Tuple[Tuple[EscalationPending, str], ...]]:
+    vision_region_reader: Callable[[int, tuple[float, float, float, float]], VisionReadResult] | None,
+) -> tuple[tuple[RoutedVerdict, ...], tuple[tuple[EscalationPending, str], ...]]:
     """RECALL pre-filter: gestalt-screen the SELF-VERIFIED cells → suspects + corroborate pendings.
 
     The precision gate (:func:`verify_table_exact` + :func:`verify_tables_vision`) only re-reads
@@ -3498,8 +3490,8 @@ def _screen_recall_suspects(
     when a transcribing ``vision_region_reader`` is available — a corroborate ``EscalationPending``
     per suspect paired with a fresh blind vision read, so the suspect ESCALATES onto the SAME
     corroborate edge. Opt-in: the default path injects no gestalt reader (byte-identical)."""
-    suspects: List[RoutedVerdict] = []
-    pendings: List[Tuple[EscalationPending, str]] = []
+    suspects: list[RoutedVerdict] = []
+    pendings: list[tuple[EscalationPending, str]] = []
     for table, det in zip(tables, verifications, strict=True):
         divergent = {(d.row, d.col) for d in det.divergences}
         for cell in table.cells:
@@ -3580,14 +3572,12 @@ def structure_statute_pdf(
     pdf_bytes: bytes,
     artifact_digest: str,
     *,
-    vision_region_reader: Optional[
-        Callable[[int, Tuple[float, float, float, float]], VisionReadResult]
-    ] = None,
-    vision_max_cells: Optional[int] = None,
-    gestalt_region_reader: Optional[GestaltRegionReader] = None,
-    derived_store: Optional[DerivedTableStore] = None,
+    vision_region_reader: Callable[[int, tuple[float, float, float, float]], VisionReadResult] | None = None,
+    vision_max_cells: int | None = None,
+    gestalt_region_reader: GestaltRegionReader | None = None,
+    derived_store: DerivedTableStore | None = None,
     vision_model: str = "",
-    diagnostics: Optional[List[AppendixFailure]] = None,
+    diagnostics: list[AppendixFailure] | None = None,
 ) -> StatuteTableReport:
     """Docling-structure ONE appendix PDF into tables + fidelity metrics.
 
@@ -3621,8 +3611,8 @@ def structure_statute_pdf(
     doc = _docling_document(pdf_bytes, name=f"{artifact_digest[:16]}.pdf")
     page_views = _docling_document_to_page_views(doc)
 
-    tables: List[StructuredTable] = []
-    block_nodes: List[SourceDocumentNode] = []
+    tables: list[StructuredTable] = []
+    block_nodes: list[SourceDocumentNode] = []
     for page_num in sorted(page_views):
         nodes = docling_document_to_nodes(
             page_views[page_num], artifact_digest=artifact_digest, page_num=page_num
@@ -3642,8 +3632,8 @@ def structure_statute_pdf(
     # scanned PDFs keep their existing text_layer_sparse typed status (they need vision/OCR).
     # The DETERMINISTIC verification is done here (needs pdf_bytes); the vision tie-break is
     # delegated to build_statute_report.
-    text_blocks: Tuple[StructuredTextBlock, ...] = ()
-    text_block_verification: Optional[TextBlockVerification] = None
+    text_blocks: tuple[StructuredTextBlock, ...] = ()
+    text_block_verification: TextBlockVerification | None = None
     if should_run_text_block_lane(n_tables=len(tables), mean_text_chars=mean_chars):
         text_blocks = tuple(
             structured_text_block_from_node(node, locator=locator, block_index=i)
@@ -3682,13 +3672,11 @@ def build_statute_report(
     tables: Sequence[StructuredTable],
     verifications: Sequence[TableVerification],
     text_blocks: Sequence[StructuredTextBlock] = (),
-    text_block_verification: Optional[TextBlockVerification] = None,
-    vision_region_reader: Optional[
-        Callable[[int, Tuple[float, float, float, float]], VisionReadResult]
-    ] = None,
-    vision_max_cells: Optional[int] = None,
-    gestalt_region_reader: Optional[GestaltRegionReader] = None,
-    derived_store: Optional[DerivedTableStore] = None,
+    text_block_verification: TextBlockVerification | None = None,
+    vision_region_reader: Callable[[int, tuple[float, float, float, float]], VisionReadResult] | None = None,
+    vision_max_cells: int | None = None,
+    gestalt_region_reader: GestaltRegionReader | None = None,
+    derived_store: DerivedTableStore | None = None,
     vision_model: str = "",
     diagnostics: Sequence[AppendixFailure] = (),
 ) -> StatuteTableReport:
@@ -3716,8 +3704,8 @@ def build_statute_report(
     born_digital = mean_chars >= _MIN_TEXT_LAYER_CHARS
 
     sanities = tuple(structural_sanity(t) for t in tables)
-    vision_verifications: Tuple[TableVisionVerification, ...] = ()
-    text_block_vision_verification: Optional[TextBlockVisionVerification] = None
+    vision_verifications: tuple[TableVisionVerification, ...] = ()
+    text_block_vision_verification: TextBlockVisionVerification | None = None
     if vision_region_reader is not None:
         vision_verifications = verify_tables_vision(
             tables,
@@ -3742,8 +3730,8 @@ def build_statute_report(
 
     # RECALL pre-filter (opt-in over an injected gestalt reader): self-verified cells the gestalt
     # screen flags as suspect ESCALATE onto the corroborate edge as extra pendings.
-    screen_suspects: Tuple[RoutedVerdict, ...] = ()
-    screen_pendings: Tuple[Tuple[EscalationPending, str], ...] = ()
+    screen_suspects: tuple[RoutedVerdict, ...] = ()
+    screen_pendings: tuple[tuple[EscalationPending, str], ...] = ()
     if gestalt_region_reader is not None:
         screen_suspects, screen_pendings = _screen_recall_suspects(
             tables, verifications, gestalt_region_reader, vision_region_reader
@@ -3801,9 +3789,9 @@ def _measure_one(
     *,
     finlex_path: str,
     vision_producer: Any = None,
-    vision_max_cells: Optional[int] = None,
-    vision_read_store: Optional[VisionReadStore] = None,
-    derived_store: Optional[DerivedTableStore] = None,
+    vision_max_cells: int | None = None,
+    vision_read_store: VisionReadStore | None = None,
+    derived_store: DerivedTableStore | None = None,
 ) -> StatuteTableReport:
     """Resolve + structure ONE media PDF locator; a bad PDF is a typed record.
 
@@ -3817,7 +3805,7 @@ def _measure_one(
     """
     from farchive import Farchive
 
-    diagnostics: List[AppendixFailure] = []
+    diagnostics: list[AppendixFailure] = []
     fa = Farchive(finlex_path)
     try:
         span = fa.resolve(locator)
@@ -3827,9 +3815,7 @@ def _measure_one(
         if not pdf_bytes:
             raise ValueError("empty bytes")
         digest = getattr(span, "digest", "") or "0" * 64
-        reader: Optional[
-            Callable[[int, Tuple[float, float, float, float]], VisionReadResult]
-        ] = None
+        reader: Callable[[int, tuple[float, float, float, float]], VisionReadResult] | None = None
         if vision_producer is not None:
             reader = make_vision_region_reader(
                 vision_producer,
@@ -3889,7 +3875,7 @@ def _measure_one(
 # --------------------------------------------------------------------------- #
 
 
-def media_pdf_locators(statute: str, *, lang: str, finlex_path: str) -> List[str]:
+def media_pdf_locators(statute: str, *, lang: str, finlex_path: str) -> list[str]:
     """Resolve a ``<year>/<num>`` statute id to its media PDF locators.
 
     Enumerates the farchive for ``finlex://sd/<year>/<num>/<lang>/media/*.pdf``.
@@ -3918,7 +3904,7 @@ def media_pdf_locators(statute: str, *, lang: str, finlex_path: str) -> List[str
 
 def render_report_text(reports: Sequence[StatuteTableReport]) -> str:
     """Human-readable per-statute fidelity summary (deterministic)."""
-    lines: List[str] = []
+    lines: list[str] = []
     for r in reports:
         lines.append(f"=== {r.locator} (digest={r.artifact_digest[:12]}) ===")
         lines.append(
@@ -4030,7 +4016,7 @@ def write_tables_jsonl(reports: Sequence[StatuteTableReport], path: str) -> int:
     return n
 
 
-def cell_status_counts(states: Iterable[str]) -> Dict[str, int]:
+def cell_status_counts(states: Iterable[str]) -> dict[str, int]:
     """Tally the RAW MinerU cell verify states (the reconciliation denominator; pure).
 
     A plain per-state histogram over the observed cell states — the ground truth the additive
@@ -4038,13 +4024,13 @@ def cell_status_counts(states: Iterable[str]) -> Dict[str, int]:
     each state's count preserved into its census bucket). No state is dropped or defaulted here;
     an unmapped state is surfaced downstream by :func:`cell_disposition` (fail-loud), never masked.
     """
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for state in states:
         counts[state] = counts.get(state, 0) + 1
     return counts
 
 
-def cell_disposition_census(states: Iterable[str]) -> Dict[str, int]:
+def cell_disposition_census(states: Iterable[str]) -> dict[str, int]:
     """Tally MinerU cell states BY their typed :class:`Disposition` ``census_key`` (pure).
 
     The ADDITIVE, honest projection: each raw cell state is mapped through
@@ -4055,7 +4041,7 @@ def cell_disposition_census(states: Iterable[str]) -> Dict[str, int]:
     key can appear without an owner-ratified calibrated risk bound (asserted by the caller).
     ``sum(values)`` equals ``sum(cell_status_counts(states).values())`` over the same ``states``.
     """
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for state in states:
         key = census_key(cell_disposition(state))
         counts[key] = counts.get(key, 0) + 1
@@ -4067,12 +4053,12 @@ def run_mineru_lane(
     *,
     finlex_path: str,
     store_path: str,
-    jsonl_out: Optional[str] = None,
+    jsonl_out: str | None = None,
     live: bool = False,
     max_pages: int = 200,
     device_policy: str = "cpu",
     disposition_census: bool = False,
-) -> Dict[str, object]:
+) -> dict[str, object]:
     """OPT-IN ADDITIVE MinerU lane: firewalled producer → BBOX RECOVERY → VERIFY GATE → tables.
 
     Strictly additive and separate from the Docling report path (so the default run stays
@@ -4106,10 +4092,10 @@ def run_mineru_lane(
 
     store = MineruTableStore(store_path)
     producer = MineruProducer(store=store, device_policy=device_policy)
-    per_table: List[Dict[str, object]] = []
-    verified_rows: List[Dict[str, object]] = []
-    all_cell_states: List[str] = []
-    diagnostics: List[AppendixFailure] = []
+    per_table: list[dict[str, object]] = []
+    verified_rows: list[dict[str, object]] = []
+    all_cell_states: list[str] = []
+    diagnostics: list[AppendixFailure] = []
     n_pages_probed = 0
     n_bbox_recovered = 0
     n_bbox_deferred = 0
@@ -4131,8 +4117,8 @@ def run_mineru_lane(
             finally:
                 fa.close()
             # PASS 1: propose + bbox-recover + text-layer verify, collecting per-PDF tables.
-            page_rows: List[Dict[str, object]] = []
-            all_structured: List[StructuredTable] = []
+            page_rows: list[dict[str, object]] = []
+            all_structured: list[StructuredTable] = []
             for page_index, region_text in enumerate(page_texts[:max_pages]):
                 content_list = producer.propose_page(
                     pdf_bytes, page_index, digest, live=live
@@ -4203,7 +4189,7 @@ def run_mineru_lane(
             # PASS 2: thread the recovered-geometry tables through the SHARED cross-witness
             # (the Docling lane's own path → vision tie-break / derived sink). A table whose
             # cells are all bbox-deferred yields all-no_witness here (nothing forced).
-            shared_by_key: Dict[Tuple[int, int], TableVerification] = {}
+            shared_by_key: dict[tuple[int, int], TableVerification] = {}
             if all_structured:
                 for sv in _verify_tables_against_pdfium(
                     pdf_bytes,
@@ -4228,7 +4214,7 @@ def run_mineru_lane(
             for row in verified_rows:
                 fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True))
                 fh.write("\n")
-    summary: Dict[str, object] = {
+    summary: dict[str, object] = {
         "pages_with_mineru": n_pages_probed,
         "tables": per_table,
         "n_self_verified": len(verified_rows),
@@ -4265,7 +4251,7 @@ def run_mineru_lane(
 def main(args: argparse.Namespace) -> None:
     """CLI handler for ``lawvm fi-appendix-structure``."""
     finlex_path = args.finlex or _FINLEX_DEFAULT
-    locators: List[str] = []
+    locators: list[str] = []
     for statute in args.statutes:
         if statute.startswith("finlex://"):
             locators.append(statute)
@@ -4303,7 +4289,7 @@ def main(args: argparse.Namespace) -> None:
     # owned elsewhere). The :8080 vision server is probed once; if absent we fall back
     # to the deterministic-only report rather than fail.
     vision_producer: Any = None
-    vision_cap: Optional[int] = getattr(args, "vision_cap", None)
+    vision_cap: int | None = getattr(args, "vision_cap", None)
     if getattr(args, "vision", False):
         from lawvm.ingest.llm_backends.vision_producer import VisionPageProducer
 
@@ -4317,7 +4303,7 @@ def main(args: argparse.Namespace) -> None:
     # DETERMINISM FIREWALL: whenever vision runs its non-deterministic reads are cache-through
     # (content-addressed) so replay / self-consistency is byte-identical. The store path is a
     # gitignored sibling farchive (never committed). The default deterministic path opens NO store.
-    vision_read_store: Optional[VisionReadStore] = None
+    vision_read_store: VisionReadStore | None = None
     if vision_producer is not None:
         vision_read_store = VisionReadStore(
             getattr(args, "vision_read_store", None) or FI_VISION_READ_STORE
@@ -4327,7 +4313,7 @@ def main(args: argparse.Namespace) -> None:
     # tables are persisted content-addressed for the structured-law corpus (read back via
     # DerivedTableStore.read_all). Opt-in — the default path opens NO store, so it is a pure
     # side-store that never perturbs the report output.
-    derived_store: Optional[DerivedTableStore] = None
+    derived_store: DerivedTableStore | None = None
     derived_store_path = getattr(args, "derived_store", None)
     if derived_store_path:
         derived_store = DerivedTableStore(derived_store_path)

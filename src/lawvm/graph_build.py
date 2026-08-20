@@ -9,9 +9,8 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from dataclasses import dataclass
-from typing import List, Optional
 
 from lawvm.contracts import ProcessingStatus
 from lawvm.core.graph import BuildMeta, CorpusGraph, StatuteGraph
@@ -37,7 +36,7 @@ class GraphBuildFailure:
 
 
 async def build_corpus_graph(
-    statute_ids: List[str],
+    statute_ids: list[str],
     jurisdiction: str = "fi",
     concurrency: int = 4,
     with_timelines: bool = True,
@@ -58,7 +57,7 @@ async def build_corpus_graph(
 
     async def _build_one(
         sid: str,
-    ) -> tuple[str, Optional[StatuteGraph], Optional[GraphBuildFailure]]:
+    ) -> tuple[str, StatuteGraph | None, GraphBuildFailure | None]:
         async with semaphore:
             try:
                 if with_timelines:
@@ -86,7 +85,7 @@ async def build_corpus_graph(
     except (subprocess.CalledProcessError, FileNotFoundError, OSError):
         commit = ""
     meta = BuildMeta(
-        built_at=datetime.now(timezone.utc).isoformat(),
+        built_at=datetime.now(UTC).isoformat(),
         lawvm_commit=commit,
         corpus_size=len(statute_ids),
         failed_statutes=sum(1 for _sid, sg, _err in results if sg is None),
@@ -126,7 +125,7 @@ async def build_corpus_graph(
 
 
 def build_corpus_graph_sync(
-    statute_ids: List[str],
+    statute_ids: list[str],
     jurisdiction: str = "fi",
     concurrency: int = 4,
     with_timelines: bool = True,

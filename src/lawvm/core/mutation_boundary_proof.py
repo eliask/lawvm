@@ -11,7 +11,8 @@ import os
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Literal, Mapping, Sequence, cast, final
+from typing import Any, Literal, cast, final
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping

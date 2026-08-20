@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace as _dc_replace
-from typing import Optional, Tuple, Union
+
 
 from lawvm.core.clause_ast import ClauseNode, ItemShiftClause, NamedRowClause
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -66,7 +66,7 @@ class SubRef:
     momentti: int = 0
     item: str = ""
     special: str = ""
-    facet: Optional[FacetKind] = None
+    facet: FacetKind | None = None
     # Preserve a letter suffix on the subsection ordinal (for example ``2a``)
     # across unresolved back-reference resolution; the numeric base remains
     # separate until the typed target is lowered.
@@ -90,7 +90,7 @@ class SurfaceTarget:
     "context-resolved" variants.
     """
 
-    ops: Tuple[ParsedOp, ...]
+    ops: tuple[ParsedOp, ...]
 
 
 @dataclass(frozen=True)
@@ -111,8 +111,8 @@ class SurfaceBackref:
 
     verb: str
     is_singular: bool
-    sub_refs: Tuple[SubRef, ...]
-    source_tokens: Optional[Tuple[int, int]] = None
+    sub_refs: tuple[SubRef, ...]
+    source_tokens: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -129,10 +129,10 @@ class SurfaceValioRef:
     """
 
     verb: str
-    source_tokens: Optional[Tuple[int, int]] = None
+    source_tokens: tuple[int, int] | None = None
 
 
-SurfaceNode = Union[SurfaceTarget, SurfaceBackref, SurfaceValioRef]
+SurfaceNode = SurfaceTarget | SurfaceBackref | SurfaceValioRef
 
 
 @dataclass(frozen=True)
@@ -140,7 +140,7 @@ class SurfaceVerbGroup:
     """One verb's target list with its surface nodes."""
 
     verb: str  # TODO: replace with a neutral shared action enum
-    nodes: Tuple[SurfaceNode, ...]
+    nodes: tuple[SurfaceNode, ...]
 
 
 @dataclass(frozen=True)
@@ -151,7 +151,7 @@ class SurfaceClause:
     johtolause.  Some nodes may be unresolved (SurfaceBackref, SurfaceValioRef).
     """
 
-    verb_groups: Tuple[SurfaceVerbGroup, ...]
+    verb_groups: tuple[SurfaceVerbGroup, ...]
     source_text: str = ""
 
 

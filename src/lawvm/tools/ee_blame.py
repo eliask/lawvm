@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import sys
 from collections import defaultdict
-from typing import TYPE_CHECKING, Dict, List, Optional
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
@@ -63,7 +63,7 @@ def _record_ee_blame_failure(
     )
 
 
-def _walk_provisions(node: IRNode, path: AddressPath = ()) -> List[tuple[AddressPath, IRNode]]:
+def _walk_provisions(node: IRNode, path: AddressPath = ()) -> list[tuple[AddressPath, IRNode]]:
     """Walk the IRNode tree, yielding (address_tuple, node) for leaf provisions."""
     results = []
     current_path = path + ((str(node.kind), str(node.label or "")),) if node.label else path
@@ -117,7 +117,7 @@ def run_ee_blame(
 
     # ── Discover oracle and intermediate amendments (same logic as replay.py) ─
     grupi_id = extract_grupi_id(base_xml)
-    oracle_id: Optional[str] = None
+    oracle_id: str | None = None
     if grupi_id:
         oracle_id = get_oracle_aktviide_for_pit(grupi_id, as_of, _archive)
 
@@ -126,7 +126,7 @@ def run_ee_blame(
     base_refs = extract_amendment_refs(base_xml)
     base_aids = {r.aktViide for r in base_refs}
 
-    to_apply: List = []
+    to_apply: list = []
     if base_is_consolidated and oracle_id and oracle_id != base_id:
         try:
             oracle_xml_diff = fetch_rt_xml(oracle_id, _archive)
@@ -157,8 +157,8 @@ def run_ee_blame(
         )
 
     # ── Fetch + parse all amendment ops ──────────────────────────────────────
-    all_ops: List[LegalOperation] = []
-    amend_ops_by_id: Dict[str, List[LegalOperation]] = {}
+    all_ops: list[LegalOperation] = []
+    amend_ops_by_id: dict[str, list[LegalOperation]] = {}
     global_seq = 1
 
     for ref in to_apply:
@@ -274,7 +274,7 @@ def run_ee_blame(
             eff = ref_obj.joustumine if ref_obj else "?"
             print(f"  Amendment {aid}  (effective {eff})  [{len(ops)} ops]")
             # Group by action type
-            by_action: Dict[str, List[str]] = defaultdict(list)
+            by_action: dict[str, list[str]] = defaultdict(list)
             for op in ops:
                 if op.target.path:
                     addr = "/".join(f"{k}:{v}" for k, v in op.target.path)

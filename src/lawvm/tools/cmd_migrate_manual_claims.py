@@ -25,9 +25,9 @@ AGENTS.md §1.10: no broad try/except in non-test code.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from lawvm.core.provenance_graph import (
     ArtifactRef,
@@ -50,7 +50,7 @@ _V2_MANUAL_CLAIMS_SUBDIR = "manual_claims"
 _V3_PROVENANCE_SUBDIR = "provenance_graph"
 
 GraphProducerKind = Literal["human", "llm", "service", "script", "institution"]
-_MIGRATION_FALLBACK_TIMESTAMP = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_MIGRATION_FALLBACK_TIMESTAMP = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def _normalize_graph_producer_kind(raw_kind: object) -> GraphProducerKind:
@@ -231,7 +231,7 @@ _EVENT_KIND_TO_ATTESTATION_KIND: dict[str, str] = {
 def _make_attestation_from_event(
     event_dict: dict[str, Any],
     assertion_id_map: dict[str, str],
-) -> Optional[ProvenanceAttestation]:
+) -> ProvenanceAttestation | None:
     """Convert a v2.2 ClaimStateEvent dict to a ProvenanceAttestation.
 
     Returns None if the event's claim_id has no matching assertion in assertion_id_map.

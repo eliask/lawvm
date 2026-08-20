@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from dataclasses import replace as dc_replace
 from pathlib import Path
 from typing import Any
@@ -585,7 +585,7 @@ def build_no_commencement_candidate_artifact(
             "jurisdiction": "no",
             "artifact_kind": "commencement_candidate_artifact",
             "phase_owner": "lawvm.norway.commencement",
-            "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace(
+            "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace(
                 "+00:00", "Z"
             ),
             "input_locators": {
@@ -1003,7 +1003,7 @@ def build_no_commencement_backfill_artifact(
         "jurisdiction": "no",
         "artifact_kind": "commencement_backfill_artifact",
         "phase_owner": "lawvm.norway.commencement",
-        "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace(
+        "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace(
             "+00:00", "Z"
         ),
         "input_locators": {
@@ -1131,7 +1131,7 @@ def build_no_commencement_external_evidence_plan_artifact(
         "jurisdiction": "no",
         "artifact_kind": "commencement_external_evidence_plan_artifact",
         "phase_owner": "lawvm.norway.commencement",
-        "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace(
+        "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace(
             "+00:00", "Z"
         ),
         "input_locators": {

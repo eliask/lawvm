@@ -36,8 +36,8 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from datetime import datetime, UTC
+from typing import TYPE_CHECKING, Any
 
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import SourceDocumentNode
@@ -90,7 +90,7 @@ def parsed_ir_locator(
     source_digest: str,
     pipeline_id: str,
     version: str,
-    max_pages: Optional[int] = None,
+    max_pages: int | None = None,
 ) -> str:
     """Content-addressed derived-store key: source digest × pipeline × version.
 
@@ -161,13 +161,13 @@ def defacsimile_workspace_locator(source_digest: str, pipeline_id: str, version:
     return f"parsed/{source_digest}/{pipeline_id}@{version}/defacsimile_workspace.json"
 
 
-def _serialize_parsed_record(ir_dict: Dict[str, Any], manifest: Dict[str, Any]) -> bytes:
+def _serialize_parsed_record(ir_dict: dict[str, Any], manifest: dict[str, Any]) -> bytes:
     """Serialize {ir, manifest} to deterministic JSON bytes (sorted keys)."""
     payload = {"ir": ir_dict, "manifest": manifest}
     return json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
 
 
-def _deserialize_parsed_record(data: bytes, *, locator: str = "") -> Dict[str, Any]:
+def _deserialize_parsed_record(data: bytes, *, locator: str = "") -> dict[str, Any]:
     """Decode one persisted parsed record without coercing or dropping fields."""
 
     try:
@@ -220,7 +220,7 @@ def _deserialize_parsed_record(data: bytes, *, locator: str = "") -> Dict[str, A
     return {"ir": dict(ir), "manifest": dict(manifest)}
 
 
-def _spanref_to_jsonable(ref: "SpanRef") -> Dict[str, Any]:
+def _spanref_to_jsonable(ref: "SpanRef") -> dict[str, Any]:
     return {"page_num": ref.page_num, "node_path": list(ref.node_path)}
 
 
@@ -263,7 +263,7 @@ def deserialize_defacsimile_ledger(data: bytes) -> "DeFacsimileLedger":
 
     payload = json.loads(data.decode("utf-8"))
 
-    def _ref(d: Dict[str, Any]) -> SpanRef:
+    def _ref(d: dict[str, Any]) -> SpanRef:
         return SpanRef(
             page_num=d["page_num"],
             node_path=_json_int_sequence(d, "node_path", required=True),
@@ -295,15 +295,15 @@ def deserialize_defacsimile_ledger(data: bytes) -> "DeFacsimileLedger":
     return DeFacsimileLedger(claims=claims)
 
 
-def defacsimile_manifest_summary(ledger: "DeFacsimileLedger") -> Dict[str, Any]:
+def defacsimile_manifest_summary(ledger: "DeFacsimileLedger") -> dict[str, Any]:
     """Manifest fields for a ledger (Decision 5): op/tier histograms + SW-drop count.
 
     The manifest carries ONLY the histograms + the SINGLE_WITNESS-drop count (and,
     stitched by ``put_ledger``, the blob locator + digest) — never the claims
     themselves (those live in the sibling blob).
     """
-    op_hist: Dict[str, int] = {}
-    tier_hist: Dict[str, int] = {}
+    op_hist: dict[str, int] = {}
+    tier_hist: dict[str, int] = {}
     single_witness_drops = 0
     for claim in ledger.claims:
         op_hist[claim.op.value] = op_hist.get(claim.op.value, 0) + 1
@@ -325,8 +325,8 @@ def defacsimile_manifest_summary(ledger: "DeFacsimileLedger") -> Dict[str, Any]:
 class ParsedRecord:
     """A parsed-IR store record: the LawVM IR dict + its producing manifest."""
 
-    ir: Dict[str, Any]
-    manifest: Dict[str, Any]
+    ir: dict[str, Any]
+    manifest: dict[str, Any]
     cache_hit: bool
 
 
@@ -340,7 +340,7 @@ class PipelineSpec:
     adjudicator: object
     transcription_modality: str = "auto"
     # present only for struct_* lanes (a PageElementProducer); None for flat lanes.
-    page_element_producer: "Optional[PageElementProducer]" = None
+    page_element_producer: "PageElementProducer | None" = None
     # present only for the converged de-facsimile lane (the Level-2
     # ``DeFacsimileAdjudicator``); None everywhere else. When None on the
     # defacsimile lane, Level 2 degrades to the deterministic ``compose_pages``
@@ -431,7 +431,7 @@ class _TolerantAdjudicator:
         region: SourceAnchor,
         candidates: Sequence[ExtractionAssertion],
         *,
-        prior: Optional[Adjudication] = None,
+        prior: Adjudication | None = None,
     ) -> Adjudication:
         from lawvm.core.source_document.adjudication import Adjudication, AdjudicationMethod
         from lawvm.core.source_document.ir import (
@@ -661,9 +661,9 @@ def resolve_pipeline(
     )
 
 
-def _assurance_summary(root: SourceDocumentNode) -> Dict[str, int]:
+def _assurance_summary(root: SourceDocumentNode) -> dict[str, int]:
     """Histogram of assurance tiers over a SourceDocumentNode tree (provenance)."""
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
 
     def _walk(n: SourceDocumentNode) -> None:
         name = n.assurance_tier.name
@@ -713,7 +713,7 @@ def parse_struct_pdf_to_ir(
     store: "ParsedIrStore",
     *,
     max_pages: int = 5000,
-    parsed_at: Optional[datetime] = None,
+    parsed_at: datetime | None = None,
 ) -> ParsedRecord:
     """Parse a PDF through the v2 build-script lane → IR + provenance, storing image blobs.
 
@@ -788,7 +788,7 @@ def parse_struct_pdf_to_ir(
             "total": total,
             "rate": (terminated / total) if total else None,
         },
-        "parsed_at": (parsed_at or datetime.now(tz=timezone.utc)).isoformat(),
+        "parsed_at": (parsed_at or datetime.now(tz=UTC)).isoformat(),
     }
     return ParsedRecord(ir=irnode.to_jsonable_dict(), manifest=manifest, cache_hit=False)
 
@@ -799,7 +799,7 @@ def parse_defacsimile_pdf_to_ir(
     store: "ParsedIrStore",
     *,
     max_pages: int = 5000,
-    parsed_at: Optional[datetime] = None,
+    parsed_at: datetime | None = None,
 ) -> ParsedRecord:
     """Parse a PDF through the CONVERGED two-level lane → IR + provenance (Track B+C).
 
@@ -915,7 +915,7 @@ def parse_defacsimile_pdf_to_ir(
         "assurance_summary": _assurance_summary(stitched),
         "defacsimile_summary": ledger_summary,
         "image_manifest": image_manifest,
-        "parsed_at": (parsed_at or datetime.now(tz=timezone.utc)).isoformat(),
+        "parsed_at": (parsed_at or datetime.now(tz=UTC)).isoformat(),
     }
     return ParsedRecord(ir=irnode.to_jsonable_dict(), manifest=manifest, cache_hit=False)
 
@@ -932,7 +932,7 @@ class ParsedIrStore:
     def has(self, locator: str) -> bool:
         return self._fa.resolve(locator) is not None
 
-    def get(self, locator: str) -> Optional[Dict[str, Any]]:
+    def get(self, locator: str) -> dict[str, Any] | None:
         span = self._fa.resolve(locator)
         if span is None:
             return None
@@ -955,7 +955,7 @@ class ParsedIrStore:
             },
         )
 
-    def get_ab(self, locator: str) -> Optional[Dict[str, Any]]:
+    def get_ab(self, locator: str) -> dict[str, Any] | None:
         """Read a persisted de-facsimile A/B verdict row (``None`` if absent)."""
         span = self._fa.resolve(locator)
         if span is None:
@@ -965,7 +965,7 @@ class ParsedIrStore:
             return None
         return json.loads(data.decode("utf-8"))
 
-    def put_ab(self, locator: str, row: Dict[str, Any]) -> str:
+    def put_ab(self, locator: str, row: dict[str, Any]) -> str:
         """Persist one de-facsimile A/B verdict row (the sweep's resume ledger)."""
         return self._fa.store(
             locator,
@@ -1002,7 +1002,7 @@ class ParsedIrStore:
             },
         )
 
-    def get_image(self, locator: str) -> Optional[bytes]:
+    def get_image(self, locator: str) -> bytes | None:
         """Read one stored image blob's raw bytes (``None`` if absent)."""
         span = self._fa.resolve(locator)
         if span is None:
@@ -1033,7 +1033,7 @@ class ParsedIrStore:
             },
         )
 
-    def get_page_simulacrum(self, locator: str) -> "Optional[PageSimulacrum]":
+    def get_page_simulacrum(self, locator: str) -> "PageSimulacrum | None":
         """Read + reconstruct one stored ``PageSimulacrum`` (``None`` if absent)."""
         span = self._fa.resolve(locator)
         if span is None:
@@ -1073,7 +1073,7 @@ class ParsedIrStore:
             },
         )
 
-    def get_ledger(self, locator: str) -> "Optional[DeFacsimileLedger]":
+    def get_ledger(self, locator: str) -> "DeFacsimileLedger | None":
         """Read a stored de-facsimile ledger blob (``None`` if absent)."""
         span = self._fa.resolve(locator)
         if span is None:
@@ -1112,7 +1112,7 @@ class ParsedIrStore:
             },
         )
 
-    def get_workspace(self, locator: str) -> "Optional[Workspace]":
+    def get_workspace(self, locator: str) -> "Workspace | None":
         """Read + reconstruct a stored blackboard workspace journal (``None`` if absent)."""
         span = self._fa.resolve(locator)
         if span is None:
@@ -1132,11 +1132,11 @@ def parse_struct_and_cache(
     manifestation: SourceManifestation,
     store: ParsedIrStore,
     *,
-    spec: Optional[PipelineSpec] = None,
+    spec: PipelineSpec | None = None,
     transcription_modality: str = "struct_span",
     force: bool = False,
     max_pages: int = 5000,
-    parsed_at: Optional[datetime] = None,
+    parsed_at: datetime | None = None,
 ) -> ParsedRecord:
     """v2 build-script parse to LawVM IR + image blobs, cached by the struct key.
 
@@ -1178,10 +1178,10 @@ def parse_defacsimile_and_cache(
     manifestation: SourceManifestation,
     store: ParsedIrStore,
     *,
-    spec: Optional[PipelineSpec] = None,
+    spec: PipelineSpec | None = None,
     force: bool = False,
     max_pages: int = 5000,
-    parsed_at: Optional[datetime] = None,
+    parsed_at: datetime | None = None,
 ) -> ParsedRecord:
     """Converged two-level parse to LawVM IR, cached by the de-facsimile key.
 

@@ -22,14 +22,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
-    Callable,
     Generic,
     Literal,
-    Mapping,
     Protocol,
     TypeAlias,
     TypeVar,
 )
+from collections.abc import Callable, Mapping
 
 from lawvm.core.performance_manifest import PerformanceRunManifest
 

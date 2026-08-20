@@ -21,7 +21,7 @@ bridge payloads.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import List, Optional, Tuple, Union
+
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (
@@ -56,7 +56,7 @@ class ScopedBlock:
     # Adapter mapping: jurisdiction parser fields that establish a shared
     # container context for multiple operations are explicit here.
     scope: LegalAddress
-    children: Tuple["ClauseNode", ...]
+    children: tuple["ClauseNode", ...]
 
     def __post_init__(self) -> None:
         if not self.scope.path:
@@ -84,14 +84,14 @@ class RefAmend:
 
     action: StructuralAction  # StructuralAction.REPLACE | REPEAL | INSERT
     target: LegalAddress
-    anchor: Optional[LegalAddress] = None  # insertion anchor (for insert ops)
-    notes: Tuple[str, ...] = ()  # annotation notes (e.g. renumber_clause)
+    anchor: LegalAddress | None = None  # insertion anchor (for insert ops)
+    notes: tuple[str, ...] = ()  # annotation notes (e.g. renumber_clause)
     is_exception: bool = False  # True when target is an exclusion from a broader range
-    source_tokens: Optional[Tuple[int, int]] = None  # (start, end) in filtered stream
-    witness_rule_id: Optional[str] = None  # construction rule that produced this op (diagnostic)
-    resolution_kind: Optional[str] = None  # how the target was resolved (e.g. "backref_singular", "pass_through")
-    resolution_detail: Optional[str] = None  # antecedent label/chapter for backref/intermediate-heading resolutions
-    parse_witness: Optional[ParseWitness] = None
+    source_tokens: tuple[int, int] | None = None  # (start, end) in filtered stream
+    witness_rule_id: str | None = None  # construction rule that produced this op (diagnostic)
+    resolution_kind: str | None = None  # how the target was resolved (e.g. "backref_singular", "pass_through")
+    resolution_detail: str | None = None  # antecedent label/chapter for backref/intermediate-heading resolutions
+    parse_witness: ParseWitness | None = None
 
     def __post_init__(self) -> None:
         if self.action not in {
@@ -128,7 +128,7 @@ class TextAmend:
     action: StructuralAction  # StructuralAction.TEXT_PATCH (kind on text_patch)
     target: LegalAddress  # provision containing the text; empty path means statute-wide/root text scope
     text_patch: TextPatchSpec  # authoritative structured text patch
-    parse_witness: Optional[ParseWitness] = None
+    parse_witness: ParseWitness | None = None
 
     def __post_init__(self) -> None:
         if self.action is not StructuralAction.TEXT_PATCH:
@@ -172,14 +172,14 @@ class LabelAmend:
 
     action: LabelAction  # LabelAction.RENUMBER | LabelAction.HEADING_REPLACE
     target: LegalAddress
-    new_label: Optional[str] = None  # the new label/number/heading text
-    destination: Optional[LegalAddress] = None  # full destination address (the "to" in from→to)
-    notes: Tuple[str, ...] = ()  # annotation notes (e.g. renumber_clause)
-    source_tokens: Optional[Tuple[int, int]] = None
-    witness_rule_id: Optional[str] = None  # construction rule that produced this op (diagnostic)
-    resolution_kind: Optional[str] = None  # how the target was resolved (e.g. "backref_singular", "pass_through")
-    resolution_detail: Optional[str] = None  # antecedent label/chapter for backref/intermediate-heading resolutions
-    parse_witness: Optional[ParseWitness] = None
+    new_label: str | None = None  # the new label/number/heading text
+    destination: LegalAddress | None = None  # full destination address (the "to" in from→to)
+    notes: tuple[str, ...] = ()  # annotation notes (e.g. renumber_clause)
+    source_tokens: tuple[int, int] | None = None
+    witness_rule_id: str | None = None  # construction rule that produced this op (diagnostic)
+    resolution_kind: str | None = None  # how the target was resolved (e.g. "backref_singular", "pass_through")
+    resolution_detail: str | None = None  # antecedent label/chapter for backref/intermediate-heading resolutions
+    parse_witness: ParseWitness | None = None
 
     def __post_init__(self) -> None:
         _validate_node_parse_witness_fields(
@@ -265,10 +265,10 @@ class ItemShiftClause:
       on ``resolution_hint`` as its semantic transport.
     """
 
-    source_items: Tuple[str, ...]  # items being shifted (e.g. ("e", "f", "g", "h"))
-    target_items: Tuple[str, ...]  # target labels (e.g. ("d", "e", "f", "g"))
-    target_paragraph: Optional[int] = None  # which subsection/paragraph
-    target_section: Optional[str] = None  # which section (if not current)
+    source_items: tuple[str, ...]  # items being shifted (e.g. ("e", "f", "g", "h"))
+    target_items: tuple[str, ...]  # target labels (e.g. ("d", "e", "f", "g"))
+    target_paragraph: int | None = None  # which subsection/paragraph
+    target_section: str | None = None  # which section (if not current)
 
     def __post_init__(self) -> None:
         if not self.source_items:
@@ -297,9 +297,9 @@ class NamedRowClause:
     """
 
     action: StructuralAction  # "repeal" | "replace"
-    named_targets: Tuple[str, ...]  # normalized entity names (e.g. ("iitin", "juvan"))
-    target_section: Optional[str] = None  # section containing the table
-    target_paragraph: Optional[int] = None  # moment/paragraph within section
+    named_targets: tuple[str, ...]  # normalized entity names (e.g. ("iitin", "juvan"))
+    target_section: str | None = None  # section containing the table
+    target_paragraph: int | None = None  # moment/paragraph within section
 
     def __post_init__(self) -> None:
         if self.action not in {StructuralAction.REPLACE, StructuralAction.REPEAL}:
@@ -316,7 +316,7 @@ class NamedRowClause:
 # Union type alias
 # ============================================================================
 
-ClauseNode = Union[ScopedBlock, RefAmend, TextAmend, LabelAmend, MetaClause, ItemShiftClause, NamedRowClause]
+ClauseNode = ScopedBlock | RefAmend | TextAmend | LabelAmend | MetaClause | ItemShiftClause | NamedRowClause
 
 
 CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_KIND = "LOWER.CLAUSE_AST_NODE_UNSUPPORTED_GENERIC_LOWERING"
@@ -337,8 +337,8 @@ class ClauseAstLoweringDiagnostic:
     blocking: bool
     strict_disposition: str
     quirks_disposition: QuirksDisposition
-    scope: Optional[LegalAddress] = None
-    detail: Optional[str] = None
+    scope: LegalAddress | None = None
+    detail: str | None = None
 
     def to_dict(self) -> dict[str, WireValue]:
         result: dict[str, WireValue] = {
@@ -378,7 +378,7 @@ class VerbGroup:
     """
 
     verb: StructuralAction
-    nodes: Tuple[ClauseNode, ...]
+    nodes: tuple[ClauseNode, ...]
 
 
 @dataclass(frozen=True)
@@ -396,7 +396,7 @@ class ClauseAST:
     """
 
     source_text: str
-    verb_groups: Tuple[VerbGroup, ...]
+    verb_groups: tuple[VerbGroup, ...]
 
 
 def legal_op_to_clause_node(op: LegalOperation) -> ClauseNode:
@@ -486,7 +486,7 @@ def legal_op_to_clause_node(op: LegalOperation) -> ClauseNode:
 def clause_node_to_legal_operation(
     node: ClauseNode,
     sequence: int = 0,
-) -> Optional[LegalOperation]:
+) -> LegalOperation | None:
     """Convert a single ClauseNode to a LegalOperation.
 
     This bridge is explicit about unsupported cases and lossy fields. It always
@@ -554,7 +554,7 @@ def clause_node_to_legal_operation(
                 parse_witness=parse_witness,
             )
             return lo
-        _dest: Optional[LegalAddress] = None
+        _dest: LegalAddress | None = None
         if node.action == LabelAction.RENUMBER and node.destination is not None:
             _dest = node.destination
         elif node.action == LabelAction.RENUMBER and node.new_label:
@@ -741,10 +741,10 @@ def _unsupported_generic_lowering_diagnostic(
 
 def _flatten_clause_node(
     node: ClauseNode,
-    ops: List[LegalOperation],
-    counter: List[int],
+    ops: list[LegalOperation],
+    counter: list[int],
     scope: LegalAddress | None = None,
-    diagnostics: List[ClauseAstLoweringDiagnostic] | None = None,
+    diagnostics: list[ClauseAstLoweringDiagnostic] | None = None,
 ) -> None:
     """Recursively flatten a ClauseNode into ops list, incrementing counter."""
     if isinstance(node, ScopedBlock):
@@ -764,7 +764,7 @@ def _flatten_clause_node(
             diagnostics.append(diagnostic)
 
 
-def clause_ast_to_legal_ops(ast: ClauseAST) -> List[LegalOperation]:
+def clause_ast_to_legal_ops(ast: ClauseAST) -> list[LegalOperation]:
     """Convert a ClauseAST to a flat list of LegalOperations.
 
     Walks all VerbGroups in order, flattening ScopedBlocks by recursion and
@@ -781,7 +781,7 @@ def clause_ast_to_legal_ops(ast: ClauseAST) -> List[LegalOperation]:
     action/target structure. Provenance fields such as ``op_id``, ``source``,
     ``applicability``, and ``group_id`` are not preserved yet.
     """
-    result: List[LegalOperation] = []
+    result: list[LegalOperation] = []
     counter = [0]  # mutable counter shared across recursive calls
     for vg in ast.verb_groups:
         for node in vg.nodes:
@@ -791,15 +791,15 @@ def clause_ast_to_legal_ops(ast: ClauseAST) -> List[LegalOperation]:
 
 def clause_ast_to_legal_ops_with_diagnostics(
     ast: ClauseAST,
-) -> tuple[List[LegalOperation], tuple[ClauseAstLoweringDiagnostic, ...]]:
+) -> tuple[list[LegalOperation], tuple[ClauseAstLoweringDiagnostic, ...]]:
     """Convert ClauseAST to LegalOperations and report unsupported skipped nodes.
 
     The operation list is intentionally identical to ``clause_ast_to_legal_ops``.
     The second return value owns the otherwise-silent unsupported bridge nodes
     that generic core lowering cannot convert to ``LegalOperation``.
     """
-    result: List[LegalOperation] = []
-    diagnostics: List[ClauseAstLoweringDiagnostic] = []
+    result: list[LegalOperation] = []
+    diagnostics: list[ClauseAstLoweringDiagnostic] = []
     counter = [0]
     for vg in ast.verb_groups:
         for node in vg.nodes:

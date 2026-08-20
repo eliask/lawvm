@@ -13,7 +13,7 @@ import re
 import subprocess
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -208,7 +208,7 @@ def acquire_japan_house(options: JapanHouseOptions | None = None) -> JapanHouseR
     archive = writer.__enter__()
     report = JapanHouseReport(
         destination=str(destination),
-        started_at=datetime.now(timezone.utc).isoformat(),
+        started_at=datetime.now(UTC).isoformat(),
     )
     try:
         _store_house_report(archive, report, kind="japan_house_acquisition_run")
@@ -233,7 +233,7 @@ def acquire_japan_house(options: JapanHouseOptions | None = None) -> JapanHouseR
                         detail=exc.detail,
                     ),
                 )
-                report.ended_at = datetime.now(timezone.utc).isoformat()
+                report.ended_at = datetime.now(UTC).isoformat()
                 _store_house_report(archive, report, kind="japan_house_acquisition_summary")
                 return report
             archive.store(
@@ -346,7 +346,7 @@ def acquire_japan_house(options: JapanHouseOptions | None = None) -> JapanHouseR
                     f"texts={report.texts_fetched:,} failures={report.failure_count:,}",
                     flush=True,
                 )
-        report.ended_at = datetime.now(timezone.utc).isoformat()
+        report.ended_at = datetime.now(UTC).isoformat()
         archive.store(
             "jp://acquisition/japan-house-latest.json",
             _json_bytes(report.as_dict()),
@@ -521,7 +521,7 @@ def _record_unhandled_house_failure(
             disposition="terminal",
         ),
     )
-    report.ended_at = datetime.now(timezone.utc).isoformat()
+    report.ended_at = datetime.now(UTC).isoformat()
     _store_house_report(archive, report, kind="japan_house_acquisition_summary")
 
 

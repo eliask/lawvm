@@ -26,7 +26,6 @@ Design rules implemented here (see notes/CERTIFICATE_EXPRESSION_SUBJECT_DESIGN_V
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from lawvm.core.expression_account import (
     LanguageTag,
@@ -83,7 +82,7 @@ class CertificateSubjectV1:
     work_id: str
     work_kind: str
     local_id: str
-    expression: Optional[CertificateSubjectExpression] = None
+    expression: CertificateSubjectExpression | None = None
 
     def __post_init__(self) -> None:
         for name in ("jurisdiction", "work_id", "work_kind", "local_id"):
@@ -97,7 +96,7 @@ class CertificateSubjectV1:
     def from_work_ref(
         cls,
         work: LegalWorkRef,
-        expression: Optional[LegalExpressionRef] = None,
+        expression: LegalExpressionRef | None = None,
     ) -> "CertificateSubjectV1":
         """Build the v1 subject from the unified work ref (and optional expression)."""
         subject_expression = (

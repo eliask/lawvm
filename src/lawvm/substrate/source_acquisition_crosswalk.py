@@ -15,7 +15,7 @@ silently mapped into the substrate's logical-kind vocabulary.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import StrEnum
 import hashlib
 from typing import ClassVar, Final
@@ -277,7 +277,7 @@ def _observed_digest(manifestation: AcquisitionSourceManifestation) -> str:
 def _acquisition_time(value: datetime) -> str:
     if value.tzinfo is None:
         return value.isoformat(timespec="microseconds")
-    utc_value = value.astimezone(timezone.utc)
+    utc_value = value.astimezone(UTC)
     return utc_value.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 

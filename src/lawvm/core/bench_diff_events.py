@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.contracts import WireValue
 

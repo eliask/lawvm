@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from lawvm.core.elaboration_context import ReplayLookups, TargetContext, snapshot_target_context
 from lawvm.core.ir import IRNode, LegalAddress
@@ -93,8 +93,8 @@ class LowerGroupRequest:
 
     target_ctx: TargetContext
     elaborated: ElaboratedGroup
-    master: Optional[ReplayState] = None
-    lookups: Optional[ReplayLookups] = None
+    master: ReplayState | None = None
+    lookups: ReplayLookups | None = None
     source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
     member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None
     member_effect_payload_nodes: dict[str, IRNode] | None = None
@@ -105,14 +105,10 @@ class LowerGroupRequest:
 class LowerGroupSinks:
     """Mutable evidence/output channels for compile-group lowering."""
 
-    compiled_ops_out: Optional[list[dict[str, object]]] = None
-    member_effect_populations_out: Optional[
-        list["FinlandAmendmentMemberEffectPopulation"]
-    ] = None
-    member_admission_accounts_out: Optional[
-        list["FinlandMemberAdmissionAccount"]
-    ] = None
-    member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None
+    compiled_ops_out: list[dict[str, object]] | None = None
+    member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
+    member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None
+    member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None
 
 
 def _is_exact_selected_family_whole_section_replace(
@@ -289,7 +285,7 @@ def _resolved_payload_for_op(
 
 def lower_group(
     request: LowerGroupRequest,
-    sinks: Optional[LowerGroupSinks] = None,
+    sinks: LowerGroupSinks | None = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Stage 3: lower elaborated ops to ResolvedOps. Pure of live state."""
     target_ctx = request.target_ctx

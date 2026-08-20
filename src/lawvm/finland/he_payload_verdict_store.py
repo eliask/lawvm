@@ -25,8 +25,8 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
-from typing import Callable, Optional
+from datetime import datetime, UTC
+from collections.abc import Callable
 
 from lawvm.finland.he_payload_adjudicator import (
     DivergenceVerdict,
@@ -105,7 +105,7 @@ class PayloadVerdictStore:
         self._fa = Farchive(path)
         self.path = path
 
-    def get(self, key: str) -> Optional[VerdictRow]:
+    def get(self, key: str) -> VerdictRow | None:
         """Read a persisted verdict row by key (``None`` on miss)."""
         span = self._fa.resolve(verdict_locator(key))
         if span is None:
@@ -145,7 +145,7 @@ def _verdict_row(
         right_sha256=hashlib.sha256(right.encode("utf-8")).hexdigest(),
         left_len=len(left),
         right_len=len(right),
-        created_at=datetime.now(tz=timezone.utc).isoformat(),
+        created_at=datetime.now(tz=UTC).isoformat(),
     )
 
 

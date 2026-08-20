@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -13,19 +13,19 @@ class ClassifyResult:
     """
 
     sid: str
-    error: Optional[str] = None
+    error: str | None = None
     title: str = ""
     mode: str = ""
     overall_score: float = 0.0
     section_score: float = 0.0
-    section_results: List[Dict] = field(default_factory=list)
-    source_pathologies: List[Dict] = field(default_factory=list)
-    html_topology: Dict[str, Any] = field(default_factory=dict)
-    contingent_effective_sources: List[str] = field(default_factory=list)
+    section_results: list[dict] = field(default_factory=list)
+    source_pathologies: list[dict] = field(default_factory=list)
+    html_topology: dict[str, Any] = field(default_factory=dict)
+    contingent_effective_sources: list[str] = field(default_factory=list)
     # Private fields so callers can reuse already-computed objects
     replay_result: Any = field(default=None, repr=False)
-    compiled_ops: List = field(default_factory=list, repr=False)
-    lo_ops: List = field(default_factory=list, repr=False)
+    compiled_ops: list = field(default_factory=list, repr=False)
+    lo_ops: list = field(default_factory=list, repr=False)
     # Cached per-statute data to avoid redundant calls in build_evidence_bundle
     oracle_version_amendment_id: str = field(default="", repr=False)
     oracle_sections: Any = field(default=None, repr=False)
@@ -34,7 +34,7 @@ class ClassifyResult:
     def has_error(self) -> bool:
         return self.error is not None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to plain dict for backward-compat with JSON serialization."""
         return {
             "sid": self.sid,

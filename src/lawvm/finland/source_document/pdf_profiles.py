@@ -21,8 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import List
+from datetime import datetime, UTC
 
 # Optional farchive support for loading SourceManifestation from the provided
 # locators (finlex.farchive media for attachments/corrigenda, gov proposal farchive
@@ -91,7 +90,7 @@ def load_manifestation_from_farchive(
         source_bytes=b,
         locator=locator,
         source_role=source_role,
-        fetched_at=datetime.now(tz=timezone.utc),
+        fetched_at=datetime.now(tz=UTC),
         media_type="application/pdf",
     )
 
@@ -244,7 +243,7 @@ def _owned_pages(layout: AttachmentLayout) -> set[int]:
 
 def _residuals_for_unowned_pages(
     manifestation: SourceManifestation, layout: AttachmentLayout, processed_pages: int
-) -> List[Residual]:
+) -> list[Residual]:
     """Typed residual for every IN-SCOPE page pdfplumber extracted no content from.
 
     ``processed_pages`` is the accounting scope — the page range actually
@@ -258,7 +257,7 @@ def _residuals_for_unowned_pages(
     if processed_pages <= 0:
         return []
     owned = _owned_pages(layout)
-    residuals: List[Residual] = []
+    residuals: list[Residual] = []
     for page in range(1, processed_pages + 1):
         if page in owned:
             continue
@@ -316,9 +315,9 @@ def ingest_pdf_manifestation(
     or OCR producer, added when that case is tackled). An ``Adjudicator`` over
     several producers is what raises assurance — not this lane.
     """
-    started = datetime.now(tz=timezone.utc)
+    started = datetime.now(tz=UTC)
     layout = extract_pdf_layout(manifestation.source_bytes, max_pages=max_pages)
-    ended = datetime.now(tz=timezone.utc)
+    ended = datetime.now(tz=UTC)
 
     if layout is None:
         root = SourceDocumentNode(

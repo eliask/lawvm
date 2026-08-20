@@ -15,7 +15,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable, Mapping
+from collections.abc import Iterable, Mapping
 
 
 MANIFEST_SCHEMA = "lawvm.performance_run_manifest.v1"

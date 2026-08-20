@@ -5,7 +5,8 @@ Extracted from evidence.py to reduce file size.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Literal, Optional, Tuple
+from typing import Any, Literal
+from collections.abc import Iterable
 
 from lawvm.tools._evidence_helpers import (
     _REPLAY_BUG_DIAGNOSES,
@@ -45,11 +46,11 @@ class BisectSupportFailure:
 def _section_bisect_support(
     statute_id: str,
     mode: Literal["official_consolidation", "legal_pit"],
-    section_results: Iterable[Dict],
+    section_results: Iterable[dict],
     *,
-    oracle_root: Optional[Any] = None,
-    corpus: Optional[Any] = None,
-) -> List[Dict]:
+    oracle_root: Any | None = None,
+    corpus: Any | None = None,
+) -> list[dict]:
     from lxml import etree
 
     from lawvm.finland.corpus import get_corpus as _get_corpus
@@ -92,9 +93,9 @@ def _section_bisect_support(
                 )
             )
             corpus = None
-    amendment_support_cache: Dict[str, Dict[str, Any]] = {}
+    amendment_support_cache: dict[str, dict[str, Any]] = {}
     # Unified baseline cache: stop_before -> (section_texts, section_ir_nodes)
-    _baseline_cache: Dict[str, Tuple[Dict[str, str], Dict[str, Any]]] = {}
+    _baseline_cache: dict[str, tuple[dict[str, str], dict[str, Any]]] = {}
     if oracle_root is None:
         try:
             oracle_root = _run_quietly(get_ground_truth_tree, statute_id)
@@ -111,7 +112,7 @@ def _section_bisect_support(
         {item["blame_source"] for item in replay_sections if item["blame_source"]}
     )
     # {blame_source: (state_before, state_after, ctx)}
-    _blame_snapshots: Dict[str, Tuple[Any, Any, Any]] = {}
+    _blame_snapshots: dict[str, tuple[Any, Any, Any]] = {}
     if unique_blame_sources and corpus is not None:
         try:
             xml_bytes = corpus.read_source(statute_id)
@@ -172,7 +173,7 @@ def _section_bisect_support(
         norm = norm.replace(" §", "").replace("§", "").strip()
         return norm.replace(" ", "")
 
-    def _amendment_support(blame_source: str) -> Dict[str, Any]:
+    def _amendment_support(blame_source: str) -> dict[str, Any]:
         cached = amendment_support_cache.get(blame_source)
         if cached is not None:
             return cached
@@ -221,7 +222,7 @@ def _section_bisect_support(
             if str(num_el.text or "").strip()
         }
 
-        def _compile_rows() -> List[Dict[str, Any]]:
+        def _compile_rows() -> list[dict[str, Any]]:
             # Use pre-computed snapshot if available, otherwise fall back to replay
             snap = _blame_snapshots.get(blame_source)
             if snap is not None:
@@ -239,12 +240,12 @@ def _section_bisect_support(
                 )
                 snap_state_before = rr.state
                 snap_ctx = rr.ctx
-            compiled_rows: List[Dict[str, Any]] = []
-            elaboration_observations: List[Dict[str, Any]] = []
-            sparse_slot_bindings: List[Dict[str, Any]] = []
-            sparse_leftovers: List[Dict[str, Any]] = []
-            apply_mutation_events: List[Any] = []
-            apply_mutation_invariant_reports: List[ApplyMutationInvariantReport] = []
+            compiled_rows: list[dict[str, Any]] = []
+            elaboration_observations: list[dict[str, Any]] = []
+            sparse_slot_bindings: list[dict[str, Any]] = []
+            sparse_leftovers: list[dict[str, Any]] = []
+            apply_mutation_events: list[Any] = []
+            apply_mutation_invariant_reports: list[ApplyMutationInvariantReport] = []
             process_muutoslaki(
                 ProcessAmendmentRequest(
                     amendment_id=blame_source,
@@ -296,7 +297,7 @@ def _section_bisect_support(
         amendment_support_cache[blame_source] = cached
         return cached
 
-    def _baseline_replay(stop_before: str) -> Tuple[Dict[str, str], Dict[str, Any]]:
+    def _baseline_replay(stop_before: str) -> tuple[dict[str, str], dict[str, Any]]:
         """Return (section_texts, section_ir_nodes) from snapshot or replay."""
         cached = _baseline_cache.get(stop_before)
         if cached is not None:
@@ -336,10 +337,10 @@ def _section_bisect_support(
         return result
 
     def _matching_section_observations(
-        observations: List[Dict[str, Any]],
+        observations: list[dict[str, Any]],
         source_statute: str,
         section_key: str,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         exact = [
             obs for obs in observations
             if (
@@ -371,15 +372,15 @@ def _section_bisect_support(
         return []
 
     def _matching_frontend_records(
-        records: List[Dict[str, Any]],
+        records: list[dict[str, Any]],
         source_statute: str,
         section_key: str,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         section_label = _section_label_from_key(section_key)
         chapter_label = _chapter_label_from_key(section_key)
         if not section_label:
             return []
-        matched: List[Dict[str, Any]] = []
+        matched: list[dict[str, Any]] = []
         for record in records:
             if (
                 str(record.get("source_statute") or "")
@@ -485,7 +486,7 @@ def _section_bisect_support(
             )
             pass  # fall back to per-blame replay for the remaining missing sources
 
-    support: List[Dict] = []
+    support: list[dict] = []
     for item in replay_sections:
         section = item["section"]
         blame_source = item["blame_source"]
@@ -536,8 +537,8 @@ def _section_bisect_support(
             continue
         # Inline trace: use blame snapshots to get before/after section text
         # without calling build_trace_bundle (which does 2 replay_xml calls).
-        before_score: Optional[float] = None
-        after_score: Optional[float] = None
+        before_score: float | None = None
+        after_score: float | None = None
         if blame_source:
             snap = _blame_snapshots.get(blame_source)
             # Use snapshot only if state_after differs from state_before
@@ -584,26 +585,26 @@ def _section_bisect_support(
         replay_text = item["replay_text"]
         oracle_text = item["oracle_text"]
         blame_body_has_section_payload = False
-        blame_compiled_actions_for_section: List[str] = []
+        blame_compiled_actions_for_section: list[str] = []
         blame_only_repeal_without_payload = False
-        blame_payload_vs_replay_score: Optional[float] = None
-        blame_payload_vs_oracle_score: Optional[float] = None
+        blame_payload_vs_replay_score: float | None = None
+        blame_payload_vs_oracle_score: float | None = None
         blame_payload_prefers_replay = False
-        blame_elaboration_kinds: List[str] = []
+        blame_elaboration_kinds: list[str] = []
         blame_sparse_elaboration = False
         blame_sparse_slot_binding_count = 0
-        blame_sparse_slot_binding_labels: List[str] = []
+        blame_sparse_slot_binding_labels: list[str] = []
         blame_sparse_leftover_count = 0
-        blame_apply_helpers_for_section: List[str] = []
-        blame_apply_invariant_kinds: List[str] = []
-        first_drop_elaboration_kinds: List[str] = []
+        blame_apply_helpers_for_section: list[str] = []
+        blame_apply_invariant_kinds: list[str] = []
+        first_drop_elaboration_kinds: list[str] = []
         first_drop_sparse_elaboration = False
         first_drop_sparse_slot_binding_count = 0
-        first_drop_sparse_slot_binding_labels: List[str] = []
+        first_drop_sparse_slot_binding_labels: list[str] = []
         first_drop_sparse_leftover_count = 0
-        first_drop_apply_helpers_for_section: List[str] = []
-        baseline_alternative_replay_match: Dict[str, Any] = {}
-        baseline_unmatched_oracle_subsections: Dict[str, Any] = {}
+        first_drop_apply_helpers_for_section: list[str] = []
+        baseline_alternative_replay_match: dict[str, Any] = {}
+        baseline_unmatched_oracle_subsections: dict[str, Any] = {}
         if blame_source:
             amend_support = _amendment_support(blame_source)
             body_labels = amend_support.get("body_section_labels") or set()

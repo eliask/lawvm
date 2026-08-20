@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Protocol
 
@@ -125,12 +125,12 @@ def _acquire_japan_law_data_locked(
 ) -> JapanLawDataReport:
     """Archive law-data envelopes for the revisions known to the farchive."""
 
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     report = JapanLawDataReport(
         run_id=run_id,
         destination=str(destination),
         candidates=0,
-        started_at=datetime.now(timezone.utc).isoformat(),
+        started_at=datetime.now(UTC).isoformat(),
     )
     run_locator = f"jp://acquisition/law-data/run/{run_id}.json"
     archive = open_japan_farchive(destination, readonly=False, allow_create=True)
@@ -317,7 +317,7 @@ def _acquire_japan_law_data_locked(
                     file=sys.stderr,
                     flush=True,
                 )
-        report.ended_at = datetime.now(timezone.utc).isoformat()
+        report.ended_at = datetime.now(UTC).isoformat()
         _store_report(archive, run_locator, report)
         archive.store(
             "jp://acquisition/law-data/latest.json",
@@ -487,7 +487,7 @@ def _record_unhandled_law_data_failure(
             disposition="terminal",
         ),
     )
-    report.ended_at = datetime.now(timezone.utc).isoformat()
+    report.ended_at = datetime.now(UTC).isoformat()
     _store_report(archive, run_locator, report)
 
 
@@ -515,7 +515,7 @@ def _store_report(
         _json_bytes(
             {
                 "run_id": report.run_id,
-                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "generated_at": datetime.now(UTC).isoformat(),
                 "count": len(retry_items),
                 "items": retry_items,
             }
@@ -528,7 +528,7 @@ def _store_report(
         _json_bytes(
             {
                 "run_id": report.run_id,
-                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "generated_at": datetime.now(UTC).isoformat(),
                 "count": len(retry_items),
                 "items": retry_items,
             }

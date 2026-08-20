@@ -29,13 +29,14 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
-from typing import Mapping, Sequence, Union, cast
+from typing import cast
+from collections.abc import Mapping, Sequence
 
 # A JSON value admissible in a hashed object body. ``float`` is intentionally
 # absent: §1.4 forbids float/NaN/Inf (dates are ISO-8601 strings). ``set`` is
 # absent: emit a sorted array. ``dict`` is fine — ``sort_keys=True`` orders it.
-JsonScalar = Union[str, int, bool, None]
-JsonValue = Union[JsonScalar, Sequence["JsonValue"], Mapping[str, "JsonValue"]]
+JsonScalar = str | int | bool | None
+JsonValue = JsonScalar | Sequence['JsonValue'] | Mapping[str, 'JsonValue']
 
 
 class CanonicalJsonError(ValueError):

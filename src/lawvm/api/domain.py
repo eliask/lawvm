@@ -19,10 +19,11 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, is_dataclass
-from datetime import datetime, timezone
-from typing import Any, Literal, Mapping, Union, cast
+from datetime import datetime, UTC
+from typing import Any, Literal, cast
+from collections.abc import Mapping
 
-JsonValue = Union[str, int, float, bool, None, "list[JsonValue]", "dict[str, JsonValue]"]
+JsonValue = str | int | float | bool | None | 'list[JsonValue]' | 'dict[str, JsonValue]'
 
 # Closed maturity vocabulary (pro note b §8). Not marketing text.
 MATURITY_STABLE = "stable"
@@ -123,7 +124,7 @@ def sha256_hex(text: str) -> str:
 
 
 def iso_utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 # ---------------------------------------------------------------------------

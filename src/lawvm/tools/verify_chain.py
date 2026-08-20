@@ -24,9 +24,9 @@ import io
 import re
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Protocol, Tuple, cast
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode
@@ -146,7 +146,7 @@ def _eid_to_label(eid: str) -> str:
     return eid
 
 
-def _extract_sections_from_xml(data: bytes) -> Dict[str, str]:
+def _extract_sections_from_xml(data: bytes) -> dict[str, str]:
     """Extract {canonical_eid -> text} from AKN XML bytes.
 
     Version suffixes and compound path prefixes are stripped for cross-PIT
@@ -159,7 +159,7 @@ def _extract_sections_from_xml(data: bytes) -> Dict[str, str]:
         root = etree.fromstring(data)
     except etree.XMLSyntaxError:
         return {}
-    result: Dict[str, str] = {}
+    result: dict[str, str] = {}
     for sec in root.findall(f".//{{{_AKN_NS}}}section"):
         eid = sec.get("eId", "")
         if not eid:
@@ -172,10 +172,10 @@ def _extract_sections_from_xml(data: bytes) -> Dict[str, str]:
     return result
 
 
-def _extract_sections_from_ir(ir: "IRNode") -> Dict[str, str]:
+def _extract_sections_from_ir(ir: "IRNode") -> dict[str, str]:
     """Extract {canonical_eid -> text} from an IRNode tree."""
     from lawvm.core.ir_helpers import irnode_to_text
-    result: Dict[str, str] = {}
+    result: dict[str, str] = {}
     def _walk(node: IRNode):
         if node.kind == IRNodeKind.SECTION and node.label:
             eid = node.attrs.get('eId', '') or f"sec_{node.label}"
@@ -200,7 +200,7 @@ def _is_kumottu(text: str) -> bool:
     return len(text) < _KUMOTTU_MAX_LEN and "kumottu" in text.lower()
 
 
-def count_live_sections(xml_bytes: bytes) -> Tuple[int, int]:
+def count_live_sections(xml_bytes: bytes) -> tuple[int, int]:
     """Count non-kumottu sections in AKN XML.
 
     Returns (live_count, total_count).
@@ -245,7 +245,7 @@ def _normalise_html_label(raw: str) -> str:
 # Helpers: PIT map
 # ---------------------------------------------------------------------------
 
-def _build_pit_map(sid: str) -> Dict[str, str]:
+def _build_pit_map(sid: str) -> dict[str, str]:
     """Map amendment_id -> farchive locator for PIT snapshots of sid.
 
     Returns: {'2020/680': 'finlex://sd-cons/YYYY/NUM/fin@20200680/main.xml', ...}
@@ -260,7 +260,7 @@ def _build_pit_map(sid: str) -> Dict[str, str]:
     # Enumerate versioned PIT locators for this statute
     pit_re = re.compile(r"/fin@(\d{8})/main\.xml$")
 
-    pit_map: Dict[str, str] = {}
+    pit_map: dict[str, str] = {}
     for locator in list_cached_consolidated_pit_locators(cs, sid):
         m = pit_re.search(locator)
         if not m:
@@ -284,7 +284,7 @@ _UA = (
 )
 
 
-def _finlex_html_url(sid: str) -> Optional[str]:
+def _finlex_html_url(sid: str) -> str | None:
     """Return the Finlex HTML FETCH URL, or None if sid lacks a numeric number.
 
     Deliberately the legacy laki/ajantasa form: it serves grep-able server-
@@ -300,7 +300,7 @@ def _finlex_html_url(sid: str) -> Optional[str]:
         return None
 
 
-def _fetch_html_sections(sid: str, archive_db: Optional[Path] = None) -> Tuple[List[str], str]:
+def _fetch_html_sections(sid: str, archive_db: Path | None = None) -> tuple[list[str], str]:
     """Fetch Finlex HTML and return (section_labels, error_or_empty).
 
     Uses Farchive for caching if archive_db is provided.
@@ -336,7 +336,7 @@ def _fetch_html_sections(sid: str, archive_db: Optional[Path] = None) -> Tuple[L
         labels = [_normalise_html_label(lbl) for lbl in raw_labels]
     else:
         # Fallback: crude regex (body text references may inflate counts)
-        found: Dict[Tuple[int, str], str] = {}
+        found: dict[tuple[int, str], str] = {}
         for m in _HTML_SECTION_RE.finditer(html):
             num = int(m.group(1))
             suffix = m.group(2).strip().lower()
@@ -356,9 +356,9 @@ def _fetch_html_sections(sid: str, archive_db: Optional[Path] = None) -> Tuple[L
 class SectionResult:
     eid: str                    # canonical eId, e.g. 'sec_8a'
     label: str                  # display label, e.g. '§8a'
-    replay_text: Optional[str]  # text from replay at this checkpoint (None = absent)
-    pit_text: Optional[str]     # text from PIT XML (None = absent or no PIT)
-    score: Optional[float]      # similarity score (None if either side absent)
+    replay_text: str | None  # text from replay at this checkpoint (None = absent)
+    pit_text: str | None     # text from PIT XML (None = absent or no PIT)
+    score: float | None      # similarity score (None if either side absent)
     is_new: bool = False        # first appeared at this checkpoint
     modified: bool = False      # existed before, text changed at this checkpoint
 
@@ -366,25 +366,25 @@ class SectionResult:
 @dataclass
 class AmendmentResult:
     amendment_id: str
-    pit_path: Optional[str]       # path in ZIP, or None if no PIT
-    pit_label: Optional[str]      # e.g. 'fin@20200680'
+    pit_path: str | None       # path in ZIP, or None if no PIT
+    pit_label: str | None      # e.g. 'fin@20200680'
     replay_section_count: int = 0
     pit_section_count: int = 0
-    overall_score: Optional[float] = None   # mean score across matched sections
-    new_sections: List[str] = field(default_factory=list)   # labels
-    modified_sections: List[str] = field(default_factory=list)
-    sections: Dict[str, SectionResult] = field(default_factory=dict)
+    overall_score: float | None = None   # mean score across matched sections
+    new_sections: list[str] = field(default_factory=list)   # labels
+    modified_sections: list[str] = field(default_factory=list)
+    sections: dict[str, SectionResult] = field(default_factory=dict)
     error: str = ""
 
 
 @dataclass
 class HtmlComparison:
     html_sections: int = 0
-    html_labels: List[str] = field(default_factory=list)
+    html_labels: list[str] = field(default_factory=list)
     replay_sections: int = 0
-    replay_labels: List[str] = field(default_factory=list)
-    missing_from_replay: List[str] = field(default_factory=list)  # in HTML, not replay
-    extra_in_replay: List[str] = field(default_factory=list)      # in replay, not HTML
+    replay_labels: list[str] = field(default_factory=list)
+    missing_from_replay: list[str] = field(default_factory=list)  # in HTML, not replay
+    extra_in_replay: list[str] = field(default_factory=list)      # in replay, not HTML
     # PIT kumottu breakdown (from the latest PIT XML snapshot available)
     pit_total: int = 0        # total sections in latest PIT
     pit_live: int = 0         # non-kumottu sections in latest PIT
@@ -397,8 +397,8 @@ class ChainVerificationResult:
     statute_id: str
     verified_at: str
     base_section_count: int
-    amendment_results: List[AmendmentResult] = field(default_factory=list)
-    html_comparison: Optional[HtmlComparison] = None
+    amendment_results: list[AmendmentResult] = field(default_factory=list)
+    html_comparison: HtmlComparison | None = None
     pit_coverage: int = 0     # how many amendments have PIT versions
     total_amendments: int = 0
     source_correction_error: str = ""
@@ -426,14 +426,14 @@ def _record_html_fetch_error(phase: str, exc: Exception) -> str:
 def verify_chain(
     sid: str,
     skip_html: bool = False,
-    output_dir: Optional[Path] = None,
+    output_dir: Path | None = None,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
 ) -> ChainVerificationResult:
     """Verify a statute's amendment chain against PIT XML checkpoints.
 
     Returns ChainVerificationResult with per-amendment section-level data.
     """
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     result = ChainVerificationResult(statute_id=sid, verified_at=now, base_section_count=0)
 
     cs = get_corpus()
@@ -459,7 +459,7 @@ def verify_chain(
     # Base section count (before any amendments)
     base_sections = _extract_sections_from_ir(state.ir)
     result.base_section_count = len(base_sections)
-    prev_sections: Dict[str, str] = dict(base_sections)
+    prev_sections: dict[str, str] = dict(base_sections)
 
     # --- Resolve amendment chain ---
     amendment_records, cutoff_date, oracle_version_amendment_id = _resolve_applicable_amendment_records(
@@ -480,7 +480,7 @@ def verify_chain(
     print()
 
     # --- Sequential replay with checkpoints ---
-    latest_pit_bytes: Optional[bytes] = None   # most recent PIT XML; used for kumottu counts
+    latest_pit_bytes: bytes | None = None   # most recent PIT XML; used for kumottu counts
     for rec in amendment_records:
         mid = str(rec["statute_id"])
 
@@ -526,13 +526,13 @@ def verify_chain(
                     set(current_sections) | set(pit_sections),
                     key=_eid_sort_key,
                 )
-                scores: List[float] = []
+                scores: list[float] = []
                 for eid in all_eids:
                     replay_text = current_sections.get(eid)
                     pit_text = pit_sections.get(eid)
                     label = _eid_to_label(eid)
 
-                    score: Optional[float] = None
+                    score: float | None = None
                     if replay_text is not None and pit_text is not None:
                         score = _score_texts(replay_text, pit_text)
                         scores.append(score)
@@ -635,7 +635,7 @@ def verify_chain(
     return result
 
 
-def _pit_label(path: Optional[str]) -> Optional[str]:
+def _pit_label(path: str | None) -> str | None:
     """Extract 'fin@YYYYNNNN' label from a ZIP path."""
     if path is None:
         return None
@@ -643,7 +643,7 @@ def _pit_label(path: Optional[str]) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def _eid_sort_key(eid: str) -> Tuple:
+def _eid_sort_key(eid: str) -> tuple:
     """Sort eIds numerically: sec_1 < sec_1a < sec_2 < sec_9a < sec_10."""
     base = _strip_version_suffix(eid)
     m = _EID_PLAIN_RE.match(base)
@@ -652,7 +652,7 @@ def _eid_sort_key(eid: str) -> Tuple:
     return (99999, eid)
 
 
-def _label_sort_key(label: str) -> Tuple:
+def _label_sort_key(label: str) -> tuple:
     """Sort display labels: §1 < §1a < §2 < §9a < §10."""
     m = re.match(r'^§(\d+)([a-z]*)$', label)
     if m:
@@ -738,7 +738,7 @@ def _print_blame_matrix(result: ChainVerificationResult) -> None:
 
     # --- Per-section blame matrix ---
     # Collect all section eIds seen across all checkpoints
-    all_eids: List[str] = []
+    all_eids: list[str] = []
     seen: set[str] = set()
     for am in result.amendment_results:
         for eid in sorted(am.sections.keys(), key=_eid_sort_key):
@@ -751,7 +751,7 @@ def _print_blame_matrix(result: ChainVerificationResult) -> None:
 
     # Build kumottu set: track the last-known PIT text per eid across all checkpoints.
     # A section is kumottu if its most recent pit_text is a short repealed stub.
-    _last_pit_text: Dict[str, str] = {}
+    _last_pit_text: dict[str, str] = {}
     for am in result.amendment_results:
         for eid, sr in am.sections.items():
             if sr.pit_text is not None:

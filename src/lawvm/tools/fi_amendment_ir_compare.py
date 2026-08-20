@@ -103,8 +103,9 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Callable, Optional, Union
+from datetime import datetime, UTC
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 if TYPE_CHECKING:
     from lawvm.finland.body_pairing import ObservedBodyUnit
@@ -380,12 +381,12 @@ class OpDivergence:
 
     kind: str
     target_ref: str
-    xml_op: Optional[str]
-    pdf_op: Optional[str]
+    xml_op: str | None
+    pdf_op: str | None
     detail: str
 
 
-_OpsInput = Union[ClauseAST, "tuple[FlatOp, ...]"]
+_OpsInput = ClauseAST | 'tuple[FlatOp, ...]'
 
 
 def flatten_clause_ast(ast: ClauseAST) -> tuple[FlatOp, ...]:
@@ -753,7 +754,7 @@ def parse_statute_locator(spec: str, *, lang: str = "fin") -> StatuteLocator:
     )
 
 
-def _read_farchive(farchive: str, locator: str) -> Optional[bytes]:
+def _read_farchive(farchive: str, locator: str) -> bytes | None:
     from farchive import Farchive
 
     fa = Farchive(farchive)
@@ -813,7 +814,7 @@ def amendment_ops_from_clause_text(text: str, *, statute_id: str) -> ClauseAST:
 
 
 def amendment_ops_from_xml(
-    statute_locator: Union[str, StatuteLocator],
+    statute_locator: str | StatuteLocator,
     farchive: str = _FINLEX_FARCHIVE,
     *,
     lang: str = "fin",
@@ -920,7 +921,7 @@ def _manifestation(pdf_bytes: bytes, locator: str) -> SourceManifestation:
         source_bytes=pdf_bytes,
         locator=locator,
         source_role="gazette",
-        fetched_at=datetime.now(tz=timezone.utc),
+        fetched_at=datetime.now(tz=UTC),
         media_type="application/pdf",
     )
 
@@ -964,7 +965,7 @@ def _text_layer_is_dense(text: str) -> bool:
     return len(re.sub(r"\s+", "", text or "")) >= _TEXT_LAYER_MIN_CHARS
 
 
-def text_layer_reading_text(data: bytes, max_pages: int) -> Optional[str]:
+def text_layer_reading_text(data: bytes, max_pages: int) -> str | None:
     """The PDF's NATIVE pdfium text-layer reading order, or ``None`` when sparse.
 
     ``None`` signals a scanned/image-only PDF whose text layer is absent — the caller
@@ -1028,13 +1029,13 @@ def pdf_reading_text(
 
 
 def amendment_ops_from_pdf(
-    pdf_locator: Union[str, StatuteLocator],
+    pdf_locator: str | StatuteLocator,
     farchive: str = _FINLEX_FARCHIVE,
     *,
     lang: str = "fin",
     lane: str = "defacsimile",
     max_pages: int = 20,
-    text_fn: Optional[Callable[[], str]] = None,
+    text_fn: Callable[[], str] | None = None,
 ) -> ClauseAST:
     """Under-test amendment ops from a gazette PDF, via the SAME clause parser.
 
@@ -1054,13 +1055,13 @@ def amendment_ops_from_pdf(
 
 
 def _resolve_pdf_reading_text(
-    pdf_locator: Union[str, StatuteLocator],
+    pdf_locator: str | StatuteLocator,
     farchive: str,
     *,
     lang: str,
     lane: str,
     max_pages: int,
-    text_fn: Optional[Callable[[], str]],
+    text_fn: Callable[[], str] | None,
 ) -> "tuple[StatuteLocator, str]":
     """Resolve the (locator, reading-text) pair for the PDF witness ONCE.
 
@@ -1070,7 +1071,7 @@ def _resolve_pdf_reading_text(
     """
     if isinstance(pdf_locator, StatuteLocator):
         loc = pdf_locator
-        media: Optional[str] = None
+        media: str | None = None
     else:
         loc = parse_statute_locator(pdf_locator, lang=lang)
         media = pdf_locator if _MEDIA_LOC_RE.match(pdf_locator) else None
@@ -1182,15 +1183,15 @@ class CompareResult:
 
 
 def compare_statute(
-    statute_locator: Union[str, StatuteLocator],
+    statute_locator: str | StatuteLocator,
     farchive: str = _FINLEX_FARCHIVE,
     *,
     lang: str = "fin",
     lane: str = "defacsimile",
     max_pages: int = 20,
-    pdf_text_fn: Optional[Callable[[], str]] = None,
-    xml_locator: Optional[str] = None,
-    pdf_locator: Optional[str] = None,
+    pdf_text_fn: Callable[[], str] | None = None,
+    xml_locator: str | None = None,
+    pdf_locator: str | None = None,
 ) -> CompareResult:
     """Run both IR paths for one statute and diff them at the OPERATION level.
 
@@ -1203,8 +1204,8 @@ def compare_statute(
         if isinstance(statute_locator, StatuteLocator)
         else parse_statute_locator(statute_locator, lang=lang)
     )
-    xml_spec: Union[str, StatuteLocator] = xml_locator if xml_locator else loc
-    pdf_spec: Union[str, StatuteLocator] = pdf_locator if pdf_locator else loc
+    xml_spec: str | StatuteLocator = xml_locator if xml_locator else loc
+    pdf_spec: str | StatuteLocator = pdf_locator if pdf_locator else loc
 
     # --- XML witness: read the main.xml bytes ONCE; derive ops + body payloads. ---
     try:

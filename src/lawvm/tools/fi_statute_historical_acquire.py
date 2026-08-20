@@ -58,9 +58,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.corpus_store import validate_farchive_create_path
 from lawvm.core.http_identity import LAWVM_USER_AGENT
@@ -142,7 +143,7 @@ def page_locator(binding_id: str, page: int, kind: str) -> str:
 # Default = live urllib; unit tests inject a FAKE (zero real network in CI).   #
 # --------------------------------------------------------------------------- #
 
-Fetch = Callable[[str], "tuple[Optional[int], bytes, Optional[str]]"]
+Fetch = Callable[[str], "tuple[int | None, bytes, str | None]"]
 
 
 def make_live_fetch(*, timeout: float = _DEFAULT_TIMEOUT) -> Fetch:
@@ -153,7 +154,7 @@ def make_live_fetch(*, timeout: float = _DEFAULT_TIMEOUT) -> Fetch:
     the polite pacing + backoff live in :func:`_fetch_with_retry`, so the seam stays a thin transport.
     """
 
-    def _fetch(url: str) -> tuple[Optional[int], bytes, Optional[str]]:
+    def _fetch(url: str) -> tuple[int | None, bytes, str | None]:
         req = urllib.request.Request(
             url,
             headers={
@@ -194,7 +195,7 @@ def _fetch_with_retry(
     delay: float,
     timer: list[float],
     max_retries: int = _MAX_RETRIES,
-) -> tuple[Optional[int], bytes, Optional[str]]:
+) -> tuple[int | None, bytes, str | None]:
     """Politely fetch *url* through *fetch*, retrying only on 5xx / transient transport errors.
 
     A monotonic-timer inter-request delay throttles every call. A 4xx (e.g. 404) is a TERMINAL answer
@@ -232,7 +233,7 @@ def _looks_like_json(data: bytes) -> bool:
     return data.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"[")
 
 
-def _validate_body(kind: str, data: bytes) -> Optional[str]:
+def _validate_body(kind: str, data: bytes) -> str | None:
     """Return None if *data* is a valid body for *kind*, else a short failure detail string.
 
     ``text`` has no magic and MAY be empty — always valid here (emptiness is typed ``empty_ok`` by the
@@ -260,13 +261,13 @@ class ArtifactOutcome:
 
     binding_id: str
     kind: str
-    page: Optional[int]
+    page: int | None
     locator: str
     outcome: str
-    http_status: Optional[int] = None
-    sha256: Optional[str] = None
-    n_bytes: Optional[int] = None
-    detail: Optional[str] = None
+    http_status: int | None = None
+    sha256: str | None = None
+    n_bytes: int | None = None
+    detail: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -306,7 +307,7 @@ def acquire_artifact(
     kind: str,
     *,
     binding_id: str,
-    page: Optional[int],
+    page: int | None,
     fetch: Fetch,
     delay: float,
     timer: list[float],
@@ -410,7 +411,7 @@ def fetch_binding_info(
     fetch: Fetch,
     delay: float,
     timer: list[float],
-    expected_pages: Optional[int] = None,
+    expected_pages: int | None = None,
 ) -> BindingInfo:
     """Fetch + parse + VERIFY the binding-info JSON; STOP-and-surface on any contract violation."""
     url = f"{host}/rest/binding?id={urllib.parse.quote(binding_id)}"
@@ -497,8 +498,8 @@ def acquire_binding(
     fetch: Fetch,
     delay: float,
     timer: list[float],
-    expected_pages: Optional[int] = None,
-    limit_pages: Optional[int] = None,
+    expected_pages: int | None = None,
+    limit_pages: int | None = None,
     verbose: bool = False,
 ) -> BindingResult:
     """Acquire ONE binding (info + METS + every page's image/alto/text) into the dedicated farchive.
@@ -610,13 +611,13 @@ class AcquisitionManifest:
 def run_acquisition(
     *,
     farchive_path: str,
-    bindings: dict[str, Optional[int]],
+    bindings: dict[str, int | None],
     fetched_at: datetime,
     host: str = DEFAULT_HOST,
-    fetch: Optional[Fetch] = None,
+    fetch: Fetch | None = None,
     delay: float = _DEFAULT_DELAY,
     timeout: float = _DEFAULT_TIMEOUT,
-    limit_pages: Optional[int] = None,
+    limit_pages: int | None = None,
     verbose: bool = False,
 ) -> AcquisitionManifest:
     """Acquire every requested binding into the dedicated farchive; return the manifest.
@@ -638,7 +639,7 @@ def run_acquisition(
     manifest = AcquisitionManifest(
         host=host,
         farchive=farchive_path,
-        fetched_at=fetched_at.astimezone(timezone.utc).isoformat(),
+        fetched_at=fetched_at.astimezone(UTC).isoformat(),
     )
     fa = Farchive(farchive_path)
     timer: list[float] = [0.0]
@@ -660,11 +661,11 @@ def run_acquisition(
 # --------------------------------------------------------------------------- #
 
 
-def _parse_bindings_arg(raw: Optional[str]) -> dict[str, Optional[int]]:
+def _parse_bindings_arg(raw: str | None) -> dict[str, int | None]:
     """Parse ``--bindings 1357344,1357346`` into ``{id: expected_pages_or_None}`` (default = both)."""
     if not raw:
         return dict(EXPECTED_BINDINGS)
-    out: dict[str, Optional[int]] = {}
+    out: dict[str, int | None] = {}
     for tok in raw.split(","):
         bid = tok.strip()
         if not bid:
@@ -682,7 +683,7 @@ def main(args: argparse.Namespace) -> None:
     verbose = bool(getattr(args, "verbose", False))
     bindings = _parse_bindings_arg(getattr(args, "bindings", None))
 
-    fetched_at = datetime.now(timezone.utc)  # CLI entrypoint may stamp wall-clock; logic never does.
+    fetched_at = datetime.now(UTC)  # CLI entrypoint may stamp wall-clock; logic never does.
 
     try:
         manifest = run_acquisition(

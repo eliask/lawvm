@@ -69,7 +69,6 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Optional
 
 from lxml import etree
 
@@ -219,7 +218,7 @@ class HEParsedBranch:
     """Human-readable HE identifier, e.g. 'HE 184/2024 vp'."""
     he_year: int
     he_number: int
-    proposed_voimaantulo: Optional[date]
+    proposed_voimaantulo: date | None
     proposed_ops: tuple[BranchProposedOp, ...]
     target_statute_ids: tuple[str, ...]
     """All statute IDs the HE would touch (deduplicated, sorted)."""
@@ -450,7 +449,7 @@ _PROPOSAL_RELATIVE_RE = re.compile(
 _VOIMAANTULO_RE = compile_classifier_regex(r"(?:voimaan|voimaantulo)[^.]{0,150}?"
     r"(?:(\d{1,2})\s+päivän[aä]\s+([a-zäöå]+)\s+(\d{4})|(\d{4})-(\d{2})-(\d{2}))", re.IGNORECASE, classifier_id="fi.he_branch_parser.voimaantulo_re")
 
-def _extract_proposed_voimaantulo(full_body_text: str) -> Optional[date]:
+def _extract_proposed_voimaantulo(full_body_text: str) -> date | None:
     """Extract proposed voimaantulo (entry-into-force) date from HE body text.
 
     HEs express proposed voimaantulo in the enactment-text section, typically:
@@ -497,7 +496,7 @@ def _strip_preamble(clause_text: str) -> tuple[str, str]:
     return "", clause_text
 
 
-def _extract_statute_citation(clause_text: str) -> Optional[tuple[str, str]]:
+def _extract_statute_citation(clause_text: str) -> tuple[str, str] | None:
     """Extract statute ID from a clause citation: number/year (Finnish format).
 
     Returns (statute_id, statute_name) or None.
@@ -524,7 +523,7 @@ def _extract_statute_citation(clause_text: str) -> Optional[tuple[str, str]]:
 
 def _first_non_history_cite(
     pattern: "re.Pattern[str]", clause_text: str
-) -> "Optional[re.Match[str]]":
+) -> "re.Match[str] | None":
     """First ``pattern`` match whose id does NOT lie in a history span (:func:`_cite_in_history_span`)."""
     for m in pattern.finditer(clause_text):
         if not _cite_in_history_span(clause_text, m.start("statute_number")):
@@ -879,7 +878,7 @@ def _parse_one_clause(
 
 def _extract_enacting_clauses_modern(
     main_body: etree._Element,
-    name_map: Optional[dict[str, str]] = None,
+    name_map: dict[str, str] | None = None,
 ) -> list[tuple[str, str, str]]:
     """Extract amendment directives from modern Finnish HE structure.
 
@@ -993,7 +992,7 @@ def _extract_enactment_clauses_legacy(
 
 def _extract_enactment_clauses(
     root: etree._Element,
-    name_map: Optional[dict[str, str]] = None,
+    name_map: dict[str, str] | None = None,
 ) -> list[tuple[str, str, str]]:
     """Extract (clause_text, section_context, governing_statute_id) triples from an HE body.
 
@@ -1067,8 +1066,8 @@ def parse_he_branch(
     branch_id = f"fi/he/{he_year}/{he_number}"
 
     # Parse XML
-    root: Optional[etree._Element] = None
-    parse_err: Optional[str] = None
+    root: etree._Element | None = None
+    parse_err: str | None = None
     try:
         root = etree.fromstring(xml_bytes)
     except etree.XMLSyntaxError as exc:

@@ -33,7 +33,8 @@ import sqlite3
 import time
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Sequence, Tuple
+from typing import Any
+from collections.abc import Callable, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import structural_subtree_hash as structural_subtree_hash
@@ -360,12 +361,12 @@ def _subtree_json(node: IRNode) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def _node_address_string(path: Tuple[Tuple[str, str], ...]) -> str:
+def _node_address_string(path: tuple[tuple[str, str], ...]) -> str:
     """Render a node path as a canonical address string ("chapter:1/section:3")."""
     return "/".join(f"{kind}:{label}" for kind, label in path)
 
 
-def _unique_child_label(child: IRNode, kind: str, label: str, used: Dict[Tuple[str, str], int]) -> str:
+def _unique_child_label(child: IRNode, kind: str, label: str, used: dict[tuple[str, str], int]) -> str:
     """Disambiguate a child's address label against earlier same-kind/label siblings.
 
     Covering/display addresses are keyed by ``kind:label``; that is unique under a
@@ -401,8 +402,8 @@ def _unique_child_label(child: IRNode, kind: str, label: str, used: Dict[Tuple[s
 
 def _iter_addressed_nodes(
     root: IRNode,
-    prefix: Tuple[Tuple[str, str], ...] = (),
-) -> List[Tuple[str, IRNode]]:
+    prefix: tuple[tuple[str, str], ...] = (),
+) -> list[tuple[str, IRNode]]:
     """Yield (address_string, node) for every labeled descendant of ``root``.
 
     The root body itself is unlabeled and skipped; labeled structural nodes
@@ -411,12 +412,12 @@ def _iter_addressed_nodes(
     :func:`_unique_child_label`) so addresses stay unique even over anomalous
     source.
     """
-    out: List[Tuple[str, IRNode]] = []
+    out: list[tuple[str, IRNode]] = []
 
     def _walk(
         node: IRNode,
-        path_prefix: Tuple[Tuple[str, str], ...],
-        used: Dict[Tuple[str, str], int],
+        path_prefix: tuple[tuple[str, str], ...],
+        used: dict[tuple[str, str], int],
     ) -> None:
         for child in node.children:
             kind = str(child.kind)
@@ -449,7 +450,7 @@ def _iter_addressed_nodes(
 # subsection children. The set of stop kinds is inclusive of everything down to
 # the granularity so that, e.g., a section that is itself the leaf becomes a
 # covering unit rather than being dropped.
-_GRANULARITY_STOP_KINDS: Dict[str, frozenset[str]] = {
+_GRANULARITY_STOP_KINDS: dict[str, frozenset[str]] = {
     # Legacy whole-chapter tiling: stop at the shallowest labeled node.
     "chapter": frozenset(),
     # Section tiling: descend chapters, stop at sections.
@@ -466,7 +467,7 @@ def covering_units(
     root: IRNode,
     slice_prefix: str = "",
     granularity: str = DEFAULT_GRANULARITY,
-) -> List[Tuple[str, IRNode]]:
+) -> list[tuple[str, IRNode]]:
     """Return the document-ordered covering set of addressable units.
 
     A covering unit is the deepest labeled node on each root-to-leaf path that is
@@ -490,7 +491,7 @@ def covering_units(
     stop_kinds = _GRANULARITY_STOP_KINDS.get(granularity)
     if stop_kinds is None:
         raise ValueError(f"unknown granularity {granularity!r}; expected one of {sorted(_GRANULARITY_STOP_KINDS)}")
-    out: List[Tuple[str, IRNode]] = []
+    out: list[tuple[str, IRNode]] = []
 
     def _has_stop_descendant(node: IRNode) -> bool:
         """True if ``node`` has any labeled descendant whose kind is a stop kind."""
@@ -501,7 +502,7 @@ def covering_units(
                 return True
         return False
 
-    def _emit_or_descend(node: IRNode, path: Tuple[Tuple[str, str], ...], addr: str) -> None:
+    def _emit_or_descend(node: IRNode, path: tuple[tuple[str, str], ...], addr: str) -> None:
         """Emit ``node`` as a covering unit, or descend if it is a structural
         ancestor of finer stop-kind units."""
         kind = str(node.kind)
@@ -514,8 +515,8 @@ def covering_units(
 
     def _walk(
         node: IRNode,
-        prefix: Tuple[Tuple[str, str], ...],
-        used: Dict[Tuple[str, str], int] | None = None,
+        prefix: tuple[tuple[str, str], ...],
+        used: dict[tuple[str, str], int] | None = None,
     ) -> None:
         sibling_uses = used if used is not None else {}
         for child in node.children:
@@ -555,7 +556,7 @@ def display_node_rows(
     root: IRNode,
     slice_prefix: str = "",
     active_addresses: frozenset[str] = frozenset(),
-) -> List[DisplayNodeRow]:
+) -> list[DisplayNodeRow]:
     """Display metadata for every addressed node visible in a rendered slice.
 
     Fine-grained exports can store only subsection blobs in ``active_at``; the
@@ -563,7 +564,7 @@ def display_node_rows(
     scaffold rows still need engine-authored headings. Rows already present in
     ``active_at`` carry their own blob metadata and are intentionally skipped.
     """
-    rows: List[DisplayNodeRow] = []
+    rows: list[DisplayNodeRow] = []
     for addr, node in _iter_addressed_nodes(root):
         if addr in active_addresses:
             continue
@@ -586,7 +587,7 @@ def display_node_rows(
     return rows
 
 
-def reproducible_tree_hash(units: List[Tuple[str, str]]) -> str:
+def reproducible_tree_hash(units: list[tuple[str, str]]) -> str:
     """Hash an (address, subtree_hash) covering set, ordered by address.
 
     This is the replay checkpoint hash. It is reproducible by a JS reducer
@@ -612,7 +613,7 @@ def reproducible_tree_hash(units: List[Tuple[str, str]]) -> str:
 
 
 def resolve_commencement_date(
-    timelines: Dict[LegalAddress, Any],
+    timelines: dict[LegalAddress, Any],
     *,
     profile: TransitionGraphExportProfile | None = None,
 ) -> str:
@@ -649,10 +650,10 @@ def resolve_commencement_date(
 
 
 def compute_change_dates(
-    timelines: Dict[LegalAddress, Any],
+    timelines: dict[LegalAddress, Any],
     *,
     profile: TransitionGraphExportProfile | None = None,
-) -> List[str]:
+) -> list[str]:
     """Return the sorted list of real calendar change-dates from timelines.
 
     The union of every version effective/expires date. The ``0000-00-00`` base
@@ -699,13 +700,13 @@ def _legal_op_summary(op: Any) -> str:
     return " ".join(parts)
 
 
-def _index_ops_by_date(lo_ops: List[Any]) -> Dict[str, List[Any]]:
+def _index_ops_by_date(lo_ops: list[Any]) -> dict[str, list[Any]]:
     """Map effective_date -> [ops] for L2 display annotation.
 
     Used only to attach L2 display metadata to L3 transitions; never to resolve
     anything. Effective date comes from the op's source provenance.
     """
-    index: Dict[str, List[Any]] = {}
+    index: dict[str, list[Any]] = {}
     for op in lo_ops:
         src = op.source
         eff = (src.effective if src is not None else "") or ""
@@ -713,7 +714,7 @@ def _index_ops_by_date(lo_ops: List[Any]) -> Dict[str, List[Any]]:
     return index
 
 
-def _index_ops_by_expiry_date(lo_ops: List[Any]) -> Dict[str, List[Any]]:
+def _index_ops_by_expiry_date(lo_ops: list[Any]) -> dict[str, list[Any]]:
     """Map expires-date -> [ops] whose fixed-term validity ends that day.
 
     A temporary act's scheduled lapse produces a real L3 transition on the
@@ -721,7 +722,7 @@ def _index_ops_by_expiry_date(lo_ops: List[Any]) -> Dict[str, List[Any]]:
     attribute that transition to the act that scheduled the expiry instead of
     exporting an unexplained deletion/reversion.
     """
-    index: Dict[str, List[Any]] = {}
+    index: dict[str, list[Any]] = {}
     for op in lo_ops:
         src = op.source
         exp = (src.expires if src is not None else "") or ""
@@ -758,7 +759,7 @@ def _align_address_to_kind(covering_address: str, target_kind: str) -> str:
     return ""
 
 
-def _ops_for_covering(ops_on_date: List[Any], covering_address: str) -> List[Any]:
+def _ops_for_covering(ops_on_date: list[Any], covering_address: str) -> list[Any]:
     """Return ops on a date that provenance-attribute to ``covering_address``.
 
     An op attributes to a changed covering unit when its resolved target is:
@@ -781,7 +782,7 @@ def _ops_for_covering(ops_on_date: List[Any], covering_address: str) -> List[Any
     targets under part-qualified covering addresses — still attribute. FI targets
     align at the first segment already, so the retry is a no-op there.
     """
-    out: List[Any] = []
+    out: list[Any] = []
     for op in ops_on_date:
         target = str(op.target) if op.target is not None else ""
         if not target:
@@ -816,13 +817,13 @@ class ReplayBundle:
     engine_id: str  # engine-facing "2004/301" (drives op-target/timeline keying)
     title: str
     result: Any  # ReplayResult
-    lo_ops: List[Any]
-    timelines: Dict[LegalAddress, Any]
-    change_dates: List[str]
-    replay_findings: List[Any] = dataclasses.field(default_factory=list)
-    failed_ops: List[Any] = dataclasses.field(default_factory=list)
-    source_pathologies: List[Any] = dataclasses.field(default_factory=list)
-    materialization_cache: Dict[object, object] = dataclasses.field(default_factory=dict)
+    lo_ops: list[Any]
+    timelines: dict[LegalAddress, Any]
+    change_dates: list[str]
+    replay_findings: list[Any] = dataclasses.field(default_factory=list)
+    failed_ops: list[Any] = dataclasses.field(default_factory=list)
+    source_pathologies: list[Any] = dataclasses.field(default_factory=list)
+    materialization_cache: dict[object, object] = dataclasses.field(default_factory=dict)
 
 
 def run_engine_replay(
@@ -872,7 +873,7 @@ def _sidecar_base_body(result: Any) -> IRNode:
     )
 
 
-def _sidecar_migration_events(result: Any) -> List[Any]:
+def _sidecar_migration_events(result: Any) -> list[Any]:
     """Return the replay state's migration events, or [] when none are tracked."""
     products = getattr(result, "products", None)
     if products is None:
@@ -882,10 +883,10 @@ def _sidecar_migration_events(result: Any) -> List[Any]:
 
 def emit_l2_sidecar(
     bundle: ReplayBundle,
-    checkpoints: List[CheckpointRow],
+    checkpoints: list[CheckpointRow],
     *,
     profile: TransitionGraphExportProfile | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build the JSON sidecar for independent browser-side L2 replay (Exp-2).
 
     Carries the base body tree and the full resolved L2 operation stream with
@@ -897,7 +898,7 @@ def emit_l2_sidecar(
     result = bundle.result
     export_profile = profile or _default_export_profile()
     base_body = _sidecar_base_body(result)  # IRNode root at snapshot genesis
-    ops_json: List[Dict[str, Any]] = []
+    ops_json: list[dict[str, Any]] = []
     for op in bundle.lo_ops:
         src = op.source
         text_patch = None
@@ -1067,13 +1068,13 @@ def _canonical_source_id(
 
 
 def _source_effective_dates(
-    lo_ops: List[Any],
+    lo_ops: list[Any],
     *,
     profile: TransitionGraphExportProfile | None = None,
-) -> Dict[str, str]:
+) -> dict[str, str]:
     """Return source_id -> effective date only when the mapping is unambiguous."""
     export_profile = profile or _default_export_profile()
-    by_source: Dict[str, set[str]] = {}
+    by_source: dict[str, set[str]] = {}
     for op in lo_ops:
         src = getattr(op, "source", None)
         source_id = _canonical_source_id(
@@ -1108,7 +1109,7 @@ def _address_from_scope(
     return ""
 
 
-def _target_address_from_detail(detail: Dict[str, Any]) -> str:
+def _target_address_from_detail(detail: dict[str, Any]) -> str:
     explicit = str(detail.get("target_address") or detail.get("address") or "")
     if explicit:
         return explicit
@@ -1146,11 +1147,11 @@ def build_evidence_event_rows(
     bundle: ReplayBundle,
     *,
     profile: TransitionGraphExportProfile | None = None,
-) -> List[EvidenceEventRow]:
+) -> list[EvidenceEventRow]:
     """Project internal LawVM uncertainty/evidence into viewer-safe rows."""
     export_profile = profile or _default_export_profile()
     source_dates = _source_effective_dates(bundle.lo_ops, profile=export_profile)
-    rows: List[EvidenceEventRow] = []
+    rows: list[EvidenceEventRow] = []
 
     def add(
         *,
@@ -1816,7 +1817,7 @@ def build_derivation_edge_rows(
     *,
     assessment_snapshot: Sequence[DeltaVerificationAssessment] | None = None,
     relation_snapshot: Sequence[DerivationEvidenceRelation] | None = None,
-) -> List[DerivationEdgeRow]:
+) -> list[DerivationEdgeRow]:
     """Flatten a FI :class:`DerivationEdgeSet` into export rows, kind-tagged.
 
     The FI reference-edge classifier (``lawvm.finland.references.derivation_edges``)
@@ -1832,7 +1833,7 @@ def build_derivation_edge_rows(
     ``(source_ref, target_ref)`` relation keyed by the shared ``edge_id``.
     """
     edge_set = _require_derivation_edge_set(edge_set)
-    rows: List[DerivationEdgeRow] = []
+    rows: list[DerivationEdgeRow] = []
     if assessment_snapshot is None:
         assessment_snapshot = tuple(edge_set.assessments)
     assessment_ids: set[str] = set()
@@ -1992,7 +1993,7 @@ def build_derivation_assessment_rows(
     edge_set: DerivationEdgeSet,
     *,
     assessments: Sequence[DeltaVerificationAssessment] | None = None,
-) -> List[DerivationAssessmentRow]:
+) -> list[DerivationAssessmentRow]:
     """Project every typed delta assessment, including non-verified outcomes."""
     edge_set = _require_derivation_edge_set(edge_set)
     if assessments is None:
@@ -2036,7 +2037,7 @@ def build_derivation_residual_rows(
     edge_set: DerivationEdgeSet,
     *,
     residuals: Sequence[DerivationResidualProtocol] | None = None,
-) -> List[DerivationResidualRow]:
+) -> list[DerivationResidualRow]:
     """Project every typed derivation residual instead of dropping failed work."""
     edge_set = _require_derivation_edge_set(edge_set)
     residual_values: Sequence[DerivationResidualProtocol]
@@ -2331,8 +2332,8 @@ class _OracleReadMemoizingCorpus:
 
     def __init__(self, corpus: Any) -> None:
         self._corpus = corpus
-        self._oracle_cache: Dict[str, Any] = {}
-        self._source_cache: Dict[str, Any] = {}
+        self._oracle_cache: dict[str, Any] = {}
+        self._source_cache: dict[str, Any] = {}
 
     def read_oracle(self, sid: str) -> Any:
         cache = self._oracle_cache
@@ -2457,14 +2458,14 @@ def export_transition_graph(
         # explicit; it is not added to ``change_dates`` and never invents an
         # in-force calendar instant.
         base_body = _sidecar_base_body(bundle.result)
-        prev_state: Dict[str, str] = {}
-        cur_order: List[str] = []
-        checkpoint_rows: List[CheckpointRow] = []
+        prev_state: dict[str, str] = {}
+        cur_order: list[str] = []
+        checkpoint_rows: list[CheckpointRow] = []
         # active_rows are appended in document order so SQLite rowid preserves it.
-        active_rows: List[ActiveAtRow] = []
-        initial_rows: List[InitialStateRow] = []
-        display_rows: List[DisplayNodeRow] = []
-        transition_rows: List[TransitionRow] = []
+        active_rows: list[ActiveAtRow] = []
+        initial_rows: list[InitialStateRow] = []
+        display_rows: list[DisplayNodeRow] = []
+        transition_rows: list[TransitionRow] = []
         segments_by_date: dict[str, list[RenderedTextSegment]] = {}
         # Covering addresses are meant to be unique within a date's covering set.
         # When two distinct nodes tile to the same address (a structural pathology
@@ -2477,7 +2478,7 @@ def export_transition_graph(
         seq = 0
 
         initial_units = covering_units(base_body, slice_prefix, granularity)
-        initial_state: Dict[str, str] = {}
+        initial_state: dict[str, str] = {}
         for document_order, (addr, node) in enumerate(initial_units):
             h = _store_blob(node)
             if addr in initial_state:
@@ -2569,7 +2570,7 @@ def export_transition_graph(
                 legal_op_summary = " | ".join(summaries[:4])
                 source_id = sorted(src_ids)[0] if src_ids else ""
 
-                flags: Dict[str, Any] = {}
+                flags: dict[str, Any] = {}
                 if post == "":
                     flags["removed"] = True
                 if pre == "" and post != "":
@@ -2675,9 +2676,9 @@ def export_transition_graph(
         # (never a replay input). When wired, it classifies the statute's
         # relationships into the four DISTINCT typed kinds and we carry that
         # typing verbatim into the exported graph.
-        derivation_rows: List[DerivationEdgeRow] = []
-        derivation_assessment_rows: List[DerivationAssessmentRow] = []
-        derivation_residual_rows: List[DerivationResidualRow] = []
+        derivation_rows: list[DerivationEdgeRow] = []
+        derivation_assessment_rows: list[DerivationAssessmentRow] = []
+        derivation_residual_rows: list[DerivationResidualRow] = []
         if derivation_provider is not None:
             derivation_edge_set = _require_derivation_edge_set(
                 derivation_provider(canonical_id, corpus, bundle.lo_ops)
@@ -2704,8 +2705,8 @@ def export_transition_graph(
                 relation_snapshot=relation_snapshot,
             )
 
-        source_rows: List[SourceArtifactRow] = []
-        source_ref_by_amendment: Dict[str, str] = {}
+        source_rows: list[SourceArtifactRow] = []
+        source_ref_by_amendment: dict[str, str] = {}
         # the base statute
         source_rows.append(
             SourceArtifactRow(
@@ -2718,7 +2719,7 @@ def export_transition_graph(
                 date="",
             )
         )
-        amendment_meta: Dict[str, Tuple[str, str]] = {}  # canonical -> (title, enacted)
+        amendment_meta: dict[str, tuple[str, str]] = {}  # canonical -> (title, enacted)
         for op in bundle.lo_ops:
             src = op.source
             if src is None or not src.statute_id:
@@ -2788,7 +2789,7 @@ def export_transition_graph(
             [row.sql_values() for row in checkpoint_rows],
         )
         # set transition_id on active_at where a transition occurred at that date+addr
-        trans_by_date_addr: Dict[Tuple[str, str], str] = {}
+        trans_by_date_addr: dict[tuple[str, str], str] = {}
         for row in transition_rows:
             trans_by_date_addr[(row.effective_date, row.target_address)] = row.transition_id
         active_rows = [
@@ -2807,7 +2808,7 @@ def export_transition_graph(
 
         # --- edges: created_by / amended_by (address-version -> source) and
         #     supersedes (transition -> transition at same address) ---
-        edge_rows: List[EdgeRow] = []
+        edge_rows: list[EdgeRow] = []
         eid = 0
         # created_by / amended_by
         for row in transition_rows:
@@ -2829,7 +2830,7 @@ def export_transition_graph(
                 )
             )
         # supersedes: consecutive transitions at the same address
-        by_addr: Dict[str, List[TransitionRow]] = {}
+        by_addr: dict[str, list[TransitionRow]] = {}
         for row in transition_rows:
             by_addr.setdefault(row.target_address, []).append(row)
         for addr, rows in by_addr.items():

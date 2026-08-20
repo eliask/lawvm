@@ -7,7 +7,8 @@ import hashlib
 import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Optional, Sequence, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+from collections.abc import Callable, Sequence
 
 from lawvm.contracts import WireValue
 from lawvm.core.effect_lifecycle import (
@@ -670,7 +671,7 @@ class ReplayProducts:
 
     replay_fold_state: "ReplayState"
     materialized_state: "ReplayState"
-    timelines: Optional[Timelines]
+    timelines: Timelines | None
     # Internal complete operation context used when a diagnostic or public
     # read seam re-materializes these timelines.  It is not a durable/public
     # product field and never grants replay authority.
@@ -691,8 +692,8 @@ class ReplayProducts:
     # Evidence only: the typed partition proof that closes source occurrences,
     # canonical rejections, and orphan apply audits exactly once.
     fi_sv_effect_terminal_coverage: FiSvEffectTerminalCoverage | None = None
-    materialization_spec: Optional[MaterializationSpec] = None
-    source_adjudication: Optional[SourceAdjudication] = None
+    materialization_spec: MaterializationSpec | None = None
+    source_adjudication: SourceAdjudication | None = None
     fold_timeline_authority_residuals: tuple[
         "FoldTimelineAuthorityResidual", ...
     ] = ()
@@ -704,7 +705,7 @@ class ReplayProducts:
     ] = ()
     dropped_cited_version_snapshots: tuple["CitedVersionSnapshotDrop", ...] = ()
     materialization_issues: tuple[TimelineIssue, ...] = ()
-    materialization_coverage: Optional[MaterializationCoverage] = None
+    materialization_coverage: MaterializationCoverage | None = None
     # Sourced-repeal tombstones dropped from the materialized IR tree
     # (AGENTS.md §0 — over-repeal visibility). Each entry is an address whose
     # selected version at PIT ``as_of`` was silent (``content=None``) with a
@@ -726,7 +727,7 @@ class ReplayProducts:
     # residuals + findings), carried so the certificate dossier routes it into a
     # per-stage account subroot instead of discarding it. ``None`` only on the
     # full-products-skipped path.
-    materialization_stage: Optional["StageResult[IRStatute]"] = None
+    materialization_stage: "StageResult[IRStatute]" | None = None
     # StageResult-endgame WAIST #7: the per-replay apply/replay execution
     # apply-outcome CONSISTENCY EVIDENCE assessed over every landed write
     # (authority containment S0: EVIDENCE, never authority — a landed result can
@@ -738,7 +739,7 @@ class ReplayProducts:
     # write. ``None`` until the apply path's receipts/findings are known (set at
     # ReplayResult assembly); the certificate re-derives it from ``bundle.result``
     # so the writer never trusts an un-set carrier.
-    apply_outcome_consistency: Optional["ApplyOutcomeConsistency"] = None
+    apply_outcome_consistency: "ApplyOutcomeConsistency" | None = None
     # StageResult-endgame WAIST #3: the per-replay STRUCTURAL (IRNode /
     # LegalAddress) write-footprint account aggregated over every landed
     # WriteReceipt of the replay. Each landed write already carries the canonical
@@ -753,7 +754,7 @@ class ReplayProducts:
     # coverage. The apply-decline VERDICT stays on the existing #3 apply ``Finding``
     # channel (``apply_structure_ops``); this carrier is the additive checkable
     # account.
-    structural_stage: Optional["StageResult[IRNode]"] = None
+    structural_stage: "StageResult[IRNode]" | None = None
     # StageResult-endgame WAIST #6: the per-replay CANONICAL-OPERATION compile
     # account aggregated over every amendment's ``compile_amendment_ops`` decline
     # partition. Each amendment already builds one canonical-op ``StageResult``
@@ -769,7 +770,7 @@ class ReplayProducts:
     # ``structural_stage``). The decline VERDICT stays on the existing #6
     # residual/finding single-channel; this carrier is the additive checkable
     # account.
-    canonical_op_stage: Optional["StageResult[None]"] = None
+    canonical_op_stage: "StageResult[None]" | None = None
 
     def __setattr__(self, name: str, value: Any) -> None:
         # AUTHORITY CONTAINMENT (S0-03): the apply-outcome consistency carrier is
@@ -1175,7 +1176,7 @@ def _content_is_repeal_placeholder(node: IRNode) -> bool:
 def _content_is_editorial_repeal_notice(
     node: IRNode,
     *,
-    witness_sink: Optional[list["EditorialRepealNoticeSubstringWitness"]] = None,
+    witness_sink: list["EditorialRepealNoticeSubstringWitness"] | None = None,
 ) -> bool:
     """Whether ``node`` already shows an editorial repeal notice.
 
@@ -1637,7 +1638,7 @@ def _all_section_paths(tree: IRNode, label: str) -> list[tuple[tuple[str, str], 
     return paths
 
 
-def _section_label_number(label: str) -> Optional[int]:
+def _section_label_number(label: str) -> int | None:
     digits: list[str] = []
     for char in label.strip():
         if not char.isdigit():
@@ -1950,10 +1951,10 @@ def _restore_replay_fold_repeal_placeholders(
     *,
     projection_proofs: Sequence[VtsRepealPlaceholderProjectionProof] = (),
     tombstones: Sequence[TombstoneRecord] = (),
-    witness_sink: Optional[list["EditorialRepealNoticeSubstringWitness"]] = None,
-    _parent_address: Optional[LegalAddress] = None,
-    _proved_projection_addresses: Optional[frozenset[LegalAddress]] = None,
-    _item_repeal_tombstone_addresses: Optional[frozenset[LegalAddress]] = None,
+    witness_sink: list["EditorialRepealNoticeSubstringWitness"] | None = None,
+    _parent_address: LegalAddress | None = None,
+    _proved_projection_addresses: frozenset[LegalAddress] | None = None,
+    _item_repeal_tombstone_addresses: frozenset[LegalAddress] | None = None,
 ) -> IRNode:
     """Carry replay-owned dotted-text placeholders through PIT export.
 
@@ -3433,12 +3434,12 @@ def build_replay_products(
     ctx: "StatuteContext",
     statute_id: str,
     replay_fold_state: "ReplayState",
-    lo_ops_out: Optional[list[LegalOperation]],
-    source_adjudication: Optional[SourceAdjudication] = None,
+    lo_ops_out: list[LegalOperation] | None,
+    source_adjudication: SourceAdjudication | None = None,
     as_of: str = "9999-12-31",
     query_type: Literal["governing", "in_force"] = "governing",
     synthesize_repeal_placeholders: bool = False,
-    repeal_placeholder_normalizer: Optional[Callable[[object], object]] = None,
+    repeal_placeholder_normalizer: Callable[[object], object] | None = None,
     build_full_products: bool = True,
     temporal_events: tuple[TemporalEvent, ...] = (),
     strict_johto_temporal: bool = True,

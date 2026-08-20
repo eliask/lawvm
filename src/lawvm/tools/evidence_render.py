@@ -9,7 +9,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, cast
+from typing import Any, cast
+from collections.abc import Iterable, Mapping
 
 from lawvm.tools._evidence_helpers import (
     _section_similarity,
@@ -739,7 +740,7 @@ def _summarize_source_pathologies(
     return ", ".join(rendered[:limit]) + f", ...(+{len(rendered) - limit})"
 
 
-def _write_bundle_output(path: str, bundles: List[Dict]) -> Path:
+def _write_bundle_output(path: str, bundles: list[dict]) -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     if len(bundles) == 1 and target.suffix.lower() != ".jsonl":
@@ -752,8 +753,8 @@ def _write_bundle_output(path: str, bundles: List[Dict]) -> Path:
     return target
 
 
-def _render_markdown_bundle(bundle: Dict, *, oracle_only: bool = False) -> str:
-    lines: List[str] = []
+def _render_markdown_bundle(bundle: dict, *, oracle_only: bool = False) -> str:
+    lines: list[str] = []
     lines.append(f"# {bundle['statute_id']}")
     if bundle.get("title"):
         lines.append("")
@@ -1104,7 +1105,7 @@ def _render_markdown_bundle(bundle: Dict, *, oracle_only: bool = False) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _write_markdown_output(path: str, bundles: List[Dict], *, oracle_only: bool = False) -> Path:
+def _write_markdown_output(path: str, bundles: list[dict], *, oracle_only: bool = False) -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     text = "\n\n---\n\n".join(
@@ -1117,7 +1118,7 @@ def _write_markdown_output(path: str, bundles: List[Dict], *, oracle_only: bool 
 
 
 
-def _print_evidence_bundle(bundle: Dict) -> None:
+def _print_evidence_bundle(bundle: dict) -> None:
     print(f"Statute      : {bundle['statute_id']}")
     print(f"Title        : {bundle['title']}")
     print(f"Mode         : {bundle['mode']}")
@@ -1285,7 +1286,7 @@ def _print_evidence_bundle(bundle: Dict) -> None:
         print("HTML/XML     : no topology drift")
 
 
-def _print_oracle_proof_bundle(bundle: Dict) -> None:
+def _print_oracle_proof_bundle(bundle: dict) -> None:
     print(f"Statute      : {bundle['statute_id']}")
     print(f"Title        : {bundle['title']}")
     print(f"Mode         : {bundle['mode']}")
@@ -1298,7 +1299,7 @@ def _print_oracle_proof_bundle(bundle: Dict) -> None:
         print("No oracle-incorrectness proof claim derived from current evidence.")
 
 
-def _print_review_summary(review: Dict) -> None:
+def _print_review_summary(review: dict) -> None:
     summary = _coerce_review_summary(review)
     if summary.artifact_count is not None:
         print(f"Artifacts     : {summary.artifact_count}")

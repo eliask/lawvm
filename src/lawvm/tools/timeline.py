@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalAddress
@@ -40,7 +40,7 @@ async def _main(args) -> None:
     sid = args.statute_id
     print(f"Replaying {sid}...", file=sys.stderr)
 
-    lo_ops_out: List = []
+    lo_ops_out: list = []
     master = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(parent_id=sid, quiet=True),
@@ -75,9 +75,9 @@ def _addr_str(path: tuple[tuple[str, str], ...]) -> str:
     return "/".join(f"{k}:{v}" for k, v in path)
 
 
-def _parse_addr(addr_str: str) -> Optional["LegalAddress"]:
+def _parse_addr(addr_str: str) -> "LegalAddress" | None:
     from lawvm.core.ir import LegalAddress
-    pairs: List[Tuple[str, str]] = []
+    pairs: list[tuple[str, str]] = []
     for part in addr_str.split("/"):
         if ":" in part:
             k, v = part.split(":", 1)
@@ -108,7 +108,7 @@ def _cmd_summary(timelines, lo_ops, sid: str, title: str) -> None:
     amended = sum(1 for tl in timelines.values() if len(tl.versions) > 1)
     n_ops = len(lo_ops)
     with_payload = sum(1 for lo in lo_ops if lo.payload is not None)
-    actions: Dict[str, int] = {}
+    actions: dict[str, int] = {}
     for lo in lo_ops:
         actions[lo.action] = actions.get(lo.action, 0) + 1
 
@@ -190,7 +190,7 @@ def _cmd_as_of(
 
 
 def _cmd_export(timelines, path: str) -> None:
-    data: Dict = {}
+    data: dict = {}
     for addr, tl in timelines.items():
         key = _addr_str(addr.path)
         data[key] = [

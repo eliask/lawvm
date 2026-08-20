@@ -56,7 +56,7 @@ WHAT THIS DOES **NOT** YET DO:
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Observation
@@ -132,7 +132,7 @@ def _op_is_commenced(
     return False
 
 
-def _event_activation_kind(event: TemporalEvent) -> Optional[str]:
+def _event_activation_kind(event: TemporalEvent) -> str | None:
     """Activation rule ``kind`` if present, else ``None``.
 
     Carried for diagnostic surface only — D7 treats any matching commence/
@@ -148,7 +148,7 @@ def _event_activation_kind(event: TemporalEvent) -> Optional[str]:
 
 def _op_is_pending_or_unresolved(
     op: LegalOperation,
-    pending_classifier: Optional[Callable[[LegalOperation], bool]] = None,
+    pending_classifier: Callable[[LegalOperation], bool] | None = None,
 ) -> bool:
     """True iff the op carries an explicit pending/unresolved/manual-frontier classification.
 
@@ -227,7 +227,7 @@ def _build_observation(
     )
 
 
-def _format_address(address: Optional[LegalAddress]) -> str:
+def _format_address(address: LegalAddress | None) -> str:
     if address is None:
         return ""
     formatted = str(address)
@@ -241,7 +241,7 @@ def assert_effect_totality(
     temporal_events: Sequence[TemporalEvent],
     *,
     source_statute: str = "",
-    pending_classifier: Optional[Callable[[LegalOperation], bool]] = None,
+    pending_classifier: Callable[[LegalOperation], bool] | None = None,
 ) -> tuple[Observation, ...]:
     """One :class:`Observation` per op that is neither commenced nor pending/unresolved.
 
@@ -287,7 +287,7 @@ def assert_selected_effect_totality(
     selection: TemporalOperationSelectionRow,
     *,
     source_statute: str = "",
-    pending_classifier: Optional[Callable[[LegalOperation], bool]] = None,
+    pending_classifier: Callable[[LegalOperation], bool] | None = None,
 ) -> tuple[Observation, ...]:
     """Audit one operation using the selection account's authorized events.
 

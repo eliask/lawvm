@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Literal, Optional, Tuple, Union, assert_never
+from typing import Literal, assert_never
 
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.semantic_types import FacetKind, MetaClauseKind
@@ -233,7 +233,7 @@ class SurfaceSubRef:
     momentti: int = 0  # 0 = whole section
     item: str = ""  # kohta identifier
     subitem: str = ""  # alakohta identifier, encoded with item for legacy replay
-    facet: Optional[FacetKind] = None  # FacetKind.HEADING, INTRO, or NONE
+    facet: FacetKind | None = None  # FacetKind.HEADING, INTRO, or NONE
     special: str = ""  # Legacy: "otsikko", "johd" for backward compatibility
     # A dotted source coordinate (for example ``3.3.2. kohta``).  It is kept
     # separate from ``special`` so source-aware elaboration can prove its
@@ -263,7 +263,7 @@ class SurfaceWitness:
     """
 
     rule_id: str = ""
-    source_span: Optional[Tuple[int, int]] = None
+    source_span: tuple[int, int] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -302,14 +302,14 @@ class SurfaceTargetRef:
     label: str
     chapter: str = ""
     part: str = ""
-    sub_refs: Tuple[SurfaceSubRef, ...] = ()
-    notes: Tuple[str, ...] = ()
-    move_clause_target_unit_kind: Optional[TargetUnitKind] = None
+    sub_refs: tuple[SurfaceSubRef, ...] = ()
+    notes: tuple[str, ...] = ()
+    move_clause_target_unit_kind: TargetUnitKind | None = None
     is_exception: bool = False
     renumber_dest: str = ""
     renumber_dest_chapter: str = ""
     renumber_dest_part: str = ""
-    witness: Optional[SurfaceWitness] = None
+    witness: SurfaceWitness | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -355,8 +355,8 @@ class SurfaceScopeBlock:
 
     scope_kind: ScopeKind  # ScopeKind.CHAPTER or ScopeKind.PART
     scope_label: str
-    targets: Tuple[SurfaceNode, ...]
-    witness: Optional[SurfaceWitness] = None
+    targets: tuple[SurfaceNode, ...]
+    witness: SurfaceWitness | None = None
 
     @property
     def typed_scope_kind(self) -> "ScopeKind":
@@ -384,8 +384,8 @@ class SurfaceInsertion:
     label: str
     chapter: str = ""
     part: str = ""
-    sub_target: Optional[SurfaceSubRef] = None
-    witness: Optional[SurfaceWitness] = None
+    sub_target: SurfaceSubRef | None = None
+    witness: SurfaceWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,8 +406,8 @@ class SurfaceBackRef:
     """
 
     referent_type: BackRefArity  # BackRefArity.SINGULAR or BackRefArity.PLURAL
-    sub_refs: Tuple[SurfaceSubRef, ...] = ()
-    witness: Optional[SurfaceWitness] = None
+    sub_refs: tuple[SurfaceSubRef, ...] = ()
+    witness: SurfaceWitness | None = None
 
     @property
     def typed_arity(self) -> "BackRefArity":
@@ -434,7 +434,7 @@ class SurfaceHeadingPlacement:
     heading_text: str = ""
     chapter: str = ""
     part: str = ""
-    witness: Optional[SurfaceWitness] = None
+    witness: SurfaceWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,8 +453,8 @@ class SurfaceMoveTail:
 
     destination_chapter: str = ""
     destination_part: str = ""
-    witness: Optional[SurfaceWitness] = None
-    move_clause_target_unit_kind: Optional[TargetUnitKind] = None
+    witness: SurfaceWitness | None = None
+    move_clause_target_unit_kind: TargetUnitKind | None = None
 
     def __post_init__(self) -> None:
         if self.move_clause_target_unit_kind not in (None, "chapter", "part"):
@@ -481,7 +481,7 @@ class SurfaceRenumberTail:
     """
 
     new_label: str
-    witness: Optional[SurfaceWitness] = None
+    witness: SurfaceWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -500,7 +500,7 @@ class SurfaceMetaClause:
 
     kind: MetaClauseKind
     text: str = ""
-    witness: Optional[SurfaceWitness] = None
+    witness: SurfaceWitness | None = None
     scope: MetaClauseScope = MetaClauseScope.UNRESOLVED
     temporal_shape: MetaClauseTemporalShape = MetaClauseTemporalShape.UNRESOLVED
     effective_date: str = ""
@@ -568,10 +568,10 @@ class SurfaceTextAmend:
         witness:  Source span provenance.
     """
 
-    target: Optional[SurfaceTargetRef] = None
+    target: SurfaceTargetRef | None = None
     old_text: str = ""
     new_text: str = ""
-    witness: Optional[SurfaceWitness] = None
+    witness: SurfaceWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -586,11 +586,11 @@ class SurfaceTargetVersionBinding:
     remains unspecified when the syntax did not own one.
     """
 
-    target_labels: Tuple[str, ...]
+    target_labels: tuple[str, ...]
     cited_statute_id: str
     language: TargetVersionLanguage = TargetVersionLanguage.UNSPECIFIED
     construction: TargetVersionConstruction = TargetVersionConstruction.GENERIC
-    witness: Optional[SurfaceWitness] = None
+    witness: SurfaceWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -604,7 +604,7 @@ class SurfaceValiotsikkoRef:
         witness: Source span provenance.
     """
 
-    witness: Optional[SurfaceWitness] = None
+    witness: SurfaceWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,8 +625,8 @@ class SurfaceCrossVerbMoveTail:
     source_section_label: str
     destination_chapter: str = ""
     destination_part: str = ""
-    witness: Optional[SurfaceWitness] = None
-    move_clause_target_unit_kind: Optional[TargetUnitKind] = None
+    witness: SurfaceWitness | None = None
+    move_clause_target_unit_kind: TargetUnitKind | None = None
 
     def __post_init__(self) -> None:
         if self.move_clause_target_unit_kind not in (None, "chapter", "part"):
@@ -657,7 +657,7 @@ class SurfaceRelabelFromContext:
 
     destination_label: str
     destination_chapter: str = ""
-    witness: Optional[SurfaceWitness] = None
+    witness: SurfaceWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -675,29 +675,15 @@ class SurfaceDescendantCoordination:
     """
 
     base: SurfaceTargetRef
-    arms: Tuple[SurfaceSubRef, ...]
-    witness: Optional[SurfaceWitness] = None
+    arms: tuple[SurfaceSubRef, ...]
+    witness: SurfaceWitness | None = None
 
 
 # ---------------------------------------------------------------------------
 # SurfaceNode union type
 # ---------------------------------------------------------------------------
 
-SurfaceNode = Union[
-    SurfaceTargetRef,
-    SurfaceScopeBlock,
-    SurfaceInsertion,
-    SurfaceBackRef,
-    SurfaceHeadingPlacement,
-    SurfaceMoveTail,
-    SurfaceRenumberTail,
-    SurfaceMetaClause,
-    SurfaceTextAmend,
-    SurfaceValiotsikkoRef,
-    SurfaceDescendantCoordination,
-    SurfaceCrossVerbMoveTail,
-    SurfaceRelabelFromContext,
-]
+SurfaceNode = SurfaceTargetRef | SurfaceScopeBlock | SurfaceInsertion | SurfaceBackRef | SurfaceHeadingPlacement | SurfaceMoveTail | SurfaceRenumberTail | SurfaceMetaClause | SurfaceTextAmend | SurfaceValiotsikkoRef | SurfaceDescendantCoordination | SurfaceCrossVerbMoveTail | SurfaceRelabelFromContext
 
 
 # ---------------------------------------------------------------------------
@@ -715,7 +701,7 @@ class SurfaceVerbGroup:
     """
 
     verb: VerbKind
-    nodes: Tuple[SurfaceNode, ...]
+    nodes: tuple[SurfaceNode, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -744,9 +730,9 @@ class SurfaceClause:
         consumed_count:     Filtered tokens consumed by the parser.
     """
 
-    verb_groups: Tuple[SurfaceVerbGroup, ...]
-    meta_clauses: Tuple[SurfaceMetaClause, ...] = ()
-    text_amend_clauses: Tuple[SurfaceTextAmend, ...] = ()
-    target_version_bindings: Tuple[SurfaceTargetVersionBinding, ...] = ()
+    verb_groups: tuple[SurfaceVerbGroup, ...]
+    meta_clauses: tuple[SurfaceMetaClause, ...] = ()
+    text_amend_clauses: tuple[SurfaceTextAmend, ...] = ()
+    target_version_bindings: tuple[SurfaceTargetVersionBinding, ...] = ()
     source_text: str = ""
     consumed_count: int = 0  # filtered tokens consumed by the parser

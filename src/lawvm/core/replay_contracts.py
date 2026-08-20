@@ -8,7 +8,8 @@ step records.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Mapping, Protocol, TypedDict
+from typing import Protocol, TypedDict
+from collections.abc import Callable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (

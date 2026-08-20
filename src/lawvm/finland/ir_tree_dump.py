@@ -33,7 +33,8 @@ Two formats:
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, Optional, Sequence
+from typing import TYPE_CHECKING
+from collections.abc import Callable, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import _kind_str
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
 _TombstoneGroups = dict[tuple[tuple[str, str], ...], list["TombstoneRecord"]]
 
 
-def _clip(text: str, max_text: Optional[int]) -> str:
+def _clip(text: str, max_text: int | None) -> str:
     """Truncate ``text`` to ``max_text`` chars, or pass through when None.
 
     ``max_text=None`` (the default for the show/dump pretty-printers) means
@@ -112,7 +113,7 @@ def format_ir_tree(
     root: IRNode,
     *,
     indent: int = 0,
-    max_text: Optional[int] = None,
+    max_text: int | None = None,
     tombstones: Sequence["TombstoneRecord"] = (),
 ) -> str:
     """Technical IR tree dump: KIND [label] text-snippet.
@@ -144,7 +145,7 @@ def format_ir_pretty(
     root: IRNode,
     *,
     indent: int = 0,
-    max_text: Optional[int] = None,
+    max_text: int | None = None,
     show_tables: bool = True,
     max_table_rows: int = 5,
     tombstones: Sequence["TombstoneRecord"] = (),
@@ -238,7 +239,7 @@ def _drain_tombstones_before_child(
     pending: list["TombstoneRecord"],
     drain_idx: int,
     indent: int,
-    threshold_label: Optional[str],
+    threshold_label: str | None,
     formatter: Callable[["TombstoneRecord", int], str],
 ) -> int:
     """Render pending tombstones whose label_sort < threshold_label.
@@ -316,7 +317,7 @@ def _format_node_technical(
     node: IRNode,
     lines: list[str],
     indent: int,
-    max_text: Optional[int],
+    max_text: int | None,
     tombstone_groups: _TombstoneGroups | None = None,
     current_path: tuple[tuple[str, str], ...] = (),
 ) -> None:
@@ -356,7 +357,7 @@ def _format_node_pretty(
     node: IRNode,
     lines: list[str],
     indent: int,
-    max_text: Optional[int],
+    max_text: int | None,
     show_tables: bool,
     max_table_rows: int,
     tombstone_groups: _TombstoneGroups | None = None,
@@ -505,7 +506,7 @@ def _render_pretty_children_with_tombstones(
     node: IRNode,
     lines: list[str],
     child_indent: int,
-    max_text: Optional[int],
+    max_text: int | None,
     show_tables: bool,
     max_table_rows: int,
     tombstone_groups: _TombstoneGroups | None,
@@ -595,7 +596,7 @@ def format_statute_with_attachments(
     body_ir: IRNode,
     attachment_supplements: Sequence["AttachmentIRSupplement"],
     *,
-    max_text: Optional[int] = None,
+    max_text: int | None = None,
     max_table_rows: int = 5,
     tombstones: Sequence["TombstoneRecord"] = (),
 ) -> str:
@@ -682,7 +683,7 @@ def format_unified_statute(
     body_ir: IRNode,
     attachment_supplements: Sequence["AttachmentIRSupplement"],
     *,
-    max_text: Optional[int] = None,
+    max_text: int | None = None,
     max_table_rows: int = 5,
     tombstones: Sequence["TombstoneRecord"] = (),
 ) -> str:

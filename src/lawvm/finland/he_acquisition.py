@@ -47,7 +47,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -1261,7 +1261,7 @@ def acquire_fi_proposals(
         # stays opt-in (Security M2 §4 — backwards-compatible).
         dest_explicit_env = None
 
-    ingest_timestamp = datetime.now(timezone.utc)
+    ingest_timestamp = datetime.now(UTC)
 
     # No outer-zip sha256 computation: inner per-file blobs are already
     # content-addressed by sha256 at the farchive blob layer, so the outer

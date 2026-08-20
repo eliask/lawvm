@@ -28,7 +28,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from lawvm.core.source_completeness import (
     format_source_completeness_issue_detail,
@@ -112,7 +112,7 @@ def _frontier_reports_dir() -> Path:
     return d
 
 
-def _frontier_pool_kwargs() -> Dict[str, Any]:
+def _frontier_pool_kwargs() -> dict[str, Any]:
     """Use inherited fork workers when available in constrained Unix runs.
 
     Python 3.14's default forkserver needs a broker Unix socket.  Sandboxed
@@ -132,7 +132,7 @@ def _frontier_pool_kwargs() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _load_bench_run(label: str) -> Optional[List[Dict]]:
+def _load_bench_run(label: str) -> list[dict] | None:
     """Load per-statute results for a labeled bench run.
 
     Returns list of dicts with keys: statute_id, similarity, amendments.
@@ -168,8 +168,8 @@ def _load_bench_run(label: str) -> Optional[List[Dict]]:
     return results if results else None
 
 
-def _load_corpus_subset(path: str) -> List[str]:
-    subset: List[str] = []
+def _load_corpus_subset(path: str) -> list[str]:
+    subset: list[str] = []
     with open(path, newline="", encoding="utf-8") as f:
         for row in csv.reader(f):
             if len(row) < 2:
@@ -180,12 +180,12 @@ def _load_corpus_subset(path: str) -> List[str]:
     return subset
 
 
-def _filter_bench_data_to_corpus_ids(bench_data: List[Dict], statute_ids: List[str]) -> List[Dict]:
+def _filter_bench_data_to_corpus_ids(bench_data: list[dict], statute_ids: list[str]) -> list[dict]:
     wanted = set(statute_ids)
     return [row for row in bench_data if row["statute_id"] in wanted]
 
 
-def _save_corpus_slice(rows: List[Dict], path: str) -> Path:
+def _save_corpus_slice(rows: list[dict], path: str) -> Path:
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w", newline="", encoding="utf-8") as f:
@@ -223,14 +223,14 @@ def _classify_one_sync(sid: str, mode: str = "official_consolidation"):
     return r
 
 
-def _score_one_sync(sid: str, mode: str = "official_consolidation") -> Tuple[str, float, str]:
+def _score_one_sync(sid: str, mode: str = "official_consolidation") -> tuple[str, float, str]:
     """Run the current full-text score for one statute."""
     from lawvm.tools.bench import _score_one
 
     return _run_quietly(_score_one, sid, mode=mode)
 
 
-def _load_oracle_check_cache(db_path: Path) -> Dict[str, Dict]:
+def _load_oracle_check_cache(db_path: Path) -> dict[str, dict]:
     """Load previously computed oracle-check results from divergences.db."""
     import sqlite3
 
@@ -259,8 +259,8 @@ def _load_oracle_check_cache(db_path: Path) -> Dict[str, Dict]:
             f"{type(exc).__name__}: {exc}"
         ) from exc
 
-    by_sid: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    by_sid_unblamed: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    by_sid: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    by_sid_unblamed: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for sid, diag, n_unblamed, n_total in rows:
         by_sid[sid][diag] += n_total
         by_sid_unblamed[sid][diag] += n_unblamed
@@ -325,13 +325,13 @@ def _load_oracle_check_cache(db_path: Path) -> Dict[str, Dict]:
 
 
 def _run_oracle_checks_parallel(
-    sids: List[str],
+    sids: list[str],
     workers: int,
     mode: str = "official_consolidation",
     progress: bool = True,
-) -> Dict[str, Dict]:
+) -> dict[str, dict]:
     """Run fresh oracle-check classification for a list of statutes."""
-    results: Dict[str, Dict] = {}
+    results: dict[str, dict] = {}
     total = len(sids)
     done = 0
 
@@ -385,7 +385,7 @@ def _run_oracle_checks_parallel(
                 1 for s in secs if s["diagnosis"] in REPLAY_BUG_CATEGORIES and not s["blame_source"]
             )
             suspect_frac = suspect / total_divs if total_divs else 0.0
-            counts: Dict[str, int] = defaultdict(int)
+            counts: dict[str, int] = defaultdict(int)
             for s in secs:
                 counts[s["diagnosis"]] += 1
             results[sid] = {
@@ -414,7 +414,7 @@ def _run_oracle_checks_parallel(
     return results
 
 
-def _should_refresh_all_low_scoring(low_scoring: List[Dict]) -> bool:
+def _should_refresh_all_low_scoring(low_scoring: list[dict]) -> bool:
     """Prefer fresh classification over cache when the frontier candidate set is small.
 
     The strict Finland core now tends to produce a small low-scoring set. In that
@@ -424,21 +424,21 @@ def _should_refresh_all_low_scoring(low_scoring: List[Dict]) -> bool:
     return len(low_scoring) <= FRESH_ORACLE_CHECK_LIMIT
 
 
-def _should_refresh_all_low_scoring_scores(low_scoring: List[Dict]) -> bool:
+def _should_refresh_all_low_scoring_scores(low_scoring: list[dict]) -> bool:
     """Prefer fresh scores over stale run scores when the candidate set is small."""
     return len(low_scoring) <= FRESH_SCORE_REFRESH_LIMIT
 
 
 def _select_provisional_candidate_refresh_sids(
-    bench_data: List[Dict],
-    oracle_checks: Dict[str, Dict],
-    version_gates: Dict[str, Dict],
-    strict_data: Optional[Dict[str, Dict]],
+    bench_data: list[dict],
+    oracle_checks: dict[str, dict],
+    version_gates: dict[str, dict],
+    strict_data: dict[str, dict] | None,
     score_threshold: float,
     top: int,
     exclude_suspect: bool,
     limit: int = PROVISIONAL_ORACLE_REFRESH_LIMIT,
-) -> List[str]:
+) -> list[str]:
     """Pick a bounded provisional frontier slice for live oracle-check refresh.
 
     When the low-scoring pool is too large for a full refresh, stale cached
@@ -456,7 +456,7 @@ def _select_provisional_candidate_refresh_sids(
         exclude_suspect=exclude_suspect,
     )
     seen: set[str] = set()
-    selected: List[str] = []
+    selected: list[str] = []
     for row in provisional_top:
         sid = str(row.get("statute_id") or "")
         if not sid or sid in seen:
@@ -469,13 +469,13 @@ def _select_provisional_candidate_refresh_sids(
 
 
 def _run_score_refresh_parallel(
-    sids: List[str],
+    sids: list[str],
     workers: int,
     mode: str = "official_consolidation",
     progress: bool = True,
-) -> Dict[str, Dict]:
+) -> dict[str, dict]:
     """Run fresh benchmark scoring for a list of statutes."""
-    results: Dict[str, Dict] = {}
+    results: dict[str, dict] = {}
     total = len(sids)
     done = 0
 
@@ -509,13 +509,13 @@ def _run_score_refresh_parallel(
 
 
 def _apply_refreshed_scores(
-    bench_data: List[Dict],
-    refreshed_scores: Dict[str, Dict],
-) -> List[Dict]:
+    bench_data: list[dict],
+    refreshed_scores: dict[str, dict],
+) -> list[dict]:
     """Return bench rows with refreshed current-code similarities applied."""
     if not refreshed_scores:
         return bench_data
-    out: List[Dict] = []
+    out: list[dict] = []
     for item in bench_data:
         sid = item["statute_id"]
         refreshed = refreshed_scores.get(sid)
@@ -549,7 +549,7 @@ def _apply_refreshed_scores(
 # ---------------------------------------------------------------------------
 
 
-def _load_strict_run(label: str) -> Optional[Dict[str, Dict]]:
+def _load_strict_run(label: str) -> dict[str, dict] | None:
     """Load per-statute strict run data. Returns {sid -> dict}."""
     runs_dir = _strict_runs_dir()
     candidates = sorted(runs_dir.glob(f"*_{label}.csv"))
@@ -600,7 +600,7 @@ def _load_strict_run(label: str) -> Optional[Dict[str, Dict]]:
     return result if result else None
 
 
-def _parse_string_listish(raw: str) -> List[str]:
+def _parse_string_listish(raw: str) -> list[str]:
     """Parse list-like CSV cells from strict-run artifacts.
 
     Older readers expected Python reprs like "['a', 'b']". Current strict-run
@@ -620,19 +620,19 @@ def _parse_string_listish(raw: str) -> List[str]:
     return [part for part in raw.split("|") if part]
 
 
-def _strict_marks_source_pathology(strict_row: Dict) -> bool:
+def _strict_marks_source_pathology(strict_row: dict) -> bool:
     fail_reasons = {str(v) for v in strict_row.get("fail_reasons", [])}
     source_pathology_codes = {str(v) for v in strict_row.get("source_pathology_codes", []) if str(v)}
     return "APPLY.SOURCE_PATHOLOGY_DETECTED" in fail_reasons or bool(source_pathology_codes)
 
 
-def _strict_marks_contingent_effective_date(strict_row: Dict) -> bool:
+def _strict_marks_contingent_effective_date(strict_row: dict) -> bool:
     fail_reasons = {str(v) for v in strict_row.get("fail_reasons", [])}
     contingent_effective_sources = {str(v) for v in strict_row.get("contingent_effective_sources", []) if str(v)}
     return "TIME.CONTINGENT_EFFECTIVE_DATE" in fail_reasons or bool(contingent_effective_sources)
 
 
-def _source_completeness_issue_signal(strict_row: Optional[Dict]) -> tuple[bool, bool, str, List[str], List[str]]:
+def _source_completeness_issue_signal(strict_row: dict | None) -> tuple[bool, bool, str, list[str], list[str]]:
     if not strict_row:
         return False, False, "", [], []
     families = [str(v) for v in strict_row.get("source_completeness_issue_families", []) if str(v)]
@@ -650,10 +650,10 @@ def _source_completeness_issue_signal(strict_row: Optional[Dict]) -> tuple[bool,
 
 
 def _source_pathology_signal(
-    oracle_info: Optional[Dict],
-    strict_row: Optional[Dict],
-) -> tuple[bool, List[str]]:
-    codes: List[str] = []
+    oracle_info: dict | None,
+    strict_row: dict | None,
+) -> tuple[bool, list[str]]:
+    codes: list[str] = []
     signaled = False
     if oracle_info:
         signaled = bool(oracle_info.get("source_pathology"))
@@ -676,20 +676,20 @@ def _source_pathology_signal(
     return signaled, sorted(set(codes))
 
 
-def _html_topology_signal(oracle_info: Optional[Dict]) -> tuple[bool, List[str], List[str]]:
+def _html_topology_signal(oracle_info: dict | None) -> tuple[bool, list[str], list[str]]:
     if not oracle_info:
         return False, [], []
     if str(oracle_info.get("html_noncommensurable_reason") or "").strip():
         return False, [], []
     missing_raw = [str(v) for v in oracle_info.get("html_missing_from_xml", []) if str(v)]
     extra_raw = [str(v) for v in oracle_info.get("html_extra_in_xml", []) if str(v)]
-    missing: List[str] = []
+    missing: list[str] = []
     seen_missing: set[str] = set()
     for label in missing_raw:
         if label not in seen_missing:
             missing.append(label)
             seen_missing.add(label)
-    extra: List[str] = []
+    extra: list[str] = []
     seen_extra: set[str] = set()
     for label in extra_raw:
         if label not in seen_extra:
@@ -699,17 +699,17 @@ def _html_topology_signal(oracle_info: Optional[Dict]) -> tuple[bool, List[str],
     return signaled, missing, extra
 
 
-def _html_noncommensurable_signal(oracle_info: Optional[Dict]) -> str:
+def _html_noncommensurable_signal(oracle_info: dict | None) -> str:
     if not oracle_info:
         return ""
     return str(oracle_info.get("html_noncommensurable_reason") or "").strip()
 
 
 def _contingent_effective_date_signal(
-    oracle_info: Optional[Dict],
-    strict_row: Optional[Dict],
-) -> tuple[bool, List[str]]:
-    sources: List[str] = []
+    oracle_info: dict | None,
+    strict_row: dict | None,
+) -> tuple[bool, list[str]]:
+    sources: list[str] = []
     signaled = False
     if oracle_info:
         live_sources = [str(v) for v in oracle_info.get("contingent_effective_sources", []) if str(v)]
@@ -742,11 +742,11 @@ def _amendment_count_factor(n: int) -> float:
 
 def _compute_fixability(
     sim: float,
-    oracle_info: Optional[Dict],
-    version_gate: Optional[Dict],
+    oracle_info: dict | None,
+    version_gate: dict | None,
     amendments: int,
     exclude_suspect: bool,
-) -> Tuple[float, bool, str]:
+) -> tuple[float, bool, str]:
     """Compute fixability score and suspect status.
 
     Returns (fixability, is_suspect, reason).
@@ -808,9 +808,9 @@ def _compute_fixability(
 
 def _bucket_frontier_row(
     *,
-    oracle_info: Optional[Dict],
-    version_gate: Optional[Dict],
-    _strict_row: Optional[Dict],
+    oracle_info: dict | None,
+    version_gate: dict | None,
+    _strict_row: dict | None,
     similarity: float,
     amendments: int,
     source_pathology: bool,
@@ -858,14 +858,14 @@ def _bucket_frontier_row(
 
 
 def _build_frontier(
-    bench_data: List[Dict],
-    oracle_checks: Dict[str, Dict],
-    version_gates: Dict[str, Dict],
-    strict_data: Optional[Dict[str, Dict]],
+    bench_data: list[dict],
+    oracle_checks: dict[str, dict],
+    version_gates: dict[str, dict],
+    strict_data: dict[str, dict] | None,
     score_threshold: float,
     top: int,
     exclude_suspect: bool,
-) -> List[Dict]:
+) -> list[dict]:
     """Build ranked frontier list."""
     rows = []
     for item in bench_data:
@@ -885,9 +885,9 @@ def _build_frontier(
         )
 
         # Projection-row kinds from strict run
-        projection_kinds: List[str] = []
+        projection_kinds: list[str] = []
         source_incomplete = False
-        strict_row: Optional[Dict] = None
+        strict_row: dict | None = None
         if strict_data:
             strict_row = strict_data.get(sid, {})
             projection_kinds = strict_row.get("projection_kinds", [])
@@ -1011,11 +1011,11 @@ def _build_frontier(
 
 
 def _summarize_low_scoring_rows(
-    low_scoring: List[Dict],
-    oracle_checks: Dict[str, Dict],
-    version_gates: Dict[str, Dict],
-    strict_data: Optional[Dict[str, Dict]],
-) -> Dict[str, int]:
+    low_scoring: list[dict],
+    oracle_checks: dict[str, dict],
+    version_gates: dict[str, dict],
+    strict_data: dict[str, dict] | None,
+) -> dict[str, int]:
     summary = {
         "total_low": len(low_scoring),
         "resolved_after_refresh": 0,
@@ -1113,12 +1113,12 @@ def _frontier_live_compile_metadata() -> Any:
     )
 
 
-def _build_proof_report_rows(rows: List[Dict], mode: str) -> List[Dict]:
+def _build_proof_report_rows(rows: list[dict], mode: str) -> list[dict]:
     """Attach live statute-level proof summaries to frontier rows."""
     from lawvm.tools.evidence import build_evidence_bundle
 
     compile_metadata = _frontier_live_compile_metadata()
-    proof_rows: List[Dict] = []
+    proof_rows: list[dict] = []
     for row in rows:
         sid = str(row.get("statute_id") or "")
         if not sid:
@@ -1193,7 +1193,7 @@ def _build_proof_report_rows(rows: List[Dict], mode: str) -> List[Dict]:
     return proof_rows
 
 
-def _proof_bucket_for_row(row: Dict, proof_row: Optional[Dict]) -> str:
+def _proof_bucket_for_row(row: dict, proof_row: dict | None) -> str:
     """Map proof-primary tier back onto frontier buckets for proof-aware ranking."""
     current = str(row.get("bucket") or "")
     if current != "candidate" or not proof_row:
@@ -1219,11 +1219,11 @@ def _proof_bucket_for_row(row: Dict, proof_row: Optional[Dict]) -> str:
 
 
 def _apply_proof_rebucketing(
-    rows: List[Dict],
-    proof_rows: List[Dict],
+    rows: list[dict],
+    proof_rows: list[dict],
     *,
     exclude_suspect: bool,
-) -> tuple[List[Dict], List[Dict]]:
+) -> tuple[list[dict], list[dict]]:
     """Rebucket displayed frontier rows using live proof tiers.
 
     Candidate rows that are now proven to be source/oracle-side should stop
@@ -1233,8 +1233,8 @@ def _apply_proof_rebucketing(
     """
     proof_by_sid = {str(item.get("statute_id") or ""): item for item in proof_rows if str(item.get("statute_id") or "")}
     rows_by_sid = {str(item.get("statute_id") or ""): item for item in rows if str(item.get("statute_id") or "")}
-    adjusted_rows: List[Dict] = []
-    adjusted_proof_rows: List[Dict] = []
+    adjusted_rows: list[dict] = []
+    adjusted_proof_rows: list[dict] = []
 
     for proof_row in proof_rows:
         sid = str(proof_row.get("statute_id") or "")
@@ -1257,10 +1257,10 @@ def _apply_proof_rebucketing(
 
 
 def _apply_proof_rebucketing_to_summary(
-    summary: Dict[str, int],
-    rows: List[Dict],
-    proof_rows: List[Dict],
-) -> Dict[str, int]:
+    summary: dict[str, int],
+    rows: list[dict],
+    proof_rows: list[dict],
+) -> dict[str, int]:
     """Move pre-proof candidate counts into proof-backed buckets."""
     adjusted = dict(summary)
     proof_by_sid = {str(item.get("statute_id") or ""): item for item in proof_rows if str(item.get("statute_id") or "")}
@@ -1277,12 +1277,12 @@ def _apply_proof_rebucketing_to_summary(
     return adjusted
 
 
-def _build_evidence_bundles(rows: List[Dict], mode: str) -> List[Dict]:
+def _build_evidence_bundles(rows: list[dict], mode: str) -> list[dict]:
     """Build full live evidence bundles for the displayed frontier rows."""
     from lawvm.tools.evidence import build_evidence_bundle
 
     compile_metadata = _frontier_live_compile_metadata()
-    bundles: List[Dict] = []
+    bundles: list[dict] = []
     for row in rows:
         sid = str(row.get("statute_id") or "")
         if not sid:
@@ -1296,16 +1296,16 @@ def _build_evidence_bundles(rows: List[Dict], mode: str) -> List[Dict]:
     return bundles
 
 
-def _summarize_proof_rows(rows: List[Dict]) -> Dict[str, Dict[str, int]]:
-    tier_counts: Dict[str, int] = defaultdict(int)
-    kind_counts: Dict[str, int] = defaultdict(int)
-    section_kind_counts: Dict[str, int] = defaultdict(int)
-    statute_only_kind_counts: Dict[str, int] = defaultdict(int)
-    section_rule_counts: Dict[str, int] = defaultdict(int)
-    defeated_section_kind_counts: Dict[str, int] = defaultdict(int)
-    defeated_section_rule_counts: Dict[str, int] = defaultdict(int)
-    alternative_replay_section_counts: Dict[str, int] = defaultdict(int)
-    bucket_tier_counts: Dict[str, int] = defaultdict(int)
+def _summarize_proof_rows(rows: list[dict]) -> dict[str, dict[str, int]]:
+    tier_counts: dict[str, int] = defaultdict(int)
+    kind_counts: dict[str, int] = defaultdict(int)
+    section_kind_counts: dict[str, int] = defaultdict(int)
+    statute_only_kind_counts: dict[str, int] = defaultdict(int)
+    section_rule_counts: dict[str, int] = defaultdict(int)
+    defeated_section_kind_counts: dict[str, int] = defaultdict(int)
+    defeated_section_rule_counts: dict[str, int] = defaultdict(int)
+    alternative_replay_section_counts: dict[str, int] = defaultdict(int)
+    bucket_tier_counts: dict[str, int] = defaultdict(int)
     for row in rows:
         tier = str(row.get("primary_proof_tier") or "UNRESOLVED")
         bucket = str(row.get("bucket") or "")
@@ -1353,7 +1353,7 @@ def _summarize_proof_rows(rows: List[Dict]) -> Dict[str, Dict[str, int]]:
     }
 
 
-def _print_frontier(rows: List[Dict], label: str, exclude_suspect: bool, mode: str) -> None:
+def _print_frontier(rows: list[dict], label: str, exclude_suspect: bool, mode: str) -> None:
     suspect_note = " (oracle-suspect excluded)" if exclude_suspect else ""
     print(f"\n=== Honest Frontier: top {len(rows)} replay targets — {label} [{mode}]{suspect_note} ===\n")
 
@@ -1412,9 +1412,9 @@ def _print_frontier(rows: List[Dict], label: str, exclude_suspect: bool, mode: s
     print()
 
 
-def _print_bucket_report(rows: List[Dict], top: int, label: str, mode: str) -> None:
+def _print_bucket_report(rows: list[dict], top: int, label: str, mode: str) -> None:
     print(f"\n=== Frontier Bucket Report: top {top} per bucket — {label} [{mode}] ===\n")
-    by_bucket: Dict[str, List[Dict]] = defaultdict(list)
+    by_bucket: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         by_bucket[str(row["bucket"])].append(row)
 
@@ -1443,7 +1443,7 @@ def _print_bucket_report(rows: List[Dict], top: int, label: str, mode: str) -> N
         print()
 
 
-def _print_proof_report(rows: List[Dict], label: str, mode: str) -> None:
+def _print_proof_report(rows: list[dict], label: str, mode: str) -> None:
     print(f"\n=== Frontier Proof Report: top {len(rows)} statutes — {label} [{mode}] ===\n")
     for row in rows:
         kinds = ", ".join(row["proof_kinds"]) if row["proof_kinds"] else "none"
@@ -1455,7 +1455,7 @@ def _print_proof_report(rows: List[Dict], label: str, mode: str) -> None:
     print()
 
 
-def _print_proof_summary(summary: Dict[str, Dict[str, int]], label: str, mode: str) -> None:
+def _print_proof_summary(summary: dict[str, dict[str, int]], label: str, mode: str) -> None:
     print(f"\n=== Frontier Proof Summary — {label} [{mode}] ===\n")
     print("Primary tiers:")
     for tier, count in summary.get("primary_tiers", {}).items():
@@ -1498,8 +1498,8 @@ def _print_proof_summary(summary: Dict[str, Dict[str, int]], label: str, mode: s
         print()
 
 
-def _bucket_report_payload(rows: List[Dict], top: int) -> Dict[str, List[Dict]]:
-    by_bucket: Dict[str, List[Dict]] = defaultdict(list)
+def _bucket_report_payload(rows: list[dict], top: int) -> dict[str, list[dict]]:
+    by_bucket: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         by_bucket[str(row["bucket"])].append(row)
     return {
@@ -1510,7 +1510,7 @@ def _bucket_report_payload(rows: List[Dict], top: int) -> Dict[str, List[Dict]]:
     }
 
 
-def _save_frontier_csv(rows: List[Dict], label: str) -> Path:
+def _save_frontier_csv(rows: list[dict], label: str) -> Path:
     reports_dir = _frontier_reports_dir()
     path = reports_dir / f"{label}_frontier.csv"
     with open(path, "w", newline="") as f:
@@ -1577,7 +1577,7 @@ def _save_frontier_csv(rows: List[Dict], label: str) -> Path:
     return path
 
 
-def _save_proof_report_jsonl(rows: List[Dict], label: str, path: Optional[str] = None) -> Path:
+def _save_proof_report_jsonl(rows: list[dict], label: str, path: str | None = None) -> Path:
     reports_dir = _frontier_reports_dir()
     out = Path(path) if path else (reports_dir / f"{label}_frontier_proof.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1588,7 +1588,7 @@ def _save_proof_report_jsonl(rows: List[Dict], label: str, path: Optional[str] =
     return out
 
 
-def _save_evidence_bundles_jsonl(bundles: List[Dict], label: str, path: Optional[str] = None) -> Path:
+def _save_evidence_bundles_jsonl(bundles: list[dict], label: str, path: str | None = None) -> Path:
     reports_dir = _frontier_reports_dir()
     out = Path(path) if path else (reports_dir / f"{label}_frontier_evidence.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1668,8 +1668,8 @@ def main(args) -> None:
     status(f"  Statutes below {score_threshold:.0%}: {len(low_scoring)}")
 
     # Step 2: Oracle-check classification
-    oracle_checks: Dict[str, Dict] = {}
-    version_gates: Dict[str, Dict] = {}
+    oracle_checks: dict[str, dict] = {}
+    version_gates: dict[str, dict] = {}
 
     # First try loading from divergences.db if provided
     if divergences_db:
@@ -1693,7 +1693,7 @@ def main(args) -> None:
                 oracle_checks = {}
             status(f"  Loaded oracle-check data for {len(oracle_checks)} statutes.")
 
-    refresh_sids: List[str]
+    refresh_sids: list[str]
     if cache_only:
         refresh_sids = []
         status("Cache-only mode: skipping live oracle-check refresh.")
@@ -1762,7 +1762,7 @@ def main(args) -> None:
     status(f"  Version-suspect: {version_suspect_count}, version-pending: {version_pending_count}")
 
     # Step 3: Load strict run data if available
-    strict_data: Optional[Dict[str, Dict]] = None
+    strict_data: dict[str, dict] | None = None
     if strict_label:
         status(f"Loading strict run: {strict_label}...")
         strict_data = _load_strict_run(strict_label)
@@ -1823,7 +1823,7 @@ def main(args) -> None:
         frontier = [row for row in frontier if row["bucket"] == bucket_filter][:top]
         status(f"Bucket filter: {bucket_filter} -> {len(frontier)} row(s)")
 
-    proof_payload: List[Dict] = []
+    proof_payload: list[dict] = []
     if proof_report:
         proof_scope_rows = frontier[:top]
         proof_payload = _build_proof_report_rows(proof_scope_rows, mode)
@@ -1881,9 +1881,9 @@ def main(args) -> None:
         else {}
     )
     evidence_payload = _build_evidence_bundles(display_rows, mode) if evidence_export else []
-    save_path: Optional[Path] = None
-    proof_save_path: Optional[Path] = None
-    evidence_save_path: Optional[Path] = None
+    save_path: Path | None = None
+    proof_save_path: Path | None = None
+    evidence_save_path: Path | None = None
     if not no_save and display_rows:
         save_path = _save_frontier_csv(display_rows, label)
     if proof_payload and (proof_export or not no_save):

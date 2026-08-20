@@ -12,7 +12,7 @@ import json
 import io
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Protocol
@@ -162,10 +162,10 @@ def acquire_japan_attachments(
     with JapanArchiveWriterLease(destination):
         archive = open_japan_farchive(destination, readonly=False, allow_create=True)
         report = JapanAttachmentReport(
-            run_id=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"),
+            run_id=datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ"),
             destination=str(destination),
             candidates=0,
-            started_at=datetime.now(timezone.utc).isoformat(),
+            started_at=datetime.now(UTC).isoformat(),
         )
         run_locator = f"jp://acquisition/attachment/run/{report.run_id}.json"
         try:
@@ -418,7 +418,7 @@ def acquire_japan_attachments(
                         f"members={report.stored_members:,} failures={report.failure_count:,}",
                         flush=True,
                     )
-            report.ended_at = datetime.now(timezone.utc).isoformat()
+            report.ended_at = datetime.now(UTC).isoformat()
             _store_report(archive, run_locator, report)
             return report
         except BaseException as exc:
@@ -853,7 +853,7 @@ def _record_unhandled_attachment_failure(
             disposition="terminal",
         ),
     )
-    report.ended_at = datetime.now(timezone.utc).isoformat()
+    report.ended_at = datetime.now(UTC).isoformat()
     _store_report(archive, run_locator, report)
 
 
@@ -885,7 +885,7 @@ def _store_report(
     ]
     payload = {
         "run_id": report.run_id,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "count": len(retry_items),
         "items": retry_items,
     }

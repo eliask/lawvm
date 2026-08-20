@@ -34,7 +34,7 @@ import time
 from lxml import etree as ET
 from pathlib import Path
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from lawvm.core.ir import (
     IRStatute,
@@ -365,10 +365,10 @@ class UKDiagnosticReplayFilterMode(Enum):
 def _classify_compiled_effect_source_pathology(
     *,
     effect: UKEffectRecord,
-    extracted_tag: Optional[str],
+    extracted_tag: str | None,
     extracted_text: str,
     compiled_ops: list[LegalOperation],
-    lowering_rejections: Optional[list[dict[str, Any]]],
+    lowering_rejections: list[dict[str, Any]] | None,
     lowering_rejection_start_index: int,
     structural_for_replay: bool,
 ) -> str:
@@ -437,7 +437,7 @@ def _classify_compiled_effect_source_pathology(
 # a contiguous byte run. The anchored body is PROVENANCE metadata only — the op's
 # apply-authoritative fields (and ``source.raw_text`` itself) are untouched, so UK
 # replay output is byte-identical. See tests/test_uk_source_anchor.py.
-_UK_RAW_SOURCE_CTX: "contextvars.ContextVar[Dict[str, bytes] | None]" = (
+_UK_RAW_SOURCE_CTX: "contextvars.ContextVar[dict[str, bytes] | None]" = (
     contextvars.ContextVar("uk_raw_source_ctx", default=None)
 )
 _UK_SOURCE_ANCHOR_BODY_TAGS: frozenset[str] = frozenset(
@@ -489,8 +489,8 @@ def _anchor_pass_text_content(el: ET._Element) -> str:
 
 
 def set_uk_raw_source_context(
-    raw_by_artifact: Dict[str, bytes],
-) -> "contextvars.Token[Dict[str, bytes] | None]":
+    raw_by_artifact: dict[str, bytes],
+) -> "contextvars.Token[dict[str, bytes] | None]":
     """Publish the per-affecting-act raw artifact map for SourceAnchor minting.
 
     ``raw_by_artifact`` maps ``affecting_act_id`` (== ``OperationSource.statute_id``
@@ -502,7 +502,7 @@ def set_uk_raw_source_context(
 
 
 def reset_uk_raw_source_context(
-    token: "contextvars.Token[Dict[str, bytes] | None]",
+    token: "contextvars.Token[dict[str, bytes] | None]",
 ) -> None:
     """Clear the raw-source context published by :func:`set_uk_raw_source_context`."""
     _UK_RAW_SOURCE_CTX.reset(token)
@@ -512,9 +512,9 @@ def _unique_byte_run_body_records(
     raw_bytes: bytes,
     *,
     source_artifact_id: str,
-    candidate_clauses: Optional[Iterable[str]] = None,
-    root: Optional[ET._Element] = None,
-) -> List[_UniqueByteRunBody]:
+    candidate_clauses: Iterable[str] | None = None,
+    root: ET._Element | None = None,
+) -> list[_UniqueByteRunBody]:
     """Return every element body with its verified unique byte-span anchor.
 
     Parses the affecting-act XML once and walks every element, collecting the
@@ -544,7 +544,7 @@ def _unique_byte_run_body_records(
     else:
         tree = root
     seen: set[str] = set()
-    candidates: List[str] = []
+    candidates: list[str] = []
     for node in tree.iter():
         tag = node.tag
         if not isinstance(tag, str):
@@ -575,7 +575,7 @@ def _unique_byte_run_body_records(
     # Shared indexed kernel decides global byte-run uniqueness (replaces the
     # per-candidate two-``find`` O(N^2) scan — AGENTS.md §2.7). Byte-identical to
     # the old loop: same dedup, same predicate, same LONGEST-first stable sort.
-    bodies: List[_UniqueByteRunBody] = []
+    bodies: list[_UniqueByteRunBody] = []
     for text, first in unique_byte_run_text_positions(raw_bytes, candidates):
         needle = text.encode("utf-8")
         bodies.append(
@@ -594,8 +594,8 @@ def _unique_byte_run_body_records(
 
 def _unique_byte_run_bodies(
     raw_bytes: bytes,
-    candidate_clauses: Optional[Iterable[str]] = None,
-) -> List[str]:
+    candidate_clauses: Iterable[str] | None = None,
+) -> list[str]:
     """Return every element ``_text_content`` that is a UNIQUE byte run of ``raw_bytes``."""
 
     return [
@@ -609,12 +609,10 @@ def _unique_byte_run_bodies(
 
 
 def mint_uk_source_anchors(
-    ops: List[LegalOperation],
-    raw_by_artifact: Optional[Dict[str, bytes]] = None,
-    precomputed_bodies_by_artifact: Optional[
-        Dict[str, _PrecomputedUniqueByteRunBodies]
-    ] = None,
-) -> List[LegalOperation]:
+    ops: list[LegalOperation],
+    raw_by_artifact: dict[str, bytes] | None = None,
+    precomputed_bodies_by_artifact: dict[str, _PrecomputedUniqueByteRunBodies] | None = None,
+) -> list[LegalOperation]:
     """Stamp a TRUE byte-span :class:`SourceAnchor` on every anchorable op.
 
     Final, uniform post-pass over the WHOLE emitted op stream (every mint path),
@@ -651,10 +649,10 @@ def mint_uk_source_anchors(
         return ops
     # Per-artifact unique-byte-run body index, parsed at most once per affecting act
     # touched by the op stream (the affecting acts are 9–56 per statute).
-    bodies_by_artifact: Dict[str, List[_UniqueByteRunBody]] = {}
-    anchors_by_artifact_clause: Dict[str, Dict[str, Optional[SourceAnchor]]] = {}
-    clauses_by_artifact: Dict[str, List[str]] = {}
-    seen_clauses_by_artifact: Dict[str, set[str]] = {}
+    bodies_by_artifact: dict[str, list[_UniqueByteRunBody]] = {}
+    anchors_by_artifact_clause: dict[str, dict[str, SourceAnchor | None]] = {}
+    clauses_by_artifact: dict[str, list[str]] = {}
+    seen_clauses_by_artifact: dict[str, set[str]] = {}
     for op in ops:
         src = op.source
         if src is None or src.source_anchor is not None:
@@ -668,7 +666,7 @@ def mint_uk_source_anchors(
         seen_clauses.add(clause)
         clauses_by_artifact.setdefault(src.statute_id, []).append(clause)
 
-    def _bodies_for(artifact_id: str, raw_bytes: bytes) -> List[_UniqueByteRunBody]:
+    def _bodies_for(artifact_id: str, raw_bytes: bytes) -> list[_UniqueByteRunBody]:
         cached = bodies_by_artifact.get(artifact_id)
         if cached is None:
             precomputed = (
@@ -701,11 +699,11 @@ def mint_uk_source_anchors(
     def _anchors_for_artifact(
         artifact_id: str,
         raw_bytes: bytes,
-    ) -> Dict[str, Optional[SourceAnchor]]:
+    ) -> dict[str, SourceAnchor | None]:
         cached = anchors_by_artifact_clause.get(artifact_id)
         if cached is not None:
             return cached
-        anchors: Dict[str, Optional[SourceAnchor]] = {
+        anchors: dict[str, SourceAnchor | None] = {
             clause: None for clause in clauses_by_artifact.get(artifact_id, ())
         }
         unresolved = set(anchors)
@@ -725,14 +723,14 @@ def mint_uk_source_anchors(
         artifact_id: str,
         raw_bytes: bytes,
         clause: str,
-    ) -> Optional[SourceAnchor]:
+    ) -> SourceAnchor | None:
         # Re-scope to the operative body: the first longest-first unique-byte-run
         # element body of the affecting act that is a substring of this op's
         # clause.  The artifact-local pass preserves that same body order while
         # resolving every distinct clause once.
         return _anchors_for_artifact(artifact_id, raw_bytes).get(clause)
 
-    anchored: List[LegalOperation] = []
+    anchored: list[LegalOperation] = []
     for op in ops:
         src = op.source
         if src is None or src.source_anchor is not None:
@@ -757,66 +755,40 @@ class UKReplayPipeline:
     def compile_ops_for_statute(
         self,
         affected_act_id: str,
-        pit_date: Optional[str] = None,
-        archive: Optional[Any] = None,
+        pit_date: str | None = None,
+        archive: Any | None = None,
         allow_metadata_backfill: bool = True,
         applicability_mode: str = "effective_date_plus_feed_applied",
         authority_mode: str = "current_mixed",
         allow_metadata_only_effects: bool = True,
-        authority_rejections_out: Optional[list[dict[str, Any]]] = None,
-        lowering_rejections_out: Optional[list[dict[str, Any]]] = None,
-        effect_feed_parse_rejections_out: Optional[list[dict[str, Any]]] = None,
-        effect_diagnostics_out: Optional[list[dict[str, Any]]] = None,
-        compile_phase_timings_out: Optional[dict[str, float]] = None,
+        authority_rejections_out: list[dict[str, Any]] | None = None,
+        lowering_rejections_out: list[dict[str, Any]] | None = None,
+        effect_feed_parse_rejections_out: list[dict[str, Any]] | None = None,
+        effect_diagnostics_out: list[dict[str, Any]] | None = None,
+        compile_phase_timings_out: dict[str, float] | None = None,
         diagnostic_replay_filter_mode: UKDiagnosticReplayFilterMode = (
             UKDiagnosticReplayFilterMode.ENFORCE
         ),
-        contingent_commencement_claims: Optional[
-            "Sequence[ContingentCommencementClaim]"
-        ] = None,
-        same_moment_precedence_claims: Optional[
-            "Sequence[SameMomentPrecedenceClaim]"
-        ] = None,
+        contingent_commencement_claims: "Sequence[ContingentCommencementClaim]" | None = None,
+        same_moment_precedence_claims: "Sequence[SameMomentPrecedenceClaim]" | None = None,
         same_moment_conflict_mode: UKSameMomentConflictMode = (
             UKSameMomentConflictMode.WITHHOLD_UNRESOLVED
         ),
-        appropriate_place_claims: Optional[
-            "Sequence[AppropriatePlaceInsertClaim]"
-        ] = None,
-        deixis_application_claims: Optional[
-            "Sequence[DeixisInApplicationClaim]"
-        ] = None,
-        savings_omission_claims: Optional[
-            "Sequence[SavingsScopedOmissionClaim]"
-        ] = None,
-        range_to_container_claims: Optional[
-            "Sequence[RangeToContainerClaim]"
-        ] = None,
-        application_overlay_claims: Optional[
-            "Sequence[ApplicationOverlayClaim]"
-        ] = None,
-        source_feed_reconciliation_claims: Optional[
-            "Sequence[SourceFeedReconciliationClaim]"
-        ] = None,
-        historical_source_chain_claims: Optional[
-            "Sequence[HistoricalSourceChainInsertionClaim]"
-        ] = None,
-        historical_source_chain_substitution_claims: Optional[
-            "Sequence[HistoricalSourceChainSubstitutionClaim]"
-        ] = None,
-        historical_text_effect_claims: Optional[
-            "Sequence[HistoricalTextEffectClaim]"
-        ] = None,
-        historical_table_chain_substitution_claims: Optional[
-            "Sequence[HistoricalTableChainSubstitutionClaim]"
-        ] = None,
-        historical_table_effect_claims: Optional[
-            "Sequence[HistoricalTableEffectClaim]"
-        ] = None,
-        preloaded_effects: Optional[Sequence[UKEffectRecord]] = None,
-        effect_account_out: Optional[list["UKEffectFeedAccountHead"]] = None,
-        amendment_program_out: Optional[list[UKAmendmentProgram]] = None,
-        effect_bindings_out: Optional[list[UKEffectOperationBinding]] = None,
+        appropriate_place_claims: "Sequence[AppropriatePlaceInsertClaim]" | None = None,
+        deixis_application_claims: "Sequence[DeixisInApplicationClaim]" | None = None,
+        savings_omission_claims: "Sequence[SavingsScopedOmissionClaim]" | None = None,
+        range_to_container_claims: "Sequence[RangeToContainerClaim]" | None = None,
+        application_overlay_claims: "Sequence[ApplicationOverlayClaim]" | None = None,
+        source_feed_reconciliation_claims: "Sequence[SourceFeedReconciliationClaim]" | None = None,
+        historical_source_chain_claims: "Sequence[HistoricalSourceChainInsertionClaim]" | None = None,
+        historical_source_chain_substitution_claims: "Sequence[HistoricalSourceChainSubstitutionClaim]" | None = None,
+        historical_text_effect_claims: "Sequence[HistoricalTextEffectClaim]" | None = None,
+        historical_table_chain_substitution_claims: "Sequence[HistoricalTableChainSubstitutionClaim]" | None = None,
+        historical_table_effect_claims: "Sequence[HistoricalTableEffectClaim]" | None = None,
+        preloaded_effects: Sequence[UKEffectRecord] | None = None,
+        effect_account_out: list["UKEffectFeedAccountHead"] | None = None,
+        amendment_program_out: list[UKAmendmentProgram] | None = None,
+        effect_bindings_out: list[UKEffectOperationBinding] | None = None,
     ) -> list[LegalOperation]:
         """Compile IR ops for *affected_act_id*.
 
@@ -857,7 +829,7 @@ class UKReplayPipeline:
             # authoritative and is not duplicated into the general diagnostics
             # stream, preserving the existing split for tooling callers.
             feed_parse_sink = effect_feed_parse_rejections_out
-            bridge_feed_parse_rejections: Optional[list[dict[str, Any]]] = None
+            bridge_feed_parse_rejections: list[dict[str, Any]] | None = None
             if feed_parse_sink is None and effect_diagnostics_out is not None:
                 bridge_feed_parse_rejections = []
                 feed_parse_sink = bridge_feed_parse_rejections
@@ -1096,8 +1068,8 @@ class UKReplayPipeline:
         enacted_extraction_cache: dict[str, UKAffectingSourceContext] = {}
 
         def _extracted_source_text_for_claim_effect(
-            bound_effect: Optional[UKEffectRecord],
-        ) -> Optional[str]:
+            bound_effect: UKEffectRecord | None,
+        ) -> str | None:
             """Extract the affecting-source text for a claim-bound effect, or None.
 
             Returns the same ``extracted_tag_and_text`` text the main compile loop
@@ -1428,7 +1400,7 @@ class UKReplayPipeline:
         replayable = list(effects)
         if pit_date:
             pit_replayable: list[UKEffectRecord] = []
-            affecting_xml_by_act: dict[str, Optional[bytes]] = {}
+            affecting_xml_by_act: dict[str, bytes | None] = {}
             for e in replayable:
                 contingent_claim = validated_contingent_claims.get(str(e.effect_id))
                 if contingent_claim is not None:
@@ -2072,19 +2044,19 @@ class UKReplayPipeline:
         self,
         base_ir: IRStatute,
         ops: list[LegalOperation],
-        eid_map: Optional[dict[str, str]] = None,
-        text_map: Optional[dict[str, str]] = None,
+        eid_map: dict[str, str] | None = None,
+        text_map: dict[str, str] | None = None,
         allow_oracle_alignment: bool = True,
         verbose: bool = False,
-        lo_ops_out: Optional[List[LegalOperation]] = None,
-        adjudications_out: Optional[List[CompileAdjudication]] = None,
-        oracle_alignment_events_out: Optional[list[dict[str, Any]]] = None,
-        mutation_events_out: Optional[list[MutationEvent]] = None,
-        migration_events_out: Optional[list[MigrationEvent]] = None,
-        write_receipts_out: Optional[list[WriteReceipt]] = None,
-        write_audits_out: Optional[list[ObservedWriteAudit]] = None,
-        amendment_program_out: Optional[list[UKAmendmentProgram]] = None,
-        apply_terminals_out: Optional[list[UKApplyTerminal]] = None,
+        lo_ops_out: list[LegalOperation] | None = None,
+        adjudications_out: list[CompileAdjudication] | None = None,
+        oracle_alignment_events_out: list[dict[str, Any]] | None = None,
+        mutation_events_out: list[MutationEvent] | None = None,
+        migration_events_out: list[MigrationEvent] | None = None,
+        write_receipts_out: list[WriteReceipt] | None = None,
+        write_audits_out: list[ObservedWriteAudit] | None = None,
+        amendment_program_out: list[UKAmendmentProgram] | None = None,
+        apply_terminals_out: list[UKApplyTerminal] | None = None,
     ) -> IRStatute:
         from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
 
@@ -2103,10 +2075,10 @@ class UKReplayPipeline:
         fold_exit_adjudication_start = (
             len(adjudications_out) if adjudications_out is not None else 0
         )
-        migration_capture: Optional[list[MutationEvent]] = (
+        migration_capture: list[MutationEvent] | None = (
             [] if migration_events_out is not None and mutation_events_out is None else None
         )
-        guard_mutation_events: Optional[list[MutationEvent]] = (
+        guard_mutation_events: list[MutationEvent] | None = (
             None
             if (
                 mutation_events_out is not None
@@ -2124,7 +2096,7 @@ class UKReplayPipeline:
         # snapshot evidence as the conserved fold.  This sink is private when
         # callers did not request ``lo_ops_out``; it is populated only for the
         # opt-in guard lane and never changes the replayed IR.
-        timeline_snapshot_sink: Optional[list[LegalOperation]] = (
+        timeline_snapshot_sink: list[LegalOperation] | None = (
             lo_ops_out
             if lo_ops_out is not None
             else []

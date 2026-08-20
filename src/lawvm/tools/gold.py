@@ -25,9 +25,9 @@ from __future__ import annotations
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Literal
 
 import Levenshtein
 
@@ -95,7 +95,7 @@ def _classify_statute_for_gold(sid: str, mode: Literal["official_consolidation",
 # Subcommands
 # ---------------------------------------------------------------------------
 
-def _get_statutes_list(manifest: dict[str, Any]) -> List[dict[str, Any]]:
+def _get_statutes_list(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     """Return statutes as a list regardless of manifest version."""
     statutes = manifest.get("statutes", [])
     if isinstance(statutes, list):
@@ -129,7 +129,7 @@ def _cmd_status(manifest: dict[str, Any], verbose: bool) -> None:
         print(f"  {sid}  {t2}/{n} correct{anomaly_info}  [{vdate}]  {title}")
 
 
-def _cmd_promote(sid: str, mode: Literal["official_consolidation", "legal_pit"], forced_tier: Optional[int]) -> None:
+def _cmd_promote(sid: str, mode: Literal["official_consolidation", "legal_pit"], forced_tier: int | None) -> None:
     manifest = _load_manifest()
     statutes = manifest.setdefault("statutes", {})
 
@@ -148,7 +148,7 @@ def _cmd_promote(sid: str, mode: Literal["official_consolidation", "legal_pit"],
     auto_tier = _auto_tier(score, section_results)
     tier = forced_tier if forced_tier is not None else auto_tier
 
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    now = datetime.now(UTC).isoformat(timespec="seconds")
     verifier = "lawvm-auto" if forced_tier is None else "human"
 
     entry = {
@@ -216,7 +216,7 @@ def _ch_num_key(raw: str) -> str:
     return _normalize_nbsp(raw).replace(" luku", "").strip()
 
 
-def _extract_replay_sections(replay_root) -> Dict[str, str]:
+def _extract_replay_sections(replay_root) -> dict[str, str]:
     """Extract {address → text} matching the gold master key format.
 
     Matches the logic in scripts/verify_gold_independent.py:
@@ -227,7 +227,7 @@ def _extract_replay_sections(replay_root) -> Dict[str, str]:
     def _sec_text(sec) -> str:
         return " ".join(str(_t) for _t in sec.itertext()).strip()
 
-    sections: Dict[str, str] = {}
+    sections: dict[str, str] = {}
     chapters = replay_root.xpath(".//*[local-name()='chapter']")
 
     if chapters:
@@ -286,7 +286,7 @@ def _cmd_verify(sid: str, mode: Literal["official_consolidation", "legal_pit"]) 
     with open(gold_path) as f:
         statute_data = json.load(f)
 
-    gold_provisions: Dict[str, dict[str, Any]] = statute_data.get("provisions", {})
+    gold_provisions: dict[str, dict[str, Any]] = statute_data.get("provisions", {})
     gold_date = statute_data.get("verified_date", "?")[:10]
 
     print(f"Verifying {sid} against gold ({gold_date}, {len(gold_provisions)} provisions)...")
@@ -304,12 +304,12 @@ def _cmd_verify(sid: str, mode: Literal["official_consolidation", "legal_pit"]) 
     replay_secs = {k: irnode_to_text(v) for k, v in replay_secs_ir.items()}
 
     # Compare each gold provision to current replay
-    regressions: List[Tuple[str, float, float]] = []  # tier-2 provisions that changed
-    anomaly_changes: List[Tuple[str, float]] = []  # tier-1 provisions that changed
-    missing: List[str] = []
-    missing_known: List[str] = []  # missing but tier-1
+    regressions: list[tuple[str, float, float]] = []  # tier-2 provisions that changed
+    anomaly_changes: list[tuple[str, float]] = []  # tier-1 provisions that changed
+    missing: list[str] = []
+    missing_known: list[str] = []  # missing but tier-1
     stable_count = 0
-    known_bugs: List[str] = []
+    known_bugs: list[str] = []
 
     for address, gold_prov in sorted(gold_provisions.items()):
         gold_text = gold_prov.get("text", "")
@@ -381,7 +381,7 @@ def _sentinel_csv_path() -> Path:
     return here.parent.parent.parent.parent / "data" / "finland" / "strict_sentinel.csv"
 
 
-def _cmd_verify_strict(sid: Optional[str], mode: Literal["official_consolidation", "legal_pit"]) -> None:
+def _cmd_verify_strict(sid: str | None, mode: Literal["official_consolidation", "legal_pit"]) -> None:
     """Check strictness for gold statutes via Finland's native facade.
 
     If sid is given, check only that statute.  Otherwise check all gold statutes.
@@ -413,8 +413,8 @@ def _cmd_verify_strict(sid: Optional[str], mode: Literal["official_consolidation
     print("=== Gold Strict Sentinel ===")
     print(f"Checking {len(targets)} gold statute(s) with compile_fi_facade ...\n")
 
-    results: List[Tuple[str, List[str]]] = []  # (sid, fail_reasons)
-    errors: List[str] = []
+    results: list[tuple[str, list[str]]] = []  # (sid, fail_reasons)
+    errors: list[str] = []
 
     for target_sid in targets:
         try:
@@ -499,7 +499,7 @@ def _cmd_verify_strict(sid: Optional[str], mode: Literal["official_consolidation
         print("\nNo strict regressions vs previous sentinel.")
 
 
-def _cmd_export(manifest: dict[str, Any], out_path: Optional[str]) -> None:
+def _cmd_export(manifest: dict[str, Any], out_path: str | None) -> None:
     text = json.dumps(manifest, ensure_ascii=False, indent=2)
     if out_path:
         with open(out_path, "w") as f:

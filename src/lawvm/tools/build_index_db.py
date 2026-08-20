@@ -16,13 +16,14 @@ import importlib
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from lawvm.tools.tier2_state import (
     DEFAULT_SCHEMA_VERSION,
     tier2_dir,
 )
 from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
+from datetime import UTC
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +45,7 @@ def _require_duckdb() -> Any:
         sys.exit(1)
 
 
-def _discover_parquets(tier2_path: Path) -> List[Path]:
+def _discover_parquets(tier2_path: Path) -> list[Path]:
     """Return sorted list of .parquet files in the Tier 2 directory.
 
     Excludes the output .db itself and any temp files.
@@ -62,7 +63,7 @@ def _discover_parquets(tier2_path: Path) -> List[Path]:
 
 # Columns in each projection that hold text content suitable for FTS.
 # Only indexed if the table and column exist in the produced .db.
-_FTS_TARGETS: Dict[str, str] = {
+_FTS_TARGETS: dict[str, str] = {
     "sections": "replay_text",
     "fi_he_atoms": "text_content",
 }
@@ -118,7 +119,7 @@ def _build_fts_index(con: Any, table_name: str, text_column: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _detect_cross_profile_joins(parquets: List[Path]) -> Optional[str]:
+def _detect_cross_profile_joins(parquets: list[Path]) -> str | None:
     """Return a warning message if parquets with different profiles are attached.
 
     Scans parquet metadata for lawvm.claim_profile. Returns None if all profiles
@@ -129,7 +130,7 @@ def _detect_cross_profile_joins(parquets: List[Path]) -> Optional[str]:
     except ImportError:
         return None
 
-    profiles: Dict[str, str] = {}
+    profiles: dict[str, str] = {}
     for p in parquets:
         try:
             meta = pq.read_metadata(str(p))
@@ -161,13 +162,13 @@ def build_index_db(
     *,
     jurisdiction: str = "fi",
     data_dir: str = "data",
-    out_db: Optional[str] = None,
+    out_db: str | None = None,
     build_fts: bool = False,
     schema_version: str = DEFAULT_SCHEMA_VERSION,
     verbose: bool = False,
-    profile: Optional[ProfileTag] = None,
-    compile_metadata: Optional[Any] = None,
-) -> Dict[str, Any]:
+    profile: ProfileTag | None = None,
+    compile_metadata: Any | None = None,
+) -> dict[str, Any]:
     """Compose Tier 2 Parquets into a single DuckDB .db file.
 
     For each .parquet in the Tier 2 directory, creates a DuckDB view
@@ -236,8 +237,8 @@ def build_index_db(
         out_path.unlink()
 
     t_start = time.time()
-    views_created: List[str] = []
-    fts_indexed: List[str] = []
+    views_created: list[str] = []
+    fts_indexed: list[str] = []
 
     print(
         f"build-index-db: {jurisdiction}/{schema_version} "
@@ -285,8 +286,8 @@ def build_index_db(
                     )
 
     # Write lawvm_meta single-row table (profile sticky, §14)
-    from datetime import datetime, timezone
-    build_ts = datetime.now(tz=timezone.utc).isoformat()
+    from datetime import datetime
+    build_ts = datetime.now(tz=UTC).isoformat()
     try:
         con.execute(
             "CREATE TABLE IF NOT EXISTS lawvm_meta ("
@@ -363,7 +364,7 @@ def main(args: Any) -> None:
     verbose = getattr(args, "verbose", False)
     profile_str = getattr(args, "profile", None)
 
-    profile: Optional[ProfileTag]
+    profile: ProfileTag | None
     if profile_str:
         try:
             profile = ProfileTag(profile_str)

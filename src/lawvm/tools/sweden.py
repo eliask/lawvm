@@ -25,7 +25,7 @@ import json
 import re
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -358,7 +358,7 @@ def _se_backfill_chunk_plan_from_gap_report(gap_report: dict[str, Any]) -> dict[
         "jurisdiction": "se",
         "artifact_kind": "sweden_backfill_official_chunk_plan",
         "phase_owner": "P11",
-        "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "run_signature": gap_report.get("run_signature") or {},
         "checkpoint_locator": str(gap_report.get("checkpoint_locator") or ""),
         "status_locator": str(gap_report.get("status_locator") or ""),
@@ -515,7 +515,7 @@ def _store_se_backfill_checkpoint(
             "jurisdiction": "se",
             "artifact_kind": "sweden_backfill_official_checkpoint",
             "phase_owner": "P11",
-            "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "run_signature": run_signature,
             "total_candidates": total_candidates,
             "next_index": next_index,
@@ -592,7 +592,7 @@ def _store_se_backfill_status(
             "jurisdiction": "se",
             "artifact_kind": "sweden_backfill_official_status",
             "phase_owner": "P11",
-            "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "run_signature": run_signature,
             "total_candidates": total_candidates,
             "current_index": current_index,
@@ -725,7 +725,7 @@ def _store_se_backfill_gap_report(
             "jurisdiction": "se",
             "artifact_kind": "sweden_backfill_official_gap_report",
             "phase_owner": "P11",
-            "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "run_signature": run_signature,
             "candidate_universe_count": int(completeness.get("candidate_universe_count") or sweep_candidate_count),
             "processed_candidate_count": int(completeness.get("processed_candidate_count") or 0),
@@ -833,7 +833,7 @@ def _store_se_backfill_completeness(
             "jurisdiction": "se",
             "artifact_kind": "sweden_backfill_official_completeness",
             "phase_owner": "P11",
-            "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "run_signature": run_signature,
             "candidate_universe_count": sweep_candidate_count,
             "chunk_candidate_count": chunk_candidate_count,
@@ -1169,7 +1169,7 @@ def _cmd_backfill_official(args: "argparse.Namespace") -> None:
         Path(args.db) if getattr(args, "db", None) else None,
         readonly=False,
     ) as archive:
-        started_at_utc = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        started_at_utc = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         year_start = int(getattr(args, "year_start", 1999) or 1999)
         year_end = int(getattr(args, "year_end", 2026) or 2026)
         max_number = int(getattr(args, "max_number", 2100) or 2100)
@@ -1312,9 +1312,9 @@ def _cmd_backfill_official(args: "argparse.Namespace") -> None:
                 "jurisdiction": "se",
                 "artifact_kind": "sweden_backfill_official_run_history",
                 "phase_owner": "P11",
-                "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
                 "started_at_utc": started_at_utc,
-                "finished_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                "finished_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
                 "run_signature": run_signature,
                 "input_count": chunk_candidate_count,
                 "chunk_candidate_count": chunk_candidate_count,

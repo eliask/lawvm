@@ -39,7 +39,8 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -177,7 +178,7 @@ def make_probe_observed_adjudication(
     *,
     statute_id: str,
     message: str,
-    extra_detail: Optional[Mapping[str, Any]] = None,
+    extra_detail: Mapping[str, Any] | None = None,
     op_id: str = "",
     phase: str = _PROBE_PHASE,
     blocking: bool = False,

@@ -22,7 +22,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Mapping, TypeAlias
+from typing import TypeAlias
+from collections.abc import Mapping
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_policy import (

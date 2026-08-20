@@ -48,7 +48,7 @@ it on the same ``landed`` branch), and the non-emitting profiles set
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Optional, final
+from typing import Literal, final
 
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
@@ -99,7 +99,7 @@ class ReceiptLedgerEntry:
 
     op_id: str
     landed: bool
-    receipt: Optional[WriteReceipt] = None
+    receipt: WriteReceipt | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed per-op accounting records at the typed waist.

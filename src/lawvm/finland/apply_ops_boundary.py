@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Set
+from typing import TYPE_CHECKING, Literal
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import LegalOperation
@@ -74,54 +74,46 @@ class ApplyOpsRequest:
 
     state: ReplayState
     ctx: StatuteContext
-    resolved: List[ResolvedOp]
-    ops: List[AmendmentOp]
+    resolved: list[ResolvedOp]
+    ops: list[AmendmentOp]
     source_model: AmendmentSourceModel
     johto: str
     amendment_id: str
     source_title: str
-    amendment_issue_date: Optional[dt.date]
-    amendment_effective_date: Optional[dt.date]
-    amendment_expiry_date: Optional[dt.date]
+    amendment_issue_date: dt.date | None
+    amendment_effective_date: dt.date | None
+    amendment_expiry_date: dt.date | None
     replay_mode: Literal["official_consolidation", "legal_pit"]
-    strict_profile: Optional[StrictProfile]
+    strict_profile: StrictProfile | None
     vts_ops_enrich_done: bool
-    future_repeals: Optional[Set[RepealTargetRef]] = None
+    future_repeals: set[RepealTargetRef] | None = None
     source_pathologies: tuple[SourcePathology, ...] = ()
-    replay_history_ops: Optional[List[LegalOperation]] = None
+    replay_history_ops: list[LegalOperation] | None = None
     # Canonical temporal authority prefix + current amendment events.  Apply
     # may use this only to bind evidence; executable timing remains owned by
     # the core temporal selector.
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
     pilot_prewrite_required: bool = False
-    pilot_candidate_population_qualification: Optional[
-        "FiPilotCandidatePopulationQualificationResult"
-    ] = None
-    pilot_authorization_assessment: Optional[
-        "FiPilotAuthorizationAssessmentResult"
-    ] = None
-    pilot_promotion_assessment_policy: Optional[
-        "FiPilotPromotionAssessmentPolicy"
-    ] = None
-    pilot_transition_context: Optional["TransitionContextDescriptorV2"] = None
-    pilot_transition_selection: Optional["TransitionSelectionCoordinates"] = None
-    pilot_local_namespace_owner: Optional[
-        "FiPilotLocalNamespaceHeadOwner"
-    ] = None
+    pilot_candidate_population_qualification: "FiPilotCandidatePopulationQualificationResult" | None = None
+    pilot_authorization_assessment: "FiPilotAuthorizationAssessmentResult" | None = None
+    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy" | None = None
+    pilot_transition_context: "TransitionContextDescriptorV2" | None = None
+    pilot_transition_selection: "TransitionSelectionCoordinates" | None = None
+    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner" | None = None
     # Private process-owned A3 evidence used only to reconstruct an apply-local
     # A5 subject crosswalk. Callers cannot supply this carrier directly.
-    ordinary_candidate_dossier: Optional["FiOrdinaryCandidateDossier"] = None
+    ordinary_candidate_dossier: "FiOrdinaryCandidateDossier" | None = None
     # Private process-owned S2 denominator used only to reconstruct an
     # apply-local singleton evidence subject. It never selects or authorizes a
     # mutation; the live apply resolver still owns the binding.
-    fi_s2_member_account: Optional["FiS2MemberSlotScopeAccount"] = None
+    fi_s2_member_account: "FiS2MemberSlotScopeAccount" | None = None
     target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
         default_factory=TargetVersionRecoveryBindingSet,
     )
     # When the selected expression payload is absent, supplemental recovery
     # must not mine Finnish source text for replacement bodies.
-    expression_source_gap: Optional[FinlandExpressionSourceGap] = None
+    expression_source_gap: FinlandExpressionSourceGap | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,61 +127,49 @@ class ApplyOpsSinks:
     the legal-state tree and leave the write un-accounted.
     """
 
-    write_receipts_out: List[WriteReceipt] = field(default_factory=list)
-    write_audits_out: List[ObservedWriteAudit] = field(default_factory=list)
-    compiled_ops_out: Optional[List[Dict[str, object]]] = None
-    lo_ops_out: Optional[List[LegalOperation]] = None
+    write_receipts_out: list[WriteReceipt] = field(default_factory=list)
+    write_audits_out: list[ObservedWriteAudit] = field(default_factory=list)
+    compiled_ops_out: list[dict[str, object]] | None = None
+    lo_ops_out: list[LegalOperation] | None = None
     # Supplemental recovery mints typed ResolvedOps after the ordinary
     # canonical-op compile stage.  Carry them into that same evidence stream;
     # otherwise their apply audits become orphaned and the terminal account
     # cannot prove payload/target ownership.
-    canonical_op_stages: Optional[
-        List["StageResult[list[ResolvedOp]]"]
-    ] = None
-    failed_ops_out: Optional[List[FailedOp]] = None
-    source_pathologies_out: Optional[List[SourcePathology]] = None
-    mutation_events_out: Optional[List[ApplyMutationEvent]] = None
-    migration_ledger: Optional[MigrationLedger] = None
-    restructure_plans_out: Optional[List[StructuralTransformPlan]] = None
-    observations_out: Optional[List[Dict[str, object]]] = None
-    findings_out: Optional[List[Finding]] = None
-    observed_touch_results_out: Optional[List[MutationAccountingResult]] = None
-    primary_timeline_ownership_out: List[PrimaryTimelineOwnership] = field(
+    canonical_op_stages: list["StageResult[list[ResolvedOp]]"] | None = None
+    failed_ops_out: list[FailedOp] | None = None
+    source_pathologies_out: list[SourcePathology] | None = None
+    mutation_events_out: list[ApplyMutationEvent] | None = None
+    migration_ledger: MigrationLedger | None = None
+    restructure_plans_out: list[StructuralTransformPlan] | None = None
+    observations_out: list[dict[str, object]] | None = None
+    findings_out: list[Finding] | None = None
+    observed_touch_results_out: list[MutationAccountingResult] | None = None
+    primary_timeline_ownership_out: list[PrimaryTimelineOwnership] = field(
         default_factory=list
     )
-    same_effective_target_partitions_out: List[
+    same_effective_target_partitions_out: list[
         "SameEffectiveTargetPartition"
     ] = field(default_factory=list)
-    amendment_op_id_accounts_out: List[
+    amendment_op_id_accounts_out: list[
         AmendmentOpIdPopulationAccount
     ] = field(default_factory=list)
-    section_attempt_recorder: Optional[FiSectionResolverAttemptRecorder] = None
-    pilot_prewrite_commit_results_out: Optional[
-        List["FiPilotLocalCommitResult"]
-    ] = None
-    pilot_main_fold_publications_out: Optional[
-        List["FiPilotMainFoldPublicationResult"]
-    ] = None
+    section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None
+    pilot_prewrite_commit_results_out: list["FiPilotLocalCommitResult"] | None = None
+    pilot_main_fold_publications_out: list["FiPilotMainFoldPublicationResult"] | None = None
     # Evidence-only member-bound terminal apply occurrences.  The apply
     # boundary already owns these records; carrying the caller's list through
     # the ordinary replay fold keeps D5 no-write observations joinable without
     # re-deriving them from receipts or rendered text.
-    promotion_apply_occurrences_out: Optional[
-        List["FiPromotionApplyOccurrence"]
-    ] = None
+    promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None
     # A5 crosswalk construction is an observation seam.  A rejected member is
     # retained here even though the ordinary legal write continues unchanged.
-    ordinary_apply_subject_crosswalk_rejections_out: Optional[
-        List["FiOrdinaryApplySubjectCrosswalkRejection"]
-    ] = None
+    ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None
     # Rich occurrence projection failures are already typed at the resolved-op
     # seam. Keep the terminal residuals on the batch boundary instead of
     # letting the per-op default list discard them.
-    promotion_apply_terminal_residuals_out: List[
+    promotion_apply_terminal_residuals_out: list[
         "FiPromotionApplyTerminalResidual"
     ] = field(default_factory=list)
     # FI-C0B compact creation observations emitted at the exact resolved-op
     # apply result boundary; observation-only and never replay input.
-    fi_creation_observations_out: Optional[
-        List["FiCreationApplyObservation"]
-    ] = None
+    fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None

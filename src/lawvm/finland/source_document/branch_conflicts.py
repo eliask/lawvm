@@ -35,7 +35,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Iterable, Union
+
+from collections.abc import Iterable
 
 from typing import override
 
@@ -109,11 +110,7 @@ class BranchConflictFinding:
 
 
 # A caller may hand us the whole package or just its branches (or one branch).
-PackageOrBranches = Union[
-    ProposalPackage,
-    ConditionalBranch,
-    Iterable[ConditionalBranch],
-]
+PackageOrBranches = ProposalPackage | ConditionalBranch | Iterable[ConditionalBranch]
 
 
 def _branches_of(package_or_branches: PackageOrBranches) -> tuple[ConditionalBranch, ...]:

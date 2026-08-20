@@ -40,9 +40,10 @@ import re
 import subprocess
 import sys
 from lawvm.tools._worker_pool import managed_executor
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional
+from typing import TYPE_CHECKING, Any
+from collections.abc import Iterator
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 if TYPE_CHECKING:
@@ -100,7 +101,7 @@ def _sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def _read_corpus_csv(csv_path: Path) -> List[str]:
+def _read_corpus_csv(csv_path: Path) -> list[str]:
     ids = []
     with open(csv_path, newline="", encoding="utf-8") as f:
         for row in csv.reader(f):
@@ -109,7 +110,7 @@ def _read_corpus_csv(csv_path: Path) -> List[str]:
     return ids
 
 
-def _list_all_fi_statute_ids() -> List[str]:
+def _list_all_fi_statute_ids() -> list[str]:
     """Return all statute IDs present in the Finnish corpus (via farchive).
 
     Closes the farchive connection immediately after listing so that the file
@@ -141,8 +142,8 @@ def _edge_to_dict(edge) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 # Per-process globals set by _worker_init
-_w_corpus: "Optional[CorpusStore]" = None
-_w_amendment_children: Optional[Dict[str, List[str]]] = None
+_w_corpus: "CorpusStore | None" = None
+_w_amendment_children: dict[str, list[str]] | None = None
 
 
 def _worker_init() -> None:
@@ -154,7 +155,7 @@ def _worker_init() -> None:
     _w_amendment_children = dict(get_amendment_children())
 
 
-def _worker_fn(sid: str) -> Optional[dict[str, Any]]:
+def _worker_fn(sid: str) -> dict[str, Any] | None:
     """Build lightweight data for one statute — runs in a worker process.
 
     Returns a dict with statute_id, title, statute_type, citations (list[dict]),
@@ -277,10 +278,10 @@ def _worker_fn(sid: str) -> Optional[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def _build_fi_lightweight_parallel(
-    statute_ids: List[str],
+    statute_ids: list[str],
     n_workers: int,
     verbose: bool,
-) -> Iterator[Optional[dict[str, Any]]]:
+) -> Iterator[dict[str, Any] | None]:
     """Yield per-statute result dicts using ProcessPoolExecutor."""
     n_total = len(statute_ids)
     with managed_executor(
@@ -303,7 +304,7 @@ def _build_fi_lightweight_parallel(
 # ---------------------------------------------------------------------------
 
 async def _build_fi_timelines(
-    statute_ids: List[str],
+    statute_ids: list[str],
     output_dir: Path,
     concurrency: int,
     verbose: bool,
@@ -413,8 +414,8 @@ def _write_fi_artifact(
     n_eu_cites: int,
     n_delegs: int,
     with_timelines: bool,
-    skipped_statutes: Optional[List[dict[str, str]]] = None,
-    worker_failures: Optional[List[dict[str, str]]] = None,
+    skipped_statutes: list[dict[str, str]] | None = None,
+    worker_failures: list[dict[str, str]] | None = None,
 ) -> None:
     from lawvm.finland.amendment_index import get_amendment_children
 
@@ -427,7 +428,7 @@ def _write_fi_artifact(
 
     meta = {
         "schema_version": _SCHEMA_VERSION,
-        "built_at": datetime.now(timezone.utc).isoformat(),
+        "built_at": datetime.now(UTC).isoformat(),
         "lawvm_commit": _git_commit(),
         "corpus_size": n_ok,
         "jurisdiction": "fi",
@@ -468,7 +469,7 @@ async def _build_no(
     input_path: Path,
     output_dir: Path,
     verbose: bool,
-    amendment_archives: Optional[List[Path]] = None,
+    amendment_archives: list[Path] | None = None,
 ) -> None:
     """Build Norwegian corpus graph from Lovdata tar.bz2 and write to output_dir."""
     from lawvm.core.timeline import compile_timelines
@@ -564,7 +565,7 @@ async def _build_no(
 
     meta = {
         "schema_version": _SCHEMA_VERSION,
-        "built_at": datetime.now(timezone.utc).isoformat(),
+        "built_at": datetime.now(UTC).isoformat(),
         "lawvm_commit": _git_commit(),
         "corpus_size": n_ok,
         "jurisdiction": "no",

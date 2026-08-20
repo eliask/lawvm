@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Optional, Set
+from typing import TYPE_CHECKING
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.elaboration_context import ReplayLookups, TargetUnitKind
@@ -38,21 +38,21 @@ class CompileGroupRequest:
     master: ReplayState
     target_unit_kind: TargetUnitKind
     target_norm: str
-    target_chapter: Optional[str]
-    target_part: Optional[str]
-    group_ops: List[AmendmentOp]
-    standalone_section_targets: Set[str]
-    inserted_chapter_labels: Set[str]
+    target_chapter: str | None
+    target_part: str | None
+    group_ops: list[AmendmentOp]
+    standalone_section_targets: set[str]
+    inserted_chapter_labels: set[str]
     source_model: AmendmentSourceModel
     johto: str
     profile: ReplayProfile
-    strict_profile: Optional[StrictProfile]
-    foreign_scoped_standalone_section_targets: Set[str]
-    foreign_scoped_replace_section_targets: Set[str]
-    foreign_scoped_descendant_section_targets: Set[str] = field(default_factory=set)
+    strict_profile: StrictProfile | None
+    foreign_scoped_standalone_section_targets: set[str]
+    foreign_scoped_replace_section_targets: set[str]
+    foreign_scoped_descendant_section_targets: set[str] = field(default_factory=set)
     foreign_scoped_replace_section_target_scopes: frozenset[StandaloneSectionTarget] = frozenset()
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = ()
-    lookups: Optional[ReplayLookups] = None
+    lookups: ReplayLookups | None = None
     amendment_group_ops: tuple[AmendmentOp, ...] = ()
     source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
     # The amendment compiler may already have run this exact typed recovery
@@ -69,12 +69,8 @@ class CompileGroupRequest:
 class CompileGroupSinks:
     """Mutable artifact channels for compiling one same-target group."""
 
-    compiled_ops_out: Optional[List[Dict[str, object]]] = None
+    compiled_ops_out: list[dict[str, object]] | None = None
     terminal_observer: FinlandCompileGroupTerminalObserver | None = None
-    member_effect_populations_out: Optional[
-        list["FinlandAmendmentMemberEffectPopulation"]
-    ] = None
-    member_admission_accounts_out: Optional[
-        list["FinlandMemberAdmissionAccount"]
-    ] = None
-    member_apply_accounts_out: Optional[list["FinlandMemberApplyAccount"]] = None
+    member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
+    member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None
+    member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None

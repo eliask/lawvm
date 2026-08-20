@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, replace as dc_replace
-from typing import Iterator, List, Optional, Sequence
+from collections.abc import Iterator, Sequence
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
@@ -1762,31 +1762,15 @@ def _timeline_ops_with_physical_snapshots(
     ops: Sequence[LegalOperation],
     replay_snapshots: Sequence[LegalOperation],
     *,
-    composition_observations_out: Optional[list[UKTimelineSnapshotComposition]] = None,
-    cross_source_composition_observations_out: Optional[
-        list[UKTimelineCrossSourceTextPatchComposition]
-    ] = None,
-    parent_snapshot_leaf_bindings_out: Optional[
-        list[UKTimelineParentSnapshotLeafBinding]
-    ] = None,
-    anonymous_container_snapshot_bindings_out: Optional[
-        list[UKTimelineAnonymousContainerSnapshotBinding]
-    ] = None,
-    table_column_snapshot_bindings_out: Optional[
-        list[UKTimelineTableColumnSnapshotBinding]
-    ] = None,
-    complete_parent_snapshot_bindings_out: Optional[
-        list[UKTimelineCompleteParentSnapshotBinding]
-    ] = None,
-    definition_parent_snapshot_bindings_out: Optional[
-        list[UKTimelineDefinitionParentSnapshotBinding]
-    ] = None,
-    schedule_partition_text_patch_bindings_out: Optional[
-        list[UKTimelineSchedulePartitionTextPatchBinding]
-    ] = None,
-    schedule_root_alias_bindings_out: Optional[
-        list[UKTimelineScheduleRootAliasBinding]
-    ] = None,
+    composition_observations_out: list[UKTimelineSnapshotComposition] | None = None,
+    cross_source_composition_observations_out: list[UKTimelineCrossSourceTextPatchComposition] | None = None,
+    parent_snapshot_leaf_bindings_out: list[UKTimelineParentSnapshotLeafBinding] | None = None,
+    anonymous_container_snapshot_bindings_out: list[UKTimelineAnonymousContainerSnapshotBinding] | None = None,
+    table_column_snapshot_bindings_out: list[UKTimelineTableColumnSnapshotBinding] | None = None,
+    complete_parent_snapshot_bindings_out: list[UKTimelineCompleteParentSnapshotBinding] | None = None,
+    definition_parent_snapshot_bindings_out: list[UKTimelineDefinitionParentSnapshotBinding] | None = None,
+    schedule_partition_text_patch_bindings_out: list[UKTimelineSchedulePartitionTextPatchBinding] | None = None,
+    schedule_root_alias_bindings_out: list[UKTimelineScheduleRootAliasBinding] | None = None,
 ) -> list[LegalOperation]:
     """Bind timeline projection to one exact replay-owned physical snapshot.
 
@@ -2272,16 +2256,16 @@ def _timeline_ops_with_physical_snapshots(
 
 
 def probe_uk_timeline_invariants(
-    base_ir: Optional[IRStatute],
-    ops: Optional[Sequence[LegalOperation]],
+    base_ir: IRStatute | None,
+    ops: Sequence[LegalOperation] | None,
     *,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
     source_statute: str = "",
     pit_date: str = "",
-    materialized_ir: Optional[IRStatute] = None,
-    migration_events: Optional[Sequence[MigrationEvent]] = None,
-    replay_snapshots: Optional[Sequence[LegalOperation]] = None,
-) -> List[TimelineInvariantViolation]:
+    materialized_ir: IRStatute | None = None,
+    migration_events: Sequence[MigrationEvent] | None = None,
+    replay_snapshots: Sequence[LegalOperation] | None = None,
+) -> list[TimelineInvariantViolation]:
     """Run the timeline-invariants probe, appending a non-blocking
     ``CompileAdjudication`` per ``TimelineInvariantViolation``.
 
@@ -2760,7 +2744,7 @@ def probe_uk_timeline_invariants(
             issue_sink=None,
             authorizations=(),
         )
-        violations: List[TimelineInvariantViolation] = (
+        violations: list[TimelineInvariantViolation] = (
             check_all_timeline_invariants_typed(
                 materialized,
                 timelines,

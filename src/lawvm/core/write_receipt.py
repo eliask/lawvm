@@ -25,8 +25,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import TYPE_CHECKING, Mapping, Optional, cast
+from enum import StrEnum
+from typing import TYPE_CHECKING, cast
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.mutation_boundary import (
@@ -50,7 +51,7 @@ def receipt_address_string(path: TreePath) -> str:
     return "/".join(f"{kind}:{label}" for kind, label in path)
 
 
-class DivergenceKind(str, Enum):
+class DivergenceKind(StrEnum):
     """Classification of a receipt's bound→landed divergence (PR2).
 
     A receipt's ``divergence_kind`` is the typed witness for HOW its
@@ -95,7 +96,7 @@ def _paths_consistent_under_prefix(
     bound: TreePath,
     landed: TreePath,
     *,
-    normalize_fn: Optional[Callable[[TreePath], TreePath]] = None,
+    normalize_fn: Callable[[TreePath], TreePath] | None = None,
 ) -> bool:
     """Return True when one path is a strict prefix of the other (either direction).
 
@@ -276,7 +277,7 @@ class WriteReceipt:
     # ``_receipt_boundary_authorized`` and the certificate consumers. ``None``
     # signals "not computed" (legacy / pre-PR2 receipts) and the receipt arm
     # falls back to recomputing ``_paths_consistent_under_prefix`` defensively.
-    divergence_kind: Optional[DivergenceKind] = None
+    divergence_kind: DivergenceKind | None = None
 
     # Byte-level anchor of the source clause (johtolause) that drove this write,
     # in the raw amendment source bytes. Present only when the parse captured a
