@@ -309,9 +309,10 @@ def _tail_text_supersedes_successor(tail_text: str, successor_text: str) -> bool
         return False
     if tail_norm == successor_norm:
         return True
+    # Compare only the shared character span; tail and successor lengths may differ.
     common_prefix = 0
-    for left, right in zip(tail_norm, successor_norm, strict=False):
-        if left != right:
+    for index in range(min(len(tail_norm), len(successor_norm))):
+        if tail_norm[index] != successor_norm[index]:
             break
         common_prefix += 1
     if common_prefix < 40:

@@ -785,7 +785,7 @@ def build_fi_ordinary_operation_batch_account(
 
     continuity: list[FiOrdinaryOrderedContinuity] = []
     reasons: set[FiOrdinaryOperationBatchIncompleteReason] = set()
-    for predecessor, successor in zip(accounts, accounts[1:], strict=False):
+    for predecessor, successor in zip(accounts[:-1], accounts[1:], strict=True):
         predecessor_after = predecessor.occurrence.after_state
         if predecessor_after is None or successor.occurrence.before_state is None:
             reasons.add(FiOrdinaryOperationBatchIncompleteReason.AFTER_STATE_MISSING)

@@ -2730,20 +2730,20 @@ def find_text_duplication_warnings(
         return [tok.lower() for tok in _TEXT_LINT_TOKEN_RE.findall(text)]
 
     def _shared_prefix_len(lhs: list[str], rhs: list[str]) -> int:
-        n = 0
-        for left, right in zip(lhs, rhs, strict=False):
-            if left != right:
-                break
-            n += 1
-        return n
+        # Bounded overlap: token lists may differ in length; compare only the shared span.
+        limit = min(len(lhs), len(rhs))
+        for index in range(limit):
+            if lhs[index] != rhs[index]:
+                return index
+        return limit
 
     def _shared_suffix_len(lhs: list[str], rhs: list[str]) -> int:
-        n = 0
-        for left, right in zip(reversed(lhs), reversed(rhs), strict=False):
-            if left != right:
-                break
-            n += 1
-        return n
+        # Bounded overlap from the tail; lengths may differ so zip strict=False would hide intent.
+        limit = min(len(lhs), len(rhs))
+        for offset in range(limit):
+            if lhs[-1 - offset] != rhs[-1 - offset]:
+                return offset
+        return limit
 
     def _excerpt(tokens: list[str]) -> str:
         return " ".join(tokens)[:excerpt_chars]

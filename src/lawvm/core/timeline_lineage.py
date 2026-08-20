@@ -2157,9 +2157,9 @@ def provision_lineage(
         if any(
             later < earlier
             for earlier, later in zip(
-                transition_dates,
+                transition_dates[:-1],
                 transition_dates[1:],
-                strict=False,
+                strict=True,
             )
         ):
             raise NonMonotoneLineageChainError(

@@ -164,7 +164,7 @@ def _first_divergence(output_a: JsonValue, output_b: JsonValue, *, path: str = "
     if isinstance(output_a, (list, tuple)):
         if len(output_a) != len(output_b):
             return f"{path}[len={len(output_a)}vs{len(output_b)}]" if path else f"[len={len(output_a)}vs{len(output_b)}]"
-        for index, (item_a, item_b) in enumerate(zip(output_a, output_b, strict=False)):
+        for index, (item_a, item_b) in enumerate(zip(output_a, output_b, strict=True)):
             if item_a != item_b:
                 return _first_divergence(item_a, item_b, path=f"{path}[{index}]")
         return path or "<root>"

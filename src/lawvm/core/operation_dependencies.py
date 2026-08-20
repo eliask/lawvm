@@ -697,7 +697,7 @@ def build_dependency_graph(
         members = [by_id[member_id] for member_id in group.member_ids]
         if group.dense_ordinals:
             ordered = sorted(members, key=lambda member: member.ordinal or 0)
-            for prior, current in zip(ordered, ordered[1:], strict=False):
+            for prior, current in zip(ordered[:-1], ordered[1:], strict=True):
                 edges.add((prior.occurrence_id, current.occurrence_id))
 
     conflicts: list[OperationConflict] = []

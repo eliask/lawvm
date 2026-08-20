@@ -2257,9 +2257,9 @@ def compile_timelines(
                 ),
             )
             for prior, later in zip(
-                ordered_source_indexes,
+                ordered_source_indexes[:-1],
                 ordered_source_indexes[1:],
-                strict=False,
+                strict=True,
             ):
                 outgoing[prior].add(later)
                 indegree[later] += 1

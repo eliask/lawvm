@@ -1218,7 +1218,7 @@ def _merge_section_with_targeted_ops_ir(
             return child
         return _relabel_subsection(child, desired_label)
 
-    for amend_sub, (op_type, target_paragraph) in zip(amend_subsecs, plan, strict=False):
+    for amend_sub, (op_type, target_paragraph) in zip(amend_subsecs, plan, strict=True):
         target_idx = max(0, target_paragraph - 1 - inserts_so_far)
         while master_idx < min(target_idx, len(master_subsecs)):
             master_sub = master_subsecs[master_idx]
