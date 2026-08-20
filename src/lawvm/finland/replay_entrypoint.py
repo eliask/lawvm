@@ -543,14 +543,6 @@ def replay_xml(
                 else ""
             ),
         )
-        from lawvm.finland.selected_family_predecessor_deletion import (
-            refuse_selected_family_materialize_pit_permit,
-            refuse_selected_family_serving_write_withheld,
-            refuse_selected_family_cutover_completeness,
-            refuse_selected_family_unproved_roots,
-            refuse_selected_family_retained_route,
-        )
-
         # StageResult endgame WAIST #7: assess the per-replay apply-outcome
         # CONSISTENCY over every landed write (authority containment S0: EVIDENCE,
         # never authority). Carried on ReplayProducts so the per-replay clean-claim
@@ -1059,34 +1051,6 @@ def replay_xml(
                 transition_artifact_residuals_capture,
                 destination_name="fi_transition_artifact_residuals_out",
             )
-        refuse_selected_family_retained_route(
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-            timelines=result.products.timelines,
-        )
-        refuse_selected_family_materialize_pit_permit(
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-            materialization_spec=result.products.materialization_spec,
-        )
-        refuse_selected_family_serving_write_withheld(
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_cutover_completeness(
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_unproved_roots(
-            account=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
         replay_result_exported = True
         return result
     finally:

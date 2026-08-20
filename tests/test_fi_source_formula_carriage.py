@@ -13,11 +13,18 @@ import pytest
 
 from lawvm.finland.corpus import get_corpus
 from lawvm.corpus_store import CorpusStore
+from lawvm.core.ir import LegalOperation
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
+from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
+from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffectPopulation
 from lawvm.core.source_read_result import SourceReadDisposition, SourceReadResult
 from lawvm.finland.source_formula_carriage import (
     FI_SOURCE_FORMULA_SINK_ALIAS,
@@ -332,7 +339,6 @@ _SOURCE_FORMULA_ALIAS_SINK_NAMES = (
     "member_effect_populations_out",
     "member_admission_accounts_out",
     "member_apply_accounts_out",
-    "member_parity_accounts_out",
 )
 
 
@@ -837,9 +843,25 @@ def _process_with_request(
     context: StatuteContext,
     request: FinlandSourceFormulaOccurrenceRequest | None = None,
     rows: list[FinlandSourceFormulaOccurrenceResult] | None = None,
+    compiled_ops: list[dict[str, object]] | None = None,
+    operations: list[LegalOperation] | None = None,
+    receipts: list[WriteReceipt] | None = None,
+    audits: list[ObservedWriteAudit] | None = None,
+    mutations: list[ApplyMutationEvent] | None = None,
+    populations: list[FinlandAmendmentMemberEffectPopulation] | None = None,
+    admissions: list[FinlandMemberAdmissionAccount] | None = None,
+    apply_accounts: list[FinlandMemberApplyAccount] | None = None,
 ):
     sinks = ProcessAmendmentSinks(
+        compiled_ops_out=compiled_ops,
+        lo_ops_out=operations,
         source_formula_occurrence_results_out=rows,
+        write_receipts_out=receipts,
+        write_audits_out=audits,
+        mutation_events_out=mutations,
+        member_effect_populations_out=populations,
+        member_admission_accounts_out=admissions,
+        member_apply_accounts_out=apply_accounts,
     )
     return process_muutoslaki(
         ProcessAmendmentRequest(
@@ -876,13 +898,23 @@ def test_source_unavailable_successful_return_closes_seeded_row(
 
     monkeypatch.setattr(corpus, "read_source_staged", staged)
     rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    receipts: list[WriteReceipt] = []
+    audits: list[ObservedWriteAudit] = []
+    mutations: list[ApplyMutationEvent] = []
+    admissions: list[FinlandMemberAdmissionAccount] = []
+    apply_accounts: list[FinlandMemberApplyAccount] = []
     result = _process_with_request(
         corpus=corpus,
         context=context,
         request=_request(),
         rows=rows,
+        receipts=receipts,
+        audits=audits,
+        mutations=mutations,
+        admissions=admissions,
+        apply_accounts=apply_accounts,
     )
-    assert result.output.ir == context.base_ir or result.output is not None
+    assert result.output is not None
     assert len(rows) == 1
     assert rows[0].request == _request()
     assert (
@@ -890,6 +922,11 @@ def test_source_unavailable_successful_return_closes_seeded_row(
         is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
     )
     assert "not produced by the completed process path" in rows[0].account.detail
+    assert admissions == []
+    assert apply_accounts == []
+    assert receipts == []
+    assert audits == []
+    assert mutations == []
 
 
 def test_key_error_successful_return_closes_seeded_row(
@@ -1259,7 +1296,12 @@ def test_process_path_route_mismatch_is_profile_invalid(
         spy_builder,
     )
     rows: list[FinlandSourceFormulaOccurrenceResult] = []
-    process_muutoslaki(
+    receipts: list[WriteReceipt] = []
+    audits: list[ObservedWriteAudit] = []
+    mutations: list[ApplyMutationEvent] = []
+    admissions: list[FinlandMemberAdmissionAccount] = []
+    apply_accounts: list[FinlandMemberApplyAccount] = []
+    result = process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id="1999/1",
             state=ReplayState(ir=copy.deepcopy(context.base_ir)),
@@ -1269,14 +1311,27 @@ def test_process_path_route_mismatch_is_profile_invalid(
             corpus=corpus,
             source_formula_occurrence_request=_request(),
         ),
-        ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
+        ProcessAmendmentSinks(
+            source_formula_occurrence_results_out=rows,
+            write_receipts_out=receipts,
+            write_audits_out=audits,
+            mutation_events_out=mutations,
+            member_admission_accounts_out=admissions,
+            member_apply_accounts_out=apply_accounts,
+        ),
     )
+    assert result.output is not None
     assert len(rows) == 1
     assert (
         rows[0].account.disposition
         is FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID
     )
     assert calls == {"selector": 0, "builder": 0}
+    assert admissions == []
+    assert apply_accounts == []
+    assert receipts == []
+    assert audits == []
+    assert mutations == []
 
 
 def test_observe_withholds_rerooted_verified_without_occurrence(

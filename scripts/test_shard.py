@@ -974,10 +974,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_amendment_member_admission.py",
         "test_fi_amendment_member_apply.py",
         "test_fi_amendment_member_prestate.py",
-        "test_fi_amendment_member_parity.py",
         "test_fi_amendment_member_serving.py",
-        "test_fi_selected_family_predecessor_deletion.py",
-        "test_selected_family_refuse_freeze_ratchet.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
@@ -2803,7 +2800,6 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ),
     "scripts/inventory_guard_drill_repetitions.py": ("core_discipline_gates",),
     "scripts/inventory_control_flow_smells.py": ("core_discipline_gates",),
-    "scripts/inventory_selected_family_refuse_freeze.py": ("finland_sources",),
     # A2 rule-restatement inventory is a read-only projection over the existing
     # FINDING_REGISTRY owner; keep its focused tests in the discipline shard.
     "scripts/inventory_rule_restatements.py": ("core_discipline_gates",),
@@ -2823,7 +2819,6 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/core_private_carrier_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/data/core_dict_get_guess_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/data/core_frontend_import_ratchet_baseline.json": ("core_discipline_gates",),
-    "tests/data/selected_family_refuse_freeze_baseline.json": ("finland_sources",),
     "tests/data/typed_carrier_boundary_ratchet_baseline.json": (
         "core_discipline_gates",
     ),

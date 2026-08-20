@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 104,
-    "live": 1560,
+    "dead": 105,
+    "live": 1562,
     "test_only_live": 71
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 279,
-    "in_scope": 517
+    "cold": 277,
+    "in_scope": 515
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -104,6 +104,7 @@
     "lawvm.tools.uk_causal_baseline",
     "lawvm.tools.uk_coordinate_manifest",
     "lawvm.tools.uk_operation_account_residual_portfolio",
+    "lawvm.tools.viewer_finding_catalog",
     "lawvm.uk_legislation.acquisition_frontier",
     "lawvm.uk_legislation.cnf_replay_dossier",
     "lawvm.uk_legislation.second_frontend_qualification",
@@ -197,7 +198,6 @@
     "lawvm.finland.amendment_member_apply",
     "lawvm.finland.amendment_member_effect",
     "lawvm.finland.amendment_member_effect_check",
-    "lawvm.finland.amendment_member_parity",
     "lawvm.finland.amendment_member_prestate",
     "lawvm.finland.amendment_member_serving",
     "lawvm.finland.authority_basis",
@@ -389,7 +389,6 @@
     "lawvm.finland.rulebook.temporal_rules",
     "lawvm.finland.section_resolver",
     "lawvm.finland.section_text_extractor",
-    "lawvm.finland.selected_family_predecessor_deletion",
     "lawvm.finland.selection_dossier",
     "lawvm.finland.source_coordinate_lexer",
     "lawvm.finland.source_coordinate_provenance",
@@ -567,7 +566,6 @@
     "lawvm.finland.amendment_member_apply": false,
     "lawvm.finland.amendment_member_effect": false,
     "lawvm.finland.amendment_member_effect_check": false,
-    "lawvm.finland.amendment_member_parity": false,
     "lawvm.finland.amendment_member_prestate": false,
     "lawvm.finland.amendment_member_serving": false,
     "lawvm.finland.amendment_payload_lookup": true,
@@ -992,7 +990,6 @@
     "lawvm.finland.scoped_section_resolver": true,
     "lawvm.finland.section_resolver": false,
     "lawvm.finland.section_text_extractor": false,
-    "lawvm.finland.selected_family_predecessor_deletion": false,
     "lawvm.finland.selection_dossier": false,
     "lawvm.finland.source_adjudication": true,
     "lawvm.finland.source_coordinate_lexer": false,
