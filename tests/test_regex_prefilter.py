@@ -3,7 +3,7 @@
 Tests two things:
 
 1. Expected-plan unit tests — verify that build_regex_prefilter produces the
-   exact predicate trees specified in the design spec (AGENTS.md §1.13,
+   exact predicate trees specified in the design spec (AGENTS.md §2.4,
    .tmp/regex_prefilter_pro_spec.md).
 
 2. Soundness battery — pull real patterns from the codebase and verify that
@@ -29,6 +29,8 @@ from lawvm.core.regex_safety import (
     Or,
     PrefilteredPattern,
     RegexPrefilterStats,
+    _load_regex_parser,
+    _subpattern_data,
     assert_prefilter_no_false_negatives,
     build_regex_prefilter,
     compile_classifier_regex,
@@ -51,6 +53,16 @@ def _wrap(pattern: str, flags: int = 0) -> PrefilteredPattern:
 
 def _plan(pattern: str, flags: int = 0) -> Any:
     return build_regex_prefilter(pattern, flags)
+
+
+def test_private_parser_adapter_supports_subpattern_and_list_shapes() -> None:
+    """The typed seam handles both CPython parser payload forms."""
+    tree = _load_regex_parser().parse(r"(?:alpha|beta)+")
+    parser_tokens = tuple(_subpattern_data(tree))
+    list_tokens = tuple(_subpattern_data(list(tree.data)))
+
+    assert parser_tokens
+    assert list_tokens == parser_tokens
 
 
 # ---------------------------------------------------------------------------

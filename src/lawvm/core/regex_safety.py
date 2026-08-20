@@ -8,7 +8,7 @@ Purpose:
     Also provides ``compile_classifier_regex`` and ``build_regex_prefilter`` for
     classifier patterns that benefit from a sound necessary-condition prefilter.
 
-Reference: AGENTS.md §1.11, §1.13 (Hot-path performance discipline; regex vs bespoke).
+Reference: AGENTS.md §1.11, §2.4 (Hot-path performance discipline; regex vs bespoke).
 Used by: ``tests/test_regex_perf_gate.py``.
 
 Two risk detectors are combined in ``lawvm_regex_risks()``:
@@ -37,9 +37,8 @@ Known-risky examples::
     lawvm_regex_risks(r'\\w+\\d+')        # \\w includes digits — genuine overlap
 
 Implementation note:
-    Uses ``re._parser`` (private CPython detail).  Stable across CPython 3.11–3.13.
-    Falls back to ``sre_parse`` on older Python (unused in this codebase).
-    No project-specific imports.  Pure stdlib.
+    Uses ``re._parser`` / ``re._constants`` (private CPython detail; LawVM's
+    Python >= 3.14 floor).  No project-specific imports.  Pure stdlib.
 
 CATEGORY first-char sets (A18; flag-aware hardening 2026-05-30):
     ``first_chars()`` resolves the standard CATEGORY escapes (``\\d``, ``\\w``,
@@ -95,47 +94,126 @@ Sound prefilter (``build_regex_prefilter`` / ``compile_classifier_regex``):
 """
 
 from __future__ import annotations
+
 import importlib
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Iterable, cast, override
-
-def _load_private_re_module(primary: str, fallback: str) -> Any:
-    try:
-        return importlib.import_module(primary)
-    except ImportError:
-        return importlib.import_module(fallback)
+from collections.abc import Iterable
+from typing import Any, Protocol, cast, override
 
 
-_sre = _load_private_re_module("re._parser", "sre_parse")
-_sre_constants = _load_private_re_module("re._constants", "sre_constants")
+# ``re._parser`` and ``re._constants`` are private CPython modules, so the
+# standard library does not expose a stable typing surface for them.  Keep the
+# dynamic import and its narrow structural contract in this adapter.  The rest
+# of this module consumes only the typed protocol, rather than letting an
+# untyped module value leak through every AST walk.
+class _RegexParseState(Protocol):
+    flags: int
 
 
-def _optional_sre_opcode(name: str, default: object | None = None) -> object | None:
-    """Load one version-sensitive parser opcode behind a named seam.
+class _RegexSubpattern(Protocol):
+    # CPython's private parser intentionally leaves opcode payloads as a
+    # heterogeneous tuple shape (repeat triples, branch lists, flag tuples,
+    # and nested ``SubPattern`` values).  ``Any`` is confined to this named
+    # adapter boundary; classifier code never accepts it as a public carrier.
+    data: Iterable[tuple[Any, Any]]
 
-    ``re._parser`` grows opcode constants across CPython releases.  Keeping
-    this compatibility lookup in one private parser adapter prevents public
-    classifier functions from re-discovering the parser's dynamic shape.
-    """
-    return getattr(_sre, name, default)
+
+class _RegexParseTree(_RegexSubpattern, Protocol):
+    state: _RegexParseState
+
+
+class _RegexParserModule(Protocol):
+    MAXREPEAT: object
+    MAX_REPEAT: object
+    MIN_REPEAT: object
+    POSSESSIVE_REPEAT: object
+    SUBPATTERN: object
+    BRANCH: object
+    ASSERT: object
+    ASSERT_NOT: object
+    AT: object
+    LITERAL: object
+    NOT_LITERAL: object
+    IN: object
+    ANY: object
+    ANY_ALL: object
+    RANGE: object
+    CATEGORY: object
+    GROUPREF: object
+    GROUPREF_EXISTS: object
+    ATOMIC_GROUP: object
+    NEGATE: object
+
+    def parse(self, pattern: str, flags: int = 0) -> _RegexParseTree: ...
+
+
+class _RegexConstantsModule(Protocol):
+    CATEGORY_DIGIT: object
+    CATEGORY_UNI_DIGIT: object
+    CATEGORY_SPACE: object
+    CATEGORY_UNI_SPACE: object
+    CATEGORY_WORD: object
+    CATEGORY_UNI_WORD: object
+    CATEGORY_LOC_WORD: object
+    CATEGORY_LINEBREAK: object
+    CATEGORY_UNI_LINEBREAK: object
+    CATEGORY_NOT_DIGIT: object
+    CATEGORY_UNI_NOT_DIGIT: object
+    CATEGORY_NOT_SPACE: object
+    CATEGORY_UNI_NOT_SPACE: object
+    CATEGORY_NOT_WORD: object
+    CATEGORY_UNI_NOT_WORD: object
+    CATEGORY_LOC_NOT_WORD: object
+    CATEGORY_NOT_LINEBREAK: object
+    CATEGORY_UNI_NOT_LINEBREAK: object
+
+
+def _load_regex_parser() -> _RegexParserModule:
+    """Load CPython's parser through the one typed private-module seam."""
+    return cast(_RegexParserModule, importlib.import_module("re._parser"))
+
+
+def _load_regex_constants() -> _RegexConstantsModule:
+    """Load CPython's opcode constants through the typed private seam."""
+    return cast(_RegexConstantsModule, importlib.import_module("re._constants"))
+
+
+_sre = _load_regex_parser()
+_sre_constants = _load_regex_constants()
 
 
 _MISSING_OPCODE = object()
-_POSSESSIVE_REPEAT = _optional_sre_opcode("POSSESSIVE_REPEAT")
-_ATOMIC_GROUP = _optional_sre_opcode("ATOMIC_GROUP")
-_GROUPREF_EXISTS = _optional_sre_opcode("GROUPREF_EXISTS", _MISSING_OPCODE)
-_ANY_ALL = _optional_sre_opcode("ANY_ALL")
+try:
+    _POSSESSIVE_REPEAT: object | None = _sre.POSSESSIVE_REPEAT
+except AttributeError:
+    _POSSESSIVE_REPEAT = None
+try:
+    _ATOMIC_GROUP: object | None = _sre.ATOMIC_GROUP
+except AttributeError:
+    _ATOMIC_GROUP = None
+try:
+    _GROUPREF_EXISTS: object = _sre.GROUPREF_EXISTS
+except AttributeError:
+    _GROUPREF_EXISTS = _MISSING_OPCODE
+try:
+    _ANY_ALL: object | None = _sre.ANY_ALL
+except AttributeError:
+    _ANY_ALL = None
 
 
-def _subpattern_data(value: Any) -> Iterable[tuple[Any, Any]]:
+def _subpattern_data(
+    value: _RegexSubpattern | list[tuple[Any, Any]],
+) -> Iterable[tuple[Any, Any]]:
     """Return parser tokens from a ``SubPattern`` or its list-shaped child.
 
     The parser adapter is the sole owner of this private CPython representation
     boundary; callers operate on the typed token iterable it exposes.
     """
-    return cast(Iterable[tuple[Any, Any]], getattr(value, "data", value))
+    if isinstance(value, list):
+        return cast(list[tuple[Any, Any]], value)
+    return value.data
 
 # ---------------------------------------------------------------------------
 # Prefilter plan nodes — AND / OR / Lit predicate tree.
@@ -479,8 +557,8 @@ class PrefilteredPattern:
     False positives (plan passes but regex doesn't match) are fine.
 
     Attributes mirror ``re.Pattern``: ``pattern``, ``flags``, ``groups``,
-    ``groupindex``.  Unknown attribute access delegates to the underlying
-    pattern object via ``__getattr__``.
+    ``groupindex``.  ``sub``/``subn``/``split`` delegate to the underlying
+    pattern and bypass the prefilter.
     """
 
     def __init__(
@@ -507,9 +585,6 @@ class PrefilteredPattern:
         self._flat_alternative_checks = _compile_flat_literal_alternative_checks(
             self._flat_alternatives
         )
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._rx, name)
 
     @override
     def __repr__(self) -> str:
@@ -657,6 +732,15 @@ class PrefilteredPattern:
         if not ok:
             return []
         return self._rx.findall(string, pos, ep)
+
+    def sub(self, repl: Any, string: str, count: int = 0) -> str:
+        return self._rx.sub(repl, string, count)
+
+    def subn(self, repl: Any, string: str, count: int = 0) -> tuple[str, int]:
+        return self._rx.subn(repl, string, count)
+
+    def split(self, string: str, maxsplit: int = 0) -> list[str]:
+        return self._rx.split(string, maxsplit)
 
 
 # ---------------------------------------------------------------------------
@@ -880,8 +964,98 @@ def _build_category_char_sets() -> None:
     _t_space = re.compile(r"\s")
     _t_linebreak = re.compile("[\n\r\x0b\x0c\x1c\x1d\x1e\x85  ]")
 
-    def _get(name: str) -> object | None:
-        return getattr(_sre_constants, name, None)
+    def _sre_category_constant(name: str) -> object | None:
+        if name == "CATEGORY_DIGIT":
+            try:
+                return _sre_constants.CATEGORY_DIGIT
+            except AttributeError:
+                return None
+        if name == "CATEGORY_UNI_DIGIT":
+            try:
+                return _sre_constants.CATEGORY_UNI_DIGIT
+            except AttributeError:
+                return None
+        if name == "CATEGORY_SPACE":
+            try:
+                return _sre_constants.CATEGORY_SPACE
+            except AttributeError:
+                return None
+        if name == "CATEGORY_UNI_SPACE":
+            try:
+                return _sre_constants.CATEGORY_UNI_SPACE
+            except AttributeError:
+                return None
+        if name == "CATEGORY_WORD":
+            try:
+                return _sre_constants.CATEGORY_WORD
+            except AttributeError:
+                return None
+        if name == "CATEGORY_UNI_WORD":
+            try:
+                return _sre_constants.CATEGORY_UNI_WORD
+            except AttributeError:
+                return None
+        if name == "CATEGORY_LOC_WORD":
+            try:
+                return _sre_constants.CATEGORY_LOC_WORD
+            except AttributeError:
+                return None
+        if name == "CATEGORY_LINEBREAK":
+            try:
+                return _sre_constants.CATEGORY_LINEBREAK
+            except AttributeError:
+                return None
+        if name == "CATEGORY_UNI_LINEBREAK":
+            try:
+                return _sre_constants.CATEGORY_UNI_LINEBREAK
+            except AttributeError:
+                return None
+        if name == "CATEGORY_NOT_DIGIT":
+            try:
+                return _sre_constants.CATEGORY_NOT_DIGIT
+            except AttributeError:
+                return None
+        if name == "CATEGORY_UNI_NOT_DIGIT":
+            try:
+                return _sre_constants.CATEGORY_UNI_NOT_DIGIT
+            except AttributeError:
+                return None
+        if name == "CATEGORY_NOT_SPACE":
+            try:
+                return _sre_constants.CATEGORY_NOT_SPACE
+            except AttributeError:
+                return None
+        if name == "CATEGORY_UNI_NOT_SPACE":
+            try:
+                return _sre_constants.CATEGORY_UNI_NOT_SPACE
+            except AttributeError:
+                return None
+        if name == "CATEGORY_NOT_WORD":
+            try:
+                return _sre_constants.CATEGORY_NOT_WORD
+            except AttributeError:
+                return None
+        if name == "CATEGORY_UNI_NOT_WORD":
+            try:
+                return _sre_constants.CATEGORY_UNI_NOT_WORD
+            except AttributeError:
+                return None
+        if name == "CATEGORY_LOC_NOT_WORD":
+            try:
+                return _sre_constants.CATEGORY_LOC_NOT_WORD
+            except AttributeError:
+                return None
+        if name == "CATEGORY_NOT_LINEBREAK":
+            try:
+                return _sre_constants.CATEGORY_NOT_LINEBREAK
+            except AttributeError:
+                return None
+        if name == "CATEGORY_UNI_NOT_LINEBREAK":
+            try:
+                return _sre_constants.CATEGORY_UNI_NOT_LINEBREAK
+            except AttributeError:
+                return None
+        return None
 
     pairs: list[tuple[str, frozenset[int] | None, re.Pattern[str] | None]] = [
         # Positive sets (ascii charset, unicode membership tester)
@@ -906,7 +1080,7 @@ def _build_category_char_sets() -> None:
         ("CATEGORY_UNI_NOT_LINEBREAK", None, None),
     ]
     for name, charset, tester in pairs:
-        const = _get(name)
+        const = _sre_category_constant(name)
         if const is not None:
             _CATEGORY_CHAR_SETS[const] = charset
             _CATEGORY_TESTERS[const] = tester
