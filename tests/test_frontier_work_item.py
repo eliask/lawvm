@@ -13,6 +13,7 @@ from lawvm.core.frontier_work_item import (
     frontier_work_item_claim_template,
     frontier_work_item_with_claim_template,
 )
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.manual_claims.kind_registry import ClaimKindSpec
 
 def _item(
@@ -172,6 +173,79 @@ def test_frontier_work_item_rejects_unsupported_wire_detail_values() -> None:
 
     with pytest.raises(TypeError, match=r"FrontierWorkItem\.detail\.unsupported"):
         replace(item, detail=cast(Any, {"unsupported": object()})).to_dict()
+
+
+
+def test_frontier_work_item_maps_survive_caller_dict_mutation_after_construct() -> None:
+    """Witness/detail maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    source_witness: dict[str, object] = {"artifact_id": "2020/1"}
+    target_witness: dict[str, object] = {"target": "section:2"}
+    compare_witness: dict[str, object] = {"oracle": "missing"}
+    suggested_claim_template: dict[str, object] = {"claim_kind": "fi.v1.TEST"}
+    detail: dict[str, object] = {"reason": "manual"}
+    item = FrontierWorkItem(
+        work_item_id="fi-frontier-1",
+        jurisdiction="fi",
+        source_artifact_id="2020/1",
+        source_unit_id="section:2",
+        owner_phase="typed_elaboration",
+        frontier_family="fi_manual_frontier",
+        frontier_status="manual_claim_needed",
+        required_claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+        safe_default="block_until_validated_claim_authorizes_replay",
+        source_witness=cast(Any, source_witness),
+        target_witness=cast(Any, target_witness),
+        compare_witness=cast(Any, compare_witness),
+        suggested_claim_template=cast(Any, suggested_claim_template),
+        detail=cast(Any, detail),
+        required_proofs=("mutation_boundary_proof",),
+        forbidden_shortcuts=("manual_claim_as_replay_authorization",),
+        authorization_status="blocked_manual_claim_required",
+    )
+    expected_source = dict(item.source_witness)
+    expected_target = dict(item.target_witness)
+    expected_compare = dict(item.compare_witness)
+    expected_template = dict(item.suggested_claim_template)
+    expected_detail = dict(item.detail)
+    source_witness["artifact_id"] = "mutated"
+    source_witness["injected"] = True
+    target_witness["target"] = "mutated"
+    compare_witness["oracle"] = "mutated"
+    suggested_claim_template["claim_kind"] = "mutated"
+    detail["reason"] = "mutated"
+    assert dict(item.source_witness) == expected_source
+    assert dict(item.target_witness) == expected_target
+    assert dict(item.compare_witness) == expected_compare
+    assert dict(item.suggested_claim_template) == expected_template
+    assert dict(item.detail) == expected_detail
+    assert isinstance(item.source_witness, FrozenDict)
+    assert isinstance(item.target_witness, FrozenDict)
+    assert isinstance(item.compare_witness, FrozenDict)
+    assert isinstance(item.suggested_claim_template, FrozenDict)
+    assert isinstance(item.detail, FrozenDict)
+
+
+def test_frontier_work_item_map_nested_mutation_is_blocked() -> None:
+    item = FrontierWorkItem(
+        work_item_id="fi-frontier-1",
+        jurisdiction="fi",
+        source_artifact_id="2020/1",
+        source_unit_id="section:2",
+        owner_phase="typed_elaboration",
+        frontier_family="fi_manual_frontier",
+        frontier_status="manual_claim_needed",
+        required_claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+        safe_default="block_until_validated_claim_authorizes_replay",
+        source_witness=cast(Any, {"artifact_id": "2020/1"}),
+        detail=cast(Any, {"reason": "manual"}),
+        required_proofs=("mutation_boundary_proof",),
+        forbidden_shortcuts=("manual_claim_as_replay_authorization",),
+        authorization_status="blocked_manual_claim_required",
+    )
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, item.source_witness)["artifact_id"] = "mutated"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, item.detail)["reason"] = "mutated"
 
 
 def test_frontier_claim_template_rejects_unsupported_wire_witness_values() -> None:

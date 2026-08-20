@@ -7,7 +7,7 @@ from collections.abc import Mapping, Iterable
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
 from lawvm.core.projection_rows import (
     require_mapping_string,
@@ -149,9 +149,9 @@ class FrontierWorkItem:
     frontier_status: str
     required_claim_kind: str
     safe_default: str
-    source_witness: Mapping[str, JsonValue] = field(default_factory=dict)
-    target_witness: Mapping[str, JsonValue] = field(default_factory=dict)
-    compare_witness: Mapping[str, JsonValue] = field(default_factory=dict)
+    source_witness: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+    target_witness: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+    compare_witness: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
     candidate_operation_family: str = ""
     candidate_targets: tuple[str, ...] = ()
     guidance_refs: tuple[str, ...] = ()
@@ -162,8 +162,8 @@ class FrontierWorkItem:
     effect_execution_authorization: bool = False
     authorization_status: str = ""
     suggested_claim_template_status: str = ""
-    suggested_claim_template: Mapping[str, JsonValue] = field(default_factory=dict)
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    suggested_claim_template: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
