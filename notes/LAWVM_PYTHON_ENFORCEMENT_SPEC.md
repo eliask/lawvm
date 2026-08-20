@@ -220,7 +220,11 @@ Gate:
 
 - bare/broad handlers;
 - `contextlib.suppress`;
+- `ExitStack` / `AsyncExitStack` in the semantic cone;
+- truthy / non-`False` `__exit__` / `__aexit__` returns;
+- unowned suppress-via-`@contextmanager` (sole banked owner: `named_swallow`);
 - return/break/continue from `finally`;
+- `finally` raise of a new exception without cause when a primary may be active;
 - `assert` in semantic production (`typing.assert_never` allowed);
 - catch-and-empty/fallback semantic paths;
 - failure rendering through arbitrary `repr`/protocol access;
@@ -236,6 +240,10 @@ Gate:
   propositions or normalize defects into ordinary recoverable outcomes;
 - fail-fast single-error sums where PY-200 requires conserved per-member
   terminals.
+
+CM suppress/cleanup curtain (Packet1 #8): shrink-only bank in
+``tests/data/context_manager_suppress_cleanup_baseline.json`` via
+``scripts/inventory_context_manager_suppress_cleanup.py`` (core+substrate).
 
 Run a maintained `python -O` semantic smoke suite.
 

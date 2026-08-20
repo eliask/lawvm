@@ -1682,6 +1682,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_isinstance_int_unguarded_ratchet.py",
         # Packet1 #7: shrink-only banked @lru_cache/@cache; typed=True for intish keys.
         "test_semantic_decorator_caches_ratchet.py",
+        # Packet1 #8: CM suppress/cleanup — suppress/ExitStack/truthy __exit__/
+        # unowned swallow CM / finally CF+raise-replace hard zero; mechanical
+        # @contextmanager + named_swallow banked shrink-only (core+substrate).
+        "test_context_manager_suppress_cleanup_ratchet.py",
         "test_python_profile_assignment_ratchet.py",
         "test_core_ambient_effects_ratchet.py",
         "test_icontract_curtain_ratchet.py",
@@ -2888,6 +2892,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_semantic_decorator_caches.py": ("core_discipline_gates",),
     "tests/data/semantic_decorator_caches_baseline.json": ("core_discipline_gates",),
     "tests/test_semantic_decorator_caches_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_context_manager_suppress_cleanup.py": ("core_discipline_gates",),
+    "tests/data/context_manager_suppress_cleanup_baseline.json": (
+        "core_discipline_gates",
+    ),
+    "tests/test_context_manager_suppress_cleanup_ratchet.py": ("core_discipline_gates",),
     "tests/data/python_profile_assignment_baseline.json": ("core_discipline_gates",),
     "tests/data/semantic_ambient_effects_baseline.json": ("core_discipline_gates",),
     "tests/test_python_profile_assignment_ratchet.py": ("core_discipline_gates",),

@@ -983,14 +983,29 @@ Forbidden in the semantic profile:
 - bare `except`;
 - `except Exception` or `BaseException`;
 - `contextlib.suppress`;
+- `contextlib.ExitStack` / `AsyncExitStack` (callback suppress and cleanup
+  reorder belong only at an owned boundary session);
+- truthy / non-`False` returns from `__exit__` / `__aexit__` (the suppression
+  protocol);
+- `@contextmanager` / `@asynccontextmanager` that swallow after `yield`,
+  except the sole owned primitive `named_swallow` (typed Finding witness;
+  programming bugs re-raise);
 - catch-and-return-empty;
 - catch-and-try-another-semantic-path;
 - catch-and-downgrade without a typed witness;
 - control flow from `finally` (`return` / `break` / `continue`, semantic
   reclassification, fallback selection);
+- raising a *new* exception from `finally` without chaining/`ExceptionGroup`
+  accounting when a primary failure is active (cleanup must not silently
+  replace the primary — see PY-404);
 - loss of exception chaining;
 - swallowing `KeyboardInterrupt`, `SystemExit`, `GeneratorExit`, or caller
   cancellation as legal-domain failure.
+
+Mechanical `@contextmanager` resource/lifetime scopes (locks, executor
+shutdown, cache scopes) remain allowed when they do not suppress and do not
+change semantic state (PY-122). Day-one machine gate:
+``tests/data/context_manager_suppress_cleanup_baseline.json`` (Packet1 #8).
 
 The default semantic function contains no exception handler. A narrow handler
 is justified only for (A) translating an exact programming exception into a
