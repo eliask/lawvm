@@ -197,6 +197,37 @@ def test_source_pathology_rejects_non_string_detail_keys_at_construction() -> No
         )
 
 
+
+def test_source_pathology_detail_default_is_frozen_dict() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    pathology = SourcePathology(code="SOURCE_PATHOLOGY", message="source witness")
+    assert type(pathology.detail) is FrozenDict
+    assert pathology.detail == FrozenDict()
+
+
+def test_source_pathology_detail_survives_caller_and_nested_mutation() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    caller_owned: dict[str, object] = {
+        "witness": "source",
+        "labels": ["a", "b"],
+    }
+    pathology = SourcePathology(
+        code="SOURCE_PATHOLOGY",
+        message="preserve the source witness",
+        detail=cast(Any, caller_owned),
+    )
+    expected = pathology.detail
+    caller_owned["extra"] = "injected"
+    caller_owned["labels"] = ["mutated"]
+    assert pathology.detail == expected
+    assert pathology.detail["labels"] == ("a", "b")
+    assert isinstance(pathology.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, pathology.detail)["witness"] = "mutated"
+
+
 def test_source_pathology_rejects_unsupported_detail_values_at_construction() -> None:
     """The semantic pathology waist must not defer arbitrary objects to projection."""
 
@@ -447,6 +478,83 @@ def test_effect_lifecycle_detail_requires_string_keyed_mappings() -> None:
             expires="2021-12-31",
             detail=cast(Any, {"rows": [{1: "not-a-string-key"}]}),
         )
+
+
+
+def test_effect_lifecycle_detail_defaults_are_frozen_dicts() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    instrument = SourceInstrumentRef(instrument_id="2020/1")
+    witness = SourceProvisionRef(instrument=instrument, path=("1",))
+    effect = EffectRef(effect_id="effect:1", source_instrument=instrument)
+    relation = EffectRelation(
+        relation_id="relation:1",
+        kind="extends_effect_expiry",
+        source_provision=witness,
+        target_effect=effect,
+    )
+    event = EffectLifecycleEvent(
+        lifecycle_event_id="lifecycle:1",
+        kind="change_effect_expiry",
+        source_provision=witness,
+        effect=effect,
+        relation=relation,
+        expires="2021-12-31",
+    )
+    assert type(relation.detail) is FrozenDict
+    assert relation.detail == FrozenDict()
+    assert type(event.detail) is FrozenDict
+    assert event.detail == FrozenDict()
+
+
+def test_effect_lifecycle_detail_survives_caller_and_nested_mutation() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    instrument = SourceInstrumentRef(instrument_id="2020/1")
+    witness = SourceProvisionRef(instrument=instrument, path=("1",))
+    effect = EffectRef(effect_id="effect:1", source_instrument=instrument)
+
+    relation_caller: dict[str, object] = {
+        "note": "stale",
+        "tags": ["a"],
+    }
+    relation = EffectRelation(
+        relation_id="relation:1",
+        kind="extends_effect_expiry",
+        source_provision=witness,
+        target_effect=effect,
+        detail=cast(Any, relation_caller),
+    )
+    relation_expected = relation.detail
+    relation_caller["extra"] = "injected"
+    relation_caller["tags"] = ["mutated"]
+    assert relation.detail == relation_expected
+    assert relation.detail["tags"] == ("a",)
+    assert isinstance(relation.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, relation.detail)["note"] = "mutated"
+
+    event_caller: dict[str, object] = {
+        "source_finding": "APPLY.META_REPEAL_EFFECT_RECORDED",
+        "rows": [{"k": "v"}],
+    }
+    event = EffectLifecycleEvent(
+        lifecycle_event_id="lifecycle:1",
+        kind="change_effect_expiry",
+        source_provision=witness,
+        effect=effect,
+        relation=relation,
+        expires="2021-12-31",
+        detail=cast(Any, event_caller),
+    )
+    event_expected = event.detail
+    event_caller["extra"] = "injected"
+    event_caller["rows"] = [{"k": "mutated"}]
+    assert event.detail == event_expected
+    assert event.detail["rows"] == (FrozenDict({"k": "v"}),)
+    assert isinstance(event.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, event.detail)["source_finding"] = "mutated"
 
 
 def test_effect_relation_target_resolution_is_typed_and_endpoint_consistent() -> None:

@@ -202,3 +202,26 @@ def test_agreement_residual_freezes_nested_detail_at_construction() -> None:
     detail["nested"]["labels"].append("mutated")
     residual_detail = cast(Any, residual.detail)
     assert residual_detail["nested"]["labels"] == ("oracle", "replay")
+
+def test_agreement_residual_detail_default_is_frozen_dict() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    residual = _residual()
+    assert type(residual.detail) is FrozenDict
+    assert residual.detail == FrozenDict()
+
+
+def test_agreement_residual_detail_survives_caller_dict_mutation() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    caller_owned: dict[str, object] = {"witnesses": ["oracle"]}
+    residual = replace(_residual(), detail=cast(Any, caller_owned))
+    expected = residual.detail
+    caller_owned["extra"] = "injected"
+    caller_owned["witnesses"] = ["mutated"]
+    assert residual.detail == expected
+    assert residual.detail["witnesses"] == ("oracle",)
+    assert isinstance(residual.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, residual.detail)["witnesses"] = ("mutated",)
+

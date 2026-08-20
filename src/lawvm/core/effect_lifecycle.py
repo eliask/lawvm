@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import OperationSource
 from lawvm.core.statute_validity import expires_on_from_valid_until
@@ -313,7 +313,7 @@ class EffectRelation:
     target_instrument: SourceInstrumentRef | None = None
     source_effect: EffectRef | None = None
     target_resolution: EffectRelationTargetResolution | None = None
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         relation_id = _normalized_source_ref_string(
@@ -392,7 +392,7 @@ class EffectLifecycleEvent:
     executable: bool = True
     intended_lifecycle_kind: EffectLifecycleEventKind | None = None
     intended_relation_kind: EffectRelationKind | None = None
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         lifecycle_event_id = _normalized_source_ref_string(

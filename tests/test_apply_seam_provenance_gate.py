@@ -30,6 +30,8 @@ fires on a not-admitted verdict, stays silent on an admitted one, stays silent
 (and 0-delta) when no resolver is supplied, never leaks into ``findings``, and is
 silent on a skipped op.
 """
+import pytest
+
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     RECOVERED_OP_OBSERVED_FINDING_CODE,
@@ -268,3 +270,34 @@ def test_skipped_op_is_silent() -> None:
         getattr(finding, "kind", None) == RECOVERED_OP_OBSERVED_FINDING_CODE
         for finding in applied.observations
     )
+
+def test_op_acceptance_detail_default_is_frozen_dict() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    acceptance = OpAcceptance(admitted=True)
+    assert type(acceptance.detail) is FrozenDict
+    assert acceptance.detail == FrozenDict()
+
+
+def test_op_acceptance_detail_survives_caller_and_nested_mutation() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    caller_owned: dict[str, object] = {
+        "recovery_surface": "body",
+        "tags": ["heuristic"],
+    }
+    acceptance = OpAcceptance(
+        admitted=False,
+        acceptance_mode="strict",
+        provenance_kind="recovered",
+        detail=caller_owned,  # type: ignore[arg-type]
+    )
+    expected = acceptance.detail
+    caller_owned["extra"] = "injected"
+    caller_owned["tags"] = ["mutated"]
+    assert acceptance.detail == expected
+    assert acceptance.detail["tags"] == ("heuristic",)
+    assert isinstance(acceptance.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        acceptance.detail["recovery_surface"] = "mutated"  # type: ignore[index]
+

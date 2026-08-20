@@ -131,6 +131,7 @@ from lawvm.core.statute_tree_paths import (
 )
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 
 __all__ = [
     "State",
@@ -447,7 +448,15 @@ class OpAcceptance:
     admitted: bool
     acceptance_mode: str = ""
     provenance_kind: str = ""
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.detail, Mapping):
+            raise TypeError("OpAcceptance.detail must be a mapping")
+        for key in self.detail:
+            if not isinstance(key, str):
+                raise TypeError("OpAcceptance.detail keys must be strings")
+        object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
 
 # A provenance resolver answers: under THIS profile's acceptance mode, is the op's
