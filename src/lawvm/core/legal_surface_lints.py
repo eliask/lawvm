@@ -17,7 +17,7 @@ defaults:
 and every lint must carry ``forbidden_overclaims`` naming the conclusions it
 must never be read as making (e.g. "the statute is legally defective").
 """
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 
@@ -75,16 +75,15 @@ class SurfaceLintPassRegistry:
     The pass order is part of the surface-analysis contract, but the registry
     is still a passive collection: it cannot authorize replay or legal state.
     Keeping the collection behind a named carrier avoids exposing a positional
-    tuple of phase-boundary objects while preserving iteration for the existing
-    lint runner and callers.
+    tuple of phase-boundary objects. Iterate ``passes`` and read ``pass_count``
+    instead of protocol ``__iter__`` / ``__len__``.
     """
 
     passes: tuple[SurfaceLintPass, ...]
 
-    def __iter__(self) -> Iterator[SurfaceLintPass]:
-        return iter(self.passes)
-
-    def __len__(self) -> int:
+    @property
+    def pass_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.passes)
 
     def __getitem__(self, index: int) -> SurfaceLintPass:

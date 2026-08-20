@@ -271,7 +271,7 @@ def test_clause_ids_are_unique():
 def test_deferred_and_enforced_partition_the_ledger():
     """Every clause is either enforced (live path) or a deferred finding — no third state."""
     ledger = must_trace_ledger()
-    assert len(ledger.enforced) + len(ledger.deferred) == len(ledger)
+    assert len(ledger.enforced) + len(ledger.deferred) == ledger.clause_count
     # The deferred bucket is exactly the non-enforced kind.
     assert all(c.mapping_kind == "deferred_with_owner" for c in ledger.deferred)
     assert all(c.mapping_kind in ENFORCED_MAPPING_KINDS for c in ledger.enforced)

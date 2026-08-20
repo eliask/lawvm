@@ -250,7 +250,9 @@ class MustTraceLedger:
             "clauses": [c.to_canonical_dict() for c in self.clauses],
         }
 
-    def __len__(self) -> int:
+    @property
+    def clause_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.clauses)
 
 

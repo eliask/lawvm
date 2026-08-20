@@ -202,3 +202,34 @@ def test_payload_elaboration_context_row_anchor_aliases_survive_caller_mutation(
     assert isinstance(ctx.row_anchor_aliases, FrozenDict)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         ctx.row_anchor_aliases["payload"] = "rewritten"
+
+
+def test_replay_lookups_index_maps_survive_caller_mutation() -> None:
+    """ReplayLookups owns its three index maps via MappingProxyType freeze."""
+    unique: dict[tuple[str, str | None], Path] = {
+        ("2", "1"): (("chapter", "1"), ("section", "2")),
+    }
+    chapters: dict[str, frozenset[str]] = {"1": frozenset({"2"})}
+    parts: dict[str, frozenset[str]] = {"A": frozenset({"1"})}
+    lookups = ReplayLookups(
+        snapshot_rev=1,
+        unique_section_paths=unique,
+        chapter_members=chapters,
+        part_members=parts,
+        all_section_labels=frozenset({"2"}),
+    )
+    unique[("3", None)] = (("section", "3"),)
+    chapters["1"] = frozenset({"2", "3"})
+    parts["A"] = frozenset({"1", "2"})
+    assert lookups.unique_section_paths == {
+        ("2", "1"): (("chapter", "1"), ("section", "2")),
+    }
+    assert lookups.chapter_members == {"1": frozenset({"2"})}
+    assert lookups.part_members == {"A": frozenset({"1"})}
+    with pytest.raises(TypeError):
+        lookups.unique_section_paths[("9", None)] = (("section", "9"),)  # type: ignore[index]
+    with pytest.raises(TypeError):
+        lookups.chapter_members["1"] = frozenset({"x"})  # type: ignore[index]
+    with pytest.raises(TypeError):
+        lookups.part_members["A"] = frozenset({"x"})  # type: ignore[index]
+

@@ -73,7 +73,7 @@ def _base_tree_with_part5() -> IRNode:
 def test_universe_from_tree_enumerates_section_units() -> None:
     base = _base_tree_with_part5()
     uni = universe_from_tree(base, work_id="1929/234", pit_date="2026-06-23")
-    assert len(uni) == 6
+    assert uni.unit_count == 6
     assert set(uni.expected_units) == {
         "sec_108",
         "sec_109",

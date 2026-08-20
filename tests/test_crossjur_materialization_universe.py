@@ -252,11 +252,13 @@ def test_real_ee_replay_self_check_is_total() -> None:
         domain="ee.materialization_universe.section.v0",
     )
     # The Ehitisregister act materializes a known multi-section universe.
-    assert len(uni) >= 20, f"expected a real multi-section EE universe, got {len(uni)}"
+    assert uni.unit_count >= 20, (
+        f"expected a real multi-section EE universe, got {uni.unit_count}"
+    )
     res = check_materialization_totality(uni, body)
     assert res.verdict is MaterializationTotalityVerdict.TOTAL
     assert res.violation_count == 0
-    assert res.present_count == len(uni)
+    assert res.present_count == uni.unit_count
     assert all(
         d == UnitDisposition.PRESENT.value for d in res.dispositions.values()
     )

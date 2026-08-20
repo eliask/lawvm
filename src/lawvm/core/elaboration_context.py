@@ -33,6 +33,7 @@ the preferred public/reporting API surface.
 """
 
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 from collections.abc import Callable, Mapping, Sequence
 
@@ -225,18 +226,35 @@ class ReplayLookups:
     snapshot_rev: int
 
     # (target_norm, target_chapter) → node path
-    unique_section_paths: dict[tuple[str, str | None], Path]
+    unique_section_paths: Mapping[tuple[str, str | None], Path]
 
     # chapter label → frozenset of member section labels
-    chapter_members: dict[str, frozenset[str]]
+    chapter_members: Mapping[str, frozenset[str]]
 
     # part label → frozenset of member chapter labels
-    part_members: dict[str, frozenset[str]]
+    part_members: Mapping[str, frozenset[str]]
 
     # all section labels in the tree (for existence checks)
     all_section_labels: frozenset[str]
 
     def __post_init__(self) -> None:
+        # Named freeze owner for the three global index maps: copy then seal
+        # via MappingProxyType so callers cannot alias-mutate the snapshot.
+        object.__setattr__(
+            self,
+            "unique_section_paths",
+            MappingProxyType(dict(self.unique_section_paths)),
+        )
+        object.__setattr__(
+            self,
+            "chapter_members",
+            MappingProxyType(dict(self.chapter_members)),
+        )
+        object.__setattr__(
+            self,
+            "part_members",
+            MappingProxyType(dict(self.part_members)),
+        )
         for (section_label, _chapter_label), path in self.unique_section_paths.items():
             if not path or path[-1][0] != IRNodeKind.SECTION.value:
                 raise ValueError("ReplayLookups.unique_section_paths must point to section paths")

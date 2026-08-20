@@ -4161,7 +4161,7 @@ def test_replay_xml_surfaces_migration_events_for_renumbered_statute() -> None:
 
     assert replay.migration_events
     assert any(event.kind == "renumber" for event in replay.migration_events)
-    assert len(replay.identity_ledger) == len(replay.migration_events)
+    assert replay.identity_ledger.event_count == len(replay.migration_events)
     intrinsic_residuals = replay.identity_ledger.intrinsic_identity_residuals
     assert len(intrinsic_residuals) == len(replay.migration_events)
     assert all(
@@ -8739,7 +8739,7 @@ def test_build_replay_products_carries_migration_events() -> None:
     )
 
     assert products.migration_events == (migration_event,)
-    assert len(products.identity_ledger) == 1
+    assert products.identity_ledger.event_count == 1
     resolved = products.identity_ledger.current_address(
         LegalAddress(path=(("section", "1"),)),
         as_of_date="2021-01-01",

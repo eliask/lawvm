@@ -209,7 +209,9 @@ class ClaimSurfaceManifest:
             "claims": [claim.to_canonical_dict() for claim in self.claims],
         }
 
-    def __len__(self) -> int:
+    @property
+    def claim_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.claims)
 
 

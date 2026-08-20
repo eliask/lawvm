@@ -224,7 +224,9 @@ class IdentityLedger:
     def from_events(cls, events: Iterable[MigrationEvent]) -> IdentityLedger:
         return cls(events=tuple(events))
 
-    def __len__(self) -> int:
+    @property
+    def event_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.events)
 
     def has_events(self) -> bool:

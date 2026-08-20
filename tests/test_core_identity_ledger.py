@@ -41,7 +41,7 @@ def test_identity_ledger_from_events_is_immutable_snapshot() -> None:
         source_statute="2020/100",
     )
     identity = identity_ledger_from_migration_ledger(ledger)
-    assert len(identity) == 1
+    assert identity.event_count == 1
     assert identity.events[0].kind == "renumber"
 
 

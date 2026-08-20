@@ -176,7 +176,7 @@ def test_empty_manifest_has_a_valid_root():
     empty = ClaimSurfaceManifest(())
     assert isinstance(empty.manifest_root, str)
     assert empty.manifest_root.startswith("sha256:")
-    assert len(empty) == 0
+    assert empty.claim_count == 0
 
 
 # --------------------------------------------------------------------------- #

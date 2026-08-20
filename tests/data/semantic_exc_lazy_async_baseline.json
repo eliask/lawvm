@@ -4,7 +4,6 @@
     "src/lawvm/core/apply_seam.py:692:exc_production_assert:assert",
     "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception",
     "src/lawvm/core/ir_helpers.py:139:lazy_contextmanager_yield:structural_subtree_hash_cache_scope",
-    "src/lawvm/core/legal_surface_lints.py:85:lazy_return_iterator:__iter__->iter",
     "src/lawvm/core/named_swallow.py:282:lazy_contextmanager_yield:named_swallow",
     "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception",
     "src/lawvm/core/regex_safety.py:698:lazy_return_iterator:finditer->iter",
@@ -19,14 +18,13 @@
   "schema_version": 2,
   "site_notes": {
     "src/lawvm/core/apply_seam.py:692:exc_production_assert:assert": "Banked PY-402 production assert; replace with explicit validation, typed residual, or invariant exception (behavior must match python -O).",
-    "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception": "Census completeness owner: resolve_matched is caller-supplied; broad handler must catch arbitrary resolver failures and emit typed Unresolved(CENSUS_INCOMPLETE) without dropping units.",
+    "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception": "Census completeness owner: broad handler emits typed Unresolved(CENSUS_INCOMPLETE) \u2014 keep witness visible.",
     "src/lawvm/core/ir_helpers.py:139:lazy_contextmanager_yield:structural_subtree_hash_cache_scope": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
-    "src/lawvm/core/legal_surface_lints.py:85:lazy_return_iterator:__iter__->iter": "Inert deep-ownership __iter__ over an already-closed tuple (also capability-banked); keep as protocol sugar, not a semantic population stream (Packet1 #9).",
     "src/lawvm/core/named_swallow.py:282:lazy_contextmanager_yield:named_swallow": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
-    "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception": "Intentional owned fail-loud primitive (AGENTS.md §1.10): broad handler emits typed Finding; narrowing would break the swallow contract.",
-    "src/lawvm/core/regex_safety.py:698:lazy_return_iterator:finditer->iter": "Operational empty-iterator fast path when prefilter rejects; not a semantic population API — keep bounded to ClassifierRegex (Packet1 #9).",
-    "src/lawvm/core/regex_safety.py:699:lazy_return_iterator:finditer->finditer": "Operational re.Match iterator from ClassifierRegex.finditer; streaming stays inside the regex-safety boundary, not a semantic waist population (Packet1 #9).",
+    "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception": "Owned fail-loud primitive: broad handler emits typed Finding; migrate callers to narrow handlers where possible.",
+    "src/lawvm/core/regex_safety.py:698:lazy_return_iterator:finditer->iter": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (Packet1 #9).",
+    "src/lawvm/core/regex_safety.py:699:lazy_return_iterator:finditer->finditer": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (Packet1 #9).",
     "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
-    "src/lawvm/core/tree_ops.py:111:lazy_return_iterator:__iter__->iter": "Legacy tuple-compatible DefaultLabelSortKey.__iter__; population is the already-materialized 3-tuple view (also capability-banked) (Packet1 #9)."
+    "src/lawvm/core/tree_ops.py:111:lazy_return_iterator:__iter__->iter": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (Packet1 #9)."
   }
 }

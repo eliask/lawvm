@@ -1,32 +1,21 @@
 {
   "_doc": "Deep-ownership declining baseline for src/lawvm/core @dataclass carriers. site_ids may only shrink. Regenerate: uv run python tests/test_deep_ownership_ratchet.py --update-baseline",
   "scan_root": "src/lawvm/core",
-  "total_sites": 36,
+  "total_sites": 23,
   "by_category": {
-    "inert_protocol_dunder": 12,
-    "mutable_nested_field_type": 24
+    "inert_protocol_dunder": 2,
+    "mutable_nested_field_type": 21
   },
   "site_ids": [
     "core.akn_projection:AknProjectionResult.xml:mutable_field_type",
-    "core.claim_surface_manifest:ClaimSurfaceManifest:__len__",
-    "core.elaboration_context:ReplayLookups.chapter_members:mutable_field_type",
-    "core.elaboration_context:ReplayLookups.part_members:mutable_field_type",
-    "core.elaboration_context:ReplayLookups.unique_section_paths:mutable_field_type",
-    "core.identity_ledger:IdentityLedger:__len__",
-    "core.invariant_generator:GenerationResult:__len__",
-    "core.invariant_spec:InvariantSet:__len__",
     "core.legal_surface_assembler:_MintedSeeds.diagnostics:mutable_field_type",
     "core.legal_surface_assembler:_MintedSeeds.local_index:mutable_field_type",
     "core.legal_surface_assembler:_MintedSeeds.nodes:mutable_field_type",
     "core.legal_surface_lens:SourceSurfaceUnit.source_bytes:mutable_field_type",
-    "core.legal_surface_lints:SurfaceLintPassRegistry:__iter__",
-    "core.legal_surface_lints:SurfaceLintPassRegistry:__len__",
     "core.manual_claims.proposal_backend:ClaimSchema.json_schema_dict:mutable_field_type",
     "core.manual_claims.proposal_backend:QuotedSource.cited_span_bytes:mutable_field_type",
     "core.manual_claims.source_provider:FetchedSource.bytes_:mutable_field_type",
     "core.manual_claims.source_provider:MockSourceProvider.canned_bytes:mutable_field_type",
-    "core.materialization_universe:UniverseSpec:__len__",
-    "core.must_trace:MustTraceLedger:__len__",
     "core.operation_calculus:OccurrenceIdentityBody.predecessor:mutable_field_type",
     "core.performance_dossier:DossierPart.payload:mutable_field_type",
     "core.provenance_graph:Signature.signature_bytes:mutable_field_type",
@@ -39,8 +28,6 @@
     "core.timeline_materialization:_SparseOverlayChildSelection.unique:mutable_field_type",
     "core.timeline_materialization:_SparseOverlayUnlabeledSelection.ambiguous:mutable_field_type",
     "core.timeline_materialization:_SparseOverlayUnlabeledSelection.unique:mutable_field_type",
-    "core.token_tape:AnnotatedTokenView:__len__",
-    "core.token_tape:TokenTape:__len__",
     "core.tree_ops:DefaultLabelSortKey:__iter__",
     "core.tree_ops:DefaultLabelSortKey:__len__"
   ]

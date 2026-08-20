@@ -248,7 +248,9 @@ class GenerationResult:
             },
         )
 
-    def __len__(self) -> int:
+    @property
+    def obligation_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.obligations)
 
 

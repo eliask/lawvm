@@ -240,7 +240,9 @@ class UniverseSpec:
         """
         return map_root(self.domain, dict(self.expected_units))
 
-    def __len__(self) -> int:
+    @property
+    def unit_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.expected_units)
 
 

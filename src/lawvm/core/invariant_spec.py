@@ -269,7 +269,9 @@ class InvariantSet:
             "invariants": [inv.to_canonical_dict() for inv in self.invariants],
         }
 
-    def __len__(self) -> int:
+    @property
+    def invariant_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.invariants)
 
 

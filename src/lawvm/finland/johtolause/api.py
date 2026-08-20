@@ -1014,7 +1014,7 @@ def _build_finland_clause_phase_surface(
             detail={
                 "token_tape_schema": token_tape.tape_schema,
                 "token_tape_source_hash": token_tape.source_hash,
-                "token_tape_lexeme_count": len(token_tape),
+                "token_tape_lexeme_count": token_tape.lexeme_count,
                 "raw_token_count": raw_token_count,
                 "source_length": len(text),
             },

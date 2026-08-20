@@ -125,7 +125,9 @@ class TokenTape:
             raise ValueError("TokenTape.lexemes must contain TokenLexeme objects")
         object.__setattr__(self, "lexemes", lexemes)
 
-    def __len__(self) -> int:
+    @property
+    def lexeme_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.lexemes)
 
     def to_dict(self) -> TokenTapeWire:
@@ -206,7 +208,7 @@ class AnnotatedTokenView:
         for index in visible_indices:
             if type(index) is not int:
                 raise ValueError("AnnotatedTokenView.visible_indices must contain integers")
-            if index < 0 or index >= len(self.tape):
+            if index < 0 or index >= self.tape.lexeme_count:
                 raise ValueError("AnnotatedTokenView.visible_indices must reference tape lexemes")
         object.__setattr__(self, "visible_indices", visible_indices)
         object.__setattr__(
@@ -215,7 +217,9 @@ class AnnotatedTokenView:
             _required_string("AnnotatedTokenView.view_schema", self.view_schema),
         )
 
-    def __len__(self) -> int:
+    @property
+    def visible_count(self) -> int:
+        """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.visible_indices)
 
     def structural_view(self) -> tuple[TokenLexeme, ...]:
