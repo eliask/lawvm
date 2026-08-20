@@ -1689,6 +1689,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Packet1 #2: shrink-only banked @property on frozen dataclass carriers;
         # hard-zero cached_property + custom __get__/__set__/__delete__.
         "test_descriptor_property_inertness_ratchet.py",
+        # Packet1 #10: lxml confined to named xml_parse/akn_projection boundary
+        # modules; pyarrow/ortools hard-zero in core+substrate.
+        "test_third_party_object_protocols_ratchet.py",
         "test_python_profile_assignment_ratchet.py",
         "test_core_ambient_effects_ratchet.py",
         "test_icontract_curtain_ratchet.py",
@@ -2915,6 +2918,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/semantic_exc_lazy_async_baseline.json": ("core_discipline_gates",),
     "tests/test_core_exc_lazy_async_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_exc_lazy_async.py": ("core_discipline_gates",),
+    "scripts/inventory_third_party_object_protocols.py": ("core_discipline_gates",),
+    "tests/data/third_party_object_protocols_baseline.json": (
+        "core_discipline_gates",
+    ),
+    "tests/test_third_party_object_protocols_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_exception_doctrine.py": ("core_discipline_gates",),
     "scripts/inventory_frozen_carrier_successors.py": ("core_discipline_gates",),
     "tests/test_frozen_carrier_replace_successor.py": ("core_discipline_gates",),

@@ -1,0 +1,55 @@
+{
+  "_doc": "Shrink-only banked lxml boundary sites in semantic-profile core+substrate (PY-703 / PY-711 / Packet1 #10). Allowlisted modules: xml_parse.py (corpus XML ingress) and akn_projection.py (AKN wire projection egress). Hard-zero: lxml outside allowlist; pyarrow / ortools anywhere in the cone; parse_failure / unknown_kind. Regenerate with `uv run python scripts/inventory_third_party_object_protocols.py --update-baseline` after paying down sites. Does not authorize replay or claim frontend third-party containment.",
+  "banked_sites": [
+    "src/lawvm/core/akn_projection.py:20:tp_lxml_import:lxml.etree",
+    "src/lawvm/core/akn_projection.py:342:tp_lxml_element_annotation:return:build_root:etree._Element",
+    "src/lawvm/core/akn_projection.py:367:tp_lxml_element_annotation:arg:act:etree._Element",
+    "src/lawvm/core/akn_projection.py:367:tp_lxml_element_annotation:return:_build_meta:etree._Element",
+    "src/lawvm/core/akn_projection.py:462:tp_lxml_element_annotation:arg:projection:etree._Element",
+    "src/lawvm/core/akn_projection.py:476:tp_lxml_element_annotation:arg:act:etree._Element",
+    "src/lawvm/core/akn_projection.py:508:tp_lxml_element_annotation:arg:parent:etree._Element",
+    "src/lawvm/core/akn_projection.py:521:tp_lxml_element_annotation:arg:parent:etree._Element",
+    "src/lawvm/core/akn_projection.py:533:tp_lxml_element_annotation:arg:parent:etree._Element",
+    "src/lawvm/core/akn_projection.py:533:tp_lxml_element_annotation:return:_emit_node:etree._Element | None",
+    "src/lawvm/core/akn_projection.py:612:tp_lxml_element_annotation:arg:parent:etree._Element",
+    "src/lawvm/core/akn_projection.py:635:tp_lxml_element_annotation:arg:parent:etree._Element",
+    "src/lawvm/core/akn_projection.py:635:tp_lxml_element_annotation:return:_emit_text_block:etree._Element",
+    "src/lawvm/core/akn_projection.py:643:tp_lxml_element_annotation:arg:element:etree._Element",
+    "src/lawvm/core/akn_projection.py:678:tp_lxml_element_annotation:arg:parent:etree._Element",
+    "src/lawvm/core/akn_projection.py:710:tp_lxml_element_annotation:arg:element:etree._Element",
+    "src/lawvm/core/xml_parse.py:37:tp_lxml_import:lxml:etree",
+    "src/lawvm/core/xml_parse.py:65:tp_lxml_element_annotation:field:root:etree._Element",
+    "src/lawvm/core/xml_parse.py:93:tp_lxml_element_annotation:return:parse_corpus_xml:etree._Element"
+  ],
+  "kind_counts": {
+    "tp_lxml_element_annotation": 17,
+    "tp_lxml_import": 2
+  },
+  "lxml_boundary_modules": [
+    "src/lawvm/core/akn_projection.py",
+    "src/lawvm/core/xml_parse.py"
+  ],
+  "schema_id": "lawvm.third_party_object_protocols",
+  "schema_version": 1,
+  "site_notes": {
+    "src/lawvm/core/akn_projection.py:20:tp_lxml_import:lxml.etree": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:342:tp_lxml_element_annotation:return:build_root:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:367:tp_lxml_element_annotation:arg:act:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:367:tp_lxml_element_annotation:return:_build_meta:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:462:tp_lxml_element_annotation:arg:projection:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:476:tp_lxml_element_annotation:arg:act:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:508:tp_lxml_element_annotation:arg:parent:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:521:tp_lxml_element_annotation:arg:parent:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:533:tp_lxml_element_annotation:arg:parent:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:533:tp_lxml_element_annotation:return:_emit_node:etree._Element | None": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:612:tp_lxml_element_annotation:arg:parent:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:635:tp_lxml_element_annotation:arg:parent:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:635:tp_lxml_element_annotation:return:_emit_text_block:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:643:tp_lxml_element_annotation:arg:element:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:678:tp_lxml_element_annotation:arg:parent:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/akn_projection.py:710:tp_lxml_element_annotation:arg:element:etree._Element": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
+    "src/lawvm/core/xml_parse.py:37:tp_lxml_import:lxml:etree": "Named corpus-XML ingress (PY-703): lxml stays inside the hardened parse boundary; RecoveredCorpusMarkup carries a boundary Element, not legal identity.",
+    "src/lawvm/core/xml_parse.py:65:tp_lxml_element_annotation:field:root:etree._Element": "Named corpus-XML ingress (PY-703): lxml stays inside the hardened parse boundary; RecoveredCorpusMarkup carries a boundary Element, not legal identity.",
+    "src/lawvm/core/xml_parse.py:93:tp_lxml_element_annotation:return:parse_corpus_xml:etree._Element": "Named corpus-XML ingress (PY-703): lxml stays inside the hardened parse boundary; RecoveredCorpusMarkup carries a boundary Element, not legal identity."
+  }
+}

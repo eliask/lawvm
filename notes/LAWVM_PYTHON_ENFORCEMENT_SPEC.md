@@ -289,6 +289,15 @@ Gate retained/hash-bearing/public boundaries for:
 Private tooling JSON and report-only measurements are classified separately;
 the strict gate applies at named trust boundaries.
 
+Third-party object protocols (Packet1 #10 / PY-703 / PY-711): shrink-only bank
+in ``tests/data/third_party_object_protocols_baseline.json`` via
+``scripts/inventory_third_party_object_protocols.py`` (core+substrate). Day-one
+lxml allowlist is ``xml_parse.py`` (ingress) and ``akn_projection.py``
+(projection egress); ``etree._Element`` annotations outside that allowlist,
+and any ``pyarrow`` / ``ortools`` import or annotation in the cone, are
+hard-zero. Inventory of leakage — not a ban on boundary use. Frontend
+containment remains a follow-up.
+
 ### 4.7 Resource and concurrency
 
 Runtime tests cover:
