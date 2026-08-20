@@ -66,6 +66,17 @@ from collections.abc import Mapping
 _CANDIDATE_FIELD_INVALID_ACTUAL = "invalid_candidate_field_runtime_type"
 _UNEXPECTED_RUNTIME_TYPE = "unexpected_runtime_type"
 
+# Hostile-input reconstruction boundary: dataclass field reads and constructor
+# normalization may touch caller-owned values with raising protocols.
+_CARRIER_RECONSTRUCTION_FAILURES: tuple[type[BaseException], ...] = (
+    AttributeError,
+    KeyError,
+    RecursionError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+)
+
 T = TypeVar("T")
 
 _CarrierInstance = (
@@ -1828,7 +1839,7 @@ def _normalized_carrier_mismatch(path: str, value: _CarrierInstance, carrier_typ
     # Named hostile-field boundary: constructors may touch caller-owned values
     # (including their string/iteration protocols). No such exception may cross
     # the promotion waist as an untyped failure.
-    except Exception:  # lawvm-failloud: constructor failure becomes a typed first-link carrier rejection
+    except _CARRIER_RECONSTRUCTION_FAILURES:  # lawvm-failloud: constructor failure becomes a typed first-link carrier rejection
         return path, "constructor_normalized_carrier", "constructor_rejected_input"
     rebuilt_map = _dataclass_init_field_map(rebuilt)
     for field_name in init_field_names:
@@ -2509,7 +2520,7 @@ def validate_first_link_bindings(
     # exception. Static diagnostics deliberately do not render the exception.
     try:
         return _validate_first_link_bindings_unchecked(dossier)
-    except Exception:  # lawvm-failloud: malformed exact dossier becomes CARRIER_FIELD_INVALID
+    except _CARRIER_RECONSTRUCTION_FAILURES:  # lawvm-failloud: malformed exact dossier becomes CARRIER_FIELD_INVALID
         return _first_link_rejection(
             PermitMintRejectionCode.CARRIER_FIELD_INVALID,
             "first-link carrier graph could not be structurally validated",

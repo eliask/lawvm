@@ -4,7 +4,7 @@ from enum import StrEnum
 
 from typing import TypeVar
 
-from .dossier import PromotionDossier, validate_first_link_bindings
+from .dossier import PromotionDossier, validate_first_link_bindings, _CARRIER_RECONSTRUCTION_FAILURES
 from .evidence import AdjudicationDecision, AuthorizationAssessment, DryRunTransitionProof
 from .hashing import (
     JsonValue,
@@ -345,7 +345,7 @@ def mint_execution_permit(
             expires_at=expires_at,
             consumption_semantics=consumption_semantics,
         )
-    except Exception:  # lawvm-failloud: malformed public dossier becomes CARRIER_FIELD_INVALID
+    except _CARRIER_RECONSTRUCTION_FAILURES:  # lawvm-failloud: malformed public dossier becomes CARRIER_FIELD_INVALID
         # Named malformed-carrier boundary: an exact carrier can be corrupted
         # after construction. Never render the exception or hostile field.
         return _rejected(
@@ -630,7 +630,7 @@ def _mint_execution_permit_unchecked(
             residual_dispositions=dossier.residual_dispositions,
             allowed_adjudication_statuses=dossier.allowed_adjudication_statuses,
         )
-    except Exception:  # lawvm-failloud: dossier reconstruction failure becomes CARRIER_FIELD_INVALID
+    except _CARRIER_RECONSTRUCTION_FAILURES:  # lawvm-failloud: dossier reconstruction failure becomes CARRIER_FIELD_INVALID
         return _rejected(
             PermitMintRejectionCode.CARRIER_FIELD_INVALID,
             "promotion dossier field does not satisfy its constructor contract",
@@ -729,7 +729,7 @@ def _mint_execution_permit_unchecked(
             finding_ids=decision.finding_ids,
             dependency_heads=decision.dependency_heads,
         )
-    except Exception:  # lawvm-failloud: downstream reconstruction failure becomes CARRIER_FIELD_INVALID
+    except _CARRIER_RECONSTRUCTION_FAILURES:  # lawvm-failloud: downstream reconstruction failure becomes CARRIER_FIELD_INVALID
         return _rejected(
             PermitMintRejectionCode.CARRIER_FIELD_INVALID,
             "downstream carrier field does not satisfy its constructor contract",

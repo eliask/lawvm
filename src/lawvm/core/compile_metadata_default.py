@@ -220,7 +220,13 @@ def _default_evidence_policy(
             from lawvm.core.evidence_policy import registry_from_dict
             data = json.loads(policy_path.read_text(encoding="utf-8"))
             return registry_from_dict(data)
-        except Exception as exc:  # noqa: BLE001 — fail-loud owned swallow
+        except (
+            OSError,
+            UnicodeError,
+            ValueError,
+            TypeError,
+            KeyError,
+        ) as exc:
             # AGENTS.md §1.10: emit a distinct named diagnostic with the
             # offending snippet. We raise (no findings sink is available at
             # this stage of CompileMetadata construction) — the caller can
@@ -288,7 +294,12 @@ def _discover_graph_hash(
                 raise ValueError(
                     f"snapshot file {snapshot_path} missing snapshot_hash"
                 )
-            except Exception as exc:  # noqa: BLE001 — fail-loud owned swallow
+            except (
+                OSError,
+                UnicodeError,
+                ValueError,
+                TypeError,
+            ) as exc:
                 file_bytes = candidates[0].read_bytes()
                 raise GraphSnapshotHashReadFailure(
                     path=str(candidates[0]),

@@ -3,16 +3,9 @@
   "banked_sites": [
     "src/lawvm/core/apply_seam.py:692:exc_production_assert:assert",
     "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception",
-    "src/lawvm/core/compile_metadata_default.py:223:exc_broad_handler:Exception",
-    "src/lawvm/core/compile_metadata_default.py:291:exc_broad_handler:Exception",
     "src/lawvm/core/ir_helpers.py:139:lazy_contextmanager_yield:structural_subtree_hash_cache_scope",
     "src/lawvm/core/named_swallow.py:282:lazy_contextmanager_yield:named_swallow",
     "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception",
-    "src/lawvm/core/promotion_chain_carriers/dossier.py:1831:exc_broad_handler:Exception",
-    "src/lawvm/core/promotion_chain_carriers/dossier.py:2512:exc_broad_handler:Exception",
-    "src/lawvm/core/promotion_chain_carriers/mint.py:348:exc_broad_handler:Exception",
-    "src/lawvm/core/promotion_chain_carriers/mint.py:633:exc_broad_handler:Exception",
-    "src/lawvm/core/promotion_chain_carriers/mint.py:732:exc_broad_handler:Exception",
     "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock"
   ],
   "scan_roots": [
@@ -22,17 +15,10 @@
   "schema_version": 1,
   "site_notes": {
     "src/lawvm/core/apply_seam.py:692:exc_production_assert:assert": "Banked PY-402 production assert; replace with explicit validation, typed residual, or invariant exception (behavior must match python -O).",
-    "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception": "Census completeness owner: broad handler emits typed Unresolved(CENSUS_INCOMPLETE) \u2014 keep witness visible.",
-    "src/lawvm/core/compile_metadata_default.py:223:exc_broad_handler:Exception": "Fail-loud metadata diagnostic owner; broad handler converts to typed compile metadata failure \u2014 replace with narrow types.",
-    "src/lawvm/core/compile_metadata_default.py:291:exc_broad_handler:Exception": "Fail-loud metadata diagnostic owner; broad handler converts to typed compile metadata failure \u2014 replace with narrow types.",
+    "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception": "Census completeness owner: resolve_matched is caller-supplied; broad handler must catch arbitrary resolver failures and emit typed Unresolved(CENSUS_INCOMPLETE) without dropping units.",
     "src/lawvm/core/ir_helpers.py:139:lazy_contextmanager_yield:structural_subtree_hash_cache_scope": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
     "src/lawvm/core/named_swallow.py:282:lazy_contextmanager_yield:named_swallow": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
-    "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception": "Owned fail-loud primitive: broad handler emits typed Finding; migrate callers to narrow handlers where possible.",
-    "src/lawvm/core/promotion_chain_carriers/dossier.py:1831:exc_broad_handler:Exception": "Carrier reconstruction boundary: broad handler becomes typed CARRIER_FIELD_INVALID \u2014 narrow to exact constructor failures.",
-    "src/lawvm/core/promotion_chain_carriers/dossier.py:2512:exc_broad_handler:Exception": "Carrier reconstruction boundary: broad handler becomes typed CARRIER_FIELD_INVALID \u2014 narrow to exact constructor failures.",
-    "src/lawvm/core/promotion_chain_carriers/mint.py:348:exc_broad_handler:Exception": "Carrier reconstruction boundary: broad handler becomes typed CARRIER_FIELD_INVALID \u2014 narrow to exact constructor failures.",
-    "src/lawvm/core/promotion_chain_carriers/mint.py:633:exc_broad_handler:Exception": "Carrier reconstruction boundary: broad handler becomes typed CARRIER_FIELD_INVALID \u2014 narrow to exact constructor failures.",
-    "src/lawvm/core/promotion_chain_carriers/mint.py:732:exc_broad_handler:Exception": "Carrier reconstruction boundary: broad handler becomes typed CARRIER_FIELD_INVALID \u2014 narrow to exact constructor failures.",
+    "src/lawvm/core/named_swallow.py:346:exc_broad_handler:Exception": "Intentional owned fail-loud primitive (AGENTS.md \u00a71.10): broad handler emits typed Finding; narrowing would break the swallow contract.",
     "src/lawvm/core/stage_artifact_store.py:347:lazy_contextmanager_yield:_publication_lock": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic."
   }
 }
