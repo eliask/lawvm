@@ -1684,6 +1684,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_icontract_curtain_ratchet.py",
         "test_core_exc_lazy_async_ratchet.py",
         "test_python_capability_gates_ratchet.py",
+        "test_semantic_effect_audit_harness.py",
         "test_strict_profile_registry.py",
     ),
     "core_ir_contracts": (
@@ -2882,8 +2883,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_core_exc_lazy_async_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_exc_lazy_async.py": ("core_discipline_gates",),
     "scripts/inventory_python_capability_gates.py": ("core_discipline_gates",),
+    "scripts/inventory_semantic_effect_audit.py": ("core_discipline_gates",),
     "tests/data/python_capability_gates_baseline.json": ("core_discipline_gates",),
     "tests/test_python_capability_gates_ratchet.py": ("core_discipline_gates",),
+    "tests/test_semantic_effect_audit_harness.py": ("core_discipline_gates",),
     # Ladder step 3 core discipline ratchets — explicit affected-path ownership so
     # edits to the gate or its baseline cannot map to misc.
     "tests/test_core_reflection_ratchet.py": ("core_discipline_gates",),
@@ -3638,6 +3641,12 @@ TOP_LEVEL_DOCUMENTATION_PATHS = frozenset({
 
 ALL_SHARDS = ("all",)
 
+# Root-level test files whose shard owner is fixed despite broader glob overlap
+# (e.g. ``test_semantic_*.py`` in ``core_surface_semantic``).
+TEST_SHARD_OWNER_OVERRIDES: dict[str, str] = {
+    "test_semantic_effect_audit_harness.py": "core_discipline_gates",
+}
+
 
 def _all_test_files() -> list[str]:
     flat = sorted(path.name for path in TEST_DIR.glob("test_*.py"))
@@ -3660,6 +3669,9 @@ def _matches(patterns: tuple[str, ...], filename: str) -> bool:
 
 
 def explicit_matches(filename: str) -> list[str]:
+    override = TEST_SHARD_OWNER_OVERRIDES.get(filename)
+    if override is not None:
+        return [override]
     return [
         shard
         for shard, patterns in SHARD_PATTERNS.items()
