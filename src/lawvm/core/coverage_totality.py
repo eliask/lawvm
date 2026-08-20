@@ -227,7 +227,7 @@ def _claim_reference_is_accounted(
     return len(unit_id.split("_")) == 2 and unit_id in label_only_keys
 
 
-def _format_address(target: object) -> str:
+def _format_address(target: Any) -> str:
     """Best-effort human-readable target string for the observation surface.
 
     Claims carry an opaque ``target`` (a ``LegalAddress``, an op, or a frontend

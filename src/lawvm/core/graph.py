@@ -19,8 +19,8 @@ construction policy are intentionally outside this module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol, TypedDict
-from collections.abc import Sequence
+from typing import Any, NamedTuple, Protocol, TypedDict
+from collections.abc import Sequence, Mapping
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, BranchLifecycleEvent, LegalBranch
@@ -453,7 +453,7 @@ class CorpusGraph:
                 "selection_status": selection_status,
             })
 
-        def _row_count(row: dict[str, object]) -> int:
+        def _row_count(row: Mapping[str, Any]) -> int:
             value = row.get("count")
             if isinstance(value, int):
                 return value
@@ -461,8 +461,15 @@ class CorpusGraph:
                 return int(value)
             return 0
 
-        def _breakage_sort_key(row: dict[str, object]) -> tuple[str, str, str, int, str]:
-            return (
+        class _BreakageSortKey(NamedTuple):
+            citing_statute: str
+            citing_section: str
+            target_section: str
+            count: int
+            active_at_date: str
+
+        def _breakage_sort_key(row: Mapping[str, Any]) -> _BreakageSortKey:
+            return _BreakageSortKey(
                 str(row.get("citing_statute") or ""),
                 str(row.get("citing_section") or ""),
                 str(row.get("target_section") or ""),

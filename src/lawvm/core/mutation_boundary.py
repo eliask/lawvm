@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import TypeAlias, cast
+from typing import TypeAlias, cast, Any
 from collections.abc import Callable, Iterable, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -70,7 +70,7 @@ class TreePathPrefixProjection:
 
 
 def _exact_tree_path_issues(
-    path: object,
+    path: Any,
     *,
     field_name: str,
 ) -> tuple[str, ...]:

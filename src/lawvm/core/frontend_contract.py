@@ -537,7 +537,7 @@ class CapabilityProfileRegistry:
             )
 
 
-def _capability_text(value: object, field_name: str) -> str:
+def _capability_text(value: Any, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise CapabilityRegistryError(
             f"{field_name} must be non-empty canonical NFC text"
@@ -548,7 +548,7 @@ def _capability_text(value: object, field_name: str) -> str:
 
 
 def _capability_text_tuple(
-    values: object, field_name: str, *, required: bool = False
+    values: Any, field_name: str, *, required: bool = False
 ) -> tuple[str, ...]:
     if type(values) is not tuple:
         raise CapabilityRegistryError(f"{field_name} must be an exact tuple")
@@ -563,7 +563,7 @@ def _capability_text_tuple(
     return normalized
 
 
-def _capability_hash(value: object, field_name: str) -> str:
+def _capability_hash(value: Any, field_name: str) -> str:
     text = _capability_text(value, field_name)
     if len(text) != 71 or not text.startswith("sha256:"):
         raise CapabilityRegistryError(f"{field_name} must be a sha256 content hash")
@@ -576,7 +576,7 @@ def _capability_hash(value: object, field_name: str) -> str:
     return text
 
 
-def _capability_date(value: object, field_name: str) -> str:
+def _capability_date(value: Any, field_name: str) -> str:
     text = _capability_text(value, field_name)
     try:
         parsed = date.fromisoformat(text)
@@ -986,7 +986,7 @@ def frontend_capability_matrix_evidence_report(
     )
 
 
-def _frontend_capability_row(data: Mapping[str, Any]) -> dict[str, Any]:
+def _frontend_capability_row(data: Mapping[str, Any]) -> Mapping[str, Any]:
     supported_waists = tuple(
         field_name
         for field_name in (
@@ -1147,7 +1147,7 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     return counts
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

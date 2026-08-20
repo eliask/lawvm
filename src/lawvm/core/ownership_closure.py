@@ -163,7 +163,7 @@ def ownership_closure_evidence_report(
     )
 
 
-def _ownership_closure_report_row(certificate: OwnershipClosureCoverage) -> dict[str, Any]:
+def _ownership_closure_report_row(certificate: OwnershipClosureCoverage) -> Mapping[str, Any]:
     row = certificate.to_dict()
     return {
         **row,
@@ -285,7 +285,7 @@ def _counts(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project closure detail through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

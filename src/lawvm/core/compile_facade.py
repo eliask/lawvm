@@ -88,7 +88,7 @@ def _distinct(values: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(value for value in values if value))
 
 
-def _effect_detail_wire(detail: Mapping[str, Any]) -> object:
+def _effect_detail_wire(detail: Mapping[str, Any]) -> Any:
     return to_wire_jsonable(dict(detail))
 
 

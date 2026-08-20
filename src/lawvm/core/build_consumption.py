@@ -197,7 +197,7 @@ class BuildRecord:
             )
 
 
-def _record_nonempty_string(field_name: str, value: object) -> str:
+def _record_nonempty_string(field_name: str, value: Any) -> str:
     if type(value) is not str or not value:
         raise BuildConsumptionError(
             f"BuildRecord.{field_name} must be an exact non-empty string "
@@ -294,7 +294,7 @@ def build_node_for_record(record: BuildRecord) -> GraphNode:
     )
 
 
-def _manifest_subject_ids(value: object) -> tuple[str, ...]:
+def _manifest_subject_ids(value: Any) -> tuple[str, ...]:
     """Validate the manifest's declared consumed-subject sequence.
 
     JSON arrays arrive as lists, while in-process callers historically use
@@ -319,7 +319,7 @@ def _manifest_subject_ids(value: object) -> tuple[str, ...]:
     return tuple(values)
 
 
-def _manifest_allows_dependency_expansion(value: object) -> bool:
+def _manifest_allows_dependency_expansion(value: Any) -> bool:
     """Validate the optional dependency-expansion policy flag.
 
     The flag is a policy input, not display metadata: truthiness coercion would
@@ -460,7 +460,7 @@ def edge_payload_to_mapping(payload: BuildConsumptionEdgePayload) -> dict[str, W
     }
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project build-consumption evidence through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

@@ -123,7 +123,7 @@ class _TimelineBreakLike(Protocol):
     rule_id: str
 
 
-def _is_timeline_break_like(item: object) -> TypeIs[_TimelineBreakLike]:
+def _is_timeline_break_like(item: Any) -> TypeIs[_TimelineBreakLike]:
     return isinstance(item, _TimelineBreakLike)
 
 

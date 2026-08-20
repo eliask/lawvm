@@ -154,7 +154,7 @@ class InvariantDetectorResult:
             object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
 
-def _detail_sequence(value: object) -> list[object]:
+def _detail_sequence(value: Any) -> list[object]:
     if isinstance(value, Sequence) and not isinstance(value, str | bytes):
         return list(value)
     return []

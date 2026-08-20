@@ -21,6 +21,7 @@ byte-compatible (``StrEnum`` members serialize and compare as their bare string)
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 
 
 class QuirksDisposition(StrEnum):
@@ -85,7 +86,7 @@ class UnregisteredQuirksDisposition(ValueError):
 class InvalidQuirksDispositionType(TypeError):
     """A stored quirks value is not a string or registered enum member."""
 
-    def __init__(self, value: object) -> None:
+    def __init__(self, value: Any) -> None:
         self.value_type = type(value).__name__
         super().__init__(
             "quirks_disposition must be a string or QuirksDisposition; "

@@ -22,7 +22,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TypeAlias
+from typing import TypeAlias, Any
 from collections.abc import Mapping
 
 from lawvm.core.compile_result import StrictProfile
@@ -348,7 +348,7 @@ def _argument_error(
     return ValueError(message)
 
 
-def _required_argument(args: Mapping[str, object], op: str, name: str) -> object:
+def _required_argument(args: Mapping[str, object], op: str, name: str) -> Any:
     if name not in args:
         raise _argument_error(op, name, "argument is required")
     return args[name]
@@ -438,7 +438,7 @@ def _int_arg(args: Mapping[str, object], op: str, name: str) -> int:
     return raw
 
 
-def _extract_path_value(a: ProvenanceAttestation, path: str) -> object:
+def _extract_path_value(a: ProvenanceAttestation, path: str) -> Any:
     if path.startswith("producer."):
         field = path[len("producer."):]
         return _producer_field_value(a.producer, field)

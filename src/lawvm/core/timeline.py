@@ -20,7 +20,7 @@ Executable temporal authority is carried by explicit temporal events.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Literal, cast
+from typing import Any, Literal, NamedTuple, cast
 from collections.abc import Callable
 
 from lawvm.core.ir import (
@@ -1531,14 +1531,15 @@ def compile_timelines(
 
         visit(payload, root_address)
 
+    class _RequestedPayloadPaths(NamedTuple):
+        requested: frozenset[LegalAddress]
+        scoped_roots: frozenset[LegalAddress]
+        blocked: frozenset[LegalAddress]
+
     def _requested_payload_paths(
         operation: LegalOperation,
         root_address: LegalAddress,
-    ) -> tuple[
-        frozenset[LegalAddress],
-        frozenset[LegalAddress],
-        frozenset[LegalAddress],
-    ]:
+    ) -> _RequestedPayloadPaths:
         """Return exact-scope requests that justify indexing one payload.
 
         A parent payload is allowed to seed a descendant only when the
@@ -1555,7 +1556,7 @@ def compile_timelines(
             if address.path and root_address.has_prefix(_norm_addr(address))
         )
         if not scoped_roots:
-            return frozenset(), frozenset(), frozenset()
+            return _RequestedPayloadPaths(frozenset(), frozenset(), frozenset())
         requested_candidates: list[LegalAddress] = []
         for candidate in ops:
             requested_candidates.extend(
@@ -1586,7 +1587,7 @@ def compile_timelines(
             for address in event.scope.exact_addresses
             if address.path and _norm_addr(address).has_prefix(root_address)
         )
-        return requested, scoped_roots, blocked
+        return _RequestedPayloadPaths(requested, scoped_roots, blocked)
 
     def _active_ancestor_contains_target(
         target: LegalAddress,

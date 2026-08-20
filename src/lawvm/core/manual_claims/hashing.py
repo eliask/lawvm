@@ -18,7 +18,7 @@ import hashlib
 import json
 from datetime import date, datetime
 from enum import Enum
-from typing import cast
+from typing import cast, Any
 
 from lawvm.core.manual_claims.primitive import (
     ClaimScope,
@@ -38,14 +38,14 @@ type LegacyCanonicalValue = (
 )
 
 
-def _json_default(obj: object) -> object:
+def _json_default(obj: Any) -> Any:
     """JSON serializer for types not natively supported."""
     if isinstance(obj, (date, datetime)):
         return obj.isoformat()
     raise TypeError(f"Object of type {type(obj).__name__!r} is not JSON serializable")
 
 
-def _encode_value(v: object) -> LegacyCanonicalValue:
+def _encode_value(v: Any) -> LegacyCanonicalValue:
     """Recursively convert frozen structures to JSON-encodable form."""
     if isinstance(v, (tuple, list)):
         return [_encode_value(x) for x in v]

@@ -407,7 +407,7 @@ def _validate_string_sequence(value: Any, *, field_name: str) -> _StringSequence
     return _StringSequenceValidation(values=tuple(values), issues=tuple(issues))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

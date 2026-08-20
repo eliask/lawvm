@@ -252,7 +252,7 @@ def _build_diagnostic_detail(
     blocking: bool,
     phase: str,
     detail: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     raw_strict = _mapping_text(detail, "strict_disposition")
     strict_disposition = _resolve_disposition(
         blocking=blocking, kind=kind, raw_strict=raw_strict
@@ -277,7 +277,7 @@ def _build_diagnostic_detail(
     )
 
 
-def _canonical_identity_value(value: Any, *, path: str) -> object:
+def _canonical_identity_value(value: Any, *, path: str) -> Any:
     """Convert detail payload values to a deterministic identity shape.
 
     Finding identity cannot depend on mapping insertion order or collection
@@ -326,7 +326,7 @@ def _canonical_identity_value(value: Any, *, path: str) -> object:
     )
 
 
-def _canonical_wire_detail(value: Any, *, path: str) -> object:
+def _canonical_wire_detail(value: Any, *, path: str) -> Any:
     """Project diagnostic detail into the exact evidence-row wire shape.
 
     Adjudication identity deliberately admits immutable unordered detail

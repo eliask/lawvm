@@ -207,7 +207,7 @@ def _reject_temporal_overrides(values: Mapping[str, Any]) -> None:
         raise ValueError(f"TemporalResolutionEvidence.detail must not override temporal keys: {joined}")
 
 
-def _frozen_temporal_resolution_detail(values: object) -> FrozenDict:
+def _frozen_temporal_resolution_detail(values: Any) -> FrozenDict:
     detail = require_string_key_mapping(
         cast(Mapping[str, Any], values),
         owner="TemporalResolutionEvidence",

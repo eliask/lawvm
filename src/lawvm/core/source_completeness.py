@@ -446,14 +446,14 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     return values
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")
     return encoded
 
 
-def _wire_list(value: object, *, path: str) -> list[WireValue]:
+def _wire_list(value: Any, *, path: str) -> list[WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, list):
         raise TypeError(f"{path} must encode as a list")

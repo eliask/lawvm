@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, ClassVar, Final
+from typing import TYPE_CHECKING, ClassVar, Final, Any
 
 from lawvm.core.claim_surface_manifest import (
     ClaimSpec,
@@ -198,7 +198,7 @@ FOUNDATION_SUPPORTED_ATOMS: Final[frozenset[AtomicClaimKind]] = frozenset(
 )
 
 
-def _require_text(value: object, field_name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise PublicClaimEvaluationError(f"{field_name} must be an exact str")
     normalized = nfc(value)
@@ -211,14 +211,14 @@ def _require_text(value: object, field_name: str, *, allow_empty: bool = False) 
     return value
 
 
-def _require_token(value: object, field_name: str, *, allow_empty: bool = False) -> str:
+def _require_token(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
     text = _require_text(value, field_name, allow_empty=allow_empty)
     if any(character.isspace() for character in text):
         raise PublicClaimEvaluationError(f"{field_name} must not contain whitespace")
     return text
 
 
-def _require_hash(value: object, field_name: str) -> str:
+def _require_hash(value: Any, field_name: str) -> str:
     text = _require_token(value, field_name)
     if len(text) != 71 or not text.startswith("sha256:"):
         raise PublicClaimEvaluationError(f"{field_name} must be a sha256: content hash")
@@ -229,7 +229,7 @@ def _require_hash(value: object, field_name: str) -> str:
     return text
 
 
-def _tuple_text(values: object, field_name: str, *, token: bool = False) -> tuple[str, ...]:
+def _tuple_text(values: Any, field_name: str, *, token: bool = False) -> tuple[str, ...]:
     if type(values) is not tuple:
         raise PublicClaimEvaluationError(f"{field_name} must be exactly tuple")
     helper = _require_token if token else _require_text
@@ -237,7 +237,7 @@ def _tuple_text(values: object, field_name: str, *, token: bool = False) -> tupl
     return normalized
 
 
-def _tuple_hashes(values: object, field_name: str) -> tuple[str, ...]:
+def _tuple_hashes(values: Any, field_name: str) -> tuple[str, ...]:
     if type(values) is not tuple:
         raise PublicClaimEvaluationError(f"{field_name} must be exactly tuple")
     return tuple(sorted({_require_hash(value, field_name) for value in values}))

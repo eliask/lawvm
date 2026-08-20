@@ -100,7 +100,7 @@ PHASE_RESULT_DETAIL_ACCESS_RULE_ID = "phase_result.typed_detail_access"
 
 def _phase_string(
     subject: str,
-    value: object,
+    value: Any,
     *,
     required: bool = True,
 ) -> str:

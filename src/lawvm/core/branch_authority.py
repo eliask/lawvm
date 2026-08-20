@@ -9,7 +9,7 @@ point-in-time materialization by accident.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Any
 from collections.abc import Sequence
 
 if TYPE_CHECKING:
@@ -134,7 +134,7 @@ _BRANCH_LIFECYCLE_VALUES = frozenset({
 })
 
 
-def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     if not allow_empty and not value.strip():
@@ -144,7 +144,7 @@ def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str
     return value
 
 
-def _require_choice(value: object, allowed: frozenset[str], name: str) -> str:
+def _require_choice(value: Any, allowed: frozenset[str], name: str) -> str:
     typed_value = _require_text(value, name)
     if typed_value not in allowed:
         raise ValueError(f"unsupported {name}: {typed_value!r}")

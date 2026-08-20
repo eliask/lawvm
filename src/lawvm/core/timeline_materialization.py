@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from collections.abc import Callable, Sequence
 
 from lawvm.core.duplicate_child_classification import (
@@ -675,9 +675,15 @@ def _ancestor_snapshot_carries_path(
     return False
 
 
-def _version_rank(version: ProvisionVersion) -> tuple[str, str, int]:
+class _VersionRank(NamedTuple):
+    effective: str
+    enacted: str
+    operation_sequence: int
+
+
+def _version_rank(version: ProvisionVersion) -> _VersionRank:
     """Return the ordering key used to compare selected PIT versions."""
-    return (
+    return _VersionRank(
         version.effective,
         version.enacted,
         version.operation_sequence,

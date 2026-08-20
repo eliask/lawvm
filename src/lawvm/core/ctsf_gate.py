@@ -14,7 +14,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Literal, Optional, cast
+from typing import Iterable, Literal, NamedTuple, Optional, cast
 
 _LOG = logging.getLogger(__name__)
 
@@ -310,10 +310,16 @@ class GateResult:
             "current": cast(WireValue, self.current),
             "baseline": cast(WireValue, self.baseline),
         }
+class _DiffLinesResult(NamedTuple):
+    new_billable: list[str]
+    typed_moves: list[str]
+    resolved: list[str]
+
+
 def _diff_lines(
     current: dict[str, dict[str, int]],
     baseline: dict[str, dict[str, int]],
-) -> tuple[list[str], list[str], list[str]]:
+) -> _DiffLinesResult:
     """Return (new_billable, typed_moves, resolved) diff lines.
 
     * ``new_billable``: a ``(sid, family)`` whose current count EXCEEDS the baseline
@@ -345,7 +351,9 @@ def _diff_lines(
                     typed_moves.append(line)
             elif cur < base:
                 resolved.append(f"{sid}:{family} {base}->{cur}")
-    return new_billable, typed_moves, resolved
+    return _DiffLinesResult(new_billable, typed_moves, resolved)
+
+
 def residual_set_diff_gate(
     current: dict[str, dict[str, int]],
     baseline: dict[str, dict[str, int]],

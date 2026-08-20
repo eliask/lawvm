@@ -198,7 +198,7 @@ def _require_bool(field_name: str, value: Any) -> None:
         raise ValueError(f"EvidenceSurfaceReport.{field_name} must be boolean")
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project report mappings through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

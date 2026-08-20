@@ -233,7 +233,7 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(issues)
 
 
-def _required_string(field_name: str, value: object) -> str:
+def _required_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"ExecutionAuthorization.{field_name} must be a string")
     text = str(value).strip()
@@ -242,13 +242,13 @@ def _required_string(field_name: str, value: object) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: object) -> str:
+def _optional_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"ExecutionAuthorization.{field_name} must be a string")
     return value
 
 
-def _require_boolean_flag(field_name: str, value: object) -> bool:
+def _require_boolean_flag(field_name: str, value: Any) -> bool:
     if not isinstance(value, bool):
         raise TypeError(
             f"ExecutionAuthorization.{field_name} must be a boolean; "
@@ -257,7 +257,7 @@ def _require_boolean_flag(field_name: str, value: object) -> bool:
     return value
 
 
-def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
+def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
     if isinstance(value, str) or not isinstance(value, tuple):
         raise TypeError(
             f"ExecutionAuthorization.{field_name} must be a tuple of strings; "
@@ -282,7 +282,7 @@ def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
 
 def _string_sequence_issues(
     field_name: str,
-    value: object,
+    value: Any,
 ) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return (
@@ -545,7 +545,7 @@ def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, Any]) ->
     return row
 
 
-def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> dict[str, Any]:
+def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
     detail_value = row.get("detail", {})
     if not isinstance(detail_value, Mapping):
         raise ValueError(

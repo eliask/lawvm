@@ -10,7 +10,7 @@ operation; it does not infer ranges from prose, labels, or rendered text.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, NamedTuple
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.substrate.canonical_json import JsonValue
@@ -147,13 +147,15 @@ def _address_projection(address: LegalAddress) -> dict[str, JsonValue]:
     }
 
 
-def _parent_signature(address: LegalAddress) -> tuple[
-    str | None,
-    tuple[tuple[str, str], ...],
-    tuple[tuple[int, int], ...],
-]:
+class _ParentSignature(NamedTuple):
+    root: str | None
+    path: tuple[tuple[str, str], ...]
+    ordinals: tuple[tuple[int, int], ...]
+
+
+def _parent_signature(address: LegalAddress) -> _ParentSignature:
     parent_depth = len(address.path) - 1
-    return (
+    return _ParentSignature(
         address.root,
         address.path[:-1],
         tuple(

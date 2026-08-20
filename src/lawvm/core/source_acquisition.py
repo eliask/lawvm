@@ -458,7 +458,7 @@ def source_bundle_evidence_report(
 
 def _source_acquisition_assertion_row(
     assertion: SourceAcquisitionAssertion,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     return {
         "surface": "source_acquisition_assertion",
         "row_id": assertion.assertion_id,
@@ -470,7 +470,7 @@ def _source_acquisition_assertion_row(
 
 def _source_acquisition_attestation_row(
     attestation: SourceAcquisitionAttestation,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     return {
         "surface": "source_acquisition_attestation",
         "row_id": attestation.attestation_id,
@@ -480,7 +480,7 @@ def _source_acquisition_attestation_row(
     }
 
 
-def _source_bundle_admission_row(admission: SourceBundleAdmission) -> dict[str, Any]:
+def _source_bundle_admission_row(admission: SourceBundleAdmission) -> Mapping[str, Any]:
     authorization = admission.to_execution_authorization().to_dict()
     authorization_ref = str(authorization.get("authorization_rule_id") or "")
     return {
@@ -531,7 +531,7 @@ def _string_tuple(values: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(normalized)
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project source-acquisition detail through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

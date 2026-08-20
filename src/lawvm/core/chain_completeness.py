@@ -229,7 +229,7 @@ def _sources_to_blockers(
 
 def _matching_sections_for_row(
     *,
-    row: dict[str, Any],
+    row: Mapping[str, Any],
     section_labels: list[str],
 ) -> list[str]:
     """Return section labels touched by one compiled/failed-op style row.

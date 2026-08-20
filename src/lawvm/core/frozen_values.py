@@ -76,7 +76,7 @@ type FrozenDiagnosticValue = (
 FROZEN_DIAGNOSTIC_VALUE_RULE_ID = "frozen_values.diagnostic_value"
 
 
-def _require_frozen_diagnostic_value(value: object, *, path: str) -> FrozenDiagnosticValue:
+def _require_frozen_diagnostic_value(value: Any, *, path: str) -> FrozenDiagnosticValue:
     """Validate one recursively frozen, tuple-preserving diagnostic value.
 
     String-enum values are normalized to their string representation because

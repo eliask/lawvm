@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, Any
 from collections.abc import Sequence
 
 from lawvm.core.claim_surface_manifest import ClaimSurfaceManifest
@@ -106,7 +106,7 @@ _CONTEXT_PROJECTION_DOMAIN = f"{_SURFACE_DOMAIN}.context_projection"
 _IMPLICATION_REGISTRY_DOMAIN = f"{_SURFACE_DOMAIN}.implication_registry"
 
 
-def _text(value: object, field_name: str, *, allow_empty: bool = False) -> str:
+def _text(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise PublicClaimSurfaceError(f"{field_name} must be exactly str")
     if not allow_empty and not value.strip():
@@ -116,14 +116,14 @@ def _text(value: object, field_name: str, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _token(value: object, field_name: str) -> str:
+def _token(value: Any, field_name: str) -> str:
     text = _text(value, field_name)
     if any(char.isspace() for char in text):
         raise PublicClaimSurfaceError(f"{field_name} must not contain whitespace")
     return text
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash(value: Any, field_name: str) -> str:
     text = _token(value, field_name)
     if not text.startswith(_HASH_PREFIX) or len(text) != _HASH_LENGTH:
         raise PublicClaimSurfaceError(f"{field_name} must be a sha256 content hash")
@@ -134,7 +134,7 @@ def _hash(value: object, field_name: str) -> str:
     return text
 
 
-def _tokens(values: object, field_name: str) -> tuple[str, ...]:
+def _tokens(values: Any, field_name: str) -> tuple[str, ...]:
     if type(values) is not tuple:
         raise PublicClaimSurfaceError(f"{field_name} must be exactly tuple[str, ...]")
     result = tuple(_token(value, f"{field_name}[{index}]") for index, value in enumerate(values))

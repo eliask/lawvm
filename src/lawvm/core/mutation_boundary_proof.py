@@ -385,7 +385,7 @@ def _boundary_path_identity(paths: TreePaths) -> list[list[list[str]]]:
     ]
 
 
-def _required_content_hash(value: object, field_name: str) -> str:
+def _required_content_hash(value: Any, field_name: str) -> str:
     if (
         type(value) is not str
         or not value.startswith("sha256:")
@@ -396,13 +396,13 @@ def _required_content_hash(value: object, field_name: str) -> str:
     return value
 
 
-def _factory_required_text(value: object, field_name: str) -> str:
+def _factory_required_text(value: Any, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise ValueError(f"{field_name} must be exact non-empty canonical text")
     return value
 
 
-def _factory_optional_text(value: object, field_name: str) -> str:
+def _factory_optional_text(value: Any, field_name: str) -> str:
     if type(value) is not str or value != value.strip():
         raise ValueError(f"{field_name} must be exact canonical text")
     return value
@@ -634,7 +634,7 @@ class PerOpMutationBoundaryAudit:
         return self.verdict.within_boundary
 
 
-def _finding_json_value(value: object, *, path: str) -> JsonValue:
+def _finding_json_value(value: Any, *, path: str) -> JsonValue:
     """Validate one exact JSON value used by a typed finding detail."""
     value_type = type(value)
     if value is None or value_type in (str, bool, int):
@@ -1066,7 +1066,7 @@ def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, Any]) -
     )
 
 
-def _mutation_boundary_report_row(proof: MutationBoundaryProof) -> dict[str, Any]:
+def _mutation_boundary_report_row(proof: MutationBoundaryProof) -> Mapping[str, Any]:
     row = proof.to_dict()
     return {
         **row,

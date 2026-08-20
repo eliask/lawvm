@@ -195,7 +195,7 @@ def _reject_reserved_detail_keys(values: Mapping[str, Any]) -> None:
         )
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project proof-detail evidence through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

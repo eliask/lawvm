@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, Any
 from collections.abc import Iterable
 
 from lawvm.core.cnf_foundation import (
@@ -76,7 +76,7 @@ class CNFIndependentCheckCode(StrEnum):
     AUTHORITY_FLAG = "CNF.INDEPENDENT_CHECK_AUTHORITY_FLAG"
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash(value: Any, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
         raise CNFIndependentCheckError(f"{field_name} must be a sha256 content hash")
     try:
@@ -86,13 +86,13 @@ def _hash(value: object, field_name: str) -> str:
     return value
 
 
-def _hashes(values: object, field_name: str) -> tuple[str, ...]:
+def _hashes(values: Any, field_name: str) -> tuple[str, ...]:
     if type(values) is not tuple:
         raise CNFIndependentCheckError(f"{field_name} must be exactly tuple[str, ...]")
     return tuple(_hash(value, f"{field_name}[]") for value in values)
 
 
-def _status(value: object, field_name: str) -> str:
+def _status(value: Any, field_name: str) -> str:
     if isinstance(value, CNFStatus):
         return value.value
     if type(value) is not str or value not in {item.value for item in CNFStatus}:

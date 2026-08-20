@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, is_dataclass
-from typing import cast
+from typing import cast, Any
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
 from lawvm.core.filter_result import (
@@ -63,11 +63,12 @@ from .types import (
     PermitMintRejectionCode,
     _normalize_dependencies,
 )
+from collections.abc import Mapping
 
 _CANDIDATE_FIELD_INVALID_ACTUAL = "invalid_candidate_field_runtime_type"
 _UNEXPECTED_RUNTIME_TYPE = "unexpected_runtime_type"
 
-def _read_dataclass_init_field(value: object, field_name: str) -> object:
+def _read_dataclass_init_field(value: Any, field_name: str) -> Any:
     if isinstance(value, PromotionDossier):
         typed = value
         if field_name == "policy_id":
@@ -533,7 +534,7 @@ def _read_dataclass_init_field(value: object, field_name: str) -> object:
         raise AttributeError(field_name)
     raise TypeError(f'unsupported dataclass carrier: {type(value).__name__}')
 
-def _dataclass_init_field_map(value: object) -> dict[str, object]:
+def _dataclass_init_field_map(value: Any) -> Mapping[str, Any]:
     if not is_dataclass(value):
         raise TypeError(f'expected dataclass instance, got {type(value).__name__}')
     carrier_type = type(value)
@@ -807,12 +808,12 @@ def _first_link_graph_type_mismatch(
 ) -> tuple[str, str, str] | None:
     """Return the first non-exact method-bearing node without invoking it."""
 
-    def _mismatch(path: str, value: object, exact_type: type[object]) -> tuple[str, str, str] | None:
+    def _mismatch(path: str, value: Any, exact_type: type[object]) -> tuple[str, str, str] | None:
         if type(value) is exact_type:
             return None
         return path, exact_type.__name__, _UNEXPECTED_RUNTIME_TYPE
 
-    def _string_sequence_mismatch(path: str, value: object) -> tuple[str, str, str] | None:
+    def _string_sequence_mismatch(path: str, value: Any) -> tuple[str, str, str] | None:
         found = _mismatch(path, value, tuple)
         if found is not None:
             return found
@@ -1244,7 +1245,7 @@ def _first_link_graph_type_mismatch(
 
 def _frozen_json_shape_mismatch(
     path: str,
-    value: object,
+    value: Any,
 ) -> tuple[str, str, str] | None:
     """Validate the immutable JSON subset admitted at the promotion waist."""
 
@@ -1279,7 +1280,7 @@ def _frozen_json_shape_mismatch(
 
 def _source_json_shape_mismatch(
     path: str,
-    value: object,
+    value: Any,
 ) -> tuple[str, str, str] | None:
     """Validate the mutable JSON shape explicitly declared by SourceUnit."""
 
@@ -1315,14 +1316,14 @@ def _source_primitive_mismatch(
 ) -> tuple[str, str, str] | None:
     """Check source-plane primitive contracts before any canonical method call."""
 
-    def _exact(path: str, value: object, expected: type[object]) -> tuple[str, str, str] | None:
+    def _exact(path: str, value: Any, expected: type[object]) -> tuple[str, str, str] | None:
         if type(value) is expected:
             return None
         return path, expected.__name__, _UNEXPECTED_RUNTIME_TYPE
 
     def _registered_enum_member(
         path: str,
-        value: object,
+        value: Any,
         enum_type: type[Availability] | type[LogicalKind] | type[SourceRole] | type[QuirksDisposition],
     ) -> tuple[str, str, str] | None:
         if not isinstance(value, enum_type):
@@ -1534,7 +1535,7 @@ def _source_primitive_mismatch(
     return None
 
 
-def _normalized_carrier_mismatch(path: str, value: object, carrier_type: type[object]) -> tuple[str, str, str] | None:
+def _normalized_carrier_mismatch(path: str, value: Any, carrier_type: type[object]) -> tuple[str, str, str] | None:
     """Reconstruct a carrier and compare every constructor field exactly."""
 
     init_fields = tuple(item for item in fields(carrier_type) if item.init)

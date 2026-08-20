@@ -10,7 +10,7 @@ diagnostic surface only (TM-1B).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, cast
+from typing import Literal, cast, Any
 
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
@@ -39,7 +39,7 @@ TIMELINE_DIAGNOSTIC_MATERIALIZATION_STATUSES = frozenset(
 )
 
 
-def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise TypeError(f"{name} must be a string")
     if not allow_empty and not value.strip():

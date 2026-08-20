@@ -300,7 +300,7 @@ def _source_unit_coverage_mapping(
     ).to_dict()
 
 
-def _source_unit_coverage_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
+def _source_unit_coverage_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     coverage_id = str(row.get("coverage_id") or "")
     return {
         **dict(row),
@@ -343,7 +343,7 @@ def _counts(values: tuple[str, ...] | Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project source-unit detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

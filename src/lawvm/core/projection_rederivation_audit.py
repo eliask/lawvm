@@ -128,7 +128,7 @@ def _committed_payload(row: Mapping[str, Any], *, row_index: int) -> Mapping[str
     return payload
 
 
-def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> dict[str, Any]:
+def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> Mapping[str, Any]:
     """Stable row id for the observation detail (universe plus hash).
 
     The seam wrapper carries ``universe = {"address", "interval": [from, to]}``.

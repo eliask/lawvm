@@ -351,7 +351,7 @@ def _potential_operation_mapping(
     ).to_dict()
 
 
-def _potential_operation_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
+def _potential_operation_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     operation_id = str(row.get("potential_operation_id") or "")
     return {
         **dict(row),
@@ -395,7 +395,7 @@ def _counts(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project potential-operation witness metadata through the wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal, cast, Any
 from collections.abc import Sequence
 
 import lxml.etree as etree
@@ -762,7 +762,7 @@ def _attr_text(node: IRNode, key: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _kind_name(kind: object) -> str:
+def _kind_name(kind: Any) -> str:
     return kind.value if isinstance(kind, IRNodeKind) else str(kind)
 
 

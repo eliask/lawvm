@@ -38,7 +38,7 @@ def _sha256_rendered(data: bytes) -> str:
 
 def projection_hash_view(
     payload: Mapping[str, Any], excluded_members: Sequence[str]
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Certificate spec §3.4 hash view: payload minus declared run-provenance."""
     excluded = set(excluded_members)
     return {k: v for k, v in payload.items() if k not in excluded}

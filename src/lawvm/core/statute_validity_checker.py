@@ -24,6 +24,8 @@ from lawvm.core.statute_validity import (
     StatuteValidityRowKey,
     ValidityDisposition,
 )
+from typing import Any, NamedTuple
+from collections.abc import Mapping
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BASE_SENTINEL_DATE = "0000-00-00"
@@ -80,10 +82,19 @@ def _row_sort_key(bound: StatuteValidityBound) -> tuple[str, ...]:
     )
 
 
+class _ResidualSortKey(NamedTuple):
+    effective: str
+    code: str
+    address: str
+    detail: str
+    clause_text: str
+    blocking: bool
+
+
 def _residual_sort_key(
     residual: StatuteValidityResidual,
-) -> tuple[str, str, str, str, str, bool]:
-    return (
+) -> _ResidualSortKey:
+    return _ResidualSortKey(
         residual.effective,
         residual.code,
         residual.address,
@@ -117,30 +128,47 @@ def _same_effective_conflict(
     return any(len(ends) > 1 for ends in ends_by_effective.values())
 
 
+class _ValidityDecision(NamedTuple):
+    disposition: ValidityDisposition
+    diagnostic_code: str
+    governing: StatuteValidityBound | None
+    gap: bool
+
+
 def _decision(
     *,
     account: StatuteValidityAccount,
-) -> tuple[ValidityDisposition, str, StatuteValidityBound | None, bool]:
+) -> _ValidityDecision:
     if not account.candidate_present:
         if any(not _bound_is_valid(bound) for bound in account.bounds) or any(
             not _residual_is_valid(residual) for residual in account.residuals
         ):
-            return ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+            return _ValidityDecision(
+                ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+            )
         if account.bounds or any(residual.blocking for residual in account.residuals):
-            return ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
-        return ValidityDisposition.NOT_COMPUTED, "", None, False
+            return _ValidityDecision(
+                ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+            )
+        return _ValidityDecision(ValidityDisposition.NOT_COMPUTED, "", None, False)
     if not account.bounds and not account.residuals:
-        return ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+        return _ValidityDecision(
+            ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+        )
     if any(not _bound_is_valid(bound) for bound in account.bounds) or any(
         not _residual_is_valid(residual) for residual in account.residuals
     ):
-        return ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+        return _ValidityDecision(
+            ValidityDisposition.NOT_COMPUTED, VALIDITY_ACCOUNT_INVALID, None, False
+        )
     if not account.bounds and not any(
         residual.blocking for residual in account.residuals
     ):
-        return ValidityDisposition.NOT_COMPUTED, "", None, False
+        return _ValidityDecision(ValidityDisposition.NOT_COMPUTED, "", None, False)
     if _same_effective_conflict(account.bounds):
-        return ValidityDisposition.UNRESOLVED, VALIDITY_ACCOUNT_CONFLICT, None, False
+        return _ValidityDecision(
+            ValidityDisposition.UNRESOLVED, VALIDITY_ACCOUNT_CONFLICT, None, False
+        )
 
     eligible = tuple(
         bound
@@ -168,10 +196,12 @@ def _decision(
                     residual.address,
                 ),
             )
-            return ValidityDisposition.UNRESOLVED, latest.code, None, False
+            return _ValidityDecision(
+                ValidityDisposition.UNRESOLVED, latest.code, None, False
+            )
 
     if not eligible:
-        return ValidityDisposition.NOT_YET_EFFECTIVE, "", None, False
+        return _ValidityDecision(ValidityDisposition.NOT_YET_EFFECTIVE, "", None, False)
     latest_effective = max(bound.effective for bound in eligible)
     latest = tuple(bound for bound in eligible if bound.effective == latest_effective)
     governing = min(latest, key=_row_sort_key)
@@ -187,7 +217,7 @@ def _decision(
         gap = governing.effective > latest_earlier.expires_on
     else:
         gap = False
-    return (
+    return _ValidityDecision(
         ValidityDisposition.EXPIRED if expired else ValidityDisposition.ACTIVE,
         "",
         governing,
@@ -195,7 +225,7 @@ def _decision(
     )
 
 
-def _bound_payload(bound: StatuteValidityBound) -> dict[str, object]:
+def _bound_payload(bound: StatuteValidityBound) -> Mapping[str, Any]:
     return {
         "key": {
             "statute_id": bound.statute_id,
@@ -224,7 +254,7 @@ def _bound_payload(bound: StatuteValidityBound) -> dict[str, object]:
     }
 
 
-def _residual_payload(residual: StatuteValidityResidual) -> dict[str, object]:
+def _residual_payload(residual: StatuteValidityResidual) -> Mapping[str, Any]:
     return {
         "statute_id": residual.statute_id,
         "code": residual.code,

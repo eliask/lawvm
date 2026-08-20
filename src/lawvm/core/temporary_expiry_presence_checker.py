@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace as dc_replace
+from typing import NamedTuple
 
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -146,6 +147,13 @@ def _checker_residual_wire(
     }
 
 
+class _ExpectedRowsResult(NamedTuple):
+    rows: tuple[TemporaryExpiryPresenceRow, ...]
+    issues: tuple[str, ...]
+    blocked_addresses: tuple[LegalAddress, ...]
+    global_blocked: bool
+
+
 def _derive_expected_rows(
     *,
     account: TemporaryExpiryPresenceAccount,
@@ -153,12 +161,7 @@ def _derive_expected_rows(
     materialized: IRStatute,
     repeal_tombstone_addresses: Iterable[LegalAddress],
     migration_events: tuple[MigrationEvent, ...],
-) -> tuple[
-    tuple[TemporaryExpiryPresenceRow, ...],
-    tuple[str, ...],
-    tuple[LegalAddress, ...],
-    bool,
-]:
+) -> _ExpectedRowsResult:
     """Re-select candidates from typed timelines without calling the producer."""
 
     expected_candidates: list[tuple[LegalAddress, LegalAddress | None, ProvisionVersion]] = []
@@ -324,7 +327,7 @@ def _derive_expected_rows(
     normalized_blocked_addresses = {
         normalize_projected(address) for address in blocked_addresses
     }
-    return (
+    return _ExpectedRowsResult(
         tuple(sorted(rows, key=lambda row: (legal_address_sort_key(row.address), row.row_id))),
         tuple(sorted(set(issues))),
         tuple(sorted(normalized_blocked_addresses, key=legal_address_sort_key)),

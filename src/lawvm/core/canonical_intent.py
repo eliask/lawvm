@@ -44,7 +44,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Literal, Protocol, Any
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.insert_order import InsertOrder
@@ -239,7 +239,7 @@ def _require_kind(actual: IntentKind, expected: IntentKind, cls_name: str) -> No
         )
 
 
-def _require_payload(payload: object, cls_name: str) -> None:
+def _require_payload(payload: Any, cls_name: str) -> None:
     if payload is None:
         raise ValueError(f"{cls_name} requires non-None payload")
 

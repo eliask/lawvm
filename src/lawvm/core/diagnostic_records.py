@@ -45,7 +45,7 @@ class DiagnosticDetail(dict[str, Any]):
     """
 
 
-def _diagnostic_detail_wire_codec(value: object) -> WireValue:
+def _diagnostic_detail_wire_codec(value: Any) -> WireValue:
     """Project the named compatibility carrier through the exact wire waist."""
 
     if type(value) is not DiagnosticDetail:
@@ -157,7 +157,7 @@ def _require_non_empty_string(row: Mapping[str, Any], key: str, issues: list[str
         issues.append(f"{key} violates rule_id={DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID}")
 
 
-def _require_builder_string(value: object, field_name: str) -> str:
+def _require_builder_string(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(
             f"diagnostic_detail {field_name} requires a non-blank string; "

@@ -60,7 +60,7 @@ __all__ = [
 ]
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if type(encoded) is not dict:
         raise TypeError(f"{path} must encode as a mapping")

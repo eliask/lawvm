@@ -444,7 +444,7 @@ def payload_elaboration_evidence_report(
     )
 
 
-def _payload_result_report_row(data: Mapping[str, Any]) -> dict[str, Any]:
+def _payload_result_report_row(data: Mapping[str, Any]) -> Mapping[str, Any]:
     return {
         "surface": "payload_elaboration_result",
         "row_id": str(data.get("result_id") or ""),
@@ -556,7 +556,7 @@ def _slot_binding_report_row(
     *,
     data: Mapping[str, Any],
     index: int,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     return {
         "surface": "slot_binding",
         "row_id": str(row.get("binding_id") or f"{data.get('result_id')}:slot:{index}"),
@@ -634,7 +634,7 @@ def _nonnegative_int(field_name: str, value: Any) -> int:
     return value
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

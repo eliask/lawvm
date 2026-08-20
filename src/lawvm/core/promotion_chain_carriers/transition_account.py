@@ -80,7 +80,7 @@ from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from itertools import islice
 import json
-from typing import ClassVar, cast
+from typing import ClassVar, cast, Any
 
 from lawvm.core.canonical_intent import (
     CoverageMode,
@@ -371,7 +371,7 @@ def _path_seq(paths: TreePaths) -> JsonValue:
     return [_path_pairs(path) for path in paths]
 
 
-def _require_exact_string(value: object, field_name: str, *, required: bool) -> str:
+def _require_exact_string(value: Any, field_name: str, *, required: bool) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly a string")
     if required and not value.strip():
@@ -379,7 +379,7 @@ def _require_exact_string(value: object, field_name: str, *, required: bool) -> 
     return value
 
 
-def _require_canonical_string(value: object, field_name: str, *, required: bool) -> str:
+def _require_canonical_string(value: Any, field_name: str, *, required: bool) -> str:
     text = _require_exact_string(value, field_name, required=required)
     if text != text.strip():
         raise ValueError(f"{field_name} must be canonical trimmed text")
@@ -387,7 +387,7 @@ def _require_canonical_string(value: object, field_name: str, *, required: bool)
 
 
 def _validate_string_tuple(
-    values: object,
+    values: Any,
     field_name: str,
     *,
     items_required: bool = True,
@@ -404,7 +404,7 @@ def _validate_string_tuple(
         raise ValueError(f"{field_name} must not contain duplicates")
 
 
-def _validate_tree_path(path: object, field_name: str) -> None:
+def _validate_tree_path(path: Any, field_name: str) -> None:
     if type(path) is not tuple:
         raise TypeError(f"{field_name} must be exactly a tree-path tuple")
     for index, step in enumerate(path):
@@ -415,13 +415,13 @@ def _validate_tree_path(path: object, field_name: str) -> None:
         _require_canonical_string(label, f"{field_name}[{index}].label", required=False)
 
 
-def _validate_optional_tree_path(path: object, field_name: str) -> None:
+def _validate_optional_tree_path(path: Any, field_name: str) -> None:
     if path is None:
         return
     _validate_tree_path(path, field_name)
 
 
-def _validate_tree_paths(paths: object, field_name: str) -> None:
+def _validate_tree_paths(paths: Any, field_name: str) -> None:
     if type(paths) is not tuple:
         raise TypeError(f"{field_name} must be exactly a tuple of tree paths")
     for index, path in enumerate(paths):
@@ -429,7 +429,7 @@ def _validate_tree_paths(paths: object, field_name: str) -> None:
 
 
 def _validate_string_mapping(
-    values: object,
+    values: Any,
     field_name: str,
     *,
     exact_type: type,
@@ -444,7 +444,7 @@ def _validate_string_mapping(
     return captured
 
 
-def _validate_structural_hash_mapping(values: object, field_name: str) -> dict[str, str]:
+def _validate_structural_hash_mapping(values: Any, field_name: str) -> dict[str, str]:
     captured = _validate_string_mapping(values, field_name, exact_type=FrozenDict)
     for key, value in captured.items():
         if type(value) is not str:
@@ -456,7 +456,7 @@ def _validate_structural_hash_mapping(values: object, field_name: str) -> dict[s
     return captured
 
 
-def _capture_detail_value(value: object, field_name: str) -> JsonValue:
+def _capture_detail_value(value: Any, field_name: str) -> JsonValue:
     if value is None:
         return None
     if type(value) is str:
@@ -1000,7 +1000,7 @@ class FindingAccountProjection:
         )
 
 
-def _finding_detail_size(value: object, *, depth: int) -> tuple[int, int]:
+def _finding_detail_size(value: Any, *, depth: int) -> tuple[int, int]:
     if depth > _MAX_FINDING_DETAIL_DEPTH:
         raise ValueError("Finding.detail exceeds the maximum nesting depth")
     if value is None or type(value) in {bool, int, float}:
@@ -1061,7 +1061,7 @@ def _finding_detail_size(value: object, *, depth: int) -> tuple[int, int]:
     )
 
 
-def _own_finding_detail_value(value: object) -> object:
+def _own_finding_detail_value(value: Any) -> Any:
     if value is None or type(value) in {str, bool, int, float, bytes}:
         return value
     if isinstance(value, Enum):
@@ -1745,21 +1745,21 @@ class MigrationAccountRecord:
         }
 
 
-def _require_ordinal(value: object, field_name: str) -> None:
+def _require_ordinal(value: Any, field_name: str) -> None:
     if type(value) is not int:
         raise TypeError(f"{field_name} must be exactly an int")
     if value < 0:
         raise ValueError(f"{field_name} must be non-negative")
 
 
-def _validate_occurrence_header(member_ordinal: object, subject_leaf_hash: object) -> None:
+def _validate_occurrence_header(member_ordinal: Any, subject_leaf_hash: Any) -> None:
     _require_ordinal(member_ordinal, "member_ordinal")
     if type(subject_leaf_hash) is not str:
         raise TypeError("subject_leaf_hash must be exactly a str")
     _require_hash(subject_leaf_hash, "subject_leaf_hash")
 
 
-def _require_exact_normalized_string(value: object, field_name: str) -> str:
+def _require_exact_normalized_string(value: Any, field_name: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly a str")
     normalized = value.strip()
@@ -2053,7 +2053,7 @@ class LandedWriteAccountRecordIdentityStale(ValueError):
     """A landed-write account envelope disagrees with its detached capture."""
 
 
-def _preflight_capture_text(value: object, field_name: str, consumed: int) -> int:
+def _preflight_capture_text(value: Any, field_name: str, consumed: int) -> int:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if len(value) > _MAX_LANDED_EVIDENCE_TEXT_LENGTH:
@@ -2064,7 +2064,7 @@ def _preflight_capture_text(value: object, field_name: str, consumed: int) -> in
     return consumed
 
 
-def _preflight_capture_path(path: object, field_name: str, consumed: int) -> int:
+def _preflight_capture_path(path: Any, field_name: str, consumed: int) -> int:
     if type(path) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple")
     if len(path) > _MAX_RESOLVER_PATH_DEPTH:
@@ -3101,7 +3101,7 @@ def _rc0_body(
     }
 
 
-def _rc0_record_leaf_hash(record: object) -> str:
+def _rc0_record_leaf_hash(record: Any) -> str:
     """Recompute one nested account leaf under the coherent RC0 recipe."""
 
     schema = _SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0
@@ -3355,7 +3355,7 @@ class _TransitionAccountRC0:
 
         def _unique_object(
             pairs: list[tuple[str, object]],
-        ) -> dict[str, object]:
+        ) -> Mapping[str, Any]:
             result: dict[str, object] = {}
             for key, value in pairs:
                 if key in result:

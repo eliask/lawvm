@@ -7,7 +7,7 @@ normalization contract itself.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Any
 from collections.abc import Mapping
 
 TargetUnitKind = Literal["section", "chapter", "part"]
@@ -15,7 +15,7 @@ NeutralTargetUnitKind = Literal["", "section", "chapter", "part"]
 TargetUnitKindInput = str | None
 
 
-def _scope_text(value: object) -> str:
+def _scope_text(value: Any) -> str:
     return str(value or "").strip()
 
 
@@ -125,7 +125,7 @@ def resolve_internal_target_scope(mapping: Mapping[str, object]) -> ResolvedTarg
     )
 
 
-def _target_unit_kind_input(value: object) -> TargetUnitKindInput:
+def _target_unit_kind_input(value: Any) -> TargetUnitKindInput:
     """Validate dynamic mapping ingress before neutral target normalization."""
 
     if value is None:

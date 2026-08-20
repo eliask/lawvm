@@ -21,7 +21,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from collections.abc import Mapping
 
 from lawvm.core.provenance_graph import attestation_kind_registry_hash
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
-def _canonical_json_value(obj: object) -> object:
+def _canonical_json_value(obj: Any) -> Any:
     """Recursively normalize an object for deterministic JSON encoding."""
     if isinstance(obj, bool):
         return obj
@@ -51,7 +51,7 @@ def _canonical_json_value(obj: object) -> object:
     return str(obj)
 
 
-def _canonical_json(obj: object) -> str:
+def _canonical_json(obj: Any) -> str:
     return json.dumps(_canonical_json_value(obj), sort_keys=True, ensure_ascii=True)
 
 

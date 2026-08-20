@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import cast
+from typing import cast, Any
 
 from .hashing import (
     JsonValue,
@@ -406,7 +406,7 @@ _WHITELISTED_SCALAR_LEAF_TYPES: frozenset[type] = frozenset(
 )
 
 
-def _is_whitelisted_scalar_leaf(value: object) -> bool:
+def _is_whitelisted_scalar_leaf(value: Any) -> bool:
     """True iff ``value`` is an EXACT-typed whitelisted scalar leaf (P5-S0-01).
 
     A scalar leaf carries no nested decoded-JSON container, so it cannot hide a legacy
@@ -566,7 +566,7 @@ def _reject_legacy_shape_recursively(snapshot: dict[object, object]) -> None:
         _reject_legacy_in_nested_value(value)
 
 
-def _reject_legacy_in_nested_value(value: object) -> None:
+def _reject_legacy_in_nested_value(value: Any) -> None:
     """Recurse into a nested decoded value under the WHITELIST policy (P5-S0-01).
 
     Exact ``dict`` and exact ``list`` are traversed (a legacy shape hidden under ANY key

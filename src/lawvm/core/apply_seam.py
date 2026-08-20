@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Protocol, TypeVar, cast
+from typing import Generic, Literal, Protocol, TypeVar, cast, Any
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -2844,8 +2844,8 @@ class _BoundaryInvariantEvaluation:
 
 
 def _evaluate_mutation_boundary(
-    before_state: object,
-    after_state: object,
+    before_state: Any,
+    after_state: Any,
     op: LegalOperation,
     *,
     profile: ApplyProfile[State],
@@ -2898,8 +2898,8 @@ def _evaluate_mutation_boundary(
 
 
 def _tree_mutation_boundary_audit(
-    before_state: object,
-    after_state: object,
+    before_state: Any,
+    after_state: Any,
     op: LegalOperation,
     *,
     profile: ApplyProfile[State],

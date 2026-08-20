@@ -17,7 +17,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
+from typing import cast, Any
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -32,7 +32,7 @@ TRANSITION_ARTIFACT_SCHEMA = "lawvm.transition_artifact.v0"
 TRANSITION_KEY_SCHEMA = "lawvm.transition_key.v0"
 
 
-def _canonical_json(value: object) -> bytes:
+def _canonical_json(value: Any) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -42,7 +42,7 @@ def _canonical_json(value: object) -> bytes:
     ).encode("utf-8")
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
@@ -55,7 +55,7 @@ def _reject_nonfinite_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON constant is not allowed: {value!r}")
 
 
-def _required_text(name: str, value: object, *, allow_empty: bool = False) -> str:
+def _required_text(name: str, value: Any, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise TypeError(f"{name} must be exactly str")
     if not allow_empty and not value:
@@ -65,7 +65,7 @@ def _required_text(name: str, value: object, *, allow_empty: bool = False) -> st
     return value
 
 
-def _required_hash(name: str, value: object) -> str:
+def _required_hash(name: str, value: Any) -> str:
     text = _required_text(name, value)
     if not text.startswith("sha256:"):
         raise ValueError(f"{name} must use sha256: prefix")
@@ -75,13 +75,13 @@ def _required_hash(name: str, value: object) -> str:
     return text
 
 
-def _required_mapping(value: object, *, name: str) -> dict[str, object]:
+def _required_mapping(value: Any, *, name: str) -> Mapping[str, Any]:
     if type(value) is not dict:
         raise ValueError(f"{name} must be an object")
     return cast(dict[str, object], value)
 
 
-def _required_string_list(value: object, *, name: str) -> tuple[str, ...]:
+def _required_string_list(value: Any, *, name: str) -> tuple[str, ...]:
     if type(value) is not list or not all(type(item) is str for item in value):
         raise ValueError(f"{name} must be a string array")
     result = tuple(cast(str, item) for item in value)
@@ -353,7 +353,7 @@ class ReplayTransitionArtifactV0:
 TRANSITION_JOURNAL_RULE_ID = "lawvm.replay_transition_artifact_journal.v1"
 
 
-def _signal_range_to_wire(value: object, *, path: str) -> dict[str, WireValue]:
+def _signal_range_to_wire(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project one exact checkpoint signal range at the wire boundary."""
 
     if type(value) is not ReplaySignalRange:

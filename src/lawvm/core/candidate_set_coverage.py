@@ -300,7 +300,7 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
     ).to_dict()
 
 
-def _candidate_set_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
+def _candidate_set_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return {
         **dict(row),
         "surface": "candidate_set_coverage",
@@ -419,7 +419,7 @@ def _reject_detail_key_types(values: Mapping[str, Any]) -> None:
         )
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project candidate-set detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

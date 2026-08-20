@@ -283,7 +283,7 @@ def _coverage_status(value: Any) -> RegexRecognitionCoverageStatus:
     return cast(RegexRecognitionCoverageStatus, text)
 
 
-def _coverage_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
+def _coverage_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return {
         "surface": "regex_recognition_coverage",
         "row_id": str(row.get("coverage_id") or ""),
@@ -511,7 +511,7 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project coverage metadata through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

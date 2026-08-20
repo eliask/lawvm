@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, NoReturn, cast
+from typing import ClassVar, Final, NoReturn, cast, Any
 
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
@@ -56,26 +56,26 @@ class ResultContainmentError(ValueError):
         super().__init__(f"{code.value}: {detail}")
 
 
-def _token(value: object, field_name: str) -> str:
+def _token(value: Any, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip() or "\x00" in value:
         raise ValueError(f"{field_name} must be non-empty canonical text")
     return value
 
 
-def _bounded_text(value: object, field_name: str, *, limit: int) -> str:
+def _bounded_text(value: Any, field_name: str, *, limit: int) -> str:
     text = _token(value, field_name)
     if len(text) > limit:
         raise ValueError(f"{field_name} exceeds the {limit}-character evidence bound")
     return text
 
 
-def _hash(value: object, field_name: str) -> str:
+def _hash(value: Any, field_name: str) -> str:
     if type(value) is not str or not is_content_hash(value):
         raise ValueError(f"{field_name} must be a sha256:<64-lower-hex> content hash")
     return value
 
 
-def _optional_hash(value: object, field_name: str) -> str | None:
+def _optional_hash(value: Any, field_name: str) -> str | None:
     if value is None:
         return None
     return _hash(value, field_name)

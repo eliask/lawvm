@@ -574,7 +574,7 @@ def _residual(row: AgreementResidual | Mapping[str, Any]) -> AgreementResidual:
     )
 
 
-def _agreement_residual_report_row(residual: AgreementResidual) -> dict[str, Any]:
+def _agreement_residual_report_row(residual: AgreementResidual) -> Mapping[str, Any]:
     data = residual.to_dict()
     return {
         "surface": "agreement_residual",
@@ -653,7 +653,7 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project adjudication detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

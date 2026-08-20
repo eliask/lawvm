@@ -13,7 +13,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Any
 from collections.abc import Iterable, Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -48,7 +48,7 @@ class DossierPartName(StrEnum):
 _PART_ORDER = tuple(DossierPartName)
 
 
-def _canonical_json(value: object) -> bytes:
+def _canonical_json(value: Any) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -76,13 +76,13 @@ def canonical_multiset_json_bytes(values: Iterable[object]) -> bytes:
     return _canonical_json([item.decode("utf-8") for item in encoded])
 
 
-def _required_text(name: str, value: object) -> str:
+def _required_text(name: str, value: Any) -> str:
     if type(value) is not str or not value.strip():
         raise ValueError(f"{name} must be non-empty text")
     return value
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:

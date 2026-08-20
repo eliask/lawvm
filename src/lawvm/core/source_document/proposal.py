@@ -18,13 +18,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import cast, override
+from typing import cast, override, Any
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
 
 
-def _required_string(field_name: str, value: object) -> str:
+def _required_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value:
@@ -32,13 +32,13 @@ def _required_string(field_name: str, value: object) -> str:
     return value
 
 
-def _optional_string(field_name: str, value: object) -> str:
+def _optional_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
 
 
-def _string_tuple(field_name: str, values: object) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise TypeError(f"{field_name} must be a tuple of strings")
     if not all(isinstance(value, str) for value in values):
@@ -46,7 +46,7 @@ def _string_tuple(field_name: str, values: object) -> tuple[str, ...]:
     return cast(tuple[str, ...], values)
 
 
-def _exact_bool(field_name: str, value: object) -> bool:
+def _exact_bool(field_name: str, value: Any) -> bool:
     if type(value) is not bool:
         raise TypeError(f"{field_name} must be a bool")
     return value

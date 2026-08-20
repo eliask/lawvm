@@ -289,7 +289,7 @@ def source_completeness_issues_from_findings(findings: Iterable[Finding]) -> tup
     )
 
 
-def _detail_mapping(value: Any) -> dict[str, Any]:
+def _detail_mapping(value: Any) -> Mapping[str, Any]:
     """Require nested pathology detail to retain its mapping shape."""
 
     if value is None:
@@ -317,7 +317,7 @@ def _pathology_detail(
     *,
     kind: str,
     projected_kind: str,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Retain flattened ``SourcePathology.as_detail`` evidence in the view.
 
     ``SourcePathology.as_detail`` is intentionally a flat typed carrier, while

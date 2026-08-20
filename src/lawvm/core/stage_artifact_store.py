@@ -24,6 +24,7 @@ from typing import (
     TYPE_CHECKING,
     Generic,
     Literal,
+    NamedTuple,
     Protocol,
     TypeAlias,
     TypeVar,
@@ -31,6 +32,7 @@ from typing import (
 from collections.abc import Callable, Mapping
 
 from lawvm.core.performance_manifest import PerformanceRunManifest
+from typing import Any
 
 if TYPE_CHECKING:
     from lawvm.core.stage_artifact_compare import StageArtifactComparison
@@ -64,7 +66,7 @@ def _require_root(name: str, value: str) -> str:
     return value
 
 
-def _canonical_json(value: object) -> bytes:
+def _canonical_json(value: Any) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -309,6 +311,12 @@ class CacheExplanation:
             raise ValueError("cache miss/reject must not carry an artifact")
         _require_root("CacheExplanation.key", self.key)
         _require_root("CacheExplanation.reason", self.reason)
+
+
+class _ReadCacheResult(NamedTuple):
+    explanation: CacheExplanation | None
+    artifact: StageArtifact | None
+    prior_explanation: CacheExplanation | None
 
 
 class StageArtifactDeterminismError(RuntimeError):
@@ -891,16 +899,12 @@ class StageRuntime(Generic[PayloadT]):
     def _read_cache(
         self,
         revalidator: Callable[[StageArtifact], None] | None,
-    ) -> tuple[
-        CacheExplanation | None,
-        StageArtifact | None,
-        CacheExplanation | None,
-    ]:
+    ) -> _ReadCacheResult:
         if self._store is None:
-            return None, None, None
+            return _ReadCacheResult(None, None, None)
         explanation = self._store.read(self.identity)
         if explanation.status != "hit":
-            return explanation, None, explanation
+            return _ReadCacheResult(explanation, None, explanation)
         assert explanation.artifact is not None
         try:
             self._validate_artifact(explanation.artifact)
@@ -911,12 +915,16 @@ class StageRuntime(Generic[PayloadT]):
             TypeError,
             StageAuthorityRevalidationError,
         ) as exc:
-            return CacheExplanation(
-                "rejected",
-                self.identity.digest,
-                f"artifact_validation:{type(exc).__name__}",
-            ), None, explanation
-        return explanation, explanation.artifact, explanation
+            return _ReadCacheResult(
+                CacheExplanation(
+                    "rejected",
+                    self.identity.digest,
+                    f"artifact_validation:{type(exc).__name__}",
+                ),
+                None,
+                explanation,
+            )
+        return _ReadCacheResult(explanation, explanation.artifact, explanation)
 
     def explain(
         self,

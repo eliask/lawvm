@@ -10,7 +10,7 @@ grant replay authority.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TypeVar, cast, overload
+from typing import TypeVar, cast, overload, Any
 
 
 _RowT = TypeVar("_RowT")
@@ -173,7 +173,7 @@ def require_typed_rows(
 
     subject = f"{owner}.{field_name}"
 
-    def _is_typed_row(row: object) -> bool:
+    def _is_typed_row(row: Any) -> bool:
         return isinstance(row, row_types)
 
     if _is_typed_row(value) or isinstance(value, Mapping):

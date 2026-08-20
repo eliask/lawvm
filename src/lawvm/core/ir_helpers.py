@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 IR_JSON_MAPPING_RULE_ID = "core.ir_json.mapping_shape"
 
 
-def _ir_mapping(value: object, *, owner: str) -> dict[str, Any]:
+def _ir_mapping(value: Any, *, owner: str) -> Mapping[str, Any]:
     """Admit only string-key mappings at the IR JSON boundary.
 
     ``json.loads`` normally gives us ``dict[str, object]`` values, but these

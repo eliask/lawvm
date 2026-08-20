@@ -593,7 +593,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     """Project proof-surface mappings through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

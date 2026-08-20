@@ -675,7 +675,7 @@ def _count_values(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ...]:
+def _mapping_rows(value: Any, *, field_name: str) -> tuple[dict[str, Any], ...]:
     """Normalize one projection row collection without dropping input."""
 
     rows_value = cast(
@@ -693,7 +693,7 @@ def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ..
     )
 
 
-def _failed_gate_sequence(value: object) -> tuple[str, ...]:
+def _failed_gate_sequence(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):

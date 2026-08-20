@@ -8,7 +8,7 @@ step records.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, Any
 from collections.abc import Callable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -474,20 +474,20 @@ class ReplayCheckpointCallback(Protocol):
     def __call__(self, checkpoint: ReplayCheckpoint) -> None: ...
 
 
-def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")
     return encoded
 
 
-def _require_string(value: object, name: str) -> str:
+def _require_string(value: Any, name: str) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     return value
 
 
-def _require_non_empty(value: object, name: str) -> None:
+def _require_non_empty(value: Any, name: str) -> None:
     typed_value = _require_string(value, name)
     if not typed_value.strip():
         raise ValueError(f"{name} must be non-empty")
