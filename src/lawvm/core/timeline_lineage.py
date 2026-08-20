@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
-from typing import Callable, Mapping, Protocol
+from typing import Protocol
+from collections.abc import Callable, Mapping
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.mutation_boundary import TreePath

@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable, Union
+
+from collections.abc import Iterable
 
 __all__ = [
     "UnresolvedReason",
@@ -142,7 +143,7 @@ class Unresolved:
 
 #: The closed union — every LOCAL fidelity claim's terminal state is one of these two. (There is
 
-Disposition = Union[ReferenceExact, Unresolved]
+Disposition = ReferenceExact | Unresolved
 
 
 # --------------------------------------------------------------------------- #

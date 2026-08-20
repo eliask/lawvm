@@ -91,13 +91,12 @@ class ClosureRequirements:
     require_effective_moment: bool = True
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "require_source_identity",
-            "require_source_anchor",
-            "require_effective_moment",
-        ):
-            if type(getattr(self, field_name)) is not bool:
-                raise TypeError(f"ClosureRequirements.{field_name} must be bool")
+        if type(self.require_source_identity) is not bool:
+            raise TypeError("ClosureRequirements.require_source_identity must be bool")
+        if type(self.require_source_anchor) is not bool:
+            raise TypeError("ClosureRequirements.require_source_anchor must be bool")
+        if type(self.require_effective_moment) is not bool:
+            raise TypeError("ClosureRequirements.require_effective_moment must be bool")
 
 
 _DEFAULT_CLOSURE_REQUIREMENTS = ClosureRequirements()
@@ -117,10 +116,12 @@ class ClosureResidual:
     def __post_init__(self) -> None:
         if not isinstance(self.code, (ClosureIssueCode, str)):
             raise TypeError("ClosureResidual.code must be a string or ClosureIssueCode")
-        for field_name in ("field", "detail"):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(f"ClosureResidual.{field_name} must be non-empty text")
+        value = self.field
+        if type(value) is not str or not value.strip():
+            raise ValueError("ClosureResidual.field must be non-empty text")
+        value = self.detail
+        if type(value) is not str or not value.strip():
+            raise ValueError("ClosureResidual.detail must be non-empty text")
         if type(self.blocking) is not bool:
             raise TypeError("ClosureResidual.blocking must be bool")
 

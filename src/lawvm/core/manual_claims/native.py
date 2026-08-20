@@ -20,8 +20,9 @@ Design
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, cast
+from datetime import datetime, UTC
+from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_kernel import (
@@ -177,7 +178,7 @@ def _build_attestation(
     payload: Mapping[str, JsonValue],
 ) -> ProvenanceAttestation:
     canonical_json_bytes(payload)
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     temp = ProvenanceAttestation(
         attestation_id="__placeholder__",
         attestation_kind=kind,

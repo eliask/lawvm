@@ -9,7 +9,8 @@ temporal fact.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, cast
+from collections.abc import Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDiagnosticValue, FrozenDict, require_frozen_diagnostic_mapping
@@ -103,21 +104,36 @@ class TemporalResolutionEvidence:
                 self.family,
             ),
         )
-        for field_name in (
-            "effective_date",
-            "as_of",
-            "source_locator",
-            "authority_layer",
-            "strict_disposition",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _optional_string(
-                    f"TemporalResolutionEvidence.{field_name}",
-                    getattr(self, field_name),
-                ),
-            )
+        object.__setattr__(self, 'effective_date',
+            _optional_string(
+                "TemporalResolutionEvidence.effective_date",
+                self.effective_date,
+            ),
+        )
+        object.__setattr__(self, 'as_of',
+            _optional_string(
+                "TemporalResolutionEvidence.as_of",
+                self.as_of,
+            ),
+        )
+        object.__setattr__(self, 'source_locator',
+            _optional_string(
+                "TemporalResolutionEvidence.source_locator",
+                self.source_locator,
+            ),
+        )
+        object.__setattr__(self, 'authority_layer',
+            _optional_string(
+                "TemporalResolutionEvidence.authority_layer",
+                self.authority_layer,
+            ),
+        )
+        object.__setattr__(self, 'strict_disposition',
+            _optional_string(
+                "TemporalResolutionEvidence.strict_disposition",
+                self.strict_disposition,
+            ),
+        )
         _require_bool("TemporalResolutionEvidence.blocking", self.blocking)
         if not isinstance(self.quirks_disposition, QuirksDisposition):
             raise TypeError(

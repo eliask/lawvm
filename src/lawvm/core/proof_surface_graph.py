@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 from datetime import date
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.proof_surfaces import (

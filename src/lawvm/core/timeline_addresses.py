@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re as _re
 from dataclasses import dataclass
-from typing import Callable, Iterator, Optional, Tuple
+from collections.abc import Callable, Iterator
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash
@@ -33,8 +33,8 @@ class LegalAddressSortKey:
     ``order=True`` preserves the historical lexicographic tuple ordering.
     """
 
-    path: Tuple[Tuple[str, str], ...]
-    ordinals: Tuple[Tuple[int, int], ...]
+    path: tuple[tuple[str, str], ...]
+    ordinals: tuple[tuple[int, int], ...]
     special: str
     root: str
 
@@ -102,7 +102,7 @@ def legal_address_prefix(address: LegalAddress, depth: int) -> LegalAddress:
     )
 
 
-def _sort_label_key(label: Optional[str]) -> Tuple[Tuple[int, int, str], ...]:
+def _sort_label_key(label: str | None) -> tuple[tuple[int, int, str], ...]:
     """Sort key that orders labels in legal-family order."""
     if not label:
         return ((1, 0, ""),)
@@ -127,10 +127,10 @@ def _sort_label_key(label: Optional[str]) -> Tuple[Tuple[int, int, str], ...]:
 
 def _iter_nodes_with_address(
     node: IRNode,
-    current_path: Tuple[Tuple[str, str], ...] = (),
+    current_path: tuple[tuple[str, str], ...] = (),
     *,
     root: str | None = None,
-) -> Iterator[Tuple[LegalAddress, IRNode]]:
+) -> Iterator[tuple[LegalAddress, IRNode]]:
     """Recursively yield addressable nodes, preserving flattened duplicates.
 
     Anonymous structural carriers do not appear in the canonical path.  When
@@ -165,24 +165,24 @@ def _iter_nodes_with_address(
     def _walk_children(
         node_value: IRNode,
         address: LegalAddress,
-    ) -> Iterator[Tuple[LegalAddress, IRNode]]:
+    ) -> Iterator[tuple[LegalAddress, IRNode]]:
         labelled_children = _flatten_labeled_children(node_value)
         counts: dict[tuple[str, str], int] = {}
         transparent_counts: dict[tuple[str, str], int] = {}
         for child, is_transparent in labelled_children:
             key = (_kind_str(child.kind), child.label or "")
-            counts[key] = counts.get(key, 0) + 1
+            counts[key] = (counts[key] if key in counts else 0) + 1
             if is_transparent:
-                transparent_counts[key] = transparent_counts.get(key, 0) + 1
+                transparent_counts[key] = (transparent_counts[key] if key in transparent_counts else 0) + 1
         seen: dict[tuple[str, str], int] = {}
         for child, is_transparent in labelled_children:
             kind = _kind_str(child.kind)
             label = child.label or ""
             key = (kind, label)
-            seen[key] = seen.get(key, 0) + 1
+            seen[key] = (seen[key] if key in seen else 0) + 1
             ordinal = (
                 seen[key]
-                if counts[key] > 1 and transparent_counts.get(key, 0) > 0
+                if counts[key] > 1 and transparent_counts.get(key) or 0 > 0
                 else None
             )
             child_address = LegalAddress(
@@ -200,7 +200,7 @@ def _iter_nodes_with_address(
     def _walk(
         node_value: IRNode,
         address: LegalAddress,
-    ) -> Iterator[Tuple[LegalAddress, IRNode]]:
+    ) -> Iterator[tuple[LegalAddress, IRNode]]:
         if node_value.kind != IRNodeKind.BODY and node_value.label is not None:
             yield address, node_value
         yield from _walk_children(node_value, address)
@@ -225,7 +225,7 @@ def _iter_statute_nodes_with_address(
     statute: IRStatute,
     *,
     preserve_compartment_roots: bool = False,
-) -> Iterator[Tuple[LegalAddress, IRNode]]:
+) -> Iterator[tuple[LegalAddress, IRNode]]:
     """Yield addressable nodes from both statute body and top-level schedules.
 
     The legacy timeline seed keeps rootless supplement keys for compatibility.

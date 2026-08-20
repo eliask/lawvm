@@ -12,7 +12,8 @@ import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Mapping, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -539,7 +540,9 @@ def _claim_flags(
         "dry_run_claims",
         "agreement_claims",
     ):
-        value = values.get(key, False)
+        value = values.get(key)
+        if value is None:
+            value = False
         if strict and not isinstance(value, bool):
             raise TypeError(f"ProofSurface.claim_flags.{key} must be boolean")
         flags[key] = value if isinstance(value, bool) else bool(value)

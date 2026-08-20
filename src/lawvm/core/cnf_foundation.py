@@ -29,7 +29,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from enum import StrEnum
 import unicodedata
-from typing import ClassVar, Final, Iterable, Mapping, Sequence, cast
+from typing import ClassVar, Final, cast
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
@@ -453,24 +454,17 @@ class CNFSelectedStateContext:
     transition_account_head: str
 
     def __post_init__(self) -> None:
-        for name in (
-            "jurisdiction",
-            "frontend_id",
-            "work_id",
-            "as_of",
-            "applicability_id",
-            "language",
-            "branch_id",
-            "selected_source_id",
-            "history_head",
-            "source_account_head",
-            "transition_account_head",
-        ):
-            value = getattr(self, name)
-            if name in {"history_head", "source_account_head", "transition_account_head"}:
-                object.__setattr__(self, name, _hash(value, f"context.{name}"))
-            else:
-                object.__setattr__(self, name, _token(value, f"context.{name}"))
+        object.__setattr__(self, "jurisdiction", _token(self.jurisdiction, "context.jurisdiction"))
+        object.__setattr__(self, "frontend_id", _token(self.frontend_id, "context.frontend_id"))
+        object.__setattr__(self, "work_id", _token(self.work_id, "context.work_id"))
+        object.__setattr__(self, "as_of", _token(self.as_of, "context.as_of"))
+        object.__setattr__(self, "applicability_id", _token(self.applicability_id, "context.applicability_id"))
+        object.__setattr__(self, "language", _token(self.language, "context.language"))
+        object.__setattr__(self, "branch_id", _token(self.branch_id, "context.branch_id"))
+        object.__setattr__(self, "selected_source_id", _token(self.selected_source_id, "context.selected_source_id"))
+        object.__setattr__(self, "history_head", _hash(self.history_head, "context.history_head"))
+        object.__setattr__(self, "source_account_head", _hash(self.source_account_head, "context.source_account_head"))
+        object.__setattr__(self, "transition_account_head", _hash(self.transition_account_head, "context.transition_account_head"))
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -509,9 +503,14 @@ class CNFProfile:
     def __post_init__(self) -> None:
         object.__setattr__(self, "profile_id", _token(self.profile_id, "profile.profile_id"))
         object.__setattr__(self, "version", _token(self.version, "profile.version"))
-        for name in ("supported_kinds", "supported_facets", "supported_attributes", "admitted_rule_ids"):
-            values = tuple(sorted({_token(value, f"profile.{name}") for value in getattr(self, name)}))
-            object.__setattr__(self, name, values)
+        values = tuple(sorted({_token(value, "profile.supported_kinds") for value in self.supported_kinds}))
+        object.__setattr__(self, 'supported_kinds', values)
+        values = tuple(sorted({_token(value, "profile.supported_facets") for value in self.supported_facets}))
+        object.__setattr__(self, 'supported_facets', values)
+        values = tuple(sorted({_token(value, "profile.supported_attributes") for value in self.supported_attributes}))
+        object.__setattr__(self, 'supported_attributes', values)
+        values = tuple(sorted({_token(value, "profile.admitted_rule_ids") for value in self.admitted_rule_ids}))
+        object.__setattr__(self, 'admitted_rule_ids', values)
         if type(self.normalize_nfc) is not bool or type(self.normalize_line_endings) is not bool:
             raise CNFError("profile text-normalization flags must be bool")
 
@@ -855,17 +854,14 @@ class CNFAccount:
             "status",
             _closed_value(self.status, CNFStatus, "account.status"),
         )
-        for name in (
-            "selected_state_root",
-            "context_root",
-            "profile_root",
-            "input_population_root",
-            "output_population_root",
-            "coverage_root",
-            "witness_root",
-            "residual_root",
-        ):
-            object.__setattr__(self, name, _hash(getattr(self, name), f"account.{name}"))
+        object.__setattr__(self, 'selected_state_root', _hash(self.selected_state_root, "account.selected_state_root"))
+        object.__setattr__(self, 'context_root', _hash(self.context_root, "account.context_root"))
+        object.__setattr__(self, 'profile_root', _hash(self.profile_root, "account.profile_root"))
+        object.__setattr__(self, 'input_population_root', _hash(self.input_population_root, "account.input_population_root"))
+        object.__setattr__(self, 'output_population_root', _hash(self.output_population_root, "account.output_population_root"))
+        object.__setattr__(self, 'coverage_root', _hash(self.coverage_root, "account.coverage_root"))
+        object.__setattr__(self, 'witness_root', _hash(self.witness_root, "account.witness_root"))
+        object.__setattr__(self, 'residual_root', _hash(self.residual_root, "account.residual_root"))
         if self.cnf_root is not None:
             object.__setattr__(self, "cnf_root", _hash(self.cnf_root, "account.cnf_root"))
         if type(self.strict) is not bool:
@@ -2114,22 +2110,51 @@ class CNFOneSidedPopulationAccount:
     replay_authorized: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "input_units",
-            "output_units",
-            "retained_units",
-            "normalized_units",
-            "structurally_collapsed_units",
-            "explicitly_elided_units",
-            "blocked_units",
-            "witness_count",
-            "residual_count",
-        ):
-            value = getattr(self, field_name)
-            if type(value) is not int or value < 0:
-                raise CNFOneSidedDiagnosticError(
-                    f"population.{field_name} must be a non-negative integer"
-                )
+        value = self.input_units
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.input_units must be a non-negative integer"
+            )
+        value = self.output_units
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.output_units must be a non-negative integer"
+            )
+        value = self.retained_units
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.retained_units must be a non-negative integer"
+            )
+        value = self.normalized_units
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.normalized_units must be a non-negative integer"
+            )
+        value = self.structurally_collapsed_units
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.structurally_collapsed_units must be a non-negative integer"
+            )
+        value = self.explicitly_elided_units
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.explicitly_elided_units must be a non-negative integer"
+            )
+        value = self.blocked_units
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.blocked_units must be a non-negative integer"
+            )
+        value = self.witness_count
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.witness_count must be a non-negative integer"
+            )
+        value = self.residual_count
+        if type(value) is not int or value < 0:
+            raise CNFOneSidedDiagnosticError(
+                "population.residual_count must be a non-negative integer"
+            )
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -2195,21 +2220,30 @@ class CNFOneSidedDiagnostic:
             "check_status",
             _closed_value(self.check_status, CNFCheckStatus, "diagnostic.check_status"),
         )
-        for field_name in (
-            "selected_state_root",
-            "projection_selected_state_root",
-            "context_root",
-            "projection_context_root",
-            "profile_root",
-            "projection_profile_root",
-            "account_root",
-            "checker_result_root",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _hash(getattr(self, field_name), f"diagnostic.{field_name}"),
-            )
+        object.__setattr__(self, 'selected_state_root',
+            _hash(self.selected_state_root, "diagnostic.selected_state_root"),
+        )
+        object.__setattr__(self, 'projection_selected_state_root',
+            _hash(self.projection_selected_state_root, "diagnostic.projection_selected_state_root"),
+        )
+        object.__setattr__(self, 'context_root',
+            _hash(self.context_root, "diagnostic.context_root"),
+        )
+        object.__setattr__(self, 'projection_context_root',
+            _hash(self.projection_context_root, "diagnostic.projection_context_root"),
+        )
+        object.__setattr__(self, 'profile_root',
+            _hash(self.profile_root, "diagnostic.profile_root"),
+        )
+        object.__setattr__(self, 'projection_profile_root',
+            _hash(self.projection_profile_root, "diagnostic.projection_profile_root"),
+        )
+        object.__setattr__(self, 'account_root',
+            _hash(self.account_root, "diagnostic.account_root"),
+        )
+        object.__setattr__(self, 'checker_result_root',
+            _hash(self.checker_result_root, "diagnostic.checker_result_root"),
+        )
         if self.entity_continuity != CNF_ENTITY_CONTINUITY_NOT_COMPUTED:
             raise CNFOneSidedDiagnosticError(
                 "diagnostic.entity_continuity must remain not_computed"
@@ -2237,17 +2271,36 @@ class CNFOneSidedDiagnostic:
             raise CNFOneSidedDiagnosticError(
                 "diagnostic.population.output_units cannot exceed input_units"
             )
-        for field_name in ("issue_codes", "residual_codes", "residual_ids"):
-            codes = tuple(getattr(self, field_name))
-            if any(type(code) is not str or not code.strip() for code in codes):
-                raise CNFOneSidedDiagnosticError(
-                    f"diagnostic.{field_name} must contain canonical text"
-                )
-            if tuple(sorted(set(codes))) != codes:
-                raise CNFOneSidedDiagnosticError(
-                    f"diagnostic.{field_name} must be sorted and duplicate-free"
-                )
-            object.__setattr__(self, field_name, codes)
+        codes = tuple(self.issue_codes)
+        if any(type(code) is not str or not code.strip() for code in codes):
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.issue_codes must contain canonical text"
+            )
+        if tuple(sorted(set(codes))) != codes:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.issue_codes must be sorted and duplicate-free"
+            )
+        object.__setattr__(self, 'issue_codes', codes)
+        codes = tuple(self.residual_codes)
+        if any(type(code) is not str or not code.strip() for code in codes):
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.residual_codes must contain canonical text"
+            )
+        if tuple(sorted(set(codes))) != codes:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.residual_codes must be sorted and duplicate-free"
+            )
+        object.__setattr__(self, 'residual_codes', codes)
+        codes = tuple(self.residual_ids)
+        if any(type(code) is not str or not code.strip() for code in codes):
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.residual_ids must contain canonical text"
+            )
+        if tuple(sorted(set(codes))) != codes:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.residual_ids must be sorted and duplicate-free"
+            )
+        object.__setattr__(self, 'residual_ids', codes)
         if self.rule_id != CNF_ONE_SIDED_RULE_ID:
             raise CNFOneSidedDiagnosticError(
                 "diagnostic.rule_id is outside the one-sided diagnostic owner"

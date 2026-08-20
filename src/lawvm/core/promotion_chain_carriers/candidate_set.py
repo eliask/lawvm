@@ -106,35 +106,25 @@ class CandidateRecord:
         if not region:
             raise ValueError("target_region must not be empty")
         object.__setattr__(self, "target_region", region)
-        object.__setattr__(
-            self,
-            "payload_materiality_commitment",
+        object.__setattr__(self, "payload_materiality_commitment",
             _require_hash(self.payload_materiality_commitment, "payload_materiality_commitment"),
         )
         object.__setattr__(self, "extent_commitment", _require_hash(self.extent_commitment, "extent_commitment"))
-        for field_name in ("branch_id", "authority_regime", "jurisdiction"):
-            object.__setattr__(self, field_name, _normalize_required(getattr(self, field_name), field_name))
-        for field_name in (
-            "expected_migration_paths",
-            "expected_recovery_paths",
-            "expected_editorial_projection_paths",
-        ):
-            object.__setattr__(self, field_name, _normalize_set(getattr(self, field_name), field_name))
+        object.__setattr__(self, 'branch_id', _normalize_required(self.branch_id, 'branch_id'))
+        object.__setattr__(self, 'authority_regime', _normalize_required(self.authority_regime, 'authority_regime'))
+        object.__setattr__(self, 'jurisdiction', _normalize_required(self.jurisdiction, 'jurisdiction'))
+        object.__setattr__(self, 'expected_migration_paths', _normalize_set(self.expected_migration_paths, 'expected_migration_paths'))
+        object.__setattr__(self, 'expected_recovery_paths', _normalize_set(self.expected_recovery_paths, 'expected_recovery_paths'))
+        object.__setattr__(self, 'expected_editorial_projection_paths', _normalize_set(self.expected_editorial_projection_paths, 'expected_editorial_projection_paths'))
         # target_region_commitment + operation_materiality_commitment use the
         # promotion content_address recipe the claim uses — required for equality.
-        object.__setattr__(
-            self,
-            "target_region_commitment",
+        object.__setattr__(self, "target_region_commitment",
             content_address(_DOMAIN_MUTATION_REGION, list(self.target_region)),
         )
-        object.__setattr__(
-            self,
-            "operation_materiality_commitment",
+        object.__setattr__(self, "operation_materiality_commitment",
             content_address(_DOMAIN_OPERATION_MATERIALITY, self._materiality_body()),
         )
-        object.__setattr__(
-            self,
-            "candidate_record_leaf_hash",
+        object.__setattr__(self, "candidate_record_leaf_hash",
             leaf_hash(_DOMAIN_CANDIDATE_RECORD, self._identity_body()),
         )
 
@@ -265,18 +255,14 @@ class CandidateSet:
         for index, residual in enumerate(caller_residuals):
             if not isinstance(residual, PromotionResidual):
                 raise TypeError(f"residuals[{index}] must be a PromotionResidual")
-        for field_name in ("construction_family", "scope_id"):
-            object.__setattr__(self, field_name, _normalize_required(getattr(self, field_name), field_name))
-        object.__setattr__(
-            self,
-            "generator_fingerprint",
+        object.__setattr__(self, 'construction_family', _normalize_required(self.construction_family, 'construction_family'))
+        object.__setattr__(self, 'scope_id', _normalize_required(self.scope_id, 'scope_id'))
+        object.__setattr__(self, "generator_fingerprint",
             _require_hash(self.generator_fingerprint, "generator_fingerprint"),
         )
         object.__setattr__(self, "residuals", caller_residuals)
         object.__setattr__(self, "all_residuals", self._aggregate_residuals())
-        object.__setattr__(
-            self,
-            "candidate_set_hash",
+        object.__setattr__(self, "candidate_set_hash",
             map_root(_DOMAIN_CANDIDATE_SET, self._root_mapping()),
         )
 
@@ -298,7 +284,7 @@ class CandidateSet:
 
         caller_counts: dict[str, int] = {}
         for residual in self.residuals:
-            caller_counts[residual.residual_id] = caller_counts.get(residual.residual_id, 0) + 1
+            caller_counts[residual.residual_id] = (caller_counts[residual.residual_id] if residual.residual_id in caller_counts else 0) + 1
         for residual_id, occurrence_count in sorted(caller_counts.items()):
             if occurrence_count < 2:
                 continue
@@ -331,7 +317,7 @@ class CandidateSet:
         for lane, ids in lane_ids.items():
             occurrence_counts: dict[str, int] = {}
             for candidate_id in ids:
-                occurrence_counts[candidate_id] = occurrence_counts.get(candidate_id, 0) + 1
+                occurrence_counts[candidate_id] = (occurrence_counts[candidate_id] if candidate_id in occurrence_counts else 0) + 1
             for candidate_id, occurrence_count in sorted(occurrence_counts.items()):
                 if occurrence_count < 2:
                     continue

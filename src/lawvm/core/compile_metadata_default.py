@@ -21,7 +21,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 from lawvm.core.compile_metadata import CompileMetadata
 from lawvm.core.compile_result import StrictProfile
@@ -114,10 +113,10 @@ def build_default_compile_metadata(
     jurisdiction: str,
     source_bundle_hash: str,
     build_id: str,
-    build_timestamp: Optional[datetime] = None,
-    strict_profile: Optional[StrictProfile] = None,
-    evidence_policy: Optional[EvidencePolicyRegistry] = None,
-    graph_store_root: Optional[Path] = None,
+    build_timestamp: datetime | None = None,
+    strict_profile: StrictProfile | None = None,
+    evidence_policy: EvidencePolicyRegistry | None = None,
+    graph_store_root: Path | None = None,
 ) -> CompileMetadata:
     """Construct CompileMetadata using jurisdiction defaults.
 
@@ -198,7 +197,7 @@ def _default_strict_profile(jurisdiction: str) -> StrictProfile:
 def _default_evidence_policy(
     *,
     jurisdiction: str,
-    graph_store_root: Optional[Path],
+    graph_store_root: Path | None,
 ) -> EvidencePolicyRegistry:
     """Return the evidence policy for the jurisdiction.
 
@@ -247,7 +246,7 @@ def _default_evidence_policy(
 def _discover_graph_hash(
     *,
     jurisdiction: str,
-    graph_store_root: Optional[Path],
+    graph_store_root: Path | None,
 ) -> str:
     """Return the most-recent graph snapshot hash, or canonical empty-graph hash.
 

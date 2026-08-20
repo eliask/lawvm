@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Literal, Mapping, cast
+from typing import Literal, cast
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping

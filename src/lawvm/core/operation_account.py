@@ -261,17 +261,17 @@ class DeclaredFootprint:
         )
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "target_paths",
-            "migration_paths",
-            "recovery_paths",
-            "editorial_paths",
-            "expected_paths",
+        for field_name, value in (
+            ("target_paths", self.target_paths),
+            ("migration_paths", self.migration_paths),
+            ("recovery_paths", self.recovery_paths),
+            ("editorial_paths", self.editorial_paths),
+            ("expected_paths", self.expected_paths),
         ):
             object.__setattr__(
                 self,
                 field_name,
-                _normalize_paths(getattr(self, field_name), field_name=field_name),
+                _normalize_paths(value, field_name=field_name),
             )
         if not self.expected_paths:
             object.__setattr__(self, "expected_paths", self.target_paths)
@@ -365,12 +365,16 @@ class FootprintComparison:
             "observed_paths",
             _normalize_paths(self.observed_paths, field_name="FootprintComparison.observed_paths"),
         )
-        for field_name in ("expected_paths", "unexplained_paths", "unobserved_paths"):
+        for field_name, value in (
+            ("expected_paths", self.expected_paths),
+            ("unexplained_paths", self.unexplained_paths),
+            ("unobserved_paths", self.unobserved_paths),
+        ):
             object.__setattr__(
                 self,
                 field_name,
                 _normalize_paths(
-                    getattr(self, field_name), field_name=f"FootprintComparison.{field_name}"
+                    value, field_name=f"FootprintComparison.{field_name}"
                 ),
             )
         if self.status is FootprintComparisonStatus.PROVED and (

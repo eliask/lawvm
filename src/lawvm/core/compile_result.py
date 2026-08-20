@@ -19,7 +19,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal, Mapping, Optional, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
+from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
@@ -392,7 +393,7 @@ class SourcePathology:
         source_statute: str = "",
         target_unit_kind: str,
         target_label: str = "",
-        detail: Optional[Mapping[str, Any]] = None,
+        detail: Mapping[str, Any] | None = None,
     ) -> "SourcePathology":
         """Build a source pathology from neutral structural scope."""
         normalized_target_unit_kind = normalize_target_unit_kind(target_unit_kind) if target_unit_kind else ""
@@ -688,7 +689,7 @@ def barrier_family_from_registry(code: str) -> BarrierFamily:
             if code == "APPLY.WORD_SUBSTITUTION":
                 return "text_level"
             return "recovery"
-        return _FINDING_FAMILY_TO_BARRIER_FAMILY.get(spec.family, "recovery")
+        return _FINDING_FAMILY_TO_BARRIER_FAMILY.get(spec.family) or "recovery"
     return "recovery"
 
 # ---------------------------------------------------------------------------
@@ -720,9 +721,9 @@ class CanonicalEffect:
     action: StructuralAction | TextAction | LifecycleAction
     target: "LegalAddress"
     group_id: str = ""  # groups related effects from one clause
-    payload: Optional[Any] = None  # IRNode for structural, patch spec for text
+    payload: Any | None = None  # IRNode for structural, patch spec for text
     witness_ref: str = ""  # construction rule or source span
-    source: Optional["OperationSource"] = None
+    source: "OperationSource" | None = None
 
     def __post_init__(self) -> None:
         if self.family == "structural":
@@ -820,7 +821,7 @@ class CanonicalBundle:
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = ()
     effects: tuple[CanonicalEffect, ...] = ()
     groups: tuple[EffectGroup, ...] = ()
-    source: Optional["OperationSource"] = None
+    source: "OperationSource" | None = None
 
     def __post_init__(self) -> None:
         violations = _validate_bundle_purity(self.structural_ops)
@@ -938,7 +939,7 @@ class CanonicalBundle:
         base: "IRStatute | None" = None,
         territory: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
-        label_norm: Optional[Callable[[str], str]] = None,
+        label_norm: Callable[[str], str] | None = None,
         expires_as_of: str = "",
         admission_context: TimelineAbsenceAdmissionContext | None = None,
     ) -> "IRStatute":
@@ -966,7 +967,7 @@ class CanonicalBundle:
         base: "IRStatute | None" = None,
         territory: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
-        label_norm: Optional[Callable[[str], str]] = None,
+        label_norm: Callable[[str], str] | None = None,
         expires_as_of: str = "",
         admission_context: TimelineAbsenceAdmissionContext | None = None,
     ) -> "MaterializationResult":

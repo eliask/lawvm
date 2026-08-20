@@ -22,7 +22,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Mapping, Optional, Tuple, override
+from typing import override
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_document.anchors import SourceAnchor
@@ -116,9 +117,9 @@ class SourceDocumentNode:
     kind: SourceDocumentNodeKind
     assurance_tier: AssuranceTier
     anchor: SourceAnchor
-    label: Optional[str] = None
+    label: str | None = None
     text: str = ""
-    children: Tuple["SourceDocumentNode", ...] = field(default_factory=tuple)
+    children: tuple["SourceDocumentNode", ...] = field(default_factory=tuple)
     attrs: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

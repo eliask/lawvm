@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from collections.abc import Iterable as IterableABC
-from typing import Any, Iterable, Mapping, Sequence, cast, final
+from typing import Any, cast, final
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -225,7 +226,7 @@ def source_witness_digest_coverage_counts(
     counts: dict[str, int] = {}
     for witness in witnesses:
         coverage = source_witness_digest_coverage(witness)
-        counts[coverage] = counts.get(coverage, 0) + 1
+        counts[coverage] = (counts[coverage] if coverage in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
@@ -243,7 +244,7 @@ def nested_source_witness_digest_coverage_counts(
             if isinstance(witness, Mapping)
             else "missing_source_witness"
         )
-        counts[coverage] = counts.get(coverage, 0) + 1
+        counts[coverage] = (counts[coverage] if coverage in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 
@@ -472,7 +473,7 @@ def _counts(values: Iterable[Any]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 

@@ -22,14 +22,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
-    Callable,
     Generic,
     Literal,
-    Mapping,
     Protocol,
     TypeAlias,
     TypeVar,
 )
+from collections.abc import Callable, Mapping
 
 from lawvm.core.performance_manifest import PerformanceRunManifest
 
@@ -92,16 +91,13 @@ class StageArtifactIdentity:
     dependency_roots: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
-        for name in (
-            "stage_id",
-            "stage_schema",
-            "implementation_root",
-            "semantic_input_root",
-            "evidence_binding_root",
-            "policy_root",
-            "profile_root",
-        ):
-            object.__setattr__(self, name, _require_root(f"StageArtifactIdentity.{name}", getattr(self, name)))
+        object.__setattr__(self, 'stage_id', _require_root("StageArtifactIdentity.stage_id", self.stage_id))
+        object.__setattr__(self, 'stage_schema', _require_root("StageArtifactIdentity.stage_schema", self.stage_schema))
+        object.__setattr__(self, 'implementation_root', _require_root("StageArtifactIdentity.implementation_root", self.implementation_root))
+        object.__setattr__(self, 'semantic_input_root', _require_root("StageArtifactIdentity.semantic_input_root", self.semantic_input_root))
+        object.__setattr__(self, 'evidence_binding_root', _require_root("StageArtifactIdentity.evidence_binding_root", self.evidence_binding_root))
+        object.__setattr__(self, 'policy_root', _require_root("StageArtifactIdentity.policy_root", self.policy_root))
+        object.__setattr__(self, 'profile_root', _require_root("StageArtifactIdentity.profile_root", self.profile_root))
         roots = tuple(self.dependency_roots)
         normalized: list[tuple[str, str]] = []
         seen_roles: set[str] = set()
@@ -161,15 +157,12 @@ class StagePlaneRoots:
     authority_root: str
 
     def __post_init__(self) -> None:
-        for name in (
-            "value_root",
-            "evidence_root",
-            "residual_root",
-            "finding_root",
-            "coverage_root",
-            "authority_root",
-        ):
-            object.__setattr__(self, name, _require_root(f"StagePlaneRoots.{name}", getattr(self, name)))
+        object.__setattr__(self, 'value_root', _require_root("StagePlaneRoots.value_root", self.value_root))
+        object.__setattr__(self, 'evidence_root', _require_root("StagePlaneRoots.evidence_root", self.evidence_root))
+        object.__setattr__(self, 'residual_root', _require_root("StagePlaneRoots.residual_root", self.residual_root))
+        object.__setattr__(self, 'finding_root', _require_root("StagePlaneRoots.finding_root", self.finding_root))
+        object.__setattr__(self, 'coverage_root', _require_root("StagePlaneRoots.coverage_root", self.coverage_root))
+        object.__setattr__(self, 'authority_root', _require_root("StagePlaneRoots.authority_root", self.authority_root))
 
     def to_wire(self) -> Mapping[str, str]:
         return {
@@ -563,22 +556,33 @@ class StageSpec(Generic[PayloadT]):
     comparator: StageArtifactComparator
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "stage_id",
-            "stage_schema",
-            "input_schema",
-            "output_schema",
-            "implementation_root",
-            "semantic_input_root",
-            "evidence_binding_root",
-            "policy_root",
-            "profile_root",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _require_root(f"StageSpec.{field_name}", getattr(self, field_name)),
-            )
+        object.__setattr__(self, 'stage_id',
+            _require_root("StageSpec.stage_id", self.stage_id),
+        )
+        object.__setattr__(self, 'stage_schema',
+            _require_root("StageSpec.stage_schema", self.stage_schema),
+        )
+        object.__setattr__(self, 'input_schema',
+            _require_root("StageSpec.input_schema", self.input_schema),
+        )
+        object.__setattr__(self, 'output_schema',
+            _require_root("StageSpec.output_schema", self.output_schema),
+        )
+        object.__setattr__(self, 'implementation_root',
+            _require_root("StageSpec.implementation_root", self.implementation_root),
+        )
+        object.__setattr__(self, 'semantic_input_root',
+            _require_root("StageSpec.semantic_input_root", self.semantic_input_root),
+        )
+        object.__setattr__(self, 'evidence_binding_root',
+            _require_root("StageSpec.evidence_binding_root", self.evidence_binding_root),
+        )
+        object.__setattr__(self, 'policy_root',
+            _require_root("StageSpec.policy_root", self.policy_root),
+        )
+        object.__setattr__(self, 'profile_root',
+            _require_root("StageSpec.profile_root", self.profile_root),
+        )
         if not isinstance(self.cache_scope, StageCacheScope):
             raise TypeError("StageSpec.cache_scope must be StageCacheScope")
         if type(self.authority_revalidation_required) is not bool:
@@ -661,16 +665,21 @@ class StageRunMetrics:
             raise ValueError("StageRunMetrics.parity_status is invalid")
         if self.served_result not in {"reference", "cache"}:
             raise ValueError("StageRunMetrics.served_result is invalid")
-        for field_name in (
-            "reference_runs",
-            "cache_reads",
-            "cache_writes",
-            "parity_checks",
-            "retained_bytes",
-        ):
-            value = getattr(self, field_name)
-            if isinstance(value, bool) or type(value) is not int or value < 0:
-                raise ValueError(f"StageRunMetrics.{field_name} must be non-negative")
+        value = self.reference_runs
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRunMetrics.reference_runs must be non-negative")
+        value = self.cache_reads
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRunMetrics.cache_reads must be non-negative")
+        value = self.cache_writes
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRunMetrics.cache_writes must be non-negative")
+        value = self.parity_checks
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRunMetrics.parity_checks must be non-negative")
+        value = self.retained_bytes
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRunMetrics.retained_bytes must be non-negative")
         if self.served_result == "reference" and self.reference_runs != 1:
             raise ValueError(
                 "reference-served StageRunMetrics.reference_runs must be exactly one"
@@ -713,22 +722,39 @@ class StageRuntimeTotals:
     cache_served: int = 0
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "runs",
-            "reference_runs",
-            "cache_reads",
-            "cache_hits",
-            "cache_misses",
-            "cache_rejections",
-            "cache_writes",
-            "parity_checks",
-            "parity_mismatches",
-            "retained_bytes",
-            "cache_served",
-        ):
-            value = getattr(self, field_name)
-            if isinstance(value, bool) or type(value) is not int or value < 0:
-                raise ValueError(f"StageRuntimeTotals.{field_name} must be non-negative")
+        value = self.runs
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.runs must be non-negative")
+        value = self.reference_runs
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.reference_runs must be non-negative")
+        value = self.cache_reads
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.cache_reads must be non-negative")
+        value = self.cache_hits
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.cache_hits must be non-negative")
+        value = self.cache_misses
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.cache_misses must be non-negative")
+        value = self.cache_rejections
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.cache_rejections must be non-negative")
+        value = self.cache_writes
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.cache_writes must be non-negative")
+        value = self.parity_checks
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.parity_checks must be non-negative")
+        value = self.parity_mismatches
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.parity_mismatches must be non-negative")
+        value = self.retained_bytes
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.retained_bytes must be non-negative")
+        value = self.cache_served
+        if isinstance(value, bool) or type(value) is not int or value < 0:
+            raise ValueError("StageRuntimeTotals.cache_served must be non-negative")
 
 
 @dataclass(frozen=True, slots=True)

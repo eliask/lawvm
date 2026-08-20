@@ -133,27 +133,66 @@ class ReplayTransitionArtifactV0:
             self.atomic_group_ref,
             allow_empty=True,
         )
-        for field_name in (
-            "pre_state_root",
-            "post_state_root",
-            "operation_root",
-            "apply_policy_root",
-            "profile_root",
-            "implementation_root",
-            "receipt_root",
-            "audit_root",
-            "migration_root",
-            "lineage_root",
-            "temporal_root",
-            "evidence_root",
-            "residual_root",
-            "finding_root",
-            "coverage_root",
-        ):
-            _required_hash(
-                f"ReplayTransitionArtifactV0.{field_name}",
-                getattr(self, field_name),
-            )
+        _required_hash(
+            "ReplayTransitionArtifactV0.pre_state_root",
+            self.pre_state_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.post_state_root",
+            self.post_state_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.operation_root",
+            self.operation_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.apply_policy_root",
+            self.apply_policy_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.profile_root",
+            self.profile_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.implementation_root",
+            self.implementation_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.receipt_root",
+            self.receipt_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.audit_root",
+            self.audit_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.migration_root",
+            self.migration_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.lineage_root",
+            self.lineage_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.temporal_root",
+            self.temporal_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.evidence_root",
+            self.evidence_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.residual_root",
+            self.residual_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.finding_root",
+            self.finding_root,
+        )
+        _required_hash(
+            "ReplayTransitionArtifactV0.coverage_root",
+            self.coverage_root,
+        )
         dependencies = tuple(self.dependency_refs)
         if any(type(ref) is not str or not ref or ref != ref.strip() for ref in dependencies):
             raise ValueError("ReplayTransitionArtifactV0.dependency_refs must be canonical strings")
@@ -406,12 +445,26 @@ class ReplayTransitionJournalResidual:
     rule_id: str = TRANSITION_JOURNAL_RULE_ID
 
     def __post_init__(self) -> None:
-        for field_name in ("parent_id", "amendment_id", "reason", "rule_id"):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(
-                    f"ReplayTransitionJournalResidual.{field_name} must be non-empty"
-                )
+        value = self.parent_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalResidual.parent_id must be non-empty"
+            )
+        value = self.amendment_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalResidual.amendment_id must be non-empty"
+            )
+        value = self.reason
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalResidual.reason must be non-empty"
+            )
+        value = self.rule_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalResidual.rule_id must be non-empty"
+            )
         if self.rule_id != TRANSITION_JOURNAL_RULE_ID:
             raise ValueError("unexpected replay transition journal rule")
         if type(self.step_index) is not int or self.step_index < 0:
@@ -456,12 +509,16 @@ class ReplayTransitionJournalEntry:
     signal_offsets: ReplayCheckpointSignalOffsets
 
     def __post_init__(self) -> None:
-        for field_name in ("parent_id", "amendment_id"):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(
-                    f"ReplayTransitionJournalEntry.{field_name} must be non-empty"
-                )
+        value = self.parent_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalEntry.parent_id must be non-empty"
+            )
+        value = self.amendment_id
+        if type(value) is not str or not value.strip():
+            raise ValueError(
+                "ReplayTransitionJournalEntry.amendment_id must be non-empty"
+            )
         for field_name, value in (
             ("step_index", self.step_index),
             ("total_steps", self.total_steps),

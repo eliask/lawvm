@@ -37,6 +37,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from lawvm.core.certified_transition import certified_tree_transitions_from_receipt
+from lawvm.core.certificate_hashing import (
+    _rendered,
+    _sha256_rendered,
+    canonical_json_bytes,
+    leaf_hash,
+    projection_hash_view,  # noqa: F401 — re-exported for certificate tests
+    projection_payload_hash,
+)
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.stage_result import StageResult
@@ -86,7 +94,6 @@ D_CONTENT_BLOBS = "lawvm.content_blobs.v0"
 D_CONTENT_BLOB = "lawvm.content_blob.v0"
 D_STATE_ROOT = "lawvm.state_root.v0"
 D_MATERIALIZATION = "lawvm.materialization_index.v0"
-D_PROJECTION_PAYLOAD = "lawvm.projection_payload.v0"
 D_PROJECTION_SEAM = "lawvm.projection.seam.v0"
 D_PROJECTION_ROOT = "lawvm.projection_root.v0"
 D_RESIDUAL_LEDGER = "lawvm.residual_ledger.v0"
@@ -281,25 +288,8 @@ class BundleSelfCheckError(AssertionError):
 
 # ---------------------------------------------------------------------------
 # Canonical hash profile (certificate spec §3.1) and root constructors
-# (certificate spec §3.1.1) — frozen
+# (certificate spec §3.1.1) — leaf/payload helpers owned by core.certificate_hashing
 # ---------------------------------------------------------------------------
-
-
-def canonical_json_bytes(obj: Any) -> bytes:
-    """UTF-8 bytes of the canonical JSON encoding (§3.1 frozen profile)."""
-    return json.dumps(obj, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
-
-
-def _rendered(digest: "hashlib._Hash") -> str:
-    return "sha256:" + digest.hexdigest()
-
-
-def leaf_hash(domain: str, obj: Any) -> str:
-    """``LeafHash(domain, obj)`` per certificate spec §3.1.1."""
-    h = hashlib.sha256()
-    h.update(b"lawvm:" + domain.encode("utf-8") + b"\x00")
-    h.update(canonical_json_bytes(obj))
-    return _rendered(h)
 
 
 def list_root(domain: str, ordered_leaf_hashes: Sequence[str]) -> str:
@@ -323,10 +313,6 @@ def set_root(domain: str, leaf_hashes: Iterable[str]) -> str:
     h.update(b"lawvm:" + domain.encode("utf-8") + b":set\x00")
     h.update(canonical_json_bytes(leaves))
     return _rendered(h)
-
-
-def _sha256_rendered(data: bytes) -> str:
-    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -1115,22 +1101,6 @@ def _verify_apply_outcome_consistency_clean(
         "consistency_status is NOT CONSISTENT; an inconsistent or zero-write replay "
         "cannot be certified clean (a landed result never mints replay authority)",
     )
-
-
-def projection_hash_view(payload: Mapping[str, Any], excluded_members: Sequence[str]) -> Dict[str, Any]:
-    """Certificate spec §3.4 hash view: payload minus declared run-provenance.
-
-    Excluded members stay VISIBLE in the emitted artifact row; only the hash
-    input drops them, so engine commit/dirty-state churn cannot reach
-    ``projection_hash`` or ``certificate_root``.
-    """
-    excluded = set(excluded_members)
-    return {k: v for k, v in payload.items() if k not in excluded}
-
-
-def projection_payload_hash(payload: Mapping[str, Any], excluded_members: Sequence[str]) -> str:
-    """``projection_hash`` per certificate spec §3.4 (hash-view normalized)."""
-    return leaf_hash(D_PROJECTION_PAYLOAD, projection_hash_view(payload, excluded_members))
 
 
 def _plainify(value: Any, path: str = "") -> Any:

@@ -57,7 +57,7 @@ class TextInstructionScopeError(ValueError):
     """A text-instruction scope carrier is malformed."""
 
 
-def _text(value: object, name: str, *, max_len: int = _MAX_TEXT_FIELD) -> str:
+def _text(value: Any, name: str, *, max_len: int = _MAX_TEXT_FIELD) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise TextInstructionScopeError(f"{name} must be exact non-empty stripped text")
     if len(value) > max_len:
@@ -65,7 +65,7 @@ def _text(value: object, name: str, *, max_len: int = _MAX_TEXT_FIELD) -> str:
     return value
 
 
-def _hash(value: object, name: str) -> str:
+def _hash(value: Any, name: str) -> str:
     text = _text(value, name, max_len=80)
     if not is_content_hash(text):
         raise TextInstructionScopeError(f"{name} must be a sha256 content hash")
@@ -139,7 +139,7 @@ class TextSourceInstructionOccurrence:
         return {**self._identity_body(), "occurrence_id": self.occurrence_id}
 
 
-def _fresh_occurrence(value: object) -> TextSourceInstructionOccurrence:
+def _fresh_occurrence(value: TextSourceInstructionOccurrence) -> TextSourceInstructionOccurrence:
     if type(value) is not TextSourceInstructionOccurrence:
         raise TextInstructionScopeError("occurrence must be exactly TextSourceInstructionOccurrence")
     fresh = TextSourceInstructionOccurrence(source_unit_id=value.source_unit_id, span=value.span)
@@ -220,7 +220,7 @@ class ObservedTextInstructionPopulation:
         )
 
 
-def _fresh_population(value: object, name: str) -> tuple[TextSourceInstructionOccurrence, ...]:
+def _fresh_population(value: Any, name: str) -> tuple[TextSourceInstructionOccurrence, ...]:
     if type(value) is not tuple:
         raise TextInstructionScopeError(f"{name} must be exactly tuple")
     if len(value) > _MAX_POPULATION:
@@ -244,19 +244,41 @@ class TextInstructionOccurrenceSourceBinding:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "occurrence", _fresh_occurrence(self.occurrence))
-        for field_name in (
+        object.__setattr__(
+            self,
             "source_bundle_version_id",
+            _hash(self.source_bundle_version_id, "source_bundle_version_id"),
+        )
+        object.__setattr__(
+            self,
             "source_witness_record_leaf_hash",
+            _hash(self.source_witness_record_leaf_hash, "source_witness_record_leaf_hash"),
+        )
+        object.__setattr__(
+            self,
             "canonical_text_hash",
-        ):
-            object.__setattr__(self, field_name, _hash(getattr(self, field_name), field_name))
-        for field_name in (
+            _hash(self.canonical_text_hash, "canonical_text_hash"),
+        )
+        object.__setattr__(
+            self,
             "extraction_rule_id",
+            _text(self.extraction_rule_id, "extraction_rule_id"),
+        )
+        object.__setattr__(
+            self,
             "extraction_rule_version",
+            _text(self.extraction_rule_version, "extraction_rule_version"),
+        )
+        object.__setattr__(
+            self,
             "enumeration_rule_id",
+            _text(self.enumeration_rule_id, "enumeration_rule_id"),
+        )
+        object.__setattr__(
+            self,
             "enumeration_rule_version",
-        ):
-            object.__setattr__(self, field_name, _text(getattr(self, field_name), field_name))
+            _text(self.enumeration_rule_version, "enumeration_rule_version"),
+        )
         object.__setattr__(self, "binding_id", self.recompute_id())
 
     def _identity_body(self) -> dict[str, JsonValue]:
@@ -275,7 +297,7 @@ class TextInstructionOccurrenceSourceBinding:
         return content_address(_DOMAIN_OCCURRENCE_BINDING, self._identity_body())
 
 
-def _fresh_binding(value: object) -> TextInstructionOccurrenceSourceBinding:
+def _fresh_binding(value: TextInstructionOccurrenceSourceBinding) -> TextInstructionOccurrenceSourceBinding:
     if type(value) is not TextInstructionOccurrenceSourceBinding:
         raise TextInstructionScopeError(
             "binding must be exactly TextInstructionOccurrenceSourceBinding"
@@ -331,23 +353,42 @@ class TextInstructionScopeValidation:
     reliance_denominator_eligible: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        for field_name in (
+        object.__setattr__(
+            self,
             "declared_population_root",
+            _hash(self.declared_population_root, "declared_population_root"),
+        )
+        object.__setattr__(
+            self,
             "observed_population_root",
+            _hash(self.observed_population_root, "observed_population_root"),
+        )
+        object.__setattr__(
+            self,
             "source_bundle_version_id",
+            _hash(self.source_bundle_version_id, "source_bundle_version_id"),
+        )
+        object.__setattr__(
+            self,
             "source_witness_record_leaf_hash",
-        ):
-            object.__setattr__(self, field_name, _hash(getattr(self, field_name), field_name))
-        for field_name in (
-            "occurrence_binding_ids",
-            "accounted_occurrence_ids",
-            "shortfall_occurrence_ids",
-            "surplus_occurrence_ids",
-        ):
-            values = getattr(self, field_name)
-            if type(values) is not tuple or any(type(item) is not str for item in values):
-                raise TextInstructionScopeError(f"{field_name} must be an exact tuple of strings")
-            object.__setattr__(self, field_name, tuple(sorted(values)))
+            _hash(self.source_witness_record_leaf_hash, "source_witness_record_leaf_hash"),
+        )
+        values = self.occurrence_binding_ids
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TextInstructionScopeError("occurrence_binding_ids must be an exact tuple of strings")
+        object.__setattr__(self, 'occurrence_binding_ids', tuple(sorted(values)))
+        values = self.accounted_occurrence_ids
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TextInstructionScopeError("accounted_occurrence_ids must be an exact tuple of strings")
+        object.__setattr__(self, 'accounted_occurrence_ids', tuple(sorted(values)))
+        values = self.shortfall_occurrence_ids
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TextInstructionScopeError("shortfall_occurrence_ids must be an exact tuple of strings")
+        object.__setattr__(self, 'shortfall_occurrence_ids', tuple(sorted(values)))
+        values = self.surplus_occurrence_ids
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TextInstructionScopeError("surplus_occurrence_ids must be an exact tuple of strings")
+        object.__setattr__(self, 'surplus_occurrence_ids', tuple(sorted(values)))
         if type(self.issues) is not tuple or any(type(item) is not TextInstructionScopeIssue for item in self.issues):
             raise TextInstructionScopeError("issues must be an exact tuple of TextInstructionScopeIssue")
         fresh_issues = tuple(
@@ -392,7 +433,7 @@ class TextInstructionScopeValidation:
         return content_address(_DOMAIN_SCOPE_RESULT, self._identity_body())
 
 
-def _exact_string(value: object, name: str, *, allow_empty: bool = False) -> str:
+def _exact_string(value: Any, name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str or (not allow_empty and not value):
         raise TextInstructionScopeError(
             f"{name} must be an exact{'' if allow_empty else ' non-empty'} str"
@@ -400,13 +441,13 @@ def _exact_string(value: object, name: str, *, allow_empty: bool = False) -> str
     return value
 
 
-def _optional_string(value: object, name: str) -> str | None:
+def _optional_string(value: Any, name: str) -> str | None:
     if value is None:
         return None
     return _exact_string(value, name, allow_empty=True)
 
 
-def _enum_or_string(value: object, enum_type: type[Enum], name: str) -> str:
+def _enum_or_string(value: Any, enum_type: type[Enum], name: str) -> str:
     if type(value) is str:
         return value
     if type(value) is enum_type:
@@ -429,7 +470,7 @@ class _JsonTraversalBudget:
                 f"{name} exceeds the aggregate JSON traversal bound"
             )
 
-    def _enter_container(self, value: object, name: str) -> None:
+    def _enter_container(self, value: Any, name: str) -> None:
         container_id = id(value)
         if container_id in self.seen_container_ids:
             raise TextInstructionScopeError(
@@ -439,7 +480,7 @@ class _JsonTraversalBudget:
 
 
 def _fresh_json_value(
-    value: object,
+    value: Any,
     name: str,
     *,
     _active_container_ids: frozenset[int] = frozenset(),
@@ -502,7 +543,7 @@ def _fresh_json_value(
     raise TextInstructionScopeError(f"{name} must contain only exact JSON values")
 
 
-def _fresh_source_record(value: object) -> SourceRecord:
+def _fresh_source_record(value: SourceRecord) -> SourceRecord:
     if type(value) is not SourceRecord:
         raise TextInstructionScopeError("source_witness_record.source_record must be exactly SourceRecord")
     return SourceRecord(
@@ -515,7 +556,7 @@ def _fresh_source_record(value: object) -> SourceRecord:
     )
 
 
-def _fresh_locator(value: object) -> Locator:
+def _fresh_locator(value: Locator) -> Locator:
     if type(value) is not Locator:
         raise TextInstructionScopeError("manifestation.locator must be exactly Locator")
     byte_count = value.byte_count
@@ -528,7 +569,7 @@ def _fresh_locator(value: object) -> Locator:
     )
 
 
-def _fresh_keeper_hints(value: object) -> KeeperVersionHints | None:
+def _fresh_keeper_hints(value: KeeperVersionHints | None) -> KeeperVersionHints | None:
     if value is None:
         return None
     if type(value) is not KeeperVersionHints:
@@ -545,7 +586,7 @@ def _fresh_keeper_hints(value: object) -> KeeperVersionHints | None:
     )
 
 
-def _fresh_manifestation(value: object) -> SourceManifestation:
+def _fresh_manifestation(value: SourceManifestation) -> SourceManifestation:
     if type(value) is not SourceManifestation:
         raise TextInstructionScopeError(
             "source_witness_record.manifestation must be exactly SourceManifestation"
@@ -565,7 +606,7 @@ def _fresh_manifestation(value: object) -> SourceManifestation:
     )
 
 
-def _fresh_source_locator(value: object) -> SourceLocatorRef:
+def _fresh_source_locator(value: SourceLocatorRef) -> SourceLocatorRef:
     if type(value) is not SourceLocatorRef:
         raise TextInstructionScopeError("source_unit.source_locator must be exactly SourceLocatorRef")
     span = value.byte_span
@@ -591,7 +632,7 @@ def _fresh_source_locator(value: object) -> SourceLocatorRef:
     )
 
 
-def _fresh_source_unit(value: object) -> SourceUnit:
+def _fresh_source_unit(value: SourceUnit) -> SourceUnit:
     if type(value) is not SourceUnit:
         raise TextInstructionScopeError("source_unit must be exactly SourceUnit")
     metadata: dict[str, JsonValue] | None
@@ -623,11 +664,14 @@ def _fresh_source_unit(value: object) -> SourceUnit:
     )
 
 
-def _fresh_bundle(value: object) -> SourceBundleVersion:
+def _fresh_bundle(value: SourceBundleVersion) -> SourceBundleVersion:
     if type(value) is not SourceBundleVersion:
         raise TextInstructionScopeError("source_bundle_version must be exactly SourceBundleVersion")
-    for field_name in ("manifestation_ids", "source_unit_ids", "correction_event_ids"):
-        values = getattr(value, field_name)
+    for field_name, values in (
+        ("manifestation_ids", value.manifestation_ids),
+        ("source_unit_ids", value.source_unit_ids),
+        ("correction_event_ids", value.correction_event_ids),
+    ):
         if type(values) is not tuple or any(type(item) is not str for item in values):
             raise TextInstructionScopeError(f"source_bundle_version.{field_name} must be an exact tuple of strings")
     return SourceBundleVersion(
@@ -651,7 +695,7 @@ def _fresh_bundle(value: object) -> SourceBundleVersion:
     )
 
 
-def _fresh_lane_attempt(value: object) -> SourceLaneAttempt:
+def _fresh_lane_attempt(value: SourceLaneAttempt) -> SourceLaneAttempt:
     if type(value) is not SourceLaneAttempt:
         raise TextInstructionScopeError("lane_selection.attempts must contain exact SourceLaneAttempt records")
     if type(value.detail) is not FrozenDict:
@@ -671,7 +715,7 @@ def _fresh_lane_attempt(value: object) -> SourceLaneAttempt:
     )
 
 
-def _fresh_lane_selection(value: object) -> SourceLaneSelectionEvidence:
+def _fresh_lane_selection(value: SourceLaneSelectionEvidence) -> SourceLaneSelectionEvidence:
     if type(value) is not SourceLaneSelectionEvidence:
         raise TextInstructionScopeError(
             "source_witness_record.lane_selection must be exactly SourceLaneSelectionEvidence"
@@ -709,25 +753,40 @@ def _fresh_lane_selection(value: object) -> SourceLaneSelectionEvidence:
     )
 
 
-def _residual_signature(value: object) -> tuple[str, bool, bool, str, str, str]:
+@dataclass(frozen=True, slots=True)
+class _PromotionResidualSignature:
+    code: str
+    blocking: bool
+    open: bool
+    subject_id: str
+    detail_hash: str
+    residual_id: str
+
+
+def _residual_signature(value: PromotionResidual) -> _PromotionResidualSignature:
     if type(value) is not PromotionResidual:
         raise TextInstructionScopeError("source witness residual must be exactly PromotionResidual")
-    for field_name in ("code", "subject_id", "detail_hash", "residual_id"):
-        if type(getattr(value, field_name)) is not str:
+    for field_name, field_value in (
+        ("code", value.code),
+        ("subject_id", value.subject_id),
+        ("detail_hash", value.detail_hash),
+        ("residual_id", value.residual_id),
+    ):
+        if type(field_value) is not str:
             raise TextInstructionScopeError(f"source witness residual {field_name} must be exactly str")
     if type(value.blocking) is not bool or type(value.open) is not bool:
         raise TextInstructionScopeError("source witness residual flags must be exactly bool")
-    return (
-        value.code,
-        value.blocking,
-        value.open,
-        value.subject_id,
-        value.detail_hash,
-        value.residual_id,
+    return _PromotionResidualSignature(
+        code=value.code,
+        blocking=value.blocking,
+        open=value.open,
+        subject_id=value.subject_id,
+        detail_hash=value.detail_hash,
+        residual_id=value.residual_id,
     )
 
 
-def _fresh_source_witness_record(value: object) -> SourceWitnessRecord:
+def _fresh_source_witness_record(value: SourceWitnessRecord) -> SourceWitnessRecord:
     if type(value) is not SourceWitnessRecord:
         raise TextInstructionScopeError("source_witness_record must be exactly SourceWitnessRecord")
     if type(value.residuals) is not tuple:

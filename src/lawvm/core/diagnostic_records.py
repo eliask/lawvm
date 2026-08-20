@@ -7,7 +7,8 @@ frontend-local finding/adjudication classes.
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+from typing import Any
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, register_wire_codec
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -60,9 +61,9 @@ def diagnostic_detail(
     family: str = "",
     reason: str = "",
     message: str = "",
-    strict_disposition: Optional[str] = None,
+    strict_disposition: str | None = None,
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
-    detail: Optional[Mapping[str, Any]] = None,
+    detail: Mapping[str, Any] | None = None,
     **extra: Any,
 ) -> DiagnosticDetail:
     """Build a standard diagnostic detail dictionary.
@@ -123,14 +124,14 @@ def validate_diagnostic_detail(row: Mapping[str, Any]) -> tuple[str, ...]:
     _require_non_empty_string(row, "phase", issues)
     _require_non_empty_string(row, "strict_disposition", issues)
     _require_non_empty_string(row, "quirks_disposition", issues)
-    family = row.get("family", "")
-    if family is not None and family != "" and not isinstance(family, str):
+    family = row.get("family") or ""
+    if family != "" and not isinstance(family, str):
         issues.append("family must be a string when present")
-    reason = row.get("reason", "")
-    if reason is not None and reason != "" and not isinstance(reason, str):
+    reason = row.get("reason") or ""
+    if reason != "" and not isinstance(reason, str):
         issues.append("reason must be a string when present")
-    message = row.get("message", "")
-    if message is not None and message != "" and not isinstance(message, str):
+    message = row.get("message") or ""
+    if message != "" and not isinstance(message, str):
         issues.append("message must be a string when present")
     issues.extend(validate_blocking_disposition(row, subject="diagnostic"))
     return tuple(issues)

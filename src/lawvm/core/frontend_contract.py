@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
-from typing import Any, ClassVar, Final, Iterable, Literal, Mapping, TypedDict, cast
+from typing import Any, ClassVar, Final, Literal, TypedDict, cast
+from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -278,18 +279,18 @@ class CapabilitySurfaceAvailability:
     export: bool = False
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "analysis",
-            "dry_run",
-            "replay",
-            "checked",
-            "pit",
-            "api",
-            "cli",
-            "viewer",
-            "export",
+        for field_name, value in (
+            ("analysis", self.analysis),
+            ("dry_run", self.dry_run),
+            ("replay", self.replay),
+            ("checked", self.checked),
+            ("pit", self.pit),
+            ("api", self.api),
+            ("cli", self.cli),
+            ("viewer", self.viewer),
+            ("export", self.export),
         ):
-            if type(getattr(self, field_name)) is not bool:
+            if type(value) is not bool:
                 raise CapabilityRegistryError(
                     f"availability.{field_name} must be an exact bool"
                 )
@@ -348,28 +349,27 @@ class CapabilityProfile:
             "capability_profile_id",
             _capability_text(self.capability_profile_id, "capability_profile_id"),
         )
-        for field_name in (
-            "deepest_qualified_waist",
-            "coverage_denominator",
-            "residual_policy",
+        for field_name, value in (
+            ("deepest_qualified_waist", self.deepest_qualified_waist),
+            ("coverage_denominator", self.coverage_denominator),
+            ("residual_policy", self.residual_policy),
         ):
             object.__setattr__(
                 self,
                 field_name,
-                _capability_text(getattr(self, field_name), field_name),
+                _capability_text(value, field_name),
             )
-        for field_name in (
-            "source_requirements",
-            "source_languages",
-            "expression_kinds",
-            "supported_operation_families",
-            "nonclaims",
+        for field_name, value, required in (
+            ("source_requirements", self.source_requirements, True),
+            ("source_languages", self.source_languages, True),
+            ("expression_kinds", self.expression_kinds, True),
+            ("supported_operation_families", self.supported_operation_families, False),
+            ("nonclaims", self.nonclaims, True),
         ):
             values = _capability_text_tuple(
-                getattr(self, field_name),
+                value,
                 field_name,
-                required=field_name
-                in {"source_requirements", "source_languages", "expression_kinds", "nonclaims"},
+                required=required,
             )
             object.__setattr__(self, field_name, values)
         if type(self.state_origin) is not CapabilityStateOrigin:
@@ -1143,7 +1143,7 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     for value in values:
         if not value:
             continue
-        counts[value] = counts.get(value, 0) + 1
+        counts[value] = (counts[value] if value in counts else 0) + 1
     return counts
 
 

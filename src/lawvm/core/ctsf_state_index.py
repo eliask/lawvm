@@ -37,7 +37,8 @@ wrong.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Literal, Optional, cast
+from typing import Literal, cast
+from collections.abc import Callable
 
 from lawvm.contracts import WireValue
 from lawvm.core.agreement_residual import AgreementResidual, AgreementResidualFamily
@@ -139,12 +140,12 @@ class StateIndex:
     the version-pin amendment's effective/expiry, the ``amb`` alternate match).
     """
 
-    as_of: Optional[str] = None            # the rendering's claimed cutoff (ISO date)
-    version_amendment_id: Optional[str] = None  # the version-pin amendment id
-    effective_date: Optional[str] = None   # version-pin amendment's effective date
-    expiry_date: Optional[str] = None      # version-pin amendment's expiry date
-    extent_branch: Optional[str] = None    # force/extent branch identity
-    version_selection: Optional[str] = None  # amb / alternate-version witness
+    as_of: str | None = None            # the rendering's claimed cutoff (ISO date)
+    version_amendment_id: str | None = None  # the version-pin amendment id
+    effective_date: str | None = None   # version-pin amendment's effective date
+    expiry_date: str | None = None      # version-pin amendment's expiry date
+    extent_branch: str | None = None    # force/extent branch identity
+    version_selection: str | None = None  # amb / alternate-version witness
 
     def to_dict(self) -> dict[str, WireValue]:
         out: dict[str, WireValue] = {}
@@ -161,7 +162,7 @@ class StateIndex:
         return out
 
 
-def _lt(a: Optional[str], b: Optional[str]) -> bool:
+def _lt(a: str | None, b: str | None) -> bool:
     """ISO-date string comparison that fails open (returns False) when unknown."""
     if a is None or b is None:
         return False
@@ -295,7 +296,7 @@ class CommensurabilityOutcome:
     commensurable: bool
     state_index_residuals: tuple[StateIndexResidual, ...]
     content_compared: bool
-    content_equal: Optional[bool]
+    content_equal: bool | None
 
     def to_dict(self) -> dict[str, WireValue]:
         return {

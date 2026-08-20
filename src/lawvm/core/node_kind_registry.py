@@ -37,7 +37,7 @@ footing/witness).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterator, Sequence
+from collections.abc import Iterator, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind

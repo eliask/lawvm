@@ -50,7 +50,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence as AbcSequence
 from dataclasses import dataclass
-from typing import Any, Callable, Literal, Optional, Sequence
+from typing import Any, Literal
+from collections.abc import Callable, Sequence
 
 from lawvm.core.cross_act_same_moment import (
     DEFAULT_UNPROVEN_RESOLUTION_LABEL,
@@ -143,12 +144,12 @@ class OrderingProfile:
     """
 
     finder_kind_prefix: str
-    incompatible_payload_predicate: Optional[PayloadPredicate] = None
+    incompatible_payload_predicate: PayloadPredicate | None = None
     precedence_claims: Sequence[SameMomentPrecedenceClaim] = ()
     temporal_key: Callable[[LegalOperation], TemporalKey] = default_temporal_key
     lex_posterior: bool = False
     unproven_resolution_label: str = DEFAULT_UNPROVEN_RESOLUTION_LABEL
-    fragment_action_allowlist: Optional[frozenset[StructuralAction]] = None
+    fragment_action_allowlist: frozenset[StructuralAction] | None = None
     # Same-moment bucketing accessor override fed to the shared detector. ``None``
     # (SE/EE/NO/EU/UK) keeps the canonical ``OperationSource.effective`` key, so
     # those frontends are byte-identical. A frontend whose APPLY-time "same
@@ -157,13 +158,13 @@ class OrderingProfile:
     # apply AT ENACTMENT, the date the US dry-run's ``(enacted_date, statute_id)``
     # application order already buckets by). Only consulted by stage 3; it never
     # affects the temporal sort (stage 1 uses ``temporal_key``).
-    same_moment_effective_date_of: Optional[Callable[[LegalOperation], str]] = None
+    same_moment_effective_date_of: Callable[[LegalOperation], str] | None = None
     # ── Later-wave hooks (no-ops today; design §3.2 steps 2 and 5). ──────────
     # PIT/in-force commencement partition.  A configured gate consumes the
     # complete ordered tuple and MUST return a conserved ``FilterResult``;
     # rejected/pending operations remain first-class.  The former per-op bool
     # hook silently discarded false items and is forbidden by §1.8.
-    prospective_gate: Optional[ProspectiveGate] = None
+    prospective_gate: ProspectiveGate | None = None
     prospective_context: str = ""
     # NO topological renumber vacate-ordering / UK text-patch chain ordering.
     # False today = no structural reordering. ``True`` enables the §3.2 step 5
@@ -178,13 +179,13 @@ class OrderingProfile:
     # ordered. ``None`` => one group (all ops). NO supplies
     # ``(effective, enacted, source_id)``. Only consulted when
     # ``renumber_vacate`` is set.
-    renumber_group_key: Optional[Callable[[LegalOperation], Any]] = None
+    renumber_group_key: Callable[[LegalOperation], Any] | None = None
     # Initial (tiebreak) sort key for *independent* RENUMBER ops inside the
     # topological vacate sort — it only orders renumbers with no vacate
     # dependency between them; the topological DFS enforces vacate-before-occupy
     # regardless. ``None`` => ``op.sequence``. NO supplies its label-aware key.
     # Only consulted when ``renumber_vacate`` is set.
-    renumber_tiebreak_key: Optional[Callable[[LegalOperation], Any]] = None
+    renumber_tiebreak_key: Callable[[LegalOperation], Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -647,7 +648,7 @@ def _affecting_act_id(op: LegalOperation) -> str:
     """
     if op.source is None:
         return ""
-    return str(getattr(op.source, "statute_id", "") or "")
+    return str(op.source.statute_id or "")
 
 
 def _adjacent_equal_key_op_id_groups(
@@ -745,7 +746,7 @@ class _AmbiguousRenumberTarget:
 
 def _partition_structural_vacate_groups(
     ops: Sequence[LegalOperation],
-    group_key: Optional[Callable[[LegalOperation], Any]],
+    group_key: Callable[[LegalOperation], Any] | None,
 ) -> list[list[LegalOperation]]:
     """Partition already-temporal ops without changing first-seen group order."""
 
@@ -766,7 +767,7 @@ def _partition_structural_vacate_groups(
 
 def _ambiguous_renumber_targets(
     ops: Sequence[LegalOperation],
-    group_key: Optional[Callable[[LegalOperation], Any]],
+    group_key: Callable[[LegalOperation], Any] | None,
 ) -> tuple[_AmbiguousRenumberTarget, ...]:
     """Find duplicate RENUMBER source addresses within each vacate group."""
 
@@ -844,8 +845,8 @@ def _renumber_ambiguity_receipts(
 
 def _structural_vacate_order(
     ops: Sequence[LegalOperation],
-    group_key: Optional[Callable[[LegalOperation], Any]],
-    tiebreak_key: Optional[Callable[[LegalOperation], Any]],
+    group_key: Callable[[LegalOperation], Any] | None,
+    tiebreak_key: Callable[[LegalOperation], Any] | None,
 ) -> list[LegalOperation]:
     """Group-wise REPEAL-first / topological-RENUMBER / rest-by-sequence order.
 

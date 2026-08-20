@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Literal, Mapping, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
+from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -185,7 +186,7 @@ def regex_recognition_coverage_evidence_report(
     rows = tuple(_coverage_mapping(row) for row in _coverage_sequence(coverage_rows))
     status_counts = _counts(str(row.get("coverage_status") or "") for row in rows)
     recognizer_counts = _counts(str(row.get("recognizer_id") or "") for row in rows)
-    unclassified_gap_count = status_counts.get(REGEX_RECOGNITION_UNCLASSIFIED_GAP, 0)
+    unclassified_gap_count = status_counts.get(REGEX_RECOGNITION_UNCLASSIFIED_GAP) or 0
     summary = {
         "regex_recognition_coverage_count": len(rows),
         "coverage_status_counts": status_counts,
@@ -506,7 +507,7 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         if value:
-            counts[value] = counts.get(value, 0) + 1
+            counts[value] = (counts[value] if value in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 

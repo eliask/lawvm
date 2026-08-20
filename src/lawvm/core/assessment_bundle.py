@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Optional, cast
+from typing import Final, cast
 
 from lawvm.core.source_document.disposition import (
     Disposition,
@@ -196,7 +196,7 @@ class Occurrence:
     local_id: str
     match_key: str
     action: str
-    payload: Optional[str]
+    payload: str | None
     raw_ref: str = ""
 
 
@@ -214,8 +214,8 @@ class MatchedOutcome:
 
     disposition: Disposition
     fired_difference_classes: tuple[str, ...] = ()
-    candidate_payload: Optional[str] = None
-    reference_payload: Optional[str] = None
+    candidate_payload: str | None = None
+    reference_payload: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,11 +225,11 @@ class UnitRecord:
     unit_id: str
     classification: str
     disposition: Disposition
-    source_occ: Optional[Occurrence] = None
-    reference_occ: Optional[Occurrence] = None
+    source_occ: Occurrence | None = None
+    reference_occ: Occurrence | None = None
     fired_difference_classes: tuple[str, ...] = ()
-    candidate_payload: Optional[str] = None
-    reference_payload: Optional[str] = None
+    candidate_payload: str | None = None
+    reference_payload: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,7 +258,7 @@ class UniverseAccount:
         out: dict[str, int] = {}
         for u in self.units:
             k = census_key(u.disposition)
-            out[k] = out.get(k, 0) + 1
+            out[k] = (out[k] if k in out else 0) + 1
         return out
 
 
@@ -445,8 +445,9 @@ def assess_universe(
     # positional index.
     dup_ordinal: dict[tuple[str, str], int] = {}
     for occ, reason in (*source_dups, *reference_dups):
-        n = dup_ordinal.get((occ.side, occ.local_id), 0)
-        dup_ordinal[(occ.side, occ.local_id)] = n + 1
+        dup_key = (occ.side, occ.local_id)
+        n = dup_ordinal[dup_key] if dup_key in dup_ordinal else 0
+        dup_ordinal[dup_key] = n + 1
         base = f"dup:{occ.side}:{occ.local_id}"
         unit_id = base if n == 0 else f"{base}#{n}"
         units.append(
@@ -756,7 +757,9 @@ def _coverage_receipts(account: UniverseAccount) -> list[dict[str, object]]:
     """
     by_class: dict[str, int] = {}
     for u in account.units:
-        by_class[u.classification] = by_class.get(u.classification, 0) + 1
+        by_class[u.classification] = (
+            by_class[u.classification] if u.classification in by_class else 0
+        ) + 1
     complete = account.source_enumeration_complete and account.reference_enumeration_complete
     return [
         {
@@ -780,10 +783,10 @@ def _derive_census(ledger: Sequence[Mapping[str, object]]) -> dict[str, object]:
     for row in ledger:
         disp = cast(Mapping[str, object], row["disposition"])
         variant = str(disp["variant"])
-        by_class[variant] = by_class.get(variant, 0) + 1
+        by_class[variant] = (by_class[variant] if variant in by_class else 0) + 1
         if variant == "unresolved":
             reason = str(disp["reason"])
-            by_reason[reason] = by_reason.get(reason, 0) + 1
+            by_reason[reason] = (by_reason[reason] if reason in by_reason else 0) + 1
     return {"by_class": by_class, "by_reason": by_reason}
 
 

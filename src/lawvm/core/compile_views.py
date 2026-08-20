@@ -8,7 +8,8 @@ owns the semantic center (bundle, verdicts, strictness derivation).
 from __future__ import annotations
 
 from math import inf
-from typing import Any, Iterable, Mapping
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import (
@@ -241,10 +242,10 @@ def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str
         sorted(
             rows,
             key=lambda row: (
-                _FINDING_ROLE_ORDER.get(str(row.get("role", "") or ""), inf),
-                str(row.get("kind", "") or ""),
-                str(row.get("source", "") or ""),
-                bool(row.get("blocking", False)),
+                _FINDING_ROLE_ORDER.get(str(row.get("role") or ""), inf),
+                str(row.get("kind") or ""),
+                str(row.get("source") or ""),
+                bool(row.get("blocking")),
                 repr(row.get("detail", {})),
             ),
         )

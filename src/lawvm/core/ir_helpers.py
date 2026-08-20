@@ -12,7 +12,8 @@ import contextvars
 from dataclasses import dataclass, replace
 from functools import wraps
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional, ParamSpec, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
+from collections.abc import Callable, Iterator
 
 import icontract
 
@@ -234,7 +235,7 @@ def kind_str(kind: IRNodeKind | str) -> str:
     return kind.value if isinstance(kind, IRNodeKind) else str(kind)
 
 
-def is_zombie(node: "IRNode", pit_date: Optional[str] = None) -> bool:
+def is_zombie(node: "IRNode", pit_date: str | None = None) -> bool:
     """Return True when an IRNode is effectively repealed or inactive."""
     import re
 
@@ -296,7 +297,7 @@ def _restriction_date(node: "IRNode", field_name: str) -> str:
 
 def _materialize_irnode_as_of_validated(
     node: "IRNode", as_of: str
-) -> Optional["IRNode"]:
+) -> "IRNode" | None:
     """Recursive restriction filter after the public argument checks."""
     start = _restriction_date(node, "RestrictStartDate")
     end = _restriction_date(node, "RestrictEndDate")
@@ -321,7 +322,7 @@ def _materialize_irnode_as_of_validated(
     return replace(node, children=children)
 
 
-def materialize_irnode_as_of(node: "IRNode", as_of: str) -> Optional["IRNode"]:
+def materialize_irnode_as_of(node: "IRNode", as_of: str) -> "IRNode" | None:
     """Materialize an IR subtree using its neutral restriction-date attrs.
 
     This is the shared, value-preserving primitive for current-text surfaces
@@ -398,7 +399,7 @@ def irnode_to_text(node: "IRNode") -> str:
     lambda node, result: (node is None and result == "") or (node is not None and len(result) == 64),
     "hash is empty for tombstone, 64 hex chars for live content",
 )
-def irnode_content_hash(node: Optional["IRNode"]) -> str:
+def irnode_content_hash(node: "IRNode" | None) -> str:
     """Return SHA-256 hex digest of irnode_to_text(node), or '' for None."""
     if node is None:
         return ""
@@ -406,7 +407,7 @@ def irnode_content_hash(node: Optional["IRNode"]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def structural_subtree_hash(node: Optional["IRNode"]) -> str:
+def structural_subtree_hash(node: "IRNode" | None) -> str:
     """Return the canonical structural hash of an IRNode subtree.
 
     Frozen recipe (CERTIFIED_TREE_TRANSITION_TRACE_V0.md §2.2): sha256 over a
@@ -485,7 +486,7 @@ def irnode_from_dict(data: Mapping[str, Any]) -> "IRNode":
         raise ValueError("IRNode.from_dict expects a bare node payload; unpack the artifact envelope first")
     if "kind" not in data:
         raise ValueError("IRNode payload missing required field 'kind'")
-    kind_raw = data.get("kind", "")
+    kind_raw = data.get("kind") or ""
     if isinstance(kind_raw, IRNodeKind):
         kind = kind_raw
     elif isinstance(kind_raw, str):
@@ -498,7 +499,7 @@ def irnode_from_dict(data: Mapping[str, Any]) -> "IRNode":
             "IRNode payload field 'label' must be a string or null, "
             f"got {type(label).__name__}"
         )
-    text = data.get("text", "")
+    text = data.get("text") or ""
     if not isinstance(text, str):
         raise TypeError(
             "IRNode payload field 'text' must be a string, "

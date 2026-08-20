@@ -34,9 +34,9 @@ import json
 import os
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Optional, TypedDict, cast
+from dataclasses import asdict, dataclass, field, fields
+from datetime import datetime, UTC
+from typing import Any, TypedDict, cast
 
 
 @dataclass
@@ -92,7 +92,7 @@ class CaptureStats(TypedDict):
 
 PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID = "pipeline_capture.json.shape"
 
-_CAPTURE_FIELD_NAMES = frozenset(AmendmentCapture.__dataclass_fields__)
+_CAPTURE_FIELD_NAMES = frozenset(item.name for item in fields(AmendmentCapture))
 _CAPTURE_STRING_FIELDS = frozenset(
     {
         "statute_id",
@@ -285,7 +285,7 @@ class CaptureStore:
                 capture.statute_id,
                 capture.amendment_id,
                 json.dumps(asdict(capture), ensure_ascii=False),
-                datetime.now(timezone.utc).isoformat(),
+                datetime.now(UTC).isoformat(),
             ),
         )
         self._conn.commit()
@@ -296,7 +296,7 @@ class CaptureStore:
             [
                 (c.statute_id, c.amendment_id,
                  json.dumps(asdict(c), ensure_ascii=False),
-                 datetime.now(timezone.utc).isoformat())
+                 datetime.now(UTC).isoformat())
                 for c in captures
             ],
         )
@@ -313,7 +313,7 @@ class CaptureStore:
         result.sort(key=lambda capture: _amendment_sort_key(capture.amendment_id))
         return result
 
-    def load_amendment(self, statute_id: str, amendment_id: str) -> Optional[AmendmentCapture]:
+    def load_amendment(self, statute_id: str, amendment_id: str) -> AmendmentCapture | None:
         row = self._conn.execute(
             "SELECT data FROM pipeline_captures WHERE statute_id = ? AND amendment_id = ?",
             (statute_id, amendment_id),

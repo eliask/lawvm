@@ -111,18 +111,15 @@ class CompiledSourceLayerRef:
     def __post_init__(self) -> None:
         if self.schema != COMPILED_SOURCE_LAYER_SCHEMA:
             raise ValueError(f"unsupported source layer schema: {self.schema!r}")
-        for name in ("layer_id", "layer_schema"):
-            _required_text(f"CompiledSourceLayerRef.{name}", getattr(self, name))
+        _required_text("CompiledSourceLayerRef.layer_id", self.layer_id)
+        _required_text("CompiledSourceLayerRef.layer_schema", self.layer_schema)
         _required_sha256("CompiledSourceLayerRef.source_sha256", self.source_sha256)
         _required_sha256("CompiledSourceLayerRef.payload_digest", self.payload_digest)
-        for name in (
-            "semantic_root",
-            "evidence_root",
-            "residual_root",
-            "finding_root",
-            "coverage_root",
-        ):
-            _required_text(f"CompiledSourceLayerRef.{name}", getattr(self, name))
+        _required_text("CompiledSourceLayerRef.semantic_root", self.semantic_root)
+        _required_text("CompiledSourceLayerRef.evidence_root", self.evidence_root)
+        _required_text("CompiledSourceLayerRef.residual_root", self.residual_root)
+        _required_text("CompiledSourceLayerRef.finding_root", self.finding_root)
+        _required_text("CompiledSourceLayerRef.coverage_root", self.coverage_root)
         _required_non_negative_int(
             "CompiledSourceLayerRef.payload_length", self.payload_length
         )

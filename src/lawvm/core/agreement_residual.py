@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import (
@@ -648,7 +649,7 @@ def _counts(values: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 

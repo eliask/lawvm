@@ -17,7 +17,8 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable, cast
+from typing import cast
+from collections.abc import Iterable
 
 from lawvm.contracts import WireValue
 from lawvm.core.statute_family import FamilyTransitionEffect
@@ -331,10 +332,15 @@ class RegimeTransitionEffect:
     scope: str = ""
 
     def __post_init__(self) -> None:
-        for field_name in ("effect_id", "transition_id", "rule_id"):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
-                raise RegimeValidationError(f"transition effect {field_name} must be non-empty")
+        value = self.effect_id
+        if not isinstance(value, str) or not value.strip():
+            raise RegimeValidationError("transition effect effect_id must be non-empty")
+        value = self.transition_id
+        if not isinstance(value, str) or not value.strip():
+            raise RegimeValidationError("transition effect transition_id must be non-empty")
+        value = self.rule_id
+        if not isinstance(value, str) or not value.strip():
+            raise RegimeValidationError("transition effect rule_id must be non-empty")
         if not isinstance(self.effect, FamilyTransitionEffect):
             raise RegimeValidationError("transition effect kind is invalid")
         if not isinstance(self.valid_from, dt.date):
@@ -455,10 +461,12 @@ class RegimeTransitionGraph:
     residuals: tuple[RegimeResidual, ...] = ()
 
     def __post_init__(self) -> None:
-        for field_name in ("regime_id", "title"):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
-                raise RegimeValidationError(f"regime graph {field_name} must be non-empty")
+        value = self.regime_id
+        if not isinstance(value, str) or not value.strip():
+            raise RegimeValidationError("regime graph regime_id must be non-empty")
+        value = self.title
+        if not isinstance(value, str) or not value.strip():
+            raise RegimeValidationError("regime graph title must be non-empty")
         if not isinstance(self.works, tuple) or not self.works:
             raise RegimeValidationError("regime graph needs at least one work")
         if any(not isinstance(work, RegimeWork) for work in self.works):

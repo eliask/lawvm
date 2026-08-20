@@ -18,7 +18,7 @@ dossier or transport API.
 from __future__ import annotations
 
 import datetime as dt
-from typing import Iterable, List
+from collections.abc import Iterable
 
 from lawvm.core.ir import OperationSource, ScopePredicate
 from lawvm.core.statute_validity import expires_on_from_valid_until
@@ -203,7 +203,7 @@ def lower_effect_intents_to_temporal_events(
     source_effective_date: dt.date | None = None,
     group_id_prefix: str = "effect-intent",
     target_statute: str = "",
-) -> List[TemporalEvent]:
+) -> list[TemporalEvent]:
     """Project parse-layer EffectIntents into additive TemporalEvents.
 
     ``group_id_prefix`` is currently a batch key, not a unique per-effect
@@ -214,7 +214,7 @@ def lower_effect_intents_to_temporal_events(
     caller provides a source/ref identity and source date metadata. Temporal
     matching in ``timeline.py`` remains batch-key based.
     """
-    events: List[TemporalEvent] = []
+    events: list[TemporalEvent] = []
     for idx, intent in enumerate(intents, start=1):
         events.append(
             temporal_event_from_effect_intent(

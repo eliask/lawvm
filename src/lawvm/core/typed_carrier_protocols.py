@@ -51,7 +51,8 @@ type exactly as it does for ``ClaimAssertion`` / ``CompileAdjudicationProtocol``
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Mapping, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+from collections.abc import Mapping
 
 if TYPE_CHECKING:
     # ``ArtifactRef`` is imported only under ``TYPE_CHECKING`` because

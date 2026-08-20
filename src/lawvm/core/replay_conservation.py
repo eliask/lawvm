@@ -39,13 +39,13 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
-from enum import Enum
-from typing import Mapping, Sequence
+from enum import StrEnum
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.frozen_values import freeze_mapping
 
 
-class EffectDisposition(str, Enum):
+class EffectDisposition(StrEnum):
     """The disposition a single source effect received during replay.
 
     This is the closed set of *outcomes* a frontend may assign to a source
@@ -439,7 +439,7 @@ def partition_violations(census: PartitionCensus) -> list[str]:
             "vanished untyped or were double-counted"
         )
     for bid in census.unaccounted_bucket_ids:
-        n = int(census.counts.get(bid, 0))
+        n = int(census.counts.get(bid) or 0)
         if n != 0:
             violations.append(
                 f"closed-set BREACH: bucket {bid!r} must be 0 but is {n} — an "
@@ -473,7 +473,7 @@ def census_from_bucket_assignments(
     """
     counts: dict[str, int] = {b: 0 for b in bucket_ids}
     for a in assignments:
-        counts[a] = counts.get(a, 0) + 1
+        counts[a] = (counts[a] if a in counts else 0) + 1
     return PartitionCensus(
         total=len(assignments),
         bucket_ids=tuple(bucket_ids),

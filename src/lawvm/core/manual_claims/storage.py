@@ -24,13 +24,15 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import fields, is_dataclass
+from dataclasses import is_dataclass
 from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Dict, Iterator, Optional, Sequence, Tuple, TypeVar, cast
+from typing import Any, TypeVar, cast
+from collections.abc import Iterator, Sequence
 
 from lawvm.core.manual_claims.hashing import verify_claim_id
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.manual_claims.primitive import (
     ClaimCompositionDecision,
     ClaimConfidence,
@@ -41,7 +43,7 @@ from lawvm.core.manual_claims.primitive import (
     ClaimStatus,
     ManualCompilationClaim,
     Producer,
-    _ProfileTagDeprecated as ProfileTag,
+    ProfileTag,
     ReviewStatus,
     SourceLocator,
     SourceWitnessType,
@@ -68,35 +70,98 @@ _EnumT = TypeVar("_EnumT", bound=Enum)
 # ---------------------------------------------------------------------------
 
 
-def _to_json_value(v: object) -> object:
+def _to_json_value(v: Any) -> JsonValue:
     """Convert a Python value to a JSON-serializable form."""
     if isinstance(v, (str, int, float, bool, type(None))):
         return v
     if isinstance(v, (date, datetime)):
         return v.isoformat()
-    if hasattr(v, "value"):  # Enum
+    if isinstance(v, Enum):
         return v.value
     if isinstance(v, (tuple, list)):
         return [_to_json_value(x) for x in v]
-    if is_dataclass(v) and not isinstance(v, type):
-        return {field.name: _to_json_value(getattr(v, field.name)) for field in fields(v)}
+    if type(v) is ClaimScope:
+        return {
+            "statute_id": _to_json_value(v.statute_id),
+            "provision_ref": _to_json_value(v.provision_ref),
+            "valid_at_start": _to_json_value(v.valid_at_start),
+            "valid_at_end": _to_json_value(v.valid_at_end),
+        }
+    if type(v) is Producer:
+        return {
+            "producer_kind": _to_json_value(v.producer_kind),
+            "handle": _to_json_value(v.handle),
+            "model_id": _to_json_value(v.model_id),
+            "timestamp": _to_json_value(v.timestamp),
+            "environment": _to_json_value(v.environment),
+        }
+    if type(v) is SourceLocator:
+        return {
+            "artifact_kind": _to_json_value(v.artifact_kind),
+            "statute_id": _to_json_value(v.statute_id),
+            "he_id": _to_json_value(v.he_id),
+            "version_id": _to_json_value(v.version_id),
+        }
     raise TypeError(f"Cannot serialize {type(v).__name__!r}")
 
 
-def _claim_to_dict(claim: ManualCompilationClaim) -> Dict[str, object]:
-    return {field.name: _to_json_value(getattr(claim, field.name)) for field in fields(claim)}
+def _claim_to_dict(claim: ManualCompilationClaim) -> dict[str, JsonValue]:
+    return {
+        "claim_id": _to_json_value(claim.claim_id),
+        "schema_version": _to_json_value(claim.schema_version),
+        "jurisdiction": _to_json_value(claim.jurisdiction),
+        "claim_kind": _to_json_value(claim.claim_kind),
+        "claim_layer": _to_json_value(claim.claim_layer),
+        "claim_scope": _to_json_value(claim.claim_scope),
+        "target": _to_json_value(claim.target),
+        "value": _to_json_value(claim.value),
+        "source_witness_type": _to_json_value(claim.source_witness_type),
+        "producer": _to_json_value(claim.producer),
+        "cited_source_locator": _to_json_value(claim.cited_source_locator),
+        "cited_source_span": _to_json_value(claim.cited_source_span),
+        "cited_source_hash": _to_json_value(claim.cited_source_hash),
+        "dependency_fingerprint": _to_json_value(claim.dependency_fingerprint),
+        "valid_at": _to_json_value(claim.valid_at),
+        "supersedes": _to_json_value(claim.supersedes),
+        "supersession_delta_reason": _to_json_value(claim.supersession_delta_reason),
+        "disputes": _to_json_value(claim.disputes),
+        "requested_profiles": _to_json_value(claim.requested_profiles),
+        "rationale": _to_json_value(claim.rationale),
+    }
 
 
-def _state_to_dict(state: ClaimState) -> Dict[str, object]:
-    return {field.name: _to_json_value(getattr(state, field.name)) for field in fields(state)}
+def _state_to_dict(state: ClaimState) -> dict[str, JsonValue]:
+    return {
+        "claim_id": _to_json_value(state.claim_id),
+        "claim_state_status": _to_json_value(state.claim_state_status),
+        "review_status": _to_json_value(state.review_status),
+        "validator_status": _to_json_value(state.validator_status),
+        "confidence": _to_json_value(state.confidence),
+        "last_updated": _to_json_value(state.last_updated),
+    }
 
 
-def _event_to_dict(event: ClaimStateEvent) -> Dict[str, object]:
-    return {field.name: _to_json_value(getattr(event, field.name)) for field in fields(event)}
+def _event_to_dict(event: ClaimStateEvent) -> dict[str, JsonValue]:
+    return {
+        "claim_id": _to_json_value(event.claim_id),
+        "event_kind": _to_json_value(event.event_kind),
+        "timestamp": _to_json_value(event.timestamp),
+        "producer": _to_json_value(event.producer),
+        "old_status": _to_json_value(event.old_status),
+        "new_status": _to_json_value(event.new_status),
+        "reason": _to_json_value(event.reason),
+    }
 
 
-def _composition_to_dict(dec: ClaimCompositionDecision) -> Dict[str, object]:
-    return {field.name: _to_json_value(getattr(dec, field.name)) for field in fields(dec)}
+def _composition_to_dict(dec: ClaimCompositionDecision) -> dict[str, JsonValue]:
+    return {
+        "claim_id": _to_json_value(dec.claim_id),
+        "build_id": _to_json_value(dec.build_id),
+        "profile": _to_json_value(dec.profile),
+        "authorized": _to_json_value(dec.authorized),
+        "reason_code": _to_json_value(dec.reason_code),
+        "effect_execution_authorization": _to_json_value(dec.effect_execution_authorization),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -105,11 +170,11 @@ def _composition_to_dict(dec: ClaimCompositionDecision) -> Dict[str, object]:
 
 
 def _required_field(
-    payload: Mapping[str, object],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
-) -> object:
+) -> JsonValue:
     if field_name not in payload:
         raise ValueError(
             f"{owner} is missing required field {field_name!r}; "
@@ -118,7 +183,7 @@ def _required_field(
     return payload[field_name]
 
 
-def _required_mapping(value: object, *, owner: str) -> Dict[str, object]:
+def _required_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
     if not isinstance(value, Mapping):
         raise TypeError(
             f"{owner} must be a JSON object; got {type(value).__name__}; "
@@ -129,11 +194,11 @@ def _required_mapping(value: object, *, owner: str) -> Dict[str, object]:
             f"{owner} must use string keys; "
             f"rule_id={MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID}"
         )
-    return dict(cast(Mapping[str, object], value))
+    return dict(cast(Mapping[str, JsonValue], value))
 
 
 def _required_string(
-    payload: Mapping[str, object],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -154,12 +219,12 @@ def _required_string(
 
 
 def _optional_string(
-    payload: Mapping[str, object],
+    payload: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
     allow_empty: bool = True,
-) -> Optional[str]:
+) -> str | None:
     if field_name not in payload or payload[field_name] is None:
         return None
     value = payload[field_name]
@@ -178,7 +243,7 @@ def _optional_string(
 
 
 def _parse_enum(
-    value: object,
+    value: Any,
     enum_type: type[_EnumT],
     *,
     field_name: str,
@@ -197,7 +262,7 @@ def _parse_enum(
         ) from exc
 
 
-def _parse_optional_date(v: object, *, field_name: str) -> Optional[date]:
+def _parse_optional_date(v: Any, *, field_name: str) -> date | None:
     """Parse an optional date without truthiness-based absence coercion."""
     if v is None:
         return None
@@ -215,7 +280,7 @@ def _parse_optional_date(v: object, *, field_name: str) -> Optional[date]:
         ) from exc
 
 
-def _parse_valid_at(v: object) -> Tuple[date, Optional[date]]:
+def _parse_valid_at(v: Any) -> tuple[date, date | None]:
     """Parse the claim validity pair with an explicit two-slot shape."""
     if isinstance(v, (str, bytes, bytearray)) or not isinstance(v, Sequence):
         raise TypeError(
@@ -241,7 +306,7 @@ def _parse_valid_at(v: object) -> Tuple[date, Optional[date]]:
     return start, end
 
 
-def _parse_datetime(v: object, *, field_name: str) -> datetime:
+def _parse_datetime(v: Any, *, field_name: str) -> datetime:
     if not isinstance(v, str) or not v.strip():
         raise TypeError(
             f"{field_name} must be a non-empty ISO datetime string; "
@@ -256,7 +321,7 @@ def _parse_datetime(v: object, *, field_name: str) -> datetime:
         ) from exc
 
 
-def _parse_producer(d: object) -> Producer:
+def _parse_producer(d: Any) -> Producer:
     d = _required_mapping(d, owner="ManualCompilationClaim.producer")
     return Producer(
         producer_kind=_required_string(
@@ -290,7 +355,7 @@ def _parse_producer(d: object) -> Producer:
     )
 
 
-def _parse_source_locator(d: object) -> SourceLocator:
+def _parse_source_locator(d: Any) -> SourceLocator:
     d = _required_mapping(d, owner="ManualCompilationClaim.cited_source_locator")
     return SourceLocator(
         artifact_kind=_required_string(
@@ -316,7 +381,7 @@ def _parse_source_locator(d: object) -> SourceLocator:
     )
 
 
-def _parse_claim_scope(d: object) -> ClaimScope:
+def _parse_claim_scope(d: Any) -> ClaimScope:
     d = _required_mapping(d, owner="ManualCompilationClaim.claim_scope")
     return ClaimScope(
         statute_id=_required_string(
@@ -338,12 +403,12 @@ def _parse_claim_scope(d: object) -> ClaimScope:
     )
 
 
-def _parse_tuple_pairs(v: object) -> Tuple[Tuple[str, object], ...]:
+def _parse_tuple_pairs(v: Any) -> tuple[tuple[str, JsonValue], ...]:
     """Parse [[k,v], ...] or [[k,v]] list into tuple of (k,v) pairs."""
     return tuple(_parse_pair_sequence(v))
 
 
-def _parse_str_pairs(v: object) -> Tuple[Tuple[str, str], ...]:
+def _parse_str_pairs(v: Any) -> tuple[tuple[str, str], ...]:
     """Parse [[k,v], ...] into string-valued tuple pairs."""
     pairs = _parse_pair_sequence(v)
     out: list[tuple[str, str]] = []
@@ -357,13 +422,13 @@ def _parse_str_pairs(v: object) -> Tuple[Tuple[str, str], ...]:
     return tuple(out)
 
 
-def _parse_pair_sequence(v: object) -> list[tuple[str, object]]:
+def _parse_pair_sequence(v: Any) -> list[tuple[str, JsonValue]]:
     if not isinstance(v, Sequence) or isinstance(v, (str, bytes, bytearray)):
         raise TypeError(
             "tuple-pair field must be a sequence; "
             f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
         )
-    out: list[tuple[str, object]] = []
+    out: list[tuple[str, JsonValue]] = []
     for item in v:
         if not isinstance(item, Sequence) or isinstance(item, (str, bytes, bytearray)):
             raise TypeError(
@@ -385,7 +450,7 @@ def _parse_pair_sequence(v: object) -> list[tuple[str, object]]:
     return out
 
 
-def _parse_int_pair(v: object, *, field_name: str) -> Tuple[int, int]:
+def _parse_int_pair(v: Any, *, field_name: str) -> tuple[int, int]:
     if not isinstance(v, Sequence) or isinstance(v, (str, bytes, bytearray)):
         raise TypeError(
             f"{field_name} must be a two-item integer sequence; "
@@ -410,7 +475,7 @@ def _parse_int_pair(v: object, *, field_name: str) -> Tuple[int, int]:
     return (start, end)
 
 
-def _parse_optional_string_tuple(d: Dict, field_name: str) -> Tuple[str, ...]:
+def _parse_optional_string_tuple(d: dict, field_name: str) -> tuple[str, ...]:
     """Parse an optional JSON list of string identifiers without scalar coercion.
 
     Claim lineage and profile fields are serialized as JSON arrays.  Calling
@@ -438,7 +503,7 @@ def _parse_optional_string_tuple(d: Dict, field_name: str) -> Tuple[str, ...]:
     return tuple(out)
 
 
-def _dict_to_claim(d: object) -> ManualCompilationClaim:
+def _dict_to_claim(d: Any) -> ManualCompilationClaim:
     d = _required_mapping(d, owner="ManualCompilationClaim payload")
     valid_at = _parse_valid_at(
         _required_field(d, "valid_at", owner="ManualCompilationClaim payload")
@@ -538,7 +603,7 @@ def _dict_to_claim(d: object) -> ManualCompilationClaim:
     )
 
 
-def _dict_to_state(d: object) -> ClaimState:
+def _dict_to_state(d: Any) -> ClaimState:
     d = _required_mapping(d, owner="ClaimState payload")
     return ClaimState(
         claim_id=_required_string(d, "claim_id", owner="ClaimState payload"),
@@ -569,7 +634,7 @@ def _dict_to_state(d: object) -> ClaimState:
     )
 
 
-def _dict_to_event(d: object) -> ClaimStateEvent:
+def _dict_to_event(d: Any) -> ClaimStateEvent:
     d = _required_mapping(d, owner="ClaimStateEvent payload")
     return ClaimStateEvent(
         claim_id=_required_string(d, "claim_id", owner="ClaimStateEvent payload"),
@@ -650,7 +715,7 @@ class ManualClaimStorageCodec:
     )
 
     @staticmethod
-    def _canonical_payload_bytes(payload: Mapping[str, object]) -> bytes:
+    def _canonical_payload_bytes(payload: Mapping[str, JsonValue]) -> bytes:
         return json.dumps(
             payload,
             ensure_ascii=False,
@@ -659,7 +724,7 @@ class ManualClaimStorageCodec:
         ).encode("utf-8")
 
     @staticmethod
-    def _codec_value(value: object) -> object:
+    def _codec_value(value: Any) -> JsonValue:
         """Encode frozen tuple shape without changing legacy JSON readers."""
 
         if isinstance(value, (str, int, float, bool, type(None))):
@@ -681,12 +746,80 @@ class ManualClaimStorageCodec:
                 str(key): ManualClaimStorageCodec._codec_value(item)
                 for key, item in value.items()
             }
-        if is_dataclass(value) and not isinstance(value, type):
+        if type(value) is ClaimScope:
             return {
-                field.name: ManualClaimStorageCodec._codec_value(
-                    getattr(value, field.name)
-                )
-                for field in fields(value)
+                "statute_id": ManualClaimStorageCodec._codec_value(value.statute_id),
+                "provision_ref": ManualClaimStorageCodec._codec_value(value.provision_ref),
+                "valid_at_start": ManualClaimStorageCodec._codec_value(value.valid_at_start),
+                "valid_at_end": ManualClaimStorageCodec._codec_value(value.valid_at_end),
+            }
+        if type(value) is Producer:
+            return {
+                "producer_kind": ManualClaimStorageCodec._codec_value(value.producer_kind),
+                "handle": ManualClaimStorageCodec._codec_value(value.handle),
+                "model_id": ManualClaimStorageCodec._codec_value(value.model_id),
+                "timestamp": ManualClaimStorageCodec._codec_value(value.timestamp),
+                "environment": ManualClaimStorageCodec._codec_value(value.environment),
+            }
+        if type(value) is SourceLocator:
+            return {
+                "artifact_kind": ManualClaimStorageCodec._codec_value(value.artifact_kind),
+                "statute_id": ManualClaimStorageCodec._codec_value(value.statute_id),
+                "he_id": ManualClaimStorageCodec._codec_value(value.he_id),
+                "version_id": ManualClaimStorageCodec._codec_value(value.version_id),
+            }
+        if type(value) is ManualCompilationClaim:
+            return {
+                "claim_id": ManualClaimStorageCodec._codec_value(value.claim_id),
+                "schema_version": ManualClaimStorageCodec._codec_value(value.schema_version),
+                "jurisdiction": ManualClaimStorageCodec._codec_value(value.jurisdiction),
+                "claim_kind": ManualClaimStorageCodec._codec_value(value.claim_kind),
+                "claim_layer": ManualClaimStorageCodec._codec_value(value.claim_layer),
+                "claim_scope": ManualClaimStorageCodec._codec_value(value.claim_scope),
+                "target": ManualClaimStorageCodec._codec_value(value.target),
+                "value": ManualClaimStorageCodec._codec_value(value.value),
+                "source_witness_type": ManualClaimStorageCodec._codec_value(value.source_witness_type),
+                "producer": ManualClaimStorageCodec._codec_value(value.producer),
+                "cited_source_locator": ManualClaimStorageCodec._codec_value(value.cited_source_locator),
+                "cited_source_span": ManualClaimStorageCodec._codec_value(value.cited_source_span),
+                "cited_source_hash": ManualClaimStorageCodec._codec_value(value.cited_source_hash),
+                "dependency_fingerprint": ManualClaimStorageCodec._codec_value(value.dependency_fingerprint),
+                "valid_at": ManualClaimStorageCodec._codec_value(value.valid_at),
+                "supersedes": ManualClaimStorageCodec._codec_value(value.supersedes),
+                "supersession_delta_reason": ManualClaimStorageCodec._codec_value(value.supersession_delta_reason),
+                "disputes": ManualClaimStorageCodec._codec_value(value.disputes),
+                "requested_profiles": ManualClaimStorageCodec._codec_value(value.requested_profiles),
+                "rationale": ManualClaimStorageCodec._codec_value(value.rationale),
+            }
+        if type(value) is ClaimState:
+            return {
+                "claim_id": ManualClaimStorageCodec._codec_value(value.claim_id),
+                "claim_state_status": ManualClaimStorageCodec._codec_value(value.claim_state_status),
+                "review_status": ManualClaimStorageCodec._codec_value(value.review_status),
+                "validator_status": ManualClaimStorageCodec._codec_value(value.validator_status),
+                "confidence": ManualClaimStorageCodec._codec_value(value.confidence),
+                "last_updated": ManualClaimStorageCodec._codec_value(value.last_updated),
+            }
+        if type(value) is ClaimStateEvent:
+            return {
+                "claim_id": ManualClaimStorageCodec._codec_value(value.claim_id),
+                "event_kind": ManualClaimStorageCodec._codec_value(value.event_kind),
+                "timestamp": ManualClaimStorageCodec._codec_value(value.timestamp),
+                "producer": ManualClaimStorageCodec._codec_value(value.producer),
+                "old_status": ManualClaimStorageCodec._codec_value(value.old_status),
+                "new_status": ManualClaimStorageCodec._codec_value(value.new_status),
+                "reason": ManualClaimStorageCodec._codec_value(value.reason),
+            }
+        if type(value) is ClaimCompositionDecision:
+            return {
+                "claim_id": ManualClaimStorageCodec._codec_value(value.claim_id),
+                "build_id": ManualClaimStorageCodec._codec_value(value.build_id),
+                "profile": ManualClaimStorageCodec._codec_value(value.profile),
+                "authorized": ManualClaimStorageCodec._codec_value(value.authorized),
+                "reason_code": ManualClaimStorageCodec._codec_value(value.reason_code),
+                "effect_execution_authorization": ManualClaimStorageCodec._codec_value(
+                    value.effect_execution_authorization
+                ),
             }
         raise TypeError(
             f"manual-claims codec cannot encode {type(value).__name__!r}; "
@@ -694,12 +827,12 @@ class ManualClaimStorageCodec:
         )
 
     @staticmethod
-    def _restore_codec_value(value: object) -> object:
+    def _restore_codec_value(value: Any) -> JsonValue:
         if isinstance(value, list):
             return [ManualClaimStorageCodec._restore_codec_value(item) for item in value]
         if isinstance(value, Mapping):
             if set(value) == {"__lawvm_tuple__"}:
-                tuple_mapping = cast(Mapping[str, object], value)
+                tuple_mapping = cast(Mapping[str, JsonValue], value)
                 items = tuple_mapping["__lawvm_tuple__"]
                 if not isinstance(items, list):
                     raise TypeError(
@@ -717,7 +850,7 @@ class ManualClaimStorageCodec:
         return value
 
     @classmethod
-    def _record_payload(cls, record: object) -> dict[str, object]:
+    def _record_payload(cls, record: Any) -> dict[str, JsonValue]:
         if not is_dataclass(record) or isinstance(record, type):
             raise TypeError(
                 "manual-claims codec records must be dataclasses; "
@@ -729,10 +862,10 @@ class ManualClaimStorageCodec:
                 "manual-claims codec record payload must be an object; "
                 f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
             )
-        return cast(dict[str, object], payload)
+        return cast(dict[str, JsonValue], payload)
 
     @classmethod
-    def _envelope(cls, kind: str, payload: Mapping[str, object]) -> bytes:
+    def _envelope(cls, kind: str, payload: Mapping[str, JsonValue]) -> bytes:
         payload_bytes = cls._canonical_payload_bytes(payload)
         envelope = {
             "kind": kind,
@@ -749,7 +882,7 @@ class ManualClaimStorageCodec:
         data: bytes,
         *,
         expected_kind: str,
-    ) -> Mapping[str, object]:
+    ) -> Mapping[str, JsonValue]:
         if type(data) is not bytes:
             raise TypeError(
                 "manual-claims codec input must be bytes; "
@@ -946,7 +1079,7 @@ class ClaimStore:
         with open(self._events_path, "a", encoding="utf-8") as f:
             f.write(line)
 
-    def read_events(self, claim_id: Optional[str] = None) -> Iterator[ClaimStateEvent]:
+    def read_events(self, claim_id: str | None = None) -> Iterator[ClaimStateEvent]:
         """Yield all events from events.jsonl, optionally filtered by claim_id."""
         if not self._events_path.exists():
             return
@@ -981,7 +1114,7 @@ class ClaimStore:
             path.write_bytes(self._codec.encode_state(state))
         return path
 
-    def read_state(self, claim_id: str) -> Optional[ClaimState]:
+    def read_state(self, claim_id: str) -> ClaimState | None:
         """Read current state, or None if not materialized."""
         path = self._states_dir / f"{claim_id}.json"
         if not path.exists():
@@ -990,7 +1123,7 @@ class ClaimStore:
             return _dict_to_state(json.loads(path.read_text(encoding="utf-8")))
         return self._codec.decode_state(path.read_bytes())
 
-    def list_state_ids(self) -> Tuple[str, ...]:
+    def list_state_ids(self) -> tuple[str, ...]:
         """Return claim_ids for all materialized state files."""
         if not self._states_dir.exists():
             return ()
@@ -1021,14 +1154,14 @@ class ClaimStore:
                 path.write_bytes(self._codec.encode_claim(claim))
         return path
 
-    def list_claims_by_kind(self, claim_kind: str) -> Tuple[str, ...]:
+    def list_claims_by_kind(self, claim_kind: str) -> tuple[str, ...]:
         """Return claim_ids for all claims of the given kind."""
         kind_dir = self._by_kind_dir / claim_kind
         if not kind_dir.exists():
             return ()
         return tuple(p.stem for p in kind_dir.iterdir() if p.suffix == ".json")
 
-    def list_all_claim_ids(self) -> Tuple[str, ...]:
+    def list_all_claim_ids(self) -> tuple[str, ...]:
         """Return all claim_ids from objects/sha256/."""
         if not self._objects_dir.exists():
             return ()

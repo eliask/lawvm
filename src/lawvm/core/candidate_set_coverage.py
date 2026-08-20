@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -195,8 +196,8 @@ def candidate_set_evidence_report(
         "candidate_set_kind_counts": kind_counts,
         "phase_counts": phase_counts,
         "blocker_family_counts": blocker_family_counts,
-        "complete_count": status_counts.get(CANDIDATE_SET_COMPLETE, 0),
-        "incomplete_count": len(rows) - status_counts.get(CANDIDATE_SET_COMPLETE, 0),
+        "complete_count": status_counts.get(CANDIDATE_SET_COMPLETE) or 0,
+        "incomplete_count": len(rows) - (status_counts.get(CANDIDATE_SET_COMPLETE) or 0),
         "candidate_count": sum(int(row.get("candidate_count") or 0) for row in rows),
         "missing_candidate_count": sum(
             int(row.get("missing_candidate_count") or 0)
@@ -273,7 +274,7 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
         ),
         missing_candidate_count=_required_nonnegative_int_value(
             "missing_candidate_count",
-            value.get("missing_candidate_count", 0),
+            value.get("missing_candidate_count") or 0,
         ),
         selected_candidate_ids=require_string_sequence(
             value.get("selected_candidate_ids"),
@@ -393,7 +394,7 @@ def _counts(values: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 

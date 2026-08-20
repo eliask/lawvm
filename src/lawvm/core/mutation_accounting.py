@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, replace
-from typing import Iterable
+from collections.abc import Iterable
 
 from lawvm.core.mutation_boundary import (
     TreePath,

@@ -9,7 +9,8 @@ mutation.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, cast
+from typing import Any, cast
+from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -544,7 +545,7 @@ def _count_by(values: Iterable[object]) -> dict[str, int]:
     for value in values:
         key = str(value)
         if key:
-            counts[key] = counts.get(key, 0) + 1
+            counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 

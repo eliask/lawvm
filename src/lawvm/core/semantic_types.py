@@ -15,7 +15,7 @@ Enum design:
 """
 
 from __future__ import annotations
-from typing import Optional, Protocol, override
+from typing import Protocol, override
 
 from dataclasses import dataclass
 from enum import Enum
@@ -39,7 +39,7 @@ class _TextActionOpCarrier(Protocol):
     def action(self) -> "StructuralAction | str": ...
 
     @property
-    def text_patch(self) -> Optional[_TextPatchKindCarrier]: ...
+    def text_patch(self) -> _TextPatchKindCarrier | None: ...
 
 
 # ---------------------------------------------------------------------------

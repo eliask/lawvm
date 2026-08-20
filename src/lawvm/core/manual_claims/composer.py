@@ -29,7 +29,7 @@ Design:
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.manual_claims.kind_registry import get_claim_kind_spec
@@ -123,7 +123,7 @@ def _make_composed_event(
     return ClaimStateEvent(
         claim_id=claim.claim_id,
         event_kind="composed_for_build",
-        timestamp=datetime.now(tz=timezone.utc),
+        timestamp=datetime.now(tz=UTC),
         producer=producer,
         old_status=None,
         new_status=None,
@@ -140,7 +140,7 @@ _COMPOSER_PRODUCER = Producer(
     producer_kind="tool",
     handle=None,
     model_id=None,
-    timestamp=datetime(2026, 6, 4, 0, 0, 0, tzinfo=timezone.utc),
+    timestamp=datetime(2026, 6, 4, 0, 0, 0, tzinfo=UTC),
     environment="lawvm-composer",
 )
 
@@ -187,7 +187,7 @@ def derive_composition_decision(
         producer_kind="tool",
         handle=None,
         model_id=None,
-        timestamp=datetime.now(tz=timezone.utc),
+        timestamp=datetime.now(tz=UTC),
         environment="lawvm-composer",
     )
 
@@ -222,7 +222,7 @@ def derive_composition_decision_for_strict_profile(
         producer_kind="tool",
         handle=None,
         model_id=None,
-        timestamp=datetime.now(tz=timezone.utc),
+        timestamp=datetime.now(tz=UTC),
         environment="lawvm-composer",
     )
     compatibility_profile, blocker = compatibility_profile_for_strict_profile(

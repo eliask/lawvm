@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.ir import IRNode, LegalOperation
@@ -583,9 +584,9 @@ def run_invariant_detector(
         for warning in find_text_duplication_warnings(ir):
             kind = str(warning.get("kind") or "?")
             path = str(warning.get("path") or "?")
-            left = warning.get("left", "?")
-            right = warning.get("right", "?")
-            tokens = warning.get("shared_token_count", 0)
+            left = warning.get("left") or "?"
+            right = warning.get("right") or "?"
+            tokens = warning.get("shared_token_count") or 0
             excerpt = str(warning.get("excerpt") or "")[:60]
             message = f"{path}: {kind} {left!r} <-> {right!r} ({tokens} tokens) {excerpt!r}"
             if path_matches_target(path, target_path):

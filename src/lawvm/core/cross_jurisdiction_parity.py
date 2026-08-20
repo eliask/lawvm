@@ -59,7 +59,8 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Literal, Mapping, Optional, Tuple, cast
+from typing import Literal, cast
+from collections.abc import Mapping
 
 # ── Vocabulary ────────────────────────────────────────────────────────────────
 
@@ -69,7 +70,7 @@ from typing import Dict, Literal, Mapping, Optional, Tuple, cast
 #: a first-class frontend row but has no apply-seam profile today.
 FrontendId = Literal["fi", "no", "se", "ee", "eu", "nz", "uk", "us"]
 
-KNOWN_FRONTENDS: Tuple[FrontendId, ...] = ("fi", "no", "se", "ee", "eu", "nz", "uk", "us")
+KNOWN_FRONTENDS: tuple[FrontendId, ...] = ("fi", "no", "se", "ee", "eu", "nz", "uk", "us")
 
 #: A gate's per-frontend enforcement mode.
 #:
@@ -91,7 +92,7 @@ SameMomentPathKind = Literal[
 
 #: The five per-unit apply-seam invariants whose disposition is read from each
 #: ``ApplyProfile`` (registry rows in parentheses).
-PER_UNIT_INVARIANTS: Tuple[str, ...] = (
+PER_UNIT_INVARIANTS: tuple[str, ...] = (
     "LS-01",  # per-op mutation boundary (boundary_mode)
     "EV-05",  # execution-authorization at apply (authorization_resolver)
     "LS-03",  # occupancy-transition gate (occupancy_resolver + occupancy_mode)
@@ -101,14 +102,14 @@ PER_UNIT_INVARIANTS: Tuple[str, ...] = (
 
 #: The carrier presences (not per-unit gates — structural producers). Each is a
 #: boolean PRESENT/absent per frontend rather than a {block,observe,off} mode.
-CARRIER_PRESENCES: Tuple[str, ...] = (
+CARRIER_PRESENCES: tuple[str, ...] = (
     "conserved_wrapper",     # a conserving accepted/rejected replay partition
     "write_receipt",         # per-op WriteReceipt emission
     "same_moment_detector",  # shared cross-act same-moment conflict detector
 )
 
 #: Human-readable label per invariant id.
-INVARIANT_LABEL: Dict[str, str] = {
+INVARIANT_LABEL: dict[str, str] = {
     "LS-01": "per-op mutation boundary",
     "EV-05": "execution-authorization at apply",
     "LS-03": "occupancy-transition gate",
@@ -131,7 +132,7 @@ _SRC_ROOT = _REPO_ROOT / "src" / "lawvm"
 #: construction site carries the real gate dispositions. NZ is omitted because
 #: its chain replay does not yet use the apply seam; the row is populated
 #: separately with ``absent`` modes.
-_PROFILE_SOURCE: Dict[str, Path] = {
+_PROFILE_SOURCE: dict[str, Path] = {
     "no": _SRC_ROOT / "norway" / "grafter.py",
     "se": _SRC_ROOT / "sweden" / "grafter.py",
     "ee": _SRC_ROOT / "estonia" / "grafter.py",
@@ -140,7 +141,7 @@ _PROFILE_SOURCE: Dict[str, Path] = {
     "us": _SRC_ROOT / "us_federal" / "apply_profile.py",
 }
 
-_APPLY_PROFILE_FRONTENDS: Tuple[FrontendId, ...] = ("no", "se", "ee", "eu", "uk", "us")
+_APPLY_PROFILE_FRONTENDS: tuple[FrontendId, ...] = ("no", "se", "ee", "eu", "uk", "us")
 
 
 # ── The matrix model (frozen typed) ───────────────────────────────────────────
@@ -157,8 +158,8 @@ class FrontendGates:
     """
 
     frontend: FrontendId
-    modes: Dict[str, GateMode]
-    carriers: Dict[str, bool]
+    modes: dict[str, GateMode]
+    carriers: dict[str, bool]
     same_moment_path: SameMomentPathKind
     source: str
 
@@ -175,7 +176,7 @@ class ParityMatrix:
     frontends). ``reference`` names the upper-bound frontend (FI).
     """
 
-    rows: Dict[FrontendId, FrontendGates]
+    rows: dict[FrontendId, FrontendGates]
     reference: FrontendId = "fi"
 
     def is_total(self) -> bool:
@@ -196,15 +197,15 @@ class ParityMatrix:
                 return False
         return True
 
-    def modes_for(self, invariant: str) -> Dict[FrontendId, GateMode]:
+    def modes_for(self, invariant: str) -> dict[FrontendId, GateMode]:
         """The per-frontend mode map for one per-unit invariant."""
         return {fe: self.rows[fe].modes[invariant] for fe in KNOWN_FRONTENDS}
 
-    def carriers_for(self, carrier: str) -> Dict[FrontendId, bool]:
+    def carriers_for(self, carrier: str) -> dict[FrontendId, bool]:
         """The per-frontend present/absent map for one carrier."""
         return {fe: self.rows[fe].carriers[carrier] for fe in KNOWN_FRONTENDS}
 
-    def same_moment_paths(self) -> Dict[FrontendId, SameMomentPathKind]:
+    def same_moment_paths(self) -> dict[FrontendId, SameMomentPathKind]:
         """The precise same-moment routing path per frontend."""
         return {fe: self.rows[fe].same_moment_path for fe in KNOWN_FRONTENDS}
 
@@ -236,9 +237,9 @@ class InvariantCoverageDivergence:
 
     invariant: str
     invariant_label: str
-    mode_map: Dict[FrontendId, str]
+    mode_map: dict[FrontendId, str]
     kind: DivergenceKind
-    divergent_frontends: Tuple[FrontendId, ...]
+    divergent_frontends: tuple[FrontendId, ...]
     baseline_mode: str
     rationale: str
     finding_code: str = INVARIANT_COVERAGE_DIVERGENCE_CODE
@@ -251,14 +252,14 @@ class InvariantCoverageDivergence:
 class _ProfileLiterals:
     """Keyword literals harvested from one ``ApplyProfile(...)`` call site."""
 
-    boundary_mode: Optional[str] = None
-    occupancy_mode: Optional[str] = None
-    phase_local_admission_mode: Optional[str] = None
+    boundary_mode: str | None = None
+    occupancy_mode: str | None = None
+    phase_local_admission_mode: str | None = None
     has_authorization_resolver: bool = False
     has_occupancy_resolver: bool = False
     has_provenance_resolver: bool = False
     has_phase_local_admission_validator: bool = False
-    keywords_seen: Tuple[str, ...] = field(default_factory=tuple)
+    keywords_seen: tuple[str, ...] = field(default_factory=tuple)
 
 
 def _scan_apply_profile_call(source_path: Path) -> _ProfileLiterals:
@@ -271,7 +272,7 @@ def _scan_apply_profile_call(source_path: Path) -> _ProfileLiterals:
     the ``ApplyProfile`` default — handled by the caller, not here.
     """
     tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
-    found: Optional[_ProfileLiterals] = None
+    found: _ProfileLiterals | None = None
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -317,7 +318,7 @@ def _scan_apply_profile_call(source_path: Path) -> _ProfileLiterals:
 _VALID_GATE_MODES: frozenset[str] = frozenset(("block", "observe", "off", "absent"))
 
 
-def _as_mode(raw: Optional[str], default: GateMode) -> GateMode:
+def _as_mode(raw: str | None, default: GateMode) -> GateMode:
     """Narrow a scanned string literal to a :data:`GateMode` (default if None).
 
     Raises on an unknown literal — a profile that introduced a new
@@ -331,7 +332,7 @@ def _as_mode(raw: Optional[str], default: GateMode) -> GateMode:
     return cast("GateMode", raw)
 
 
-def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> Dict[str, GateMode]:
+def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> dict[str, GateMode]:
     """Map the harvested ``ApplyProfile`` literals to the five per-unit modes.
 
     The defaults mirror :class:`~lawvm.core.apply_seam.ApplyProfile`:
@@ -403,7 +404,7 @@ def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> Dict[s
 #: transition wrapper over its own chain-op vocabulary; US exposes a dry-run
 #: section-surface account over rows/refusals/agreement residuals. These are
 #: conservation carriers, not replay-authorization claims.
-_CONSERVED_WRAPPER_DEF: Dict[FrontendId, Optional[Tuple[Path, Optional[str]]]] = {
+_CONSERVED_WRAPPER_DEF: dict[FrontendId, tuple[Path, str | None] | None] = {
     "no": (_SRC_ROOT / "norway" / "grafter.py", "apply_no_ops_conserved"),
     "se": (_SRC_ROOT / "sweden" / "grafter.py", "apply_se_ops_conserved"),
     "ee": (_SRC_ROOT / "estonia" / "grafter.py", "apply_ee_ops_conserved"),
@@ -428,7 +429,7 @@ _WRITE_RECEIPT_CTOR = "WriteReceipt"
 #: NO/SE/EE/EU do). So the carrier scan keys on EITHER shared module name, not a
 #: single function. FI uses the timeline-plane same-moment (LS-15/16), routing
 #: through NEITHER shared module; US wires neither.
-_FRONTEND_PACKAGE: Dict[FrontendId, Path] = {
+_FRONTEND_PACKAGE: dict[FrontendId, Path] = {
     "fi": _SRC_ROOT / "finland",
     "no": _SRC_ROOT / "norway",
     "se": _SRC_ROOT / "sweden",
@@ -442,9 +443,9 @@ _FRONTEND_PACKAGE: Dict[FrontendId, Path] = {
 #: The shared modules that constitute the cross-act same-moment detection path:
 #: the detector itself, and the unified ordering kernel that wraps it. A frontend
 #: importing EITHER routes its ops through same-moment detection.
-_SHARED_SAME_MOMENT_MODULES: Tuple[str, ...] = ("cross_act_same_moment", "op_ordering")
+_SHARED_SAME_MOMENT_MODULES: tuple[str, ...] = ("cross_act_same_moment", "op_ordering")
 
-_SAME_MOMENT_PATH_DISPLAY: Dict[SameMomentPathKind, str] = {
+_SAME_MOMENT_PATH_DISPLAY: dict[SameMomentPathKind, str] = {
     "op_ordering": "op-order",
     "shared_generic_effect_adapter": "effect-adapter",
     "timeline_plane": "timeline",
@@ -452,7 +453,7 @@ _SAME_MOMENT_PATH_DISPLAY: Dict[SameMomentPathKind, str] = {
 }
 
 
-def _has_def(source_path: Path, def_name: Optional[str]) -> bool:
+def _has_def(source_path: Path, def_name: str | None) -> bool:
     """True iff ``source_path`` defines a function/method named ``def_name``.
 
     ``def_name is None`` means "presence is asserted by the path existing"
@@ -469,13 +470,13 @@ def _has_def(source_path: Path, def_name: Optional[str]) -> bool:
     return False
 
 
-def _module_tail_matches(dotted: str, module_names: Tuple[str, ...]) -> bool:
+def _module_tail_matches(dotted: str, module_names: tuple[str, ...]) -> bool:
     """True iff the final component of a dotted import path is one of ``module_names``."""
     tail = dotted.rsplit(".", 1)[-1]
     return tail in module_names
 
 
-def _package_imports_any_module(package_dir: Path, module_names: Tuple[str, ...]) -> bool:
+def _package_imports_any_module(package_dir: Path, module_names: tuple[str, ...]) -> bool:
     """True iff any module in ``package_dir`` imports one of ``module_names``.
 
     A real ``import``/``from ... import`` node whose dotted path's final
@@ -559,7 +560,7 @@ def _package_calls_name(package_dir: Path, call_name: str) -> bool:
     return False
 
 
-def _carriers_for_frontend(frontend: FrontendId) -> Dict[str, bool]:
+def _carriers_for_frontend(frontend: FrontendId) -> dict[str, bool]:
     conserved = _CONSERVED_WRAPPER_DEF[frontend]
     has_conserved = conserved is not None and _has_def(conserved[0], conserved[1])
 
@@ -581,7 +582,7 @@ def _carriers_for_frontend(frontend: FrontendId) -> Dict[str, bool]:
 # ── FI reference upper bound ───────────────────────────────────────────────────
 
 
-def _fi_reference_gates() -> Dict[str, GateMode]:
+def _fi_reference_gates() -> dict[str, GateMode]:
     """FI's per-op battery blocks on the four legacy gates under strict mode.
 
     Read by reference from ``finland/apply_resolved_op._enforce_per_op_apply_authority``
@@ -615,7 +616,7 @@ def _fi_reference_gates() -> Dict[str, GateMode]:
     }
 
 
-def _absent_apply_seam_gates() -> Dict[str, GateMode]:
+def _absent_apply_seam_gates() -> dict[str, GateMode]:
     """Per-unit apply-seam modes for a frontend with no ApplyProfile seam."""
     return {inv: "absent" for inv in PER_UNIT_INVARIANTS}
 
@@ -633,7 +634,7 @@ def build_parity_matrix() -> ParityMatrix:
     read from the real code surface. The returned matrix is total over
     :data:`KNOWN_FRONTENDS`.
     """
-    rows: Dict[FrontendId, FrontendGates] = {}
+    rows: dict[FrontendId, FrontendGates] = {}
 
     # FI — reference upper bound (battery, not an ApplyProfile).
     rows["fi"] = FrontendGates(
@@ -671,11 +672,11 @@ def build_parity_matrix() -> ParityMatrix:
 # ── Divergence classification ──────────────────────────────────────────────────
 
 #: A coarse rank so we can speak of "stronger" / "weaker" enforcement.
-_MODE_STRENGTH: Dict[str, int] = {"absent": 0, "off": 1, "observe": 2, "block": 3}
+_MODE_STRENGTH: dict[str, int] = {"absent": 0, "off": 1, "observe": 2, "block": 3}
 
 #: Per-invariant rationale: is a divergence a genuine should-fix, or a justified
 #: jurisdiction difference? Keyed by (invariant, kind).
-_RATIONALES: Dict[Tuple[str, str], str] = {
+_RATIONALES: dict[tuple[str, str], str] = {
     ("LS-03", "enforced-here"): (
         "JUSTIFIED jurisdiction difference: EE models whole-section occupancy "
         "(kehtetu tombstone) and measured its corpus occupancy-clean before "
@@ -749,7 +750,7 @@ def _rationale(invariant: str, kind: DivergenceKind) -> str:
     )
 
 
-def classify_divergences(matrix: ParityMatrix) -> Tuple[InvariantCoverageDivergence, ...]:
+def classify_divergences(matrix: ParityMatrix) -> tuple[InvariantCoverageDivergence, ...]:
     """Emit one :class:`InvariantCoverageDivergence` per real cross-frontend gap.
 
     A divergence is surfaced when, for a per-unit invariant, NOT every frontend
@@ -763,7 +764,7 @@ def classify_divergences(matrix: ParityMatrix) -> Tuple[InvariantCoverageDiverge
     ``absent-here`` rows.
     """
     out: list[InvariantCoverageDivergence] = []
-    siblings: Tuple[FrontendId, ...] = tuple(
+    siblings: tuple[FrontendId, ...] = tuple(
         fe for fe in KNOWN_FRONTENDS if fe != "fi"
     )
 
@@ -771,7 +772,7 @@ def classify_divergences(matrix: ParityMatrix) -> Tuple[InvariantCoverageDiverge
     # explicit no-ApplyProfile row).
     for inv in PER_UNIT_INVARIANTS:
         modes = matrix.modes_for(inv)
-        sibling_modes: Dict[str, GateMode] = {fe: modes[fe] for fe in siblings}
+        sibling_modes: dict[str, GateMode] = {fe: modes[fe] for fe in siblings}
         distinct = set(sibling_modes.values())
         if len(distinct) <= 1:
             # All siblings agree; FI-vs-siblings is still informative when FI
@@ -849,14 +850,14 @@ def classify_divergences(matrix: ParityMatrix) -> Tuple[InvariantCoverageDiverge
 
 def _majority_mode(modes: Mapping[str, GateMode]) -> str:
     """The most common mode; ties broken toward the weaker (lower-strength) mode."""
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for m in modes.values():
-        counts[m] = counts.get(m, 0) + 1
+        counts[m] = (counts[m] if m in counts else 0) + 1
     best = max(counts.items(), key=lambda kv: (kv[1], -_MODE_STRENGTH[kv[0]]))
     return best[0]
 
 
-def _carrier_rationale(carrier: str, lack: Tuple[FrontendId, ...]) -> str:
+def _carrier_rationale(carrier: str, lack: tuple[FrontendId, ...]) -> str:
     if carrier == "conserved_wrapper" and set(lack) == {"us"}:
         return (
             "JUSTIFIED: US conserves via its dry-run AGREE/RESIDUAL lane (a "
@@ -909,7 +910,7 @@ def render_matrix(matrix: ParityMatrix) -> str:
     return "\n".join(lines)
 
 
-def render_divergences(divergences: Tuple[InvariantCoverageDivergence, ...]) -> str:
+def render_divergences(divergences: tuple[InvariantCoverageDivergence, ...]) -> str:
     """Render the divergence findings as a readable block."""
     lines: list[str] = []
     for d in divergences:

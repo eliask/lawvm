@@ -21,7 +21,7 @@ Anti-pattern §12.5 (v3 spec): no competing sources of truth.
 
 API tier
 --------
-Step 1 conversion boundary (notes_internal/UNIFIED_PROVENANCE_GRAPH_DESIGN_v3.md §13).
+Step 1 conversion boundary.
 """
 from __future__ import annotations
 
@@ -241,8 +241,8 @@ def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":
     original_role = value.get("original_role")
     original_stage = value.get("original_stage")
     original_detail = value.get("original_detail", {})
-    original_blocking = value.get("original_blocking", False)
-    original_source_statute = value.get("original_source_statute", "")
+    original_blocking = bool(value.get("original_blocking"))
+    original_source_statute = value.get("original_source_statute") or ""
 
     if not original_kind or not original_role or not original_stage:
         return None

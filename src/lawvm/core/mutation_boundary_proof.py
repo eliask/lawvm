@@ -11,7 +11,8 @@ import os
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Literal, Mapping, Sequence, cast, final
+from typing import Any, Literal, cast, final
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
@@ -687,30 +688,44 @@ class MutationBoundaryFindingDetail:
     extras: tuple[tuple[str, JsonValue], ...] = ()
 
     def __post_init__(self) -> None:
-        for name in (
-            "message",
-            "op_id",
-            "source_statute",
-            "action",
-            "target",
-            "operation_source_statute",
-        ):
-            value = getattr(self, name)
-            if type(value) is not str:
-                raise TypeError(f"mutation-boundary detail {name} must be an exact str")
+        value = self.message
+        if type(value) is not str:
+            raise TypeError("mutation-boundary detail message must be an exact str")
+        value = self.op_id
+        if type(value) is not str:
+            raise TypeError("mutation-boundary detail op_id must be an exact str")
+        value = self.source_statute
+        if type(value) is not str:
+            raise TypeError("mutation-boundary detail source_statute must be an exact str")
+        value = self.action
+        if type(value) is not str:
+            raise TypeError("mutation-boundary detail action must be an exact str")
+        value = self.target
+        if type(value) is not str:
+            raise TypeError("mutation-boundary detail target must be an exact str")
+        value = self.operation_source_statute
+        if type(value) is not str:
+            raise TypeError("mutation-boundary detail operation_source_statute must be an exact str")
         if self.boundary_status not in ("within_boundary", "out_of_boundary"):
             raise ValueError("mutation-boundary detail boundary_status is not registered")
-        for name in (
-            "changed_paths",
-            "out_of_boundary_paths",
-            "allowed_mutation_regions",
-            "declared_migration_paths",
-            "declared_recovery_paths",
-            "declared_editorial_projection_paths",
-        ):
-            values = getattr(self, name)
-            if type(values) is not tuple or any(type(item) is not str for item in values):
-                raise TypeError(f"mutation-boundary detail {name} must be a string tuple")
+        values = self.changed_paths
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TypeError("mutation-boundary detail changed_paths must be a string tuple")
+        values = self.out_of_boundary_paths
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TypeError("mutation-boundary detail out_of_boundary_paths must be a string tuple")
+        values = self.allowed_mutation_regions
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TypeError("mutation-boundary detail allowed_mutation_regions must be a string tuple")
+        values = self.declared_migration_paths
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TypeError("mutation-boundary detail declared_migration_paths must be a string tuple")
+        values = self.declared_recovery_paths
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TypeError("mutation-boundary detail declared_recovery_paths must be a string tuple")
+        values = self.declared_editorial_projection_paths
+        if type(values) is not tuple or any(type(item) is not str for item in values):
+            raise TypeError("mutation-boundary detail declared_editorial_projection_paths must be a string tuple")
         if type(self.extras) is not tuple:
             raise TypeError("mutation-boundary detail extras must be a tuple")
         names: set[str] = set()
@@ -899,7 +914,7 @@ def mutation_boundary_audit_enabled(env_var: str) -> bool:
     replay byte-identical with the audit disabled. Centralizing the read makes
     the gate semantics one fact, not a per-frontend ``os.environ`` literal.
     """
-    return os.environ.get(env_var, "") == "1"
+    return (os.environ.get(env_var) or "") == "1"
 
 
 def mutation_boundary_evidence_report(
@@ -926,10 +941,10 @@ def mutation_boundary_evidence_report(
         "owner_phase_counts": owner_phase_counts,
         "rule_counts": rule_counts,
         "result_code_counts": result_code_counts,
-        "proved_count": status_counts.get("proved", 0),
-        "proved_with_allowance_count": status_counts.get("proved_with_allowance", 0),
-        "unresolved_count": status_counts.get("unresolved", 0),
-        "violated_count": status_counts.get("violated", 0),
+        "proved_count": status_counts.get("proved") or 0,
+        "proved_with_allowance_count": status_counts.get("proved_with_allowance") or 0,
+        "unresolved_count": status_counts.get("unresolved") or 0,
+        "violated_count": status_counts.get("violated") or 0,
         "claim_flags": {
             "replay_claims": False,
             "canonical_effect_claims": False,
@@ -1254,7 +1269,7 @@ def _counts(values: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return counts
 
 

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -268,7 +269,10 @@ def _sum_count_maps(values: Any) -> dict[str, int]:
     totals: dict[str, int] = {}
     for mapping in values:
         for key, count in mapping.items():
-            totals[str(key)] = totals.get(str(key), 0) + int(count)
+            dict_key = str(key)
+            totals[dict_key] = (
+                totals[dict_key] if dict_key in totals else 0
+            ) + int(count)
     return dict(sorted(totals.items()))
 
 
@@ -277,7 +281,7 @@ def _counts(values: Any) -> dict[str, int]:
     for value in values:
         key = str(value)
         if key:
-            counts[key] = counts.get(key, 0) + 1
+            counts[key] = (counts[key] if key in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 

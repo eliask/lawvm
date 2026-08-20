@@ -1572,8 +1572,15 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # See notes/DETERMINISM_FIREWALL.md.
         "test_determinism_firewall.py",
         "test_confidence_control_ratchet.py",
+        # Ladder step 3: core-scoped AST discipline gates (private carriers,
+        # dict.get literal guesses, eval/pickle hard zero, frontend-import debt).
+        "test_core_private_carrier_ratchet.py",
+        "test_core_dict_get_guess_ratchet.py",
+        "test_core_eval_pickle_ratchet.py",
+        "test_core_frontend_import_ratchet.py",
         "test_determinism_spine_ratchet.py",
         "test_typed_carrier_boundary_ratchet.py",
+        "test_core_reflection_ratchet.py",
         "test_waist_contract_ratchet.py",
         # Static-ratchet completers wave (CONTRACT-01/02, VOCAB-02, FW-07/FW-08):
         # waist field/type contract, namespaced-status/confidence, classifier-WRAP
@@ -2812,10 +2819,23 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     "tests/data/fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/data/core_fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
+    "tests/data/core_private_carrier_ratchet_baseline.json": ("core_discipline_gates",),
+    "tests/data/core_dict_get_guess_ratchet_baseline.json": ("core_discipline_gates",),
+    "tests/data/core_frontend_import_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/data/selected_family_refuse_freeze_baseline.json": ("finland_sources",),
     "tests/data/typed_carrier_boundary_ratchet_baseline.json": (
         "core_discipline_gates",
     ),
+    "tests/data/core_reflection_ratchet_baseline.json": (
+        "core_discipline_gates",
+    ),
+    # Ladder step 3 core discipline ratchets — explicit affected-path ownership so
+    # edits to the gate or its baseline cannot map to misc.
+    "tests/test_core_reflection_ratchet.py": ("core_discipline_gates",),
+    "tests/test_core_private_carrier_ratchet.py": ("core_discipline_gates",),
+    "tests/test_core_dict_get_guess_ratchet.py": ("core_discipline_gates",),
+    "tests/test_core_eval_pickle_ratchet.py": ("core_discipline_gates",),
+    "tests/test_core_frontend_import_ratchet.py": ("core_discipline_gates",),
     "tests/data/vocab02_bare_confidence_baseline.json": (
         "core_discipline_gates",
     ),
@@ -3482,6 +3502,9 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "finland_replay_rules",
     ),
     "src/lawvm/core/ctsf_gate.py": ("tools_ctsf_gate",),
+    "src/lawvm/core/certificate_hashing.py": ("tools_ctsf_gate", "core_discipline_gates"),
+    "src/lawvm/tools/ctsf_gate.py": ("tools_ctsf_gate",),
+    "src/lawvm/tools/ctsf_gate_corpus.py": ("tools_ctsf_gate",),
     # XP-06 parity is read-mostly audit/report code. It is not on the replay
     # execution path, so edits need the parity shard, not every frontend shard.
     "src/lawvm/core/cross_jurisdiction_parity.py": ("core_tree_apply",),

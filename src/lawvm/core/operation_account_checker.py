@@ -211,8 +211,10 @@ class OperationObservationSnapshot:
     def __post_init__(self) -> None:
         _validate_snapshot_paths(self.observed_paths, field_name="observed_paths")
         _validate_snapshot_paths(self.receipt_paths, field_name="receipt_paths")
-        for field_name in ("before_state_head", "after_state_head"):
-            value = getattr(self, field_name)
+        for field_name, value in (
+            ("before_state_head", self.before_state_head),
+            ("after_state_head", self.after_state_head),
+        ):
             if type(value) is not str or not value.strip():
                 raise ValueError(f"{field_name} must be non-empty text")
         if self.source not in {"tree_diff", "char_span"}:
@@ -339,8 +341,11 @@ class OperationAccountCheckResult:
             value.code is OperationAccountCheckCode.IDENTITY_UNRESOLVED
             for value in self.residuals
         )
-        for field_name in ("effect_id", "checker_id", "protocol_id"):
-            value = getattr(self, field_name)
+        for field_name, value in (
+            ("effect_id", self.effect_id),
+            ("checker_id", self.checker_id),
+            ("protocol_id", self.protocol_id),
+        ):
             if type(value) is not str:
                 raise ValueError(f"{field_name} must be non-empty text")
             if not value.strip() and not (
@@ -351,8 +356,10 @@ class OperationAccountCheckResult:
             raise ValueError("operation-account protocol cannot be caller-selected")
         if self.occurrence_id is not None and type(self.occurrence_id) is not str:
             raise TypeError("occurrence_id must be str or None")
-        for field_name in ("expected_account_root", "supplied_account_root"):
-            value = getattr(self, field_name)
+        for field_name, value in (
+            ("expected_account_root", self.expected_account_root),
+            ("supplied_account_root", self.supplied_account_root),
+        ):
             if value is not None and (type(value) is not str or not value.strip()):
                 raise TypeError(f"{field_name} must be non-empty str or None")
 

@@ -56,7 +56,7 @@ WHAT THIS DOES **NOT** YET DO:
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Observation
@@ -132,7 +132,7 @@ def _op_is_commenced(
     return False
 
 
-def _event_activation_kind(event: TemporalEvent) -> Optional[str]:
+def _event_activation_kind(event: TemporalEvent) -> str | None:
     """Activation rule ``kind`` if present, else ``None``.
 
     Carried for diagnostic surface only — D7 treats any matching commence/
@@ -143,12 +143,12 @@ def _event_activation_kind(event: TemporalEvent) -> Optional[str]:
     activation = event.activation_rule
     if activation is None:
         return None
-    return getattr(activation, "kind", None)
+    return activation.kind
 
 
 def _op_is_pending_or_unresolved(
     op: LegalOperation,
-    pending_classifier: Optional[Callable[[LegalOperation], bool]] = None,
+    pending_classifier: Callable[[LegalOperation], bool] | None = None,
 ) -> bool:
     """True iff the op carries an explicit pending/unresolved/manual-frontier classification.
 
@@ -171,7 +171,7 @@ def _op_is_pending_or_unresolved(
     if any(tag in _PENDING_PROVENANCE_TAGS for tag in op.provenance_tags):
         return True
     source = op.source
-    if source is not None and getattr(source, "legal_status", None) in _PENDING_LEGAL_STATUSES:
+    if source is not None and source.legal_status in _PENDING_LEGAL_STATUSES:
         return True
     if pending_classifier is not None:
         # The ``pending_classifier`` is supplied by the consumer (e.g.
@@ -204,10 +204,10 @@ def _build_observation(
         # to keep the observation's surface stable across source-byte
         # revisions (the audit is about temporal authority, not source span).
         source_dict = {
-            "statute_id": getattr(op.source, "statute_id", ""),
-            "effective": getattr(op.source, "effective", ""),
-            "legal_status": getattr(op.source, "legal_status", ""),
-            "commencement_source": getattr(op.source, "commencement_source", ""),
+            "statute_id": op.source.statute_id,
+            "effective": op.source.effective,
+            "legal_status": op.source.legal_status,
+            "commencement_source": op.source.commencement_source,
         }
     detail: dict[str, Any] = {
         "op_id": op.op_id,
@@ -227,7 +227,7 @@ def _build_observation(
     )
 
 
-def _format_address(address: Optional[LegalAddress]) -> str:
+def _format_address(address: LegalAddress | None) -> str:
     if address is None:
         return ""
     formatted = str(address)
@@ -241,7 +241,7 @@ def assert_effect_totality(
     temporal_events: Sequence[TemporalEvent],
     *,
     source_statute: str = "",
-    pending_classifier: Optional[Callable[[LegalOperation], bool]] = None,
+    pending_classifier: Callable[[LegalOperation], bool] | None = None,
 ) -> tuple[Observation, ...]:
     """One :class:`Observation` per op that is neither commenced nor pending/unresolved.
 
@@ -287,7 +287,7 @@ def assert_selected_effect_totality(
     selection: TemporalOperationSelectionRow,
     *,
     source_statute: str = "",
-    pending_classifier: Optional[Callable[[LegalOperation], bool]] = None,
+    pending_classifier: Callable[[LegalOperation], bool] | None = None,
 ) -> tuple[Observation, ...]:
     """Audit one operation using the selection account's authorized events.
 

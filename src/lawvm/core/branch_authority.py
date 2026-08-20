@@ -9,7 +9,8 @@ point-in-time materialization by accident.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Sequence
+from typing import TYPE_CHECKING, Literal
+from collections.abc import Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation, TextPatchSpec

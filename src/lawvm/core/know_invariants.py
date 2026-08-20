@@ -59,16 +59,14 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import TypeAlias, Union
+from enum import StrEnum
+from typing import TypeAlias
 
 from lawvm.core.frozen_values import freeze_mapping
 
 # A canonical-JSON value — a NAMED carrier so ``to_dict`` boundaries are typed
 # (not an untyped ``dict[str, object]`` phase-boundary carrier; FW-09).
-JsonValue: TypeAlias = Union[
-    str, int, float, bool, None, list["JsonValue"], dict[str, "JsonValue"]
-]
+JsonValue: TypeAlias = str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
 JsonDict: TypeAlias = dict[str, JsonValue]
 
 # Finding codes — registered in lawvm.core.observation_registry.
@@ -78,7 +76,7 @@ SOURCE_WITNESS_UNCHECKABLE_MISSING_DIGEST = (
 )
 
 
-class CheckabilityStatus(str, Enum):
+class CheckabilityStatus(StrEnum):
     """Can a source observation's bytes be checked for monotonicity? (KNOW-03).
 
     A verdict input, not a description.  ``AVAILABLE`` carries a recorded

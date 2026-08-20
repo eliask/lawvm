@@ -995,9 +995,7 @@ class FindingAccountProjection:
     def __post_init__(self) -> None:
         if type(self.finding) is not Finding:
             raise TypeError("finding must be exactly Finding")
-        object.__setattr__(
-            self,
-            "finding_leaf_hash",
+        object.__setattr__(self, "finding_leaf_hash",
             _finding_leaf_hash(self.finding),
         )
 
@@ -1118,8 +1116,13 @@ def _coverage_certificate_leaf_hash(
     if type(coverage) is not CoverageCertificate:
         raise TypeError("coverage must be exactly CoverageCertificate")
     _require_canonical_string(coverage.unit, "CoverageCertificate.unit", required=False)
-    for field_name in ("total", "owned", "benign", "residual", "violation"):
-        value = getattr(coverage, field_name)
+    for field_name, value in (
+        ("total", coverage.total),
+        ("owned", coverage.owned),
+        ("benign", coverage.benign),
+        ("residual", coverage.residual),
+        ("violation", coverage.violation),
+    ):
         if type(value) is not int:
             raise TypeError(f"CoverageCertificate.{field_name} must be exactly an int")
         if value < 0:
@@ -1366,21 +1369,17 @@ class ClosedOperationSubjectRecord:
             raise TypeError("member_ordinal must be an int")
         if self.member_ordinal < 0:
             raise ValueError("member_ordinal must be non-negative")
-        object.__setattr__(
-            self, "member_leaf_hash", _require_hash(self.member_leaf_hash, "member_leaf_hash")
+        object.__setattr__(self, "member_leaf_hash", _require_hash(self.member_leaf_hash, "member_leaf_hash")
         )
-        for field_name in (
-            "candidate_claim_id",
-            "candidate_id",
-            "op_id_trace",
-            "resolver_binding_id",
-        ):
-            object.__setattr__(
-                self, field_name, _normalize_required(getattr(self, field_name), field_name)
-            )
-        object.__setattr__(
-            self,
-            "closed_operation_subject_leaf_hash",
+        object.__setattr__(self, 'candidate_claim_id', _normalize_required(self.candidate_claim_id, 'candidate_claim_id')
+        )
+        object.__setattr__(self, 'candidate_id', _normalize_required(self.candidate_id, 'candidate_id')
+        )
+        object.__setattr__(self, 'op_id_trace', _normalize_required(self.op_id_trace, 'op_id_trace')
+        )
+        object.__setattr__(self, 'resolver_binding_id', _normalize_required(self.resolver_binding_id, 'resolver_binding_id')
+        )
+        object.__setattr__(self, "closed_operation_subject_leaf_hash",
             leaf_hash(_DOMAIN_CLOSED_OPERATION_SUBJECT_RECORD, self._identity_body()),
         )
 
@@ -1451,12 +1450,9 @@ class AcceptedAccountItem:
             raise ValueError("member_ordinal must be non-negative")
         if type(self.subject_leaf_hash) is not str:
             raise TypeError("subject_leaf_hash must be exactly a str")
-        object.__setattr__(
-            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        object.__setattr__(self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
-        object.__setattr__(
-            self,
-            "accepted_account_item_leaf_hash",
+        object.__setattr__(self, "accepted_account_item_leaf_hash",
             leaf_hash(_DOMAIN_ACCEPTED_ACCOUNT_ITEM, self._identity_body()),
         )
 
@@ -1502,8 +1498,7 @@ class OccupancyProofRecord:
             raise ValueError("member_ordinal must be non-negative")
         if type(self.subject_leaf_hash) is not str:
             raise TypeError("subject_leaf_hash must be exactly a str")
-        object.__setattr__(
-            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        object.__setattr__(self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
         if not isinstance(self.slot_identity, SlotIdentity):
             raise TypeError("slot_identity must be SlotIdentity")
@@ -1518,12 +1513,9 @@ class OccupancyProofRecord:
         ):
             raise TypeError("validated_transition must be OccupancyTransition or None")
         _require_enum(self.disposition, ProofCheckStatus, "disposition")
-        object.__setattr__(
-            self, "reason_code", _normalize_required(self.reason_code, "reason_code")
+        object.__setattr__(self, "reason_code", _normalize_required(self.reason_code, "reason_code")
         )
-        object.__setattr__(
-            self,
-            "occupancy_proof_leaf_hash",
+        object.__setattr__(self, "occupancy_proof_leaf_hash",
             self.recompute_leaf_hash(),
         )
 
@@ -1599,23 +1591,19 @@ class AuthorizedNoOpDisposition:
             raise TypeError("member_ordinal must be an int")
         if self.member_ordinal < 0:
             raise ValueError("member_ordinal must be non-negative")
-        object.__setattr__(
-            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        object.__setattr__(self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
         if not isinstance(self.noop, NoopIdempotent):
             raise TypeError("noop must be NoopIdempotent")
-        for field_name in (
-            "authorization_rule_id",
-            "resolver_binding_id",
-            "mutation_boundary_proof_id",
-            "occupancy_reason_code",
-        ):
-            object.__setattr__(
-                self, field_name, _normalize_required(getattr(self, field_name), field_name)
-            )
-        object.__setattr__(
-            self,
-            "authorized_noop_leaf_hash",
+        object.__setattr__(self, 'authorization_rule_id', _normalize_required(self.authorization_rule_id, 'authorization_rule_id')
+        )
+        object.__setattr__(self, 'resolver_binding_id', _normalize_required(self.resolver_binding_id, 'resolver_binding_id')
+        )
+        object.__setattr__(self, 'mutation_boundary_proof_id', _normalize_required(self.mutation_boundary_proof_id, 'mutation_boundary_proof_id')
+        )
+        object.__setattr__(self, 'occupancy_reason_code', _normalize_required(self.occupancy_reason_code, 'occupancy_reason_code')
+        )
+        object.__setattr__(self, "authorized_noop_leaf_hash",
             leaf_hash(_DOMAIN_AUTHORIZED_NOOP_DISPOSITION, self._identity_body()),
         )
 
@@ -1679,16 +1667,13 @@ class MigrationAccountRecord:
             raise ValueError(
                 "MigrationEvent.witness must be normalized before the transition-account waist"
             )
-        object.__setattr__(
-            self,
-            "source_witness_record_leaf_hash",
+        object.__setattr__(self, "source_witness_record_leaf_hash",
             _require_hash(
                 self.source_witness_record_leaf_hash, "source_witness_record_leaf_hash"
             ),
         )
         _require_ordinal(self.member_ordinal, "member_ordinal")
-        object.__setattr__(
-            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        object.__setattr__(self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
         _require_enum(
             self.witness_disposition,
@@ -1706,9 +1691,7 @@ class MigrationAccountRecord:
         elif rule_id:
             raise ValueError("NO_LEGACY_WITNESS must not carry normalization_rule_id")
         object.__setattr__(self, "normalization_rule_id", rule_id)
-        object.__setattr__(
-            self,
-            "migration_account_leaf_hash",
+        object.__setattr__(self, "migration_account_leaf_hash",
             leaf_hash(_DOMAIN_MIGRATION_ACCOUNT_RECORD, self._identity_body()),
         )
 
@@ -1798,14 +1781,11 @@ class ResolverBindingAccountRecord:
 
     def __post_init__(self) -> None:
         _require_ordinal(self.member_ordinal, "member_ordinal")
-        object.__setattr__(
-            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        object.__setattr__(self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
         if type(self.binding) is not ResolverBinding:
             raise TypeError("binding must be exactly a ResolverBinding")
-        object.__setattr__(
-            self,
-            "resolver_binding_account_leaf_hash",
+        object.__setattr__(self, "resolver_binding_account_leaf_hash",
             self.recompute_leaf_hash(),
         )
 
@@ -2006,8 +1986,7 @@ class WriteReceiptAccountRecord:
     def __post_init__(self) -> None:
         _require_ordinal(self.member_ordinal, "member_ordinal")
         _require_ordinal(self.receipt_ordinal, "receipt_ordinal")
-        object.__setattr__(
-            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        object.__setattr__(self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
         if type(self.receipt) is not WriteReceipt:
             raise TypeError("receipt must be exactly a WriteReceipt")
@@ -2044,14 +2023,11 @@ class ObservedWriteAuditAccountRecord:
     def __post_init__(self) -> None:
         _require_ordinal(self.member_ordinal, "member_ordinal")
         _require_ordinal(self.receipt_ordinal, "receipt_ordinal")
-        object.__setattr__(
-            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        object.__setattr__(self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
         if type(self.audit) is not ObservedWriteAudit:
             raise TypeError("audit must be exactly an ObservedWriteAudit")
-        object.__setattr__(
-            self,
-            "observed_write_audit_account_leaf_hash",
+        object.__setattr__(self, "observed_write_audit_account_leaf_hash",
             self.recompute_leaf_hash(),
         )
 
@@ -2446,14 +2422,11 @@ class MutationBoundaryProofAccountRecord:
     def __post_init__(self) -> None:
         _require_ordinal(self.member_ordinal, "member_ordinal")
         _require_ordinal(self.apply_sequence_ordinal, "apply_sequence_ordinal")
-        object.__setattr__(
-            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        object.__setattr__(self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
         if type(self.proof) is not MutationBoundaryProof:
             raise TypeError("proof must be exactly a MutationBoundaryProof")
-        object.__setattr__(
-            self,
-            "mutation_boundary_proof_account_leaf_hash",
+        object.__setattr__(self, "mutation_boundary_proof_account_leaf_hash",
             self.recompute_leaf_hash(),
         )
 
@@ -2476,27 +2449,26 @@ class MutationBoundaryProofAccountRecord:
 def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> CandidateClaim:
     if type(claim) is not CandidateClaim:
         raise TypeError(f"{field_name} must be exactly CandidateClaim")
-    for hash_field in (
-        "source_witness_set_id",
-        "candidate_set_hash",
-        "payload_materiality_commitment",
-        "extent_commitment",
+    for hash_field, value in (
+        ("source_witness_set_id", claim.source_witness_set_id),
+        ("candidate_set_hash", claim.candidate_set_hash),
+        ("payload_materiality_commitment", claim.payload_materiality_commitment),
+        ("extent_commitment", claim.extent_commitment),
     ):
-        value = getattr(claim, hash_field)
         _require_canonical_string(value, f"{field_name}.{hash_field}", required=True)
         _require_hash(value, f"{field_name}.{hash_field}")
-    for string_field in (
-        "candidate_id",
-        "action_family",
-        "branch_id",
-        "authority_regime",
-        "jurisdiction",
-        "parser_lineage_id",
-        "elaborator_lineage_id",
-        "lowerer_lineage_id",
+    for string_field, value in (
+        ("candidate_id", claim.candidate_id),
+        ("action_family", claim.action_family),
+        ("branch_id", claim.branch_id),
+        ("authority_regime", claim.authority_regime),
+        ("jurisdiction", claim.jurisdiction),
+        ("parser_lineage_id", claim.parser_lineage_id),
+        ("elaborator_lineage_id", claim.elaborator_lineage_id),
+        ("lowerer_lineage_id", claim.lowerer_lineage_id),
     ):
         _require_canonical_string(
-            getattr(claim, string_field),
+            value,
             f"{field_name}.{string_field}",
             required=True,
         )
@@ -2529,14 +2501,13 @@ def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> Candid
         recorded_at=scope.recorded_at,
     )
     set_fields = (
-        "target_region",
-        "expected_migration_paths",
-        "expected_recovery_paths",
-        "expected_editorial_projection_paths",
-        "forbidden_shortcuts",
+        ("target_region", claim.target_region),
+        ("expected_migration_paths", claim.expected_migration_paths),
+        ("expected_recovery_paths", claim.expected_recovery_paths),
+        ("expected_editorial_projection_paths", claim.expected_editorial_projection_paths),
+        ("forbidden_shortcuts", claim.forbidden_shortcuts),
     )
-    for set_field in set_fields:
-        values = getattr(claim, set_field)
+    for set_field, values in set_fields:
         _validate_string_tuple(values, f"{field_name}.{set_field}")
         if values != tuple(sorted(values)):
             raise ValueError(f"{field_name}.{set_field} must be canonically sorted")
@@ -2673,19 +2644,18 @@ def _validated_transition_context_root(context: TransitionContextDescriptor) -> 
         raise TypeError(
             "TransitionContextDescriptor.temporal_selection_profile must be exactly SelectionProfile"
         )
-    profile_fields = (
-        "profile_id",
-        "effect_date_axis",
-        "account_axis",
-        "branch_axis",
-        "scope_policy",
-        "contingency_policy",
-        "retroactivity_policy",
-        "ultra_activity_policy",
-    )
-    for field_name in profile_fields:
+    for field_name, value in (
+        ("profile_id", profile.profile_id),
+        ("effect_date_axis", profile.effect_date_axis),
+        ("account_axis", profile.account_axis),
+        ("branch_axis", profile.branch_axis),
+        ("scope_policy", profile.scope_policy),
+        ("contingency_policy", profile.contingency_policy),
+        ("retroactivity_policy", profile.retroactivity_policy),
+        ("ultra_activity_policy", profile.ultra_activity_policy),
+    ):
         _require_canonical_string(
-            getattr(profile, field_name),
+            value,
             f"SelectionProfile.{field_name}",
             required=True,
         )
@@ -2701,15 +2671,15 @@ def _validated_transition_context_root(context: TransitionContextDescriptor) -> 
         ultra_activity_policy=profile.ultra_activity_policy,
         description=profile.description,
     )
-    for field_name in (
-        "deterministic_runner_id",
-        "apply_code_id",
-        "policy_id",
-        "profile_id",
-        "checker_id",
+    for field_name, value in (
+        ("deterministic_runner_id", context.deterministic_runner_id),
+        ("apply_code_id", context.apply_code_id),
+        ("policy_id", context.policy_id),
+        ("profile_id", context.profile_id),
+        ("checker_id", context.checker_id),
     ):
         _require_canonical_string(
-            getattr(context, field_name),
+            value,
             f"TransitionContextDescriptor.{field_name}",
             required=True,
         )
@@ -2819,78 +2789,58 @@ class UnvalidatedTransitionAccountDraft:
             raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
         if type(self.after_state) is not ImmutableIRStateSnapshot:
             raise TypeError("after_state must be exactly ImmutableIRStateSnapshot")
-        object.__setattr__(
-            self,
-            "closed_operation_subjects",
+        object.__setattr__(self, "closed_operation_subjects",
             _typed_tuple(
                 self.closed_operation_subjects,
                 ClosedOperationSubjectRecord,
                 "closed_operation_subjects",
             ),
         )
-        object.__setattr__(
-            self,
-            "resolver_bindings",
+        object.__setattr__(self, "resolver_bindings",
             _typed_tuple(
                 self.resolver_bindings,
                 ResolverBindingAccountRecord,
                 "resolver_bindings",
             ),
         )
-        object.__setattr__(
-            self,
-            "write_receipts",
+        object.__setattr__(self, "write_receipts",
             _typed_tuple(
                 self.write_receipts,
                 WriteReceiptAccountRecord,
                 "write_receipts",
             ),
         )
-        object.__setattr__(
-            self,
-            "observed_write_audits",
+        object.__setattr__(self, "observed_write_audits",
             _typed_tuple(
                 self.observed_write_audits,
                 ObservedWriteAuditAccountRecord,
                 "observed_write_audits",
             ),
         )
-        object.__setattr__(
-            self,
-            "mutation_boundary_proofs",
+        object.__setattr__(self, "mutation_boundary_proofs",
             _typed_tuple(
                 self.mutation_boundary_proofs,
                 MutationBoundaryProofAccountRecord,
                 "mutation_boundary_proofs",
             ),
         )
-        object.__setattr__(
-            self,
-            "occupancy_proofs",
+        object.__setattr__(self, "occupancy_proofs",
             _typed_tuple(self.occupancy_proofs, OccupancyProofRecord, "occupancy_proofs"),
         )
-        object.__setattr__(
-            self, "migrations", _typed_tuple(self.migrations, MigrationAccountRecord, "migrations")
+        object.__setattr__(self, "migrations", _typed_tuple(self.migrations, MigrationAccountRecord, "migrations")
         )
         object.__setattr__(self, "findings", _typed_tuple(self.findings, Finding, "findings"))
-        object.__setattr__(
-            self,
-            "accepted_items",
+        object.__setattr__(self, "accepted_items",
             _typed_tuple(self.accepted_items, AcceptedAccountItem, "accepted_items"),
         )
-        object.__setattr__(
-            self,
-            "rejected_items",
+        object.__setattr__(self, "rejected_items",
             _typed_tuple(self.rejected_items, RejectedItem, "rejected_items"),
         )
-        object.__setattr__(
-            self, "residuals", _typed_tuple(self.residuals, PromotionResidual, "residuals")
+        object.__setattr__(self, "residuals", _typed_tuple(self.residuals, PromotionResidual, "residuals")
         )
         if not isinstance(self.coverage, CoverageCertificate):
             raise TypeError("coverage must be CoverageCertificate")
-        object.__setattr__(
-            self,
-            "authorized_noops",
+        object.__setattr__(self, "authorized_noops",
             _typed_tuple(self.authorized_noops, AuthorizedNoOpDisposition, "authorized_noops"),
         )
         object.__setattr__(self, "expected_transition_account_root", self._compute_root())
@@ -3349,9 +3299,7 @@ class _TransitionAccountRC0:
             raise ValueError(
                 "category_roots must contain the exact ordered closed vocabulary"
             )
-        object.__setattr__(
-            self,
-            "transition_account_root",
+        object.__setattr__(self, "transition_account_root",
             _rc0_account_root(
                 execution_subject_root=self.execution_subject_root,
                 transition_context_root=self.transition_context_root,

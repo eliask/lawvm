@@ -20,7 +20,8 @@ Executable temporal authority is carried by explicit temporal events.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Callable, Dict, List, Literal, Optional, Set, Tuple, cast
+from typing import Any, Literal, cast
+from collections.abc import Callable
 
 from lawvm.core.ir import (
     IRNode,
@@ -405,10 +406,10 @@ def _day_after_iso(iso_date: str) -> str:
 def _apply_overlays(
     content: IRNode,
     parent_address: LegalAddress,
-    active: Dict[LegalAddress, Optional[IRNode]],
-    label_norm: Optional[Callable[[str], str]] = None,
-    active_prefixes: Optional[Set[Tuple[Tuple[str, str], ...]]] = None,
-    issue_sink: Optional[List[TimelineIssue]] = None,
+    active: dict[LegalAddress, IRNode | None],
+    label_norm: Callable[[str], str] | None = None,
+    active_prefixes: set[tuple[tuple[str, str], ...]] | None = None,
+    issue_sink: list[TimelineIssue] | None = None,
     emit_warnings: bool = True,
 ) -> IRNode:
     return _apply_overlays_impl(
@@ -447,11 +448,11 @@ def _latest_substantive_version_at_or_before(
 
 
 def _record_timeline_issue(
-    issue_sink: Optional[List[TimelineIssue]],
+    issue_sink: list[TimelineIssue] | None,
     *,
     kind: TimelineIssueKind,
     message: str,
-    address: Optional[LegalAddress] = None,
+    address: LegalAddress | None = None,
     source_statute: str = "",
     witness_event_ids: tuple[str, ...] = (),
     witness_source_statutes: tuple[str, ...] = (),
@@ -475,7 +476,7 @@ def _renumber_destination_payload_matches_root(
     payload: IRNode,
     destination: LegalAddress,
     *,
-    label_norm: Optional[Callable[[str], str]],
+    label_norm: Callable[[str], str] | None,
 ) -> bool:
     """Prove that a RENUMBER payload names its exact destination root."""
 
@@ -500,8 +501,8 @@ def select_active_version(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: Literal["governing", "in_force"] = "governing",
-    territory: Optional[str] = None,
-) -> Optional[ProvisionVersion]:
+    territory: str | None = None,
+) -> ProvisionVersion | None:
     return _select_active_version(
         timeline,
         as_of,
@@ -514,9 +515,9 @@ def select_background_version(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: Literal["governing", "in_force"] = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
-) -> Optional[ProvisionVersion]:
+) -> ProvisionVersion | None:
     return _select_background_version(
         timeline,
         as_of,
@@ -530,9 +531,9 @@ def select_temporary_version(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: Literal["governing", "in_force"] = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
-) -> Optional[ProvisionVersion]:
+) -> ProvisionVersion | None:
     return _select_temporary_version(
         timeline,
         as_of,
@@ -546,7 +547,7 @@ def select_active_version_ex(
     timeline: ProvisionTimeline,
     as_of: str,
     query_type: Literal["governing", "in_force"] = "governing",
-    territory: Optional[str] = None,
+    territory: str | None = None,
     expires_as_of: str = "",
 ) -> VersionSelectionResult:
     return _select_active_version_ex(
@@ -1005,16 +1006,16 @@ def _build_timeline_base_seed_account(
 
 def build_timeline_absence_admission_context(
     base: IRStatute,
-    operations: Tuple[LegalOperation, ...],
+    operations: tuple[LegalOperation, ...],
     *,
     base_date: str = "",
     base_enacted_date: str = "",
     label_norm: Callable[[str], str] | None = None,
     label_normalization_policy_id: str | None = None,
-    temporal_events: Tuple[TemporalEvent, ...] = (),
+    temporal_events: tuple[TemporalEvent, ...] = (),
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
-    authorizations: Tuple[ExecutionAuthorization, ...] = (),
-    migration_events: Tuple[MigrationEvent, ...] = (),
+    authorizations: tuple[ExecutionAuthorization, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
 ) -> TimelineAbsenceAdmissionContext:
     """Compile a population and return its owned absence context.
 
@@ -1045,12 +1046,12 @@ def build_timeline_absence_admission_context(
 
 def compile_timelines(
     base: IRStatute,
-    ops: List[LegalOperation],
+    ops: list[LegalOperation],
     base_date: str = "",
     base_enacted_date: str = "",
-    label_norm: Optional[Callable[[str], str]] = None,
-    temporal_events: Tuple[TemporalEvent, ...] = (),
-    issue_sink: Optional[List[TimelineIssue]] = None,
+    label_norm: Callable[[str], str] | None = None,
+    temporal_events: tuple[TemporalEvent, ...] = (),
+    issue_sink: list[TimelineIssue] | None = None,
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
     # §2.10 overlay-default-False audit (D8): the §2.10 deterministic firewall
     # asserts every overlay-tagged node defaults to ``effect_execution_authorization=False``
@@ -1062,18 +1063,18 @@ def compile_timelines(
     # default-empty tuple is the conservative "no promotions will be honoured"
     # case — the audit fires on any overlay-tagged node carrying a node-side
     # ``effect_execution_authorization=True`` claim.
-    authorizations: Tuple[ExecutionAuthorization, ...] = (),
-    migration_events: Tuple[MigrationEvent, ...] = (),
-    plan_out: Optional[List[TimelineCompilationPlan]] = None,
+    authorizations: tuple[ExecutionAuthorization, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
+    plan_out: list[TimelineCompilationPlan] | None = None,
     plan_input_account_root: str = "",
-    binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
-    binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
-    target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
-    version_seed_account_out: Optional[List[TimelineBoundVersionSeedAccount]] = None,
-    version_execution_account_out: Optional[List[TimelineVersionExecutionAccount]] = None,
-    version_index_account_out: Optional[List[TimelineVersionIndexAccount]] = None,
-    compile_context_root_out: Optional[List[str]] = None,
-    accepted_operations_out: Optional[List[Tuple[LegalOperation, ...]]] = None,
+    binding_seed_input_out: list[TimelineBindingSeedInput] | None = None,
+    binding_work_account_out: list[TimelineBindingWorkAccount] | None = None,
+    target_binding_account_out: list[TimelineTargetBindingAccount] | None = None,
+    version_seed_account_out: list[TimelineBoundVersionSeedAccount] | None = None,
+    version_execution_account_out: list[TimelineVersionExecutionAccount] | None = None,
+    version_index_account_out: list[TimelineVersionIndexAccount] | None = None,
+    compile_context_root_out: list[str] | None = None,
+    accepted_operations_out: list[tuple[LegalOperation, ...]] | None = None,
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -1146,7 +1147,9 @@ def compile_timelines(
     timelines: Timelines = {}
 
     # Step 1: seed from base statute
-    effective_base = base_date or base.metadata.get("enacted_date", "") or "0000-00-00"
+    effective_base = (
+        base_date or base.metadata.get("enacted_date") or "0000-00-00"
+    )
     # When base_enacted_date is explicitly provided (e.g. Finland FRBR signature_date),
     # use it as the enacted date for base provisions so that --query-type in_force
     # correctly excludes pre-enactment as_of dates.  governing queries are unaffected
@@ -1260,7 +1263,7 @@ def compile_timelines(
 
     def _schedule_root_alias_target(
         address: LegalAddress,
-    ) -> Optional[LegalAddress]:
+    ) -> LegalAddress | None:
         if (
             address.root != STATUTE_SUPPLEMENTS_ROOT_LABEL
             or address.special is not None
@@ -1324,7 +1327,7 @@ def compile_timelines(
     # address they intend to modify. Renumber destinations are the one exception
     # to the "must already exist" rule because the new canonical address is
     # often introduced by the move itself.
-    active_selection_cache: Dict[LegalAddress, Dict[str, VersionSelectionResult]] = {}
+    active_selection_cache: dict[LegalAddress, dict[str, VersionSelectionResult]] = {}
 
     def _select_active_cached(
         timeline: ProvisionTimeline,
@@ -1448,18 +1451,21 @@ def compile_timelines(
             transparent_counts: dict[tuple[str, str], int] = {}
             for child, is_transparent in labelled_children:
                 key = (child.kind.value, child.label or "")
-                counts[key] = counts.get(key, 0) + 1
+                counts[key] = (counts[key] if key in counts else 0) + 1
                 if is_transparent:
-                    transparent_counts[key] = transparent_counts.get(key, 0) + 1
+                    transparent_counts[key] = (
+                        transparent_counts[key] if key in transparent_counts else 0
+                    ) + 1
             seen: dict[tuple[str, str], int] = {}
             for child, _is_transparent in labelled_children:
                 child_address = address
                 if child.label is not None:
                     key = (child.kind.value, child.label)
-                    seen[key] = seen.get(key, 0) + 1
+                    seen[key] = (seen[key] if key in seen else 0) + 1
                     child_ordinal = (
                         seen[key]
-                        if counts[key] > 1 and transparent_counts.get(key, 0) > 0
+                        if counts[key] > 1
+                        and (transparent_counts.get(key) or 0) > 0
                         else None
                     )
                     child_address = LegalAddress(
@@ -1601,7 +1607,7 @@ def compile_timelines(
 
         def _resolve_relative_path(
             content: IRNode,
-            relative_path: Tuple[Tuple[str, str], ...],
+            relative_path: tuple[tuple[str, str], ...],
             *,
             parent_depth: int,
         ) -> tuple[IRNode, bool] | None:
@@ -1744,8 +1750,8 @@ def compile_timelines(
         target: LegalAddress,
         effective: str,
         source_statute: str,
-        wave_snapshots: Dict[LegalAddress, Optional[ProvisionVersion]],
-    ) -> tuple[Optional[ProvisionVersion], tuple[str, ...]]:
+        wave_snapshots: dict[LegalAddress, ProvisionVersion | None],
+    ) -> tuple[ProvisionVersion | None, tuple[str, ...]]:
         """Resolve an absent RENUMBER source through typed prior migrations.
 
         A suffix insertion can introduce the next source slot and shift the
@@ -1850,7 +1856,7 @@ def compile_timelines(
         return ""
 
     # Step 2: apply operations in explicit temporal-carrier order
-    def _resolved_touched_addresses(op: LegalOperation) -> Tuple[LegalAddress, ...]:
+    def _resolved_touched_addresses(op: LegalOperation) -> tuple[LegalAddress, ...]:
         addresses: list[LegalAddress] = []
         addresses.append(op.target)
         resolved_target = _bind_named_target(op.target).bound_target
@@ -2122,10 +2128,10 @@ def compile_timelines(
                 "compile_timelines: op reached timeline compilation without "
                 "a matching commencement TemporalEvent and without a "
                 f"pending/unresolved/manual-frontier classification (op_id="
-                f"{_finding.detail.get('op_id', '?')}, group_id="
-                f"{_finding.detail.get('group_id', '?')}, "
-                f"target={_finding.detail.get('target', '?')}, "
-                f"action={_finding.detail.get('action', '?')})"
+                f"{_finding.detail.get('op_id') or '?'}, group_id="
+                f"{_finding.detail.get('group_id') or '?'}, "
+                f"target={_finding.detail.get('target') or '?'}, "
+                f"action={_finding.detail.get('action') or '?'})"
             ),
             source_statute=_finding.source_statute,
         )
@@ -2157,9 +2163,9 @@ def compile_timelines(
                 "effect_execution_authorization=True but has no matching "
                 "ExecutionAuthorization promotion event (§2.10 deterministic "
                 "firewall) (node_label="
-                f"{_overlay_finding.detail.get('node_label', '?')}, "
-                f"node_kind={_overlay_finding.detail.get('node_kind', '?')}, "
-                f"overlay_kind={_overlay_finding.detail.get('overlay_kind', '?')})"
+                f"{_overlay_finding.detail.get('node_label') or '?'}, "
+                f"node_kind={_overlay_finding.detail.get('node_kind') or '?'}, "
+                f"overlay_kind={_overlay_finding.detail.get('overlay_kind') or '?'})"
             ),
             source_statute=_overlay_finding.source_statute,
         )
@@ -2211,37 +2217,37 @@ def compile_timelines(
         return new_timeline
 
     standalone_events = temporal_selection_account.standalone_events
-    rows_by_effective: Dict[str, List[TemporalOperationSelectionRow]] = {}
+    rows_by_effective: dict[str, list[TemporalOperationSelectionRow]] = {}
     for row in temporal_selection_account.operation_rows:
         rows_by_effective.setdefault(row.resolution.effective, []).append(row)
-    dependency_source_rows: Dict[str, List[TemporalOperationSelectionRow]] = {}
+    dependency_source_rows: dict[str, list[TemporalOperationSelectionRow]] = {}
     for row in temporal_selection_account.operation_rows:
         source = row.operation.source
         source_id = source.statute_id if source is not None else ""
         if source_id:
             dependency_source_rows.setdefault(source_id, []).append(row)
-    same_moment_producer_commitments: Dict[
+    same_moment_producer_commitments: dict[
         int,
         _TargetVersionProducerCommitment,
     ] = {}
     independent_new_insert_dependencies: set[int] = set()
-    dependency_cited_refs: Dict[
+    dependency_cited_refs: dict[
         TimelinePlanOperationRef,
         tuple[TimelinePlanOperationRef, ...],
     ] = {}
     dependency_withheld_refs: set[TimelinePlanOperationRef] = set()
-    sorted_operation_rows: List[TemporalOperationSelectionRow] = []
-    withheld_operation_rows: List[TemporalOperationSelectionRow] = []
+    sorted_operation_rows: list[TemporalOperationSelectionRow] = []
+    withheld_operation_rows: list[TemporalOperationSelectionRow] = []
     for row_effective in sorted(rows_by_effective):
         same_moment_rows = rows_by_effective[row_effective]
-        outgoing: Dict[int, Set[int]] = {
+        outgoing: dict[int, set[int]] = {
             index: set() for index in range(len(same_moment_rows))
         }
-        dependency_outgoing: Dict[int, Set[int]] = {
+        dependency_outgoing: dict[int, set[int]] = {
             index: set() for index in range(len(same_moment_rows))
         }
         indegree = [0] * len(same_moment_rows)
-        indexes_by_source: Dict[str, List[int]] = {}
+        indexes_by_source: dict[str, list[int]] = {}
         for index, row in enumerate(same_moment_rows):
             source = row.operation.source
             source_id = source.statute_id if source is not None else ""
@@ -2262,7 +2268,7 @@ def compile_timelines(
             ):
                 outgoing[prior].add(later)
                 indegree[later] += 1
-        withheld_indexes: Set[int] = set()
+        withheld_indexes: set[int] = set()
         for dependent_index, row in enumerate(same_moment_rows):
             dependency = row.operation.target_version_dependency
             if dependency is None:
@@ -2471,7 +2477,7 @@ def compile_timelines(
                 )
             )
 
-            competing_writer_indexes: List[int] = []
+            competing_writer_indexes: list[int] = []
             for index in overlapping_writer_indexes:
                 candidate_operation = same_moment_rows[index].operation
                 candidate_source = candidate_operation.source
@@ -2568,7 +2574,7 @@ def compile_timelines(
                 index,
             ),
         )
-        ordered_indexes: List[int] = []
+        ordered_indexes: list[int] = []
         while ready:
             current = ready.pop(0)
             ordered_indexes.append(current)
@@ -3154,9 +3160,9 @@ def compile_timelines(
             selected_row_by_ops_index[reference.occurrence_index]
             for reference in prewrite_plan.selected_operation_order
         )
-    renumber_wave_source_snapshots: Dict[
-        Tuple[str, str, str],
-        Dict[LegalAddress, Optional[ProvisionVersion]],
+    renumber_wave_source_snapshots: dict[
+        tuple[str, str, str],
+        dict[LegalAddress, ProvisionVersion | None],
     ] = {}
     standalone_index = 0
     for selection_row in selected_iteration:
@@ -4278,20 +4284,20 @@ def compile_timelines(
 
 def compile_timelines_ex(
     base: IRStatute,
-    ops: List[LegalOperation],
+    ops: list[LegalOperation],
     base_date: str = "",
-    label_norm: Optional[Callable[[str], str]] = None,
-    temporal_events: Tuple[TemporalEvent, ...] = (),
+    label_norm: Callable[[str], str] | None = None,
+    temporal_events: tuple[TemporalEvent, ...] = (),
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
-    authorizations: Tuple[ExecutionAuthorization, ...] = (),
-    migration_events: Tuple[MigrationEvent, ...] = (),
+    authorizations: tuple[ExecutionAuthorization, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
     include_plan: bool = False,
-    binding_seed_input_out: Optional[List[TimelineBindingSeedInput]] = None,
-    binding_work_account_out: Optional[List[TimelineBindingWorkAccount]] = None,
-    target_binding_account_out: Optional[List[TimelineTargetBindingAccount]] = None,
-    version_seed_account_out: Optional[List[TimelineBoundVersionSeedAccount]] = None,
-    version_execution_account_out: Optional[List[TimelineVersionExecutionAccount]] = None,
-    version_index_account_out: Optional[List[TimelineVersionIndexAccount]] = None,
+    binding_seed_input_out: list[TimelineBindingSeedInput] | None = None,
+    binding_work_account_out: list[TimelineBindingWorkAccount] | None = None,
+    target_binding_account_out: list[TimelineTargetBindingAccount] | None = None,
+    version_seed_account_out: list[TimelineBoundVersionSeedAccount] | None = None,
+    version_execution_account_out: list[TimelineVersionExecutionAccount] | None = None,
+    version_index_account_out: list[TimelineVersionIndexAccount] | None = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
 ) -> TimelineCompilationResult:
@@ -4321,7 +4327,7 @@ def compile_timelines_ex(
         authorizations=tuple(authorizations),
         migration_events=tuple(migration_events),
     )
-    issues: List[TimelineIssue] = []
+    issues: list[TimelineIssue] = []
     plan_out: list[TimelineCompilationPlan] | None = [] if include_plan else None
     compile_context_root_out: list[str] = []
     accepted_operations_out: list[tuple[LegalOperation, ...]] = []
@@ -4371,12 +4377,12 @@ def compile_timelines_ex(
             base,
             input_account=input_account,
             effective_seed_date=(
-                base_date or base.metadata.get("enacted_date", "") or "0000-00-00"
+                base_date or base.metadata.get("enacted_date") or "0000-00-00"
             ),
             enacted_seed_date=(
                 base_enacted_date
                 or base_date
-                or base.metadata.get("enacted_date", "")
+                or base.metadata.get("enacted_date")
                 or "0000-00-00"
             ),
             label_norm=label_norm,
@@ -4474,12 +4480,12 @@ def compile_timelines_ex(
 def materialize_pit(
     timelines: Timelines,
     as_of: str,
-    base: Optional[IRStatute] = None,
-    territory: Optional[str] = None,
+    base: IRStatute | None = None,
+    territory: str | None = None,
     query_type: Literal["governing", "in_force"] = "governing",
-    label_norm: Optional[Callable[[str], str]] = None,
+    label_norm: Callable[[str], str] | None = None,
     expires_as_of: str = "",
-    migration_events: Tuple[MigrationEvent, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> IRStatute:
@@ -4523,12 +4529,12 @@ def materialize_pit(
 def materialize_pit_staged(
     timelines: Timelines,
     as_of: str,
-    base: Optional[IRStatute] = None,
-    territory: Optional[str] = None,
+    base: IRStatute | None = None,
+    territory: str | None = None,
     query_type: Literal["governing", "in_force"] = "governing",
-    label_norm: Optional[Callable[[str], str]] = None,
+    label_norm: Callable[[str], str] | None = None,
     expires_as_of: str = "",
-    migration_events: Tuple[MigrationEvent, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
 ) -> StageResult[IRStatute]:
@@ -4562,12 +4568,12 @@ def materialize_pit_staged(
 def materialize_pit_ex(
     timelines: Timelines,
     as_of: str,
-    base: Optional[IRStatute] = None,
-    territory: Optional[str] = None,
+    base: IRStatute | None = None,
+    territory: str | None = None,
     query_type: Literal["governing", "in_force"] = "governing",
-    label_norm: Optional[Callable[[str], str]] = None,
+    label_norm: Callable[[str], str] | None = None,
     expires_as_of: str = "",
-    migration_events: Tuple[MigrationEvent, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     version_index_account: TimelineVersionIndexAccount | None = None,
@@ -4610,7 +4616,7 @@ def materialize_pit_ex(
     """
     if lineage_plan is not None and migration_events:
         raise ValueError("materialize_pit_ex accepts either lineage_plan or migration_events, not both")
-    selection_migration_events: Tuple[MigrationEvent, ...] = ()
+    selection_migration_events: tuple[MigrationEvent, ...] = ()
     if lineage_plan is not None:
         if lineage_plan.mode == "rekeyed_only":
             # Addresses are already projected, but the typed events remain the
@@ -4638,11 +4644,11 @@ def materialize_pit_ex(
             return False
         return content.attrs.get(_MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR) == "1"
 
-    base_addresses: Set[LegalAddress] = set()
+    base_addresses: set[LegalAddress] = set()
     if base is not None:
         base_addresses = {address for address, _node in _iter_statute_nodes_with_address(base)}
 
-    def _base_contains_path(path: Tuple[Tuple[str, str], ...]) -> bool:
+    def _base_contains_path(path: tuple[tuple[str, str], ...]) -> bool:
         """Find a base-owned path, including unlabeled facets such as headings.
 
         The canonical timeline seed intentionally owns structural provisions,
@@ -4653,7 +4659,7 @@ def materialize_pit_ex(
         if base is None:
             return False
 
-        def contains(node: IRNode, remaining: Tuple[Tuple[str, str], ...]) -> bool:
+        def contains(node: IRNode, remaining: tuple[tuple[str, str], ...]) -> bool:
             if not remaining:
                 return True
             kind, label = remaining[0]
@@ -4672,11 +4678,11 @@ def materialize_pit_ex(
             contains(supplement, path) for supplement in base.supplements
         )
     # Step 1: active-version selection with explicit scope ambiguity tracking.
-    degraded_dimensions: Set[str] = set()
-    selection_states: List[_MaterializationSelectionState] = []
-    selection_issues: List[TimelineIssue] = []
-    inactive_expiry_by_address: Dict[LegalAddress, str] = {}
-    inactive_temporary_expiry_by_address: Dict[LegalAddress, str] = {}
+    degraded_dimensions: set[str] = set()
+    selection_states: list[_MaterializationSelectionState] = []
+    selection_issues: list[TimelineIssue] = []
+    inactive_expiry_by_address: dict[LegalAddress, str] = {}
+    inactive_temporary_expiry_by_address: dict[LegalAddress, str] = {}
     same_wave_transit_selections = (
         _same_wave_renumber_transit_selections(
             timelines,
@@ -4992,8 +4998,8 @@ def materialize_pit_ex(
         projected_auxiliary_addresses[address] = projected
         return projected
 
-    inactive_expiry_by_projected_address: Dict[LegalAddress, str] = {}
-    inactive_temporary_expiry_by_projected_address: Dict[LegalAddress, str] = {}
+    inactive_expiry_by_projected_address: dict[LegalAddress, str] = {}
+    inactive_temporary_expiry_by_projected_address: dict[LegalAddress, str] = {}
     for address, expiry in inactive_expiry_by_address.items():
         projected_address = (
             _project_auxiliary_address(address)
@@ -5002,7 +5008,9 @@ def materialize_pit_ex(
         )
         if projected_address is None:
             continue
-        current_expiry = inactive_expiry_by_projected_address.get(projected_address, "")
+        current_expiry = (
+            inactive_expiry_by_projected_address.get(projected_address) or ""
+        )
         if expiry > current_expiry:
             inactive_expiry_by_projected_address[projected_address] = expiry
     for address, expiry in inactive_temporary_expiry_by_address.items():
@@ -5013,7 +5021,9 @@ def materialize_pit_ex(
         )
         if projected_address is None:
             continue
-        current_expiry = inactive_temporary_expiry_by_projected_address.get(projected_address, "")
+        current_expiry = (
+            inactive_temporary_expiry_by_projected_address.get(projected_address) or ""
+        )
         if expiry > current_expiry:
             inactive_temporary_expiry_by_projected_address[projected_address] = expiry
     projected_temporary_expiry_candidates = tuple(
@@ -5035,7 +5045,7 @@ def materialize_pit_ex(
     if title_content is not None:
         title = title_content.text
     ambiguous_addresses = list(ambiguous_address_tuple)
-    issues: List[TimelineIssue] = selection_issues
+    issues: list[TimelineIssue] = selection_issues
     if base is None:
         # A base-less materialization is a supported reconstruction mode, but
         # it cannot prove the identity of the resulting statute container. The
@@ -5111,7 +5121,7 @@ def materialize_pit_ex(
             return TimelineSnapshotOwnership.NODE_ONLY
         return fact
 
-    superseded: Set[LegalAddress] = set()
+    superseded: set[LegalAddress] = set()
 
     def _parent_content_masks_child(
         content: IRNode,
@@ -5280,7 +5290,9 @@ def materialize_pit_ex(
                 # must not erase newer embedded payload during overlay. A later
                 # child expiry still wins: it is an explicit deletion of stale
                 # carried content.
-                inactive_expiry = inactive_expiry_by_projected_address.get(addr, "")
+                inactive_expiry = (
+                    inactive_expiry_by_projected_address.get(addr) or ""
+                )
                 if (
                     inactive_expiry
                     and parent_addr.leaf_kind() in {"section", "chapter", "part"}
@@ -5295,7 +5307,9 @@ def materialize_pit_ex(
                 ):
                     superseded.add(addr)
                     break
-                temporary_expiry = inactive_temporary_expiry_by_projected_address.get(addr, "")
+                temporary_expiry = (
+                    inactive_temporary_expiry_by_projected_address.get(addr) or ""
+                )
                 if (
                     temporary_expiry
                     and parent_addr.leaf_kind() in {"section", "chapter", "part"}
@@ -5419,7 +5433,7 @@ def materialize_pit_ex(
     #
     # Key is (kind, label) — not label alone — so that a chapter:M and a section:M
     # with the same numeric label never collide in the dedup lookup.
-    depth2_section_labels: Dict[Tuple[str, str], LegalAddress] = {}
+    depth2_section_labels: dict[tuple[str, str], LegalAddress] = {}
     for addr in active:
         if len(addr.path) == 2 and addr.path[0][0] in ("chapter", "part"):
             kind, label = addr.path[1]
@@ -5452,7 +5466,7 @@ def materialize_pit_ex(
     # frame. Only collapse this when the deeper section label is unique; if
     # multiple deeper same-label sections exist, the shallow address is
     # ambiguous evidence rather than a safe duplicate.
-    deeper_section_labels: Dict[Tuple[str, str], List[LegalAddress]] = {}
+    deeper_section_labels: dict[tuple[str, str], list[LegalAddress]] = {}
     for addr, content in active.items():
         if content is None:
             continue
@@ -5490,12 +5504,12 @@ def materialize_pit_ex(
     # permanent child state grafted into it. Later permanent child amendments
     # are foreground state transitions and must still overlay the active
     # temporary ancestor.
-    temp_ancestors: Set[LegalAddress] = set()
+    temp_ancestors: set[LegalAddress] = set()
     for addr, ver in active_versions.items():
         if ver.variant_kind == "temporary":
             temp_ancestors.add(addr)
     if temp_ancestors:
-        masked: Set[LegalAddress] = set()
+        masked: set[LegalAddress] = set()
         for addr, ver in active_versions.items():
             if ver.variant_kind != "permanent":
                 continue
@@ -5544,7 +5558,7 @@ def materialize_pit_ex(
     )
 
     statute_id = base.statute_id if base else "unknown/unknown"
-    metadata: Dict[str, Any] = dict(base.metadata) if base else {}
+    metadata: dict[str, Any] = dict(base.metadata) if base else {}
     metadata["materialized_as_of"] = as_of
     materialization_status: MaterializationStatus = "materialized"
     if degraded_dimensions:
@@ -5700,7 +5714,7 @@ def diff_statute(
     timelines: Timelines,
     date1: str,
     date2: str,
-) -> Dict[LegalAddress, Tuple[Optional[ProvisionVersion], Optional[ProvisionVersion]]]:
+) -> dict[LegalAddress, tuple[ProvisionVersion | None, ProvisionVersion | None]]:
     """Find all provisions that changed between two dates."""
     return _diff_statute(
         timelines,
@@ -5712,7 +5726,7 @@ def diff_statute(
 
 def current_address_from_migration_events(
     original_address: LegalAddress,
-    migration_events: Tuple[MigrationEvent, ...],
+    migration_events: tuple[MigrationEvent, ...],
     *,
     as_of_date: str = "",
 ) -> LegalAddress:
@@ -5726,7 +5740,7 @@ def current_address_from_migration_events(
 
 def _lineage_address_chain(
     original_address: LegalAddress,
-    migration_events: Tuple[MigrationEvent, ...],
+    migration_events: tuple[MigrationEvent, ...],
     *,
     as_of_date: str = "",
 ) -> tuple[LegalAddress, ...]:
@@ -5740,7 +5754,7 @@ def _lineage_address_chain(
 
 def _lineage_segments(
     original_address: LegalAddress,
-    migration_events: Tuple[MigrationEvent, ...],
+    migration_events: tuple[MigrationEvent, ...],
     *,
     as_of_date: str = "",
 ):
@@ -5756,9 +5770,9 @@ def provision_lineage(
     timelines: Timelines,
     address: LegalAddress,
     *,
-    migration_events: Tuple[MigrationEvent, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
     as_of_date: str = "",
-) -> List[ProvisionVersion]:
+) -> list[ProvisionVersion]:
     """Return the complete version history of a provision, oldest first."""
     return _provision_lineage(
         timelines,
@@ -5772,7 +5786,7 @@ def provision_lineage(
 def affecting_acts(
     timelines: Timelines,
     address: LegalAddress,
-) -> List[str]:
+) -> list[str]:
     """Return statute_ids of all acts that affected a given provision."""
     return _affecting_acts(timelines, address)
 
@@ -5780,7 +5794,7 @@ def affecting_acts(
 def modified_by_act(
     timelines: Timelines,
     source_statute_id: str,
-) -> List[LegalAddress]:
+) -> list[LegalAddress]:
     """Return all addresses with at least one version sourced from source_statute_id.
 
     Inverse of affecting_acts(). Answers: "What provisions did amendment act Y modify?"

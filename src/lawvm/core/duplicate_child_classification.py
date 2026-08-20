@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Sequence
+from typing import Literal
+from collections.abc import Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import _kind_str

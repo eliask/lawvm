@@ -42,8 +42,9 @@ frontends). Typed, frozen, deterministic; fail-loud on shape-invalid input
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
-from typing import Any, Mapping, Union, cast, final
+from enum import StrEnum
+from typing import Any, cast, final
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import StructuralAction
@@ -58,7 +59,7 @@ __all__ = [
 ]
 
 
-class FailureClass(str, Enum):
+class FailureClass(StrEnum):
     """The closed vocabulary of precondition-failure classes (§2.3).
 
     A ``FailureClass`` names WHY an op fell outside its precondition domain
@@ -233,7 +234,7 @@ class Recover:
 
 #: A θ disposition sum type: what the totalization does off-domain for one
 #: ``(action, failure_class)`` cell.
-Disposition = Union[Reject, NoopIdempotent, Recover]
+Disposition = Reject | NoopIdempotent | Recover
 
 
 @final

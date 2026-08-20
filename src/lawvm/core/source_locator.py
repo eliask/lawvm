@@ -9,7 +9,8 @@ quote-hash fields.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, final
+from typing import Any, final
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,

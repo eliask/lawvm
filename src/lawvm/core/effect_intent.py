@@ -42,7 +42,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Optional, Union
+
 
 
 # ---------------------------------------------------------------------------
@@ -88,7 +88,7 @@ class Commencement:
         on `TemporalEvent`.
     """
     kind: EffectKind = EffectKind.COMMENCEMENT
-    effective_date: Optional[dt.date] = None
+    effective_date: dt.date | None = None
     is_contingent: bool = False
     raw_text: str = ""
 
@@ -122,7 +122,7 @@ class Expiry:
         on `TemporalEvent`.
     """
     kind: EffectKind = EffectKind.EXPIRY
-    expiry_date: Optional[dt.date] = None
+    expiry_date: dt.date | None = None
     raw_text: str = ""
 
     def __post_init__(self) -> None:
@@ -150,7 +150,7 @@ class Suspension:
         on `TemporalEvent`.
     """
     kind: EffectKind = EffectKind.SUSPENSION
-    suspended_until: Optional[dt.date] = None
+    suspended_until: dt.date | None = None
     raw_text: str = ""
 
     def __post_init__(self) -> None:
@@ -203,7 +203,7 @@ class Revival:
         on `TemporalEvent`.
     """
     kind: EffectKind = EffectKind.REVIVAL
-    revived_from: Optional[dt.date] = None
+    revived_from: dt.date | None = None
     raw_text: str = ""
 
     def __post_init__(self) -> None:
@@ -218,7 +218,7 @@ class Revival:
 
 # Parse-layer sum type. Keep for extraction/lowering; executable temporal
 # authority lives on `TemporalEvent`.
-EffectIntent = Union[Commencement, Expiry, Suspension, Applicability, Revival]
+EffectIntent = Commencement | Expiry | Suspension | Applicability | Revival
 
 
 def _require_effect_kind(value: EffectKind, expected: EffectKind, name: str) -> None:
@@ -226,7 +226,7 @@ def _require_effect_kind(value: EffectKind, expected: EffectKind, name: str) -> 
         raise ValueError(f"{name} must be {expected.value!r}")
 
 
-def _require_optional_date(value: Optional[dt.date], name: str) -> None:
+def _require_optional_date(value: dt.date | None, name: str) -> None:
     if value is not None and not isinstance(value, dt.date):
         raise TypeError(f"{name} must be a date or None")
 

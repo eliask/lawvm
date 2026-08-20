@@ -1,6 +1,6 @@
 """Source-preserving token substrate for the Legal Surface Algebra (Phase 7).
 
-Authoritative design: ``notes_internal/pro_on_fi_theory_grammar5.txt`` §D4
+Authoritative design:  §D4
 ("minimal substrate now ... TokenTape becomes a populated view on
 SourceSurfaceUnit; lens required_views migrates from raw_text to token_tape").
 
@@ -18,7 +18,7 @@ emits these types.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Tuple
+from collections.abc import Mapping
 
 #: Closed set of jurisdiction-neutral token categories. A tokenizer MUST emit
 #: only these. Adding a category is a deliberate edit here, never a heuristic.
@@ -85,7 +85,7 @@ class TokenTape:
 
     source_unit_id: str
     text_hash: str
-    tokens: Tuple[Token, ...]
+    tokens: tuple[Token, ...]
 
     def __post_init__(self) -> None:
         prev_end = 0
@@ -192,8 +192,8 @@ class ClauseIndex:
 
     source_unit_id: str
     text_hash: str
-    sentences: Tuple[SentenceSpan, ...]
-    clauses: Tuple[ClauseSpan, ...]
+    sentences: tuple[SentenceSpan, ...]
+    clauses: tuple[ClauseSpan, ...]
 
     def __post_init__(self) -> None:
         prev_end = 0
@@ -405,7 +405,7 @@ class SegmentationGraph:
     source_unit_id: str
     text_hash: str
     text_len: int
-    segments: Tuple[StructuralSegment, ...]
+    segments: tuple[StructuralSegment, ...]
 
     def __post_init__(self) -> None:
         if self.text_len < 0:
@@ -497,7 +497,9 @@ class SegmentationGraph:
             if seg.kind == "residual":
                 residual_chars += seg.char_end - seg.char_start
                 residual_reasons[seg.residual_reason] = (
-                    residual_reasons.get(seg.residual_reason, 0) + 1
+                    (residual_reasons[seg.residual_reason]
+                     if seg.residual_reason in residual_reasons else 0)
+                    + 1
                 )
         return SegmentationCoverage(
             text_len=self.text_len,
@@ -521,7 +523,7 @@ class SegmentationCoverage:
     text_len: int
     interpreted_chars: int
     residual_chars: int
-    residual_reasons: Tuple[Tuple[str, int], ...]
+    residual_reasons: tuple[tuple[str, int], ...]
 
     @property
     def interpreted_fraction(self) -> float:
@@ -653,7 +655,7 @@ class ProvisionIndex:
 
     source_unit_id: str
     text_hash: str
-    spans: Tuple[ProvisionSpan, ...]
+    spans: tuple[ProvisionSpan, ...]
 
     def __post_init__(self) -> None:
         prev_end = 0
@@ -713,7 +715,9 @@ class ProvisionIndex:
                 unmapped_spans += 1
                 unmapped_chars += width
                 unmapped_reasons[sp.unmapped_reason] = (
-                    unmapped_reasons.get(sp.unmapped_reason, 0) + 1
+                    (unmapped_reasons[sp.unmapped_reason]
+                     if sp.unmapped_reason in unmapped_reasons else 0)
+                    + 1
                 )
         return ProvisionCoverage(
             total_spans=len(self.spans),
@@ -743,7 +747,7 @@ class ProvisionCoverage:
     mapped_chars: int
     unmapped_spans: int
     unmapped_chars: int
-    unmapped_reasons: Tuple[Tuple[str, int], ...]
+    unmapped_reasons: tuple[tuple[str, int], ...]
 
     @property
     def mapped_fraction(self) -> float:
@@ -770,7 +774,7 @@ class MorphAnnotation:
     """
 
     token_index: int
-    lemmas: Tuple[str, ...]
+    lemmas: tuple[str, ...]
     unique: bool
 
     def __post_init__(self) -> None:

@@ -31,8 +31,9 @@ mix — every leaf string in an identity-bearing slot is checked.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Sequence
+from dataclasses import astuple, dataclass, field, fields, is_dataclass
+from typing import Any
+from collections.abc import Iterable, Mapping, Sequence
 
 
 # ── Allowed exception ──────────────────────────────────────────────────────────
@@ -172,10 +173,9 @@ def _iter_string_leaves(value: Any, location: str) -> Iterable[tuple[str, str]]:
             yield from _iter_string_leaves(sub, f"{location}.{key_str}")
         return
     # Dataclass instance: walk its fields.
-    fields = getattr(value, "__dataclass_fields__", None)
-    if fields is not None:
-        for fname in fields:
-            yield from _iter_string_leaves(getattr(value, fname), f"{location}.{fname}")
+    if is_dataclass(value) and not isinstance(value, type):
+        for field, sub in zip(fields(value), astuple(value), strict=True):
+            yield from _iter_string_leaves(sub, f"{location}.{field.name}")
         return
     if isinstance(value, Sequence) and not isinstance(value, _PRIMITIVE):
         for idx, sub in enumerate(value):

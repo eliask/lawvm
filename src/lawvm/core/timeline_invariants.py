@@ -33,7 +33,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace as dc_replace
 from itertools import pairwise
-from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, TypedDict, cast
+from typing import Any, Literal, NamedTuple, TypedDict, cast
+from collections.abc import Mapping, Sequence
 
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -194,7 +195,7 @@ def _collect_permanent_overlap_violations(timelines: Timelines) -> list[Timeline
     return violations
 
 
-def check_no_overlapping_permanent_versions(timelines: Timelines) -> List[str]:
+def check_no_overlapping_permanent_versions(timelines: Timelines) -> list[str]:
     """Check that no two permanent versions are active at the same date.
 
     Identical duplicate ledger rows are reported separately from true
@@ -208,7 +209,7 @@ def check_no_overlapping_permanent_versions(timelines: Timelines) -> List[str]:
 # ---------------------------------------------------------------------------
 
 
-def check_temporary_overlay_consistency(timelines: Timelines) -> List[str]:
+def check_temporary_overlay_consistency(timelines: Timelines) -> list[str]:
     """Check temporary version consistency at each address.
 
     For each address with temporary versions:
@@ -216,7 +217,7 @@ def check_temporary_overlay_consistency(timelines: Timelines) -> List[str]:
       - If expires < effective, flag as violation (would never be active)
       - If two temporary versions overlap in time, flag as ambiguity
     """
-    violations: List[str] = []
+    violations: list[str] = []
 
     for address, tl in timelines.items():
         temporaries = [v for v in tl.versions if v.variant_kind == "temporary"]
@@ -264,7 +265,7 @@ def check_temporary_overlay_consistency(timelines: Timelines) -> List[str]:
 # ---------------------------------------------------------------------------
 
 
-def check_expiry_chain_preserved(timelines: Timelines) -> List[str]:
+def check_expiry_chain_preserved(timelines: Timelines) -> list[str]:
     """Check that expiry extension chains are monotonically increasing.
 
     For addresses with temporary versions whose OperationSource has a
@@ -273,7 +274,7 @@ def check_expiry_chain_preserved(timelines: Timelines) -> List[str]:
         the previous one
 
     """
-    violations: List[str] = []
+    violations: list[str] = []
 
     for address, tl in timelines.items():
         for v in tl.versions:
@@ -326,8 +327,8 @@ def _collect_addressed_nodes(
     node: IRNode,
     current_path: TreePath = (),
     *,
-    root: Optional[str] = None,
-) -> Dict[LegalAddress, IRNode]:
+    root: str | None = None,
+) -> dict[LegalAddress, IRNode]:
     """Collect all addressable nodes from an IR tree with their addresses.
 
     The timeline compiler preserves sparse ordinal selectors for duplicate
@@ -345,7 +346,7 @@ def _collect_addressed_nodes(
     # helper signature.  Production callers start from a root, so this branch
     # is only a defensive adapter for any external diagnostic using the
     # historical recursive form.
-    result: Dict[LegalAddress, IRNode] = {}
+    result: dict[LegalAddress, IRNode] = {}
 
     if node.kind == IRNodeKind.BODY:
         for child in node.children:
@@ -366,7 +367,7 @@ def _collect_addressed_nodes(
     return result
 
 
-def _collect_statute_addressed_nodes(statute: IRStatute) -> Dict[LegalAddress, IRNode]:
+def _collect_statute_addressed_nodes(statute: IRStatute) -> dict[LegalAddress, IRNode]:
     """Collect all addressed nodes from both statute body and supplements."""
     result = _collect_addressed_nodes(statute.body, root=None)
     for supplement in statute.supplements:
@@ -755,7 +756,7 @@ def check_replay_timeline_consistency(
     ir_node: IRNode | IRStatute,
     timelines: Timelines,
     pit_date: str,
-) -> List[str]:
+) -> list[str]:
     """Compare materialized PIT IR tree with timeline predictions.
 
     This is the most important validator — catches "replay drift" bugs where
@@ -768,7 +769,7 @@ def check_replay_timeline_consistency(
         in the IR (or is a known tombstone)
       - Content text matches between timeline version and IR node
     """
-    violations: List[str] = []
+    violations: list[str] = []
 
     # Collect all addressed nodes from the IR tree
     ir_nodes = (
@@ -913,7 +914,7 @@ def check_all_timeline_invariants(
     ir_node: IRNode | IRStatute,
     timelines: Timelines,
     pit_date: str,
-) -> List[str]:
+) -> list[str]:
     """Run all timeline invariant checks and return combined violations.
 
     Args:
@@ -924,7 +925,7 @@ def check_all_timeline_invariants(
     Returns:
         List of violation description strings. Empty = all invariants hold.
     """
-    violations: List[str] = []
+    violations: list[str] = []
     violations.extend(check_no_overlapping_permanent_versions(timelines))
     violations.extend(check_temporary_overlay_consistency(timelines))
     violations.extend(check_expiry_chain_preserved(timelines))
@@ -1539,10 +1540,10 @@ def _selection_note_from_detail(detail: SelectionDetail) -> str:
 def _active_versions_with_selection_notes(
     timelines: Timelines,
     pit_date: str,
-    ) -> tuple[Dict[LegalAddress, ProvisionVersion], Dict[LegalAddress, SelectionDetail]]:
+    ) -> tuple[dict[LegalAddress, ProvisionVersion], dict[LegalAddress, SelectionDetail]]:
     """Collect active versions while preserving ambiguous-scope notes."""
-    active_versions: Dict[LegalAddress, ProvisionVersion] = {}
-    selection_notes: Dict[LegalAddress, SelectionDetail] = {}
+    active_versions: dict[LegalAddress, ProvisionVersion] = {}
+    selection_notes: dict[LegalAddress, SelectionDetail] = {}
     for address, tl in timelines.items():
         selection = select_active_version_ex(tl, pit_date)
         if selection.selection_status == "selected" and selection.version is not None:
@@ -1557,7 +1558,7 @@ def check_all_timeline_invariants_typed(
     timelines: Timelines,
     pit_date: str,
     families: Sequence[TimelineInvariantFamily] | None = None,
-) -> List[TimelineInvariantViolation]:
+) -> list[TimelineInvariantViolation]:
     """Typed version of check_all_timeline_invariants for C3 evidence wiring.
 
     Returns structured violations with section attribution instead of
@@ -1568,7 +1569,7 @@ def check_all_timeline_invariants_typed(
     replay_mode: TimelineReplayConsistencyMode = (
         "full" if "replay_timeline" in selected else "robust"
     )
-    typed_violations: List[TimelineInvariantViolation] = []
+    typed_violations: list[TimelineInvariantViolation] = []
 
     if "temporal_overlap" not in selected and "temporary_overlay" not in selected and "expiry_chain" not in selected and "replay_timeline" not in selected and "replay_timeline_robust" not in selected:
         return []

@@ -26,7 +26,6 @@ import json
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Optional, Tuple
 
 from lawvm.contracts import WireValue
 
@@ -150,9 +149,9 @@ class ProvisionRef:
     statute_id: str
     provision_path: str = ""
     section_label: str = ""
-    subsection_num: Optional[int] = None
-    item_label: Optional[str] = None
-    subitem_label: Optional[str] = None
+    subsection_num: int | None = None
+    item_label: str | None = None
+    subitem_label: str | None = None
 
     def serialized(self) -> str:
         """Return a stable serialized form for parquet/JSONL output.
@@ -203,7 +202,7 @@ class ProvisionRef:
                 parts.append(f"s{self.subitem_label}")
         return "/".join(p for p in parts if p)
 
-    def _chapter_from_provision_path(self) -> Optional[str]:
+    def _chapter_from_provision_path(self) -> str | None:
         """Extract the chapter number from the AKN ``chp_N`` provision-path head.
 
         Returns the chapter label (e.g. ``"47"``, ``"9a"``) when
@@ -250,7 +249,7 @@ class ReferenceMention:
     source_provision_ref: ProvisionRef
     """Where the citation text lives."""
 
-    target_provision_ref: Optional[ProvisionRef]
+    target_provision_ref: ProvisionRef | None
     """Where the citation points; None iff cite_confidence is UNRESOLVED,
     BROKEN, or OPEN (the vague catch-all that names no target by construction)."""
 
@@ -272,17 +271,17 @@ class ReferenceMention:
       'eu_text_pattern'  — EU citation from text scan
     """
 
-    source_span: Optional[SourceSpan]
+    source_span: SourceSpan | None
     """Provenance back to the source text; None for metadata-derived edges."""
 
-    valid_at_interval: Tuple[Optional[date], Optional[date]]
+    valid_at_interval: tuple[date | None, date | None]
     """(start, end) when this reference state holds; end=None = currently valid."""
 
-    edge_subtype: Optional[str]
+    edge_subtype: str | None
     """Back-compat with CrossRefEdge.edge_type: CITES / REPEALS / ISSUED_UNDER /
     ISSUES. None for in-prose citations extracted from body text."""
 
-    target_stat_hash: Optional[str] = None
+    target_stat_hash: str | None = None
     """SHA256[:16] of the target statute's consolidated XML at projection time.
     Populated by the projection layer; None during extraction."""
 
@@ -342,7 +341,7 @@ class RejectedRefCandidate:
     source_statute_id: str
     reason: str
     matched_text: str
-    source_span: Optional[SourceSpan]
+    source_span: SourceSpan | None
     blocking: bool = False
     strict_disposition: str = "record"
 
@@ -380,7 +379,7 @@ class AmbiguousReferenceFinding:
     phase: str
     source_statute_id: str
     source_provision_ref_str: str
-    candidate_target_ids: Tuple[str, ...]
+    candidate_target_ids: tuple[str, ...]
     reason: str
     blocking: bool = False
     strict_disposition: str = "record"
@@ -519,7 +518,7 @@ class ReferenceExpression:
     """
 
     surface_text: str
-    source_span: Optional[SourceSpan]
+    source_span: SourceSpan | None
     expression_kind: str
     surface_expr_id: str
 
@@ -542,7 +541,7 @@ class ReferenceExpression:
     def create(
         cls,
         surface_text: str,
-        source_span: Optional[SourceSpan],
+        source_span: SourceSpan | None,
         expression_kind: str,
     ) -> "ReferenceExpression":
         """Build a ``ReferenceExpression`` with the content-addressed id filled in."""
@@ -558,7 +557,7 @@ class ReferenceExpression:
 
 def compute_surface_expr_id(
     surface_text: str,
-    source_span: Optional[SourceSpan],
+    source_span: SourceSpan | None,
     expression_kind: str,
 ) -> str:
     """Compute the content-addressed identity of a reference expression.
@@ -570,7 +569,7 @@ def compute_surface_expr_id(
     same literal text get distinct ids while a re-run over the same source is
     stable.
     """
-    span_key: Optional[list[object]]
+    span_key: list[object] | None
     if source_span is None:
         span_key = None
     else:
@@ -614,7 +613,7 @@ class ReferenceResolution:
     """
 
     surface_expr_id: str
-    target_set: Tuple[ProvisionRef, ...]
+    target_set: tuple[ProvisionRef, ...]
     target_set_semantics: ReferenceTargetSetSemantics
     reference_status: ReferenceResolutionStatus
     corpus_version: str = ""

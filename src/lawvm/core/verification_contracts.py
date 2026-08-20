@@ -12,7 +12,8 @@ Stable reporting contract. Keep additive where possible.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
@@ -254,31 +255,31 @@ def current_text_verification_matrix_from_mapping(
 ) -> CurrentTextVerificationMatrix:
     """Build a typed current-text verification matrix from report rows."""
 
+    detail_raw = matrix.get("detail")
     detail = require_string_key_mapping(
-        matrix.get("detail", {}),
+        {} if detail_raw is None else detail_raw,
         owner="CurrentTextVerificationMatrix",
         field_name="detail",
         rule_id=CURRENT_TEXT_VERIFICATION_DETAIL_RULE_ID,
     )
     return CurrentTextVerificationMatrix(
-        current_body_text_contains_target_phrase=matrix.get(
-            "current_body_text_contains_target_phrase",
-            "unknown",
+        current_body_text_contains_target_phrase=(
+            matrix.get("current_body_text_contains_target_phrase") or "unknown"
         ),
-        current_status_page_check=matrix.get("current_status_page_check", "unknown"),
-        source_explicitly_omits_or_repeals_same_text=matrix.get(
-            "source_explicitly_omits_or_repeals_same_text",
-            "unknown",
+        current_status_page_check=(
+            matrix.get("current_status_page_check") or "unknown"
         ),
-        commencement_in_force=matrix.get("commencement_in_force", "unknown"),
-        same_territorial_extent=matrix.get("same_territorial_extent", "unknown"),
-        no_later_reinsertion_revival_or_replacement_found=matrix.get(
-            "no_later_reinsertion_revival_or_replacement_found",
-            "unknown",
+        source_explicitly_omits_or_repeals_same_text=(
+            matrix.get("source_explicitly_omits_or_repeals_same_text") or "unknown"
         ),
-        target_phrase_in_operative_text_not_commentary=matrix.get(
-            "target_phrase_in_operative_text_not_commentary",
-            "unknown",
+        commencement_in_force=matrix.get("commencement_in_force") or "unknown",
+        same_territorial_extent=matrix.get("same_territorial_extent") or "unknown",
+        no_later_reinsertion_revival_or_replacement_found=(
+            matrix.get("no_later_reinsertion_revival_or_replacement_found")
+            or "unknown"
+        ),
+        target_phrase_in_operative_text_not_commentary=(
+            matrix.get("target_phrase_in_operative_text_not_commentary") or "unknown"
         ),
         detail=detail,
     )

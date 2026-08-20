@@ -5,7 +5,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Iterable, Mapping, cast, overload
+from typing import Any, cast, overload
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.diagnostic_records import (
     BLOCKING_STRICT_DISPOSITIONS,
@@ -123,13 +124,13 @@ def _adjudication_input(
         raw_blocking = mapping_view.get("blocking")
         raw_phase = _mapping_text(mapping_view, "phase")
     else:
-        raw_kind = getattr(adjudication, "kind", None)
-        raw_detail = getattr(adjudication, "detail", {})
-        raw_op_id = getattr(adjudication, "op_id", None)
-        raw_source_statute = getattr(adjudication, "source_statute", None)
-        raw_message = getattr(adjudication, "message", None)
-        raw_blocking = getattr(adjudication, "blocking", None)
-        raw_phase = getattr(adjudication, "phase", None)
+        raw_kind = adjudication.kind
+        raw_detail = adjudication.detail
+        raw_op_id = adjudication.op_id
+        raw_source_statute = adjudication.source_statute
+        raw_message = adjudication.message
+        raw_blocking = adjudication.blocking
+        raw_phase = adjudication.phase
     kind = text_or_none(raw_kind) or default_kind
     return AdjudicationEvidenceInput(
         kind=kind,
@@ -171,7 +172,7 @@ def _adjudication_kind(
         mapping_view = _mapping_view(adjudication)
         raw_kind = _mapping_text(mapping_view, "kind")
     else:
-        raw_kind = getattr(adjudication, "kind", None)
+        raw_kind = adjudication.kind
     return text_or_none(raw_kind) or default_kind
 
 
@@ -211,7 +212,7 @@ def adjudication_kind_counts(adjudications: Iterable[Any]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for adjudication in adjudications:
         kind = _adjudication_kind(adjudication, default_kind="unknown")
-        counts[kind] = counts.get(kind, 0) + 1
+        counts[kind] = (counts[kind] if kind in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 

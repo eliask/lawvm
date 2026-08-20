@@ -16,7 +16,8 @@ contract is its **return type** — a :class:`BenchUnitResult`.
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from lawvm.core.bench_contract import BenchUnitResult
 

@@ -18,7 +18,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
-from typing import Optional, Tuple
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,9 +70,9 @@ class SourceAnchor:
 
     artifact_digest: str
     locator: str
-    page_num: Optional[int] = None
-    bbox: Optional[BBox] = None
-    byte_range: Optional[Tuple[int, int]] = None
+    page_num: int | None = None
+    bbox: BBox | None = None
+    byte_range: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.artifact_digest, str):

@@ -8,7 +8,8 @@ does not authorize replay and does not prove source-text cue exhaustiveness.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -220,9 +221,9 @@ def potential_operation_evidence_report(
         "classification_counts": class_counts,
         "operation_family_counts": family_counts,
         "owner_phase_counts": phase_counts,
-        "compiled_count": class_counts.get(POTENTIAL_OPERATION_COMPILED, 0),
-        "failed_count": class_counts.get(POTENTIAL_OPERATION_FAILED, 0),
-        "unclassified_count": class_counts.get(POTENTIAL_OPERATION_UNCLASSIFIED, 0),
+        "compiled_count": class_counts.get(POTENTIAL_OPERATION_COMPILED) or 0,
+        "failed_count": class_counts.get(POTENTIAL_OPERATION_FAILED) or 0,
+        "unclassified_count": class_counts.get(POTENTIAL_OPERATION_UNCLASSIFIED) or 0,
         "claim_flags": {
             "replay_claims": False,
             "canonical_effect_claims": False,
@@ -390,7 +391,7 @@ def _counts(values: Any) -> dict[str, int]:
     for value in values:
         key = str(value)
         if key:
-            counts[key] = counts.get(key, 0) + 1
+            counts[key] = (counts[key] if key in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 

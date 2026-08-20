@@ -21,7 +21,7 @@ State machine (§7 of design memo):
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.manual_claims.primitive import (
     ClaimConfidence,
@@ -48,7 +48,7 @@ _ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
 }
 
 
-def _validate_transition(old_status: Optional[str], new_status: str) -> None:
+def _validate_transition(old_status: str | None, new_status: str) -> None:
     """Raise ValueError if the status transition is not allowed."""
     if old_status is None:
         if new_status != "proposed":
@@ -68,7 +68,7 @@ def _validate_transition(old_status: Optional[str], new_status: str) -> None:
 # Review/validator status updates from event kinds
 # ---------------------------------------------------------------------------
 
-_EVENT_KIND_TO_REVIEW_STATUS: dict[str, Optional[ReviewStatus]] = {
+_EVENT_KIND_TO_REVIEW_STATUS: dict[str, ReviewStatus | None] = {
     "proposed": ReviewStatus.PROPOSED,
     "accepted": ReviewStatus.VERIFIED_MANUAL,
     "rejected": None,
@@ -80,7 +80,7 @@ _EVENT_KIND_TO_REVIEW_STATUS: dict[str, Optional[ReviewStatus]] = {
     "consumed": None,
 }
 
-_EVENT_KIND_TO_VALIDATOR_STATUS: dict[str, Optional[ValidatorStatus]] = {
+_EVENT_KIND_TO_VALIDATOR_STATUS: dict[str, ValidatorStatus | None] = {
     "proposed": ValidatorStatus.UNVALIDATED,
     "revalidated": ValidatorStatus.MIGRATION_REVALIDATED,
 }
@@ -95,7 +95,7 @@ def project_state(
     claim_id: str,
     events: Sequence[ClaimStateEvent],
     initial_confidence: ClaimConfidence = ClaimConfidence.MEDIUM,
-) -> Optional[ClaimState]:
+) -> ClaimState | None:
     """Project the current ClaimState from a sequence of events.
 
     Returns None if events is empty (claim not yet filed).
@@ -107,11 +107,11 @@ def project_state(
     if not events:
         return None
 
-    current_status: Optional[str] = None
+    current_status: str | None = None
     current_review_status = ReviewStatus.PROPOSED
     current_validator_status = ValidatorStatus.UNVALIDATED
     current_confidence = initial_confidence
-    last_updated: Optional[datetime] = None
+    last_updated: datetime | None = None
 
     for event in events:
         if event.claim_id != claim_id:

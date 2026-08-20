@@ -97,7 +97,6 @@ of scope; that boundary equally defeats every frozen carrier in the codebase.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Optional
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, map_root
@@ -421,10 +420,10 @@ class SourceInstructionLocator:
     target_work: str
     target_path: tuple[tuple[str, str], ...]
     discriminator_kind: str
-    container_ordinal: Optional[int] = None
-    char_span: Optional[tuple[int, int]] = None
-    segmentation_policy_id: Optional[str] = None
-    segmentation_policy_version: Optional[str] = None
+    container_ordinal: int | None = None
+    char_span: tuple[int, int] | None = None
+    segmentation_policy_id: str | None = None
+    segmentation_policy_version: str | None = None
 
     def __post_init__(self) -> None:
         _exact_str(self.container, "SourceInstructionLocator.container", max_len=_MAX_STR_FIELD_LEN)
@@ -1524,8 +1523,8 @@ class PilotScopeManifest(metaclass=_FinalMeta):
     declared_universe: tuple[DeclaredOccurrence, ...]
     rows: tuple[SourceInstructionOccurrence, ...]
     declaration_provenance: str
-    source_identity_proof: Optional[CanonicalSourceUnitBinding] = None
-    independent_enumeration_proof: Optional[IndependentEnumerationCommitment] = None
+    source_identity_proof: CanonicalSourceUnitBinding | None = None
+    independent_enumeration_proof: IndependentEnumerationCommitment | None = None
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         # SOL-P0-P4-01 / P5-01: reject ORDINARY subclass definition. A subclass
@@ -1783,7 +1782,7 @@ class PilotScopeManifest(metaclass=_FinalMeta):
             d = row.instruction_status.to_canonical_dict()
             for a in axes:
                 value = str(d[a])
-                tally[a][value] = tally[a].get(value, 0) + 1
+                tally[a][value] = tally[a].get(value) or 0 + 1
         return tally
 
     # -- canonical body + id -------------------------------------------------- #
@@ -2034,8 +2033,8 @@ def build_independent_scope_manifest(
     universe: ScopeUniverse,
     declared_universe: tuple[DeclaredOccurrence, ...],
     rows: tuple[SourceInstructionOccurrence, ...],
-    source_identity_proof: Optional[CanonicalSourceUnitBinding] = None,
-    independent_enumeration_proof: Optional[IndependentEnumerationCommitment] = None,
+    source_identity_proof: CanonicalSourceUnitBinding | None = None,
+    independent_enumeration_proof: IndependentEnumerationCommitment | None = None,
 ) -> PilotScopeManifest:
     """Assemble a manifest whose ``declared_universe`` is supplied INDEPENDENTLY of
     the ``rows`` (SOL-P0-03), each with its own source-bound provenance.

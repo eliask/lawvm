@@ -9,7 +9,7 @@ interprets raw amendment prose.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Optional
+from collections.abc import Mapping
 
 from lawvm.core.ir import IRNode, IRNodeKind, TextSelector, TextSplitSpec
 
@@ -18,7 +18,7 @@ from lawvm.core.ir import IRNode, IRNodeKind, TextSelector, TextSplitSpec
 class TextSplitResult:
     """Total result of applying one typed split program to one IR node."""
 
-    node: Optional[IRNode]
+    node: IRNode | None
     reason_code: str
     detail: str = ""
 

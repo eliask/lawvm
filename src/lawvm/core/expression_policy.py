@@ -35,7 +35,8 @@ from __future__ import annotations
 import datetime as _dt
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Optional, Protocol, Sequence, runtime_checkable
+from typing import Protocol, runtime_checkable
+from collections.abc import Sequence
 
 from lawvm.core.expression_account import LanguageTag
 
@@ -118,8 +119,8 @@ class AuthorityCitation:
     proposition_supported: str
     source_locator: str = ""
     source_digest: str = ""
-    effective_from: Optional[_dt.date] = None
-    effective_until: Optional[_dt.date] = None
+    effective_from: _dt.date | None = None
+    effective_until: _dt.date | None = None
 
 
 @runtime_checkable
@@ -135,7 +136,7 @@ class ExpressionRuleContext:
 
     jurisdiction: str
     work_kind: str
-    work_subkind: Optional[str]
+    work_subkind: str | None
     work_date: _dt.date
     expression_role: str
 
@@ -161,7 +162,7 @@ class EffectiveWithinPredicate:
     """Half-open ``[valid_from, valid_until)`` — anchored to authority dates."""
 
     valid_from: _dt.date
-    valid_until: Optional[_dt.date]
+    valid_until: _dt.date | None
 
     def matches(self, context: ExpressionRuleContext) -> bool:
         if context.work_date < self.valid_from:
@@ -179,9 +180,9 @@ class ExpressionRequirementRule:
     policy_version: str
     jurisdiction: str
     work_kind: str
-    work_subkind: Optional[str] = None
+    work_subkind: str | None = None
     valid_from: _dt.date = _dt.date(1, 1, 1)
-    valid_until: Optional[_dt.date] = None  # half-open [valid_from, valid_until)
+    valid_until: _dt.date | None = None  # half-open [valid_from, valid_until)
     expression_role: str = ExpressionRole.AUTHENTIC_ENACTED_TEXT.value
     requirement_effect: str = RequirementEffect.REQUIRE.value
     languages: frozenset[LanguageTag] = frozenset()
@@ -294,7 +295,7 @@ def evaluate_requirements(
     work_id: str,
     jurisdiction: str,
     work_kind: str,
-    work_subkind: Optional[str],
+    work_subkind: str | None,
     work_date: _dt.date,
     expression_role: str,
     language: LanguageTag,

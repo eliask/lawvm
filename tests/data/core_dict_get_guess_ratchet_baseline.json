@@ -1,0 +1,5 @@
+{
+  "_doc": "Monotone core dict.get literal-guess ratchet (ladder step 3). Counts .get calls with non-None Constant defaults in src/lawvm/core. Per-file counts may only FALL. Regenerate: uv run python tests/test_core_dict_get_guess_ratchet.py --update-baseline",
+  "guess_get_counts": {},
+  "total_guess_gets": 0
+}

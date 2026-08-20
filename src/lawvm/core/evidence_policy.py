@@ -28,17 +28,16 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Mapping, cast
+from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
+from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
     # Forward-only import to resolve the ``Finding`` return-annotation type
     # without introducing a circular import at module-load time.
     from lawvm.core.phase_result import Finding
-
-
-Json = Any
 
 KNOWN_OPS: frozenset[str] = frozenset({
     "exists",
@@ -57,18 +56,18 @@ EVIDENCE_POLICY_JSON_SHAPE_RULE_ID = "evidence_policy.registry_json.shape"
 EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID = "evidence_policy.carrier_shape"
 
 
-def _policy_mapping(value: object, *, field_name: str) -> dict[str, Any]:
+def _policy_mapping(value: Any, *, field_name: str) -> dict[str, JsonValue]:
     if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
         raise TypeError(
             f"{field_name} must be a string-key mapping; "
             f"rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
         )
-    return dict(cast(Mapping[str, Any], value))
+    return dict(cast(Mapping[str, JsonValue], value))
 
 
 def _policy_required_mapping(
-    payload: Mapping[str, Any], field_name: str
-) -> dict[str, Any]:
+    payload: Mapping[str, JsonValue], field_name: str
+) -> dict[str, JsonValue]:
     """Load a required JSON object without leaking an unclassified KeyError."""
     if field_name not in payload:
         raise KeyError(
@@ -78,8 +77,8 @@ def _policy_required_mapping(
 
 
 def _policy_sequence(
-    payload: Mapping[str, Any], field_name: str
-) -> tuple[object, ...]:
+    payload: Mapping[str, JsonValue], field_name: str
+) -> tuple[JsonValue, ...]:
     if field_name not in payload:
         raise KeyError(
             f"{field_name} is required; rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
@@ -90,10 +89,10 @@ def _policy_sequence(
             f"{field_name} must be a JSON array; "
             f"rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
         )
-    return tuple(value)
+    return cast(tuple[JsonValue, ...], tuple(value))
 
 
-def _policy_string(payload: Mapping[str, Any], field_name: str) -> str:
+def _policy_string(payload: Mapping[str, JsonValue], field_name: str) -> str:
     if field_name not in payload:
         raise KeyError(
             f"{field_name} is required; rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
@@ -107,7 +106,7 @@ def _policy_string(payload: Mapping[str, Any], field_name: str) -> str:
     return value
 
 
-def _carrier_string(field_name: str, value: object) -> str:
+def _carrier_string(field_name: str, value: Any) -> str:
     """Validate one native policy identity without coercion."""
 
     if not isinstance(value, str):
@@ -123,7 +122,7 @@ def _carrier_string(field_name: str, value: object) -> str:
     return value
 
 
-def _carrier_args(value: object) -> Mapping[str, Any]:
+def _carrier_args(value: Any) -> Mapping[str, JsonValue]:
     """Validate and snapshot a native ``PolicyExpr.args`` mapping."""
 
     if not isinstance(value, Mapping):
@@ -133,10 +132,10 @@ def _carrier_args(value: object) -> Mapping[str, Any]:
             "PolicyExpr.args keys must be strings; "
             f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
         )
-    return freeze_mapping(cast(Mapping[str, Any], value))
+    return freeze_mapping(cast(Mapping[str, JsonValue], value))
 
 
-def _carrier_expr_tuple(field_name: str, value: object) -> tuple["PolicyExpr", ...]:
+def _carrier_expr_tuple(field_name: str, value: Any) -> tuple["PolicyExpr", ...]:
     """Validate one native tuple of policy expressions."""
 
     if isinstance(value, str) or not isinstance(value, tuple):
@@ -153,7 +152,7 @@ def _carrier_expr_tuple(field_name: str, value: object) -> tuple["PolicyExpr", .
     return cast(tuple["PolicyExpr", ...], value)
 
 
-def _carrier_predicate_tuple(value: object) -> tuple["EvidenceGraphPredicate", ...]:
+def _carrier_predicate_tuple(value: Any) -> tuple["EvidenceGraphPredicate", ...]:
     """Validate the registry's native predicate tuple."""
 
     if isinstance(value, str) or not isinstance(value, tuple):
@@ -190,7 +189,7 @@ class PolicyExpr:
     """
 
     op: str
-    args: Mapping[str, Json]
+    args: Mapping[str, JsonValue]
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "op", _carrier_string("PolicyExpr.op", self.op))
@@ -461,7 +460,7 @@ def check_independence(
     return True
 
 
-def _extract_dimension_value(a: ProvenanceAttestation, dim: IndependenceDimension) -> object:
+def _extract_dimension_value(a: ProvenanceAttestation, dim: IndependenceDimension) -> str:
     if dim == IndependenceDimension.PRODUCER_ID:
         return a.producer.producer_id
     if dim == IndependenceDimension.PRODUCER_KIND:
@@ -469,13 +468,13 @@ def _extract_dimension_value(a: ProvenanceAttestation, dim: IndependenceDimensio
     if dim == IndependenceDimension.MODEL_FAMILY:
         return a.producer.metadata.get("model_family", a.producer.producer_id)
     if dim == IndependenceDimension.PROMPT_PATH:
-        return a.producer.metadata.get("prompt_path", "")
+        return a.producer.metadata.get("prompt_path") or ""
     if dim == IndependenceDimension.PARENT_ATTESTATION:
-        return a.payload.get("parent_attestation_id", "")
+        return a.payload.get("parent_attestation_id") or ""
     if dim == IndependenceDimension.PROPOSAL_BATCH:
-        return a.payload.get("proposal_batch_id", "")
+        return a.payload.get("proposal_batch_id") or ""
     if dim == IndependenceDimension.REVIEW_CLUSTER:
-        return a.payload.get("review_cluster_id", "")
+        return a.payload.get("review_cluster_id") or ""
     return ""
 
 
@@ -496,7 +495,7 @@ def registry_to_dict(reg: EvidencePolicyRegistry) -> dict[str, FrozenDiagnosticV
     )
 
 
-def _predicate_to_dict(p: EvidenceGraphPredicate) -> dict[str, Any]:
+def _predicate_to_dict(p: EvidenceGraphPredicate) -> dict[str, JsonValue]:
     return {
         "predicate_id": p.predicate_id,
         "claim_kind": p.claim_kind,
@@ -505,7 +504,7 @@ def _predicate_to_dict(p: EvidenceGraphPredicate) -> dict[str, Any]:
     }
 
 
-def _expr_to_dict(e: PolicyExpr) -> dict[str, Any]:
+def _expr_to_dict(e: PolicyExpr) -> dict[str, JsonValue]:
     return {"op": e.op, "args": dict(e.args)}
 
 
@@ -529,7 +528,7 @@ def registry_from_dict(
     return reg
 
 
-def _predicate_from_dict(d: dict[str, Any]) -> EvidenceGraphPredicate:
+def _predicate_from_dict(d: dict[str, JsonValue]) -> EvidenceGraphPredicate:
     payload = _policy_mapping(d, field_name="predicate")
     return EvidenceGraphPredicate(
         predicate_id=_policy_string(payload, "predicate_id"),
@@ -545,7 +544,7 @@ def _predicate_from_dict(d: dict[str, Any]) -> EvidenceGraphPredicate:
     )
 
 
-def _expr_from_dict(d: dict[str, Any]) -> PolicyExpr:
+def _expr_from_dict(d: dict[str, JsonValue]) -> PolicyExpr:
     payload = _policy_mapping(d, field_name="expression")
     return PolicyExpr(
         op=_policy_string(payload, "op"),

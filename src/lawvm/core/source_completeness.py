@@ -8,7 +8,8 @@ source identity proof, commencement proof, or replay authorization.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, cast
+from typing import Any, cast
+from collections.abc import Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -299,7 +300,7 @@ def source_completeness_status_from_mapping(
         return None
     statute_id = _mapping_optional_string(
         "statute_id",
-        payload.get("statute_id", ""),
+        payload.get("statute_id") or "",
         rule_id=SOURCE_COMPLETENESS_STATUTE_ID_RULE_ID,
     )
     return SourceCompletenessStatus(
@@ -342,7 +343,7 @@ def source_completeness_evidence_report(
     total_missing_sources = 0
     total_missing_dates = 0
     for status in status_rows:
-        status_counts[status.status] = status_counts.get(status.status, 0) + 1
+        status_counts[status.status] = (status_counts[status.status] if status.status in status_counts else 0) + 1
         total_missing_sources += status.missing_sources
         total_missing_dates += status.missing_dates
     summary = {

@@ -13,7 +13,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable, Literal, Mapping
+from typing import Literal
+from collections.abc import Iterable, Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -251,8 +252,9 @@ class DossierMismatch:
     actual: str
 
     def __post_init__(self) -> None:
-        for field_name in ("field", "expected", "actual"):
-            _required_text(f"DossierMismatch.{field_name}", getattr(self, field_name))
+        _required_text("DossierMismatch.field", self.field)
+        _required_text("DossierMismatch.expected", self.expected)
+        _required_text("DossierMismatch.actual", self.actual)
 
 
 @dataclass(frozen=True, slots=True)

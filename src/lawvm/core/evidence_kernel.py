@@ -22,7 +22,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Mapping, TypeAlias
+from typing import TypeAlias
+from collections.abc import Mapping
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_policy import (
@@ -34,15 +35,41 @@ from lawvm.core.evidence_policy import (
 )
 from lawvm.core.provenance_graph import (
     ArtifactRef,
+    Producer,
     ProvenanceAssertion,
     ProvenanceAttestation,
     ProvenanceGraph,
+    SourceRef,
 )
 
 # Recursive structural JSON type for proof-verdict inputs. Constraining this
 # (instead of the old ``Json = object`` escape hatch) keeps ``ty`` checking the
 # shapes that flow through the trusted evaluator.
 Json: TypeAlias = "None | bool | int | float | str | list[Json] | dict[str, Json]"
+
+
+def _producer_field_value(producer: Producer, field_name: str) -> object | None:
+    match field_name:
+        case "producer_id":
+            return producer.producer_id
+        case "producer_kind":
+            return producer.producer_kind
+        case "public_key":
+            return producer.public_key
+        case "metadata":
+            return producer.metadata
+        case _:
+            return None
+
+
+def _material_identity(material: ArtifactRef | SourceRef) -> str:
+    if type(material) is ArtifactRef:
+        return material.artifact_id
+    if type(material) is SourceRef:
+        return material.artifact_digest
+    raise TypeError(
+        f"attestation material must be ArtifactRef or SourceRef, got {type(material).__name__!r}"
+    )
 
 # Stable owner for malformed declarative arguments.  The evaluator is an
 # authority boundary: coercing an arbitrary JSON value (for example ``"false"``
@@ -184,7 +211,7 @@ class _EvalContext:
 
 def _expr_label(expr: PolicyExpr) -> str:
     """Human-readable label for a PolicyExpr, used in satisfied/unsatisfied clause lists."""
-    kind = expr.args.get("attestation_kind", "")
+    kind = expr.args.get("attestation_kind") or ""
     if kind:
         return f"{expr.op}:{kind}"
     return expr.op
@@ -281,7 +308,7 @@ def _filter_attestations(
             # Check producer fields
             if k.startswith("producer."):
                 field = k[len("producer."):]
-                actual = getattr(a.producer, field, None)
+                actual = _producer_field_value(a.producer, field)
                 if actual != v:
                     match = False
                     break
@@ -414,7 +441,7 @@ def _int_arg(args: Mapping[str, object], op: str, name: str) -> int:
 def _extract_path_value(a: ProvenanceAttestation, path: str) -> object:
     if path.startswith("producer."):
         field = path[len("producer."):]
-        return getattr(a.producer, field, None)
+        return _producer_field_value(a.producer, field)
     parts = path.split(".", 1)
     if len(parts) == 1:
         return a.payload.get(path)
@@ -548,7 +575,7 @@ def _eval_materials_match_dependencies(args: Mapping[str, object], ctx: _EvalCon
     attestations = _attestations_for_subject(ctx)
     for a in attestations:
         material_ids = frozenset(
-            m.artifact_id if hasattr(m, "artifact_id") else m.artifact_digest
+            _material_identity(m)
             for m in a.materials
         )
         if material_ids and not material_ids.issubset(dep_ids | {subject_id}):

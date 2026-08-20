@@ -30,7 +30,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 import re
-from typing import Callable, Collection, Dict, FrozenSet, Iterator, List, Literal, Mapping, Optional, Protocol, Sequence, Tuple, TYPE_CHECKING, TypeAlias, cast
+from typing import Literal, Protocol, TYPE_CHECKING, TypeAlias, cast
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode, LegalAddress
@@ -157,7 +158,7 @@ class DefaultLabelSortKey:
         return self._as_tuple() >= other_tuple
 
 
-def _match_label(node_label: Optional[str], target: str) -> bool:
+def _match_label(node_label: str | None, target: str) -> bool:
     """Match node label against target, normalizing both."""
     return _norm(node_label or "") == _norm(target)
 
@@ -177,7 +178,7 @@ def _norm(s: str) -> str:
     return _NON_ALNUM_RE.sub("", s).lower()
 
 
-def normalized_label_key(label: Optional[str]) -> str:
+def normalized_label_key(label: str | None) -> str:
     """Return the shared default normalized label key used by tree lookups."""
     return _norm(label or "")
 
@@ -213,7 +214,7 @@ _with_children = with_children
 
 
 @lru_cache(maxsize=16384)
-def _default_sort_key(label: Optional[str]) -> Tuple[int, str, int]:
+def _default_sort_key(label: str | None) -> tuple[int, str, int]:
     """Sort key for section labels: (number, letter_suffix, sub_number).
 
     Handles a few common label formats:
@@ -242,7 +243,7 @@ def _default_sort_key(label: Optional[str]) -> Tuple[int, str, int]:
     return (int(digits), "", 0) if digits else (-1, s, 0)
 
 
-def default_label_sort_key(label: Optional[str]) -> DefaultLabelSortKey:
+def default_label_sort_key(label: str | None) -> DefaultLabelSortKey:
     """Return the shared default structural-label sort key.
 
     This is the core default, not a jurisdiction-specific legal ordering rule.
@@ -251,11 +252,11 @@ def default_label_sort_key(label: Optional[str]) -> DefaultLabelSortKey:
     return DefaultLabelSortKey(*_default_sort_key(label))
 
 
-_ROMAN_GLYPHS: FrozenSet[str] = frozenset("ivxlcdm")
+_ROMAN_GLYPHS: frozenset[str] = frozenset("ivxlcdm")
 _LOWER_ALPHA_LABEL_RE = re.compile(r"^[a-z]*$")
 
 
-def _split_roman_suffix(normalized: str) -> Optional[Tuple[str, str]]:
+def _split_roman_suffix(normalized: str) -> tuple[str, str] | None:
     """Split a normalized label into (leading-roman-run, lowercase-letter-suffix).
 
     Consumes the maximal leading run of Roman glyphs, then requires the
@@ -277,7 +278,7 @@ def _split_roman_suffix(normalized: str) -> Optional[Tuple[str, str]]:
     return (normalized[:i], suffix)
 
 
-def _roman_run_ordinals(labels: Sequence[Optional[str]]) -> Optional[Dict[str, Tuple[int, str]]]:
+def _roman_run_ordinals(labels: Sequence[str | None]) -> dict[str, tuple[int, str]] | None:
     """Classify a sibling *run* of labels as a Roman-numeral sequence.
 
     ``_default_sort_key`` only ever sees one label at a time, so it cannot tell a
@@ -313,7 +314,7 @@ def _roman_run_ordinals(labels: Sequence[Optional[str]]) -> Optional[Dict[str, T
     if len(present) < 2:
         return None
     has_multichar_roman = False
-    mapping: Dict[str, Tuple[int, str]] = {}
+    mapping: dict[str, tuple[int, str]] = {}
     for n in present:
         split = _split_roman_suffix(n)
         if split is None:
@@ -331,9 +332,9 @@ def _roman_run_ordinals(labels: Sequence[Optional[str]]) -> Optional[Dict[str, T
 
 
 def _run_aware_sort_key_fn(
-    labels: Sequence[Optional[str]],
-    base_sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]],
-) -> Callable[[Optional[str]], Tuple[int, str, int]]:
+    labels: Sequence[str | None],
+    base_sort_key_fn: Callable[[str | None], tuple[int, str, int]],
+) -> Callable[[str | None], tuple[int, str, int]]:
     """Return a sort key fn specialised for a sibling run.
 
     When the run is a genuine Roman-numeral sequence (see ``_roman_run_ordinals``)
@@ -352,7 +353,7 @@ def _run_aware_sort_key_fn(
     if roman is None:
         return base_sort_key_fn
 
-    def _key(label: Optional[str]) -> Tuple[int, str, int]:
+    def _key(label: str | None) -> tuple[int, str, int]:
         if label is not None:
             entry = roman.get(_norm(label))
             if entry is not None:
@@ -367,12 +368,12 @@ def _insert_child_sorted(
     parent: IRNode,
     content: IRNode,
     sort_key_fn: Callable[
-        [Optional[str]], DefaultLabelSortKey | Tuple[int, str, int]
+        [str | None], DefaultLabelSortKey | tuple[int, str, int]
     ],
 ) -> IRNode:
     """Insert content among parent's children at sorted position."""
     target_key = sort_key_fn(content.label)
-    new_children: List[IRNode] = []
+    new_children: list[IRNode] = []
     inserted = False
     for child in parent.children:
         if not inserted and _kind_matches(child.kind, content.kind):
@@ -395,8 +396,8 @@ def hoist_trailing_into_container(
     tree: IRNode,
     container_kind: str,
     child_kind: str,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
-    skip_heading_prefixes: Optional[List[str]] = None,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
+    skip_heading_prefixes: list[str] | None = None,
 ) -> IRNode:
     """Move trailing child_kind nodes into the preceding container_kind.
 
@@ -419,10 +420,10 @@ def hoist_trailing_into_container(
     """
 
     def _process(node: IRNode) -> IRNode:
-        new_children: List[IRNode] = []
-        current_container: Optional[IRNode] = None
+        new_children: list[IRNode] = []
+        current_container: IRNode | None = None
         container_idx: int = -1
-        last_key: Optional[Tuple] = None
+        last_key: tuple | None = None
 
         for child in node.children:
             if _kind_matches(child.kind, container_kind):
@@ -499,12 +500,12 @@ def normalize_text(tree: IRNode) -> IRNode:
 
 PathStep: TypeAlias = TreePathStep
 Path: TypeAlias = TreePath  # ((kind, label), ...)
-type _NormalizedPathStep = Tuple[str, str]
-type _NormalizedPath = Tuple[_NormalizedPathStep, ...]
-LabelIndex = Dict[PathStep, List[Path]]
+type _NormalizedPathStep = tuple[str, str]
+type _NormalizedPath = tuple[_NormalizedPathStep, ...]
+LabelIndex = dict[PathStep, list[Path]]
 
-InvariantPathStep = Tuple[str, Optional[str]]
-InvariantPath = Tuple[InvariantPathStep, ...]
+InvariantPathStep = tuple[str, str | None]
+InvariantPath = tuple[InvariantPathStep, ...]
 TreeInvariantKind = Literal[
     "duplicate_label",
     "normalized_duplicate_label",
@@ -521,7 +522,7 @@ class TreeInvariantNode(Protocol):
     def kind(self) -> IRNodeKind | str: ...
 
     @property
-    def label(self) -> Optional[str]: ...
+    def label(self) -> str | None: ...
 
     @property
     def children(self) -> Sequence["TreeInvariantNode"]: ...
@@ -550,7 +551,7 @@ class MissingPathError(KeyError):
 
 def build_label_index(
     tree: IRNode,
-    indexed_kinds: Optional[FrozenSet[str]] = None,
+    indexed_kinds: frozenset[str] | None = None,
 ) -> LabelIndex:
     """Build label→paths index from a tree via single O(N) DFS.
 
@@ -576,8 +577,8 @@ def build_label_index(
 def build_provision_label_index(
     tree: IRNode,
     *,
-    indexed_kinds: FrozenSet[str] = frozenset({"part", "chapter", "section"}),
-    terminal_kinds: FrozenSet[str] = frozenset({"section"}),
+    indexed_kinds: frozenset[str] = frozenset({"part", "chapter", "section"}),
+    terminal_kinds: frozenset[str] = frozenset({"section"}),
 ) -> LabelIndex:
     """Build a sparse provision-container label index.
 
@@ -607,10 +608,10 @@ def find_all(
     tree: IRNode,
     kind: str,
     label: str,
-    scope_kind: Optional[str] = None,
-    scope_label: Optional[str] = None,
-    label_index: Optional[LabelIndex] = None,
-) -> List[Path]:
+    scope_kind: str | None = None,
+    scope_label: str | None = None,
+    label_index: LabelIndex | None = None,
+) -> list[Path]:
     """Return all matching paths for ``(kind, label)``.
 
     This is the ambiguity-preserving companion to ``find()``. Callers that
@@ -634,7 +635,7 @@ def find_all(
             ]
         return target_paths
 
-    matches: List[Path] = []
+    matches: list[Path] = []
 
     def _search(node: IRNode, prefix: Path) -> None:
         for child in node.children:
@@ -649,13 +650,13 @@ def find_all(
             scope_node = resolve(tree, scope_path)
             if scope_node is None:
                 continue
-            scoped_matches: List[Path] = []
+            scoped_matches: list[Path] = []
 
             def _search_scoped(
                 node: IRNode,
                 prefix: Path,
                 *,
-                matches_out: List[Path] = scoped_matches,
+                matches_out: list[Path] = scoped_matches,
             ) -> None:
                 for child in node.children:
                     child_path = prefix + ((_kind_str(child.kind), child.label or ""),)
@@ -675,10 +676,10 @@ def find_unique(
     tree: IRNode,
     kind: str,
     label: str,
-    scope_kind: Optional[str] = None,
-    scope_label: Optional[str] = None,
-    label_index: Optional[LabelIndex] = None,
-) -> Optional[Path]:
+    scope_kind: str | None = None,
+    scope_label: str | None = None,
+    label_index: LabelIndex | None = None,
+) -> Path | None:
     """Return the unique match or fail explicitly on ambiguity."""
     matches = find_all(
         tree,
@@ -704,7 +705,7 @@ def _resolve_from_path(
     path: _NormalizedPath,
     depth: int,
     path_len: int,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     kind, label_key = path[depth]
     leaf_depth = path_len - 1
     for child in tree.children:
@@ -718,7 +719,7 @@ def _resolve_from_path(
     return None
 
 
-def resolve(tree: IRNode, path: Sequence[PathStep]) -> Optional[IRNode]:
+def resolve(tree: IRNode, path: Sequence[PathStep]) -> IRNode | None:
     """Find the node at path, or None if not found.
 
     The input path is normalized to an immutable tuple path so callers may
@@ -747,7 +748,7 @@ def _resolve_from_path_ordinal(
     ordinals: Mapping[int, int],
     depth: int,
     path_len: int,
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Ordinal-aware analogue of :func:`_resolve_from_path`.
 
     ``ordinals`` maps a path-element index to a 1-indexed occurrence selector.
@@ -789,7 +790,7 @@ def resolve_with_ordinals(
     tree: IRNode,
     path: Sequence[PathStep],
     ordinals: Mapping[int, int],
-) -> Optional[IRNode]:
+) -> IRNode | None:
     """Resolve ``path`` selecting the Nth match at any depth named in ``ordinals``.
 
     ``ordinals`` maps a path-element index to a 1-indexed occurrence selector.
@@ -809,7 +810,7 @@ def resolve_with_ordinals(
     return _resolve_from_path_ordinal(tree, normalized_path, dict(ordinals), 0, len(normalized_path))
 
 
-def resolve_address(tree: IRNode, address: LegalAddress) -> Optional[IRNode]:
+def resolve_address(tree: IRNode, address: LegalAddress) -> IRNode | None:
     """Resolve a typed address, including its sparse duplicate-label ordinals."""
 
     if type(address) is not LegalAddress:
@@ -916,7 +917,7 @@ def insert_sorted_address_required(
     parent: LegalAddress,
     content: IRNode,
     sort_key_fn: Callable[
-        [Optional[str]], DefaultLabelSortKey | Tuple[int, str, int]
+        [str | None], DefaultLabelSortKey | tuple[int, str, int]
     ] = _default_sort_key,
 ) -> IRNode:
     """Insert below one exact ordinal-aware parent address."""
@@ -999,10 +1000,10 @@ def find(
     tree: IRNode,
     kind: str,
     label: str,
-    scope_kind: Optional[str] = None,
-    scope_label: Optional[str] = None,
-    label_index: Optional[LabelIndex] = None,
-) -> Optional[Path]:
+    scope_kind: str | None = None,
+    scope_label: str | None = None,
+    label_index: LabelIndex | None = None,
+) -> Path | None:
     """Find path to first node matching (kind, label) at any depth.
 
     If scope_kind/scope_label given, only search within that container
@@ -1033,7 +1034,7 @@ def find(
         return paths[0] if paths else None
 
     # Fallback: O(N) DFS when no index provided
-    def _search(node: IRNode, prefix: Path) -> Optional[Path]:
+    def _search(node: IRNode, prefix: Path) -> Path | None:
         for child in node.children:
             if _kind_matches(child.kind, kind) and _match_label(child.label, label):
                 return prefix + ((_kind_str(child.kind), child.label or ""),)
@@ -1333,7 +1334,7 @@ def insert_sorted(
     tree: IRNode,
     parent_path: Sequence[PathStep],
     content: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
 ) -> IRNode:
     """Return new tree with content inserted at sorted position among parent's children.
 
@@ -1366,7 +1367,7 @@ def insert_sorted_required(
     tree: IRNode,
     parent_path: Sequence[PathStep],
     content: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
 ) -> IRNode:
     """Insert under one parent path or fail explicitly when the parent is absent."""
     normalized_parent_path = _as_path(parent_path)
@@ -1461,8 +1462,8 @@ def receipt_from_diff(
     else:
         # Default and "replace": file every observed change as a replaced path.
         replaced = observed
-    pre_hashes: Dict[str, str] = {}
-    post_hashes: Dict[str, str] = {}
+    pre_hashes: dict[str, str] = {}
+    post_hashes: dict[str, str] = {}
     if compute_hashes:
         for path in observed:
             addr = receipt_address_string(path)
@@ -1559,7 +1560,7 @@ def insert_sorted_witnessed(
     tree: IRNode,
     parent_path: Sequence[PathStep],
     content: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
     *,
     op_id: str = "",
     helper: str = "tree_ops.insert_sorted_witnessed",
@@ -1649,7 +1650,7 @@ def move_at_witnessed(
     destination_parent_path: Sequence[PathStep],
     *,
     destination_label: str | None = None,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
     op_id: str = "",
     helper: str = "tree_ops.move_at_witnessed",
 ) -> WriteOutcome:
@@ -1821,7 +1822,7 @@ def insert_sorted_staged(
     tree: IRNode,
     parent_path: Sequence[PathStep],
     content: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
     *,
     op_id: str = "",
     helper: str = "tree_ops.insert_sorted_staged",
@@ -1932,18 +1933,18 @@ def strip_nodes(tree: IRNode, predicate: Callable[[IRNode], bool]) -> IRNode:
 
 
 # Container kinds at which structural same-kind+label deduplication is applied.
-_SECTION_DEDUP_CONTAINER_KINDS: FrozenSet[str] = frozenset(
+_SECTION_DEDUP_CONTAINER_KINDS: frozenset[str] = frozenset(
     {"body", "chapter", "part", "hcontainer", "section"}
 )
 # Node kinds for which label-based deduplication is meaningful (structural
 # provisions that carry a canonical label).
-_DEDUP_TARGET_KINDS: FrozenSet[str] = frozenset(
+_DEDUP_TARGET_KINDS: frozenset[str] = frozenset(
     {"section", "chapter", "part", "subsection"}
 )
 # Node kinds whose labeled siblings should be kept in sort order.
 # Matches the set checked by check_invariants() so resort_children fixes
 # exactly the violations that check would report.
-_SORT_TARGET_KINDS: FrozenSet[str] = frozenset(
+_SORT_TARGET_KINDS: frozenset[str] = frozenset(
     {
         "section",
         "chapter",
@@ -2040,7 +2041,7 @@ class UnprovedDuplicateLabelDedupError(RuntimeError):
 
 def resort_children(
     tree: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
 ) -> IRNode:
     """Recursively sort labeled children of sortable kinds into correct order.
 
@@ -2058,7 +2059,7 @@ def resort_children(
 
     def _resort_node(node: IRNode) -> IRNode:
         # Recurse first (bottom-up so inner violations are fixed before outer).
-        processed: List[IRNode] = []
+        processed: list[IRNode] = []
         any_changed = False
         for child in node.children:
             new_child = _resort_node(child)
@@ -2069,14 +2070,14 @@ def resort_children(
         # For each sortable kind, collect the positions and nodes of labeled
         # children, sort them by label key, then re-inject in those positions.
         # Positions of all other children stay unchanged.
-        by_kind: Dict[str, List[Tuple[int, IRNode]]] = {}
+        by_kind: dict[str, list[tuple[int, IRNode]]] = {}
         for i, child in enumerate(processed):
             ck = _kind_str(child.kind)
             if ck in _SORT_TARGET_KINDS and child.label:
                 by_kind.setdefault(ck, []).append((i, child))
 
         # Build the replacement map: original_index -> replacement node.
-        replacement: Dict[int, IRNode] = {}
+        replacement: dict[int, IRNode] = {}
         for ck, entries in by_kind.items():
             indices = [idx for idx, _ in entries]
             nodes = [n for _, n in entries]
@@ -2093,7 +2094,7 @@ def resort_children(
         if not any_changed:
             return node
 
-        new_children: List[IRNode] = [replacement.get(i, c) for i, c in enumerate(processed)]
+        new_children: list[IRNode] = [replacement.get(i, c) for i, c in enumerate(processed)]
         return _with_children(node, new_children)
 
     return _resort_node(tree)
@@ -2108,10 +2109,10 @@ def find_family(
     tree: IRNode,
     kind: str,
     label: str,
-    scope_kind: Optional[str] = None,
-    scope_label: Optional[str] = None,
-    label_index: Optional[LabelIndex] = None,
-) -> Optional[Path]:
+    scope_kind: str | None = None,
+    scope_label: str | None = None,
+    label_index: LabelIndex | None = None,
+) -> Path | None:
     """Find the 'family base' for a suffixed label.
 
     E.g., for label '5a', finds the node with label '5'.
@@ -2133,7 +2134,7 @@ def replace_or_insert(
     tree: IRNode,
     path: Sequence[PathStep],
     content: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
 ) -> IRNode:
     """Replace node at path if it exists, otherwise insert at sorted position."""
     path = _as_path(path)
@@ -2340,15 +2341,15 @@ class TreeInvariantViolation:
 
     kind: TreeInvariantKind
     path: InvariantPath
-    parent_kind: Optional[str] = None
-    child_kind: Optional[str] = None
-    label: Optional[str] = None
-    normalized_label: Optional[str] = None
-    count: Optional[int] = None
-    previous_label: Optional[str] = None
-    next_label: Optional[str] = None
-    container_kind: Optional[str] = None
-    container_label: Optional[str] = None
+    parent_kind: str | None = None
+    child_kind: str | None = None
+    label: str | None = None
+    normalized_label: str | None = None
+    count: int | None = None
+    previous_label: str | None = None
+    next_label: str | None = None
+    container_kind: str | None = None
+    container_label: str | None = None
 
     @property
     def path_text(self) -> str:
@@ -2393,22 +2394,22 @@ class TreeInvariantViolation:
 def _iter_duplicate_order_tree_invariant_violations(
     tree: TreeInvariantNode,
     *,
-    sort_key: Callable[[Optional[str]], Tuple[int, str, int]],
+    sort_key: Callable[[str | None], tuple[int, str, int]],
     root_path: InvariantPath,
 ) -> Iterator[TreeInvariantViolation]:
     """Specialized traversal for callers that only consume duplicate/order records."""
 
     def _check(node: TreeInvariantNode, path: InvariantPath) -> Iterator[TreeInvariantViolation]:
-        child_entries: list[tuple[TreeInvariantNode, str, Optional[str]]] = []
-        seen: Dict[Tuple[str, str], int] = {}
-        by_kind: Dict[str, List[str]] = {}
+        child_entries: list[tuple[TreeInvariantNode, str, str | None]] = []
+        seen: dict[tuple[str, str], int] = {}
+        by_kind: dict[str, list[str]] = {}
         for child in node.children:
             child_kind = _kind_str(child.kind)
             child_label = child.label
             child_entries.append((child, child_kind, child_label))
             if child_label:
                 seen_key = (child_kind, child_label)
-                seen[seen_key] = seen.get(seen_key, 0) + 1
+                seen[seen_key] = (seen[seen_key] if seen_key in seen else 0) + 1
                 by_kind.setdefault(child_kind, []).append(child_label)
         for (kind, label), count in seen.items():
             if count > 1:
@@ -2444,9 +2445,9 @@ def _iter_duplicate_order_tree_invariant_violations(
 def iter_tree_invariant_violations(
     tree: TreeInvariantNode,
     *,
-    sort_key: Optional[Callable[[Optional[str]], Tuple[int, str, int]]] = None,
-    families: Optional[Collection[TreeInvariantKind]] = None,
-    root_path: Optional[InvariantPath] = None,
+    sort_key: Callable[[str | None], tuple[int, str, int]] | None = None,
+    families: Collection[TreeInvariantKind] | None = None,
+    root_path: InvariantPath | None = None,
 ) -> Iterator[TreeInvariantViolation]:
     """Yield typed tree invariant violations.
 
@@ -2484,7 +2485,7 @@ def iter_tree_invariant_violations(
         # Resolve kind_str once per child rather than 4-5 times per visit; the
         # ``kind_str`` helper's ``isinstance`` + ``.value`` lookup was the
         # single largest idle cost on the UK replay hot path.
-        child_entries: list[tuple[TreeInvariantNode, str, Optional[str]]] = [
+        child_entries: list[tuple[TreeInvariantNode, str, str | None]] = [
             (child, _kind_str(child.kind), child.label) for child in node.children
         ]
 
@@ -2493,8 +2494,8 @@ def iter_tree_invariant_violations(
         # This is the common UK replay selection (duplicate + sort + structural
         # fidelity), and the maps are local to this immutable scan: no finding
         # is cached or dropped by the optimization.
-        seen: Dict[Tuple[str, str], int] | None = None
-        by_kind: Dict[str, List[str]] | None = None
+        seen: dict[tuple[str, str], int] | None = None
+        by_kind: dict[str, list[str]] | None = None
         if wants_duplicate or wants_sort_order:
             seen = {} if wants_duplicate else None
             by_kind = {} if wants_sort_order else None
@@ -2503,7 +2504,7 @@ def iter_tree_invariant_violations(
                     continue
                 if seen is not None:
                     key = (child_kind, child_label)
-                    seen[key] = seen.get(key, 0) + 1
+                    seen[key] = (seen[key] if key in seen else 0) + 1
                 if by_kind is not None:
                     by_kind.setdefault(child_kind, []).append(child_label)
 
@@ -2519,7 +2520,7 @@ def iter_tree_invariant_violations(
                     )
 
         if wants_normalized_duplicate:
-            norm_seen: Dict[Tuple[str, str], str] = {}
+            norm_seen: dict[tuple[str, str], str] = {}
             for _child, child_kind, child_label in child_entries:
                 if child_label is not None:
                     normalized_label = _norm(child_label)
@@ -2581,8 +2582,8 @@ def iter_tree_invariant_violations(
             # prefix/suffix nearest-lower-rank scan is equivalent: for each
             # child, preserve the last earlier lower-rank container, or the
             # first later lower-rank container when no earlier one exists.
-            previous_by_rank: list[tuple[int, str, Optional[str], int] | None] = [None, None, None]
-            previous_by_position: list[tuple[int, str, Optional[str]] | None] = []
+            previous_by_rank: list[tuple[int, str, str | None, int] | None] = [None, None, None]
+            previous_by_position: list[tuple[int, str, str | None] | None] = []
             for entry in ranked_children:
                 _child_index, _child_kind, _child_label, child_rank = entry
                 if child_rank == 0:
@@ -2605,8 +2606,8 @@ def iter_tree_invariant_violations(
                 )
                 previous_by_rank[child_rank] = entry
 
-            following_by_rank: list[tuple[int, str, Optional[str], int] | None] = [None, None, None]
-            following_by_position: list[tuple[int, str, Optional[str]] | None] = [
+            following_by_rank: list[tuple[int, str, str | None, int] | None] = [None, None, None]
+            following_by_position: list[tuple[int, str, str | None] | None] = [
                 None
             ] * len(ranked_children)
             for position in range(len(ranked_children) - 1, -1, -1):
@@ -2662,8 +2663,8 @@ def iter_tree_invariant_violations(
 def check_invariants(
     tree: IRNode,
     *,
-    sort_key: Optional[Callable[[Optional[str]], Tuple[int, str, int]]] = None,
-) -> List[str]:
+    sort_key: Callable[[str | None], tuple[int, str, int]] | None = None,
+) -> list[str]:
     """Check tree invariants, returning list of violation descriptions.
 
     Invariants:
@@ -2685,14 +2686,14 @@ def find_text_duplication_warnings(
     min_token_run: int = 12,
     min_char_run: int = 80,
     excerpt_chars: int = 160,
-) -> List[Dict[str, object]]:
+) -> list[dict[str, object]]:
     """Return heuristic warnings for large duplicated text tracts.
 
     These are lint-style warnings, not hard structural invariants. The goal is
     to catch suspicious exact duplicates or large shared tails/heads across
     sibling labeled provisions, which often signals a replay/apply bug.
     """
-    warnings: List[Dict[str, object]] = []
+    warnings: list[dict[str, object]] = []
     skip_hcontainer_names = {"attachments", "signatures", "conclusions", "omission"}
 
     def _substantive_text(node: IRNode) -> str:
@@ -2700,7 +2701,7 @@ def find_text_duplication_warnings(
             return ""
         if node.kind == IRNodeKind.HCONTAINER and str(node.attrs.get("name") or "") in skip_hcontainer_names:
             return ""
-        parts: List[str] = []
+        parts: list[str] = []
         if node.text:
             parts.append(node.text)
         for child in node.children:
@@ -2709,10 +2710,10 @@ def find_text_duplication_warnings(
                 parts.append(child_text)
         return " ".join(part.strip() for part in parts if part and part.strip()).strip()
 
-    def _tokens(text: str) -> List[str]:
+    def _tokens(text: str) -> list[str]:
         return [tok.lower() for tok in _TEXT_LINT_TOKEN_RE.findall(text)]
 
-    def _shared_prefix_len(lhs: List[str], rhs: List[str]) -> int:
+    def _shared_prefix_len(lhs: list[str], rhs: list[str]) -> int:
         n = 0
         for left, right in zip(lhs, rhs, strict=False):
             if left != right:
@@ -2720,7 +2721,7 @@ def find_text_duplication_warnings(
             n += 1
         return n
 
-    def _shared_suffix_len(lhs: List[str], rhs: List[str]) -> int:
+    def _shared_suffix_len(lhs: list[str], rhs: list[str]) -> int:
         n = 0
         for left, right in zip(reversed(lhs), reversed(rhs), strict=False):
             if left != right:
@@ -2728,12 +2729,12 @@ def find_text_duplication_warnings(
             n += 1
         return n
 
-    def _excerpt(tokens: List[str]) -> str:
+    def _excerpt(tokens: list[str]) -> str:
         return " ".join(tokens)[:excerpt_chars]
 
     def _walk(node: IRNode, path: str) -> None:
         labeled_children = [child for child in node.children if child.label]
-        enriched: List[Tuple[IRNode, str, List[str]]] = []
+        enriched: list[tuple[IRNode, str, list[str]]] = []
         for child in labeled_children:
             text = _substantive_text(child)
             if len(text) < min_char_run:
@@ -2813,7 +2814,7 @@ def find_text_duplication_warnings(
 
 def _node_intro_text(node: IRNode) -> str:
     """Return visible intro/content text from one IR node."""
-    parts: List[str] = []
+    parts: list[str] = []
     if node.text and node.text.strip():
         parts.append(node.text.strip())
     for child in node.children:
@@ -2825,7 +2826,7 @@ def _node_intro_text(node: IRNode) -> str:
 def _has_definition_list_introducer(
     parent: IRNode,
     *,
-    definition_introducer_predicate: Optional[Callable[[IRNode], bool]] = None,
+    definition_introducer_predicate: Callable[[IRNode], bool] | None = None,
 ) -> bool:
     """Return True when a subsection-style parent opens a definitions list.
 
@@ -2903,7 +2904,7 @@ def _fs_ordinal(label: str, family: str) -> int:
         roman_map = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
         result, prev = 0, 0
         for ch in reversed(s.lower()):
-            val = roman_map.get(ch, 0)
+            val = roman_map.get(ch) or 0
             result += val if val >= prev else -val
             prev = val
         return result
@@ -2914,8 +2915,8 @@ def find_flattened_sublist_warnings(
     tree: IRNode,
     *,
     min_children: int = 4,
-    definition_introducer_predicate: Optional[Callable[[IRNode], bool]] = None,
-) -> List[Dict[str, object]]:
+    definition_introducer_predicate: Callable[[IRNode], bool] | None = None,
+) -> list[dict[str, object]]:
     """Return heuristic warnings for flattened sublist families.
 
     Detects when same-kind labeled siblings contain label sequences suggesting
@@ -2953,7 +2954,7 @@ def find_flattened_sublist_warnings(
     and get the suffix-colon-only default (AGENTS.md §2.3 — core does not
     interpret frontend-local values).
     """
-    warnings: List[Dict[str, object]] = []
+    warnings: list[dict[str, object]] = []
 
     def _walk(node: IRNode, path: str) -> None:
         skip_mixed_family_lint = _has_definition_list_introducer(
@@ -2962,7 +2963,7 @@ def find_flattened_sublist_warnings(
         )
 
         # Group labeled children by kind (preserving order)
-        by_kind: Dict[str, List[str]] = {}
+        by_kind: dict[str, list[str]] = {}
         for child in node.children:
             if child.label:
                 k = _kind_str(child.kind)
@@ -2979,7 +2980,7 @@ def find_flattened_sublist_warnings(
 
             # --- Pattern 1: family interleaving ---
             # Collapse consecutive same-family labels into runs.
-            runs: List[str] = []
+            runs: list[str] = []
             prev_f: str | None = None
             for f in families:
                 if f != prev_f:
@@ -3104,7 +3105,7 @@ def _roman_ordinal(label: str) -> int:
     roman_map = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
     result, previous = 0, 0
     for char in reversed(label.lower()):
-        value = roman_map.get(char, 0)
+        value = roman_map.get(char) or 0
         if value == 0:
             return 0
         result += value if value >= previous else -value
@@ -3180,7 +3181,7 @@ def find_label_sequence_gap_warnings(
     tree: IRNode,
     *,
     max_missing_labels: int = 12,
-) -> List[Dict[str, object]]:
+) -> list[dict[str, object]]:
     """Return warnings for suspicious gaps in same-kind sibling label sequences.
 
     This is a lint, not a hard invariant.  It catches shapes like a local list
@@ -3189,7 +3190,7 @@ def find_label_sequence_gap_warnings(
     count as occupied labels, so a repealed slot represented in the tree does
     not trigger a gap warning.
     """
-    warnings: List[Dict[str, object]] = []
+    warnings: list[dict[str, object]] = []
 
     def _gap_summary(
         family: str,
@@ -3243,8 +3244,8 @@ def find_label_sequence_gap_warnings(
         return missing_count, sample
 
     def _walk(node: IRNode, path: str) -> None:
-        by_kind: Dict[str, List[tuple[IRNode, str, str, int]]] = {}
-        tombstone_labels_by_kind: Dict[str, List[str]] = {}
+        by_kind: dict[str, list[tuple[IRNode, str, str, int]]] = {}
+        tombstone_labels_by_kind: dict[str, list[str]] = {}
         for child in node.children:
             if not child.label:
                 continue

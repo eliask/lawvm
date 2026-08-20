@@ -17,7 +17,7 @@ Prompt-injection defense (adversary #1 / §14):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Protocol, Tuple, final
+from typing import Protocol, final
 
 from lawvm.core.manual_claims.primitive import ExtractionFrontierRow, GapDiscoveryRow
 
@@ -72,8 +72,8 @@ class QuotedSource:
     """
 
     artifact_kind: str
-    statute_id: Optional[str]
-    he_id: Optional[str]
+    statute_id: str | None
+    he_id: str | None
     cited_span_bytes: bytes
     """Raw bytes of the cited source span."""
     cited_span_hash: str
@@ -85,8 +85,8 @@ class ClaimSchema:
     """Per-kind output schema description passed to the backend."""
 
     claim_kind: str
-    required_value_fields: Tuple[str, ...]
-    json_schema_dict: Optional[dict[str, object]]
+    required_value_fields: tuple[str, ...]
+    json_schema_dict: dict[str, object] | None
     natural_language_description: str
 
 
@@ -99,14 +99,14 @@ class ProposedClaim:
     """
 
     claim_kind: str
-    target: Tuple[Tuple[str, object], ...]
-    value: Tuple[Tuple[str, object], ...]
-    cited_source_span: Tuple[int, int]
+    target: tuple[tuple[str, object], ...]
+    value: tuple[tuple[str, object], ...]
+    cited_source_span: tuple[int, int]
     cited_source_hash: str
     rationale: str
     producer_model_id: str
     raw_response: str
-    parse_error: Optional[str]
+    parse_error: str | None
     """Non-None if the backend could not parse a structured response."""
 
 
@@ -137,10 +137,10 @@ class MockProposalBackend:
                            existence tests).  When None, defaults to '1234/2020'.
     """
 
-    canned_claim: Optional["ProposedClaim"] = None
-    canned_parse_error: Optional[str] = None
-    inject_bad_statute_id: Optional[str] = None
-    canned_resolved_id: Optional[str] = None
+    canned_claim: "ProposedClaim" | None = None
+    canned_parse_error: str | None = None
+    inject_bad_statute_id: str | None = None
+    canned_resolved_id: str | None = None
 
     def propose(
         self,

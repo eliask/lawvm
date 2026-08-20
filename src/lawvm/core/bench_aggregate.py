@@ -15,7 +15,8 @@ import csv
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence, final
+from typing import final
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.bench_contract import (
     BenchStatus,

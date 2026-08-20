@@ -399,18 +399,14 @@ class PinnedCheckpoint:
     def __post_init__(self) -> None:
         object.__setattr__(self, "work_id", _normalize_required(self.work_id, "work_id"))
         object.__setattr__(self, "as_of", _normalize_required(self.as_of, "as_of"))
-        object.__setattr__(
-            self,
-            "before_state_root",
+        object.__setattr__(self, "before_state_root",
             _require_hash(self.before_state_root, "before_state_root"),
         )
         if not isinstance(self.node_count, int) or isinstance(self.node_count, bool):
             raise TypeError("node_count must be an int")
         if self.node_count < 0:
             raise ValueError("node_count must be non-negative")
-        object.__setattr__(
-            self,
-            "checkpoint_leaf_hash",
+        object.__setattr__(self, "checkpoint_leaf_hash",
             leaf_hash(_DOMAIN_PINNED_CHECKPOINT, self._identity_body()),
         )
 
@@ -563,14 +559,10 @@ class PinnedStateCheckpointV2:
         object.__setattr__(self, "parent_checkpoint_id", parent)
         object.__setattr__(self, "work_id", _exact_required(work_id, "work_id"))
         object.__setattr__(self, "branch_id", _exact_required(branch_id, "branch_id"))
-        object.__setattr__(
-            self,
-            "account_version_ref",
+        object.__setattr__(self, "account_version_ref",
             owned_account_ref,
         )
-        object.__setattr__(
-            self,
-            "scope_query_ref",
+        object.__setattr__(self, "scope_query_ref",
             owned_scope_ref,
         )
         object.__setattr__(self, "as_of", _exact_date(as_of, "as_of"))
@@ -784,19 +776,17 @@ class TransitionContextDescriptor:
             raise TypeError("checkpoint must be a PinnedCheckpoint")
         if not isinstance(self.temporal_selection_profile, SelectionProfile):
             raise TypeError("temporal_selection_profile must be a SelectionProfile")
-        for field_name in (
-            "deterministic_runner_id",
-            "apply_code_id",
-            "policy_id",
-            "profile_id",
-            "checker_id",
-        ):
-            object.__setattr__(
-                self, field_name, _normalize_required(getattr(self, field_name), field_name)
-            )
-        object.__setattr__(
-            self,
-            "policy_profile_fingerprint",
+        object.__setattr__(self, 'deterministic_runner_id', _normalize_required(self.deterministic_runner_id, 'deterministic_runner_id')
+        )
+        object.__setattr__(self, 'apply_code_id', _normalize_required(self.apply_code_id, 'apply_code_id')
+        )
+        object.__setattr__(self, 'policy_id', _normalize_required(self.policy_id, 'policy_id')
+        )
+        object.__setattr__(self, 'profile_id', _normalize_required(self.profile_id, 'profile_id')
+        )
+        object.__setattr__(self, 'checker_id', _normalize_required(self.checker_id, 'checker_id')
+        )
+        object.__setattr__(self, "policy_profile_fingerprint",
             _require_hash(self.policy_profile_fingerprint, "policy_profile_fingerprint"),
         )
         schema_ids = tuple(
@@ -813,19 +803,13 @@ class TransitionContextDescriptor:
         # ("dependency_heads" vs "revocation_heads"), so a policy dependency and a
         # revocation-ledger head that happen to share a dependency_id do not
         # collide under one root; each tuple is independently sorted + dedup'd.
-        object.__setattr__(
-            self,
-            "dependency_heads",
+        object.__setattr__(self, "dependency_heads",
             _normalize_dependencies(self.dependency_heads, "dependency_heads"),
         )
-        object.__setattr__(
-            self,
-            "revocation_heads",
+        object.__setattr__(self, "revocation_heads",
             _normalize_dependencies(self.revocation_heads, "revocation_heads"),
         )
-        object.__setattr__(
-            self,
-            "transition_context_root",
+        object.__setattr__(self, "transition_context_root",
             leaf_hash(_DOMAIN_TRANSITION_CONTEXT, self._identity_body()),
         )
 
@@ -1077,21 +1061,18 @@ class TransitionContextDescriptorV2:
         owned = capture_boundary.capture(stable_inputs)
 
         object.__setattr__(self, "checkpoint", owned.checkpoint)
-        object.__setattr__(
-            self, "deterministic_runner_ref", owned.deterministic_runner_ref
+        object.__setattr__(self, "deterministic_runner_ref", owned.deterministic_runner_ref
         )
         object.__setattr__(self, "apply_code_ref", owned.apply_code_ref)
         object.__setattr__(self, "schema_refs", owned.schema_refs)
         object.__setattr__(self, "policy_ref", owned.policy_ref)
         object.__setattr__(self, "profile_id", owned.temporal_selection_profile.profile_id)
-        object.__setattr__(
-            self, "policy_profile_fingerprint", owned.policy_profile_fingerprint
+        object.__setattr__(self, "policy_profile_fingerprint", owned.policy_profile_fingerprint
         )
         object.__setattr__(self, "checker_ref", owned.checker_ref)
         object.__setattr__(self, "_semantic_registry", owned.semantic_registry)
         object.__setattr__(self, "_capture_boundary", capture_boundary)
-        object.__setattr__(
-            self, "temporal_selection_profile", owned.temporal_selection_profile
+        object.__setattr__(self, "temporal_selection_profile", owned.temporal_selection_profile
         )
         object.__setattr__(self, "dependency_heads", owned.dependency_heads)
         object.__setattr__(self, "revocation_heads", owned.revocation_heads)

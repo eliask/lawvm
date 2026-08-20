@@ -186,9 +186,7 @@ class DependencyHead:
             DependencyStatus,
             "dependency_status",
         )
-        object.__setattr__(
-            self,
-            "dependency_id",
+        object.__setattr__(self, "dependency_id",
             _normalize_required(self.dependency_id, "dependency_id"),
         )
         object.__setattr__(self, "head_hash", _require_hash(self.head_hash, "head_hash"))
@@ -250,9 +248,7 @@ class PromotionResidual:
         if detail_hash:
             detail_hash = _require_hash(detail_hash, "detail_hash")
         object.__setattr__(self, "detail_hash", detail_hash)
-        object.__setattr__(
-            self,
-            "residual_id",
+        object.__setattr__(self, "residual_id",
             content_address(_DOMAIN_PROMOTION_RESIDUAL, self._identity_body()),
         )
 
@@ -302,28 +298,22 @@ class PromotionResidualDisposition:
             ResidualDispositionStatus,
             "disposition_status",
         )
-        object.__setattr__(
-            self,
-            "original_residual_id",
+        object.__setattr__(self, "original_residual_id",
             _require_hash(
                 self.original_residual_id,
                 "original_residual_id",
             ),
         )
-        for field_name in ("residual_code", "disposition_rule_id"):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalize_required(getattr(self, field_name), field_name),
-            )
-        object.__setattr__(
-            self,
-            "proof_root",
+        object.__setattr__(self, 'residual_code',
+            _normalize_required(self.residual_code, 'residual_code'),
+        )
+        object.__setattr__(self, 'disposition_rule_id',
+            _normalize_required(self.disposition_rule_id, 'disposition_rule_id'),
+        )
+        object.__setattr__(self, "proof_root",
             _require_hash(self.proof_root, "proof_root"),
         )
-        object.__setattr__(
-            self,
-            "disposition_id",
+        object.__setattr__(self, "disposition_id",
             content_address(
                 _DOMAIN_PROMOTION_RESIDUAL_DISPOSITION,
                 self._identity_body(),

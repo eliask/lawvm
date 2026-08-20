@@ -302,7 +302,7 @@ class SourceWitnessSet:
         aggregated: list[PromotionResidual] = list(self.residuals)
         caller_counts: dict[str, int] = {}
         for residual in self.residuals:
-            caller_counts[residual.residual_id] = caller_counts.get(residual.residual_id, 0) + 1
+            caller_counts[residual.residual_id] = (caller_counts[residual.residual_id] if residual.residual_id in caller_counts else 0) + 1
         for residual_id, occurrence_count in sorted(caller_counts.items()):
             if occurrence_count < 2:
                 continue
@@ -326,7 +326,7 @@ class SourceWitnessSet:
         occurrence_counts: dict[str, int] = {}
         for record in self.records:
             unit_id = record.source_unit.source_unit_id
-            occurrence_counts[unit_id] = occurrence_counts.get(unit_id, 0) + 1
+            occurrence_counts[unit_id] = (occurrence_counts[unit_id] if unit_id in occurrence_counts else 0) + 1
         for unit_id, occurrence_count in sorted(occurrence_counts.items()):
             if occurrence_count < 2:
                 continue

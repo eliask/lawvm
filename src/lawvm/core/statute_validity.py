@@ -27,7 +27,8 @@ import json
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Optional, Sequence, Tuple
+from typing import Literal
+from collections.abc import Sequence
 
 from lawvm.core.ir import LegalAddress
 
@@ -105,7 +106,7 @@ class FixedTermValidityProof:
     """
 
     source_text: str
-    source_span: Optional[Tuple[int, int]]
+    source_span: tuple[int, int] | None
     source_hash: str
     rule_id: str
     valid_until: str
@@ -114,11 +115,11 @@ class FixedTermValidityProof:
     bound_kind: BoundKind = "stated_expiry"
     earlier_termination_possible: bool = False
     epistemic_status: EpistemicStatus = "grammar_fact"
-    arithmetic_authority: Optional[str] = None
-    authority_scope_caveat: Optional[str] = None
-    commencement_date: Optional[str] = None
-    commencement_source_kind: Optional[str] = None
-    duration_spec: Optional[str] = None
+    arithmetic_authority: str | None = None
+    authority_scope_caveat: str | None = None
+    commencement_date: str | None = None
+    commencement_source_kind: str | None = None
+    duration_spec: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,26 +135,26 @@ class StatuteValidityBound:
     statute_id: str
     scope: ValidityScope
     effective: str
-    enacted: Optional[str]
+    enacted: str | None
     valid_until: str
     expires_on: str
     source_provision: LegalAddress
     source_version_id: str
     source_hash: str
-    source_span: Optional[Tuple[int, int]]
+    source_span: tuple[int, int] | None
     rule_id: str
     source_text: str
     source_sequence: int = 0
     bound_kind: BoundKind = "stated_expiry"
     # Source phrase family behind an upper_cap classification (e.g.
     # "toistaiseksi_ei_kauemmin_kuin"); None for plain stated expiry.
-    source_phrase_kind: Optional[str] = None
+    source_phrase_kind: str | None = None
     earlier_termination_possible: bool = False
     # Anaphoric date resolution provenance ("sanotun vuoden loppuun"): the
     # same-sentence antecedent expression that supplied the year, and its span
     # in the normalised source text. None for non-anaphoric grammar families.
-    antecedent_text: Optional[str] = None
-    antecedent_span: Optional[Tuple[int, int]] = None
+    antecedent_text: str | None = None
+    antecedent_span: tuple[int, int] | None = None
     # Epistemic provenance: how the validity end was established (grammar
     # fact / computed under a pinned authority / narrow inference). Computed
     # and inferred bounds must never masquerade as grammar facts.
@@ -163,11 +164,11 @@ class StatuteValidityBound:
     # commencement the period runs from, where that commencement was read
     # ("same_sentence" / "same_statute_commencement_clause"), and the period
     # ("P2Y", "P12M").
-    arithmetic_authority: Optional[str] = None
-    authority_scope_caveat: Optional[str] = None
-    commencement_date: Optional[str] = None
-    commencement_source_kind: Optional[str] = None
-    duration_spec: Optional[str] = None
+    arithmetic_authority: str | None = None
+    authority_scope_caveat: str | None = None
+    commencement_date: str | None = None
+    commencement_source_kind: str | None = None
+    duration_spec: str | None = None
 
     def __post_init__(self) -> None:
         if not self.statute_id:
@@ -279,11 +280,11 @@ def _eligible_prevalidated(
 
 
 def governing_bound(
-    bounds: Tuple[StatuteValidityBound, ...] | list[StatuteValidityBound],
+    bounds: tuple[StatuteValidityBound, ...] | list[StatuteValidityBound],
     *,
     as_of: str,
     query_type: str = "governing",
-) -> Optional[StatuteValidityBound]:
+) -> StatuteValidityBound | None:
     """Return the bound that governs at ``as_of``: the latest eligible one.
 
     Latest is ranked by ``(effective, source_sequence)``; ties on both are
@@ -305,7 +306,7 @@ def governing_bound(
 
 
 def ambiguous_bounds(
-    bounds: Tuple[StatuteValidityBound, ...] | list[StatuteValidityBound],
+    bounds: tuple[StatuteValidityBound, ...] | list[StatuteValidityBound],
 ) -> bool:
     """True when two distinct whole-law bounds share an effective date but state
     different validity ends — an unresolved conflict the seam must block on."""
@@ -328,7 +329,7 @@ def is_expired_at(bound: StatuteValidityBound, as_of: str) -> bool:
 
 
 def late_extension_gap(
-    bounds: Tuple[StatuteValidityBound, ...] | list[StatuteValidityBound],
+    bounds: tuple[StatuteValidityBound, ...] | list[StatuteValidityBound],
     governing: StatuteValidityBound,
 ) -> bool:
     """True when ``governing`` took effect only after an earlier bound's term had

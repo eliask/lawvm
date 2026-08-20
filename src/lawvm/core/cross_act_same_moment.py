@@ -124,7 +124,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence as AbcSequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, TypeVar
+from typing import Any, NamedTuple, TypeVar
+from collections.abc import Callable, Mapping, Sequence
+
+from enum import Enum
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
@@ -411,7 +414,7 @@ def _action_value(op: LegalOperation) -> str:
     action = op.action
     if isinstance(action, StructuralAction):
         return legacy_text_action_value(op)
-    if hasattr(action, "value"):
+    if isinstance(action, Enum):
         return str(action.value or "")
     return str(action or "")
 
@@ -429,7 +432,7 @@ def _op_effective_date(op: LegalOperation) -> str:
     """
     if op.source is None:
         return ""
-    return str(getattr(op.source, "effective", "") or "")
+    return str(op.source.effective or "")
 
 
 def _op_affecting_act_id(op: LegalOperation) -> str:
@@ -441,7 +444,7 @@ def _op_affecting_act_id(op: LegalOperation) -> str:
     """
     if op.source is None:
         return ""
-    return str(getattr(op.source, "statute_id", "") or "")
+    return str(op.source.statute_id or "")
 
 
 def _op_affected_target(op: LegalOperation) -> str:
@@ -456,7 +459,7 @@ def _op_affected_target(op: LegalOperation) -> str:
     """
     if op.target is None:
         return ""
-    path = getattr(op.target, "path", ())
+    path = op.target.path
     if not path:
         return ""
     return str(path)
@@ -611,7 +614,7 @@ def _detect_same_moment_conflict_groups(
     ops: AbcSequence[LegalOperation],
     *,
     incompatible_payload_predicate: Callable[[LegalOperation, LegalOperation], bool],
-    effective_date_of: Optional[Callable[[LegalOperation], str]] = None,
+    effective_date_of: Callable[[LegalOperation], str] | None = None,
 ) -> dict[_SameMomentTargetKey, list[tuple[LegalOperation, LegalOperation]]]:
     """Detect same-moment cross-act conflict groups (op shape).
 
@@ -644,9 +647,9 @@ def _detect_same_moment_conflict_groups(
 def detected_same_moment_conflicts_from_ops(
     ops: AbcSequence[LegalOperation],
     *,
-    incompatible_payload_predicate: Optional[Callable[[LegalOperation, LegalOperation], bool]] = None,
-    fragment_action_allowlist: Optional[frozenset[StructuralAction]] = None,
-    effective_date_of: Optional[Callable[[LegalOperation], str]] = None,
+    incompatible_payload_predicate: Callable[[LegalOperation, LegalOperation], bool] | None = None,
+    fragment_action_allowlist: frozenset[StructuralAction] | None = None,
+    effective_date_of: Callable[[LegalOperation], str] | None = None,
 ) -> list[DetectedSameMomentConflict]:
     """Return ``DetectedSameMomentConflict`` carriers for a set of ops.
 
@@ -1035,9 +1038,9 @@ def _validated_same_moment_precedence_winners(
     *,
     finder_kind_prefix: str,
     precedence_claims: Sequence[SameMomentPrecedenceClaim],
-    incompatible_payload_predicate: Optional[Callable[[LegalOperation, LegalOperation], bool]],
-    fragment_action_allowlist: Optional[frozenset[StructuralAction]],
-    effective_date_of: Optional[Callable[[LegalOperation], str]] = None,
+    incompatible_payload_predicate: Callable[[LegalOperation, LegalOperation], bool] | None,
+    fragment_action_allowlist: frozenset[StructuralAction] | None,
+    effective_date_of: Callable[[LegalOperation], str] | None = None,
 ) -> dict[_SameMomentTargetKey, str]:
     """Index validated precedence claims by conflict key → winning affecting act.
 
@@ -1076,12 +1079,12 @@ def detect_cross_act_same_moment_conflicts(
     *,
     finder_kind_prefix: str,
     precedence_claims: Sequence[SameMomentPrecedenceClaim] = (),
-    incompatible_payload_predicate: Optional[Callable[[LegalOperation, LegalOperation], bool]] = None,
-    fragment_action_allowlist: Optional[frozenset[StructuralAction]] = None,
+    incompatible_payload_predicate: Callable[[LegalOperation, LegalOperation], bool] | None = None,
+    fragment_action_allowlist: frozenset[StructuralAction] | None = None,
     unproven_resolution_label: str = DEFAULT_UNPROVEN_RESOLUTION_LABEL,
-    adjudications_out: Optional[list[CompileAdjudication]] = None,
-    lowering_observations_out: Optional[list[dict[str, Any]]] = None,
-    effective_date_of: Optional[Callable[[LegalOperation], str]] = None,
+    adjudications_out: list[CompileAdjudication] | None = None,
+    lowering_observations_out: list[dict[str, Any]] | None = None,
+    effective_date_of: Callable[[LegalOperation], str] | None = None,
 ) -> list[dict[str, Any]]:
     """Emit blocking §1.7 ambiguity findings for same-moment cross-act conflicts.
 

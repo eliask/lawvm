@@ -2370,8 +2370,14 @@ def _capture_population(population: AccountLocalSubjectPopulation) -> _Populatio
         )
     coverage = population.coverage
     try:
-        for field_name in ("total", "owned", "benign", "residual", "violation"):
-            if type(getattr(coverage, field_name)) is not int:
+        for field_name, value in (
+            ("total", coverage.total),
+            ("owned", coverage.owned),
+            ("benign", coverage.benign),
+            ("residual", coverage.residual),
+            ("violation", coverage.violation),
+        ):
+            if type(value) is not int:
                 raise TypeError(f"coverage.{field_name} must be exactly int")
         if type(coverage.totality_claimed) is not bool:
             raise TypeError("coverage.totality_claimed must be exactly bool")
@@ -2413,8 +2419,13 @@ def _capture_transition_coverage(coverage: CoverageCertificate) -> CoverageCerti
         if len(unit) > _MAX_COVERAGE_UNIT_LENGTH:
             raise ValueError("coverage.unit exceeds its resource bound")
         counts: list[int] = []
-        for field_name in ("total", "owned", "benign", "residual", "violation"):
-            value = getattr(coverage, field_name)
+        for field_name, value in (
+            ("total", coverage.total),
+            ("owned", coverage.owned),
+            ("benign", coverage.benign),
+            ("residual", coverage.residual),
+            ("violation", coverage.violation),
+        ):
             if type(value) is not int:
                 raise TypeError(f"coverage.{field_name} must be exactly int")
             if value > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:

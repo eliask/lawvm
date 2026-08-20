@@ -8,7 +8,7 @@ not a primary persisted/public contract.
 
 from __future__ import annotations
 
-from typing import Callable, List, Optional
+from collections.abc import Callable
 
 from lawvm.core.ir import IRNode
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
@@ -26,7 +26,7 @@ def build_text_duplication_findings(
     source_statute: str = "",
     min_token_run: int = 12,
     min_char_run: int = 80,
-) -> List[Finding]:
+) -> list[Finding]:
     """Convert duplicated-text lints into finding-ledger observations.
 
     These warnings are intentionally heuristic. They are useful across
@@ -62,8 +62,8 @@ def build_flattened_sublist_findings(
     phase: str,
     source_statute: str = "",
     min_children: int = 4,
-    definition_introducer_predicate: Optional[Callable[[IRNode], bool]] = None,
-) -> List[Finding]:
+    definition_introducer_predicate: Callable[[IRNode], bool] | None = None,
+) -> list[Finding]:
     """Convert flattened-sublist lints into finding-ledger observations.
 
     These warnings are heuristic structural diagnostics. They do not authorize
@@ -104,7 +104,7 @@ def build_label_sequence_gap_findings(
     *,
     phase: str,
     source_statute: str = "",
-) -> List[Finding]:
+) -> list[Finding]:
     """Convert suspicious label sequence gaps into finding-ledger observations.
 
     These warnings are structural diagnostics only.  Existing tombstone/scaffold

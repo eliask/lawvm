@@ -162,10 +162,18 @@ class OperationGroupAdmission:
     replay_authorized: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        for field_name in ("group_id", "source_statute_id", "effective", "rule_id"):
-            value = getattr(self, field_name)
-            if type(value) is not str:
-                raise TypeError(f"OperationGroupAdmission.{field_name} must be text")
+        value = self.group_id
+        if type(value) is not str:
+            raise TypeError("OperationGroupAdmission.group_id must be text")
+        value = self.source_statute_id
+        if type(value) is not str:
+            raise TypeError("OperationGroupAdmission.source_statute_id must be text")
+        value = self.effective
+        if type(value) is not str:
+            raise TypeError("OperationGroupAdmission.effective must be text")
+        value = self.rule_id
+        if type(value) is not str:
+            raise TypeError("OperationGroupAdmission.rule_id must be text")
         if not self.group_id.strip() or not self.rule_id.strip():
             raise ValueError("OperationGroupAdmission requires group_id and rule_id")
         object.__setattr__(self, "member_ids", tuple(self.member_ids))

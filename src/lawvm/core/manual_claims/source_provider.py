@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Optional, Protocol
+from typing import Protocol
 
 from lawvm.core.manual_claims.primitive import ClaimScope, SourceLocator
 from lawvm.core.source_locator import (
@@ -51,7 +51,7 @@ class SourceBytesProvider(Protocol):
     registered by jurisdiction code at startup.
     """
 
-    def fetch(self, scope: ClaimScope) -> Optional[FetchedSource]: ...
+    def fetch(self, scope: ClaimScope) -> FetchedSource | None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -90,7 +90,7 @@ def make_fetched_source(
     bytes_: bytes,
     locator: SourceLocator,
     *,
-    span: Optional[tuple[int, int]] = None,
+    span: tuple[int, int] | None = None,
 ) -> FetchedSource:
     """Convenience constructor: computes sha256_hex and defaults span to full bytes."""
     if span is None:
@@ -141,9 +141,9 @@ class MockSourceProvider:
     a real corpus store.
     """
 
-    canned_bytes: Optional[bytes] = b"lain 1234/2020 on voimassa"
+    canned_bytes: bytes | None = b"lain 1234/2020 on voimassa"
 
-    def fetch(self, scope: ClaimScope) -> Optional[FetchedSource]:
+    def fetch(self, scope: ClaimScope) -> FetchedSource | None:
         if self.canned_bytes is None:
             return None
         locator = SourceLocator(

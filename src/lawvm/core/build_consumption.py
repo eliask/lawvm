@@ -39,8 +39,9 @@ emission sidecar.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, cast
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, Literal, cast
+from collections.abc import Callable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_kernel import BuildTaintFinding, query_retraction_taint
@@ -653,7 +654,7 @@ def record_build_in_store(
 # ---------------------------------------------------------------------------
 
 
-class BuildConsumptionStatus(str, Enum):
+class BuildConsumptionStatus(StrEnum):
     """Four-state (+ invalid) taint-checkability status of one build."""
 
     BUILD_UNKNOWN = "build_unknown"

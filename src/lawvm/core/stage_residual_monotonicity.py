@@ -61,7 +61,8 @@ returns typed finding records; no production behavior changes.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.projection_rows import require_string_key_mapping
 

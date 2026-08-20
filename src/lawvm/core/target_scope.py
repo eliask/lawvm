@@ -7,7 +7,8 @@ normalization contract itself.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Mapping
+from typing import Literal
+from collections.abc import Mapping
 
 TargetUnitKind = Literal["section", "chapter", "part"]
 NeutralTargetUnitKind = Literal["", "section", "chapter", "part"]
@@ -50,7 +51,7 @@ def normalize_target_unit_kind(value: TargetUnitKindInput) -> NeutralTargetUnitK
         "chapter": "chapter",
         "part": "part",
     }
-    return value_to_kind.get(normalized, "")
+    return value_to_kind.get(normalized) or ""
 
 
 def _scope_kind_value(kind: NeutralTargetUnitKind) -> str:

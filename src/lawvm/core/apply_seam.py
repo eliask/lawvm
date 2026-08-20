@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Optional, Protocol, TypeVar, cast
+from typing import Generic, Literal, Protocol, TypeVar, cast
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -64,7 +64,7 @@ from lawvm.core.char_span_metric import (
 )
 from lawvm.core.coverage import CoverageClaim
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
 from lawvm.core.state_head import StateHeadCache
@@ -254,12 +254,12 @@ REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE = (
 # authorization field), so the kernel-default resolver returns ``None`` for every
 # op and the gap is ~100% by construction. A frontend that begins minting proofs
 # supplies a resolver that returns the op's ExecutionAuthorization.
-AuthorizationResolver = Callable[[LegalOperation], Optional[ExecutionAuthorization]]
+AuthorizationResolver = Callable[[LegalOperation], ExecutionAuthorization | None]
 
 
 def no_op_execution_authorization(
     _op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """The honest default resolver: NO op carries an ExecutionAuthorization.
 
     Returning ``None`` for every op makes the EV-05/FW-01 firewall hole VISIBLE
@@ -274,7 +274,7 @@ def no_op_execution_authorization(
 
 def read_op_execution_authorization(
     op: LegalOperation,
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """The generic carrier-reading resolver: return ``op.execution_authorization``.
 
     The framework-level counterpart to :func:`no_op_execution_authorization`,
@@ -361,7 +361,7 @@ STRUCTURAL_ACTION_TO_OCCUPANCY_ACTION: dict[str, OccupancyAction] = {
 # matching FI's per-op skip conditions (``action_value is None`` / not a
 # whole-section target). The default kernel resolver models no occupancy at all.
 OccupancyResolver = Callable[
-    [LegalOperation, object, object], Optional[OccupancyClass]
+    [LegalOperation, object, object], OccupancyClass | None
 ]
 
 
@@ -369,7 +369,7 @@ def no_op_occupancy(
     _op: LegalOperation,
     _before: State,
     _after: State,
-) -> Optional[OccupancyClass]:
+) -> OccupancyClass | None:
     """The honest default resolver: the kernel models NO slot occupancy.
 
     No core IR type carries a typed occupancy class today, and Norway/Sweden do
@@ -448,10 +448,10 @@ class OpAcceptance:
 # profile models no provenance for this op (no typed provenance carrier, or the
 # default kernel resolver) — the gate is then a no-op. A non-``None`` verdict whose
 # ``admitted`` is ``False`` is the AM-01 witness.
-ProvenanceResolver = Callable[[LegalOperation], Optional[OpAcceptance]]
+ProvenanceResolver = Callable[[LegalOperation], OpAcceptance | None]
 
 
-def no_op_provenance(_op: LegalOperation) -> Optional[OpAcceptance]:
+def no_op_provenance(_op: LegalOperation) -> OpAcceptance | None:
     """The honest default resolver: the kernel models NO op provenance.
 
     ``core/ir.LegalOperation`` carries no typed ``OpProvenance`` field today (it is
@@ -545,20 +545,20 @@ class PhaseLocalAdmissionDecision(Generic[State]):
 
 PhaseLocalAdmissionValidator = Callable[
     [PhaseLocalAdmissionRequest[State]],
-    Optional[PhaseLocalAdmissionDecision[State]],
+    PhaseLocalAdmissionDecision[State] | None,
 ]
 
 
 def no_phase_local_admission(
     _request: PhaseLocalAdmissionRequest[State],
-) -> Optional[PhaseLocalAdmissionDecision[State]]:
+) -> PhaseLocalAdmissionDecision[State] | None:
     """Honest compatibility default: no exact-state admission owner is wired."""
     return None
 
 
 def default_phase_local_admission(
     request: PhaseLocalAdmissionRequest[State],
-) -> Optional[PhaseLocalAdmissionDecision[State]]:
+) -> PhaseLocalAdmissionDecision[State] | None:
     """Validate the core exact-subject/exact-state admission contract.
 
     The validator is jurisdiction-neutral and deliberately narrow.  It does
@@ -775,7 +775,7 @@ class MaterializeResult(Generic[State]):
     new_state: State
     findings: tuple[object, ...] = ()
     applied: bool = True
-    failure: Optional["ApplyFailure"] = None
+    failure: "ApplyFailure" | None = None
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
     declared_recovery_rule_ids: tuple[str, ...] = ()
     #: Paired path→rule ownership carriers. Every metric admits only allowances
@@ -850,7 +850,7 @@ class RecoveryDecision(Generic[State]):
     """
 
     action: RecoveryAction
-    rewritten_op: Optional[LegalOperation] = None
+    rewritten_op: LegalOperation | None = None
 
     def __post_init__(self) -> None:
         if self.action not in _RECOVERY_ACTIONS:
@@ -1046,7 +1046,7 @@ class ApplyProfile(Generic[State]):
     receipt_totality_mode: ReceiptTotalityMode = "block"
     emit_coverage: bool = True
     renumber_migration_rule_ids: tuple[str, ...] = ()
-    receipt_helper_prefix: Optional[str] = None
+    receipt_helper_prefix: str | None = None
     receipt_landed_path_resolver: ReceiptLandedPathResolver | None = None
     receipt_landed_path_rule_id: str = ""
     #: EV-05/FW-01/OV-01 ExecutionAuthorization OBSERVE gate resolver. Answers
@@ -1106,12 +1106,16 @@ class ApplyProfile(Generic[State]):
     provenance_resolver: ProvenanceResolver = no_op_provenance
 
     def __post_init__(self) -> None:
-        for field_name in ("closure_mode", "footprint_mode"):
-            value = getattr(self, field_name)
-            if value not in {"off", "observe", "block"}:
-                raise ValueError(
-                    f"ApplyProfile.{field_name} must be off, observe, or block"
-                )
+        value = self.closure_mode
+        if value not in {"off", "observe", "block"}:
+            raise ValueError(
+                "ApplyProfile.closure_mode must be off, observe, or block"
+            )
+        value = self.footprint_mode
+        if value not in {"off", "observe", "block"}:
+            raise ValueError(
+                "ApplyProfile.footprint_mode must be off, observe, or block"
+            )
         if type(self.closure_requirements) is not ClosureRequirements:
             raise TypeError(
                 "ApplyProfile.closure_requirements must be ClosureRequirements"
@@ -1534,7 +1538,7 @@ class AppliedOp(Generic[State]):
     """
 
     new_state: State
-    write_receipt: Optional[WriteReceipt]
+    write_receipt: WriteReceipt | None
     findings: tuple[object, ...]
     coverage_delta: CoverageDelta
     applied: bool
@@ -1838,7 +1842,7 @@ def _blocked_before_replay(
     base_state: State,
     typed_op: LegalOperation,
     *,
-    provenance: Optional[OperationSource],
+    provenance: OperationSource | None,
     profile: ApplyProfile[State],
     source_statute: str,
     closure: OperationClosureResult,
@@ -1961,7 +1965,7 @@ def apply_op(
     base_state: State,
     typed_op: LegalOperation,
     *,
-    provenance: Optional[OperationSource],
+    provenance: OperationSource | None,
     profile: ApplyProfile[State],
     source_statute: str = "",
     state_head_cache: StateHeadCache | None = None,
@@ -2360,7 +2364,7 @@ def apply_op(
             )
         )
 
-    write_receipt: Optional[WriteReceipt] = None
+    write_receipt: WriteReceipt | None = None
     coverage_delta = CoverageDelta()
     observations: tuple[Finding, ...] = (
         *recovery_observations,
@@ -3233,7 +3237,7 @@ def _provenance_acceptance_observe(
 # mirrors FI's ``_collect_op_write_receipt``). ────────────────────────────────
 
 
-def _legal_path_to_tree_path(addr: object) -> TreePath:
+def _legal_path_to_tree_path(addr: LegalAddress) -> TreePath:
     """Coerce a ``LegalAddress`` path into the core ``TreePath`` shape.
 
     ``LegalAddress.path`` is a tuple of ``(kind, label | None)`` pairs; the core
@@ -3242,11 +3246,11 @@ def _legal_path_to_tree_path(addr: object) -> TreePath:
     ``sweden/grafter._se_legal_path_to_tree_path`` so the seam's receipt path
     shape matches the frontends' verbatim.
     """
-    path = getattr(addr, "path", ())
+    path = addr.path
     return tuple((str(kind), str(label or "")) for kind, label in path)
 
 
-def _resolve_or_find(body: IRNode, path: TreePath) -> Optional[IRNode]:
+def _resolve_or_find(body: IRNode, path: TreePath) -> IRNode | None:
     """Resolve ``path`` against ``body``; fall back to a depth-search by label.
 
     Mirrors the NO/SE receipt hash resolution: a single-segment landed path
@@ -3274,7 +3278,7 @@ def _synthesize_receipt(
     *,
     profile: ApplyProfile[State],
     observed_paths: TreePaths | None = None,
-) -> Optional[WriteReceipt]:
+) -> WriteReceipt | None:
     """Synthesize the per-op :class:`WriteReceipt` from the landed IR diff.
 
     Generalizes ``norway/grafter._no_emit_one_op_receipt`` (which mirrors FI's

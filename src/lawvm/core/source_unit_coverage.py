@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, cast
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -177,10 +178,10 @@ def source_unit_coverage_evidence_report(
         "coverage_status_counts": status_counts,
         "unit_family_counts": family_counts,
         "owner_phase_counts": phase_counts,
-        "enumerated_count": status_counts.get(SOURCE_UNIT_ENUMERATED, 0),
-        "lineage_witnessed_count": status_counts.get(SOURCE_UNIT_LINEAGE_WITNESSED, 0),
-        "frontier_witnessed_count": status_counts.get(SOURCE_UNIT_FRONTIER_WITNESSED, 0),
-        "unclassified_count": status_counts.get(SOURCE_UNIT_UNCLASSIFIED, 0),
+        "enumerated_count": status_counts.get(SOURCE_UNIT_ENUMERATED) or 0,
+        "lineage_witnessed_count": status_counts.get(SOURCE_UNIT_LINEAGE_WITNESSED) or 0,
+        "frontier_witnessed_count": status_counts.get(SOURCE_UNIT_FRONTIER_WITNESSED) or 0,
+        "unclassified_count": status_counts.get(SOURCE_UNIT_UNCLASSIFIED) or 0,
         "claim_flags": {
             "replay_claims": False,
             "canonical_effect_claims": False,
@@ -338,7 +339,7 @@ def _counts(values: tuple[str, ...] | Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
     return dict(sorted(counts.items()))
 
 

@@ -27,7 +27,7 @@ downgrade passes; a *witnessless* one fires.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from collections.abc import Iterable
 
 
 class DowngradeWitnessError(ValueError):

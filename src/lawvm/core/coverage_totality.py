@@ -87,7 +87,7 @@ real producer.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.coverage import (
     CoverageDisposition,
@@ -124,10 +124,10 @@ _UNCLASSIFIED_DISPOSITION: CoverageDisposition = "ambiguous_uncovered"
 # classified gap) or ``None`` (the classifier cannot place it — the unit is
 # unclassified and gets a finding). The classifier is frontend-supplied; the
 # totality assertion around it is the universal part.
-GapClassifier = Callable[[CoverageUnit], Optional[CoverageDisposition]]
+GapClassifier = Callable[[CoverageUnit], CoverageDisposition | None]
 
 
-def default_gap_classifier(unit: CoverageUnit) -> Optional[CoverageDisposition]:
+def default_gap_classifier(unit: CoverageUnit) -> CoverageDisposition | None:
     """Jurisdiction-neutral default disposition for an uncovered source unit.
 
     Models FI's ``analyze_coverage`` tag logic (FI is DELEGATED; this is the
@@ -271,7 +271,7 @@ def _build_observation(unit: CoverageUnit, source_statute: str) -> Observation:
 def _build_claim_observation(
     claim: CoverageClaim,
     *,
-    covered_unit_id: Optional[str],
+    covered_unit_id: str | None,
     source_statute: str,
 ) -> Observation:
     """Build the typed claim-reference residual observation.

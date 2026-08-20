@@ -20,7 +20,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple, cast
+from typing import cast
+from collections.abc import Sequence
 
 import yaml  # operator-authored config boundary
 
@@ -41,7 +42,7 @@ class LayerPrecedenceRule:
 @dataclass(frozen=True, slots=True)
 class PrecedenceRegistry:
     """Loaded operator-authored precedence rules for claim composition."""
-    rules: Tuple[LayerPrecedenceRule, ...]
+    rules: tuple[LayerPrecedenceRule, ...]
     source_path: str
     """Path to the YAML file this registry was loaded from."""
 
@@ -52,7 +53,7 @@ class PrecedenceRegistry:
 
 
 # Extraction-layer precedence: validator_status ordering (lower index = higher precedence)
-_EXTRACTION_VALIDATOR_ORDER: Tuple[str, ...] = (
+_EXTRACTION_VALIDATOR_ORDER: tuple[str, ...] = (
     "entailment_verified",
     "span_verified",
     "migration_revalidated",
@@ -60,7 +61,7 @@ _EXTRACTION_VALIDATOR_ORDER: Tuple[str, ...] = (
 )
 
 # Substrate-layer precedence: source_witness_type ordering
-_SUBSTRATE_WITNESS_ORDER: Tuple[str, ...] = (
+_SUBSTRATE_WITNESS_ORDER: tuple[str, ...] = (
     "finlex_corrigendum",
     "finlex_akn",
     "external_archival",
@@ -83,8 +84,8 @@ class AmbiguousClaimSet:
     """
     target_key: str
     """The projection slot (e.g. 'target_statute_id_str') that is ambiguous."""
-    competing_claim_ids: Tuple[str, ...]
-    competing_values: Tuple[str, ...]
+    competing_claim_ids: tuple[str, ...]
+    competing_values: tuple[str, ...]
     layer: str
     reason: str
 
@@ -123,7 +124,7 @@ def resolve_precedence(
     claims_with_values: Sequence[ClaimPrecedenceInputLike],
     layer: str,
     registry: PrecedenceRegistry,
-) -> Tuple[Optional[str], Optional[AmbiguousClaimSet]]:
+) -> tuple[str | None, AmbiguousClaimSet | None]:
     """Resolve competing claims for a single projection slot by precedence rules.
 
     Args:
@@ -236,7 +237,7 @@ def load_precedence_registry(yaml_path: Path) -> PrecedenceRegistry:
             f"claim_precedence.yaml must be a YAML list of rule objects, got {type(parsed).__name__!r}"
         )
 
-    rules: List[LayerPrecedenceRule] = []
+    rules: list[LayerPrecedenceRule] = []
     for i, item in enumerate(parsed):
         if not isinstance(item, dict):
             raise ValueError(f"Rule at index {i} must be a YAML dict, got {type(item).__name__!r}")

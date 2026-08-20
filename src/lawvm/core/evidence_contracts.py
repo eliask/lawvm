@@ -13,7 +13,8 @@ still deliberately small; frontends own their local semantics.
 from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Mapping, override
+from typing import Any, override
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import validate_blocking_disposition
@@ -277,7 +278,7 @@ def validate_corpus_operation_evidence_row(row: Mapping[str, Any]) -> tuple[str,
     ):
         issues.append(f"{status} row must carry finding_ids or reason-bearing detail")
     issues.extend(validate_blocking_disposition(row, subject="row"))
-    blocking = row.get("blocking", False)
+    blocking = bool(row.get("blocking"))
     if status == CorpusRowStatus.MATCHED.value and blocking and not detail.get("blocking_justification"):
         issues.append("matched row cannot be blocking without blocking_justification detail")
     return tuple(issues)

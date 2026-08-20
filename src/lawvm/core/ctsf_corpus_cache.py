@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import copy
 import functools
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
+from collections.abc import Callable
 
 _Result = TypeVar("_Result")
 

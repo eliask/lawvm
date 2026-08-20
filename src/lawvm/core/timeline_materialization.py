@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Callable, Literal, Optional, Sequence
+from typing import Any, Literal
+from collections.abc import Callable, Sequence
 
 from lawvm.core.duplicate_child_classification import (
     DuplicateChildClassification,
@@ -62,11 +63,11 @@ class _ActiveChildOverrides:
 
     by_parent: Mapping[
         LegalAddress,
-        Mapping[LegalAddress, Optional[IRNode]],
+        Mapping[LegalAddress, IRNode | None],
     ]
     by_prefix: Mapping[
         _ActivePrefixKey,
-        tuple[tuple[LegalAddress, Optional[IRNode]], ...],
+        tuple[tuple[LegalAddress, IRNode | None], ...],
     ]
 _MATERIALIZATION_SELECTION_STATUSES = frozenset(
     {
@@ -105,7 +106,7 @@ class MaterializationSelectionState:
         "ambiguous_missing_scope",
         "ambiguous_equal_rank",
     ]
-    version: Optional[ProvisionVersion] = None
+    version: ProvisionVersion | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.address, LegalAddress):
@@ -138,7 +139,7 @@ class MaterializationSelectionProjection:
     maps that the subsequent materialization pass intentionally enriches.
     """
 
-    active: dict[LegalAddress, Optional[IRNode]]
+    active: dict[LegalAddress, IRNode | None]
     active_versions: dict[LegalAddress, ProvisionVersion]
     ambiguous_addresses: tuple[LegalAddress, ...]
 
@@ -152,7 +153,7 @@ def is_strip_node(node: IRNode) -> bool:
     return False
 
 
-def clean_timeline_content(content: Optional[IRNode]) -> Optional[IRNode]:
+def clean_timeline_content(content: IRNode | None) -> IRNode | None:
     """Clean timeline content before materialization."""
     if content is None or not content.children:
         return content
@@ -202,7 +203,7 @@ def _node_has_duplicate_raw_children(node: IRNode) -> bool:
         if child.label is None:
             continue
         key = (_kind_str(child.kind), child.label)
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = (counts[key] if key in counts else 0) + 1
         if counts[key] > 1:
             return True
     return False
@@ -311,9 +312,9 @@ def _merge_sparse_overlay_over_base(
     base_content: IRNode,
     sparse_content: IRNode,
     parent_address: LegalAddress,
-    active: dict[LegalAddress, Optional[IRNode]],
-    label_norm: Optional[Callable[[str], str]],
-    active_prefixes: Optional[set[TreePath]],
+    active: dict[LegalAddress, IRNode | None],
+    label_norm: Callable[[str], str] | None,
+    active_prefixes: set[TreePath] | None,
     issue_sink: Any,
     emit_warnings: bool,
     *,
@@ -575,10 +576,10 @@ def _node_has_relative_address(
 def _active_for_transparent_carrier(
     carrier: IRNode,
     parent_address: LegalAddress,
-    active: Mapping[LegalAddress, Optional[IRNode]],
+    active: Mapping[LegalAddress, IRNode | None],
     *,
     active_child_overrides: _ActiveChildOverrides | None = None,
-) -> dict[LegalAddress, Optional[IRNode]]:
+) -> dict[LegalAddress, IRNode | None]:
     """Select active descendants represented below an unlabeled carrier.
 
     Address traversal deliberately treats unlabeled structural nodes as
@@ -591,7 +592,7 @@ def _active_for_transparent_carrier(
     """
 
     parent_depth = len(parent_address.path)
-    selected: dict[LegalAddress, Optional[IRNode]] = {}
+    selected: dict[LegalAddress, IRNode | None] = {}
     indexed_candidates = (
         active_child_overrides.by_prefix.get(
             (parent_address.root, parent_address.path)
@@ -621,7 +622,7 @@ def _active_for_transparent_carrier(
 
 
 def _active_path_prefixes(
-    active: Mapping[LegalAddress, Optional[IRNode]],
+    active: Mapping[LegalAddress, IRNode | None],
 ) -> set[TreePath]:
     """Return path prefixes for a filtered transparent-carrier active map."""
 
@@ -653,7 +654,7 @@ def _relative_address_match_count(
 def _ancestor_snapshot_carries_path(
     parent: LegalAddress,
     parent_depth: int,
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
 ) -> bool:
     """Return whether a higher active ancestor snapshot already carries ``parent``.
 
@@ -684,9 +685,9 @@ def _version_rank(version: ProvisionVersion) -> tuple[str, str, int]:
 
 
 def _suppress_descendants_under_ancestor_tombstone(
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     active_versions: dict[LegalAddress, ProvisionVersion],
-) -> tuple[dict[LegalAddress, Optional[IRNode]], dict[LegalAddress, ProvisionVersion]]:
+) -> tuple[dict[LegalAddress, IRNode | None], dict[LegalAddress, ProvisionVersion]]:
     """Drop selected descendants already owned by a selected ancestor repeal.
 
     A selected ancestor with ``content=None`` is a sourced tombstone.
@@ -724,9 +725,9 @@ def _suppress_descendants_under_ancestor_tombstone(
 
 
 def _suppress_stale_descendant_overlays(
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     active_versions: dict[LegalAddress, ProvisionVersion],
-) -> tuple[dict[LegalAddress, Optional[IRNode]], dict[LegalAddress, ProvisionVersion]]:
+) -> tuple[dict[LegalAddress, IRNode | None], dict[LegalAddress, ProvisionVersion]]:
     """Drop older descendant overlays already carried by a complete parent snapshot."""
     filtered_active = dict(active)
     filtered_versions = dict(active_versions)
@@ -763,8 +764,8 @@ def _suppress_stale_descendant_overlays(
 def _base_child_matches_active_descendant(
     child: IRNode,
     child_path: TreePath,
-    active: dict[LegalAddress, Optional[IRNode]],
-    active_prefixes: Optional[set[TreePath]],
+    active: dict[LegalAddress, IRNode | None],
+    active_prefixes: set[TreePath] | None,
 ) -> bool:
     """Return whether active descendant overlays structurally belong under ``child``."""
     candidate_paths: set[TreePath] = set()
@@ -785,12 +786,12 @@ def _base_child_matches_active_descendant(
 def _filtered_active_for_base_child(
     child: IRNode,
     child_path: TreePath,
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     *,
     child_address: LegalAddress | None = None,
-) -> tuple[dict[LegalAddress, Optional[IRNode]], set[TreePath]]:
+) -> tuple[dict[LegalAddress, IRNode | None], set[TreePath]]:
     """Return active entries whose descendant paths structurally belong under ``child``."""
-    filtered_active: dict[LegalAddress, Optional[IRNode]] = {}
+    filtered_active: dict[LegalAddress, IRNode | None] = {}
     filtered_prefixes: set[TreePath] = set()
     prefix_len = len(child_path)
     for address, content in active.items():
@@ -809,7 +810,7 @@ def _filtered_active_for_base_child(
 
 
 def _active_address_prefixes(
-    active: Mapping[LegalAddress, Optional[IRNode]],
+    active: Mapping[LegalAddress, IRNode | None],
 ) -> set[LegalAddress]:
     """Index every identity-preserving active address prefix once per materialization."""
     prefixes: set[LegalAddress] = set()
@@ -820,7 +821,7 @@ def _active_address_prefixes(
 
 
 def _active_ordinal_path_prefixes(
-    active: Mapping[LegalAddress, Optional[IRNode]],
+    active: Mapping[LegalAddress, IRNode | None],
 ) -> set[tuple[str | None, TreePath]]:
     """Index path prefixes that belong to an ordinal-bearing active address."""
     prefixes: set[tuple[str | None, TreePath]] = set()
@@ -833,15 +834,15 @@ def _active_ordinal_path_prefixes(
 
 
 def _build_active_child_overrides(
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
 ) -> _ActiveChildOverrides:
     by_parent: dict[
         LegalAddress,
-        dict[LegalAddress, Optional[IRNode]],
+        dict[LegalAddress, IRNode | None],
     ] = {}
     by_prefix: dict[
         _ActivePrefixKey,
-        list[tuple[LegalAddress, Optional[IRNode]]],
+        list[tuple[LegalAddress, IRNode | None]],
     ] = {}
     for address, content in active.items():
         parent = address.parent()
@@ -862,9 +863,9 @@ def _build_active_child_overrides(
 def apply_overlays(
     content: IRNode,
     parent_address: LegalAddress,
-    active: dict[LegalAddress, Optional[IRNode]],
-    label_norm: Optional[Callable[[str], str]] = None,
-    active_prefixes: Optional[set[TreePath]] = None,
+    active: dict[LegalAddress, IRNode | None],
+    label_norm: Callable[[str], str] | None = None,
+    active_prefixes: set[TreePath] | None = None,
     issue_sink: Any = None,
     emit_warnings: bool = True,
     *,
@@ -914,14 +915,16 @@ def apply_overlays(
         if child.label is None:
             continue
         raw_key = (_kind_str(child.kind), child.label)
-        duplicate_raw_counts[raw_key] = duplicate_raw_counts.get(raw_key, 0) + 1
+        duplicate_raw_counts[raw_key] = (
+            duplicate_raw_counts[raw_key] if raw_key in duplicate_raw_counts else 0
+        ) + 1
     if label_norm:
         norm_count: dict[tuple[str, str], int] = {}
         for child in content.children:
             if child.label is None:
                 continue
             k = (_kind_str(child.kind), label_norm(child.label))
-            norm_count[k] = norm_count.get(k, 0) + 1
+            norm_count[k] = (norm_count[k] if k in norm_count else 0) + 1
         dup_norm_keys = {k for k, cnt in norm_count.items() if cnt > 1}
 
     for child in content.children:
@@ -1009,7 +1012,9 @@ def apply_overlays(
         )
         key = (_kind_str(child.kind), norm_label)
         exact_key = (_kind_str(child.kind), child.label)
-        child_occurrences[exact_key] = child_occurrences.get(exact_key, 0) + 1
+        child_occurrences[exact_key] = (
+            child_occurrences[exact_key] if exact_key in child_occurrences else 0
+        ) + 1
         child_addr = _child_address(parent_address, key)
         raw_addr = _child_address(parent_address, exact_key)
         if key not in child_overrides and exact_key in child_overrides and exact_key[1] != key[1]:
@@ -1017,7 +1022,7 @@ def apply_overlays(
             child_addr = _child_address(parent_address, key)
 
         ordinal_override_address: LegalAddress | None = None
-        ordinal_override: Optional[IRNode] = None
+        ordinal_override: IRNode | None = None
         occurrence = child_occurrences[exact_key]
         for ordinal_key in (key, exact_key):
             candidate = _child_address(
@@ -1047,7 +1052,7 @@ def apply_overlays(
                 )
             continue
 
-        if duplicate_raw_counts.get(exact_key, 0) > 1 and (key in child_overrides or exact_key in child_overrides):
+        if (duplicate_raw_counts.get(exact_key) or 0) > 1 and (key in child_overrides or exact_key in child_overrides):
             override_key = key if key in child_overrides else exact_key
             override = child_overrides[override_key]
             if override is not None and _address_is_complete_snapshot_owner(
@@ -1233,12 +1238,12 @@ def apply_overlays(
 
 def overlay_on_container(
     base_children: Sequence[IRNode],
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     top_keys: set[LegalAddress],
     parent_path: TreePath,
-    active_prefixes: Optional[set[TreePath]] = None,
-    seen_keys: Optional[set[LegalAddress]] = None,
-    label_norm: Optional[Callable[[str], str]] = None,
+    active_prefixes: set[TreePath] | None = None,
+    seen_keys: set[LegalAddress] | None = None,
+    label_norm: Callable[[str], str] | None = None,
     issue_sink: Any = None,
     emit_warnings: bool = True,
     *,
@@ -1268,7 +1273,9 @@ def overlay_on_container(
         if child.label is None:
             continue
         raw_key = (_kind_str(child.kind), child.label)
-        duplicate_raw_counts[raw_key] = duplicate_raw_counts.get(raw_key, 0) + 1
+        duplicate_raw_counts[raw_key] = (
+            duplicate_raw_counts[raw_key] if raw_key in duplicate_raw_counts else 0
+        ) + 1
 
     direct_duplicate_classifications_emitted: set[tuple[str, str]] = set()
     for c in base_children:
@@ -1279,7 +1286,9 @@ def overlay_on_container(
             norm_label = label_norm(c.label) if label_norm else c.label
             key = (_kind_str(c.kind), norm_label)
             raw_key = (_kind_str(c.kind), c.label)
-            child_occurrences[raw_key] = child_occurrences.get(raw_key, 0) + 1
+            child_occurrences[raw_key] = (
+                child_occurrences[raw_key] if raw_key in child_occurrences else 0
+            ) + 1
             occurrence = child_occurrences[raw_key]
             addr = _child_address(parent_address, key)
             ordinal_addr = _child_address(parent_address, key, ordinal=occurrence)
@@ -1359,13 +1368,13 @@ def overlay_on_container(
                 continue
             raw_addr = _child_address(parent_address, raw_key)
             preserve_base_structure = False
-            if duplicate_raw_counts.get(raw_key, 0) > 1:
+            if (duplicate_raw_counts.get(raw_key) or 0) > 1:
                 preserve_base_structure = True
             elif raw_addr in active and _node_has_duplicate_raw_children(c):
                 preserve_base_structure = True
             if preserve_base_structure:
                 seen.add(raw_addr)
-                if duplicate_raw_counts.get(raw_key, 0) > 1 and raw_key not in direct_duplicate_classifications_emitted:
+                if (duplicate_raw_counts.get(raw_key) or 0) > 1 and raw_key not in direct_duplicate_classifications_emitted:
                     direct_duplicate_classifications_emitted.add(raw_key)
                     _record_duplicate_child_family_classification(
                         issue_sink,
@@ -1406,7 +1415,7 @@ def overlay_on_container(
                 # ordinal root, where applying one descendant map to every
                 # same-label occurrence would leak identity across siblings.
                 if (
-                    duplicate_raw_counts.get(raw_key, 0) > 1
+                    (duplicate_raw_counts.get(raw_key) or 0) > 1
                     and (parent_address.root, raw_addr.path)
                     in active_ordinal_path_prefixes
                 ):
@@ -1609,11 +1618,11 @@ def overlay_on_container(
 
 
 def materialize_body(
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     active_versions: dict[LegalAddress, ProvisionVersion],
-    base: Optional[IRStatute],
+    base: IRStatute | None,
     *,
-    label_norm: Optional[Callable[[str], str]] = None,
+    label_norm: Callable[[str], str] | None = None,
     issue_sink: Any = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
@@ -1638,11 +1647,11 @@ def materialize_body(
 
 
 def _materialize_body_with_ownership(
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     active_versions: dict[LegalAddress, ProvisionVersion],
-    base: Optional[IRStatute],
+    base: IRStatute | None,
     *,
-    label_norm: Optional[Callable[[str], str]] = None,
+    label_norm: Callable[[str], str] | None = None,
     issue_sink: Any = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
@@ -1748,10 +1757,10 @@ def _materialize_body_with_ownership(
 
 def materialize_root_nodes(
     base_nodes: Sequence[IRNode],
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     *,
     root: str | None = None,
-    label_norm: Optional[Callable[[str], str]] = None,
+    label_norm: Callable[[str], str] | None = None,
     issue_sink: Any = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
@@ -1785,10 +1794,10 @@ def materialize_root_nodes(
 
 def _materialize_root_nodes_with_ownership(
     base_nodes: Sequence[IRNode],
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     *,
     root: str | None = None,
-    label_norm: Optional[Callable[[str], str]] = None,
+    label_norm: Callable[[str], str] | None = None,
     issue_sink: Any = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
@@ -1801,7 +1810,7 @@ def _materialize_root_nodes_with_ownership(
         # before the overlay walk.  Explicitly rooted keys win a duplicate
         # legacy spelling; both spellings name the same selected supplement.
         supplement_kinds = {str(node.kind) for node in base_nodes}
-        rooted_active: dict[LegalAddress, Optional[IRNode]] = {
+        rooted_active: dict[LegalAddress, IRNode | None] = {
             address: content
             for address, content in active.items()
             if not (
@@ -1876,11 +1885,11 @@ def _materialize_root_nodes_with_ownership(
 
 
 def top_level_supplement_active(
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     *,
-    base: Optional[IRStatute],
+    base: IRStatute | None,
     body_top_level_kinds: frozenset[str],
-) -> dict[LegalAddress, Optional[IRNode]]:
+) -> dict[LegalAddress, IRNode | None]:
     """Return the active top-level roots that belong in statute supplements."""
     supplement_root_kinds = {str(node.kind) for node in (base.supplements if base else ())}
     if not supplement_root_kinds:
@@ -1900,7 +1909,7 @@ def project_materialization_selection_states(
 ) -> MaterializationSelectionProjection:
     """Project materialization selections onto the address visible at ``as_of``."""
     if not migration_events:
-        active: dict[LegalAddress, Optional[IRNode]] = {}
+        active: dict[LegalAddress, IRNode | None] = {}
         active_versions: dict[LegalAddress, ProvisionVersion] = {}
         ambiguous_addresses: list[LegalAddress] = []
         for state in selection_states:
@@ -1937,7 +1946,7 @@ def project_materialization_selection_states(
     class _ProjectedBucket:
         ambiguous: bool = False
         inactive: bool = False
-        selected_version: Optional[ProvisionVersion] = None
+        selected_version: ProvisionVersion | None = None
         selected_is_native: bool = False
 
     projected: dict[LegalAddress, _ProjectedBucket] = {}
@@ -2096,7 +2105,7 @@ def project_materialization_selection_states(
 
 
 def admit_replay_bound_absences(
-    active: dict[LegalAddress, Optional[IRNode]],
+    active: dict[LegalAddress, IRNode | None],
     active_versions: dict[LegalAddress, ProvisionVersion],
     *,
     as_of: str = "",
@@ -2384,7 +2393,7 @@ def admit_replay_bound_absences(
 
 
 def collect_tombstones(
-    active: "Mapping[LegalAddress, Optional[IRNode]]",
+    active: "Mapping[LegalAddress, IRNode | None]",
     active_versions: "Mapping[LegalAddress, ProvisionVersion]",
 ) -> tuple[TombstoneRecord, ...]:
     """Return a typed tombstone per sourced-repeal address selected at materialization.

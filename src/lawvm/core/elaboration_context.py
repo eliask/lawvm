@@ -35,7 +35,8 @@ the preferred public/reporting API surface.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, FrozenSet, List, Mapping, Optional, Protocol, Sequence, Tuple, runtime_checkable
+from typing import Protocol, runtime_checkable
+from collections.abc import Callable, Mapping, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -87,7 +88,7 @@ class _ReplayLookupStateLike(_TargetSnapshotStateLike, Protocol):
     def snapshot_rev(self) -> int: ...
 
     @property
-    def provision_index(self) -> Mapping[Tuple[str, str], Sequence[Path]]: ...
+    def provision_index(self) -> Mapping[tuple[str, str], Sequence[Path]]: ...
 
 
 def _identity_row_anchor_normalizer(text: str) -> str:
@@ -113,11 +114,11 @@ class LiveSubsectionSlot:
     """
 
     ordinal: int
-    label: Optional[str]
+    label: str | None
     node: IRNode
     intro_present: bool
-    item_labels: Tuple[str, ...]
-    row_anchors: Tuple[str, ...]
+    item_labels: tuple[str, ...]
+    row_anchors: tuple[str, ...]
 
 
 # ---------------------------------------------------------------------------
@@ -143,30 +144,30 @@ class TargetContext:
     # ------------------------------------------------------------------
     target_unit_kind: TargetUnitKind
     target_norm: str  # normalized section/chapter/part number
-    target_chapter: Optional[str]  # enclosing chapter label, if any
+    target_chapter: str | None  # enclosing chapter label, if any
 
     # ------------------------------------------------------------------
     # Path into the replay tree (None if target doesn't exist yet)
     # ------------------------------------------------------------------
-    node_path: Optional[Path]
-    parent_path: Optional[Path]
+    node_path: Path | None
+    parent_path: Path | None
 
     # ------------------------------------------------------------------
     # Live nodes (None for insert-new targets)
     # ------------------------------------------------------------------
-    live_node: Optional[IRNode]
-    parent_node: Optional[IRNode]
-    sibling_labels: Tuple[str, ...]
+    live_node: IRNode | None
+    parent_node: IRNode | None
+    sibling_labels: tuple[str, ...]
 
     # ------------------------------------------------------------------
     # Subsection structure of the live target
     # ------------------------------------------------------------------
-    subsection_slots: Tuple[LiveSubsectionSlot, ...]
+    subsection_slots: tuple[LiveSubsectionSlot, ...]
 
     # ------------------------------------------------------------------
     # Optional target scope refinement
     # ------------------------------------------------------------------
-    target_part: Optional[str] = None  # enclosing part label, if any
+    target_part: str | None = None  # enclosing part label, if any
 
     # ------------------------------------------------------------------
     # Derived property
@@ -226,16 +227,16 @@ class ReplayLookups:
     snapshot_rev: int
 
     # (target_norm, target_chapter) → node path
-    unique_section_paths: Dict[Tuple[str, Optional[str]], Path]
+    unique_section_paths: dict[tuple[str, str | None], Path]
 
     # chapter label → frozenset of member section labels
-    chapter_members: Dict[str, FrozenSet[str]]
+    chapter_members: dict[str, frozenset[str]]
 
     # part label → frozenset of member chapter labels
-    part_members: Dict[str, FrozenSet[str]]
+    part_members: dict[str, frozenset[str]]
 
     # all section labels in the tree (for existence checks)
-    all_section_labels: FrozenSet[str]
+    all_section_labels: frozenset[str]
 
     def __post_init__(self) -> None:
         for (section_label, _chapter_label), path in self.unique_section_paths.items():
@@ -257,9 +258,9 @@ def _make_subsection_slot(ordinal: int, sub: IRNode) -> LiveSubsectionSlot:
         child.label for child in sub.children if child.kind in (IRNodeKind.PARAGRAPH, IRNodeKind.ITEM) and child.label
     )
     row_anchors = tuple(
-        child.attrs.get("row_anchor", "")
+        child.attrs.get("row_anchor") or ""
         for child in sub.children
-        if child.kind in (IRNodeKind.PARAGRAPH, IRNodeKind.ITEM) and child.attrs.get("row_anchor", "")
+        if child.kind in (IRNodeKind.PARAGRAPH, IRNodeKind.ITEM) and child.attrs.get("row_anchor")
     )
     return LiveSubsectionSlot(
         ordinal=ordinal,
@@ -271,14 +272,14 @@ def _make_subsection_slot(ordinal: int, sub: IRNode) -> LiveSubsectionSlot:
     )
 
 
-def _path_to_tuple(path: Optional[Sequence[PathStep]]) -> Optional[Path]:
+def _path_to_tuple(path: Sequence[PathStep] | None) -> Path | None:
     """Convert a ``tree_ops`` list path to a hashable tuple, or return None."""
     if path is None:
         return None
     return tuple(path)
 
 
-def _parent_path(path: Optional[Path]) -> Optional[Path]:
+def _parent_path(path: Path | None) -> Path | None:
     """Return the parent path (all but the last step), or None."""
     if path is None or len(path) < 1:
         return None
@@ -330,7 +331,7 @@ def snapshot_replay_lookups(master: _ReplayLookupStateLike) -> ReplayLookups:
             all_section_labels=lookups.all_section_labels,
         )
 
-    section_path_lists: Dict[Tuple[str, Optional[str]], List[Path]] = {}
+    section_path_lists: dict[tuple[str, str | None], list[Path]] = {}
     chapter_member_sets: dict[str, set[str]] = {}
     part_member_sets: dict[str, set[str]] = {}
     all_section_labels_set: set[str] = set()
@@ -382,15 +383,15 @@ def snapshot_replay_lookups(master: _ReplayLookupStateLike) -> ReplayLookups:
                 chapter_member_sets.setdefault(current_chapter, set()).add(sec_label)
 
             # Keyed with chapter scope.
-            key_with_chap: Tuple[str, Optional[str]] = (sec_label, current_chapter)
+            key_with_chap: tuple[str, str | None] = (sec_label, current_chapter)
             section_path_lists.setdefault(key_with_chap, []).append(path)
             # Also key with None chapter for unscoped lookups.  This preserves
             # the historical duplicate append for top-level sections.
-            key_no_chap: Tuple[str, Optional[str]] = (sec_label, None)
+            key_no_chap: tuple[str, str | None] = (sec_label, None)
             section_path_lists.setdefault(key_no_chap, []).append(path)
 
     # Unique section paths: only include entries with exactly one candidate
-    unique_section_paths: Dict[Tuple[str, Optional[str]], Path] = {
+    unique_section_paths: dict[tuple[str, str | None], Path] = {
         key: paths[0] for key, paths in section_path_lists.items() if len(paths) == 1
     }
 
@@ -415,9 +416,9 @@ def snapshot_target_context(
     master: _TargetSnapshotStateLike,
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
+    target_chapter: str | None,
     lookups: ReplayLookups,
-    target_part: Optional[str] = None,
+    target_part: str | None = None,
 ) -> TargetContext:
     """Build ``TargetContext`` from live master state.
 
@@ -461,15 +462,15 @@ def snapshot_target_context(
     else:
         raw_path = master.find_section_path(target_norm, target_chapter, target_part)
 
-    live_node: Optional[IRNode] = _tops.resolve(ir, raw_path) if raw_path is not None else None
+    live_node: IRNode | None = _tops.resolve(ir, raw_path) if raw_path is not None else None
     if raw_path is not None and live_node is None:
         raw_path = None
-    node_path: Optional[Path] = _path_to_tuple(raw_path)
+    node_path: Path | None = _path_to_tuple(raw_path)
 
     # ------------------------------------------------------------------
     # Resolve parent
     # ------------------------------------------------------------------
-    raw_parent_path: Optional[Path] = _parent_path(raw_path)
+    raw_parent_path: Path | None = _parent_path(raw_path)
     if raw_parent_path is None:
         if unit_kind == "section" and target_chapter:
             if target_part:
@@ -484,8 +485,8 @@ def snapshot_target_context(
             raw_parent_path = master.find("part", target_part)
         if raw_parent_path is None:
             raw_parent_path = ()
-    parent_path: Optional[Path] = _path_to_tuple(raw_parent_path)
-    parent_node: Optional[IRNode] = (
+    parent_path: Path | None = _path_to_tuple(raw_parent_path)
+    parent_node: IRNode | None = (
         _tops.resolve(ir, raw_parent_path) if raw_parent_path is not None else ir  # target is a top-level child of body
     )
 
@@ -493,7 +494,7 @@ def snapshot_target_context(
     # Sibling labels from parent
     # ------------------------------------------------------------------
     if parent_node is not None:
-        sibling_labels: Tuple[str, ...] = tuple(
+        sibling_labels: tuple[str, ...] = tuple(
             child.label
             for child in parent_node.children
             if expected_child_kind is not None and child.kind is expected_child_kind and child.label
@@ -504,9 +505,9 @@ def snapshot_target_context(
     # ------------------------------------------------------------------
     # Subsection slots from live target node (sections only)
     # ------------------------------------------------------------------
-    subsection_slots: Tuple[LiveSubsectionSlot, ...] = ()
+    subsection_slots: tuple[LiveSubsectionSlot, ...] = ()
     if live_node is not None and unit_kind == "section":
-        slots: List[LiveSubsectionSlot] = []
+        slots: list[LiveSubsectionSlot] = []
         ordinal = 0
         for child in live_node.children:
             if child.kind == IRNodeKind.SUBSECTION:
@@ -555,22 +556,22 @@ class PayloadElaborationContext:
     # Target identity (copied from TargetContext)
     target_unit_kind: TargetUnitKind
     target_norm: str
-    target_chapter: Optional[str]
-    target_part: Optional[str]
+    target_chapter: str | None
+    target_part: str | None
 
     # Bounded local snapshot — traversal allowed to any depth
-    live_node: Optional[IRNode]
-    parent_node: Optional[IRNode]
+    live_node: IRNode | None
+    parent_node: IRNode | None
 
     # From TargetContext
-    subsection_slots: Tuple[LiveSubsectionSlot, ...]
+    subsection_slots: tuple[LiveSubsectionSlot, ...]
 
     # Precomputed indexes (high fan-out across helpers)
-    live_subsections: Tuple[IRNode, ...]
+    live_subsections: tuple[IRNode, ...]
     subsection_by_label: Mapping[str, IRNode]  # label -> subsection node
-    item_index: Mapping[Tuple[int, str], IRNode]  # (subsection_ordinal, item_label) -> node
+    item_index: Mapping[tuple[int, str], IRNode]  # (subsection_ordinal, item_label) -> node
     row_anchor_index: Mapping[str, IRNode]  # normalized anchor text -> node
-    container_member_labels: Optional[FrozenSet[str]]
+    container_member_labels: frozenset[str] | None
 
     # Bounded global facts only
     lookups: ReplayLookups
@@ -622,8 +623,8 @@ def build_payload_elaboration_context(
     live_node = target_ctx.live_node
 
     # Build live_subsections and subsection_by_label
-    live_subsections_list: List[IRNode] = []
-    subsection_by_label: Dict[str, IRNode] = {}
+    live_subsections_list: list[IRNode] = []
+    subsection_by_label: dict[str, IRNode] = {}
     if live_node is not None:
         for child in live_node.children:
             if child.kind == IRNodeKind.SUBSECTION:
@@ -631,24 +632,24 @@ def build_payload_elaboration_context(
                 if child.label:
                     subsection_by_label[child.label] = child
 
-    live_subsections: Tuple[IRNode, ...] = tuple(live_subsections_list)
+    live_subsections: tuple[IRNode, ...] = tuple(live_subsections_list)
 
     # Build item_index and row_anchor_index
     # item_index: (subsection_ordinal, paragraph_label) -> paragraph node
     # row_anchor_index: normalized row_anchor attr text -> paragraph node
-    item_index_dict: Dict[Tuple[int, str], IRNode] = {}
-    row_anchor_index_dict: Dict[str, IRNode] = {}
+    item_index_dict: dict[tuple[int, str], IRNode] = {}
+    row_anchor_index_dict: dict[str, IRNode] = {}
     for ordinal, sub in enumerate(live_subsections, start=1):
         for child in sub.children:
             if child.kind in {IRNodeKind.PARAGRAPH, IRNodeKind.ITEM}:
                 if child.label:
                     item_index_dict[(ordinal, child.label)] = child
-                row_anchor = row_anchor_normalizer(child.attrs.get("row_anchor", ""))
+                row_anchor = row_anchor_normalizer(child.attrs.get("row_anchor") or "")
                 if row_anchor:
                     row_anchor_index_dict[row_anchor] = child
 
     # container_member_labels from chapter membership in lookups
-    container_member_labels: Optional[FrozenSet[str]] = None
+    container_member_labels: frozenset[str] | None = None
     if target_ctx.target_chapter is not None:
         container_member_labels = lookups.chapter_members.get(target_ctx.target_chapter)
 

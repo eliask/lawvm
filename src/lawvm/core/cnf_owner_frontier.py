@@ -203,23 +203,43 @@ class CNFReplayOwnerFrontier:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "owner_name", _text(self.owner_name, "report.owner_name"))
-        for field_name in (
-            "materialized_node_count",
-            "supplied_binding_count",
-            "lineage_event_count",
-            "intrinsic_identity_residual_count",
-            "timeline_row_count",
-        ):
-            value = getattr(self, field_name)
-            if type(value) is not int or value < 0:
-                raise CNFReplayOwnerFrontierError(
-                    f"report.{field_name} must be a non-negative integer"
-                )
-        for field_name in ("identity_status", "occupancy_status", "account_head_status"):
-            if not isinstance(getattr(self, field_name), CNFOwnerBindingStatus):
-                raise CNFReplayOwnerFrontierError(
-                    f"report.{field_name} must be CNFOwnerBindingStatus"
-                )
+        value = self.materialized_node_count
+        if type(value) is not int or value < 0:
+            raise CNFReplayOwnerFrontierError(
+                "report.materialized_node_count must be a non-negative integer"
+            )
+        value = self.supplied_binding_count
+        if type(value) is not int or value < 0:
+            raise CNFReplayOwnerFrontierError(
+                "report.supplied_binding_count must be a non-negative integer"
+            )
+        value = self.lineage_event_count
+        if type(value) is not int or value < 0:
+            raise CNFReplayOwnerFrontierError(
+                "report.lineage_event_count must be a non-negative integer"
+            )
+        value = self.intrinsic_identity_residual_count
+        if type(value) is not int or value < 0:
+            raise CNFReplayOwnerFrontierError(
+                "report.intrinsic_identity_residual_count must be a non-negative integer"
+            )
+        value = self.timeline_row_count
+        if type(value) is not int or value < 0:
+            raise CNFReplayOwnerFrontierError(
+                "report.timeline_row_count must be a non-negative integer"
+            )
+        if not isinstance(self.identity_status, CNFOwnerBindingStatus):
+            raise CNFReplayOwnerFrontierError(
+                "report.identity_status must be CNFOwnerBindingStatus"
+            )
+        if not isinstance(self.occupancy_status, CNFOwnerBindingStatus):
+            raise CNFReplayOwnerFrontierError(
+                "report.occupancy_status must be CNFOwnerBindingStatus"
+            )
+        if not isinstance(self.account_head_status, CNFOwnerBindingStatus):
+            raise CNFReplayOwnerFrontierError(
+                "report.account_head_status must be CNFOwnerBindingStatus"
+            )
         selected_state_root = self.selected_state_root
         if selected_state_root is not None:
             selected_state_root = _hash(

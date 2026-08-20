@@ -356,16 +356,13 @@ class CheckedReconstructionInput:
     input_root: str = field(init=False)
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "state_root",
-            "source_bundle_root",
-            "transition_account_root",
-            "checker_result_root",
-            "capability_profile_root",
-            "residual_root",
-            "coverage_root",
-        ):
-            object.__setattr__(self, field_name, _hash(getattr(self, field_name), f"checked_input.{field_name}"))
+        object.__setattr__(self, 'state_root', _hash(self.state_root, "checked_input.state_root"))
+        object.__setattr__(self, 'source_bundle_root', _hash(self.source_bundle_root, "checked_input.source_bundle_root"))
+        object.__setattr__(self, 'transition_account_root', _hash(self.transition_account_root, "checked_input.transition_account_root"))
+        object.__setattr__(self, 'checker_result_root', _hash(self.checker_result_root, "checked_input.checker_result_root"))
+        object.__setattr__(self, 'capability_profile_root', _hash(self.capability_profile_root, "checked_input.capability_profile_root"))
+        object.__setattr__(self, 'residual_root', _hash(self.residual_root, "checked_input.residual_root"))
+        object.__setattr__(self, 'coverage_root', _hash(self.coverage_root, "checked_input.coverage_root"))
         object.__setattr__(self, "checker_level", _token(self.checker_level, "checked_input.checker_level"))
         object.__setattr__(self, "input_root", self.recompute_input_root())
 

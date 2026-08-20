@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import fields
 from enum import StrEnum
 
 from .dossier import PromotionDossier, validate_first_link_bindings
@@ -34,9 +33,9 @@ from .types import (
 def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
     """Return the first malformed public carrier path without dispatching values."""
 
-    def _strings(path: str, owner: object, names: tuple[str, ...]) -> str:
-        for name in names:
-            if type(getattr(owner, name)) is not str:
+    def _check_string_fields(path: str, pairs: tuple[tuple[str, object], ...]) -> str:
+        for name, value in pairs:
+            if type(value) is not str:
                 return f"{path}.{name}"
         return ""
 
@@ -51,58 +50,59 @@ def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
     def _registered(value: object, enum_type: type[StrEnum]) -> bool:
         if type(value) is not enum_type:
             return False
-        raw_value = getattr(value, "_value_", None)
+        raw_value = value._value_
         return type(raw_value) is str and enum_type._value2member_map_.get(raw_value) is value
 
     def _dependency(path: str, value: object) -> str:
         if type(value) is not DependencyHead:
             return path
-        bad = strings(path, value, ("dependency_id", "head_hash", "superseded_by_head"))
+        bad = _check_string_fields(
+            path,
+            (
+                ("dependency_id", value.dependency_id),
+                ("head_hash", value.head_hash),
+                ("superseded_by_head", value.superseded_by_head),
+            ),
+        )
         if bad:
             return bad
-        if not registered(value.dependency_status, DependencyStatus):
+        if not _registered(value.dependency_status, DependencyStatus):
             return f"{path}.dependency_status"
         return ""
 
-    strings = _strings
-    string_tuple = _string_tuple
-    registered = _registered
-    dependency = _dependency
-
-    bad = strings(
+    bad = _check_string_fields(
         "promotion_dossier",
-        dossier,
         (
-            "policy_id",
-            "profile_id",
-            "policy_profile_fingerprint",
-            "checker_id",
-            "code_id",
-            "authority_regime",
-            "jurisdiction",
-            "source_witness_set_id",
-            "candidate_set_id",
-            "candidate_claim_id",
-            "assessment_id",
-            "dry_run_proof_id",
-            "adjudication_decision_id",
-            "promotion_dossier_root",
+            ("policy_id", dossier.policy_id),
+            ("profile_id", dossier.profile_id),
+            ("policy_profile_fingerprint", dossier.policy_profile_fingerprint),
+            ("checker_id", dossier.checker_id),
+            ("code_id", dossier.code_id),
+            ("authority_regime", dossier.authority_regime),
+            ("jurisdiction", dossier.jurisdiction),
+            ("source_witness_set_id", dossier.source_witness_set_id),
+            ("candidate_set_id", dossier.candidate_set_id),
+            ("candidate_claim_id", dossier.candidate_claim_id),
+            ("assessment_id", dossier.assessment_id),
+            ("dry_run_proof_id", dossier.dry_run_proof_id),
+            ("adjudication_decision_id", dossier.adjudication_decision_id),
+            ("promotion_dossier_root", dossier.promotion_dossier_root),
         ),
     )
     if bad:
         return bad
-    bad = string_tuple("promotion_dossier.finding_ids", dossier.finding_ids)
+    bad = _string_tuple("promotion_dossier.finding_ids", dossier.finding_ids)
     if bad:
         return bad
     if type(dossier.allowed_adjudication_statuses) is not tuple:
         return "promotion_dossier.allowed_adjudication_statuses"
     for index, status in enumerate(dossier.allowed_adjudication_statuses):
-        if not registered(status, AdjudicationStatus):
+        if not _registered(status, AdjudicationStatus):
             return f"promotion_dossier.allowed_adjudication_statuses[{index}]"
     if type(dossier.dependencies) is not tuple:
         return "promotion_dossier.dependencies"
     for index, item in enumerate(dossier.dependencies):
-        bad = dependency(f"promotion_dossier.dependencies[{index}]", item)
+        bad = _dependency(f"promotion_dossier.dependencies[{index}]", item)
         if bad:
             return bad
 
@@ -110,27 +110,31 @@ def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
     if assessment is not None:
         if type(assessment) is not AuthorizationAssessment:
             return "promotion_dossier.authorization_assessment"
-        bad = strings(
+        bad = _check_string_fields(
             "authorization_assessment",
-            assessment,
             (
-                "candidate_claim_id",
-                "policy_id",
-                "profile_id",
-                "policy_profile_fingerprint",
-                "strict_disposition",
-                "permissive_disposition",
-                "safe_default",
-                "evidence_bundle_root",
-                "assessment_id",
+                ("candidate_claim_id", assessment.candidate_claim_id),
+                ("policy_id", assessment.policy_id),
+                ("profile_id", assessment.profile_id),
+                ("policy_profile_fingerprint", assessment.policy_profile_fingerprint),
+                ("strict_disposition", assessment.strict_disposition),
+                ("permissive_disposition", assessment.permissive_disposition),
+                ("safe_default", assessment.safe_default),
+                ("evidence_bundle_root", assessment.evidence_bundle_root),
+                ("assessment_id", assessment.assessment_id),
             ),
         )
         if bad:
             return bad
-        if not registered(assessment.authorization_status, AssessmentStatus):
+        if not _registered(assessment.authorization_status, AssessmentStatus):
             return "authorization_assessment.authorization_status"
-        for name in ("satisfied_clauses", "unsatisfied_clauses", "forbidden_proof_clauses", "forbidden_shortcuts"):
-            bad = string_tuple(f"authorization_assessment.{name}", getattr(assessment, name))
+        for path_suffix, tuple_value in (
+            ("satisfied_clauses", assessment.satisfied_clauses),
+            ("unsatisfied_clauses", assessment.unsatisfied_clauses),
+            ("forbidden_proof_clauses", assessment.forbidden_proof_clauses),
+            ("forbidden_shortcuts", assessment.forbidden_shortcuts),
+        ):
+            bad = _string_tuple(f"authorization_assessment.{path_suffix}", tuple_value)
             if bad:
                 return bad
 
@@ -138,46 +142,45 @@ def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
     if proof is not None:
         if type(proof) is not DryRunTransitionProof:
             return "promotion_dossier.dry_run_transition_proof"
-        bad = strings(
+        bad = _check_string_fields(
             "dry_run_transition_proof",
-            proof,
             (
-                "candidate_claim_id",
-                "assessment_id",
-                "policy_id",
-                "profile_id",
-                "policy_profile_fingerprint",
-                "before_state_root",
-                "after_state_root",
-                "resolver_binding",
-                "candidate_resolution_proof_root",
-                "observed_write_audit_root",
-                "deterministic_runner_id",
-                "determinism_proof_root",
-                "predicted_receipt_set_root",
-                "dry_run_proof_id",
+                ("candidate_claim_id", proof.candidate_claim_id),
+                ("assessment_id", proof.assessment_id),
+                ("policy_id", proof.policy_id),
+                ("profile_id", proof.profile_id),
+                ("policy_profile_fingerprint", proof.policy_profile_fingerprint),
+                ("before_state_root", proof.before_state_root),
+                ("after_state_root", proof.after_state_root),
+                ("resolver_binding", proof.resolver_binding),
+                ("candidate_resolution_proof_root", proof.candidate_resolution_proof_root),
+                ("observed_write_audit_root", proof.observed_write_audit_root),
+                ("deterministic_runner_id", proof.deterministic_runner_id),
+                ("determinism_proof_root", proof.determinism_proof_root),
+                ("predicted_receipt_set_root", proof.predicted_receipt_set_root),
+                ("dry_run_proof_id", proof.dry_run_proof_id),
             ),
         )
         if bad:
             return bad
-        for name in (
-            "predicted_write_receipt_ids",
-            "predicted_migration_ids",
-            "predicted_finding_ids",
-            "rejected_item_ids",
+        for path_suffix, tuple_value in (
+            ("predicted_write_receipt_ids", proof.predicted_write_receipt_ids),
+            ("predicted_migration_ids", proof.predicted_migration_ids),
+            ("predicted_finding_ids", proof.predicted_finding_ids),
+            ("rejected_item_ids", proof.rejected_item_ids),
         ):
-            bad = string_tuple(f"dry_run_transition_proof.{name}", getattr(proof, name))
+            bad = _string_tuple(f"dry_run_transition_proof.{path_suffix}", tuple_value)
             if bad:
                 return bad
-        for name, enum_type in (
-            ("mutation_boundary_status", ProofCheckStatus),
-            ("occupancy_status", ProofCheckStatus),
-            ("conservation_status", ProofCheckStatus),
-            ("determinism_status", DeterminismStatus),
-            ("phase_status", DryRunStatus),
+        for path_suffix, enum_value, enum_type in (
+            ("mutation_boundary_status", proof.mutation_boundary_status, ProofCheckStatus),
+            ("occupancy_status", proof.occupancy_status, ProofCheckStatus),
+            ("conservation_status", proof.conservation_status, ProofCheckStatus),
+            ("determinism_status", proof.determinism_status, DeterminismStatus),
+            ("phase_status", proof.phase_status, DryRunStatus),
         ):
-            if not registered(getattr(proof, name), enum_type):
-                return f"dry_run_transition_proof.{name}"
+            if not _registered(enum_value, enum_type):
+                return f"dry_run_transition_proof.{path_suffix}"
         if type(proof.determinism_execution_count) is not int:
             return "dry_run_transition_proof.determinism_execution_count"
         if type(proof.checker_equivalent_proof) is not bool:
@@ -187,31 +190,33 @@ def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
     if decision is not None:
         if type(decision) is not AdjudicationDecision:
             return "promotion_dossier.adjudication_decision"
-        bad = strings(
+        bad = _check_string_fields(
             "adjudication_decision",
-            decision,
             (
-                "candidate_claim_id",
-                "dry_run_proof_id",
-                "policy_id",
-                "authority_regime",
-                "adjudicator_id",
-                "protocol_id",
-                "adjudication_decision_id",
+                ("candidate_claim_id", decision.candidate_claim_id),
+                ("dry_run_proof_id", decision.dry_run_proof_id),
+                ("policy_id", decision.policy_id),
+                ("authority_regime", decision.authority_regime),
+                ("adjudicator_id", decision.adjudicator_id),
+                ("protocol_id", decision.protocol_id),
+                ("adjudication_decision_id", decision.adjudication_decision_id),
             ),
         )
         if bad:
             return bad
-        if not registered(decision.resolution_status, AdjudicationStatus):
+        if not _registered(decision.resolution_status, AdjudicationStatus):
             return "adjudication_decision.resolution_status"
-        for name in ("comparison_manifestation_ids", "finding_ids"):
-            bad = string_tuple(f"adjudication_decision.{name}", getattr(decision, name))
+        for path_suffix, tuple_value in (
+            ("comparison_manifestation_ids", decision.comparison_manifestation_ids),
+            ("finding_ids", decision.finding_ids),
+        ):
+            bad = _string_tuple(f"adjudication_decision.{path_suffix}", tuple_value)
             if bad:
                 return bad
         if type(decision.dependency_heads) is not tuple:
             return "adjudication_decision.dependency_heads"
         for index, item in enumerate(decision.dependency_heads):
-            bad = dependency(f"adjudication_decision.dependency_heads[{index}]", item)
+            bad = _dependency(f"adjudication_decision.dependency_heads[{index}]", item)
             if bad:
                 return bad
     return ""
@@ -535,12 +540,11 @@ def _mint_execution_permit_unchecked(
                     expected=DependencyStatus.__name__,
                     actual=type(dependency.dependency_status).__name__,
                 )
-            for field_name in (
-                "dependency_id",
-                "head_hash",
-                "superseded_by_head",
+            for field_name, value in (
+                ("dependency_id", dependency.dependency_id),
+                ("head_hash", dependency.head_hash),
+                ("superseded_by_head", dependency.superseded_by_head),
             ):
-                value = getattr(dependency, field_name)
                 if type(value) is not str:
                     return _rejected(
                         PermitMintRejectionCode.CARRIER_FIELD_INVALID,
@@ -567,15 +571,14 @@ def _mint_execution_permit_unchecked(
                 expected=PromotionResidual.__name__,
                 actual=type(residual).__name__,
             )
-        for field_name, exact_type in (
-            ("code", str),
-            ("blocking", bool),
-            ("open", bool),
-            ("subject_id", str),
-            ("detail_hash", str),
-            ("residual_id", str),
+        for field_name, exact_type, value in (
+            ("code", str, residual.code),
+            ("blocking", bool, residual.blocking),
+            ("open", bool, residual.open),
+            ("subject_id", str, residual.subject_id),
+            ("detail_hash", str, residual.detail_hash),
+            ("residual_id", str, residual.residual_id),
         ):
-            value = getattr(residual, field_name)
             if type(value) is not exact_type:
                 return _rejected(
                     PermitMintRejectionCode.CARRIER_FIELD_INVALID,
@@ -597,9 +600,34 @@ def _mint_execution_permit_unchecked(
     # Reconstruct the dossier after the precise type/multiplicity checks above.
     # This owns scalar normalization and canonical sequence order at the same
     # hostile-input boundary as the downstream carrier rebuild below.
-    dossier_init_fields = tuple(item for item in fields(PromotionDossier) if item.init)
     try:
-        rebuilt_dossier = PromotionDossier(**{item.name: getattr(dossier, item.name) for item in dossier_init_fields})
+        rebuilt_dossier = PromotionDossier(
+            policy_id=dossier.policy_id,
+            profile_id=dossier.profile_id,
+            policy_profile_fingerprint=dossier.policy_profile_fingerprint,
+            checker_id=dossier.checker_id,
+            code_id=dossier.code_id,
+            authority_regime=dossier.authority_regime,
+            jurisdiction=dossier.jurisdiction,
+            source_witness_set=dossier.source_witness_set,
+            candidate_set=dossier.candidate_set,
+            candidate_claim=dossier.candidate_claim,
+            authorization_assessment=dossier.authorization_assessment,
+            dry_run_transition_proof=dossier.dry_run_transition_proof,
+            adjudication_decision=dossier.adjudication_decision,
+            source_witness_set_id=dossier.source_witness_set_id,
+            candidate_set_id=dossier.candidate_set_id,
+            candidate_claim_id=dossier.candidate_claim_id,
+            assessment_id=dossier.assessment_id,
+            dry_run_proof_id=dossier.dry_run_proof_id,
+            adjudication_decision_id=dossier.adjudication_decision_id,
+            residuals=dossier.residuals,
+            finding_ids=dossier.finding_ids,
+            dependencies=dossier.dependencies,
+            revocation_heads=dossier.revocation_heads,
+            residual_dispositions=dossier.residual_dispositions,
+            allowed_adjudication_statuses=dossier.allowed_adjudication_statuses,
+        )
     except Exception:  # lawvm-failloud: dossier reconstruction failure becomes CARRIER_FIELD_INVALID
         return _rejected(
             PermitMintRejectionCode.CARRIER_FIELD_INVALID,
@@ -608,11 +636,7 @@ def _mint_execution_permit_unchecked(
             expected="constructor_normalized_typed_fields",
             actual="invalid_field",
         )
-    if any(
-        type(getattr(dossier, item.name)) is not type(getattr(rebuilt_dossier, item.name))
-        or getattr(dossier, item.name) != getattr(rebuilt_dossier, item.name)
-        for item in dossier_init_fields
-    ):
+    if rebuilt_dossier != dossier:
         return _rejected(
             PermitMintRejectionCode.CARRIER_FIELD_INVALID,
             "promotion dossier is not in constructor-normalized form",
@@ -622,12 +646,7 @@ def _mint_execution_permit_unchecked(
         )
 
     def _normalized_fields_match(original: object, rebuilt: object) -> bool:
-        return all(
-            type(getattr(original, item.name)) is type(getattr(rebuilt, item.name))
-            and getattr(original, item.name) == getattr(rebuilt, item.name)
-            for item in fields(type(rebuilt))
-            if item.init
-        )
+        return type(original) is type(rebuilt) and original == rebuilt
 
     normalized_fields_match = _normalized_fields_match
 

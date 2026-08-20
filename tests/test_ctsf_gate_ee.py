@@ -24,7 +24,7 @@ import json
 
 import pytest
 
-from lawvm.core.ctsf_gate import (
+from lawvm.tools.ctsf_gate import (
     FAIL_FAMILIES,
     GATE_EE_BASELINE_PATH,
     REAL_ANCHOR_EE_CORPUS_SIDS,
@@ -177,11 +177,11 @@ def test_ee_real_corpus_scores_deterministically():
 def test_committed_ee_baseline_matches_real_corpus():
     """The on-disk EE baseline is not stale: it equals the real EE corpus's current
     residual set. A move is a preregistered predict-then-compare event. Regenerate:
-        uv run python -m lawvm.core.ctsf_gate --update-ee-baseline"""
+        uv run python -m lawvm.tools.ctsf_gate --update-ee-baseline"""
     assert load_ee_baseline() == score_ee_real_corpus(), (
         "Committed EE CTSF baseline is stale vs the real #205 corpus. Confirm the move "
         "is legitimate, then regenerate with "
-        "`uv run python -m lawvm.core.ctsf_gate --update-ee-baseline`."
+        "`uv run python -m lawvm.tools.ctsf_gate --update-ee-baseline`."
     )
 
 

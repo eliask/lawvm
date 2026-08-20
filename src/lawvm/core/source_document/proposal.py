@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Tuple, cast, override
+from typing import cast, override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
@@ -38,12 +38,12 @@ def _optional_string(field_name: str, value: object) -> str:
     return value
 
 
-def _string_tuple(field_name: str, values: object) -> Tuple[str, ...]:
+def _string_tuple(field_name: str, values: object) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise TypeError(f"{field_name} must be a tuple of strings")
     if not all(isinstance(value, str) for value in values):
         raise TypeError(f"{field_name} must contain strings")
-    return cast(Tuple[str, ...], values)
+    return cast(tuple[str, ...], values)
 
 
 def _exact_bool(field_name: str, value: object) -> bool:
@@ -130,7 +130,7 @@ class ConditionalBranch:
     branch_id: str
     condition: str
     """The activating condition, e.g. "HE VM045:00/2026 enacted as introduced"."""
-    candidate_ops: Tuple[CandidateOperation, ...]
+    candidate_ops: tuple[CandidateOperation, ...]
     authority_status: ProposalAuthorityStatus
     effect_execution_authorization: bool = False
     commencement: str = ""
@@ -176,14 +176,14 @@ class ProposalPackage:
 
     proposal_id: str
     """Stable id, e.g. ``"fi:he:VM045:00/2026"``."""
-    source_manifestation_digests: Tuple[str, ...]
-    branches: Tuple[ConditionalBranch, ...]
+    source_manifestation_digests: tuple[str, ...]
+    branches: tuple[ConditionalBranch, ...]
     """One operative overlay per lakiehdotus law (empty for a non-HE document)."""
     reasoning_root: SourceDocumentNode
     """The perustelut (esityöt) subtree — interpretive attachment, non-operative."""
     authority_status: ProposalAuthorityStatus
     effect_execution_authorization: bool = False
-    findings: Tuple[str, ...] = field(default_factory=tuple)
+    findings: tuple[str, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         _required_string("ProposalPackage.proposal_id", self.proposal_id)

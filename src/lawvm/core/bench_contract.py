@@ -23,13 +23,13 @@ Key properties:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Mapping
+from enum import StrEnum
+from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 
 
-class BenchStatus(str, Enum):
+class BenchStatus(StrEnum):
     """Uniform per-unit benchmark status.
 
     Only ``SCORED`` carries axis errors. ``NO_TRUTH``, ``SOURCE_UNAVAILABLE``,

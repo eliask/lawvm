@@ -15,7 +15,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable, Mapping
+from collections.abc import Iterable, Mapping
 
 
 MANIFEST_SCHEMA = "lawvm.performance_run_manifest.v1"
@@ -130,32 +130,52 @@ class PerformanceRunManifest:
     def __post_init__(self) -> None:
         if self.schema != MANIFEST_SCHEMA:
             raise ValueError(f"unsupported performance manifest schema: {self.schema!r}")
-        for field_name in (
-            "workload_id",
+        object.__setattr__(
+            self, "workload_id", _required_text("workload_id", self.workload_id)
+        )
+        object.__setattr__(
+            self,
             "repository_tree_root",
-            "git_commit",
-            "dirty_diff_root",
+            _required_text("repository_tree_root", self.repository_tree_root),
+        )
+        object.__setattr__(
+            self, "git_commit", _required_text("git_commit", self.git_commit)
+        )
+        object.__setattr__(
+            self, "dirty_diff_root", _required_text("dirty_diff_root", self.dirty_diff_root)
+        )
+        object.__setattr__(
+            self,
             "dependency_lock_root",
-            "python_abi",
+            _required_text("dependency_lock_root", self.dependency_lock_root),
+        )
+        object.__setattr__(
+            self, "python_abi", _required_text("python_abi", self.python_abi)
+        )
+        object.__setattr__(
+            self,
             "source_bundle_root",
+            _required_text("source_bundle_root", self.source_bundle_root),
+        )
+        object.__setattr__(
+            self,
             "filesystem_cache_state",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _required_text(field_name, getattr(self, field_name)),
-            )
+            _required_text("filesystem_cache_state", self.filesystem_cache_state),
+        )
         if not isinstance(self.cold_or_warm, PerformanceRunMode):
             raise TypeError("cold_or_warm must be PerformanceRunMode")
         command = tuple(self.command)
         if not command or not all(type(part) is str and part for part in command):
             raise ValueError("command must contain at least one non-empty string")
         object.__setattr__(self, "command", command)
-        for field_name in ("worker_count", "memory_limit_bytes", "swap_limit_bytes"):
-            value = getattr(self, field_name)
+        for field_name, value, minimum in (
+            ("worker_count", self.worker_count, 1),
+            ("memory_limit_bytes", self.memory_limit_bytes, 0),
+            ("swap_limit_bytes", self.swap_limit_bytes, 0),
+        ):
             if isinstance(value, bool) or type(value) is not int:
                 raise TypeError(f"{field_name} must be an integer")
-            if value < (1 if field_name == "worker_count" else 0):
+            if value < minimum:
                 raise ValueError(f"{field_name} is out of range")
         object.__setattr__(self, "stage_profile_roots", _root_pairs("stage_profile_roots", self.stage_profile_roots))
         object.__setattr__(self, "policy_roots", _root_pairs("policy_roots", self.policy_roots))

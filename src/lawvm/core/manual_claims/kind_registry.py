@@ -13,7 +13,7 @@ Frontends call register_claim_kind() at module import time to add their kinds.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Dict, Optional, Tuple
+from collections.abc import Callable
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,14 +28,14 @@ class ClaimKindSpec:
     """'substrate' | 'extraction' | 'correction' | 'adjudication'"""
     description: str
 
-    target_fields: Tuple[str, ...]
+    target_fields: tuple[str, ...]
     """Required keys in the target dict."""
-    value_fields: Tuple[str, ...]
+    value_fields: tuple[str, ...]
     """Required keys in the value dict."""
 
-    span_validator: Optional[Callable[[object, object], "ValidationResult"]]
+    span_validator: Callable[[object, object], "ValidationResult"] | None
     """Deterministic span-existence validator. None if not implemented yet."""
-    entailment_validator: Optional[Callable[[object, object], "ValidationResult"]]
+    entailment_validator: Callable[[object, object], "ValidationResult"] | None
     """Deterministic entailment validator. None if not implemented yet."""
 
     is_semantic_compilation_claim: bool = False
@@ -53,7 +53,7 @@ class ValidationResult:
     """e.g. 'span_verified' | 'entailment_verified'"""
     reason: str
     """Human-readable reason for failure, or 'ok' on pass."""
-    details: Optional[str]
+    details: str | None
     """Optional structured detail for diagnostics."""
 
 
@@ -61,7 +61,7 @@ class ValidationResult:
 # Module-level registry
 # ---------------------------------------------------------------------------
 
-_REGISTRY: Dict[str, ClaimKindSpec] = {}
+_REGISTRY: dict[str, ClaimKindSpec] = {}
 
 
 def register_claim_kind(spec: ClaimKindSpec) -> None:
@@ -71,11 +71,11 @@ def register_claim_kind(spec: ClaimKindSpec) -> None:
     _REGISTRY[spec.claim_kind] = spec
 
 
-def get_claim_kind_spec(claim_kind: str) -> Optional[ClaimKindSpec]:
+def get_claim_kind_spec(claim_kind: str) -> ClaimKindSpec | None:
     """Return the ClaimKindSpec for claim_kind, or None if unregistered."""
     return _REGISTRY.get(claim_kind)
 
 
-def list_registered_kinds() -> Tuple[str, ...]:
+def list_registered_kinds() -> tuple[str, ...]:
     """Return tuple of all registered claim_kind strings."""
     return tuple(sorted(_REGISTRY.keys()))

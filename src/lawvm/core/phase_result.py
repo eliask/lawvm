@@ -57,7 +57,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass, field
-from typing import Any, Iterable, List, Mapping, Tuple, cast, final
+from typing import Any, cast, final
+from collections.abc import Iterable, Mapping
 
 import icontract
 
@@ -477,22 +478,22 @@ class PhaseResult[T]:
     """
 
     output: T                                      # the primary result
-    finding_ledger: Tuple[Finding, ...]
-    temporal_events: Tuple["TemporalEvent", ...]
-    migration_events: Tuple["MigrationEvent", ...]
-    source_effects: Tuple["EffectRef", ...]
-    effect_relations: Tuple["EffectRelation", ...]
-    effect_lifecycle_events: Tuple["EffectLifecycleEvent", ...]
+    finding_ledger: tuple[Finding, ...]
+    temporal_events: tuple["TemporalEvent", ...]
+    migration_events: tuple["MigrationEvent", ...]
+    source_effects: tuple["EffectRef", ...]
+    effect_relations: tuple["EffectRelation", ...]
+    effect_lifecycle_events: tuple["EffectLifecycleEvent", ...]
 
     def __init__(
         self,
         output: T,
-        temporal_events: Tuple["TemporalEvent", ...] = (),
-        migration_events: Tuple["MigrationEvent", ...] = (),
-        source_effects: Tuple["EffectRef", ...] = (),
-        effect_relations: Tuple["EffectRelation", ...] = (),
-        effect_lifecycle_events: Tuple["EffectLifecycleEvent", ...] = (),
-        findings: Tuple[Finding, ...] = (),
+        temporal_events: tuple["TemporalEvent", ...] = (),
+        migration_events: tuple["MigrationEvent", ...] = (),
+        source_effects: tuple["EffectRef", ...] = (),
+        effect_relations: tuple["EffectRelation", ...] = (),
+        effect_lifecycle_events: tuple["EffectLifecycleEvent", ...] = (),
+        findings: tuple[Finding, ...] = (),
     ) -> None:
         finding_ledger = tuple(findings)
         for finding in finding_ledger:
@@ -624,7 +625,7 @@ class PhaseResult[T]:
             ),
         )
 
-    def findings(self) -> "Tuple[Finding, ...]":
+    def findings(self) -> "tuple[Finding, ...]":
         """Return the stored finding ledger."""
         return self.finding_ledger
 
@@ -657,12 +658,12 @@ class PhaseBuilder[T]:
     to `PhaseResult`; do not treat it as a pipeline-wide accumulator API.
     """
 
-    _findings: List[Finding] = field(default_factory=list)
-    _temporal_events: List["TemporalEvent"] = field(default_factory=list)
-    _migration_events: List["MigrationEvent"] = field(default_factory=list)
-    _source_effects: List["EffectRef"] = field(default_factory=list)
-    _effect_relations: List["EffectRelation"] = field(default_factory=list)
-    _effect_lifecycle_events: List["EffectLifecycleEvent"] = field(default_factory=list)
+    _findings: list[Finding] = field(default_factory=list)
+    _temporal_events: list["TemporalEvent"] = field(default_factory=list)
+    _migration_events: list["MigrationEvent"] = field(default_factory=list)
+    _source_effects: list["EffectRef"] = field(default_factory=list)
+    _effect_relations: list["EffectRelation"] = field(default_factory=list)
+    _effect_lifecycle_events: list["EffectLifecycleEvent"] = field(default_factory=list)
 
     def _append_finding(
         self,

@@ -7,7 +7,7 @@ lowers accepted assertions into ``SourceDocumentIR`` and, on acceptance, into
 the provenance graph as a ``lawvm.core.provenance_graph.ProvenanceAssertion``
 with ``layer="extraction"``. See AGENTS.md §0 (generators propose; typed
 validators authorize; replay consumes only authorized output) and the
-dependency admission rule in ``notes_internal/pro_on_unstructured_input_ingest_deps.md``.
+dependency admission rule.
 
 Producer identity REUSES ``lawvm.core.provenance_graph.Producer``:
 ``producer_kind`` is metadata for policy queries, NEVER a precedence input
@@ -22,14 +22,11 @@ a model regenerates it.
 Discipline (AGENTS.md §1.9): typed frozen carriers; tuple fields, never lists.
 """
 from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, Tuple
-
+from typing import Protocol
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.source_document.anchors import SourceAnchor
-
 
 @dataclass(frozen=True, slots=True)
 class SourceManifestation:
@@ -39,30 +36,27 @@ class SourceManifestation:
     its SHA-256 ``artifact_digest`` so every anchor and run references a stable
     artifact identity.
     """
-
     artifact_digest: str
     source_bytes: bytes
     locator: str
-    """Where it was fetched from / its stable id (Finlex AKN id, CELEX, file path)."""
+    'Where it was fetched from / its stable id (Finlex AKN id, CELEX, file path).'
     source_role: str
-    """Jurisdiction-neutral role of the fetched artifact:
-    'statute' | 'attachment' | 'corrigendum' | 'government_proposal_draft' |
-    'committee_report' | ... . A frontend maps its own document taxonomy onto
-    these neutral roles (a Finnish HE luonnos / a draft SI / a COM proposal all
-    map to 'government_proposal_draft')."""
+    "Jurisdiction-neutral role of the fetched artifact:\n    'statute' | 'attachment' | 'corrigendum' | 'government_proposal_draft' |\n    'committee_report' | ... . A frontend maps its own document taxonomy onto\n    these neutral roles (a Finnish HE luonnos / a draft SI / a COM proposal all\n    map to 'government_proposal_draft')."
     fetched_at: datetime
-    media_type: str = ""
-    """'application/pdf' | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' | ..."""
+    media_type: str = ''
+    "'application/pdf' | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' | ..."
 
     def __post_init__(self) -> None:
-        for name in ("artifact_digest", "locator", "source_role"):
-            if not getattr(self, name):
-                raise ValueError(f"SourceManifestation.{name} must be non-empty")
+        if not self.artifact_digest:
+            raise ValueError('SourceManifestation.artifact_digest must be non-empty')
+        if not self.locator:
+            raise ValueError('SourceManifestation.locator must be non-empty')
+        if not self.source_role:
+            raise ValueError('SourceManifestation.source_role must be non-empty')
         if not isinstance(self.source_bytes, (bytes, bytearray)):
-            raise TypeError("SourceManifestation.source_bytes must be bytes")
+            raise TypeError('SourceManifestation.source_bytes must be bytes')
         if not isinstance(self.fetched_at, datetime):
-            raise TypeError("SourceManifestation.fetched_at must be a datetime")
-
+            raise TypeError('SourceManifestation.fetched_at must be a datetime')
 
 @dataclass(frozen=True, slots=True)
 class ExtractionAffordances:
@@ -74,10 +68,8 @@ class ExtractionAffordances:
     populates ``native_text`` and ``layout_digest`` for the regions deterministic
     extraction already owns.
     """
-
-    native_text: str = ""
-    layout_digest: str = ""
-
+    native_text: str = ''
+    layout_digest: str = ''
 
 @dataclass(frozen=True, slots=True)
 class ExtractionRun:
@@ -87,38 +79,38 @@ class ExtractionRun:
     byte-stable artifact reproducibility (D8) — a re-run with the same cache key
     returns the same stored artifact; a cache miss is a new ``ExtractionRun``.
     """
-
     run_id: str
     producer: Producer
     backend_id: str
-    """'native_pdf' | 'native_docx' | 'native_xml' | 'pdf_vision' | 'manual_review' | ..."""
+    "'native_pdf' | 'native_docx' | 'native_xml' | 'pdf_vision' | 'manual_review' | ..."
     backend_version: str
     source_artifact_digest: str
     input_affordance_digest: str
-    """Hash of the deterministic affordance bundle this run consumed."""
+    'Hash of the deterministic affordance bundle this run consumed.'
     output_digest: str
     started_at: datetime
     ended_at: datetime
-    license_summary: str = ""
+    license_summary: str = ''
 
     def __post_init__(self) -> None:
-        for name in (
-            "run_id",
-            "backend_id",
-            "backend_version",
-            "source_artifact_digest",
-            "input_affordance_digest",
-            "output_digest",
-        ):
-            if not getattr(self, name):
-                raise ValueError(f"ExtractionRun.{name} must be non-empty")
+        if not self.run_id:
+            raise ValueError('ExtractionRun.run_id must be non-empty')
+        if not self.backend_id:
+            raise ValueError('ExtractionRun.backend_id must be non-empty')
+        if not self.backend_version:
+            raise ValueError('ExtractionRun.backend_version must be non-empty')
+        if not self.source_artifact_digest:
+            raise ValueError('ExtractionRun.source_artifact_digest must be non-empty')
+        if not self.input_affordance_digest:
+            raise ValueError('ExtractionRun.input_affordance_digest must be non-empty')
+        if not self.output_digest:
+            raise ValueError('ExtractionRun.output_digest must be non-empty')
         if not isinstance(self.producer, Producer):
-            raise TypeError("ExtractionRun.producer must be a provenance_graph.Producer")
+            raise TypeError('ExtractionRun.producer must be a provenance_graph.Producer')
         if not isinstance(self.started_at, datetime) or not isinstance(self.ended_at, datetime):
-            raise TypeError("ExtractionRun.started_at/ended_at must be datetimes")
+            raise TypeError('ExtractionRun.started_at/ended_at must be datetimes')
         if self.ended_at < self.started_at:
-            raise ValueError("ExtractionRun.ended_at must be >= started_at")
-
+            raise ValueError('ExtractionRun.ended_at must be >= started_at')
 
 @dataclass(frozen=True, slots=True)
 class ExtractionAssertion:
@@ -130,25 +122,23 @@ class ExtractionAssertion:
     layer); ``uncertainty_flags`` carry the model's own self-reported doubt,
     which the validators may read but never treat as verification.
     """
-
     run_id: str
     fragment_kind: str
     text: str
     anchor: SourceAnchor
-    uncertainty_flags: Tuple[str, ...] = ()
-    raw_output_ref: str = ""
-    """Digest/ref into the run's cached raw output (D8 reproducibility evidence)."""
+    uncertainty_flags: tuple[str, ...] = ()
+    raw_output_ref: str = ''
+    "Digest/ref into the run's cached raw output (D8 reproducibility evidence)."
 
     def __post_init__(self) -> None:
         if not self.run_id:
-            raise ValueError("ExtractionAssertion.run_id must be non-empty")
+            raise ValueError('ExtractionAssertion.run_id must be non-empty')
         if not self.fragment_kind:
-            raise ValueError("ExtractionAssertion.fragment_kind must be non-empty")
+            raise ValueError('ExtractionAssertion.fragment_kind must be non-empty')
         if not isinstance(self.anchor, SourceAnchor):
-            raise TypeError("ExtractionAssertion.anchor must be a SourceAnchor")
+            raise TypeError('ExtractionAssertion.anchor must be a SourceAnchor')
         if not isinstance(self.uncertainty_flags, tuple):
-            raise TypeError("ExtractionAssertion.uncertainty_flags must be a tuple")
-
+            raise TypeError('ExtractionAssertion.uncertainty_flags must be a tuple')
 
 class SourceExtractionBackend(Protocol):
     """Replaceable extraction witness.
@@ -159,16 +149,11 @@ class SourceExtractionBackend(Protocol):
     vision model, human review, or a future OCR engine; it cares about
     provenance and validation status.
     """
-
     backend_id: str
     backend_version: str
     license_summary: str
 
-    def extract(
-        self,
-        manifestation: SourceManifestation,
-        affordances: ExtractionAffordances,
-    ) -> Tuple[ExtractionAssertion, ...]:
+    def extract(self, manifestation: SourceManifestation, affordances: ExtractionAffordances) -> tuple[ExtractionAssertion, ...]:
         """Emit region-anchored extraction assertions for one source.
 
         Implementations MUST route only residual / low-confidence regions to

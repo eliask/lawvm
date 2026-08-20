@@ -19,7 +19,8 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Iterable
+from typing import ClassVar
+from collections.abc import Iterable
 
 from lawvm.core.cnf_foundation import (
     CNF_AUTHORITY,
@@ -151,25 +152,19 @@ class CNFExpectedUniverse:
     replay_authorized: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        for name in (
-            "context_root",
-            "profile_root",
-            "selected_state_root",
-            "account_root",
-            "expected_universe_root",
-        ):
-            object.__setattr__(self, name, _hash(getattr(self, name), f"expected.{name}"))
+        object.__setattr__(self, 'context_root', _hash(self.context_root, "expected.context_root"))
+        object.__setattr__(self, 'profile_root', _hash(self.profile_root, "expected.profile_root"))
+        object.__setattr__(self, 'selected_state_root', _hash(self.selected_state_root, "expected.selected_state_root"))
+        object.__setattr__(self, 'account_root', _hash(self.account_root, "expected.account_root"))
+        object.__setattr__(self, 'expected_universe_root', _hash(self.expected_universe_root, "expected.expected_universe_root"))
         if self.cnf_root is not None:
             object.__setattr__(self, "cnf_root", _hash(self.cnf_root, "expected.cnf_root"))
         object.__setattr__(self, "status", _status(self.status, "expected.status"))
-        for name in (
-            "input_unit_hashes",
-            "disposition_hashes",
-            "output_unit_hashes",
-            "witness_ids",
-            "residual_ids",
-        ):
-            object.__setattr__(self, name, _hashes(getattr(self, name), f"expected.{name}"))
+        object.__setattr__(self, 'input_unit_hashes', _hashes(self.input_unit_hashes, "expected.input_unit_hashes"))
+        object.__setattr__(self, 'disposition_hashes', _hashes(self.disposition_hashes, "expected.disposition_hashes"))
+        object.__setattr__(self, 'output_unit_hashes', _hashes(self.output_unit_hashes, "expected.output_unit_hashes"))
+        object.__setattr__(self, 'witness_ids', _hashes(self.witness_ids, "expected.witness_ids"))
+        object.__setattr__(self, 'residual_ids', _hashes(self.residual_ids, "expected.residual_ids"))
         object.__setattr__(self, "recomputed_universe_root", leaf_hash(_EXPECTED_UNIVERSE_DOMAIN, _expected_universe_body(self)))
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
@@ -248,17 +243,16 @@ class CNFIndependentCheckResult:
             isinstance(issue, CNFIndependentCheckIssue) for issue in self.issues
         ):
             raise CNFIndependentCheckError("result issues must typed tuple")
-        for name in (
-            "expected_universe_root",
-            "actual_universe_root",
-            "expected_account_root",
-            "actual_account_root",
-        ):
-            object.__setattr__(self, name, _hash(getattr(self, name), f"result.{name}"))
-        for name in ("expected_cnf_root", "actual_cnf_root"):
-            value = getattr(self, name)
-            if value is not None:
-                object.__setattr__(self, name, _hash(value, f"result.{name}"))
+        object.__setattr__(self, 'expected_universe_root', _hash(self.expected_universe_root, "result.expected_universe_root"))
+        object.__setattr__(self, 'actual_universe_root', _hash(self.actual_universe_root, "result.actual_universe_root"))
+        object.__setattr__(self, 'expected_account_root', _hash(self.expected_account_root, "result.expected_account_root"))
+        object.__setattr__(self, 'actual_account_root', _hash(self.actual_account_root, "result.actual_account_root"))
+        value = self.expected_cnf_root
+        if value is not None:
+            object.__setattr__(self, 'expected_cnf_root', _hash(value, "result.expected_cnf_root"))
+        value = self.actual_cnf_root
+        if value is not None:
+            object.__setattr__(self, 'actual_cnf_root', _hash(value, "result.actual_cnf_root"))
         object.__setattr__(self, "result_root", leaf_hash(_CHECK_RESULT_DOMAIN, self._body()))
 
     def _body(self) -> dict[str, JsonValue]:

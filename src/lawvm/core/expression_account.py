@@ -45,7 +45,6 @@ from __future__ import annotations
 import datetime as _dt
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Optional
 
 from lawvm.core.canonical_intent import CoverageMode
 from lawvm.core.ir import LegalAddress, ScopePredicate
@@ -102,9 +101,14 @@ class LegalWorkRef:
     canonical_id: str
 
     def __post_init__(self) -> None:
-        for name in ("jurisdiction", "work_kind", "local_id", "canonical_id"):
-            if not getattr(self, name):
-                raise ValueError(f"LegalWorkRef.{name} must be non-empty")
+        if not self.jurisdiction:
+            raise ValueError("LegalWorkRef.jurisdiction must be non-empty")
+        if not self.work_kind:
+            raise ValueError("LegalWorkRef.work_kind must be non-empty")
+        if not self.local_id:
+            raise ValueError("LegalWorkRef.local_id must be non-empty")
+        if not self.canonical_id:
+            raise ValueError("LegalWorkRef.canonical_id must be non-empty")
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,7 +231,7 @@ class TemporalDerivation(StrEnum):
 class ResolvedEffectTime:
     """Resolved effect time — the RESULT only. No language/evidence basis here."""
 
-    effect_date: Optional[_dt.date] = None
+    effect_date: _dt.date | None = None
 
 
 class AtomicityKind(StrEnum):
@@ -250,7 +254,7 @@ class ParallelEffectProjectionRC0:
     action: StructuralAction
     affected_work: LegalWorkRef
     target_addresses: tuple[LegalAddress, ...] = ()
-    target_facet: Optional[FacetKind] = None
+    target_facet: FacetKind | None = None
     coverage_mode: CoverageMode = CoverageMode.EXACT
     applicability: tuple[ScopePredicate, ...] = ()
     lineage_effect: tuple[str, ...] = ()
@@ -306,9 +310,9 @@ class ExpressionEffectRealization:
     source_manifestation_id: str
     source_unit_id: str
     source_span: str
-    payload_source_address: Optional[LegalAddress] = None
-    payload_hash: Optional[str] = None
-    payload_structure_root: Optional[str] = None
+    payload_source_address: LegalAddress | None = None
+    payload_hash: str | None = None
+    payload_structure_root: str | None = None
     derivation_basis: EffectDerivationBasis = EffectDerivationBasis.INDEPENDENT_LANGUAGE_PARSE
     temporal_derivation: TemporalDerivation = TemporalDerivation.UNRESOLVED
     parser_witness_ids: tuple[str, ...] = ()
@@ -342,7 +346,7 @@ class KeeperSnapshotCoordinate:
 
     expression: LegalExpressionRef
     keeper_version_tag: str
-    keeper_date_consolidated: Optional[_dt.date] = None
+    keeper_date_consolidated: _dt.date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -474,7 +478,7 @@ class AddressBindingScope:
 
     kind: str  # "snapshot_pair" | "legal_time_interval"
     snapshot_claim_ids: tuple[str, ...] = ()
-    legal_interval: Optional[tuple[_dt.date, Optional[_dt.date]]] = None
+    legal_interval: tuple[_dt.date, _dt.date | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -17642,7 +17642,7 @@ def _main_impl() -> None:
         # CTSF Phase 3 (#186): parallel residual-set-diff gate, REPORT MODE. The
         # legacy scalar bench gate is unchanged; this verdict is reported, never
         # enforced (ctsf_gate.main always returns 0 outside --update-baseline).
-        from lawvm.core.ctsf_gate import main as ctsf_gate_main
+        from lawvm.tools.ctsf_gate import main as ctsf_gate_main
 
         gate_argv: list[str] = []
         if getattr(args, "update_baseline", False):

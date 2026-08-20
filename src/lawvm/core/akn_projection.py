@@ -16,7 +16,8 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Literal, Sequence, cast
+from typing import Literal, cast
+from collections.abc import Sequence
 
 import lxml.etree as etree
 
@@ -715,7 +716,7 @@ class _ProjectionContext:
         # output.  Generate the projection id solely from the normalized kind,
         # label, and canonical parent path.
         base = _generated_eid(node, parent_eid)
-        ordinal = self._eid_ordinals.get(base, 0) + 1
+        ordinal = (self._eid_ordinals[base] if base in self._eid_ordinals else 0) + 1
         self._eid_ordinals[base] = ordinal
         eid = base if ordinal == 1 else f"{base}__{ordinal}"
         if eid in self._eids:

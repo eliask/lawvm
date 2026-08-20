@@ -1,0 +1,5 @@
+{
+  "_doc": "Core reflection ratchet baseline. Per-file forbidden reflection hit counts in src/lawvm/core; may only fall. Regenerate: uv run python tests/test_core_reflection_ratchet.py --update-baseline",
+  "reflection_counts": {},
+  "total_reflection_hits": 0
+}

@@ -30,7 +30,7 @@ Closure gaps (missing amender bytes / unlowered instructions / typed op-skips)
 commensurability-mark their anchors (→ ``temporal_mismatch``) and surface as
 explicit typed rows. ``32017R1576`` (zero published consolidations) keeps the
 conserved-apply fallback lane. See ``lawvm.tools.eu_anchor_manifest`` (#221
-section) and the EU section of ``lawvm.core.ctsf_gate``.
+section) and the EU section of ``lawvm.tools.ctsf_gate``.
 
 The data-present tests score the EU corpus via offline replay over the EU Cellar
 Farchive; they SKIP cleanly when it is absent (a corpus-free CI checkout). The unit
@@ -45,7 +45,7 @@ import json
 import pytest
 from farchive import Farchive
 
-from lawvm.core.ctsf_gate import (
+from lawvm.tools.ctsf_gate import (
     FAIL_FAMILIES,
     GATE_EU_BASELINE_PATH,
     REAL_ANCHOR_EU_CORPUS_CHAINS,
@@ -294,11 +294,11 @@ def test_eu_real_corpus_scores_deterministically():
 def test_committed_eu_baseline_matches_real_corpus():
     """The on-disk EU baseline is not stale: it equals the real EU corpus's current
     residual set. A move is a preregistered predict-then-compare event. Regenerate:
-        uv run python -m lawvm.core.ctsf_gate --update-eu-baseline"""
+        uv run python -m lawvm.tools.ctsf_gate --update-eu-baseline"""
     assert load_eu_baseline() == score_eu_real_corpus(), (
         "Committed EU CTSF baseline is stale vs the real #204 corpus. Confirm the move "
         "is legitimate, then regenerate with "
-        "`uv run python -m lawvm.core.ctsf_gate --update-eu-baseline`."
+        "`uv run python -m lawvm.tools.ctsf_gate --update-eu-baseline`."
     )
 
 

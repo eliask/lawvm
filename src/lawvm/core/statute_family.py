@@ -23,7 +23,7 @@ import hashlib
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
+from collections.abc import Iterable
 
 
 class FamilyValidationError(ValueError):
@@ -68,13 +68,19 @@ class FamilyTransitionEffectEvidence:
     def __post_init__(self) -> None:
         if not isinstance(self.effect, FamilyTransitionEffect):
             raise FamilyValidationError("effect evidence must use FamilyTransitionEffect values")
-        for field_name in ("witness_id", "witness_text", "rule_id"):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
-                raise FamilyValidationError(f"effect evidence {field_name} must be non-empty")
-        for field_name in ("source_locator", "scope"):
-            if not isinstance(getattr(self, field_name), str):
-                raise FamilyValidationError(f"effect evidence {field_name} must be text")
+        value = self.witness_id
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("effect evidence witness_id must be non-empty")
+        value = self.witness_text
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("effect evidence witness_text must be non-empty")
+        value = self.rule_id
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("effect evidence rule_id must be non-empty")
+        if not isinstance(self.source_locator, str):
+            raise FamilyValidationError("effect evidence source_locator must be text")
+        if not isinstance(self.scope, str):
+            raise FamilyValidationError("effect evidence scope must be text")
         if self.effective_until is not None and not isinstance(self.effective_until, dt.date):
             raise FamilyValidationError("effect evidence effective_until must be a date or None")
 
@@ -113,10 +119,15 @@ class StatuteFamilySegment:
     effective_from: dt.date | None = None
 
     def __post_init__(self) -> None:
-        for field_name in ("work_id", "jurisdiction", "artifact"):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
-                raise FamilyValidationError(f"segment {field_name} must be non-empty")
+        value = self.work_id
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("segment work_id must be non-empty")
+        value = self.jurisdiction
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("segment jurisdiction must be non-empty")
+        value = self.artifact
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("segment artifact must be non-empty")
         if not isinstance(self.title, str) or not self.title.strip():
             raise FamilyValidationError("segment title must be non-empty")
         if self.effective_from is not None and not isinstance(self.effective_from, dt.date):
@@ -137,16 +148,21 @@ class StatuteFamilyEdge:
     effect_evidence: tuple[FamilyTransitionEffectEvidence, ...] = ()
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "predecessor_work_id",
-            "successor_work_id",
-            "witness_id",
-            "witness_text",
-            "rule_id",
-        ):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
-                raise FamilyValidationError(f"edge {field_name} must be non-empty")
+        value = self.predecessor_work_id
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("edge predecessor_work_id must be non-empty")
+        value = self.successor_work_id
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("edge successor_work_id must be non-empty")
+        value = self.witness_id
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("edge witness_id must be non-empty")
+        value = self.witness_text
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("edge witness_text must be non-empty")
+        value = self.rule_id
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("edge rule_id must be non-empty")
         if self.predecessor_work_id == self.successor_work_id:
             raise FamilyValidationError("a family edge cannot point a work to itself")
         if not isinstance(self.effective_from, dt.date):
@@ -346,17 +362,31 @@ class CrossWorkCorrespondence:
     rank: int
 
     def __post_init__(self) -> None:
-        for field_name in ("predecessor_address", "successor_address", "rule_id", "evidence"):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
-                raise FamilyValidationError(f"correspondence {field_name} must be non-empty")
-        for field_name in ("predecessor_text", "successor_text"):
-            if not isinstance(getattr(self, field_name), str):
-                raise FamilyValidationError(f"correspondence {field_name} must be text")
-        for field_name in ("score", "text_similarity", "token_overlap"):
-            value = getattr(self, field_name)
-            if not isinstance(value, float) or not 0.0 <= value <= 1.0:
-                raise FamilyValidationError(f"correspondence {field_name} must be in [0, 1]")
+        value = self.predecessor_address
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("correspondence predecessor_address must be non-empty")
+        value = self.successor_address
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("correspondence successor_address must be non-empty")
+        value = self.rule_id
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("correspondence rule_id must be non-empty")
+        value = self.evidence
+        if not isinstance(value, str) or not value.strip():
+            raise FamilyValidationError("correspondence evidence must be non-empty")
+        if not isinstance(self.predecessor_text, str):
+            raise FamilyValidationError("correspondence predecessor_text must be text")
+        if not isinstance(self.successor_text, str):
+            raise FamilyValidationError("correspondence successor_text must be text")
+        value = self.score
+        if not isinstance(value, float) or not 0.0 <= value <= 1.0:
+            raise FamilyValidationError("correspondence score must be in [0, 1]")
+        value = self.text_similarity
+        if not isinstance(value, float) or not 0.0 <= value <= 1.0:
+            raise FamilyValidationError("correspondence text_similarity must be in [0, 1]")
+        value = self.token_overlap
+        if not isinstance(value, float) or not 0.0 <= value <= 1.0:
+            raise FamilyValidationError("correspondence token_overlap must be in [0, 1]")
         if not isinstance(self.rank, int) or self.rank < 1:
             raise FamilyValidationError("correspondence rank must be positive")
 

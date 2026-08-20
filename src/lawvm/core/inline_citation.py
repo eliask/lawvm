@@ -33,7 +33,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from lawvm.contracts import WireValue
 
@@ -156,7 +155,7 @@ class InlineCitation:
     kind: InlineCitationKind
     """Kind of inline citation."""
 
-    canonical_id: Optional[str]
+    canonical_id: str | None
     """Canonical identifier for joining.
 
     Format per kind:
@@ -176,22 +175,22 @@ class InlineCitation:
     raw_text: str
     """Literal citation text as found in source (verbatim, never synthesized)."""
 
-    case_year: Optional[int]
+    case_year: int | None
     """Year component for court/ombudsman/chancellor/vtv/he/ek citations. None for statute_inline."""
 
-    case_number: Optional[int]
+    case_number: int | None
     """Number component for court/ombudsman/chancellor/vtv/he/ek citations. None for statute_inline."""
 
     context: InlineCitationContext
     """Structural context of the paragraph where the citation appears."""
 
-    source_span_file: Optional[str]
+    source_span_file: str | None
     """Source file path or farchive locator. None for in-memory extraction."""
 
-    source_span_byte_offset: Optional[int]
+    source_span_byte_offset: int | None
     """Byte offset of the text span in the source file. None if unavailable."""
 
-    source_span_byte_len: Optional[int]
+    source_span_byte_len: int | None
     """Length of the text span in bytes. None if unavailable."""
 
     def __post_init__(self) -> None:

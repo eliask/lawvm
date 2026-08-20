@@ -29,7 +29,8 @@ not import any frontend package.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 if TYPE_CHECKING:
     # ``StrictProfile`` lives in ``lawvm.core.compile_result``; imported under
@@ -79,7 +80,7 @@ def register_default_strict_profile(
 
 def get_default_strict_profile(
     jurisdiction: str,
-) -> Optional["StrictProfile"]:
+) -> "StrictProfile" | None:
     """Return the canonical ``StrictProfile`` for *jurisdiction*, or ``None``.
 
     Looks up the registered factory and invokes it (per-call construction
@@ -100,7 +101,7 @@ def get_default_strict_profile(
 
 def get_default_strict_profile_factory(
     jurisdiction: str,
-) -> Optional[Callable[[], "StrictProfile"]]:
+) -> Callable[[], "StrictProfile"] | None:
     """Return the registered factory callable for *jurisdiction*, or ``None``.
 
     Exposed for tests that want to assert that a frontend registration landed

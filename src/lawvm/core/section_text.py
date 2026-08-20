@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Optional
 
 from lawvm.contracts import WireValue
 
@@ -45,10 +44,10 @@ class SectionText:
     heading_text: str
     body_text: str
     char_count: int
-    source_span_byte_offset: Optional[int]
-    source_span_len: Optional[int]
-    valid_at_start: Optional[date]
-    valid_at_end: Optional[date]
+    source_span_byte_offset: int | None
+    source_span_len: int | None
+    valid_at_start: date | None
+    valid_at_end: date | None
 
 
 def section_text_to_row(st: SectionText) -> dict[str, WireValue]:

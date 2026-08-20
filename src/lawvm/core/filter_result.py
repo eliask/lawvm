@@ -10,7 +10,8 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass
-from typing import Callable, Iterable, Literal, Optional, Sequence
+from typing import Literal
+from collections.abc import Callable, Iterable, Sequence
 
 
 #: Witness reason-code stamped on a member that is flipped accepted→rejected by
@@ -362,7 +363,7 @@ def compose_filter_results[T](
 
 def enforce_group_atomicity[T](
     result: FilterResult[T],
-    group_id_of: Callable[[T], Optional[str]],
+    group_id_of: Callable[[T], str | None],
     *,
     member_label: Callable[[T], str] = repr,
 ) -> FilterResult[T]:
@@ -396,7 +397,7 @@ def enforce_group_atomicity[T](
     :param member_label: renders a member for the witness reason (default ``repr``).
     """
 
-    def _key(item: T) -> Optional[str]:
+    def _key(item: T) -> str | None:
         gid = group_id_of(item)
         if gid is None:
             return None

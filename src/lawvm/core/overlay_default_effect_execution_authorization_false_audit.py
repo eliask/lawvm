@@ -33,7 +33,7 @@ WHAT THIS DOES **NOT** YET DO (honest scope):
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Any, Optional
+from typing import Any
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -149,7 +149,7 @@ def _overlay_subject_id(statute_id: str, node: IRNode) -> str:
         or str(node.attrs.get("lawvm_temporal_overlay") or "")
         or "overlay"
     )
-    kind_token = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
+    kind_token = node.kind.value
     label_token = str(node.label or "")
     return "|".join(
         (
@@ -166,7 +166,7 @@ def _promotion_event_for_overlay_node(
     node: IRNode,
     statute_id: str,
     promotions: Mapping[str, ExecutionAuthorization],
-) -> Optional[ExecutionAuthorization]:
+) -> ExecutionAuthorization | None:
     """Return the matching promotion event for ``node`` if any, else ``None``.
 
     Keys ``promotions`` by the deterministic overlay subject-id (above). A
@@ -268,7 +268,7 @@ def _build_unauthorized_promotion_finding(
     statute_id: str,
     node: IRNode,
 ) -> Finding:
-    kind_token = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
+    kind_token = node.kind.value
     detail: dict[str, Any] = {
         "rule_id": OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID,
         "owner": _OVERLAY_AUDIT_OWNER,
@@ -299,7 +299,7 @@ def _build_unauthorized_promotion_finding(
 def _format_node_path(node: IRNode) -> str:
     if node.label:
         return str(node.label)
-    kind_token = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
+    kind_token = node.kind.value
     return f"<{kind_token}>"
 
 
