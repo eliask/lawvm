@@ -39,7 +39,6 @@ Stable shared intent algebra for lowering/validation. Temporal execution is
 intentionally outside this module, and a few interop helpers remain.
 """
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, Protocol
@@ -474,31 +473,39 @@ def _projection_residual(
 
 def _projection_unsupported_riders(
     operation: LegalOperation,
-) -> Iterable[tuple[str, str]]:
-    """Yield populated operation riders outside the exact REPLACE slice."""
+) -> tuple[tuple[str, str], ...]:
+    """Return populated operation riders outside the exact REPLACE slice."""
 
+    riders: list[tuple[str, str]] = []
     if operation.anchor is not None:
-        yield "anchor_present", "insert anchor is not represented"
+        riders.append(("anchor_present", "insert anchor is not represented"))
     if operation.destination is not None:
-        yield "destination_present", "relocation destination is not represented"
+        riders.append(("destination_present", "relocation destination is not represented"))
     if operation.applicability:
-        yield "applicability_present", "applicability predicates are not represented"
+        riders.append(("applicability_present", "applicability predicates are not represented"))
     if operation.text_patch is not None:
-        yield "text_patch_present", "text patch is not represented"
+        riders.append(("text_patch_present", "text patch is not represented"))
     if operation.move_destination is not None:
-        yield "move_destination_present", "move-scope destination is not represented"
+        riders.append(("move_destination_present", "move-scope destination is not represented"))
     if operation.target_version_dependency is not None:
-        yield "target_version_dependency_present", (
-            "target-version dependency is not represented"
+        riders.append(
+            (
+                "target_version_dependency_present",
+                "target-version dependency is not represented",
+            )
         )
     if operation.text_split is not None:
-        yield "text_split_present", "text split is not represented"
+        riders.append(("text_split_present", "text split is not represented"))
     if operation.range_migration is not None:
-        yield "range_migration_present", "range migration is not represented"
+        riders.append(("range_migration_present", "range migration is not represented"))
     if operation.execution_authorization is not None:
-        yield "execution_authorization_present", (
-            "execution authorization is not represented by the neutral projection"
+        riders.append(
+            (
+                "execution_authorization_present",
+                "execution authorization is not represented by the neutral projection",
+            )
         )
+    return tuple(riders)
 
 
 def validate_exact_node_replace_projection(

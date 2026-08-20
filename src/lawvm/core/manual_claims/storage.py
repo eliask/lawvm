@@ -27,7 +27,7 @@ from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
 from typing import TypeVar
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.manual_claims.hashing import verify_claim_id
 from lawvm.substrate.canonical_json import JsonValue
@@ -1078,10 +1078,11 @@ class ClaimStore:
         with open(self._events_path, "a", encoding="utf-8") as f:
             f.write(line)
 
-    def read_events(self, claim_id: str | None = None) -> Iterator[ClaimStateEvent]:
-        """Yield all events from events.jsonl, optionally filtered by claim_id."""
+    def read_events(self, claim_id: str | None = None) -> tuple[ClaimStateEvent, ...]:
+        """Return all events from events.jsonl, optionally filtered by claim_id."""
         if not self._events_path.exists():
-            return
+            return ()
+        events: list[ClaimStateEvent] = []
         with open(self._events_path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -1093,7 +1094,8 @@ class ClaimStore:
                     else _dict_to_event(json.loads(line))
                 )
                 if claim_id is None or event.claim_id == claim_id:
-                    yield event
+                    events.append(event)
+        return tuple(events)
 
     def read_all_events(self) -> list[ClaimStateEvent]:
         return list(self.read_events())

@@ -106,11 +106,12 @@ class Residual:
 # ---------------------------------------------------------------------------
 
 
-def _walk(node: SourceDocumentNode):
-    """Yield a node and all its descendants."""
-    yield node
+def _walk(node: SourceDocumentNode) -> list[SourceDocumentNode]:
+    """Return a node and all its descendants."""
+    nodes: list[SourceDocumentNode] = [node]
     for child in node.children:
-        yield from _walk(child)
+        nodes.extend(_walk(child))
+    return nodes
 
 
 class QualityIssueFamily(Enum):

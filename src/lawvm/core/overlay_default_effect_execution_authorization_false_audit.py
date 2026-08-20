@@ -30,7 +30,7 @@ WHAT THIS DOES **NOT** YET DO (honest scope):
     key matches — the closed-set discipline prevents silent bypass.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -180,17 +180,19 @@ def _promotion_event_for_overlay_node(
     return promotion
 
 
-def _iter_nodes(statute: IRStatute) -> Iterator[IRNode]:
-    """Yield every IRNode in statute body + supplements, depth-first."""
+def _collect_nodes(statute: IRStatute) -> tuple[IRNode, ...]:
+    """Return every IRNode in statute body + supplements, depth-first."""
+    nodes: list[IRNode] = []
 
-    def _walk(node: IRNode) -> Iterator[IRNode]:
-        yield node
+    def _walk(node: IRNode) -> None:
+        nodes.append(node)
         for child in node.children:
-            yield from _walk(child)
+            _walk(child)
 
-    yield from _walk(statute.body)
+    _walk(statute.body)
     for supplement in statute.supplements:
-        yield from _walk(supplement)
+        _walk(supplement)
+    return tuple(nodes)
 
 
 def _promotions_by_subject(
@@ -222,8 +224,8 @@ def iter_overlay_default_effect_execution_authorization_false_violations(
     statute: IRStatute,
     *,
     authorizations: Iterable[ExecutionAuthorization],
-) -> Iterator[Finding]:
-    """Yield one ``OVERLAY.UNAUTHORIZED_PROMOTION`` :class:`Finding` per breach.
+) -> tuple[Finding, ...]:
+    """Return one ``OVERLAY.UNAUTHORIZED_PROMOTION`` :class:`Finding` per breach.
 
     A node breaches the audit iff:
       * it is overlay-tagged (per :data:`_OVERLAY_TAG_PREDICATES` / authority-
@@ -244,7 +246,8 @@ def iter_overlay_default_effect_execution_authorization_false_violations(
     """
     statute_id = statute.statute_id
     promotions = _promotions_by_subject(authorizations, statute_id)
-    for node in _iter_nodes(statute):
+    findings: list[Finding] = []
+    for node in _collect_nodes(statute):
         if not _is_overlay_tagged_node(node):
             continue
         if not _node_effect_execution_authorization_attr(node):
@@ -254,10 +257,13 @@ def iter_overlay_default_effect_execution_authorization_false_violations(
         promotion = _promotion_event_for_overlay_node(node, statute_id, promotions)
         if promotion is not None:
             continue
-        yield _build_unauthorized_promotion_finding(
-            statute_id=statute_id,
-            node=node,
+        findings.append(
+            _build_unauthorized_promotion_finding(
+                statute_id=statute_id,
+                node=node,
+            )
         )
+    return tuple(findings)
 
 
 def _build_unauthorized_promotion_finding(
@@ -311,13 +317,11 @@ def build_overlay_default_effect_execution_authorization_false_report(
     The report lives in the evidence plane (AGENTS.md §2.10):
     it describes what the audit found, it does NOT grant authority.
     """
-    findings = tuple(
-        iter_overlay_default_effect_execution_authorization_false_violations(
-            statute, authorizations=authorizations
-        )
+    findings = iter_overlay_default_effect_execution_authorization_false_violations(
+        statute, authorizations=authorizations
     )
     overlay_tagged_total = sum(
-        1 for node in _iter_nodes(statute) if _is_overlay_tagged_node(node)
+        1 for node in _collect_nodes(statute) if _is_overlay_tagged_node(node)
     )
     unauthorized = len(findings)
     return EvidenceSurfaceReport(

@@ -30,7 +30,7 @@ mix — every leaf string in an identity-bearing slot is checked.
 
 import re
 from dataclasses import dataclass, field, is_dataclass
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from lawvm.substrate.dataclass_mapping import dataclass_as_mapping
 
@@ -156,45 +156,51 @@ def _is_source_rule_id_slot(location: str) -> bool:
     return location.endswith(f".{SOURCE_RULE_ID_KEY}") or location.endswith(f"[{SOURCE_RULE_ID_KEY!r}]")
 
 
-def _iter_string_leaves(value, location: str) -> Iterable[tuple[str, str]]:
-    """Yield ``(location, string_value)`` for every string leaf reachable from ``value``.
+def _iter_string_leaves(value, location: str) -> list[tuple[str, str]]:
+    """Return ``(location, string_value)`` for every string leaf reachable from ``value``.
 
     Dataclasses, mappings, and sequences are walked recursively; mapping keys
     are themselves treated as identity-bearing surfaces (a synthetic key leaks
     just as a synthetic value does). ``bytes`` are decoded best-effort so a
     persisted byte field is still scanned.
     """
-    if value is None or isinstance(value, (bool, int, float)):
-        return
-    if isinstance(value, str):
-        yield location, value
-        return
-    if isinstance(value, bytes):
-        yield location, value.decode("utf-8", "replace")
-        return
-    if isinstance(value, Mapping):
-        for key, sub in value.items():
-            key_str = str(key)
-            # The key itself is a stored surface (a projection-row key, an
-            # edge-payload key) — scan it, but never under a sanctioned slot.
-            yield f"{location}.<key>", key_str
-            yield from _iter_string_leaves(sub, f"{location}.{key_str}")
-        return
-    # Dataclass instance: walk named fields via the substrate projection seam
-    # (asdict lives outside core so the waist stays reflection-free).
-    if is_dataclass(value) and not isinstance(value, type):
-        yield from _iter_string_leaves(dataclass_as_mapping(value), location)
-        return
-    if isinstance(value, Sequence) and not isinstance(value, _PRIMITIVE):
-        for idx, sub in enumerate(value):
-            yield from _iter_string_leaves(sub, f"{location}[{idx}]")
-        return
-    if isinstance(value, (set, frozenset)):
-        for sub in sorted(value, key=repr):
-            yield from _iter_string_leaves(sub, f"{location}{{}}")
-        return
-    # Unknown object: stringify defensively so nothing is silently skipped.
-    yield f"{location}.<repr>", str(value)
+    leaves: list[tuple[str, str]] = []
+
+    def _collect(current, current_location: str) -> None:
+        if current is None or isinstance(current, (bool, int, float)):
+            return
+        if isinstance(current, str):
+            leaves.append((current_location, current))
+            return
+        if isinstance(current, bytes):
+            leaves.append((current_location, current.decode("utf-8", "replace")))
+            return
+        if isinstance(current, Mapping):
+            for key, sub in current.items():
+                key_str = str(key)
+                # The key itself is a stored surface (a projection-row key, an
+                # edge-payload key) — scan it, but never under a sanctioned slot.
+                leaves.append((f"{current_location}.<key>", key_str))
+                _collect(sub, f"{current_location}.{key_str}")
+            return
+        # Dataclass instance: walk named fields via the substrate projection seam
+        # (asdict lives outside core so the waist stays reflection-free).
+        if is_dataclass(current) and not isinstance(current, type):
+            _collect(dataclass_as_mapping(current), current_location)
+            return
+        if isinstance(current, Sequence) and not isinstance(current, _PRIMITIVE):
+            for idx, sub in enumerate(current):
+                _collect(sub, f"{current_location}[{idx}]")
+            return
+        if isinstance(current, (set, frozenset)):
+            for sub in sorted(current, key=repr):
+                _collect(sub, f"{current_location}{{}}")
+            return
+        # Unknown object: stringify defensively so nothing is silently skipped.
+        leaves.append((f"{current_location}.<repr>", str(current)))
+
+    _collect(value, location)
+    return leaves
 
 
 # ── Sweeps ──────────────────────────────────────────────────────────────────────

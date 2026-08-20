@@ -2412,10 +2412,11 @@ def _iter_duplicate_order_tree_invariant_violations(
     *,
     sort_key: Callable[[str | None], tuple[int, str, int]],
     root_path: InvariantPath,
-) -> Iterator[TreeInvariantViolation]:
+) -> tuple[TreeInvariantViolation, ...]:
     """Specialized traversal for callers that only consume duplicate/order records."""
+    violations: list[TreeInvariantViolation] = []
 
-    def _check(node: TreeInvariantNode, path: InvariantPath) -> Iterator[TreeInvariantViolation]:
+    def _check(node: TreeInvariantNode, path: InvariantPath) -> None:
         child_entries: list[tuple[TreeInvariantNode, str, str | None]] = []
         seen: dict[tuple[str, str], int] = {}
         by_kind: dict[str, list[str]] = {}
@@ -2429,12 +2430,14 @@ def _iter_duplicate_order_tree_invariant_violations(
                 by_kind.setdefault(child_kind, []).append(child_label)
         for (kind, label), count in seen.items():
             if count > 1:
-                yield TreeInvariantViolation(
-                    kind="duplicate_label",
-                    path=path,
-                    child_kind=kind,
-                    label=label,
-                    count=count,
+                violations.append(
+                    TreeInvariantViolation(
+                        kind="duplicate_label",
+                        path=path,
+                        child_kind=kind,
+                        label=label,
+                        count=count,
+                    )
                 )
         for kind, labels in by_kind.items():
             if kind in _ORDERED_INVARIANT_KINDS:
@@ -2444,18 +2447,21 @@ def _iter_duplicate_order_tree_invariant_violations(
                 keys = [run_key(label) for label in labels]
                 for i, (left_key, right_key) in enumerate(pairwise(keys)):
                     if left_key > right_key:
-                        yield TreeInvariantViolation(
-                            kind="sort_order",
-                            path=path,
-                            child_kind=kind,
-                            previous_label=labels[i],
-                            next_label=labels[i + 1],
+                        violations.append(
+                            TreeInvariantViolation(
+                                kind="sort_order",
+                                path=path,
+                                child_kind=kind,
+                                previous_label=labels[i],
+                                next_label=labels[i + 1],
+                            )
                         )
         for child, child_kind, child_label in child_entries:
             if child.children:
-                yield from _check(child, path + ((child_kind, child_label),))
+                _check(child, path + ((child_kind, child_label),))
 
-    yield from _check(tree, root_path)
+    _check(tree, root_path)
+    return tuple(violations)
 
 
 def iter_tree_invariant_violations(
@@ -2464,8 +2470,8 @@ def iter_tree_invariant_violations(
     sort_key: Callable[[str | None], tuple[int, str, int]] | None = None,
     families: Collection[TreeInvariantKind] | None = None,
     root_path: InvariantPath | None = None,
-) -> Iterator[TreeInvariantViolation]:
-    """Yield typed tree invariant violations.
+) -> tuple[TreeInvariantViolation, ...]:
+    """Return typed tree invariant violations.
 
     `check_invariants` remains the compatibility string projection. New callers
     should consume these records instead of parsing violation messages.
@@ -2474,12 +2480,11 @@ def iter_tree_invariant_violations(
     selected = frozenset(families) if families is not None else None
     root = root_path or ((_kind_str(tree.kind), None),)
     if selected == {"duplicate_label", "sort_order"}:
-        yield from _iter_duplicate_order_tree_invariant_violations(
+        return _iter_duplicate_order_tree_invariant_violations(
             tree,
             sort_key=_sort_key,
             root_path=root,
         )
-        return
 
     # Hoist the per-family membership predicates out of the per-node closure.
     # The cProfile of a complete UK statute replay (`ukpga/1988/1`,
@@ -2495,7 +2500,9 @@ def iter_tree_invariant_violations(
     wants_unexpected_kind = selected is None or "unexpected_child_kind" in selected
     wants_mixed_hierarchy = selected is not None and "mixed_hierarchy_child" in selected
 
-    def _check(node: TreeInvariantNode, path: InvariantPath) -> Iterator[TreeInvariantViolation]:
+    violations: list[TreeInvariantViolation] = []
+
+    def _check(node: TreeInvariantNode, path: InvariantPath) -> None:
         if not node.children:
             return
         # Resolve kind_str once per child rather than 4-5 times per visit; the
@@ -2527,12 +2534,14 @@ def iter_tree_invariant_violations(
         if seen is not None:
             for (kind, label), count in seen.items():
                 if count > 1:
-                    yield TreeInvariantViolation(
-                        kind="duplicate_label",
-                        path=path,
-                        child_kind=kind,
-                        label=label,
-                        count=count,
+                    violations.append(
+                        TreeInvariantViolation(
+                            kind="duplicate_label",
+                            path=path,
+                            child_kind=kind,
+                            label=label,
+                            count=count,
+                        )
                     )
 
         if wants_normalized_duplicate:
@@ -2543,11 +2552,13 @@ def iter_tree_invariant_violations(
                     norm_key = (child_kind, normalized_label)
                     if norm_key in norm_seen:
                         if norm_seen[norm_key] != child_label:
-                            yield TreeInvariantViolation(
-                                kind="normalized_duplicate_label",
-                                path=path,
-                                child_kind=child_kind,
-                                normalized_label=normalized_label,
+                            violations.append(
+                                TreeInvariantViolation(
+                                    kind="normalized_duplicate_label",
+                                    path=path,
+                                    child_kind=child_kind,
+                                    normalized_label=normalized_label,
+                                )
                             )
                     else:
                         norm_seen[norm_key] = child_label
@@ -2561,12 +2572,14 @@ def iter_tree_invariant_violations(
                     keys = [run_key(label) for label in labels]
                     for i, (left_key, right_key) in enumerate(pairwise(keys)):
                         if left_key > right_key:
-                            yield TreeInvariantViolation(
-                                kind="sort_order",
-                                path=path,
-                                child_kind=kind,
-                                previous_label=labels[i],
-                                next_label=labels[i + 1],
+                            violations.append(
+                                TreeInvariantViolation(
+                                    kind="sort_order",
+                                    path=path,
+                                    child_kind=kind,
+                                    previous_label=labels[i],
+                                    next_label=labels[i + 1],
+                                )
                             )
 
         if wants_unexpected_kind:
@@ -2575,11 +2588,13 @@ def iter_tree_invariant_violations(
             if allowed is not None:
                 for _child, child_kind, _child_label in child_entries:
                     if child_kind not in allowed:
-                        yield TreeInvariantViolation(
-                            kind="unexpected_child_kind",
-                            path=path,
-                            parent_kind=parent_kind,
-                            child_kind=child_kind,
+                        violations.append(
+                            TreeInvariantViolation(
+                                kind="unexpected_child_kind",
+                                path=path,
+                                parent_kind=parent_kind,
+                                child_kind=child_kind,
+                            )
                         )
 
         if wants_mixed_hierarchy:
@@ -2657,23 +2672,26 @@ def iter_tree_invariant_violations(
                 if container is None:
                     continue
                 _container_index, container_kind, container_label = container
-                yield TreeInvariantViolation(
-                    kind="mixed_hierarchy_child",
-                    path=path,
-                    parent_kind=parent_kind,
-                    child_kind=child_kind,
-                    label=child_label,
-                    container_kind=container_kind,
-                    container_label=container_label,
+                violations.append(
+                    TreeInvariantViolation(
+                        kind="mixed_hierarchy_child",
+                        path=path,
+                        parent_kind=parent_kind,
+                        child_kind=child_kind,
+                        label=child_label,
+                        container_kind=container_kind,
+                        container_label=container_label,
+                    )
                 )
 
         for child, child_kind, child_label in child_entries:
             if child.children:
-                yield from _check(
+                _check(
                     child, path + ((child_kind, child_label),)
                 )
 
-    yield from _check(tree, root)
+    _check(tree, root)
+    return tuple(violations)
 
 
 def check_invariants(

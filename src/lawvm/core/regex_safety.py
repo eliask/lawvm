@@ -1133,24 +1133,29 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
     if _POSSESSIVE_REPEAT is not None:
         ALL_REPEATS.add(_POSSESSIVE_REPEAT)
 
-    def _walk(sub: _SreWalkable) -> Iterable[_SreToken]:
+    def _collect_walk(sub: _SreWalkable, tokens: list[_SreToken]) -> None:
         for op, arg in _subpattern_data(sub):
-            yield op, arg
+            tokens.append((op, arg))
             if op == SUBPATTERN:
-                yield from _walk(arg[-1])
+                _collect_walk(arg[-1], tokens)
             elif op == BRANCH:
                 for branch in arg[1]:
-                    yield from _walk(branch)
+                    _collect_walk(branch, tokens)
             elif op in ALL_REPEATS:
-                yield from _walk(arg[2])
+                _collect_walk(arg[2], tokens)
             elif op == _ATOMIC_GROUP:
-                yield from _walk(arg)
+                _collect_walk(arg, tokens)
             elif op in (ASSERT, ASSERT_NOT):
-                yield from _walk(arg[1])
+                _collect_walk(arg[1], tokens)
             elif op == GROUPREF_EXISTS:
-                yield from _walk(arg[1])
+                _collect_walk(arg[1], tokens)
                 if arg[2] is not None:
-                    yield from _walk(arg[2])
+                    _collect_walk(arg[2], tokens)
+
+    def _walk(sub: _SreWalkable) -> list[_SreToken]:
+        tokens: list[_SreToken] = []
+        _collect_walk(sub, tokens)
+        return tokens
 
     def _nullable(sub: _SreWalkable) -> bool:
         for op, arg in _subpattern_data(sub):
@@ -1182,26 +1187,29 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
     def _has_backtracking_repeat(sub: _SreWalkable) -> bool:
         # Do NOT descend into ATOMIC_GROUP: an atomic group discards its inner
         # backtracking points, so (?>a+)+ is not a nested-backtracking risk.
-        def _walk_no_atomic(s: _SreWalkable) -> Iterable[_SreToken]:
+        tokens: list[_SreToken] = []
+
+        def _collect_walk_no_atomic(s: _SreWalkable) -> None:
             for op, arg in _subpattern_data(s):
                 if op == _ATOMIC_GROUP:
                     continue
-                yield op, arg
+                tokens.append((op, arg))
                 if op == SUBPATTERN:
-                    yield from _walk_no_atomic(arg[-1])
+                    _collect_walk_no_atomic(arg[-1])
                 elif op == BRANCH:
                     for branch in arg[1]:
-                        yield from _walk_no_atomic(branch)
+                        _collect_walk_no_atomic(branch)
                 elif op in ALL_REPEATS:
-                    yield from _walk_no_atomic(arg[2])
+                    _collect_walk_no_atomic(arg[2])
                 elif op in (ASSERT, ASSERT_NOT):
-                    yield from _walk_no_atomic(arg[1])
+                    _collect_walk_no_atomic(arg[1])
                 elif op == GROUPREF_EXISTS:
-                    yield from _walk_no_atomic(arg[1])
+                    _collect_walk_no_atomic(arg[1])
                     if arg[2] is not None:
-                        yield from _walk_no_atomic(arg[2])
+                        _collect_walk_no_atomic(arg[2])
 
-        return any(op in BACKTRACKING_REPEATS for op, _ in _walk_no_atomic(sub))
+        _collect_walk_no_atomic(sub)
+        return any(op in BACKTRACKING_REPEATS for op, _ in tokens)
 
     def _first_chars(sub: _SreWalkable, cur_flags: int) -> _FirstCharsResult:
         """Return (nullable, charset_or_None, testers) — see adjacent_repeat_risks."""

@@ -35,7 +35,7 @@ NOT semantic authority — the kind itself owns structure, the attrs are
 footing/witness).
 """
 from dataclasses import dataclass, field
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -396,12 +396,15 @@ class NodeKindViolation:
 
 def _walk(
     node: IRNode, path: tuple[str, ...]
-) -> Iterator[tuple[IRNode, tuple[str, ...]]]:
-    yield node, path
+) -> list[tuple[IRNode, tuple[str, ...]]]:
+    entries: list[tuple[IRNode, tuple[str, ...]]] = [(node, path)]
     for idx, child in enumerate(node.children):
-        yield from _walk(
-            child, path + (f"{child.kind.value}[{idx}]",)
+        entries.extend(
+            _walk(
+                child, path + (f"{child.kind.value}[{idx}]",)
+            )
         )
+    return entries
 
 
 def validate_node(root: IRNode) -> list[NodeKindViolation]:
