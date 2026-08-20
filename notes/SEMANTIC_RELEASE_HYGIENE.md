@@ -198,6 +198,46 @@ ritual headings or paste a test transcript. Task/issue references, when worth
 preserving, follow the semantic account as a `Refs:` trailer or link; they do
 not substitute for it.
 
+Write the message the way a human reads `git log`, not as a single dumped
+paragraph. The subject is one unwrapped line: the proposition, preferably not
+much past 72 characters. A slightly longer subject is allowed when an
+unbreakable identifier would otherwise be worse truncated; do not wrap the
+subject onto a second line.
+
+Separate the subject from the body with a blank line. Wrap body prose at 72
+columns. `git log`'s default pretty format indents the body four spaces, so 72
+fits an 80-column terminal; that is the Git convention this repository follows.
+Do not wrap URLs, commit hashes, or other tokens that become unusable when
+broken. A line that exists only to carry such a token may exceed 72.
+
+Use real paragraphs when the body carries more than one kind of fact. A short
+single-topic body may be one wrapped paragraph. Why-the-change-is-safe,
+verification bounds, and nonclaims are separate paragraphs when they are all
+present. Optional labels such as `Verification:` and `Nonclaims:` may introduce
+those paragraphs; they are not a required template and must not be filled with
+empty prose. Do not glue those facts into one unwrapped wall of text.
+
+This wrapping and paragraphing rule is authoring and semantic-review
+hygiene. It is not a wrap-width CI ratchet: line length of English is not an
+exact registered token, and a mechanical 72-column gate would punish legitimate
+unbreakable identifiers. Reviewers still treat an unwrapped wall as a
+changes-required presentation defect on an integration-ready commit.
+
+Example of a body that already has several facts:
+
+```text
+Keep compile PhaseResult from acting as a serving owner
+
+Compile still emits generic PhaseResult[list[ResolvedOp]]. That
+retained compile artifact is not executable serving authority.
+
+Verification: selected-family deletion, parity, and serving suites
+passed.
+
+Nonclaims: those retained surfaces are not deleted; serving stays
+withheld.
+```
+
 ## 8. The semantic review cone
 
 Semantic review covers the exact commit range plus the bounded cone whose truth
@@ -242,6 +282,8 @@ The reviewer answers, with evidence:
    scoped to their population, denominator, environment, and evidence?
 9. **Commit-truth test:** Does the subject state the actual proposition, and
    does the body preserve the non-obvious reliance facts without overclaiming?
+   Is the subject one unwrapped line, and is the body wrapped at 72 columns and
+   paragraphed for a human `git log` reader rather than one unwrapped wall?
 10. **Negative-space test:** Does the final narrative say what remains absent or
     unauthorized where omission could mislead a consumer?
 
@@ -276,7 +318,8 @@ Findings have three dispositions:
 
 Task identifiers in stable machine vocabulary, stale predecessor narration,
 contradictory owners, false authority/completeness claims, dishonest schema
-reuse, and materially false commit narratives are changes-required findings.
+reuse, materially false commit narratives, and unwrapped wall-of-text commit
+bodies on integration-ready commits are changes-required findings.
 
 ## 11. Deterministic checks versus semantic judgment
 
@@ -292,8 +335,9 @@ only when it checks an exact registered token in exact stable namespaces or a
 known deletion receipt.
 
 General questions—whether prose answers a predecessor, a comment remains true,
-a name expresses the right domain concept, two specs contradict each other, or
-a commit body overclaims—require semantic review. An LLM can inspect the bounded
+a name expresses the right domain concept, two specs contradict each other, a
+commit body overclaims, or a commit body is an unwrapped wall rather than
+72-column paragraphed prose—require semantic review. An LLM can inspect the bounded
 cone and produce useful evidence, but the integrating reviewer remains
 accountable for the disposition. LLM output is not a theorem, a CI oracle, a
 publication permit, or replay authority.
@@ -309,7 +353,8 @@ Before an implementation lane returns a commit intended for integration:
 1. run the target reproduction and affected mechanical gates;
 2. scrub queue/task vocabulary from durable surfaces;
 3. repair current prose and generated artifacts in the semantic cone;
-4. prepare a truthful semantic subject and any warranted body; and
+4. prepare a truthful semantic subject and any warranted body, wrapped at 72
+   columns and paragraphed when it carries more than one kind of fact; and
 5. report residuals and nonclaims rather than declaring the programme complete.
 
 Before integrating the commit, the reviewer repeats the bounded-cone review
@@ -333,7 +378,8 @@ A change is semantically release-hygienic when:
 - predecessors and temporary scaffolds are deleted or explicitly retained by a
   named owner;
 - compatibility and schema identity are honest;
-- the commit states one true proposition and preserves material nonclaims;
+- the commit states one true proposition, preserves material nonclaims, and is
+  written as wrapped, paragraphed `git log` prose rather than an unwrapped wall;
 - deterministic gates pass; and
 - the semantic reviewer has no unresolved changes-required or blocked finding
   within the change's bounded cone.
