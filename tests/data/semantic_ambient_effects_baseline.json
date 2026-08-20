@@ -1,0 +1,24 @@
+{
+  "_doc": "Shrink-only banked ambient-effect sites in semantic-profile core modules (PY-300 day-one). Hard-zero kinds (parse_failure, unknown_kind) are never banked. Regenerate with `uv run python scripts/inventory_semantic_ambient_effects.py --update-baseline` after paying down sites. Does not authorize replay or prove full effect-audit completeness.",
+  "banked_sites": [
+    "src/lawvm/core/archive_safety.py:39:environment:os.environ",
+    "src/lawvm/core/mutation_boundary_proof.py:913:environment:os.environ",
+    "src/lawvm/core/pipeline_capture.py:337:wall_clock:datetime.now",
+    "src/lawvm/core/pipeline_capture.py:348:wall_clock:datetime.now",
+    "src/lawvm/core/probe_adjudication.py:166:environment:os.environ",
+    "src/lawvm/core/utc_clock.py:19:wall_clock:datetime.now"
+  ],
+  "scan_roots": [
+    "src/lawvm/core"
+  ],
+  "schema_id": "lawvm.semantic_ambient_effects",
+  "schema_version": 1,
+  "site_notes": {
+    "src/lawvm/core/archive_safety.py:39:environment:os.environ": "Archive safety cap reads environment at open; migrate to typed boundary config injection.",
+    "src/lawvm/core/mutation_boundary_proof.py:913:environment:os.environ": "Default-off env-flag probe/gate reader; must not branch semantic replay \u2014 keep at harness entry only.",
+    "src/lawvm/core/pipeline_capture.py:337:wall_clock:datetime.now": "Pipeline capture store metadata timestamp; orchestration boundary not replay spine \u2014 migrate to caller-supplied clock.",
+    "src/lawvm/core/pipeline_capture.py:348:wall_clock:datetime.now": "Pipeline capture store metadata timestamp; orchestration boundary not replay spine \u2014 migrate to caller-supplied clock.",
+    "src/lawvm/core/probe_adjudication.py:166:environment:os.environ": "Default-off env-flag probe/gate reader; must not branch semantic replay \u2014 keep at harness entry only.",
+    "src/lawvm/core/utc_clock.py:19:wall_clock:datetime.now": "Injectable UTC clock boundary owner; semantic callers must pass an explicit clock rather than relying on wall time."
+  }
+}
