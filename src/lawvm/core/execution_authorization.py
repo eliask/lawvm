@@ -210,13 +210,14 @@ def validate_execution_authorization(row: Mapping[str, JsonValue]) -> tuple[str,
     if not isinstance(safe_default, str) or not safe_default:
         issues.append("safe_default is required")
     detail = row.get("detail")
-    if detail is None:
-        detail = {}
     if "detail" in row and detail is None:
         issues.append(
             "detail must be a mapping when present; "
             f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
         )
+        detail = {}
+    elif detail is None:
+        detail = {}
     elif not isinstance(detail, Mapping):
         issues.append(
             "detail must be a mapping when present; "
@@ -549,6 +550,11 @@ def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, JsonValu
 
 
 def _authorization_report_row(row: Mapping[str, JsonValue], *, index: int) -> Mapping[str, JsonValue]:
+    if "detail" in row and row.get("detail") is None:
+        raise ValueError(
+            "ExecutionAuthorization.detail must be a mapping; "
+            f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+        )
     detail_value = row.get("detail")
     if detail_value is None:
         detail_value = {}
