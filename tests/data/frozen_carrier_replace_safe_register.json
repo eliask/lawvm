@@ -1,0 +1,21 @@
+{
+  "_doc": "Machine replace-safe register for PY-124 (Packet1 #1 DETECTOR_REFINED). replace_safe keys must appear in the frozen-carrier census with effective disposition REPLACE_SAFE. disposition_overrides correct heuristic FACTORY_ONLY marks when post_init setattr is validation/normalization only (exam illustrative list). Evidence only — not a claim that every heuristic REPLACE_SAFE class was manually reviewed. Regenerate debt via: uv run python scripts/inventory_frozen_carrier_successors.py --update-debt-baseline",
+  "schema_id": "lawvm.frozen_carrier_replace_safe_register",
+  "schema_version": 1,
+  "replace_safe": [
+    "lawvm.core.ir:LegalAddress",
+    "lawvm.core.ir:ProvisionVersion",
+    "lawvm.core.ir:ProvisionTimeline",
+    "lawvm.core.source_read_result:SourceReadResult"
+  ],
+  "disposition_overrides": {
+    "lawvm.core.ir:LegalAddress": "REPLACE_SAFE",
+    "lawvm.core.ir:ProvisionVersion": "REPLACE_SAFE",
+    "lawvm.core.ir:ProvisionTimeline": "REPLACE_SAFE"
+  },
+  "override_reasons": {
+    "lawvm.core.ir:LegalAddress": "Exam Packet1#1: post_init validation/normalization only; replace re-runs path validation",
+    "lawvm.core.ir:ProvisionVersion": "Exam Packet1#1: post_init validation + tuple coerce of applicability; replace re-runs validation",
+    "lawvm.core.ir:ProvisionTimeline": "Exam Packet1#1: post_init type checks + versions tuple coerce; replace is the documented successor"
+  }
+}

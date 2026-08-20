@@ -60,6 +60,15 @@ def _normalized_source_ref_string(subject: str, value) -> str:
     return value.strip()
 
 
+def _owned_source_excerpt(value: str) -> str:
+    """Return a freshly owned copy of a source excerpt without stripping.
+
+    Legal excerpts may carry significant leading/trailing whitespace; do not
+    route them through ``_normalized_source_ref_string``.
+    """
+    return f"{value}"
+
+
 def _validate_string_mapping_keys(subject: str, value) -> None:
     if isinstance(value, Mapping):
         for key, inner in value.items():
@@ -214,7 +223,7 @@ class SourceProvisionRef:
         object.__setattr__(
             self,
             "text_excerpt",
-            self.text_excerpt,
+            _owned_source_excerpt(self.text_excerpt),
         )
         object.__setattr__(
             self,

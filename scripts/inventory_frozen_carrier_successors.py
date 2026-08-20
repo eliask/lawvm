@@ -7,6 +7,10 @@ assigns each frozen @dataclass one disposition bucket:
   REPLACE_SAFE | FACTORY_ONLY | NAMED_SUCCESSOR_ONLY | CONSTRUCTION_ONLY
   | FORBIDDEN_SHAPE
 
+Applies the machine replace-safe register
+(``tests/data/frozen_carrier_replace_safe_register.json``) so reviewed
+validation/normalization carriers can override a conservative heuristic.
+
 Evidence only — does not authorize replay or amend the standard.
 """
 
@@ -18,13 +22,19 @@ import json
 import re
 import sys
 from collections import Counter
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_ROOTS = (
     _REPO_ROOT / "src" / "lawvm" / "core",
     _REPO_ROOT / "src" / "lawvm" / "substrate",
+)
+_REGISTER_PATH = _REPO_ROOT / "tests" / "data" / "frozen_carrier_replace_safe_register.json"
+_DEBT_BASELINE_PATH = (
+    _REPO_ROOT / "tests" / "data" / "frozen_carrier_successor_disposition_debt_baseline.json"
 )
 
 DISPOSITIONS = (
@@ -45,6 +55,8 @@ _FACTORY_METHOD_RE = re.compile(r"^(from_|build_|create_|make_|_from_)")
 
 SCHEMA_ID = "lawvm.frozen_carrier_successor_inventory"
 SCHEMA_VERSION = 1
+REGISTER_SCHEMA_ID = "lawvm.frozen_carrier_replace_safe_register"
+DEBT_SCHEMA_ID = "lawvm.frozen_carrier_successor_disposition_debt"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +67,7 @@ class ClassRecord:
     frozen: bool
     kw_only: bool
     disposition: str
+    heuristic_disposition: str
     init_false_fields: tuple[str, ...]
     initvar_fields: tuple[str, ...]
     has_post_init: bool
@@ -67,6 +80,16 @@ class ClassRecord:
     factory_methods: tuple[str, ...]
     replace_call_count: int
     reasons: tuple[str, ...]
+    override_applied: bool = False
+    override_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReplaceSafeRegister:
+    replace_safe: tuple[str, ...]
+    disposition_overrides: Mapping[str, str]
+    override_reasons: Mapping[str, str]
+    raw: Mapping[str, Any]
 
 
 def _dataclass_info(class_node: ast.ClassDef) -> tuple[bool, bool, bool]:
@@ -134,13 +157,11 @@ def _init_false_and_initvar(class_node: ast.ClassDef) -> tuple[list[str], list[s
         ):
             continue
         flags = {kw.arg: kw.value for kw in call.keywords if kw.arg}
-        if flags.get("init") == ast.Constant(value=False) or (
-            isinstance(flags.get("init"), ast.Constant) and flags["init"].value is False
-        ):
+        init_flag = flags.get("init")
+        if isinstance(init_flag, ast.Constant) and init_flag.value is False:
             init_false.append(target.id)
-        if flags.get("compare") == ast.Constant(value=False) or (
-            isinstance(flags.get("compare"), ast.Constant) and flags["compare"].value is False
-        ):
+        compare_flag = flags.get("compare")
+        if isinstance(compare_flag, ast.Constant) and compare_flag.value is False:
             compare_false.append(target.id)
         for kw in call.keywords:
             if kw.arg == "init" and isinstance(kw.value, ast.Constant) and kw.value.value is False:
@@ -201,6 +222,7 @@ def _has_custom_init_new(class_node: ast.ClassDef) -> tuple[bool, bool]:
 
 
 def _count_replace_calls(tree: ast.AST, class_name: str) -> int:
+    del class_name  # reserved for per-class join; file-level count retained
     count = 0
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -217,41 +239,41 @@ def _identity_like_fields(fields: list[tuple[str, ast.AST | None]]) -> list[str]
     return sorted(name for name, _ in fields if _IDENTITY_FIELD_RE.search(name))
 
 
-def _classify(record: ClassRecord) -> str:
+def _classify(record: ClassRecord) -> tuple[str, tuple[str, ...]]:
     reasons: list[str] = []
     if record.compare_false_fields and any(
         f.startswith("_") or "seal" in f or "token" in f for f in record.compare_false_fields
     ):
         reasons.append("compare_false_private_seal")
-        return "FORBIDDEN_SHAPE"
+        return "FORBIDDEN_SHAPE", tuple(reasons)
     if record.initvar_fields:
         reasons.append("initvar")
-        return "FACTORY_ONLY"
+        return "FACTORY_ONLY", tuple(reasons)
     if record.named_successor_methods and (
         record.init_false_fields or record.identity_like_fields
     ):
         reasons.append("named_successor_plus_derived_identity")
-        return "NAMED_SUCCESSOR_ONLY"
+        return "NAMED_SUCCESSOR_ONLY", tuple(reasons)
     if record.init_false_fields and record.post_init_setattr_count > 0:
         if record.identity_like_fields:
             reasons.append("init_false_identity_recompute")
-            return "NAMED_SUCCESSOR_ONLY"
+            return "NAMED_SUCCESSOR_ONLY", tuple(reasons)
         reasons.append("init_false_derived")
-        return "FACTORY_ONLY"
+        return "FACTORY_ONLY", tuple(reasons)
     if record.has_custom_init:
         reasons.append("custom_init")
-        return "FACTORY_ONLY"
+        return "FACTORY_ONLY", tuple(reasons)
     if record.has_custom_new:
         reasons.append("custom_new")
-        return "FORBIDDEN_SHAPE"
+        return "FORBIDDEN_SHAPE", tuple(reasons)
     if record.has_post_init and record.post_init_setattr_count > 0:
         reasons.append("post_init_setattr_normalization")
-        return "FACTORY_ONLY"
+        return "FACTORY_ONLY", tuple(reasons)
     if record.has_post_init:
         reasons.append("post_init_validation_only")
-        return "REPLACE_SAFE"
+        return "REPLACE_SAFE", tuple(reasons)
     reasons.append("plain_frozen_dataclass")
-    return "REPLACE_SAFE"
+    return "REPLACE_SAFE", tuple(reasons)
 
 
 def scan_file(path: Path, *, repo_root: Path) -> list[ClassRecord]:
@@ -292,6 +314,7 @@ def scan_file(path: Path, *, repo_root: Path) -> list[ClassRecord]:
             frozen=True,
             kw_only=kw_only,
             disposition="",
+            heuristic_disposition="",
             init_false_fields=tuple(init_false),
             initvar_fields=tuple(initvar),
             has_post_init=has_post_init,
@@ -305,10 +328,13 @@ def scan_file(path: Path, *, repo_root: Path) -> list[ClassRecord]:
             replace_call_count=replace_calls,
             reasons=(),
         )
-        disposition = _classify(draft)
+        disposition, reasons = _classify(draft)
         records.append(
-            ClassRecord(
-                **{**asdict(draft), "disposition": disposition, "reasons": (disposition,)}
+            replace(
+                draft,
+                disposition=disposition,
+                heuristic_disposition=disposition,
+                reasons=reasons,
             )
         )
     return records
@@ -324,6 +350,175 @@ def scan_roots(roots: list[Path], *, repo_root: Path) -> list[ClassRecord]:
     return records
 
 
+def load_replace_safe_register(path: Path | None = None) -> ReplaceSafeRegister:
+    register_path = path if path is not None else _REGISTER_PATH
+    raw = json.loads(register_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"replace-safe register must be a JSON object: {register_path}")
+    schema_id = raw.get("schema_id")
+    if schema_id != REGISTER_SCHEMA_ID:
+        raise ValueError(
+            f"replace-safe register schema_id must be {REGISTER_SCHEMA_ID!r}, got {schema_id!r}"
+        )
+    replace_safe_raw = raw.get("replace_safe")
+    if not isinstance(replace_safe_raw, list) or not all(isinstance(k, str) for k in replace_safe_raw):
+        raise ValueError("replace_safe must be a list of strings")
+    overrides_raw = raw.get("disposition_overrides", {})
+    if not isinstance(overrides_raw, dict):
+        raise ValueError("disposition_overrides must be an object")
+    overrides: dict[str, str] = {}
+    for key, value in overrides_raw.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError("disposition_overrides keys/values must be strings")
+        if value not in DISPOSITIONS:
+            raise ValueError(f"override disposition {value!r} for {key} not in DISPOSITIONS")
+        overrides[key] = value
+    reasons_raw = raw.get("override_reasons", {})
+    if not isinstance(reasons_raw, dict):
+        raise ValueError("override_reasons must be an object")
+    reasons: dict[str, str] = {}
+    for key, value in reasons_raw.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError("override_reasons keys/values must be strings")
+        reasons[key] = value
+    return ReplaceSafeRegister(
+        replace_safe=tuple(replace_safe_raw),
+        disposition_overrides=overrides,
+        override_reasons=reasons,
+        raw=raw,
+    )
+
+
+def apply_disposition_overrides(
+    records: Sequence[ClassRecord],
+    register: ReplaceSafeRegister,
+) -> tuple[list[ClassRecord], dict[str, Any]]:
+    by_key = {record.key: record for record in records}
+    applied: list[str] = []
+    missing: list[str] = []
+    noop: list[str] = []
+    unknown_disposition: list[str] = []
+    out: list[ClassRecord] = []
+    overridden_keys = set(register.disposition_overrides)
+
+    for record in records:
+        override = register.disposition_overrides.get(record.key)
+        if override is None:
+            out.append(record)
+            continue
+        if override not in DISPOSITIONS:
+            unknown_disposition.append(record.key)
+            out.append(record)
+            continue
+        if override == record.heuristic_disposition:
+            noop.append(record.key)
+            out.append(
+                replace(
+                    record,
+                    disposition=override,
+                    override_applied=True,
+                    override_reason=register.override_reasons.get(record.key),
+                )
+            )
+            continue
+        applied.append(record.key)
+        out.append(
+            replace(
+                record,
+                disposition=override,
+                override_applied=True,
+                override_reason=register.override_reasons.get(record.key),
+            )
+        )
+
+    for key in sorted(overridden_keys):
+        if key not in by_key:
+            missing.append(key)
+
+    summary = {
+        "override_count_requested": len(register.disposition_overrides),
+        "overrides_applied": sorted(applied),
+        "overrides_noop_same_as_heuristic": sorted(noop),
+        "overrides_missing_from_census": sorted(missing),
+        "overrides_unknown_disposition": sorted(unknown_disposition),
+        "replace_safe_register_size": len(register.replace_safe),
+    }
+    return out, summary
+
+
+def disposition_debt_keys(records: Sequence[ClassRecord]) -> list[str]:
+    return sorted(r.key for r in records if r.disposition != "REPLACE_SAFE")
+
+
+def build_inventory_payload(
+    records: Sequence[ClassRecord],
+    *,
+    roots: Sequence[Path],
+    repo_root: Path,
+    override_summary: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    counts = Counter(r.disposition for r in records)
+    heuristic_counts = Counter(r.heuristic_disposition for r in records)
+    payload: dict[str, Any] = {
+        "schema_id": SCHEMA_ID,
+        "schema_version": SCHEMA_VERSION,
+        "roots": [str(r.relative_to(repo_root)) for r in roots],
+        "total_frozen_dataclasses": len(records),
+        "disposition_counts": dict(sorted(counts.items())),
+        "heuristic_disposition_counts": dict(sorted(heuristic_counts.items())),
+        "disposition_debt_count": len(disposition_debt_keys(records)),
+        "records": [asdict(r) for r in records],
+    }
+    if override_summary is not None:
+        payload["override_application"] = dict(override_summary)
+    return payload
+
+
+def write_debt_baseline(
+    records: Sequence[ClassRecord],
+    *,
+    path: Path | None = None,
+) -> Path:
+    baseline_path = path if path is not None else _DEBT_BASELINE_PATH
+    debt_keys = disposition_debt_keys(records)
+    by_disposition = Counter(
+        r.disposition for r in records if r.disposition != "REPLACE_SAFE"
+    )
+    baseline = {
+        "_doc": (
+            "Shrink-only disposition debt for frozen-carrier replace-safe "
+            "qualification (PY-124). debt_keys are census keys whose effective "
+            "disposition is not REPLACE_SAFE after register overrides. Current "
+            "debt set must be a subset of this baseline (new keys fail). "
+            "Paid-down shrink is allowed without rewriting. Regenerate: "
+            "uv run python scripts/inventory_frozen_carrier_successors.py "
+            "--update-debt-baseline"
+        ),
+        "schema_id": DEBT_SCHEMA_ID,
+        "schema_version": 1,
+        "total_debt": len(debt_keys),
+        "debt_by_disposition": dict(sorted(by_disposition.items())),
+        "debt_keys": debt_keys,
+    }
+    baseline_path.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    return baseline_path
+
+
+def scan_with_register(
+    roots: list[Path] | None = None,
+    *,
+    repo_root: Path | None = None,
+    register_path: Path | None = None,
+) -> tuple[list[ClassRecord], dict[str, Any], ReplaceSafeRegister]:
+    root = repo_root if repo_root is not None else _REPO_ROOT
+    scan_roots_list = list(roots) if roots is not None else list(_DEFAULT_ROOTS)
+    scan_roots_list = [r if r.is_absolute() else root / r for r in scan_roots_list]
+    register = load_replace_safe_register(register_path)
+    records = scan_roots(scan_roots_list, repo_root=root)
+    effective, summary = apply_disposition_overrides(records, register)
+    return effective, summary, register
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -333,26 +528,57 @@ def main(argv: list[str] | None = None) -> int:
         help="Scan root (repeatable; default: core + substrate)",
     )
     parser.add_argument("--json", action="store_true", help="Emit JSON inventory")
+    parser.add_argument(
+        "--register",
+        type=Path,
+        default=None,
+        help="Path to replace-safe register JSON",
+    )
+    parser.add_argument(
+        "--update-debt-baseline",
+        action="store_true",
+        help="Rewrite frozen_carrier_successor_disposition_debt_baseline.json",
+    )
+    parser.add_argument(
+        "--debt-baseline",
+        type=Path,
+        default=None,
+        help="Debt baseline path (with --update-debt-baseline)",
+    )
+    parser.add_argument(
+        "--no-register",
+        action="store_true",
+        help="Skip register overrides (heuristic dispositions only)",
+    )
     args = parser.parse_args(argv)
     roots = args.root if args.root else list(_DEFAULT_ROOTS)
     roots = [r if r.is_absolute() else _REPO_ROOT / r for r in roots]
     records = scan_roots(roots, repo_root=_REPO_ROOT)
-    counts = Counter(r.disposition for r in records)
-    payload = {
-        "schema_id": SCHEMA_ID,
-        "schema_version": SCHEMA_VERSION,
-        "roots": [str(r.relative_to(_REPO_ROOT)) for r in roots],
-        "total_frozen_dataclasses": len(records),
-        "disposition_counts": dict(sorted(counts.items())),
-        "records": [asdict(r) for r in records],
-    }
+    override_summary: dict[str, Any] | None = None
+    if not args.no_register:
+        register = load_replace_safe_register(args.register)
+        records, override_summary = apply_disposition_overrides(records, register)
+    if args.update_debt_baseline:
+        out = write_debt_baseline(records, path=args.debt_baseline)
+        print(f"Wrote {len(disposition_debt_keys(records))} debt keys to {out}")
+        return 0
+    payload = build_inventory_payload(
+        records,
+        roots=roots,
+        repo_root=_REPO_ROOT,
+        override_summary=override_summary,
+    )
     if args.json:
         json.dump(payload, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
         return 0
-    print(f"total={len(records)}")
-    for disp, n in counts.most_common():
+    print(f"total={payload['total_frozen_dataclasses']}")
+    for disp, n in Counter(payload["disposition_counts"]).most_common():
         print(f"  {n:5d}  {disp}")
+    print(f"debt={payload['disposition_debt_count']}")
+    if override_summary is not None:
+        applied = override_summary["overrides_applied"]
+        print(f"overrides_applied={len(applied)}")
     return 0
 
 

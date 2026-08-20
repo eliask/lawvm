@@ -202,7 +202,7 @@ class Producer:
     producer_id: str
     producer_kind: Literal["human", "llm", "service", "script", "institution"]
     public_key: str | None = None
-    metadata: Mapping[str, Json] = field(default_factory=dict)
+    metadata: Mapping[str, Json] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if not self.producer_id:
@@ -513,7 +513,7 @@ class GraphEdge:
     edge_type: str
     src_node_id: str
     dst_node_id: str
-    payload: Mapping[str, Json] = field(default_factory=dict)
+    payload: Mapping[str, Json] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if not self.edge_id:

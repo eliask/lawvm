@@ -1,9 +1,14 @@
-"""Falsifiers for frozen-carrier replace vs named-successor semantics (PY-124).
+"""Falsifiers + CI ratchet for frozen-carrier replace vs named-successor (PY-124).
 
-Evidence for . Does not authorize replay.
+Evidence only. Does not authorize replay.
 """
 
+from __future__ import annotations
+
+import json
+import sys
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import pytest
 
@@ -15,7 +20,25 @@ from lawvm.core.text_instruction_scope import (
     canonical_text_hash,
 )
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
+    DISPOSITIONS,
+    ClassRecord,
+    ReplaceSafeRegister,
+    apply_disposition_overrides,
+    disposition_debt_keys,
+    load_replace_safe_register,
+    scan_with_register,
+)
+
 _UNIT_ID = canonical_text_hash("synthetic-unit-id")
+_REGISTER_PATH = _REPO_ROOT / "tests/data/frozen_carrier_replace_safe_register.json"
+_DEBT_BASELINE_PATH = (
+    _REPO_ROOT / "tests/data/frozen_carrier_successor_disposition_debt_baseline.json"
+)
 
 
 def test_replace_recomputes_init_false_occurrence_id_from_inputs() -> None:
@@ -68,3 +91,126 @@ def test_replace_safe_plain_validation_carrier_allows_field_patch() -> None:
     assert patched == _ReplaceSafeSample(label="a", count=2)
     with pytest.raises(ValueError, match="non-negative"):
         replace(base, count=-1)
+
+
+def _load_debt_baseline() -> dict[str, object]:
+    assert _DEBT_BASELINE_PATH.exists(), (
+        "Missing frozen-carrier disposition debt baseline. Generate with "
+        "`uv run python scripts/inventory_frozen_carrier_successors.py "
+        "--update-debt-baseline`."
+    )
+    return json.loads(_DEBT_BASELINE_PATH.read_text(encoding="utf-8"))
+
+
+class TestFrozenCarrierReplaceSafeRegister:
+    def test_register_schema_and_override_values(self) -> None:
+        register = load_replace_safe_register(_REGISTER_PATH)
+        assert register.replace_safe
+        assert set(register.disposition_overrides).issubset(set(register.replace_safe))
+        for key, disposition in register.disposition_overrides.items():
+            assert disposition in DISPOSITIONS, (key, disposition)
+            assert key in register.override_reasons, f"missing override_reason for {key}"
+
+    def test_replace_safe_keys_exist_and_are_effectively_replace_safe(self) -> None:
+        records, summary, register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        missing = [key for key in register.replace_safe if key not in by_key]
+        assert missing == [], f"replace_safe keys missing from census: {missing}"
+        not_safe = [
+            f"{key} -> {by_key[key].disposition} (heuristic={by_key[key].heuristic_disposition})"
+            for key in register.replace_safe
+            if by_key[key].disposition != "REPLACE_SAFE"
+        ]
+        assert not_safe == [], (
+            "replace_safe register keys must have effective disposition REPLACE_SAFE:\n  "
+            + "\n  ".join(not_safe)
+        )
+        assert summary["overrides_missing_from_census"] == []
+
+    def test_no_forbidden_shape_in_replace_safe_register(self) -> None:
+        records, _summary, register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        forbidden = [
+            key
+            for key in register.replace_safe
+            if by_key[key].disposition == "FORBIDDEN_SHAPE"
+            or by_key[key].heuristic_disposition == "FORBIDDEN_SHAPE"
+        ]
+        assert forbidden == [], (
+            "FORBIDDEN_SHAPE carriers must not appear in replace_safe:\n  "
+            + "\n  ".join(forbidden)
+        )
+
+    def test_override_keys_exist_in_census(self) -> None:
+        records, summary, register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        missing = sorted(set(register.disposition_overrides) - set(by_key))
+        assert missing == [], f"override keys missing from census: {missing}"
+        assert summary["overrides_missing_from_census"] == []
+
+
+class TestFrozenCarrierDispositionDebtRatchet:
+    def test_debt_keys_only_shrink(self) -> None:
+        """Current non-REPLACE_SAFE keys must be ⊆ baseline (paid-down shrink OK)."""
+        records, _summary, _register = scan_with_register()
+        current = set(disposition_debt_keys(records))
+        baseline = _load_debt_baseline()
+        allowed_raw = baseline["debt_keys"]
+        assert isinstance(allowed_raw, list)
+        allowed = {str(key) for key in allowed_raw}
+        new_debt = sorted(current - allowed)
+        if new_debt:
+            sample = "\n".join(f"  - {key}" for key in new_debt[:20])
+            extra = ""
+            if len(new_debt) > 20:
+                extra = f"\n  ... and {len(new_debt) - 20} more"
+            pytest.fail(
+                "New frozen-carrier disposition debt keys "
+                f"({len(new_debt)} not in baseline):\n{sample}{extra}\n\n"
+                "Qualify/fix the carrier, or regenerate the baseline only after "
+                "review via "
+                "`uv run python scripts/inventory_frozen_carrier_successors.py "
+                "--update-debt-baseline`."
+            )
+
+
+class TestFrozenCarrierOverrideLiveness:
+    def test_synthetic_override_changes_effective_disposition(self) -> None:
+        heuristic = ClassRecord(
+            key="synthetic.module:NormalizationCarrier",
+            path="synthetic/module.py",
+            line=1,
+            frozen=True,
+            kw_only=False,
+            disposition="FACTORY_ONLY",
+            heuristic_disposition="FACTORY_ONLY",
+            init_false_fields=(),
+            initvar_fields=(),
+            has_post_init=True,
+            post_init_setattr_count=1,
+            has_custom_init=False,
+            has_custom_new=False,
+            compare_false_fields=(),
+            identity_like_fields=(),
+            named_successor_methods=(),
+            factory_methods=(),
+            replace_call_count=0,
+            reasons=("post_init_setattr_normalization",),
+        )
+        register = ReplaceSafeRegister(
+            replace_safe=("synthetic.module:NormalizationCarrier",),
+            disposition_overrides={
+                "synthetic.module:NormalizationCarrier": "REPLACE_SAFE",
+            },
+            override_reasons={
+                "synthetic.module:NormalizationCarrier": "liveness: validation-only setattr",
+            },
+            raw={},
+        )
+        effective, summary = apply_disposition_overrides([heuristic], register)
+        assert len(effective) == 1
+        assert effective[0].heuristic_disposition == "FACTORY_ONLY"
+        assert effective[0].disposition == "REPLACE_SAFE"
+        assert effective[0].override_applied is True
+        assert summary["overrides_applied"] == ["synthetic.module:NormalizationCarrier"]
+        assert disposition_debt_keys(effective) == []

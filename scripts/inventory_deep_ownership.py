@@ -48,6 +48,7 @@ _FREEZE_CALL_HINTS = frozenset(
         "_string_tuple",
         "_string_mapping",
         "_int_mapping",
+        "_owned_source_excerpt",
         "FrozenDict",
         "deepcopy",
     }

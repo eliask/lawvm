@@ -2898,6 +2898,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_exception_doctrine.py": ("core_discipline_gates",),
     "scripts/inventory_frozen_carrier_successors.py": ("core_discipline_gates",),
     "tests/test_frozen_carrier_replace_successor.py": ("core_discipline_gates",),
+    "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
+    "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
+        "core_discipline_gates",
+    ),
     "scripts/inventory_python_capability_gates.py": ("core_discipline_gates",),
     "scripts/inventory_ast_bindings.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_effect_audit.py": ("core_discipline_gates",),

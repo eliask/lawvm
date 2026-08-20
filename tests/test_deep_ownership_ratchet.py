@@ -1,10 +1,10 @@
-"""LP-1 declining baseline ratchet for deep ownership in core semantic carriers.
+"""Declining baseline ratchet for deep ownership in core semantic carriers.
 
 Fails only when the AST census finds **new** site_ids absent from the baseline.
 Paid-down debt (fewer sites than baseline) is allowed without updating the
 baseline; shrink the baseline when integrating a migration.
 
-Baseline: ``tests/data/lp1_deep_ownership_baseline.json``.
+Baseline: ``tests/data/deep_ownership_baseline.json``.
 Scanner: ``scripts/inventory_deep_ownership.py``.
 """
 
@@ -18,14 +18,14 @@ import pytest
 from scripts.inventory_deep_ownership import build_report, scan_tree
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_BASELINE_PATH = _REPO_ROOT / "tests/data/lp1_deep_ownership_baseline.json"
+_BASELINE_PATH = _REPO_ROOT / "tests/data/deep_ownership_baseline.json"
 _SCAN_ROOT = "src/lawvm/core"
 
 
 def _load_baseline() -> dict[str, object]:
     assert _BASELINE_PATH.exists(), (
-        "Missing LP-1 deep-ownership baseline. Generate with "
-        "`uv run python tests/test_lp1_deep_ownership_ratchet.py --update-baseline`."
+        "Missing deep-ownership baseline. Generate with "
+        "`uv run python tests/test_deep_ownership_ratchet.py --update-baseline`."
     )
     return json.loads(_BASELINE_PATH.read_text(encoding="utf-8"))
 
@@ -45,7 +45,7 @@ def _current_site_ids() -> set[str]:
     return {str(row["site_id"]) for row in typed_rows}
 
 
-class TestLp1DeepOwnershipRatchet:
+class TestDeepOwnershipRatchet:
     def test_no_new_deep_ownership_sites_in_core(self) -> None:
         baseline = _load_baseline()
         allowed = baseline["site_ids"]
@@ -106,9 +106,9 @@ def _update_baseline() -> None:
     site_ids = sorted(str(row["site_id"]) for row in typed_rows)
     baseline = {
         "_doc": (
-            "LP-1 deep-ownership declining baseline for src/lawvm/core @dataclass "
+            "Deep-ownership declining baseline for src/lawvm/core @dataclass "
             "carriers. site_ids may only shrink. Regenerate: uv run python "
-            "tests/test_lp1_deep_ownership_ratchet.py --update-baseline"
+            "tests/test_deep_ownership_ratchet.py --update-baseline"
         ),
         "scan_root": _SCAN_ROOT,
         "total_sites": len(site_ids),
@@ -127,5 +127,5 @@ if __name__ == "__main__":
         _update_baseline()
     else:
         raise SystemExit(
-            "Usage: uv run python tests/test_lp1_deep_ownership_ratchet.py --update-baseline"
+            "Usage: uv run python tests/test_deep_ownership_ratchet.py --update-baseline"
         )
