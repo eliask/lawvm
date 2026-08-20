@@ -13,6 +13,7 @@ from typing import Literal
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import Path, normalized_label_key
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 
@@ -24,8 +25,8 @@ MissingChapterInPartPolicy = Literal["part", "not_found"]
 ProvisionIndex = Mapping[tuple[str, str], Iterable[Path]]
 
 
-def _kind_name(kind: object) -> str:
-    return str(getattr(kind, "value", kind))
+def _kind_name(kind: IRNodeKind) -> str:
+    return str(kind.value)
 
 
 def unique_chapter_scoped_section_path(

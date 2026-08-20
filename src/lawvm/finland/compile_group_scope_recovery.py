@@ -726,24 +726,24 @@ def _retargeted_live_section_ops(
     return rewritten
 
 
-def _section_has_subsection_label(section: object, label: str) -> bool:
+def _section_has_subsection_label(section: IRNode, label: str) -> bool:
     wanted = _norm_num_token(label)
     return any(
         child.kind is IRNodeKind.SUBSECTION
         and child.label is not None
         and _norm_num_token(child.label) == wanted
-        for child in getattr(section, "children", ())
+        for child in section.children
     )
 
 
 def _section_subsection_has_paragraph_children(
-    section: object,
+    section: IRNode,
     subsection_label: int | str | None,
 ) -> bool:
     if subsection_label is None:
         return False
     wanted = _norm_num_token(str(subsection_label))
-    for child in getattr(section, "children", ()):
+    for child in section.children:
         if (
             child.kind is IRNodeKind.SUBSECTION
             and child.label is not None
@@ -753,11 +753,11 @@ def _section_subsection_has_paragraph_children(
     return False
 
 
-def _section_is_definition_entry_list(section: object) -> bool:
+def _section_is_definition_entry_list(section: IRNode) -> bool:
     """Return True for FI sections whose numbered children are definition entries."""
     heading_text = " ".join(
-        str(getattr(child, "text", "") or "")
-        for child in getattr(section, "children", ())
+        str(child.text or "")
+        for child in section.children
         if child.kind is IRNodeKind.HEADING
     ).casefold()
     return "määritel" in heading_text

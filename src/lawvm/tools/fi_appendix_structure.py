@@ -57,6 +57,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import (
     Any,
+    Union,
     cast,
 )
 from collections.abc import Callable, Iterable, Sequence
@@ -1115,7 +1116,7 @@ class VisionRegionRead:
 #: scripted readers and the simplest production path) OR a full :class:`VisionRegionRead` (to
 #: signal an abstain / carry a descriptor + model id). The controller coerces via
 #: :func:`_as_vision_read`, so both shapes flow through one graduation path.
-VisionReadResult = str | 'VisionRegionRead'
+VisionReadResult = Union[str, "VisionRegionRead"]
 
 
 def _as_vision_read(result: VisionReadResult) -> VisionRegionRead:

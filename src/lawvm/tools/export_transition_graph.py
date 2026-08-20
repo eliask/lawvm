@@ -38,6 +38,7 @@ from collections.abc import Callable, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import structural_subtree_hash as structural_subtree_hash
+from lawvm.core.observation_registry import get_finding_spec
 from lawvm.finland.references.derivation_edges import (
     DerivationEdgeSet,
     DerivationResidual as FiDerivationResidual,
@@ -1055,6 +1056,30 @@ def _detail_json(value: Any) -> str:
     return json.dumps(_json_safe(value), ensure_ascii=False, sort_keys=True)
 
 
+def _finding_evidence_title(kind: str, detail: dict[str, Any]) -> str:
+    """Human title for a projected finding evidence row.
+
+    Prefer the governed registry description (kind-level gloss).  Do not prefer
+    ``detail.message`` — emitters often paraphrase the same registry line there.
+    Fall back to message only when the kind is unregistered, then to the code.
+    """
+    spec = get_finding_spec(kind)
+    if spec is not None and spec.description.strip():
+        return spec.description.strip()
+    message = detail.get("message")
+    if isinstance(message, str) and message.strip():
+        return message.strip()
+    return kind
+
+
+def _finding_evidence_rule_id(kind: str, detail: dict[str, Any]) -> str:
+    for key in ("witness_rule_id", "rule_id"):
+        value = detail.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return kind
+
+
 def _canonical_source_id(
     value: object,
     *,
@@ -1202,8 +1227,8 @@ def build_evidence_event_rows(
             phase=str(getattr(finding, "stage", "") or ""),
             source_id=source_id,
             target_address=_target_address_from_detail(detail),
-            rule_id=kind,
-            title=kind,
+            rule_id=_finding_evidence_rule_id(kind, detail),
+            title=_finding_evidence_title(kind, detail),
             detail=finding,
         )
 

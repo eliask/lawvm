@@ -142,16 +142,6 @@ async def build_statute_graph_fi(sid: str) -> StatuteGraph:
         title=master.title,
         statute_type=statute_type,
     )
-    from lawvm.finland.selected_family_predecessor_deletion import (
-        refuse_selected_family_statute_graph,
-    )
-
-    refuse_selected_family_statute_graph(
-        graph=graph,
-        findings=master.findings,
-        parent_id=sid,
-        amendment_ids=tuple(amendment_chain),
-    )
     return graph
 
 

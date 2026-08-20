@@ -1330,8 +1330,7 @@ def _apply_intent_section_level(
         and migration_ledger is not None
         and same_wave_migration_follow_is_allowed(rop)
     ):
-        rop_lo = getattr(rop, "lo", None)
-        source_address = rop.resolved_target_address or (rop_lo.target if rop_lo is not None else None)
+        source_address = rop.resolved_target_address
         if source_address is not None:
             op_effective = migration_lower_bound_for_op(rop)
             migrated = migration_ledger.current_address_with_prefix_migrations(

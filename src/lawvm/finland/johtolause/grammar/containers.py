@@ -53,6 +53,7 @@ from enum import Enum
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import Span, cat_case
+from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.grammar.sections import (
     NumSuffix,
     _Scan,
@@ -88,7 +89,7 @@ _DOC_GEN = cat_case("DOC", "GEN")
 _ALALUKU_STEM = "alalu"
 
 
-def _is_subheading_letter(tok: object | None) -> bool:
+def _is_subheading_letter(tok: Token | None) -> bool:
     """True iff ``tok`` is an UPPERCASE single-letter subheading label (``C``/``B``).
 
     Such a label lexes inconsistently across the corpus: a lone ``C``/``D`` is a
@@ -99,17 +100,17 @@ def _is_subheading_letter(tok: object | None) -> bool:
     match a LOWERCASE section-letter token (``4 a §`` → ``a:LETTER``), which is
     the disambiguation against a real section suffix.
     """
-    if tok is None or getattr(tok, "cat", None) not in ("NUM", "LETTER"):
+    if tok is None or tok.cat not in ("NUM", "LETTER"):
         return False
-    text = getattr(tok, "text", "") or ""
+    text = tok.text or ""
     return len(text) == 1 and text.isalpha() and text.isupper()
 
 
-def _is_alaluku_word(tok: object | None) -> bool:
+def _is_alaluku_word(tok: Token | None) -> bool:
     """True iff ``tok`` is an ``alaluku`` ("sub-chapter") WORD in any inflection."""
-    if tok is None or getattr(tok, "cat", None) != "WORD":
+    if tok is None or tok.cat != "WORD":
         return False
-    return (getattr(tok, "text", "") or "").lower().startswith(_ALALUKU_STEM)
+    return (tok.text or "").lower().startswith(_ALALUKU_STEM)
 
 
 def _consume_labelled_subheading(scan: _Scan) -> str | None:

@@ -59,6 +59,7 @@ from lawvm.finland.johtolause.clause_surface import (
     parse_item_shift_clauses,
 )
 from lawvm.finland.johtolause.lexer import tokenize, witness_char_span
+from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.helpers import canonical_structural_address
@@ -974,7 +975,7 @@ def _supplement_missing_repeals_after_item_shift_clause(
 
 
 def _jolloin_moment_renumber_anchor(
-    tokens: Sequence[object],
+    tokens: Sequence[Token],
     jolloin_pos: int,
 ) -> tuple[str, tuple[int, ...]] | None:
     """Return the section and inserted moments owning a dropped ``jolloin`` renumber.
@@ -987,7 +988,7 @@ def _jolloin_moment_renumber_anchor(
     pykala_pos = None
     for idx in range(jolloin_pos - 1, -1, -1):
         token = tokens[idx]
-        cat = getattr(token, "cat", "")
+        cat = token.cat
         if cat == "PYKALA":
             pykala_pos = idx
             break
@@ -996,17 +997,17 @@ def _jolloin_moment_renumber_anchor(
     if pykala_pos is None or pykala_pos == 0:
         return None
     section_token = tokens[pykala_pos - 1]
-    if getattr(section_token, "cat", "") != "NUM":
+    if section_token.cat != "NUM":
         return None
     between = tokens[pykala_pos + 1 : jolloin_pos]
-    if not any(getattr(token, "cat", "") == "UUSI" for token in between):
+    if not any(token.cat == "UUSI" for token in between):
         return None
-    if not any(getattr(token, "cat", "") == "MOMENTTI" for token in between):
+    if not any(token.cat == "MOMENTTI" for token in between):
         return None
     inserted: list[int] = []
     seen_uusi = False
     for token in between:
-        cat = getattr(token, "cat", "")
+        cat = token.cat
         if cat == "UUSI":
             seen_uusi = True
             continue
@@ -1015,10 +1016,10 @@ def _jolloin_moment_renumber_anchor(
         if cat == "MOMENTTI":
             break
         if cat == "NUM":
-            text = str(getattr(token, "text", "") or "")
+            text = str(token.text or "")
             if text.isdigit():
                 inserted.append(int(text))
-    return _norm_num_token(str(getattr(section_token, "text", "") or "")), tuple(inserted)
+    return _norm_num_token(str(section_token.text or "")), tuple(inserted)
 
 
 def _parse_jolloin_moment_renumber_clauses(

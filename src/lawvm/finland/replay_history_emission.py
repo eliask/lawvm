@@ -426,7 +426,7 @@ def _timeline_bound_target_matches(
     # apply receipt is exactly the source-owned target and its section suffix
     # is the expected path.  This is the typed source-address proof for the
     # projection; it is not a live-unique or rendered-label fallback.
-    source_address = getattr(rop, "resolved_target_address", None)
+    source_address = rop.resolved_target_address
     source_path = (
         _normalize_receipt_path_for_comparison(tuple(source_address.path))
         if source_address is not None and source_address.path

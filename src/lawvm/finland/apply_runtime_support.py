@@ -596,7 +596,7 @@ def _snapshot_op_source(
 def _op_source_for_merge_base(op: AmendmentOp | ResolvedOp) -> OperationSource | None:
     if isinstance(op, ResolvedOp):
         return op.resolved_op_source
-    lo = getattr(op, "lo", None)
+    lo = op.lo
     if lo is not None:
         return lo.source
     return None
@@ -4434,7 +4434,7 @@ def _emit_section_snapshot(
     def _moved_from_chapter() -> str | None:
         seen: list[str] = []
         for rop in group_rops:
-            typed_chapter = str(getattr(rop, "body_chapter_move_from", "") or "").strip()
+            typed_chapter = str(rop.body_chapter_move_from or "").strip()
             if typed_chapter and typed_chapter not in seen:
                 seen.append(typed_chapter)
         return seen[0] if len(seen) == 1 else None

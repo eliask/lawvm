@@ -9,12 +9,13 @@ import contextvars
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import TYPE_CHECKING, Literal, final
+from typing import TYPE_CHECKING, Literal, Protocol, final
 
 from lawvm.core.canonical_intent import Move, Relabel
 from lawvm.contracts import WireValue
 from lawvm.core.compile_result import SourcePathology, StrictProfile
-from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.elaboration_context import TargetUnitKind
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent
@@ -1580,7 +1581,17 @@ def apply_selected_family_serving_member(
     )
 
 
-def resolved_op_targets_selected_family_serving_section(resolved_op: object) -> bool:
+class SelectedFamilyServingTargetOp(Protocol):
+    """Minimal target view shared by ``ResolvedOp`` and structural test stubs."""
+
+    resolved_target_address: LegalAddress | None
+    resolved_target_label: str
+    target_unit_kind: TargetUnitKind
+
+
+def resolved_op_targets_selected_family_serving_section(
+    resolved_op: SelectedFamilyServingTargetOp,
+) -> bool:
     """True when a ResolvedOp names a selected-family serving section.
 
     Any action family that targets section 3 or 4, or a descendant of those
@@ -1589,16 +1600,16 @@ def resolved_op_targets_selected_family_serving_section(resolved_op: object) -> 
 
     from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
 
-    address = getattr(resolved_op, "resolved_target_address", None)
-    path = getattr(address, "path", None)
+    address = resolved_op.resolved_target_address
+    path = address.path if address is not None else None
     if path:
         return any(
             kind == "section" and label in SEEDED_MEMBER_LABELS
             for kind, label in path
         )
     return (
-        getattr(resolved_op, "target_unit_kind", None) == "section"
-        and getattr(resolved_op, "resolved_target_label", None) in SEEDED_MEMBER_LABELS
+        resolved_op.target_unit_kind == "section"
+        and resolved_op.resolved_target_label in SEEDED_MEMBER_LABELS
     )
 
 

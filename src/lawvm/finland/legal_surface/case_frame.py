@@ -49,7 +49,7 @@ from enum import Enum
 
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.lexicon import Token
-from lawvm.finland.johtolause.surface_model import SurfaceClause, SurfaceVerbGroup
+from lawvm.finland.johtolause.surface_model import SurfaceClause, SurfaceVerbGroup, VerbKind
 from lawvm.finland.morphology.analyze import analyze_open
 from lawvm.finland.morphology.api import MorphCase
 
@@ -764,10 +764,11 @@ class GroupRoleResidue:
 GroupRoleOutcome = "GroupRoleBinding | GroupRoleResidue"
 
 
-def _verb_code(verb: object) -> str:
+def _verb_code(verb: VerbKind | str | object) -> str:
     """The single-letter VerbKind code for a SurfaceVerbGroup.verb value."""
-    value = getattr(verb, "value", verb)
-    return str(value)
+    if isinstance(verb, VerbKind):
+        return str(verb.value)
+    return str(verb)
 
 
 def _group_char_windows(
@@ -806,9 +807,9 @@ def _group_char_windows(
     for vg in verb_groups:
         starts = [
             int(span[0])
-            for node in getattr(vg, "nodes", ())  # type: ignore[attr-defined]
-            if (witness := getattr(node, "witness", None)) is not None
-            and (span := getattr(witness, "source_span", None)) is not None
+            for node in vg.nodes
+            if (witness := node.witness) is not None
+            and (span := witness.source_span) is not None
         ]
         group_first_tok.append(min(starts) if starts else None)
 

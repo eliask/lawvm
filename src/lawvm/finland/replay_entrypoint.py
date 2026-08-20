@@ -547,12 +547,10 @@ def replay_xml(
             ),
         )
         from lawvm.finland.selected_family_predecessor_deletion import (
-            refuse_selected_family_compile_timelines_permit,
             refuse_selected_family_materialize_pit_permit,
             refuse_selected_family_serving_write_withheld,
             refuse_selected_family_cutover_completeness,
             refuse_selected_family_unproved_roots,
-            refuse_selected_family_compile_phase_result,
             refuse_selected_family_retained_route,
         )
 
@@ -1076,12 +1074,6 @@ def replay_xml(
             amendment_ids=plan.amendment_ids,
             materialization_spec=result.products.materialization_spec,
         )
-        refuse_selected_family_compile_timelines_permit(
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-            timelines=result.products.timelines,
-        )
         refuse_selected_family_serving_write_withheld(
             findings=result.findings,
             parent_id=plan.parent_id,
@@ -1094,12 +1086,6 @@ def replay_xml(
         )
         refuse_selected_family_unproved_roots(
             account=None,
-            findings=result.findings,
-            parent_id=plan.parent_id,
-            amendment_ids=plan.amendment_ids,
-        )
-        refuse_selected_family_compile_phase_result(
-            compile_result=None,
             findings=result.findings,
             parent_id=plan.parent_id,
             amendment_ids=plan.amendment_ids,

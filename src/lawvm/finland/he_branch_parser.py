@@ -74,6 +74,7 @@ from lxml import etree
 
 from lawvm.contracts import WireValue
 from lawvm.finland.fi_dates import parse_fi_day_month_year
+from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
 
 
@@ -666,18 +667,17 @@ def _verb_to_operation_kind(verb: str) -> str:
 
 def _build_provision_ref(
     statute_id: str,
-    op: object,  # ParsedOp
+    op: ParsedOp,
 ) -> str:
     """Build a textual provision reference from a ParsedOp.
 
     Format: STATUTE_ID/SECTION[/SUBSECTION[/ITEM]]
     e.g. '711/2022/7/3' or '711/2022/5' or '711/2022' (statute-level).
     """
-    _kind = getattr(op, "kind", "")
-    number = getattr(op, "number", "")
-    chapter = getattr(op, "chapter", "")
-    momentti = getattr(op, "momentti", 0)
-    item = getattr(op, "item", "")
+    number = op.number
+    chapter = op.chapter
+    momentti = op.momentti
+    item = op.item
 
     parts = [statute_id]
     if chapter:
@@ -691,7 +691,7 @@ def _build_provision_ref(
     return "/".join(parts)
 
 
-def _build_relocation_dest_ref(statute_id: str, op: object) -> str:
+def _build_relocation_dest_ref(statute_id: str, op: ParsedOp) -> str:
     """The DESTINATION provision ref a relabel/move (renumber) op relocates its target TO.
 
     Built from the ParsedOp's typed renumber-destination fields (``renumber_dest`` +
@@ -700,9 +700,9 @@ def _build_relocation_dest_ref(statute_id: str, op: object) -> str:
     no destination is present (a non-relocation op, or a relocation whose destination is unknown) —
     the destination is optional in the locus key.
     """
-    dest = getattr(op, "renumber_dest", "") or ""
-    dest_chapter = getattr(op, "renumber_dest_chapter", "") or ""
-    dest_part = getattr(op, "renumber_dest_part", "") or ""
+    dest = op.renumber_dest or ""
+    dest_chapter = op.renumber_dest_chapter or ""
+    dest_part = op.renumber_dest_part or ""
     if not (dest or dest_chapter or dest_part):
         return ""
     parts = [statute_id]
@@ -715,15 +715,15 @@ def _build_relocation_dest_ref(statute_id: str, op: object) -> str:
     return "/".join(p for p in parts if p)
 
 
-def _build_payload_summary(clause_text: str, op: object) -> str:
+def _build_payload_summary(clause_text: str, op: ParsedOp) -> str:
     """Build a short payload summary string for the Parquet projection.
 
     Truncated to 200 chars. Captures what the op does: verb + target.
     """
-    verb = getattr(op, "verb", "?")
-    kind = getattr(op, "kind", "")
-    number = getattr(op, "number", "")
-    momentti = getattr(op, "momentti", 0)
+    verb = op.verb or "?"
+    kind = op.kind
+    number = op.number
+    momentti = op.momentti
     op_desc = f"[{_verb_to_operation_kind(verb)}] {kind}:{number}"
     if momentti:
         op_desc += f"/{momentti}"
@@ -806,7 +806,7 @@ def _parse_one_clause(
         provision_ref = _build_provision_ref(statute_id, parsed_op)
 
         # Determine target resolution status (AGENTS.md §1.1)
-        if is_prop_rel or getattr(parsed_op, "verb", "") == "L":
+        if is_prop_rel or parsed_op.verb == "L":
             # Insert/new-section ops are often proposal-relative
             target_resolution = BranchTargetResolution.PROPOSAL_RELATIVE
             is_pr = True
@@ -845,7 +845,7 @@ def _parse_one_clause(
         # Confidence: full parse without error → 1.0; partial → 0.5
         confidence = 0.9 if not result.residuals else 0.6
 
-        operation_kind = _verb_to_operation_kind(getattr(parsed_op, "verb", "M"))
+        operation_kind = _verb_to_operation_kind(parsed_op.verb or "M")
 
         payload_summary = _build_payload_summary(clause_text, parsed_op)
         relocation_dest_ref = _build_relocation_dest_ref(statute_id, parsed_op)

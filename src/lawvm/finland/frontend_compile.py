@@ -2465,21 +2465,21 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
     heading_keys: set[tuple[str, str, str]] = set()
     descendant_keys: set[tuple[str, str, str]] = set()
     whole_section_keys: set[tuple[str, str, str]] = set()
-    for parsed in getattr(parse_result, "parsed_ops", ()):
-        section = str(getattr(parsed, "number", "") or "").strip()
-        if not section or str(getattr(parsed, "kind", "") or "").strip() != "P":
+    for parsed in parse_result.parsed_ops:
+        section = str(parsed.number or "").strip()
+        if not section or str(parsed.kind or "").strip() != "P":
             continue
-        op_type = verb_to_op_type.get(str(getattr(parsed, "verb", "") or "").strip(), "")
+        op_type = verb_to_op_type.get(str(parsed.verb or "").strip(), "")
         if not op_type:
             continue
         key = (
             op_type,
-            str(getattr(parsed, "part", "") or "").strip(),
+            str(parsed.part or "").strip(),
             section,
         )
-        momentti = int(getattr(parsed, "momentti", 0) or 0)
-        item = str(getattr(parsed, "item", "") or "").strip()
-        facet = getattr(parsed, "facet", None)
+        momentti = int(parsed.momentti or 0)
+        item = str(parsed.item or "").strip()
+        facet = parsed.facet
         if facet == FacetKind.HEADING:
             heading_keys.add(key)
         elif facet is not None or momentti > 0 or item:
@@ -5634,9 +5634,9 @@ def _infer_flat_body_insert_chapter_from_bracketing_live_siblings(
     lower_by_distance: dict[int, set[tuple[str | None, str]]] = {}
     upper_by_distance: dict[int, set[tuple[str | None, str]]] = {}
 
-    def _walk(node: object, current_part: str | None, current_chapter: str | None) -> None:
-        kind = getattr(node, "kind", None)
-        label = getattr(node, "label", None)
+    def _walk(node: IRNode, current_part: str | None, current_chapter: str | None) -> None:
+        kind = node.kind
+        label = node.label
         next_part = current_part
         next_chapter = current_chapter
         if kind is IRNodeKind.PART:
@@ -5653,7 +5653,7 @@ def _infer_flat_body_insert_chapter_from_bracketing_live_siblings(
                 if 0 < distance <= 2:
                     bucket = lower_by_distance if sibling_num < target_num else upper_by_distance
                     bucket.setdefault(distance, set()).add((next_part, next_chapter))
-        for child in getattr(node, "children", ()):
+        for child in node.children:
             _walk(child, next_part, next_chapter)
 
     _walk(master.ir, None, None)
@@ -5965,12 +5965,12 @@ def _container_path_exists_in_master(
 
     found = False
 
-    def _walk(node: object, current_part: str | None) -> None:
+    def _walk(node: IRNode, current_part: str | None) -> None:
         nonlocal found
         if found:
             return
-        kind = getattr(node, "kind", None)
-        label = getattr(node, "label", None)
+        kind = node.kind
+        label = node.label
         next_part = current_part
         if kind is IRNodeKind.PART:
             next_part = _norm_num_token(str(label or "")) or None
@@ -5978,7 +5978,7 @@ def _container_path_exists_in_master(
             if part is None or next_part == part:
                 found = True
                 return
-        for child in getattr(node, "children", ()):
+        for child in node.children:
             _walk(child, next_part)
 
     _walk(master.ir, None)

@@ -308,7 +308,7 @@ def _select_from_cached_artifacts_with_info(
     as_of: dt.date | None = None,
 ) -> tuple[CachedConsolidatedArtifact | None, SelectionProvenance]:
     """Select one artifact and return a provenance record alongside."""
-    original_mode = selector.mode.value if hasattr(selector.mode, "value") else str(selector.mode)
+    original_mode = selector.mode.value
     rejected_tags: list[str] = []
     any_tolerance = False
 
@@ -454,7 +454,7 @@ def select_cached_consolidated_artifact_with_info(
     records = list_cached_consolidated_artifacts(archive, sid, lang=lang)
     if not records:
         eff_selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
-        mode_str = eff_selector.mode.value if hasattr(eff_selector.mode, "value") else str(eff_selector.mode)
+        mode_str = eff_selector.mode.value
         return None, SelectionProvenance(selector_mode=mode_str)
     eff_selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
     return _select_from_cached_artifacts_with_info(

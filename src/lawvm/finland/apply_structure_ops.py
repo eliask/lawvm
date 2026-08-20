@@ -1380,8 +1380,10 @@ def _coerce_structure_apply_view(op: "_StructureApplyView | AmendmentOp | Resolv
 
 def _body_chapter_move_source(op: "_StructureApplyView | AmendmentOp | ResolvedOp") -> str:
     if isinstance(op, ResolvedOp):
-        return str(getattr(op.op, "body_chapter_move_from", "") or "").strip()
-    return str(getattr(op, "body_chapter_move_from", "") or "").strip()
+        return str(op.body_chapter_move_from or "").strip()
+    if isinstance(op, AmendmentOp):
+        return str(op.body_chapter_move_from or "").strip()
+    return ""
 
 
 def _structure_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _StructureApplyView:
@@ -1391,12 +1393,9 @@ def _structure_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _StructureAppl
         source_issue_date = op.resolved_source_issue_date
         source_title = op.resolved_source_title
         op_type = op.resolved_action_type
-        op_lo = getattr(op, "lo", None)
-        target_address = op.resolved_target_address or (op_lo.target if op_lo is not None else None)
+        target_address = op.resolved_target_address
         source_effective = (
-            op_lo.source.effective
-            if op_lo is not None and op_lo.source is not None
-            else (op.resolved_op_source.effective if op.resolved_op_source is not None else "")
+            op.resolved_op_source.effective if op.resolved_op_source is not None else ""
         )
         target_section = _legacy_target_section_for_scope(scope, op.target_unit_kind)
         target_paragraph = scope.target_paragraph
@@ -1664,12 +1663,16 @@ def _apply_container_op(
     _target_item = view.target_item
     _target_special = view.target_special
     _target_part = view.target_part
-    _op_lo = getattr(op, "lo", None)
-    _op_source_effective = (
-        _op_lo.source.effective
-        if _op_lo is not None and _op_lo.source is not None
-        else view.source_effective
-    )
+    if isinstance(op, AmendmentOp):
+        _op_lo = op.lo
+        _op_source_effective = (
+            _op_lo.source.effective
+            if _op_lo is not None and _op_lo.source is not None
+            else view.source_effective
+        )
+    else:
+        _op_lo = None
+        _op_source_effective = view.source_effective
 
     if _target_unit_kind == "section":
         return None
@@ -2619,8 +2622,19 @@ def _apply_whole_section_op(
         else None
     )
 
-    _op_lo = getattr(op, "lo", None)
-    _op_source_effective = _op_lo.source.effective if _op_lo is not None and _op_lo.source is not None else ""
+    if isinstance(op, AmendmentOp):
+        _op_lo = op.lo
+        _op_source_effective = (
+            _op_lo.source.effective if _op_lo is not None and _op_lo.source is not None else ""
+        )
+    elif isinstance(op, ResolvedOp):
+        _op_lo = None
+        _op_source_effective = (
+            op.resolved_op_source.effective if op.resolved_op_source is not None else ""
+        )
+    else:
+        _op_lo = None
+        _op_source_effective = ""
 
     if (
         _op_type in {"INSERT", "REPLACE"}
@@ -2628,18 +2642,7 @@ def _apply_whole_section_op(
         and migration_ledger is not None
         and (_op_type != "INSERT" or (rop is not None and same_wave_migration_follow_is_allowed(rop)))
     ):
-        source_address = (
-            (
-                rop.resolved_target_address
-                or (
-                    _rop_lo.target
-                    if (_rop_lo := getattr(rop, "lo", None)) is not None
-                    else None
-                )
-            )
-            if rop is not None
-            else view.target_address
-        )
+        source_address = rop.resolved_target_address if rop is not None else view.target_address
         _migration_op_effective = (
             migration_lower_bound_for_op(rop) if rop is not None else _op_source_effective
         )
@@ -3235,7 +3238,11 @@ def _apply_whole_section_op(
                     )
                     logger.debug("  %s → section replace-as-insert (base prior parent)", ctx_label)
                     return state.with_ir(_tops.insert_sorted(state.ir, live_parent_path, muutos_ir))
-                cited_statute_id = str(getattr(op, "target_version_statute_id", "") or "")
+                cited_statute_id = (
+                    str(op.target_version_statute_id or "")
+                    if isinstance(op, (AmendmentOp, ResolvedOp))
+                    else ""
+                )
                 if _has_exact_cited_section_snapshot(
                     replay_history_ops,
                     section_path=_tops._as_path(base_path),
@@ -3265,7 +3272,11 @@ def _apply_whole_section_op(
                             _tops.insert_sorted_required(scaffold_state.ir, scaffold_parent_path, muutos_ir)
                         )
 
-            cited_statute_id = str(getattr(op, "target_version_statute_id", "") or "")
+            cited_statute_id = (
+                str(op.target_version_statute_id or "")
+                if isinstance(op, (AmendmentOp, ResolvedOp))
+                else ""
+            )
             cited_snapshot_path = _unique_exact_cited_section_snapshot_path(
                 replay_history_ops,
                 section_label=_ts,

@@ -12,9 +12,11 @@ Generic ``PhaseResult``, unrelated ``ResolvedOp`` families, ``replay_xml``,
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.apply_resolved_op import SelectedFamilyServingTargetOp
+
 
 SELECTED_FAMILY_AFFECTING_WORK_ID = "2026/87"
 SELECTED_FAMILY_AFFECTED_WORK_ID = "2023/127"
@@ -115,7 +117,7 @@ def selected_family_compiled_replace_labels(
 
 
 def selected_family_resolved_op_identity_labels(
-    resolved_ops: object,
+    resolved_ops: Sequence[SelectedFamilyServingTargetOp] | None,
 ) -> tuple[str, ...]:
     """Return serving-section labels still present on live ResolvedOp rows."""
 
@@ -131,8 +133,8 @@ def selected_family_resolved_op_identity_labels(
     for resolved_op in resolved_ops:
         if not resolved_op_targets_selected_family_serving_section(resolved_op):
             continue
-        address = getattr(resolved_op, "resolved_target_address", None)
-        path = getattr(address, "path", None)
+        address = resolved_op.resolved_target_address
+        path = address.path if address is not None else None
         found = False
         if path:
             for kind, label in path:
@@ -141,7 +143,7 @@ def selected_family_resolved_op_identity_labels(
                     found = True
                     break
         if not found:
-            label = getattr(resolved_op, "resolved_target_label", None)
+            label = resolved_op.resolved_target_label
             if label in SELECTED_FAMILY_LABELS:
                 labels.append(str(label))
     return tuple(labels)
@@ -149,7 +151,7 @@ def selected_family_resolved_op_identity_labels(
 
 def _selected_family_identity_labels(
     compiled_ops: object,
-    resolved_ops: object,
+    resolved_ops: Sequence[SelectedFamilyServingTargetOp] | None,
 ) -> tuple[str, ...]:
     compiled = selected_family_compiled_replace_labels(compiled_ops)
     if resolved_ops is None:
@@ -662,7 +664,7 @@ def refuse_selected_family_compile_envelope(
     *,
     receipts: object,
     compiled_ops: object,
-    resolved_ops: object = None,
+    resolved_ops: Sequence[SelectedFamilyServingTargetOp] | None = None,
     opted_in: bool,
     findings: object = None,
 ) -> None:
@@ -736,56 +738,6 @@ def refuse_selected_family_generic_families(
 
         if type(compile_result) is not PhaseResult:
             raise TypeError("compile_result must be PhaseResult")
-        for name in ("authorizes_mutation", "releases_serving"):
-            if hasattr(compile_result, name) and getattr(compile_result, name) is not False:
-                raise ValueError("generic PhaseResult and unrelated ResolvedOp families are not a serving permit")
-        _refuse_grant_shaped_findings(
-            compile_result.findings(),
-            message=("generic PhaseResult and unrelated ResolvedOp families are not a serving permit"),
-        )
-        _refuse_generic_family_permit_claims(compile_result.findings())
-    _refuse_generic_family_permit_claims(findings)
-
-
-def refuse_selected_family_compile_phase_result(
-    *,
-    compile_result: object,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-) -> None:
-    """Fail loud if compile PhaseResult acts as a serving permit or owner.
-
-    Compile still emits generic ``PhaseResult[list[ResolvedOp]]``. That
-    retained compile artifact is not executable serving authority and
-    does not replace Packet 3 serving. It must remain.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.generic_phase_result_retained:
-        raise ValueError("generic serving surfaces must remain")
-    if compile_result is not None:
-        from lawvm.core.phase_result import PhaseResult
-
-        if type(compile_result) is not PhaseResult:
-            raise TypeError("compile_result must be PhaseResult")
         output = compile_result.output
         if output is not None and type(output) is not list and type(output) is not tuple:
             raise TypeError("compile PhaseResult output must remain a list or tuple")
@@ -795,12 +747,14 @@ def refuse_selected_family_compile_phase_result(
             "releases_serving",
         ):
             if hasattr(compile_result, name) and getattr(compile_result, name) is not False:
-                raise ValueError("compile PhaseResult is not a serving permit")
+                raise ValueError("generic PhaseResult and unrelated ResolvedOp families are not a serving permit")
+        _refuse_grant_shaped_findings(
+            compile_result.findings(),
+            message=("generic PhaseResult and unrelated ResolvedOp families are not a serving permit"),
+        )
+        _refuse_generic_family_permit_claims(compile_result.findings())
         _refuse_compile_phase_result_permit_claims(compile_result.findings())
-    _refuse_grant_shaped_findings(
-        findings,
-        message="compile PhaseResult is not a serving permit",
-    )
+    _refuse_generic_family_permit_claims(findings)
     _refuse_compile_phase_result_permit_claims(findings)
 
 
@@ -846,6 +800,8 @@ def refuse_selected_family_retained_route(
         message="replay_xml and ProvisionTimeline are not a serving permit",
     )
     _refuse_retained_route_permit_claims(findings)
+    _refuse_compile_timelines_permit_claims(findings)
+    _refuse_compile_phase_result_permit_claims(findings)
 
 
 def refuse_selected_family_materialize_pit_permit(
@@ -890,51 +846,6 @@ def refuse_selected_family_materialize_pit_permit(
         message="materialize_pit_ex is not a serving permit",
     )
     _refuse_materialize_pit_permit_claims(findings)
-
-
-def refuse_selected_family_compile_timelines_permit(
-    *,
-    findings: object,
-    parent_id: object,
-    amendment_ids: object,
-    timelines: object = None,
-) -> None:
-    """Fail loud if compile_timelines acts as a serving permit.
-
-    ``compile_timelines`` / ``compile_timelines_ex`` remain the B-history
-    timeline compilers. Retention is not a serving permit and not a
-    Packet 3 replacement owner.
-    """
-
-    if type(parent_id) is not str:
-        raise TypeError("parent_id must be str")
-    from lawvm.finland.statute_id import engine_statute_id
-
-    if engine_statute_id(parent_id) != SELECTED_FAMILY_AFFECTED_WORK_ID:
-        return
-    if amendment_ids is None:
-        return
-    if type(amendment_ids) is str or type(amendment_ids) is bytes:
-        raise TypeError("amendment_ids must be a sequence")
-    from collections.abc import Iterable
-
-    if not isinstance(amendment_ids, Iterable):
-        raise TypeError("amendment_ids must be a sequence")
-    ids = tuple(amendment_ids)
-    if not any(type(mid) is str and engine_statute_id(mid) == SELECTED_FAMILY_AFFECTING_WORK_ID for mid in ids):
-        return
-    census = selected_family_predecessor_deletion()
-    if not census.provision_timeline_retained:
-        raise ValueError("generic serving surfaces must remain")
-    if timelines is not None:
-        for name in ("authorizes_mutation", "releases_serving"):
-            if hasattr(timelines, name) and getattr(timelines, name) is not False:
-                raise ValueError("compile_timelines is not a serving permit")
-    _refuse_grant_shaped_findings(
-        findings,
-        message="compile_timelines is not a serving permit",
-    )
-    _refuse_compile_timelines_permit_claims(findings)
 
 
 def refuse_selected_family_serving_write_withheld(
@@ -2497,7 +2408,7 @@ def refuse_selected_family_serving_release(
     receipts: object,
     compiled_ops: object,
     opted_in: bool,
-    resolved_ops: object = None,
+    resolved_ops: Sequence[SelectedFamilyServingTargetOp] | None = None,
     apply_account: object = None,
     parity: object = None,
     cutover: object = None,
@@ -2731,12 +2642,7 @@ def refuse_selected_family_serving_release(
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
-    refuse_selected_family_compile_phase_result(
-        compile_result=None,
-        findings=findings,
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
+    _refuse_compile_phase_result_permit_claims(findings)
 
 
 def refuse_selected_family_serving_operation_grant(
@@ -2809,12 +2715,7 @@ def refuse_selected_family_process_phase_result(result: object) -> None:
         parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
         amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
     )
-    refuse_selected_family_compile_phase_result(
-        compile_result=None,
-        findings=result.findings(),
-        parent_id=SELECTED_FAMILY_AFFECTED_WORK_ID,
-        amendment_ids=(SELECTED_FAMILY_AFFECTING_WORK_ID,),
-    )
+    _refuse_compile_phase_result_permit_claims(result.findings())
 
 
 def observe_selected_family_same_call_process_gates(
@@ -2823,7 +2724,7 @@ def observe_selected_family_same_call_process_gates(
     compiled_ops: object,
     compile_apply_unwritten: bool,
     opted_in: bool,
-    resolved_ops: object = None,
+    resolved_ops: Sequence[SelectedFamilyServingTargetOp] | None = None,
     write_audits: object = None,
 ) -> FinlandSelectedFamilyProcessGateAccount:
     """Observe deletion and serving facts from one process call."""

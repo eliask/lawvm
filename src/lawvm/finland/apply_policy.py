@@ -817,7 +817,7 @@ def _occupant_installer_effective(
     if not target_key or target_key[-1][0] != "section":
         return None
     for lo in reversed(replay_history_ops):
-        action = getattr(lo.action, "value", lo.action)
+        action = lo.action.value
         if action not in ("insert", "replace"):
             continue
         if lo.target is None or not lo.target.path:

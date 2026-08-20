@@ -508,7 +508,7 @@ def _payload_realization_candidates(
 ) -> tuple[_RealizationCandidate, ...]:
     units: list[_RealizationCandidate] = []
     for index, rop in enumerate(resolved_ops):
-        action_type = getattr(rop, "resolved_action_type", "")
+        action_type = rop.resolved_action_type
         if action_type not in _REALIZING_ACTION_TYPES:
             continue
         payload_ir = rop.resolved_amend_sub_ir() or rop.muutos_ir or rop.cross_ir

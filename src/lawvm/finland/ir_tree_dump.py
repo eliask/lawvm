@@ -183,7 +183,7 @@ def format_ir_pretty(
 
 def _kind_name(node: IRNode) -> str:
     """Return the uppercase IRNodeKind name used by the technical dumper."""
-    return str(node.kind.name if hasattr(node.kind, "name") else node.kind)
+    return str(node.kind.name)
 
 
 def _group_tombstones_by_parent(
@@ -323,7 +323,7 @@ def _format_node_technical(
 ) -> None:
     prefix = "  " * indent
     parts: list[str] = []
-    parts.append(str(node.kind.name if hasattr(node.kind, "name") else node.kind))
+    parts.append(str(node.kind.name))
     if node.label:
         parts.append(f'"{node.label}"')
     text = (node.text or "").strip()
@@ -364,7 +364,7 @@ def _format_node_pretty(
     current_path: tuple[tuple[str, str], ...] = (),
 ) -> None:
     prefix = "  " * indent
-    kind_str = str(node.kind.name if hasattr(node.kind, "name") else node.kind)
+    kind_str = str(node.kind.name)
     label = node.label or ""
     text = (node.text or "").strip()
 
@@ -530,9 +530,7 @@ def _render_pretty_children_with_tombstones(
     pending_tombs = _pending_tombstones_for(node, tombstone_groups, parent_path)
     drain_idx = 0
     for child in node.children:
-        child_kind_str = str(
-            child.kind.name if hasattr(child.kind, "name") else child.kind
-        )
+        child_kind_str = str(child.kind.name)
         if child_kind_str in skip_kinds:
             continue
         if skip_predicate is not None and skip_predicate(child, child_kind_str):
@@ -561,7 +559,7 @@ def _format_table(
 ) -> None:
     """Format a TABLE node as a compact human-readable summary."""
     prefix = "  " * indent
-    rows = [c for c in node.children if str(c.kind.name if hasattr(c.kind, "name") else c.kind) == "ROW"]
+    rows = [c for c in node.children if str(c.kind.name) == "ROW"]
     if not rows:
         lines.append(f"{prefix}[Table: empty]")
         return
@@ -586,7 +584,7 @@ def _format_table(
 def _collect_heading_text(node: IRNode) -> str:
     """Extract the heading text from a SECTION/CHAPTER node's HEADING child."""
     for child in node.children:
-        kind_str = str(child.kind.name if hasattr(child.kind, "name") else child.kind)
+        kind_str = str(child.kind.name)
         if kind_str == "HEADING" and child.text:
             return child.text.strip()
     return ""

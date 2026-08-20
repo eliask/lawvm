@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 from collections.abc import Callable
 
+from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.effect_lifecycle import (
     append_unique_effect_lifecycle_events,
@@ -153,16 +154,6 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         oracle_suspect=plan.oracle_suspect or "",
         lineage=plan.amendment_records,
         commensurability=commensurability,
-    )
-    from lawvm.finland.selected_family_predecessor_deletion import (
-        refuse_selected_family_source_adjudication,
-    )
-
-    refuse_selected_family_source_adjudication(
-        adjudication=source_adjudication,
-        findings=request.signals.findings,
-        parent_id=request.parent_id,
-        amendment_ids=plan.amendment_ids,
     )
     horizon = choose_replay_horizon(
         ReplayHorizonRequest(
@@ -464,22 +455,22 @@ def _normalize_product_trees(products: ReplayProducts) -> ReplayProducts:
     )
 
 
-def _split_provisions_section_labels(ir: Any) -> tuple[str, ...]:
-    for child in getattr(ir, "children", ()):
-        if getattr(child, "attrs", {}).get("name") != "statuteProvisionsWrapper":
+def _split_provisions_section_labels(ir: IRNode) -> tuple[str, ...]:
+    for child in ir.children:
+        if child.attrs.get("name") != "statuteProvisionsWrapper":
             continue
         labels = [
             str(grandchild.label)
-            for grandchild in getattr(child, "children", ())
+            for grandchild in child.children
             if _is_section_node(grandchild)
-            if str(getattr(grandchild, "label", "") or "")
+            if str(grandchild.label or "")
         ]
         return tuple(labels)
     return ()
 
 
-def _is_section_node(node: Any) -> bool:
-    kind = getattr(node, "kind", None)
+def _is_section_node(node: IRNode) -> bool:
+    kind = node.kind
     return kind is IRNodeKind.SECTION or str(kind) == "section"
 
 

@@ -59,7 +59,7 @@ def ir_to_json(node: IRNode) -> dict[str, WireValue]:
         raise TypeError("FinlandIR.attrs must encode as a mapping")
     children: list[WireValue] = [ir_to_json(child) for child in node.children]
     return {
-        "kind": str(node.kind.name if hasattr(node.kind, "name") else node.kind),
+        "kind": str(node.kind.name),
         "label": node.label,
         "text": node.text,
         "attrs": attrs,
