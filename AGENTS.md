@@ -101,6 +101,12 @@ This is the prose form of the machine-enforced conservation law. Applies to lang
 ### 1.9 Typed carriers over dynamic shape
 Use typed carriers at semantic/phase boundaries — no `dict[str, object]`, `Any`, `object`, dynamic `getattr`/`hasattr`, positional semantic tuples, or implicit default `LegalAddress` levels, unless the exception is local, named, and witnessed (local JSON/projection plumbing, test scaffolding, a third-party adapter) — and such dynamic shape must not leak across a semantic phase boundary. Any semantic tuple with >2 fields, or any value where field order carries legal meaning (status rows, mutation accounting, invariant detail, a return like `list[tuple[A,B,C,D,str,str]]`), becomes a named `@dataclass(frozen=True, slots=True)`. If callers index by position or you need a comment for slot order, make it a dataclass. **A bare label is not a legal address, and no address level (section, subsection, etc.) is privileged as a default** — an address carries its level explicitly or it is unresolved.
 
+Python mechanism discipline is governed by
+`notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md` (enforcement mapping:
+`notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`). `AGENTS.md` remains the semantic
+owner: the Python standard makes classes of silent divergence structurally
+difficult but does not decide a proposition, authority, or cutover.
+
 ### 1.10 No broad exception swallowing; fail loud, never silent-fallback
 No `try`/`except` in non-test code unless the boundary, failure mode, and named diagnostic are explicit — catching broadly to keep compilation moving is an invisible heuristic. Any missing mapping / unknown key / unresolved load-bearing field that would otherwise fall back to a guess (`dict.get(key, <guess>)`, `cls.lower()`, `except: pass`) must instead emit a **distinct named diagnostic** distinguishable from neighbouring failures and stating the concrete fix; prefer an authoritative source over re-deriving from a lossy field. A diagnostic about source text the pipeline could not handle MUST embed the offending clause/snippet (truncated ~300–400 chars) as a field, not an opaque message — triaging a residual must never require re-running extraction.
 - **DON'T:** `return cls.lower()` for an unmapped class — it makes an invalid slug that 404s and reads as a generic "missing source" error.
@@ -236,6 +242,7 @@ After the gate is green, report (never just "tests pass"): the **gate result** (
 | Current actual pipeline (read first) | `notes/LAWVM_STACK_MAP.md` |
 | Core cleanroom contract | `notes/LAWVM_CONSTITUTION.md` |
 | Anti-silent-failure gates (§0/§1 spec form) | `notes/DISCIPLINE_GATES.md` |
+| Python language/execution profile | `notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`, `notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md` |
 | Why LawVM is a compiler; proof boundary | `notes/THEORY_OF_LAWVM.md`, `notes/PROOF_BOUNDARY.md` |
 | Cross-jurisdiction + core/frontend boundary (§2.3) | `notes/CROSS_JURISDICTION_ARCHITECTURE.md` |
 | Op semantics + replay invariants / failure model | `notes/CANONICAL_OP_SEMANTICS.md`, `notes/REPLAY_INVARIANTS_AND_FAILURE_MODEL.md` |

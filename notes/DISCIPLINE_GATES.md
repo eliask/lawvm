@@ -23,6 +23,13 @@ trap over testing for it:
    invariants and clearly-illegal states.
 3. **Test for the gap (tier 3)** — a completeness/invariant gate.
 
+The repository-wide Python mechanism profile lives in
+`LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`; its gate topology and exact
+exception contract live in `LAWVM_PYTHON_ENFORCEMENT_SPEC.md`. These gates
+follow the same eliminate → fail loud → test ladder and require guard-liveness
+fixtures. Exact semantic-profile deviations are recorded only in
+`tests/data/lawvm_python_exception_register.json`.
+
 ## The two conservation laws
 
 The spine is two conservation laws — "no quantity vanishes untyped". They are

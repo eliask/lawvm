@@ -65,6 +65,13 @@ the architecture, keep it explanatory.
   2026-08-11 owner-frontier audit is recorded in §9 and remains blocked pending ratified
   descriptor/crosswalk ownership
 - [DISCIPLINE_GATES.md](DISCIPLINE_GATES.md) — normative (cited by AGENTS.md §4)
+- [LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md) —
+  normative Python language/execution profile: hard-zero semantic mechanisms,
+  deep ownership, population/order/identity discipline, exact failures and
+  codecs, boundary containment, and tooling non-authority
+- [LAWVM_PYTHON_ENFORCEMENT_SPEC.md](LAWVM_PYTHON_ENFORCEMENT_SPEC.md) —
+  enforcement mapping for profile assignment, specialized hard-zero gates,
+  exact exceptions, guard liveness, whole-graph CI, and rule change control
 - [SEMANTIC_RELEASE_HYGIENE.md](SEMANTIC_RELEASE_HYGIENE.md) — normative integration/release contract for durable domain vocabulary, current prose, notes promotion, canonical cutover closure, truthful commit narrative, bounded semantic review, and the hard boundary between deterministic gates and reviewer judgment
 - [UNIFIED_BENCH_CONTRACT.md](UNIFIED_BENCH_CONTRACT.md) — normative (cited by AGENTS.md §4)
 - [FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md](FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md) — normative (cited by AGENTS.md §4)
