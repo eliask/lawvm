@@ -1686,6 +1686,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_exception_doctrine_falsifiers.py",
         "test_python_capability_gates_ratchet.py",
         "test_semantic_effect_audit_harness.py",
+        # PY-402 runtime qualification: bounded semantic import+pytest packet under
+        # ``python -O`` (production asserts stripped; load-bearing asserts fail loud).
+        "test_python_optimize_semantic_smoke.py",
         "test_strict_profile_registry.py",
     ),
     "core_ir_contracts": (
@@ -2889,6 +2892,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/python_capability_gates_baseline.json": ("core_discipline_gates",),
     "tests/test_python_capability_gates_ratchet.py": ("core_discipline_gates",),
     "tests/test_semantic_effect_audit_harness.py": ("core_discipline_gates",),
+    "scripts/python_optimize_semantic_smoke.py": ("core_discipline_gates",),
+    "tests/test_python_optimize_semantic_smoke.py": ("core_discipline_gates",),
     # Ladder step 3 core discipline ratchets — explicit affected-path ownership so
     # edits to the gate or its baseline cannot map to misc.
     "tests/test_core_reflection_ratchet.py": ("core_discipline_gates",),
@@ -3647,6 +3652,7 @@ ALL_SHARDS = ("all",)
 # (e.g. ``test_semantic_*.py`` in ``core_surface_semantic``).
 TEST_SHARD_OWNER_OVERRIDES: dict[str, str] = {
     "test_semantic_effect_audit_harness.py": "core_discipline_gates",
+    "test_python_optimize_semantic_smoke.py": "core_discipline_gates",
 }
 
 
