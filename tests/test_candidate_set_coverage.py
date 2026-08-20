@@ -10,6 +10,7 @@ from lawvm.core.candidate_set_coverage import (
     CandidateSetCoverage,
     candidate_set_evidence_report,
 )
+from lawvm.core.frozen_values import FrozenDict
 
 def test_candidate_set_coverage_is_keyword_only_and_non_positional() -> None:
     coverage = _coverage()
@@ -59,6 +60,40 @@ def test_candidate_set_rejects_untyped_direct_metadata() -> None:
         replace(coverage, blocker_families=cast(Any, ["candidate_set_gap"]))
     with pytest.raises(TypeError, match="blocker_counts.*keys.*strings"):
         replace(coverage, blocker_counts=cast(Any, {1: 1}))
+
+
+def test_candidate_set_map_defaults_are_frozen_dicts() -> None:
+    """Empty coverage maps must start as FrozenDict, not shared mutable dicts."""
+    coverage = _coverage()
+    assert type(coverage.blocker_counts) is FrozenDict
+    assert coverage.blocker_counts == FrozenDict()
+    assert type(coverage.detail) is FrozenDict
+    assert coverage.detail == FrozenDict()
+
+
+def test_candidate_set_maps_survive_caller_dict_mutation_after_construct() -> None:
+    """Coverage map fields must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    caller_blockers = {"candidate_set_gap": 2}
+    caller_detail = {"witness": "source"}
+    coverage = replace(
+        _coverage(),
+        blocker_counts=caller_blockers,
+        detail=caller_detail,
+    )
+    expected_blockers = dict(coverage.blocker_counts)
+    expected_detail = dict(coverage.detail)
+    caller_blockers["candidate_set_gap"] = 99
+    caller_blockers["injected"] = 1
+    caller_detail["witness"] = "mutated"
+    caller_detail["injected"] = True
+    assert dict(coverage.blocker_counts) == expected_blockers
+    assert dict(coverage.detail) == expected_detail
+    assert isinstance(coverage.blocker_counts, FrozenDict)
+    assert isinstance(coverage.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, coverage.blocker_counts)["blocked"] = 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, coverage.detail)["blocked"] = "x"
 
 
 def test_candidate_set_rejects_blank_native_candidate_ids() -> None:

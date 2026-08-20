@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (
+    FrozenDict,
     FrozenDiagnosticValue,
     freeze_mapping,
     require_frozen_diagnostic_mapping,
@@ -61,14 +62,14 @@ class EvidenceSurfaceReport:
     candidate_effect_claims: bool
     dry_run_claims: bool
     agreement_claims: bool
-    summary: Mapping[str, JsonValue] = field(default_factory=dict)
-    filters: Mapping[str, JsonValue] = field(default_factory=dict)
-    filtered_summary: Mapping[str, JsonValue] = field(default_factory=dict)
+    summary: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+    filters: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+    filtered_summary: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
     rows: tuple[Mapping[str, JsonValue], ...] = ()
     rows_truncated: bool = False
-    evidence_jsonl: Mapping[str, JsonValue] = field(default_factory=dict)
+    evidence_jsonl: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
     written_paths: tuple[str, ...] = ()
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         jurisdiction = _required_string("jurisdiction", self.jurisdiction)

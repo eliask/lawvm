@@ -8,6 +8,7 @@ from collections.abc import Mapping, Iterable
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import (
+    FrozenDict,
     FrozenDiagnosticValue,
     require_frozen_diagnostic_mapping,
     freeze_mapping,
@@ -86,11 +87,11 @@ class CandidateSetCoverage:
     candidate_ids: tuple[str, ...] = ()
     missing_candidate_count: int = 0
     selected_candidate_ids: tuple[str, ...] = ()
-    blocker_counts: Mapping[str, int] = field(default_factory=dict)
+    blocker_counts: Mapping[str, int] = field(default_factory=FrozenDict)
     blocker_families: tuple[str, ...] = ()
     next_promotion_allowed: bool = False
     next_promotion_requires: tuple[str, ...] = ()
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         scope_id = _required_string("scope_id", self.scope_id)

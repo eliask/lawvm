@@ -6,6 +6,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.frozen_values import FrozenDict
 
 def _report(
     *,
@@ -125,3 +126,39 @@ def test_report_freezes_supported_detail_at_construction() -> None:
     detail["nested"].append("late mutation")
 
     assert report.detail["nested"] == ("witness", {"count": 2})
+
+
+def test_report_map_defaults_are_frozen_dicts() -> None:
+    """Empty report maps must start as FrozenDict, not shared mutable dicts."""
+    report = _report()
+    for field_name in (
+        "summary",
+        "filters",
+        "filtered_summary",
+        "evidence_jsonl",
+        "detail",
+    ):
+        value = getattr(report, field_name)
+        assert type(value) is FrozenDict
+        assert value == FrozenDict()
+
+
+def test_report_maps_survive_caller_dict_mutation_after_construct() -> None:
+    """Report map fields must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    caller_owned = {"count": 2, "nested": {"status": "open"}}
+    report = replace(_report(), summary=caller_owned)
+    expected = dict(report.summary)
+    caller_owned["count"] = 99
+    caller_owned["injected"] = 1
+    caller_owned["nested"]["status"] = "mutated"
+    assert dict(report.summary) == expected
+    assert isinstance(report.summary, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, report.summary)["blocked"] = 1
+
+
+def test_report_detail_direct_assignment_is_blocked() -> None:
+    report = replace(_report(), detail={"witness": "source"})
+    assert isinstance(report.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, report.detail)["witness"] = "mutated"
