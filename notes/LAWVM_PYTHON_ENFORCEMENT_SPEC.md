@@ -231,7 +231,11 @@ Gate:
 - classifying failures by exception-message text;
 - exception-to-exception wraps that only change prose;
 - `match` arms that convert total/invariant operations into recoverable
-  ordinary outcomes (PY-142 / PY-400 three-way rule).
+  ordinary outcomes (PY-142 / PY-400 three-way rule);
+- universal shared `Either`/`Result` failure channels that collapse unrelated
+  propositions or normalize defects into ordinary recoverable outcomes;
+- fail-fast single-error sums where PY-200 requires conserved per-member
+  terminals.
 
 Run a maintained `python -O` semantic smoke suite.
 

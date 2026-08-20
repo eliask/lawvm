@@ -459,6 +459,12 @@ Required:
 
 `case _:` that silently maps future variants to a default is not exhaustive.
 
+`match` is the **elimination** mechanism for an already-chosen outcome algebra,
+not the error mechanism. Representation (tagged union, optional, exception,
+effect) and consumption (`match`, propagation, bind) are separate questions.
+The load-bearing design choice is which conditions belong in the function's
+semantic **codomain** at all.
+
 `match` and exception translation usually belong at different layers. Expected
 proposition outcomes are closed values; callers dispatch with exhaustive
 `match`. `try`/`except` belongs mainly in an owning adapter that decodes a
@@ -468,11 +474,15 @@ Do not add a normal `match` arm that legitimizes continuing after an
 impossible invariant failure. If every valid closed input must succeed, the
 operation is total: it returns the value and raises only on defect. A
 `RootFailed`-style branch that lets processing continue after a required
-commitment failure is actively harmful — prefer the exception.
+commitment failure is actively harmful — prefer the exception. The same
+mistake in functional form is advertising
+`ClosedLegalState -> Either RootError StateRoot` when failure is not a
+legitimate member of the codomain.
 
 Prefer closing first, then a total operation: partial material becomes a
 typed closure outcome; once the type is closed, rooting/encoding/commitment
-is total over that type.
+is total over that type. Make illegal states unconstructible where practical
+rather than re-returning the same error from every downstream function.
 
 ### PY-143 — static narrowing is not semantic validation
 
@@ -819,13 +829,51 @@ Expected conditions such as absent, ambiguous, unsupported, unavailable,
 withheld, no-write, residual, currentness-uncheckable, or source-pathology are
 typed outcomes, not broad exceptions.
 
-The decisive question for an adverse condition:
+The central question is not exceptions versus `Either` versus `match`. It is:
+
+> **What is the function's semantic codomain, and which conditions are
+> legitimate members of it?**
+
+For an adverse condition, also ask:
 
 > Could this occur during a valid execution over admissible real-world input?
 
 If yes, it is normally a typed outcome. If no, it is normally an exception.
+Do not put an impossible implementation defect into an ordinary recoverable
+sum/`Either`/`Result` merely because that shape is explicit.
 
-Three-way representation rule:
+Mechanism preference (strongest first):
+
+1. Make the bad state unconstructible (closure types; downstream accepts only
+   closed values).
+2. Use a proposition-specific sum for legitimate alternatives (`BindingOutcome`,
+   not a generic `Either[str, T]`).
+3. Use accumulating / per-member outcomes when the denominator must be conserved
+   (fail-fast `Either` is often too weak — it short-circuits and collapses
+   distinct failure meanings).
+4. At an external boundary, decode documented third-party exceptions into that
+   algebra.
+5. Use exceptions (or process failure) for violated invariants and
+   implementation defects so ordinary control flow cannot continue as though
+   they were domain outcomes.
+
+Representation decision table:
+
+| Condition | Best representation |
+|---|---|
+| Truly optional, neutral absence | Optional / maybe-shaped typed field or sum |
+| Expected finite semantic alternatives | Proposition-specific closed sum |
+| Ordinary success/failure, one failure channel | Narrow result/sum owned by that proposition |
+| Several independent failures / conserved population | Per-member outcomes + population account (PY-200) |
+| Expected third-party failure reported by exception | Narrow adapter catch → typed value |
+| Unknown provider/plugin failure | Typed unexpected-boundary failure (PY-713) |
+| Invalid constructor arguments | Exception |
+| Violated internal invariant | Exception; stop ordinary semantic continuation |
+| Cancellation | Propagated control effect, not ordinary domain failure |
+| Checker rejects an execution | Typed checker verdict that blocks sealing/promotion |
+| Observer fails | Separate observer failure; semantic result survives |
+
+Three-way representation rule (Python-local summary of the hierarchy):
 
 | Condition | Representation |
 |---|---|
@@ -836,7 +884,14 @@ Three-way representation rule:
 Fourth case at untrusted provider/plugin/worker edges: outermost containment
 may emit an explicitly `UnexpectedExternalFailure` (or equivalent) terminal.
 Do not relabel unknown provider failure as malformed input or ordinary
-semantic rejection (PY-713).
+semantic rejection (PY-713). A worker supervisor may record `WorkerCrashed`
+(or equivalent) to preserve batch accounting, but that must invalidate or
+make reliance-uncheckable the batch — never normalize a compiler bug into an
+ordinary unsupported-amendment member.
+
+Forbidden: a universal `Either[LawVMError, T]` / generic shared failure
+channel that collapses unrelated propositions, optionalizes distinct evidence,
+destroys population accounting, or normalizes defects into ordinary `Left`.
 
 Exceptions represent:
 
@@ -879,13 +934,15 @@ outer untrusted provider
     -> optional UnexpectedExternalFailure terminal
 ```
 
-Compact doctrine: expected semantic and boundary conditions are
-proposition-specific closed values. An owning adapter may decode documented
-third-party exceptions into those values. Internal invariant exceptions are
-never decoded into ordinary semantic outcomes. Exception-to-exception
-translation is permitted only once at a genuine abstraction boundary, to bind
-a more exact subject or invariant while preserving the cause; otherwise the
-original exception propagates.
+Compact doctrine: use the type system to exclude impossible states; use
+proposition-specific result values for expected alternatives; use accumulating
+outcomes when the denominator must be conserved; translate third-party
+exceptions into those values only at the owning boundary; keep implementation
+defects exceptional so ordinary control flow cannot continue as though they
+were legitimate domain outcomes. Exception-to-exception translation is
+permitted only once at a genuine abstraction boundary, to bind a more exact
+subject or invariant while preserving the cause; otherwise the original
+exception propagates.
 
 ### PY-401 — broad handlers are hard zero in semantic code
 
