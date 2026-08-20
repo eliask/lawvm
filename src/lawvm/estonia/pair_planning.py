@@ -15,15 +15,17 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 # blindly. Any OTHER exception is an unexpected bug and must propagate.
 _EE_REPAIR_PROBE_EXPECTED_ERRORS = (RuntimeError, sqlite3.OperationalError)
 
-from lawvm.estonia.fetch import (
+from lawvm.estonia.rt_source_access import (
+    fetch_rt_xml,
+    get_oracle_aktviide_for_pit,
+)
+from lawvm.estonia.rt_xml import (
     AmendmentRef,
     RedactionsFeedDiagnostic,
     extract_amendment_refs,
     extract_effective_date,
     extract_grupi_id,
     extract_tekstiliik,
-    fetch_rt_xml,
-    get_oracle_aktviide_for_pit,
     normalize_aktviide,
 )
 from lawvm.replay_adjudication import SourceAdjudication

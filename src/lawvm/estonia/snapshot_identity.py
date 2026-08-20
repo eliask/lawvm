@@ -24,7 +24,7 @@ from lawvm.core.provision_identity import (
     ProvisionEntityId,
     ProvisionIncarnationId,
 )
-from lawvm.estonia.fetch import extract_effective_date, extract_grupi_id
+from lawvm.estonia.rt_xml import extract_effective_date, extract_grupi_id
 from lawvm.estonia.pair_planning import EEOraclePairPlan
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, seq_root, set_root

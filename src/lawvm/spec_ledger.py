@@ -602,7 +602,7 @@ _LEDGER_ADAPTERS: dict[str, LedgerAdapter] = {}
 _ADAPTER_MODULES: dict[str, str] = {
     "fi": "lawvm.finland.spec_ledger_adapter",
     "uk": "lawvm.uk_legislation.spec_ledger_adapter",
-    "ee": "lawvm.estonia.spec_ledger_adapter",
+    "ee": "lawvm.estonia.acquisition.spec_ledger_bridge",
     "no": "lawvm.norway.spec_ledger_adapter",
     "se": "lawvm.sweden.spec_ledger_adapter",
     "eu": "lawvm.eu.spec_ledger_adapter",

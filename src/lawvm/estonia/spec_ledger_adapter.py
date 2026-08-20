@@ -109,9 +109,9 @@ def _ee_resolve_as_of(
     the spec-ledger adapter continues to mark this oracle's as-of unresolved
     rather than aborting a full corpus scan.
     """
-    from lawvm.estonia.fetch import extract_effective_date, fetch_rt_xml
-
     from lawvm.core.named_swallow import log_emitter
+    from lawvm.estonia.rt_source_access import fetch_rt_xml
+    from lawvm.estonia.rt_xml import extract_effective_date
 
     # Sink dispatch mirrors corpus.py:122 named_swallow precedent: when the
     # caller plumbed ``findings_out``, the Finding lands in that audit-trail
@@ -144,9 +144,9 @@ def ee_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput
     divergence address; no such op => an unattributed blind spot.  ``blame_source`` is
     left empty because the EE oracle is authoritative, not a blamed amendment surface.
     """
-    from lawvm.estonia.fetch import open_rt_archive
     from lawvm.estonia.replay import replay_ee_to_pit
     from lawvm.estonia.residual_reporting import build_ee_residual_summary
+    from lawvm.estonia.rt_source_access import open_rt_archive
 
     archive = open_rt_archive()
     for sid in sids:

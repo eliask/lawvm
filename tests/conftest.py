@@ -111,6 +111,10 @@ _POST_GRAMMAR_MERGE_REPLAY_PIN_DRIFT_PREFIXES = (
 )
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    import lawvm.estonia.acquisition  # noqa: F401 — install EE RT source-access defaults
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     marker = pytest.mark.xfail(
         reason="post-fi-grammar-merge replay pin drift; keep visible while replay pins are re-adjudicated",

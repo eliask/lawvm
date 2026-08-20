@@ -5,10 +5,6 @@
   "schema_version": 1,
   "semantic_imports_boundary": [
     "lawvm.core.op_equivalence -> lawvm.ingest.page_elements",
-    "lawvm.estonia.pair_planning -> lawvm.estonia.fetch",
-    "lawvm.estonia.replay -> lawvm.estonia.fetch",
-    "lawvm.estonia.snapshot_identity -> lawvm.estonia.fetch",
-    "lawvm.estonia.spec_ledger_adapter -> lawvm.estonia.fetch",
     "lawvm.finland.he_johtolause_tagger -> lawvm.ingest.llm_backends.prompt_fingerprint",
     "lawvm.finland.he_payload_adjudicator -> lawvm.ingest.llm_backends.prompt_fingerprint",
     "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.page_elements",
@@ -21,10 +17,6 @@
   ],
   "site_notes": {
     "lawvm.core.op_equivalence -> lawvm.ingest.page_elements": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
-    "lawvm.estonia.pair_planning -> lawvm.estonia.fetch": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
-    "lawvm.estonia.replay -> lawvm.estonia.fetch": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
-    "lawvm.estonia.snapshot_identity -> lawvm.estonia.fetch": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
-    "lawvm.estonia.spec_ledger_adapter -> lawvm.estonia.fetch": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.finland.he_johtolause_tagger -> lawvm.ingest.llm_backends.prompt_fingerprint": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.finland.he_payload_adjudicator -> lawvm.ingest.llm_backends.prompt_fingerprint": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.page_elements": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",

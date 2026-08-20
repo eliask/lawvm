@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     import argparse
 
 def main(args: "argparse.Namespace") -> None:
+    import lawvm.estonia.acquisition  # noqa: F401 — install EE RT source-access defaults
     from lawvm.estonia.replay import replay_ee_to_pit
     from lawvm.estonia.fetch import open_rt_archive
     from lawvm.estonia.residual_reporting import build_ee_residual_summary

@@ -73,11 +73,8 @@ from lawvm.estonia.source_binding_observation import (
     EERepealSourceBindingReport,
     build_ee_source_binding_observation as _build_ee_source_binding_observation,
 )
-from lawvm.estonia.fetch import (
-    AmendmentRef,
-    fetch_rt_xml,
-    open_rt_archive,
-)
+from lawvm.estonia.rt_source_access import fetch_rt_xml, open_rt_archive
+from lawvm.estonia.rt_xml import AmendmentRef
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 # Expected, non-fatal failure modes of a best-effort RT source fetch: the act
