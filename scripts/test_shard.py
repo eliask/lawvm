@@ -1484,6 +1484,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_frontier_work_item.py",
         "test_potential_operation.py",
         "test_proof_obligations.py",
+        "test_lp1_payload_replay_verification_maps.py",
         "test_regex_recognition_coverage_metadata.py",
         "test_source_completeness_status.py",
         "test_source_locator.py",

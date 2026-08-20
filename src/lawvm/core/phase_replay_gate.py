@@ -11,11 +11,10 @@ from dataclasses import dataclass, field
 from collections.abc import Mapping
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
-from lawvm.substrate.canonical_json import JsonValue
 
 _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "manual_claim_as_phase_replay_gate",
@@ -67,7 +66,7 @@ class PhaseLocalReplayGate:
     # Read-as-witness-only evidence.  Keep this boundary canonical so a
     # phase-local gate cannot smuggle arbitrary Python objects into the
     # authorization projection it is later embedded in.
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "gate_id", _required_string("gate_id", self.gate_id))

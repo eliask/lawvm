@@ -13,7 +13,7 @@ from typing import Literal, final
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.phase_result import Finding
 from lawvm.core.mutation_accounting import (
     MUTATION_ACCOUNTING_HARD_CODES,
@@ -119,7 +119,7 @@ class MutationBoundaryProof:
     path_set_invariant_holds: bool = True
     safe_default: str = ""
     forbidden_shortcuts: tuple[str, ...] = ()
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "proof_id", _required_string("proof_id", self.proof_id))
@@ -1258,7 +1258,7 @@ def _mapping_or_empty(value: JsonValue | None) -> Mapping[str, JsonValue]:
     )
 
 
-def _counts(values: Iterable[str]) -> dict[str, int]:
+def _counts(values: IterableABC[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")

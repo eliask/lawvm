@@ -14,7 +14,7 @@ from typing import Literal, TypedDict
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -128,7 +128,7 @@ class CurrentTextVerificationMatrix:
     same_territorial_extent: CurrentTextGateStatus
     no_later_reinsertion_revival_or_replacement_found: CurrentTextGateStatus
     target_phrase_in_operative_text_not_commentary: CurrentTextGateStatus
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -292,7 +292,7 @@ class VerifyIssue:
     stage: str = ""
     severity: VerifySeverity = "error"
     context: str = ""
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         _require_field(self.code, "VerifyIssue.code")
@@ -329,7 +329,7 @@ class DivergenceRecord:
     score: float | None = None
     touched: bool | None = None
     source_signal: str = ""
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         _require_field(self.address, "DivergenceRecord.address")
@@ -394,7 +394,7 @@ class CoverageAttribution:
     touched_op_count: int = 0
     touched_divergence_count: int = 0
     untouched_divergence_count: int = 0
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         count_fields = (
@@ -445,7 +445,7 @@ class VerifySummary:
     issues: tuple[VerifyIssue, ...] = ()
     divergences: tuple[DivergenceRecord, ...] = ()
     coverage: CoverageAttribution | None = None
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         _require_field(self.jurisdiction, "VerifySummary.jurisdiction")

@@ -9,7 +9,7 @@ from lawvm.core.evidence_surface_report import (
     EvidenceSurfaceReport,
     freeze_evidence_surface_detail,
 )
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_mapping_rows
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -78,7 +78,7 @@ class PayloadCompletenessWitness:
     kind: str
     reasons: tuple[str, ...] = ()
     tail_policy: str = "preserve_unstated_tail"
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "kind", _required_string("PayloadCompletenessWitness.kind", self.kind))
@@ -115,7 +115,7 @@ class SlotBinding:
     binding_status: str
     operation_id: str = ""
     binding_rule_id: str = ""
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "binding_id", _required_string("SlotBinding.binding_id", self.binding_id))
@@ -160,7 +160,7 @@ class SlotBindingReport:
     bindings: tuple[SlotBinding, ...] = ()
     unassigned_source_slots: tuple[str, ...] = ()
     unfilled_target_slots: tuple[str, ...] = ()
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -242,7 +242,7 @@ class PayloadElaborationResult:
     authorization_status: str = "projection_only_not_replay_authority"
     safe_default: str = "record_without_replay_authority"
     forbidden_shortcuts: tuple[str, ...] = ("treat_payload_projection_as_replay_authorization",)
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, TypedDict, final
 from collections.abc import Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding, VIOLATION_ROLE
 from lawvm.core.projection_rows import (
@@ -80,7 +80,7 @@ class ExecutionAuthorization:
     # this module branches on ``detail`` contents.  The witness is nevertheless
     # closed to canonical JSON so arbitrary Python objects cannot cross the
     # semantic boundary disguised as evidence.
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(

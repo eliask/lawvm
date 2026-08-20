@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (
+    FrozenDict,
     FrozenDiagnosticValue,
     require_frozen_diagnostic_mapping,
 )
@@ -66,7 +67,7 @@ class ReplayAmendmentStep:
     amendment_status: str = ""
     effective_date: str = ""
     op_count: int = 0
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         _require_non_empty(self.source_id, "ReplayAmendmentStep.source_id")
@@ -142,7 +143,7 @@ class ReplaySummary:
     divergence_count: int | None = None
     steps: tuple[ReplayAmendmentStep, ...] = ()
     text_view: ReplayTextView | None = None
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         _require_non_empty(self.jurisdiction, "ReplaySummary.jurisdiction")

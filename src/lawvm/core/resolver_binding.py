@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 from collections.abc import Mapping
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.tree_ops import TreePath
 from lawvm.substrate.canonical_json import JsonValue
@@ -155,7 +155,7 @@ class ResolverBinding:
     fallback_rule_id: str | None = None
     rejection_reasons: tuple[str, ...] = ()
     finding_refs: tuple[str, ...] = ()
-    detail: Mapping[str, str] = field(default_factory=dict)
+    detail: Mapping[str, str] = field(default_factory=FrozenDict)
     candidate_set: ResolverCandidateSet | None = None
 
     def __post_init__(self) -> None:

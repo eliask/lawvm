@@ -36,6 +36,12 @@ def test_resolver_binding_rejects_untyped_detail(detail: object) -> None:
         _binding(detail=detail)
 
 
+def test_resolver_binding_detail_defaults_are_frozen_dicts() -> None:
+    binding = _binding()
+    assert type(binding.detail) is FrozenDict
+    assert binding.detail == FrozenDict()
+
+
 def test_resolver_binding_detail_is_frozen_and_copied() -> None:
     source = {"reason": "scoped"}
     binding = _binding(detail=source)
