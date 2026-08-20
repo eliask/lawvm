@@ -654,7 +654,7 @@ def export_work_pack(
     same per-date materialization), but emits the substrate object model instead
     of the dense SQLite db.
     """
-    from lawvm.tools.export_transition_graph import (
+    from lawvm.substrate.transition_graph_replay import (
         _index_ops_by_date,
         _index_ops_by_expiry_date,
         _ops_for_covering,
@@ -662,7 +662,7 @@ def export_work_pack(
         reproducible_tree_hash,
         resolve_commencement_date,
     )
-    from lawvm.tools.transition_graph_jurisdictions import (
+    from lawvm.substrate.transition_graph_jurisdictions import (
         transition_graph_adapter_for_jurisdiction,
     )
 

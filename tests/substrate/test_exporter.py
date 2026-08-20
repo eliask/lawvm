@@ -150,7 +150,7 @@ class _FakeAdapter:
 def synthetic_pack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     adapter = _FakeAdapter()
     monkeypatch.setattr(
-        "lawvm.tools.transition_graph_jurisdictions.transition_graph_adapter_for_jurisdiction",
+        "lawvm.substrate.transition_graph_jurisdictions.transition_graph_adapter_for_jurisdiction",
         lambda _j: adapter,
     )
     out = tmp_path / "pack"
@@ -1775,7 +1775,7 @@ def _export_with_adapter(
     adapter: _FakeAdapter, out: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Any:
     monkeypatch.setattr(
-        "lawvm.tools.transition_graph_jurisdictions.transition_graph_adapter_for_jurisdiction",
+        "lawvm.substrate.transition_graph_jurisdictions.transition_graph_adapter_for_jurisdiction",
         lambda _j: adapter,
     )
     return export_work_pack("1/2000", out, jurisdiction="fi", quiet=True)

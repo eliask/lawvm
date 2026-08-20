@@ -51,7 +51,7 @@ from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
 )
-from lawvm.tools.uk_structural_comparison_v2 import (
+from lawvm.uk_legislation.structural_comparison_v2 import (
     UKComparisonDisposition,
     UKComparisonNodeKey,
     UKComparisonRow,

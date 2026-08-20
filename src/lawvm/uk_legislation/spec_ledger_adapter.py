@@ -197,7 +197,7 @@ def uk_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput
     ``mode`` is accepted for signature parity with the FI adapter; the UK
     oracle-check path is point-in-time-less (full current-oracle comparison).
     """
-    from lawvm.tools.uk_oracle_check import (
+    from lawvm.uk_legislation.divergence_surface import (
         _compute_uk_divergence_state,
         uk_divergence_rows_for_statute,
     )

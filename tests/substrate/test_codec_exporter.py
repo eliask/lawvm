@@ -90,7 +90,7 @@ class _FakeAdapter:
 def _patched_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = _FakeAdapter()
     monkeypatch.setattr(
-        "lawvm.tools.transition_graph_jurisdictions.transition_graph_adapter_for_jurisdiction",
+        "lawvm.substrate.transition_graph_jurisdictions.transition_graph_adapter_for_jurisdiction",
         lambda _j: adapter,
     )
 

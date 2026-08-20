@@ -2,7 +2,7 @@
 from typing import Any
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.tools.export_transition_graph import (
+from lawvm.substrate.transition_graph_replay import (
     ReplayBundle,
     compute_change_dates,
 )
