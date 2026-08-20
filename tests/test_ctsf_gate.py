@@ -146,6 +146,36 @@ def test_gate_passes_on_identical_set():
     assert result.typed_moves == ()
 
 
+def test_gate_result_freezes_current_and_baseline_snapshots():
+    from lawvm.core.frozen_values import FrozenDict
+
+    baseline: dict[str, dict[str, int]] = {"s1": {"state_index": 1}}
+    current: dict[str, dict[str, int]] = {
+        "s1": {"state_index": 1},
+        "s2": {"cnf_unsupported": 2},
+    }
+    nested_current = current["s2"]
+    result = residual_set_diff_gate(current, baseline)
+    assert type(result.current) is FrozenDict
+    assert type(result.baseline) is FrozenDict
+    assert type(result.current["s2"]) is FrozenDict
+    expected_current = result.current
+    expected_baseline = result.baseline
+    current["injected"] = {"replay_bug": 1}
+    nested_current["cnf_unsupported"] = 99
+    baseline["s1"]["state_index"] = 99
+    assert result.current == expected_current
+    assert result.baseline == expected_baseline
+    assert result.current["s2"]["cnf_unsupported"] == 2
+    assert result.baseline["s1"]["state_index"] == 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        result.current["injected"] = {"replay_bug": 1}  # type: ignore[index]
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        result.baseline["s1"] = {"state_index": 9}  # type: ignore[index]
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        result.current["s2"]["cnf_unsupported"] = 9  # type: ignore[index]
+
+
 def test_gate_fails_on_new_replay_bug_residual():
     """A NEW replay_bug residual vs baseline ⇒ FAIL (the billable lane)."""
     baseline = score_corpus()

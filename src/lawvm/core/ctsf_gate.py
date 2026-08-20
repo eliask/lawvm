@@ -12,7 +12,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Literal, NamedTuple, Optional
+from typing import Iterable, Literal, NamedTuple, Optional, cast
 
 _LOG = logging.getLogger(__name__)
 
@@ -23,6 +23,7 @@ from lawvm.core.ctsf_residual_report import (
     residual_set_report,
 )
 from lawvm.core.ctsf_state_index import StateIndex
+from lawvm.core.frozen_values import JsonValue, freeze_mapping
 from lawvm.contracts import WireValue
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 
@@ -275,6 +276,30 @@ def score_corpus(
     """Score the (frozen) corpus into its typed-residual set. Pure + deterministic."""
     anchors = tuple(corpus) if corpus is not None else frozen_gate_corpus()
     return residual_set(a.report() for a in anchors)
+
+def _freeze_residual_set(
+    residual_set_map: Mapping[str, Mapping[str, int]],
+) -> Mapping[str, Mapping[str, int]]:
+    """Copy + freeze a ``{sid: {family: count}}`` report snapshot."""
+    normalized: dict[str, JsonValue] = {
+        sid: dict(families) for sid, families in residual_set_map.items()
+    }
+    return cast(Mapping[str, Mapping[str, int]], freeze_mapping(normalized))
+
+
+def _residual_set_as_wire(
+    residual_set_map: Mapping[str, Mapping[str, int]],
+) -> dict[str, WireValue]:
+    """Project a frozen residual-set snapshot to plain wire dicts."""
+    out: dict[str, WireValue] = {}
+    for sid, families in residual_set_map.items():
+        family_wire: dict[str, WireValue] = {
+            family: count for family, count in families.items()
+        }
+        out[sid] = family_wire
+    return out
+
+
 @dataclass(frozen=True, slots=True)
 class GateResult:
     """The residual-set-diff gate verdict for a corpus vs the frozen baseline.
@@ -290,8 +315,14 @@ class GateResult:
     new_billable: tuple[str, ...]
     typed_moves: tuple[str, ...]
     resolved: tuple[str, ...]
-    current: dict[str, dict[str, int]]
-    baseline: dict[str, dict[str, int]]
+    current: Mapping[str, Mapping[str, int]]
+    baseline: Mapping[str, Mapping[str, int]]
+
+    def __post_init__(self) -> None:
+        # Report envelope: freeze the residual-set snapshots so callers cannot
+        # mutate the gate verdict's evidence after construction.
+        object.__setattr__(self, "current", _freeze_residual_set(self.current))
+        object.__setattr__(self, "baseline", _freeze_residual_set(self.baseline))
 
     @property
     def failed(self) -> bool:
@@ -304,8 +335,8 @@ class GateResult:
             "new_billable": list(self.new_billable),
             "typed_moves": list(self.typed_moves),
             "resolved": list(self.resolved),
-            "current": self.current,
-            "baseline": self.baseline,
+            "current": _residual_set_as_wire(self.current),
+            "baseline": _residual_set_as_wire(self.baseline),
         }
 class _DiffLinesResult(NamedTuple):
     new_billable: list[str]

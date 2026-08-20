@@ -12,12 +12,16 @@ Asserts:
 
 import ast
 from pathlib import Path
+from types import MappingProxyType
+
+import pytest
 
 from lawvm.core.cross_jurisdiction_parity import (
     CARRIER_PRESENCES,
     INVARIANT_COVERAGE_DIVERGENCE_CODE,
     KNOWN_FRONTENDS,
     PER_UNIT_INVARIANTS,
+    FrontendGates,
     InvariantCoverageDivergence,
     ParityMatrix,
     build_parity_matrix,
@@ -25,6 +29,7 @@ from lawvm.core.cross_jurisdiction_parity import (
     classify_divergences,
     render_matrix,
 )
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.observation_registry import get_finding_spec, is_registered_finding_kind
 
 # ── The matrix is built from real registrations + total ───────────────────────
@@ -285,3 +290,75 @@ def test_build_report_runs_and_mentions_divergences() -> None:
     assert "INVARIANT_COVERAGE_DIVERGENCE rows:" in report
     assert "LS-03" in report
     assert "occupancy" in report.lower()
+
+
+def test_frontend_gates_freezes_mode_and_carrier_maps() -> None:
+    modes: dict[str, str] = {inv: "off" for inv in PER_UNIT_INVARIANTS}
+    carriers: dict[str, bool] = {c: False for c in CARRIER_PRESENCES}
+    gates = FrontendGates(
+        frontend="us",
+        modes=modes,  # type: ignore[arg-type]
+        carriers=carriers,
+        same_moment_path="absent",
+        source="unit-test",
+    )
+    assert type(gates.modes) is FrozenDict
+    assert type(gates.carriers) is FrozenDict
+    expected_modes = gates.modes
+    expected_carriers = gates.carriers
+    modes["LS-01"] = "block"
+    carriers["write_receipt"] = True
+    assert gates.modes == expected_modes
+    assert gates.carriers == expected_carriers
+    assert gates.modes["LS-01"] == "off"
+    assert gates.carriers["write_receipt"] is False
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        gates.modes["LS-01"] = "block"  # type: ignore[index]
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        gates.carriers["write_receipt"] = True  # type: ignore[index]
+
+
+def test_parity_matrix_rows_are_mapping_proxy() -> None:
+    builder_rows = {
+        "fi": FrontendGates(
+            frontend="fi",
+            modes={inv: "block" for inv in PER_UNIT_INVARIANTS},
+            carriers={c: True for c in CARRIER_PRESENCES},
+            same_moment_path="timeline_plane",
+            source="unit-test",
+        )
+    }
+    matrix = ParityMatrix(rows=builder_rows)  # type: ignore[arg-type]
+    assert type(matrix.rows) is MappingProxyType
+    expected = matrix.rows
+    builder_rows["nz"] = FrontendGates(  # type: ignore[index]
+        frontend="nz",
+        modes={inv: "absent" for inv in PER_UNIT_INVARIANTS},
+        carriers={c: False for c in CARRIER_PRESENCES},
+        same_moment_path="absent",
+        source="unit-test",
+    )
+    assert matrix.rows == expected
+    assert "nz" not in matrix.rows
+    with pytest.raises(TypeError):
+        matrix.rows["nz"] = builder_rows["nz"]  # type: ignore[index]
+
+
+def test_invariant_coverage_divergence_freezes_mode_map() -> None:
+    mode_map: dict[str, str] = {fe: "off" for fe in KNOWN_FRONTENDS}
+    divergence = InvariantCoverageDivergence(
+        invariant="LS-03",
+        invariant_label="occupancy-transition gate",
+        mode_map=mode_map,  # type: ignore[arg-type]
+        kind="enforced-here",
+        divergent_frontends=("ee",),
+        baseline_mode="off",
+        rationale="unit-test",
+    )
+    assert type(divergence.mode_map) is FrozenDict
+    expected = divergence.mode_map
+    mode_map["ee"] = "block"
+    assert divergence.mode_map == expected
+    assert divergence.mode_map["ee"] == "off"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        divergence.mode_map["ee"] = "block"  # type: ignore[index]

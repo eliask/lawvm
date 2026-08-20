@@ -57,8 +57,11 @@ import ``finland/`` or any frontend module (the AST scan reads source text).
 import ast
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from types import MappingProxyType
+from typing import Literal, cast
 from collections.abc import Mapping
+
+from lawvm.core.frozen_values import JsonValue, freeze_mapping
 
 # ── Vocabulary ────────────────────────────────────────────────────────────────
 
@@ -155,13 +158,24 @@ class FrontendGates:
     """
 
     frontend: FrontendId
-    modes: dict[str, GateMode]
-    carriers: dict[str, bool]
+    modes: Mapping[str, GateMode]
+    carriers: Mapping[str, bool]
     same_moment_path: SameMomentPathKind
     source: str
 
+    def __post_init__(self) -> None:
+        modes: dict[str, JsonValue] = {key: value for key, value in self.modes.items()}
+        carriers: dict[str, JsonValue] = {
+            key: value for key, value in self.carriers.items()
+        }
+        object.__setattr__(self, "modes", freeze_mapping(modes))
+        object.__setattr__(self, "carriers", freeze_mapping(carriers))
+
     def mode(self, invariant: str) -> GateMode:
-        return self.modes[invariant]
+        mode = self.modes[invariant]
+        if mode not in ("block", "observe", "off", "absent"):
+            raise TypeError(f"FrontendGates.modes[{invariant!r}] is not a GateMode")
+        return mode
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,8 +187,13 @@ class ParityMatrix:
     frontends). ``reference`` names the upper-bound frontend (FI).
     """
 
-    rows: dict[FrontendId, FrontendGates]
+    rows: Mapping[FrontendId, FrontendGates]
     reference: FrontendId = "fi"
+
+    def __post_init__(self) -> None:
+        # FrontendGates values are not JsonValue, so MappingProxyType (not
+        # FrozenDict) owns the immutable row envelope.
+        object.__setattr__(self, "rows", MappingProxyType(dict(self.rows)))
 
     def is_total(self) -> bool:
         """True iff every known frontend has a row and every gate a mode."""
@@ -234,12 +253,18 @@ class InvariantCoverageDivergence:
 
     invariant: str
     invariant_label: str
-    mode_map: dict[FrontendId, str]
+    mode_map: Mapping[FrontendId, str]
     kind: DivergenceKind
     divergent_frontends: tuple[FrontendId, ...]
     baseline_mode: str
     rationale: str
     finding_code: str = INVARIANT_COVERAGE_DIVERGENCE_CODE
+
+    def __post_init__(self) -> None:
+        mode_map: dict[str, JsonValue] = {
+            str(frontend): mode for frontend, mode in self.mode_map.items()
+        }
+        object.__setattr__(self, "mode_map", freeze_mapping(mode_map))
 
 
 # ── The AST scan (read the real ApplyProfile registrations) ───────────────────
@@ -326,7 +351,7 @@ def _as_mode(raw: str | None, default: GateMode) -> GateMode:
         return default
     if raw not in _VALID_GATE_MODES:
         raise ValueError(f"unrecognized gate mode literal {raw!r} in an ApplyProfile registration")
-    return raw
+    return cast(GateMode, raw)
 
 
 def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> dict[str, GateMode]:
