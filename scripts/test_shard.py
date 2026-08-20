@@ -3220,6 +3220,10 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/se_bench.py",
         "src/lawvm/tools/sweden.py",
     ),
+    ("tools_ctsf_gate",): (
+        "src/lawvm/tools/ctsf_gate.py",
+        "src/lawvm/tools/ctsf_gate_corpus.py",
+    ),
     ("tools_audit_blame",): ("src/lawvm/tools/blame.py",),
     ("tools_audit_release",): (
         "src/lawvm/tools/audit.py",
