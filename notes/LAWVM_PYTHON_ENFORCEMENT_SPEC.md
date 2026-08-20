@@ -419,6 +419,12 @@ Prefer capability-level gates over one scanner or ratchet per syntax token
 semantic capability; new capabilities and failure channels need a standard
 amendment first.
 
+Verification-aware layers (standard §11 / PY-900–902): Contract IR and
+`Annotated` refinements are extracted statically; they never become runtime
+authority. A mypy/ty plugin is not the language owner. Custom `.lawpy` syntax
+is gated on the §11 impossibility result. `LAWVM-PY-CONTRACT-1` is the bounded
+first experiment — see the implementation queue TASK-040.
+
 A rule change includes:
 
 - exact motivating failure;

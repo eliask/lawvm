@@ -69,8 +69,10 @@ the architecture, keep it explanatory.
 - [LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md) —
   normative Python language/execution profile: hard-zero semantic mechanisms,
   deep ownership, population/order/identity discipline, exact failures and
-  codecs, boundary containment, tooling non-authority, and capability-level
-  change control (§10.2: unlisted ordinary Python OK; new capability needs amend)
+  codecs, boundary containment, tooling non-authority, capability-level
+  change control (§10.2), and verification-aware static layers (§11: nominal /
+  Annotated refinements / named contract IDs / Contract IR; no premature
+  `.lawpy`)
 - [LAWVM_PYTHON_ENFORCEMENT_SPEC.md](LAWVM_PYTHON_ENFORCEMENT_SPEC.md) —
   enforcement mapping for profile assignment, specialized hard-zero gates,
   exact exceptions, guard liveness, whole-graph CI, and capability-level rule

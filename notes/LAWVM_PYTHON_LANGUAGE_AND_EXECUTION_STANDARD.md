@@ -490,6 +490,12 @@ rather than re-returning the same error from every downstream function.
 static discrimination. They do not establish authenticity, completeness,
 admission, authority, codec correctness, or closed candidate populations.
 
+Load-bearing typestate uses **distinct nominal classes**, not only phantom
+generic parameters. Python erases generic arguments at runtime; a separate
+`CommittedHistoryPlan` is harder to misuse than `HistoryPlan[Committed]`.
+Phantom brands remain acceptable only as cheap static id tags whose runtime
+value is intentionally the underlying scalar and whose factory owns admission.
+
 At a semantic waist, prefer a function that returns a nominal validated value
 or a typed rejection over a boolean type guard. `NewType` remains useful for
 cheap static id brands whose runtime value is intentionally the underlying
@@ -1391,6 +1397,14 @@ Hard forbids:
 A documentation gate may check that selected symbols contain required
 sections. It must not infer semantic correctness from prose.
 
+When a function carries LawVM proof obligations beyond local explanatory
+prose, declarations use **named, versioned obligation IDs** (restricted
+docstring or adjacent comment surface), not arbitrary Python expressions in
+the docstring. Extraction is AST/static only: no runtime `__doc__` parsing,
+no `get_type_hints` execution of the semantic module for contract authority,
+and no change to runtime behavior under `python -O` / `-OO`. Unknown,
+duplicate, or unsupported obligation IDs fail loud. See §11.
+
 ## 6. Standard construction patterns
 
 ## 6.1 Closed semantic outcome
@@ -1665,7 +1679,85 @@ This standard does not make a Python dataclass, annotation, codec, or root
 public. Public and retained contracts still require their own consumer,
 lifecycle, compatibility, authority, and human ratification.
 
-## 11. Nonclaims
+## 11. Verification-aware static layers
+
+LawVM Python is stock CPython 3.14 syntax and runtime plus a **custom static
+language** layered over it — analogous to a safe subset with extra statically
+checked propositions, not a new `.lawpy` parser/transpiler/runtime.
+
+```text
+LawVM Python language selected
+    ≠
+all existing LawVM code already conforms
+```
+
+### PY-900 — five extension families stay distinct
+
+Do not collapse the following into one “super type” or universal metadata bag:
+
+| Family | Expresses |
+|---|---|
+| Nominal types | What kind of value this is |
+| Refinement types | Which values of the base type are admissible |
+| Typestate | Which phase or assurance state a value has reached |
+| Effects / ownership | What execution may read, write, retain, or mutate |
+| Contracts / proofs | Relations among inputs, outputs, populations, and states |
+
+They lower into one small closed **Contract IR** (subject, refinements,
+population, effect, transition, failure, nonclaim obligations) owned by the
+checker lane — not by a proposition-specific account and not by runtime
+Python introspection.
+
+### PY-901 — layering
+
+1. **Strict subset (this standard's profiles):** hard-zero negative rules.
+2. **Nominal / algebraic types:** frozen closed carriers and outcome sums
+   (default for Produced/Unavailable, Selected/Absent/…, sealed/unsealed as
+   distinct classes).
+3. **`Annotated` refinements:** closed frozen metadata carriers
+   (`RefinedBy`, `PopulationLaw`, …) extracted from the source AST into
+   refinement records. Metadata must not be strings or lambdas. Do not import
+   the semantic module or call `typing.get_type_hints()` to obtain contract
+   authority — annotation evaluation may execute arbitrary code.
+4. **Function/phase contracts:** named obligation IDs on restricted docstring
+   or comment surfaces (PY-803); never free-form evaluable expressions.
+5. **External verifiers:** CrossHair / selected Z3 / optional Nagini or Lean
+   for kernels — emit evidence reports with exact proof strength and
+   nonclaims. Proof status never grants mutation, serving, or publication
+   authority.
+
+### PY-902 — no mypy-plugin foundation; no premature custom syntax
+
+Ordinary Python typing plus a LawVM-owned AST/Contract-IR checker is the
+foundation. A mypy/ty plugin may be a redundant editor frontend later; it is
+not the sole language owner.
+
+A custom Python superset or separate `.lawpy` language is gated on a concrete
+impossibility result: at least two real maintained propositions require the
+same property, and that property cannot be represented soundly through
+nominal types, `Annotated` refinements, restricted contract declarations, and
+an external verifier.
+
+Near-term positive language goal (beyond prohibitions alone):
+
+```text
+what proposition this function owns
+what its complete population is
+what identity/order/effect laws apply
+what it preserves
+what its failure algebra is
+what it explicitly does not establish
+what checker can falsify or prove each claim
+```
+
+Bounded first experiment: `LAWVM-PY-CONTRACT-1` (six primitives: `RefinedBy`,
+`PopulationLaw`, `Preserves`, `Pure`, `Deterministic`, `NonClaim`; four small
+kernels; AST → Contract IR → obligation report → CrossHair/Z3 wrappers;
+runtime semantics unchanged). Details and stop conditions live in the
+evidence note and implementation queue — this section only freezes the
+layering and non-authority rules.
+
+## 12. Nonclaims
 
 This standard does not:
 
@@ -1677,13 +1769,16 @@ This standard does not:
 - ratify persistence, publication, currentness, or institutional authority;
 - promise compatibility for internal Python APIs;
 - imply that all frontends share one semantic implementation;
-- make Python the public trust artifact.
+- make Python the public trust artifact;
+- adopt a custom `.lawpy` syntax or make a type-checker plugin the language
+  owner;
+- grant authority from contract, refinement, or solver evidence alone.
 
 The public proof surface remains a language-neutral, explicitly checkable
 artifact. Python may generate it; another implementation must be able to check
 it from the frozen contract.
 
-## 12. Bottom line
+## 13. Bottom line
 
 LawVM Python is deliberately boring at the semantic boundary:
 
@@ -1699,10 +1794,13 @@ exact failure
 exact codecs
 no ambient effects
 capability-level rules, not token-by-token refusals
+verification-aware static layers over stock CPython
 ```
 
 Regulate capabilities and failure channels, not every syntax form. Unlisted
 ordinary Python is fine when it adds no new semantic power; new power requires
-an amendment. Python remains flexible inside run-owned workspaces, boundary
-adapters, and tools. That flexibility stops before it can silently decide
-legal state, identity, completeness, authority, or a durable claim.
+an amendment. Prefer positive contracts for proposition, population, effect,
+and nonclaim over ever-growing refusals alone. Python remains flexible inside
+run-owned workspaces, boundary adapters, and tools. That flexibility stops
+before it can silently decide legal state, identity, completeness, authority,
+or a durable claim.
