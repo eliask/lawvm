@@ -1579,7 +1579,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_sys_path_mutation_ratchet.py",
         "test_open_encoding_ratchet.py",
         "test_layer_import_graph_ratchet.py",
-        # LP-0 half-quoted union fixtures (observation; not a repo BUDGET yet).
+        # Packet1 #5: half-quoted union poison hard-zero in core+substrate.
         "test_half_quoted_union_ratchet.py",
         # deep-ownership deep-ownership census + declining new-site ratchet.
         "test_inventory_deep_ownership.py",
@@ -1692,6 +1692,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Packet1 #10: lxml confined to named xml_parse/akn_projection boundary
         # modules; pyarrow/ortools hard-zero in core+substrate.
         "test_third_party_object_protocols_ratchet.py",
+        # Packet1 #4: shrink-only TypeGuard/TypeIs bank; overclaimed Mapping debt.
+        "test_typeguard_predicate_ratchet.py",
+        # Packet1 #5: hard-zero get_type_hints/annotationlib in core+substrate.
+        "test_runtime_annotation_curtain_ratchet.py",
         "test_python_profile_assignment_ratchet.py",
         "test_core_ambient_effects_ratchet.py",
         "test_icontract_curtain_ratchet.py",
@@ -2906,6 +2910,12 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_descriptor_property_inertness.py": ("core_discipline_gates",),
     "tests/data/descriptor_property_inertness_baseline.json": ("core_discipline_gates",),
     "tests/test_descriptor_property_inertness_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_typeguard_predicates.py": ("core_discipline_gates",),
+    "tests/data/typeguard_predicate_baseline.json": ("core_discipline_gates",),
+    "tests/test_typeguard_predicate_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_runtime_annotation_consumers.py": ("core_discipline_gates",),
+    "tests/data/runtime_annotation_curtain_baseline.json": ("core_discipline_gates",),
+    "tests/test_runtime_annotation_curtain_ratchet.py": ("core_discipline_gates",),
     "tests/data/python_profile_assignment_baseline.json": ("core_discipline_gates",),
     "tests/data/semantic_ambient_effects_baseline.json": ("core_discipline_gates",),
     "tests/test_python_profile_assignment_ratchet.py": ("core_discipline_gates",),

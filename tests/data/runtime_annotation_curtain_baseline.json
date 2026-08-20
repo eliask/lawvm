@@ -1,0 +1,11 @@
+{
+  "_doc": "Hard-zero curtain for runtime annotation evaluation in core+substrate (PY-001 / PY-901 / Packet1 #5). get_type_hints / get_annotations / annotationlib / ForwardRef are forbidden; tests and tooling remain exempt. Target banked_sites is empty. Regenerate with `uv run python scripts/inventory_runtime_annotation_consumers.py --update-baseline`.",
+  "banked_sites": [],
+  "kind_counts": {},
+  "scan_roots": [
+    "src/lawvm/core",
+    "src/lawvm/substrate"
+  ],
+  "schema_id": "lawvm.runtime_annotation_curtain",
+  "schema_version": 1
+}

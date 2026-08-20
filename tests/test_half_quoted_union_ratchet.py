@@ -1,22 +1,20 @@
-"""Half-quoted PEP 649 union poison detector fixtures (LP-0).
+"""Half-quoted PEP 649 union poison curtain (Packet1 #5 / PY-001).
 
 Pro profile §6.1 forbids ``"X" | T`` (exactly one union side a quoted string).
 Whole-string quoted annotations remain allowlist-managed by
 ``tests/test_quoted_annotation_policy_ratchet.py``.
 
-This module is **fixture/liveness only** — no repo baseline ratchet yet. The
-scanner is too approximate to promote to BUDGET/FORBIDDEN until whole-string
-quotes, ``Optional[]``, and nested unions are split from true half-quoted poison.
+Hard-zero in ``src/lawvm/core`` (and substrate when present): zero half-quoted
+union hits. Guard-liveness fixtures below pin the scanner; the core scan is a
+gate, not observation-only.
 """
 
 import ast
 from pathlib import Path
 from typing import TypedDict
 
-import pytest
-
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SCAN_ROOT = "src/lawvm/core"
+_SCAN_ROOTS = ("src/lawvm/core", "src/lawvm/substrate")
 
 
 class HalfQuotedUnionHit(TypedDict):
@@ -69,12 +67,17 @@ def scan_half_quoted_unions_source(
 
 def scan_core_half_quoted_unions(repo_root: Path) -> list[HalfQuotedUnionHit]:
     hits: list[HalfQuotedUnionHit] = []
-    root = repo_root / _SCAN_ROOT
-    for path in sorted(root.rglob("*.py")):
-        rel = str(path.relative_to(repo_root))
-        hits.extend(
-            scan_half_quoted_unions_source(path.read_text(encoding="utf-8"), rel_path=rel)
-        )
+    for scan_root in _SCAN_ROOTS:
+        root = repo_root / scan_root
+        if not root.exists():
+            continue
+        for path in sorted(root.rglob("*.py")):
+            rel = str(path.relative_to(repo_root))
+            hits.extend(
+                scan_half_quoted_unions_source(
+                    path.read_text(encoding="utf-8"), rel_path=rel
+                )
+            )
     return hits
 
 
@@ -131,9 +134,10 @@ class TestHalfQuotedUnionGuardLiveness:
         assert hits == []
 
 
-class TestHalfQuotedUnionObservationOnly:
-    def test_core_scan_is_observation_not_gate(self) -> None:
-        """Document current core hits; do not fail — scanner not promoted yet."""
+class TestHalfQuotedUnionHardZero:
+    def test_core_scan_is_hard_zero(self) -> None:
         hits = scan_core_half_quoted_unions(_REPO_ROOT)
-        # LP-0: observation hook only. When hits exist, they belong in the report.
-        assert isinstance(hits, list)
+        assert hits == [], (
+            "Half-quoted unions are hard-zero in core (Packet1 #5):\n  "
+            + "\n  ".join(f"{h['file']}:{h['line']} {h['kind']}" for h in hits)
+        )

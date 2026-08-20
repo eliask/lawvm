@@ -266,6 +266,17 @@ Capability-level gates (not one scanner per token):
   shrink-only; intish key domains require `typed=True`.
 
 Static narrowing / `Protocol` satisfaction is not validation (PY-143).
+TypeGuard/TypeIs curtain (Packet1 #4): shrink-only bank in
+``tests/data/typeguard_predicate_baseline.json`` via
+``scripts/inventory_typeguard_predicates.py`` (core+substrate);
+``OVERCLAIMED_MAPPING_VALUE`` is banked debt, not mass-rewritten.
+
+Runtime annotation evaluation curtain (Packet1 #5 / PY-001 / PY-901):
+hard-zero ``get_type_hints`` / ``get_annotations`` / ``annotationlib`` /
+``ForwardRef`` in core+substrate
+(``tests/data/runtime_annotation_curtain_baseline.json``; empty bank);
+tests/tooling exempt. Half-quoted ``"X" | T`` unions hard-zero in the same
+cone (``tests/test_half_quoted_union_ratchet.py``).
 
 ### 4.6 Codec and I/O
 
