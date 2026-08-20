@@ -9,6 +9,7 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiReplayEvidence,
     FiFiStateCoordinate,
     FiFiTableRowCellMatchProof,
+    _counterpart_entry_digests,
     attribute_fi_fi_comparisons,
 )
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
@@ -157,6 +158,25 @@ def test_table_row_cell_match_proof_rejects_unequal_digest_sequences() -> None:
             counterpart_row_digests=(("item:1", "b" * 64),),
             source_manifestation_id="sha256:table-source",
             source_anchor_present=True,
+        )
+
+
+def test_counterpart_entry_digests_requires_path_value_correspondence() -> None:
+    """LP-3: path/value zip claims equal length; mismatch must not truncate."""
+
+    paired = _counterpart_entry_digests(
+        (("section:1", "item:1"), ("section:1", "item:2")),
+        ("alpha", "beta"),
+    )
+    assert len(paired) == 2
+    assert paired[0][0] == "section:1/item:1"
+    assert paired[1][0] == "section:1/item:2"
+    assert all(len(digest) == 64 for _key, digest in paired)
+
+    with pytest.raises(ValueError, match="equal length"):
+        _counterpart_entry_digests(
+            (("section:1", "item:1"), ("section:1", "item:2")),
+            ("only-one-value",),
         )
 
 

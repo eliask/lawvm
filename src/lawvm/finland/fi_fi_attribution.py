@@ -3807,12 +3807,17 @@ def _counterpart_entry_digests(
     paths: tuple[tuple[str, ...], ...],
     values: tuple[str, ...],
 ) -> tuple[tuple[str, str], ...]:
+    if len(paths) != len(values):
+        raise ValueError(
+            "counterpart paths and values must have equal length: "
+            f"{len(paths)} paths vs {len(values)} values"
+        )
     return tuple(
         (
             "/".join(path) if path else f"counterpart:{index}",
             _digest_text(value),
         )
-        for index, (path, value) in enumerate(zip(paths, values, strict=False))
+        for index, (path, value) in enumerate(zip(paths, values, strict=True))
     )
 
 
@@ -3954,19 +3959,25 @@ def _table_projection_witnesses(
                     ] = "counterpart_absent"
                     normalization_rule_ids: tuple[str, ...] = ()
                     for candidate_paths in candidates:
+                        # Keep path/value sequences positionally aligned: a
+                        # missing node drops that path rather than truncating
+                        # a later value onto an earlier path key.
+                        resolved_paths: list[tuple[str, ...]] = []
                         values_list: list[str] = []
                         for candidate_path in candidate_paths:
                             candidate_node = _semantic_node_for_path(
                                 counterpart_root, candidate_path
                             )
                             if candidate_node is not None:
+                                resolved_paths.append(candidate_path)
                                 values_list.append(_semantic_node_value(candidate_node))
                         values = tuple(values_list)
+                        resolved = tuple(resolved_paths)
                         comparable_values, candidate_rule_ids = _table_anchor_intro_elision(
                             table_values, values
                         )
                         if comparable_values == table_values:
-                            counterpart_paths = candidate_paths
+                            counterpart_paths = resolved
                             # Store the proof's comparable sequence for the
                             # digest/preview.  The raw anchor wording remains
                             # available on the semantic event witness, while
@@ -3978,7 +3989,7 @@ def _table_projection_witnesses(
                         if not counterpart_values or abs(len(values) - len(table_values)) < abs(
                             len(counterpart_values) - len(table_values)
                         ):
-                            counterpart_paths = candidate_paths
+                            counterpart_paths = resolved
                             counterpart_values = values
                             coverage = "content_mismatch"
                     row_keys = tuple(key for key, _ in table_entries)
