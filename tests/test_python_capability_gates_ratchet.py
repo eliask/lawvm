@@ -1,4 +1,4 @@
-"""Python capability gate ratchets (PY-223 / PY-803 / PY-703 day-one).
+"""Python capability gate ratchets (PY-223 / PY-803 / PY-703 day-one + PY-803 day-two).
 
 Enforcement: ``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`` §4.5a / §4.6,
 ``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`` §PY-223 / §PY-803 / §PY-703.
@@ -6,11 +6,12 @@ Scanner: ``scripts/inventory_python_capability_gates.py``.
 Baseline: ``tests/data/python_capability_gates_baseline.json``.
 
 Hard-zero: parse failures, unknown scanner kinds, all PY-803 doc anti-patterns,
-and PY-703 live-sqlite-cursor export stubs. Banked shrink-only: dunder debt and
-known permissive XML/HTML recovery call sites.
+PY-803 load-bearing doc section omissions on the closed allowlist, and PY-703
+live-sqlite-cursor export stubs. Banked shrink-only: dunder debt and known
+permissive XML/HTML recovery call sites.
 
-Does not prove semantic correctness, docstring section completeness, or full
-parser/store boundary audit coverage.
+Does not prove semantic correctness, full docstring section coverage beyond the
+closed allowlist, or full parser/store boundary audit coverage.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from typing import cast
 from scripts.inventory_python_capability_gates import (
     GATE_SPECS,
     KNOWN_KINDS,
+    LOAD_BEARING_DOC_SECTION_REQUIREMENTS,
     build_capability_gates_report,
     assert_capability_gates,
     bankable_site_keys,
@@ -48,8 +50,12 @@ class TestPythonCapabilityGatesScanIntegrity:
             "inert_lp1_dunder",
             "permissive_xml_recovery",
             "docstring_runtime_parse",
+            "docstring_missing_section",
             "live_sqlite_cursor_export",
         } <= KNOWN_KINDS
+
+    def test_load_bearing_doc_allowlist_is_non_empty_and_small(self) -> None:
+        assert 1 <= len(LOAD_BEARING_DOC_SECTION_REQUIREMENTS) <= 8
 
     def test_gate_specs_partition_bankable_and_hard_zero(self) -> None:
         for gate, spec in GATE_SPECS.items():
@@ -180,6 +186,51 @@ class Status:
         )
         assert len(hits) == 1
         assert hits[0].kind == "permissive_xml_recovery"
+
+    def test_load_bearing_doc_sections_present_on_allowlist(self) -> None:
+        report = build_capability_gates_report(_REPO_ROOT)
+        missing = [
+            row
+            for row in hard_zero_hits(report)
+            if row.get("kind") == "docstring_missing_section"
+        ]
+        assert missing == [], (
+            "Load-bearing allowlist symbols must declare required doc sections:\n"
+            + "\n".join(f"  {row}" for row in missing[:20])
+        )
+
+    def test_docstring_section_inventory_flags_missing_section(self) -> None:
+        from scripts.inventory_python_capability_gates import _scan_load_bearing_doc_sections
+
+        text = '''
+def verify_artifact_metadata(metadata):
+    """Verify metadata without Returns section."""
+    return metadata
+'''
+        tmp_root = _REPO_ROOT / "tests" / "tmp_doc_section_gate"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        path = tmp_root / "compile_metadata_verify.py"
+        path.write_text(text, encoding="utf-8")
+        hits, residuals = _scan_load_bearing_doc_sections(
+            _REPO_ROOT,
+            modules={
+                "lawvm.core.compile_metadata_verify": path,
+                "lawvm.core.xml_parse": _REPO_ROOT / "src/lawvm/core/xml_parse.py",
+                "lawvm.core.regex_safety": _REPO_ROOT / "src/lawvm/core/regex_safety.py",
+            },
+        )
+        assert residuals == []
+        missing_returns = [
+            hit for hit in hits if hit.label == "verify_artifact_metadata:Returns"
+        ]
+        assert len(missing_returns) == 1
+        assert missing_returns[0].kind == "docstring_missing_section"
+
+    def test_docstring_section_inventory_accepts_args_as_inputs(self) -> None:
+        from scripts.inventory_python_capability_gates import _doc_section_satisfied
+
+        present = {"Args", "Returns", "Raises"}
+        assert _doc_section_satisfied("Inputs", present)
 
     def test_canonical_xml_parse_owner_is_not_flagged(self) -> None:
         text = """

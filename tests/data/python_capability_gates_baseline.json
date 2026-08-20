@@ -26,7 +26,7 @@
     "parser": {}
   },
   "schema_id": "lawvm.python_capability_gates",
-  "schema_version": 1,
+  "schema_version": 2,
   "site_notes": {
     "dunder:src/lawvm/core/claim_surface_manifest.py:150:inert_lp1_dunder:ClaimSurfaceManifest:__len__": "LP-1 bank: explicit population __len__/__iter__ on frozen carrier; documented inert protocol \u2014 not replay authority.",
     "dunder:src/lawvm/core/identity_ledger.py:199:inert_lp1_dunder:IdentityLedger:__len__": "LP-1 bank: explicit population __len__/__iter__ on frozen carrier; documented inert protocol \u2014 not replay authority.",

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Day-one capability inventories for PY-223 / PY-803 / PY-703.
+"""Day-one/day-two capability inventories for PY-223 / PY-803 / PY-703.
 
 Three shrink-only gate families in one scanner:
 
 * **dunder** (PY-223): frozen semantic-core dataclass dunders that encode status,
   custom eq/hash, total ordering, and LP-1 inert population dunders.
-* **doc** (PY-803): runtime docstring-as-authority anti-patterns (hard-zero).
+* **doc** (PY-803): runtime docstring-as-authority anti-patterns (hard-zero) plus
+  a closed allowlist of load-bearing symbols whose docstrings must declare
+  required section headers (AST/static inventory only; hard-zero on allowlist).
 * **parser** (PY-703): permissive XML/HTML recovery call sites and live-cursor
   export stubs (recovery banked; cursor export hard-zero).
 
-Does not prove semantic correctness, docstring section completeness, or full
-parser/store boundary audit coverage.
+Does not prove semantic correctness, full docstring section coverage beyond the
+closed allowlist, or full parser/store boundary audit coverage.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
@@ -35,7 +38,7 @@ from scripts.inventory_ast_bindings import (
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.python_capability_gates"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 BASELINE_PATH = Path("tests/data/python_capability_gates_baseline.json")
 
@@ -68,6 +71,7 @@ GATE_SPECS: dict[str, dict[str, frozenset[str]]] = {
                 "docstring_identity_hash",
                 "doctest_assurance",
                 "docstring_codec_generation",
+                "docstring_missing_section",
             }
         ),
     },
@@ -94,6 +98,38 @@ _DOC_PARSE_ATTRS = frozenset({("inspect", "getdoc"), ("inspect", "cleandoc")})
 _RECOVERING_PARSER_CTORS = frozenset(
     {("etree", "XMLParser"), ("etree", "HTMLParser"), ("lxml.etree", "XMLParser"), ("lxml.etree", "HTMLParser")}
 )
+
+# PY-803 day-two: closed allowlist of load-bearing waist/codec/checker symbols.
+# Keys use ``module:qualname`` (same shape as LAWVM-PY-CONTRACT-1 pilot binding).
+# Values are required section headers per the Python standard §PY-803; ``Args``
+# satisfies ``Inputs``. Static AST extraction only — never runtime ``__doc__``.
+LOAD_BEARING_DOC_SECTION_REQUIREMENTS: dict[str, frozenset[str]] = {
+    "lawvm.core.xml_parse:parse_recovering_lovdata_markup": frozenset(
+        {"Subject", "Inputs", "Returns", "Nonclaims"}
+    ),
+    "lawvm.core.xml_parse:parse_corpus_xml": frozenset({"Returns", "Raises"}),
+    "lawvm.core.regex_safety:compile_classifier_regex": frozenset(
+        {"Returns", "Raises"}
+    ),
+    "lawvm.core.compile_metadata_verify:verify_artifact_metadata": frozenset(
+        {"Returns"}
+    ),
+}
+
+_DOC_SECTION_HEADER_RE = re.compile(
+    r"^\s*(Subject|Inputs|Args|Returns|Side effects|Raises|Nonclaims|Specification owner)\s*:",
+    re.MULTILINE | re.IGNORECASE,
+)
+_DOC_SECTION_CANONICAL = {
+    "subject": "Subject",
+    "inputs": "Inputs",
+    "args": "Args",
+    "returns": "Returns",
+    "side effects": "Side effects",
+    "raises": "Raises",
+    "nonclaims": "Nonclaims",
+    "specification owner": "Specification owner",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,6 +409,142 @@ def _scan_doc_tree(
     return hits
 
 
+def _doc_section_headers(docstring: str) -> set[str]:
+    found: set[str] = set()
+    for match in _DOC_SECTION_HEADER_RE.finditer(docstring):
+        raw = match.group(1)
+        canonical = _DOC_SECTION_CANONICAL.get(raw.lower(), raw)
+        found.add(canonical)
+    return found
+
+
+def _doc_section_satisfied(required: str, present: set[str]) -> bool:
+    if required in present:
+        return True
+    if required == "Inputs" and "Args" in present:
+        return True
+    return False
+
+
+def _find_ast_node(
+    tree: ast.Module, qualname: str
+) -> ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | None:
+    parts = qualname.split(".")
+    if len(parts) == 1:
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                if node.name == qualname:
+                    return node
+        return None
+    if len(parts) != 2:
+        return None
+    class_name, member_name = parts
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef) or node.name != class_name:
+            continue
+        for item in node.body:
+            if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+                if item.name == member_name:
+                    return item
+            elif isinstance(item, ast.ClassDef) and item.name == member_name:
+                return item
+    return None
+
+
+def _scan_load_bearing_doc_sections(
+    repo_root: Path,
+    *,
+    modules: dict[str, Path],
+) -> tuple[list[CapabilityHit], list[CapabilityResidual]]:
+    hits: list[CapabilityHit] = []
+    residuals: list[CapabilityResidual] = []
+
+    for symbol_key, required_sections in sorted(
+        LOAD_BEARING_DOC_SECTION_REQUIREMENTS.items()
+    ):
+        module_name, _, qualname = symbol_key.partition(":")
+        path = modules.get(module_name)
+        if path is None:
+            residuals.append(
+                CapabilityResidual(
+                    gate="doc",
+                    kind="unknown_kind",
+                    module=module_name,
+                    detail=f"load-bearing doc allowlist module missing: {symbol_key}",
+                    path="",
+                )
+            )
+            continue
+
+        rel_path = str(path.relative_to(repo_root))
+        text = path.read_text(encoding="utf-8")
+        try:
+            parsed = ast.parse(text, filename=rel_path)
+        except SyntaxError as exc:
+            residuals.append(
+                CapabilityResidual(
+                    gate="doc",
+                    kind="parse_failure",
+                    module=module_name,
+                    detail=f"{type(exc).__name__}: {str(exc)[:240]}",
+                    path=rel_path,
+                )
+            )
+            continue
+        if not isinstance(parsed, ast.Module):
+            continue
+        tree = parsed
+
+        node = _find_ast_node(tree, qualname)
+        if node is None:
+            hits.append(
+                CapabilityHit(
+                    gate="doc",
+                    kind="docstring_missing_section",
+                    path=rel_path,
+                    module=module_name,
+                    line=1,
+                    label=f"{qualname}:symbol_not_found",
+                    snippet=symbol_key,
+                )
+            )
+            continue
+
+        docstring = ast.get_docstring(node)
+        lineno = getattr(node, "lineno", 1)
+        if not docstring:
+            for section in sorted(required_sections):
+                hits.append(
+                    CapabilityHit(
+                        gate="doc",
+                        kind="docstring_missing_section",
+                        path=rel_path,
+                        module=module_name,
+                        line=lineno,
+                        label=f"{qualname}:{section}",
+                        snippet=f"missing docstring ({symbol_key})",
+                    )
+                )
+            continue
+
+        present = _doc_section_headers(docstring)
+        for section in sorted(required_sections):
+            if not _doc_section_satisfied(section, present):
+                hits.append(
+                    CapabilityHit(
+                        gate="doc",
+                        kind="docstring_missing_section",
+                        path=rel_path,
+                        module=module_name,
+                        line=lineno,
+                        label=f"{qualname}:{section}",
+                        snippet=f"missing section {section!r}",
+                    )
+                )
+
+    return hits, residuals
+
+
 def _keyword_true(call: ast.Call, name: str) -> bool:
     for keyword in call.keywords:
         if keyword.arg == name and _constant_bool(keyword.value) is True:
@@ -570,6 +742,13 @@ def build_capability_gates_report(repo_root: Path | None = None) -> dict[str, ob
     scan_modules(dunder_modules, frozenset({"dunder"}))
     scan_modules(doc_modules, frozenset({"doc"}))
     scan_modules(parser_modules, frozenset({"parser"}))
+
+    doc_section_hits, doc_section_residuals = _scan_load_bearing_doc_sections(
+        root,
+        modules={**doc_modules, **dunder_modules},
+    )
+    hits.extend(doc_section_hits)
+    residuals.extend(doc_section_residuals)
 
     unknown = [hit for hit in hits if hit.kind not in KNOWN_KINDS]
     for hit in unknown:
@@ -777,8 +956,9 @@ def baseline_payload(report: dict[str, object]) -> dict[str, object]:
     return {
         "_doc": (
             "Shrink-only banked capability-gate sites for PY-223 dunder, PY-803 "
-            "doc anti-patterns (hard-zero kinds must stay empty), and PY-703 parser "
-            "recovery inventory. Regenerate with "
+            "doc anti-patterns (hard-zero kinds must stay empty), PY-803 day-two "
+            "load-bearing doc section presence on the closed allowlist, and PY-703 "
+            "parser recovery inventory. Regenerate with "
             "`uv run python scripts/inventory_python_capability_gates.py "
             "--update-baseline`. Does not authorize replay or prove full boundary "
             "audit completeness."
