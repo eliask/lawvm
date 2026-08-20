@@ -51,6 +51,7 @@ WHAT IT DOES NOT PROMISE (honesty boundary):
   ``MaterializeResult.declared_recovery_prefixes``; declared_migration /
   declared_editorial prefixes are still empty at v0.
 """
+import os
 from collections.abc import Iterable
 
 from lawvm.core.mutation_boundary_proof import (
@@ -104,7 +105,7 @@ def boundary_probe_enabled() -> bool:
     the boundary observer unconditionally; this gate only controls whether
     ``replay_uk_ops`` PROJECTS the drained observation into ``adjudications_out``.
     """
-    if mutation_boundary_audit_enabled(_PROBE_ENV_FLAG):
+    if mutation_boundary_audit_enabled(_PROBE_ENV_FLAG, env=os.environ):
         return True
     from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
 

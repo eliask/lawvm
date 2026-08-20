@@ -6,6 +6,7 @@ canonical LawVM IRNode trees.
 Supports Article-level granularity, recitals, and annexes.
 """
 
+import os
 import re
 import xml.etree.ElementTree as ET
 import zipfile
@@ -331,7 +332,7 @@ class EUIRGrafter:
                 # receipt (AGENTS.md §1.8/§1.10) and surfaces to the caller's
                 # CompileAdjudication / acquisition-failure path. Mirrors
                 # src/lawvm/eu/cellar.py:611 extract_fmx4_structure.
-                data = safe_zip_read(zf, act_name, archive_path=str(xml_path))
+                data = safe_zip_read(zf, act_name, archive_path=str(xml_path), env=os.environ)
                 root = ET.fromstring(data)
         else:
             tree = ET.parse(xml_path)

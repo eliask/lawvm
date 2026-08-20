@@ -45,6 +45,7 @@ DISCIPLINE (AGENTS.md §0-§4, mirroring UK §2.9):
   re-derive the verdict→finding / observation shape — they call the core audit
   and project its typed output, so the EE record cannot drift from UK / FI.
 """
+import os
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Sequence
@@ -124,7 +125,7 @@ def mutation_boundary_probe_enabled() -> bool:
     Thin alias over the core-owned :func:`mutation_boundary_audit_enabled` gate
     keyed on the EE flag — one fact, read from core, default-off.
     """
-    return mutation_boundary_audit_enabled(_MUTATION_BOUNDARY_ENV_FLAG)
+    return mutation_boundary_audit_enabled(_MUTATION_BOUNDARY_ENV_FLAG, env=os.environ)
 
 
 def commencement_totality_probe_enabled() -> bool:
@@ -132,7 +133,7 @@ def commencement_totality_probe_enabled() -> bool:
 
     Same core-owned "1"-only env-gate helper, keyed on the EE D7 flag.
     """
-    return mutation_boundary_audit_enabled(_COMMENCEMENT_TOTALITY_ENV_FLAG)
+    return mutation_boundary_audit_enabled(_COMMENCEMENT_TOTALITY_ENV_FLAG, env=os.environ)
 
 
 def probe_ee_op_mutation_boundary(

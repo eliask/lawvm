@@ -18,6 +18,7 @@ Runnable without the global CLI::
 """
 
 import argparse
+import os
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -208,7 +209,7 @@ def import_plaw_zip(
             seen_locators.setdefault(locator, name)
 
             try:
-                data = safe_zip_read(zf, name, archive_path=zip_label)
+                data = safe_zip_read(zf, name, archive_path=zip_label, env=os.environ)
             except ArchiveMemberTooLarge as exc:
                 # Acquisition lane: never silently drop. Emit a typed
                 # rejection receipt (AGENTS.md §1.8/§1.10) carrying the

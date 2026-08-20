@@ -52,6 +52,7 @@ WHAT IT DOES NOT PROMISE (honesty boundary):
   separate ``supplements`` (appendix) list for appendix ops; an appendix-only op
   leaves ``body`` unchanged and so reads clean here (conservative v0 scope).
 """
+import os
 from collections.abc import Iterable
 
 from lawvm.core.mutation_boundary_proof import (
@@ -107,7 +108,7 @@ def boundary_probe_enabled() -> bool:
     the boundary observer unconditionally; this gate only controls whether
     ``apply_se_ops`` PROJECTS the drained observation into ``adjudications_out``.
     """
-    return mutation_boundary_audit_enabled(_PROBE_ENV_FLAG)
+    return mutation_boundary_audit_enabled(_PROBE_ENV_FLAG, env=os.environ)
 
 
 def project_boundary_observation(

@@ -5,7 +5,6 @@ object. It does not authorize replay; callers decide what proof status is
 required before promoting evidence to execution.
 """
 
-import os
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -901,16 +900,23 @@ def audit_op_mutation_boundary(
     return PerOpMutationBoundaryAudit(verdict=verdict, findings=(finding,))
 
 
-def mutation_boundary_audit_enabled(env_var: str) -> bool:
+def mutation_boundary_audit_enabled(
+    env_var: str,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> bool:
     """Opt-in env gate for the per-op mutation-boundary audit.
 
     Jurisdiction-neutral helper: each frontend names its own flag (UK uses
     ``LAWVM_UK_MUTATION_BOUNDARY_PER_OP``) so the audit is observation-by-
     default — OFF unless the flag is exactly ``"1"`` — keeping production
-    replay byte-identical with the audit disabled. Centralizing the read makes
-    the gate semantics one fact, not a per-frontend ``os.environ`` literal.
+    replay byte-identical with the audit disabled. Callers at probe/harness
+    entry pass the process environment explicitly; when ``env`` is omitted
+    the gate stays off.
     """
-    return (os.environ.get(env_var) or "") == "1"
+    if env is None:
+        return False
+    return (env.get(env_var) or "") == "1"
 
 
 def mutation_boundary_evidence_report(

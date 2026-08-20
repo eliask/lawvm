@@ -8,44 +8,54 @@ applies the same defence and emits the same receipt shape on overflow
 (AGENTS.md §1.8 / §1.10 — the skip is visible, the diagnostic names the
 concrete fix, and the rejected member is rejectable in strict mode).
 
-The cap is read once per call from ``$LAWVM_MAX_ARCHIVE_MEMBER_BYTES`` (default
-1 GB) so operators can raise it without code changes; a member declaring
-zero bytes is allowed through unchanged (handled by callers' existing
-empty-member filters).
+The cap defaults to 1 GB. Operators may raise it by passing
+``env=os.environ`` (or an explicit ``cap_bytes=``) at acquisition call sites;
+semantic helpers do not read process environment directly.
 
 This module is intentionally small and dependency-free: it lives below the
 frontend/core boundary so every acquisition lane (FI HE ZIP ingest, EU
 CELLAR FMX4, US PLAW zip, Norway tar.bz2 corpus) imports the same helper.
 """
 
-import os
 import sys
 import tarfile
 import zipfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import IO
 
 _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES = 1024 * 1024 * 1024  # 1 GB uncompressed
 
 
-def archive_max_member_bytes() -> int:
-    """Resolved per-member byte cap from ``$LAWVM_MAX_ARCHIVE_MEMBER_BYTES``.
+def archive_max_member_bytes(
+    *,
+    cap_bytes: int | None = None,
+    env: Mapping[str, str] | None = None,
+) -> int:
+    """Resolve the per-member byte cap from explicit inputs.
 
-    Read on every call (not module-scope) so test fixtures and operators
-    adjusting the env mid-run are honoured. Malformed values fail loud with
-    a named diagnostic — silent fallback to the default would hide a
-    misconfigured cap (AGENTS.md §1.10).
+    When ``cap_bytes`` is supplied it wins. Otherwise, when ``env`` is supplied,
+    ``LAWVM_MAX_ARCHIVE_MEMBER_BYTES`` is read from that mapping (callers at
+    acquisition/tool boundaries pass ``os.environ``). With neither argument the
+    secure default (1 GB) applies — no ambient process env is consulted here.
+    Malformed values fail loud with a named diagnostic (AGENTS.md §1.10).
     """
-    raw = os.environ.get("LAWVM_MAX_ARCHIVE_MEMBER_BYTES")
-    if not raw:
-        return _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES
-    try:
-        parsed = int(raw)
-    except ValueError as exc:
-        raise InvalidArchiveMemberCapSetting(raw_value=raw) from exc
-    if parsed <= 0:
-        raise InvalidArchiveMemberCapSetting(raw_value=raw)
-    return parsed
+    if cap_bytes is not None:
+        if cap_bytes <= 0:
+            raise InvalidArchiveMemberCapSetting(raw_value=str(cap_bytes))
+        return cap_bytes
+    if env is not None:
+        raw = env.get("LAWVM_MAX_ARCHIVE_MEMBER_BYTES")
+        if not raw:
+            return _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES
+        try:
+            parsed = int(raw)
+        except ValueError as exc:
+            raise InvalidArchiveMemberCapSetting(raw_value=raw) from exc
+        if parsed <= 0:
+            raise InvalidArchiveMemberCapSetting(raw_value=raw)
+        return parsed
+    return _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +146,8 @@ def safe_zip_read(
     name: str,
     *,
     archive_path: str = "",
+    cap_bytes: int | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> bytes:
     """Read a zip member, raising ``ArchiveMemberTooLarge`` on declared overflow.
 
@@ -144,7 +156,7 @@ def safe_zip_read(
     for the cap check; the actual bytes are only read on success.
     """
     info = zf.getinfo(name)
-    cap = archive_max_member_bytes()
+    cap = archive_max_member_bytes(cap_bytes=cap_bytes, env=env)
     if info.file_size > cap:
         raise ArchiveMemberTooLarge(
             archive_path=archive_path,
@@ -160,6 +172,8 @@ def safe_tar_read(
     member: tarfile.TarInfo,
     *,
     archive_path: str = "",
+    cap_bytes: int | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> bytes | None:
     """Read a tar member, raising ``ArchiveMemberTooLarge`` on declared overflow.
 
@@ -171,7 +185,7 @@ def safe_tar_read(
     the Norway tar.bz2 iterators that previously did
     ``if tf.extractfile(member) is None: continue``.
     """
-    cap = archive_max_member_bytes()
+    cap = archive_max_member_bytes(cap_bytes=cap_bytes, env=env)
     if member.size > cap:
         raise ArchiveMemberTooLarge(
             archive_path=archive_path,

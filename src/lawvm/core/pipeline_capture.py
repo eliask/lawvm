@@ -33,9 +33,9 @@ import os
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, UTC
 from typing import NamedTuple, TypedDict
 
+from lawvm.core.utc_clock import Clock, utc_now_iso
 from lawvm.substrate.canonical_json import JsonValue
 
 @dataclass
@@ -321,11 +321,20 @@ def _amendment_sort_key(amendment_id: str) -> _AmendmentSortKey:
 class CaptureStore:
     """SQLite store for pipeline intermediate captures."""
 
-    def __init__(self, db_path: str = ".cache/pipeline_gold.db") -> None:
+    def __init__(
+        self,
+        db_path: str = ".cache/pipeline_gold.db",
+        *,
+        clock: Clock | None = None,
+    ) -> None:
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
+        self._clock = clock
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._conn.execute(_CREATE_SQL)
         self._conn.commit()
+
+    def _saved_at_iso(self) -> str:
+        return utc_now_iso(clock=self._clock)
 
     def save(self, capture: AmendmentCapture) -> None:
         self._conn.execute(
@@ -334,7 +343,7 @@ class CaptureStore:
                 capture.statute_id,
                 capture.amendment_id,
                 json.dumps(_amendment_capture_to_wire(capture), ensure_ascii=False),
-                datetime.now(UTC).isoformat(),
+                self._saved_at_iso(),
             ),
         )
         self._conn.commit()
@@ -345,7 +354,7 @@ class CaptureStore:
             [
                 (c.statute_id, c.amendment_id,
                  json.dumps(_amendment_capture_to_wire(c), ensure_ascii=False),
-                 datetime.now(UTC).isoformat())
+                 self._saved_at_iso())
                 for c in captures
             ],
         )

@@ -13,6 +13,7 @@ to normalize Lovdata structure into IR trees and LegalOperation objects.
 
 import contextvars
 import copy
+import os
 import re
 import tarfile
 from collections import Counter
@@ -5442,7 +5443,7 @@ def open_lovdata_archive(
                 continue
             try:
                 payload = safe_tar_read(
-                    tf, member, archive_path=Path(tar_bz2_path).name
+                    tf, member, archive_path=Path(tar_bz2_path).name, env=os.environ
                 )
             except ArchiveMemberTooLarge as exc:
                 # §1.8 typed receipt (AGENTS.md §1.8) — see
@@ -5474,7 +5475,7 @@ def open_lovdata_amendment_archive(
                 continue
             try:
                 payload = safe_tar_read(
-                    tf, member, archive_path=Path(tar_bz2_path).name
+                    tf, member, archive_path=Path(tar_bz2_path).name, env=os.environ
                 )
             except ArchiveMemberTooLarge as exc:
                 # §1.8 typed receipt (AGENTS.md §1.8) — see

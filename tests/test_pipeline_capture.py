@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from datetime import UTC, datetime
 
 from lawvm.core.pipeline_capture import (
     PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID,
@@ -119,3 +120,23 @@ def test_capture_store_stats_has_fixed_counter_shape(tmp_path) -> None:
     assert stats == {"total_amendments": 3, "statutes": 2}
     assert set(stats) == {"total_amendments", "statutes"}
     assert all(type(value) is int for value in stats.values())
+
+
+_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+
+
+def _fixed_clock() -> datetime:
+    return _FIXED_NOW
+
+
+def test_capture_store_saved_at_uses_injected_clock(tmp_path) -> None:
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"), clock=_fixed_clock)
+    store.save(AmendmentCapture(statute_id="1958/370", amendment_id="2017/794"))
+
+    row = store._conn.execute(
+        "SELECT captured_at FROM pipeline_captures WHERE statute_id = ? AND amendment_id = ?",
+        ("1958/370", "2017/794"),
+    ).fetchone()
+
+    assert row is not None
+    assert row[0] == _FIXED_NOW.isoformat(timespec="microseconds")

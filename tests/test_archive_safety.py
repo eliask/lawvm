@@ -15,6 +15,7 @@ rather than silently re-opening the decompression-bomb surface.
 """
 
 import io
+import os
 import tarfile
 import zipfile
 from pathlib import Path
@@ -54,7 +55,7 @@ def test_safe_zip_read_returns_bytes_for_small_member(monkeypatch: pytest.Monkey
     blob = _build_zip({"akn/fi/act/statute/1988/46/fin@/main.xml": payload})
 
     with zipfile.ZipFile(io.BytesIO(blob), "r") as zf:
-        data = safe_zip_read(zf, "akn/fi/act/statute/1988/46/fin@/main.xml")
+        data = safe_zip_read(zf, "akn/fi/act/statute/1988/46/fin@/main.xml", env=os.environ)
 
     assert data == payload
 
@@ -78,7 +79,7 @@ def test_safe_zip_read_raises_before_materialising_oversized_member(
         # of the on-disk payload length.
         info.file_size = declared_size
         with pytest.raises(ArchiveMemberTooLarge) as exc_info:
-            safe_zip_read(zf, "huge.bin", archive_path="statute.zip")
+            safe_zip_read(zf, "huge.bin", archive_path="statute.zip", env=os.environ)
 
     diag = exc_info.value.diagnostic
     assert diag.archive_path == "statute.zip"
@@ -95,7 +96,7 @@ def test_safe_tar_read_returns_bytes_for_small_member(monkeypatch: pytest.Monkey
 
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r") as tf:
         member = tf.getmember("lov/1998/100.xml")
-        data = safe_tar_read(tf, member, archive_path="gjeldende-lover.tar.bz2")
+        data = safe_tar_read(tf, member, archive_path="gjeldende-lover.tar.bz2", env=os.environ)
 
     assert data == payload
 
@@ -114,13 +115,34 @@ def test_safe_tar_read_raises_before_materialising_oversized_member(
         # Override the declared size past the cap; we never read the bytes.
         member.size = declared_size
         with pytest.raises(ArchiveMemberTooLarge) as exc_info:
-            safe_tar_read(tf, member, archive_path="gjeldende-lover.tar.bz2")
+            safe_tar_read(tf, member, archive_path="gjeldende-lover.tar.bz2", env=os.environ)
 
     diag = exc_info.value.diagnostic
     assert diag.archive_path == "gjeldende-lover.tar.bz2"
     assert diag.member_name == "huge.bin"
     assert diag.declared_size == declared_size
     assert diag.cap_bytes == cap
+
+
+def test_archive_max_member_bytes_ignores_env_without_explicit_mapping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_MAX_ARCHIVE_MEMBER_BYTES", "42")
+    assert archive_max_member_bytes() == 1024 * 1024 * 1024
+
+
+def test_archive_max_member_bytes_accepts_explicit_cap() -> None:
+    assert archive_max_member_bytes(cap_bytes=4096) == 4096
+
+
+def test_probe_env_enabled_requires_explicit_env_mapping() -> None:
+    from lawvm.core.probe_adjudication import probe_env_enabled
+
+    assert probe_env_enabled("LAWVM_PROBE_INJECTION_TEST") is False
+    assert probe_env_enabled(
+        "LAWVM_PROBE_INJECTION_TEST",
+        env={"LAWVM_PROBE_INJECTION_TEST": "1"},
+    ) is True
 
 
 def test_archive_max_member_bytes_defaults_to_1gb(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -133,13 +155,13 @@ def test_archive_max_member_bytes_defaults_to_1gb(monkeypatch: pytest.MonkeyPatc
 
 def test_archive_max_member_bytes_respects_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LAWVM_MAX_ARCHIVE_MEMBER_BYTES", "42")
-    assert archive_max_member_bytes() == 42
+    assert archive_max_member_bytes(env=os.environ) == 42
 
 
 def test_archive_max_member_bytes_rejects_non_integer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LAWVM_MAX_ARCHIVE_MEMBER_BYTES", "not-a-number")
     with pytest.raises(InvalidArchiveMemberCapSetting) as exc_info:
-        archive_max_member_bytes()
+        archive_max_member_bytes(env=os.environ)
     assert exc_info.value.raw_value == "not-a-number"
     assert "LAWVM_MAX_ARCHIVE_MEMBER_BYTES" in str(exc_info.value)
 
@@ -147,11 +169,11 @@ def test_archive_max_member_bytes_rejects_non_integer(monkeypatch: pytest.Monkey
 def test_archive_max_member_bytes_rejects_non_positive(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LAWVM_MAX_ARCHIVE_MEMBER_BYTES", "0")
     with pytest.raises(InvalidArchiveMemberCapSetting):
-        archive_max_member_bytes()
+        archive_max_member_bytes(env=os.environ)
 
     monkeypatch.setenv("LAWVM_MAX_ARCHIVE_MEMBER_BYTES", "-1")
     with pytest.raises(InvalidArchiveMemberCapSetting):
-        archive_max_member_bytes()
+        archive_max_member_bytes(env=os.environ)
 
 
 def test_log_archive_member_too_large_emits_structured_stderr(

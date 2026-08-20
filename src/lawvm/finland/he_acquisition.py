@@ -35,6 +35,7 @@ beyond finlex:state, lausunnot, ptk_speeches, MeV integration.
 import argparse
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -853,7 +854,7 @@ def _read_he_group(
         main_xml_bytes: bytes
         try:
             main_xml_bytes = safe_zip_read(
-                zf, main_xml_entry, archive_path="<government-proposal.zip>"
+                zf, main_xml_entry, archive_path="<government-proposal.zip>", env=os.environ
             )
         except ArchiveMemberTooLarge as exc:
             # Acquisition lane: never silently drop. Emit a typed
@@ -918,7 +919,7 @@ def _read_he_group(
         if wrapper_entry is not None:
             try:
                 wrapper_bytes = safe_zip_read(
-                    zf, wrapper_entry, archive_path="<government-proposal.zip>"
+                    zf, wrapper_entry, archive_path="<government-proposal.zip>", env=os.environ
                 )
                 disag = _check_metadata_disagreement(meta, wrapper_bytes, wrapper_entry)
                 disagreements.extend(disag)
@@ -981,7 +982,7 @@ def _read_he_group(
             entry_data: bytes
             try:
                 entry_data = safe_zip_read(
-                    zf, entry_name, archive_path="<government-proposal.zip>"
+                    zf, entry_name, archive_path="<government-proposal.zip>", env=os.environ
                 )
             except ArchiveMemberTooLarge as exc:
                 # The oversized blob is conserved as an HEAcquisitionFailure

@@ -19,6 +19,7 @@ radius). The real implementation — :class:`ProbeSpec`, :func:`probe_env_enable
 should import from the core module directly.
 """
 from dataclasses import replace as dc_replace
+import os
 from typing import Any
 from collections.abc import Mapping
 
@@ -45,7 +46,7 @@ def probe_env_enabled(env_flag: str) -> bool:
     replay authority.
     """
 
-    if _core_probe_env_enabled(env_flag):
+    if _core_probe_env_enabled(env_flag, env=os.environ):
         return True
     if env_flag not in UK_STRICT_FOLD_EXIT_PROBE_FLAGS:
         return False

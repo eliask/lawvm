@@ -249,15 +249,17 @@ def test_duplicate_sibling_identity_diff_bottoms_out_at_parent() -> None:
 def test_audit_enabled_gate_is_observation_by_default(monkeypatch) -> None:
     """The env gate is OFF unless the flag is exactly "1" — keeping replay
     byte-identical with the audit disabled (observation-by-default)."""
+    import os
+
     flag = "LAWVM_TEST_MUTATION_BOUNDARY_AUDIT"
     monkeypatch.delenv(flag, raising=False)
-    assert mutation_boundary_audit_enabled(flag) is False
+    assert mutation_boundary_audit_enabled(flag, env=os.environ) is False
     monkeypatch.setenv(flag, "0")
-    assert mutation_boundary_audit_enabled(flag) is False
+    assert mutation_boundary_audit_enabled(flag, env=os.environ) is False
     monkeypatch.setenv(flag, "true")
-    assert mutation_boundary_audit_enabled(flag) is False
+    assert mutation_boundary_audit_enabled(flag, env=os.environ) is False
     monkeypatch.setenv(flag, "1")
-    assert mutation_boundary_audit_enabled(flag) is True
+    assert mutation_boundary_audit_enabled(flag, env=os.environ) is True
 
 
 def test_strip_root_prefix_aligns_wrapped_diff() -> None:

@@ -35,9 +35,8 @@ PUBLIC SURFACE (small, deliberate)
 Each probe module instantiates a :class:`ProbeSpec` at module scope once
 + calls the helpers, dropping the per-module boilerplate.
 """
-import os
-from dataclasses import dataclass
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -156,14 +155,20 @@ class ProbeSpec:
             )
 
 
-def probe_env_enabled(env_flag: str) -> bool:
-    """True when the named env flag is set to ``"1"``.
+def probe_env_enabled(
+    env_flag: str,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """True when the named env flag is set to ``"1"`` in the supplied mapping.
 
     Per the dormat-checker-probe pattern: default-off preserves byte-stable
-    production bench replay output. Probe harness users call this at the
-    probe's entry point to early-return when the flag is disabled.
+    production bench replay output. Callers at probe/harness entry pass the
+    process environment explicitly; when ``env`` is omitted the gate stays off.
     """
-    return (os.environ.get(env_flag) or "") == "1"
+    if env is None:
+        return False
+    return (env.get(env_flag) or "") == "1"
 
 
 def make_probe_skip_adjudication(

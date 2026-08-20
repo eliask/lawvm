@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, UTC
 import hashlib
+import os
 from pathlib import Path
 import re
 import sys
@@ -400,7 +401,7 @@ def import_statute_zip(
                 continue
 
             try:
-                data = safe_zip_read(zf, name, archive_path=zip_label)
+                data = safe_zip_read(zf, name, archive_path=zip_label, env=os.environ)
             except ArchiveMemberTooLarge as exc:
                 # Acquisition lane: never silently drop. Emit a typed
                 # rejection receipt (AGENTS.md §1.8/§1.10) carrying the
@@ -494,7 +495,7 @@ def import_consolidated_zip(
             sid, lang, path_version, _rest = parsed
             family_key = (sid, lang, path_version)
             try:
-                data = safe_zip_read(zf, name, archive_path=zip_label)
+                data = safe_zip_read(zf, name, archive_path=zip_label, env=os.environ)
             except ArchiveMemberTooLarge as exc:
                 # Family-discovery pass: a too-large main.xml skips the whole
                 # family's PIT lookup (the member cannot be materialised to
@@ -588,7 +589,7 @@ def import_consolidated_zip(
             storage_class = "gif" if suffix == ".gif" else "xml"
 
             try:
-                data = safe_zip_read(zf, name, archive_path=zip_label)
+                data = safe_zip_read(zf, name, archive_path=zip_label, env=os.environ)
             except ArchiveMemberTooLarge as exc:
                 # Acquisition lane: never silently drop. Emit a typed
                 # rejection receipt (AGENTS.md §1.8/§1.10). The locator
@@ -701,7 +702,7 @@ def import_consolidated_zip(
             )
 
             try:
-                data = safe_zip_read(zf, name, archive_path=zip_label)
+                data = safe_zip_read(zf, name, archive_path=zip_label, env=os.environ)
             except ArchiveMemberTooLarge as exc:
                 # Corrigendum PDF pass: refusing the read does NOT destroy
                 # existing legal state — it leaves a typed gap in the

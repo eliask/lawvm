@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -677,7 +678,7 @@ def extract_primary_formex_from_zip(
         for name in names:
             if not name.lower().endswith(".xml"):
                 continue
-            member_bytes = safe_zip_read(zf, name, archive_path=archive_hint)
+            member_bytes = safe_zip_read(zf, name, archive_path=archive_hint, env=os.environ)
             root_tag = _xml_root_local_tag(member_bytes)
             if root_tag is not None:
                 xml_candidates.append((name, member_bytes, root_tag))
@@ -736,7 +737,7 @@ def extract_fmx4_structure(zip_path: Path) -> dict[str, Any]:
         # extract, so a too-large member is a fail-loud exception here —
         # the caller's responsibility is to triage or raise the cap.
         root = ET.fromstring(
-            safe_zip_read(zf, act_name, archive_path=str(zip_path))
+            safe_zip_read(zf, act_name, archive_path=str(zip_path), env=os.environ)
         )
         if root.tag != "ACT":
             raise ValueError(f"Expected ACT root in {act_name}, got {root.tag}")

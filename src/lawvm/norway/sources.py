@@ -464,7 +464,7 @@ def _iter_current_artifacts_from_dir(
                 continue
             try:
                 payload = safe_tar_read(
-                    tf, member, archive_path=current_archive.name
+                    tf, member, archive_path=current_archive.name, env=os.environ
                 )
             except ArchiveMemberTooLarge as exc:
                 # §1.8 typed receipt (AGENTS.md §1.8): the helper appends a
@@ -496,7 +496,7 @@ def _iter_lovtidend_members_from_dir(
                     continue
                 try:
                     payload = safe_tar_read(
-                        tf, member, archive_path=archive_path.name
+                        tf, member, archive_path=archive_path.name, env=os.environ
                     )
                 except ArchiveMemberTooLarge as exc:
                     # §1.8 typed receipt (AGENTS.md §1.8) — see
@@ -579,7 +579,7 @@ def iter_no_unmapped_current_xml_members(
                 continue
             try:
                 payload = safe_tar_read(
-                    tf, member, archive_path=current_archive.name
+                    tf, member, archive_path=current_archive.name, env=os.environ
                 )
             except ArchiveMemberTooLarge as exc:
                 # §1.8 typed receipt (AGENTS.md §1.8) — see
@@ -727,9 +727,9 @@ def load_no_amendment_artifact_bytes(
             if member.name != member_name:
                 continue
             try:
-                payload = safe_tar_read(
-                    tf, member, archive_path=archive_path.name
-                )
+                    payload = safe_tar_read(
+                        tf, member, archive_path=archive_path.name, env=os.environ
+                    )
             except ArchiveMemberTooLarge as exc:
                 # Visible §1.8 receipt (AGENTS.md §1.8) — the helper appends
                 # a ``RejectedItem`` to ``rejected_items`` when a sink is
