@@ -227,7 +227,8 @@ class IdentityLedger:
     def __len__(self) -> int:
         return len(self.events)
 
-    def __bool__(self) -> bool:
+    def has_events(self) -> bool:
+        """Return whether the ledger contains any migration events."""
         return bool(self.events)
 
     def query_lineage(self, address: LegalAddress) -> tuple[MigrationEvent, ...]:

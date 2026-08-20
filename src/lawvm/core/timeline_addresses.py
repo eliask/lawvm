@@ -7,8 +7,8 @@ legacy module re-exports these helpers for compatibility.
 """
 
 import re as _re
-from dataclasses import dataclass
 from collections.abc import Callable
+from typing import NamedTuple
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash
@@ -20,14 +20,12 @@ from lawvm.roman import roman_to_arabic
 _LETTER_SUFFIX_LABEL_RE = _re.compile(r"^(\d+)([a-z]+)$", _re.IGNORECASE)
 STRUCTURAL_RENUMBER_SNAPSHOT_ATTR = "lawvm_structural_renumber_snapshot"
 
-@dataclass(frozen=True, slots=True, order=True)
-class LegalAddressSortKey:
+class LegalAddressSortKey(NamedTuple):
     """Named ordering carrier for every identity axis of a legal address.
 
     The key is intentionally a record rather than an anonymous four-tuple:
     callers use it only for ordering, but the fields are semantic identity
     axes and must not become a positional carrier across the timeline seam.
-    ``order=True`` preserves the historical lexicographic tuple ordering.
     """
 
     path: tuple[tuple[str, str], ...]

@@ -239,7 +239,7 @@ def _tuple_hashes(values: JsonValue, field_name: str) -> tuple[str, ...]:
     return tuple(sorted({_require_hash(value, field_name) for value in values}))
 
 
-@dataclass(frozen=True, slots=True, order=True)
+@dataclass(frozen=True, slots=True)
 class ContextBinding:
     """One exact context field; unknown fields cannot smuggle scope."""
 
@@ -366,7 +366,7 @@ class ClaimContext:
 PublicClaimContext = ClaimContext
 
 
-@dataclass(frozen=True, slots=True, order=True)
+@dataclass(frozen=True, slots=True)
 class EvaluatorPolicyBinding:
     """One policy-approved evaluator contract for one atomic proposition."""
 

@@ -9,6 +9,7 @@ callbacks so this module stays cycle-free.
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import StrEnum
 from collections.abc import Callable
+from typing import NamedTuple
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.branch_authority import BranchContext, branch_context_from_source
@@ -180,7 +181,7 @@ class TemporalOperationSelectionInput:
             )
 
 
-@dataclass(frozen=True, order=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class TemporalEventSupersession:
     """One exact event's witnessed displacement of grouped authority."""
 
@@ -202,6 +203,16 @@ class TemporalEventSupersession:
             raise ValueError(
                 "TemporalEventSupersession requires superseded group events"
             )
+
+
+def _temporal_event_supersession_sort_key(
+    supersession: TemporalEventSupersession,
+) -> tuple[str, str, tuple[str, ...]]:
+    return (
+        supersession.authority_field.value,
+        supersession.exact_event_id,
+        supersession.superseded_group_event_ids,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,11 +333,17 @@ class TemporalOperationSelectionRow:
         return tuple(event.event_id for event in self.selected_events)
 
 
-@dataclass(frozen=True, order=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class TemporalStandaloneEvent:
     execution_date: str
     event_id: str
     event: TemporalEvent = field(compare=False)
+
+
+def _temporal_standalone_event_sort_key(
+    standalone: TemporalStandaloneEvent,
+) -> tuple[str, str]:
+    return (standalone.execution_date, standalone.event_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -538,8 +555,7 @@ class TemporalEventSelectionAccount:
             )
 
 
-@dataclass(frozen=True, order=True, slots=True)
-class _TemporalDuplicateWitnessSortKey:
+class _TemporalDuplicateWitnessSortKey(NamedTuple):
     source_statute: str
     kind: str
     execution_date: str
@@ -549,8 +565,7 @@ class _TemporalDuplicateWitnessSortKey:
     address_prefixes: tuple[str, ...]
 
 
-@dataclass(frozen=True, order=True, slots=True)
-class _TemporalConflictWitnessSortKey:
+class _TemporalConflictWitnessSortKey(NamedTuple):
     event_id: str
     source_statute: str
     kind: str
@@ -1222,22 +1237,25 @@ def build_temporal_event_selection_account(
         }
         supersessions = tuple(
             sorted(
-                TemporalEventSupersession(
-                    authority_field=_temporal_authority_field(exact_event),
-                    exact_event_id=exact_event.event_id,
-                    superseded_group_event_ids=tuple(
-                        event.event_id
-                        for event in superseded_grouped
-                        if _temporal_authority_field(event)
+                (
+                    TemporalEventSupersession(
+                        authority_field=_temporal_authority_field(exact_event),
+                        exact_event_id=exact_event.event_id,
+                        superseded_group_event_ids=tuple(
+                            event.event_id
+                            for event in superseded_grouped
+                            if _temporal_authority_field(event)
+                            is _temporal_authority_field(exact_event)
+                        ),
+                    )
+                    for exact_event in superseding_exact_events
+                    if any(
+                        _temporal_authority_field(event)
                         is _temporal_authority_field(exact_event)
-                    ),
-                )
-                for exact_event in superseding_exact_events
-                if any(
-                    _temporal_authority_field(event)
-                    is _temporal_authority_field(exact_event)
-                    for event in superseded_grouped
-                )
+                        for event in superseded_grouped
+                    )
+                ),
+                key=_temporal_event_supersession_sort_key,
             )
         )
         unsuperseded_grouped = tuple(
@@ -1400,12 +1418,15 @@ def build_temporal_event_selection_account(
 
     standalone_events = tuple(
         sorted(
-            TemporalStandaloneEvent(
-                execution_date=temporal_event_execution_date(event),
-                event_id=event.event_id,
-                event=event,
-            )
-            for event in standalone_candidates
+            (
+                TemporalStandaloneEvent(
+                    execution_date=temporal_event_execution_date(event),
+                    event_id=event.event_id,
+                    event=event,
+                )
+                for event in standalone_candidates
+            ),
+            key=_temporal_standalone_event_sort_key,
         )
     )
     return TemporalEventSelectionAccount(

@@ -1,7 +1,7 @@
 """Shared provenance carriers for core timeline and replay surfaces."""
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import AuthorityLayer, BranchContext, COMMENCED_STATUS, ENACTED_AUTHORITY, LegalStatus
@@ -380,8 +380,7 @@ class MigrationEvent:
             raise ValueError("MigrationEvent.to_address must be a LegalAddress")
 
 
-@dataclass(frozen=True, order=True, slots=True)
-class MigrationEventSortKey:
+class MigrationEventSortKey(NamedTuple):
     """Deterministic canonical ordering key for lineage migration waves."""
 
     effective: str
