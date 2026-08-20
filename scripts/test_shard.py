@@ -1679,6 +1679,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # LawVM Python exact-exception register (semantic hard-zero deviations).
         "test_lawvm_python_exception_register.py",
         "test_object_setattr_discipline.py",
+        # PY-142 match_args discipline: shrink-only baseline for semantic-profile
+        # @dataclass carriers missing explicit match_args=False (core + substrate).
+        "test_match_args_discipline_ratchet.py",
         "test_python_profile_assignment_ratchet.py",
         "test_core_ambient_effects_ratchet.py",
         "test_icontract_curtain_ratchet.py",
@@ -2879,6 +2882,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/object_setattr_discipline_baseline.json": ("core_discipline_gates",),
     "tests/test_object_setattr_discipline.py": ("core_discipline_gates",),
     "scripts/inventory_object_setattr.py": ("core_discipline_gates",),
+    "scripts/inventory_match_args_discipline.py": ("core_discipline_gates",),
+    "tests/data/match_args_discipline_baseline.json": ("core_discipline_gates",),
+    "tests/test_match_args_discipline_ratchet.py": ("core_discipline_gates",),
     "tests/data/python_profile_assignment_baseline.json": ("core_discipline_gates",),
     "tests/data/semantic_ambient_effects_baseline.json": ("core_discipline_gates",),
     "tests/test_python_profile_assignment_ratchet.py": ("core_discipline_gates",),
