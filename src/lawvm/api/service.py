@@ -135,6 +135,7 @@ from lawvm.core.regime_history import RegimeValidationError
 from lawvm.core.statute_family import FamilyTransitionEffect
 from lawvm.core.timeline_results import MaterializationResult
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.provision_state import ProvisionStateRuntime
 
 class WorkNotFoundError(LookupError):
     """The referenced work cannot be served by this service. Maps to HTTP 404."""
@@ -4109,7 +4110,7 @@ class LocalService:
             territory=territory,
         )
 
-    def _runtime_for(self, engine_id: str) -> Any:
+    def _runtime_for(self, engine_id: str) -> ProvisionStateRuntime:
         # Release identity is part of the cache/flight key: a mutable dev
         # service may rotate its data snapshot without allowing an old runtime
         # to answer a new release's query.
@@ -4126,7 +4127,7 @@ class LocalService:
                         runtime = compile_provision_state_runtime(statute_id=engine_id)
                         self._runtime_cache.put(cache_key, runtime)
                         self._runtime_cache.note_compile()
-        return runtime
+        return cast(ProvisionStateRuntime, runtime)
 
     def _resolve_reference(self, reference: str, *, jurisdiction: str, work: str | None) -> ResolvedRef:
         from lawvm.finland.statute_id import split_year_num

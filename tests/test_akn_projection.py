@@ -451,6 +451,7 @@ def test_local_service_pit_akn_projection_materializes_runtime(monkeypatch, tmp_
     runtime.timelines = {address: timeline}
     runtime.migration_events = ()
     runtime.base = base
+    runtime.absence_admission_context = None
     monkeypatch.setattr("lawvm.provision_state.compile_provision_state_runtime", lambda *, statute_id: runtime)
     service = LocalService(
         LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
@@ -490,6 +491,7 @@ def test_http_content_negotiation_serves_source_and_pit_akn(monkeypatch, tmp_pat
     runtime.timelines = {address: timeline}
     runtime.migration_events = ()
     runtime.base = base
+    runtime.absence_admission_context = None
     monkeypatch.setattr("lawvm.provision_state.compile_provision_state_runtime", lambda *, statute_id: runtime)
     service = LocalService(
         LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
