@@ -105,7 +105,8 @@ Python mechanism discipline is governed by
 `notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md` (enforcement mapping:
 `notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`). `AGENTS.md` remains the semantic
 owner: the Python standard makes classes of silent divergence structurally
-difficult but does not decide a proposition, authority, or cutover.
+difficult but does not decide a proposition, authority, or cutover. Regulate
+capabilities and failure channels, not every syntax token (§10.2).
 
 ### 1.10 No broad exception swallowing; fail loud, never silent-fallback
 No `try`/`except` in non-test code unless the boundary, failure mode, and named diagnostic are explicit — catching broadly to keep compilation moving is an invisible heuristic. Any missing mapping / unknown key / unresolved load-bearing field that would otherwise fall back to a guess (`dict.get(key, <guess>)`, `cls.lower()`, `except: pass`) must instead emit a **distinct named diagnostic** distinguishable from neighbouring failures and stating the concrete fix; prefer an authoritative source over re-deriving from a lossy field. A diagnostic about source text the pipeline could not handle MUST embed the offending clause/snippet (truncated ~300–400 chars) as a field, not an opaque message — triaging a residual must never require re-running extraction.

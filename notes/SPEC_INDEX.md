@@ -69,10 +69,12 @@ the architecture, keep it explanatory.
 - [LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md) —
   normative Python language/execution profile: hard-zero semantic mechanisms,
   deep ownership, population/order/identity discipline, exact failures and
-  codecs, boundary containment, and tooling non-authority
+  codecs, boundary containment, tooling non-authority, and capability-level
+  change control (§10.2: unlisted ordinary Python OK; new capability needs amend)
 - [LAWVM_PYTHON_ENFORCEMENT_SPEC.md](LAWVM_PYTHON_ENFORCEMENT_SPEC.md) —
   enforcement mapping for profile assignment, specialized hard-zero gates,
-  exact exceptions, guard liveness, whole-graph CI, and rule change control
+  exact exceptions, guard liveness, whole-graph CI, and capability-level rule
+  change control
 - [SEMANTIC_RELEASE_HYGIENE.md](SEMANTIC_RELEASE_HYGIENE.md) — normative integration/release contract for durable domain vocabulary, current prose, notes promotion, canonical cutover closure, truthful commit narrative, bounded semantic review, and the hard boundary between deterministic gates and reviewer judgment
 - [UNIFIED_BENCH_CONTRACT.md](UNIFIED_BENCH_CONTRACT.md) — normative (cited by AGENTS.md §4)
 - [FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md](FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md) — normative (cited by AGENTS.md §4)

@@ -91,14 +91,17 @@ and already have guard-liveness fixtures:
 | Public core/Finland typed-carrier boundary | PY-110, PY-112 |
 | Core frontend/tools import ratchet | profile assignment, PY-800 |
 | Core `dict.get` guess ratchet | PY-140, PY-400 |
-| Fail-loud ratchet | PY-400–PY-403 |
-| Determinism firewall/spine | PY-220, PY-300, PY-310 |
+| Fail-loud ratchet | PY-400–PY-404 |
+| Determinism firewall/spine | PY-220, PY-300, PY-310, PY-603 |
 | Confidence-control ratchet | semantic authority/nonclaim rule |
 | Deprecated-callsite and predecessor ratchets | change-control/deletion rules |
-| Frozen/slots discipline | PY-120–PY-123 |
+| Frozen/slots discipline | PY-120–PY-124 |
 | Canonical codec/hash tests | PY-500–PY-503 |
 | Regex/classifier safety | PY-700–PY-702 |
+| Parser/store boundary discipline | PY-703 |
 | Module-role/shard/naming ratchets | profile and CI completeness |
+| Load-bearing docstring gate (when live) | PY-803 |
+| icontract curtain (when live) | PY-313 |
 
 Do not replace precise gates with one large generic linter. A generated
 dashboard may join their outputs, but it does not become their semantic owner.
@@ -218,12 +221,29 @@ Gate:
 - bare/broad handlers;
 - `contextlib.suppress`;
 - return/break/continue from `finally`;
-- `assert` in semantic production;
+- `assert` in semantic production (`typing.assert_never` allowed);
 - catch-and-empty/fallback semantic paths;
 - failure rendering through arbitrary `repr`/protocol access;
-- lost exception chaining.
+- lost exception chaining;
+- `ExceptionGroup` / `except*` outside structured-concurrency boundary
+  orchestration;
+- `except* Exception` even at boundaries.
 
 Run a maintained `python -O` semantic smoke suite.
+
+### 4.5a Higher-order contracts and async
+
+Capability-level gates (not one scanner per token):
+
+- `icontract` imports and `@require` / `@ensure` / `@invariant` in the semantic
+  profile (hard zero; migrate existing sites such as `xml_ingest` then remove
+  or demote the dependency);
+- semantic-profile `async def` / `await` / `async for` / `async with`;
+- fire-and-forget `create_task` / `ensure_future` without structured ownership;
+- generators escaping semantic APIs (PY-204 / PY-205);
+- dangerous custom dunders that invent semantic protocols (PY-223).
+
+Static narrowing / `Protocol` satisfaction is not validation (PY-143).
 
 ### 4.6 Codec and I/O
 
@@ -238,7 +258,11 @@ Gate retained/hash-bearing/public boundaries for:
 - set/unordered output;
 - Python `hash()` in identity/root/cache keys;
 - float admission into commitment domains;
-- automatic annotation/dataclass schema generation.
+- automatic annotation/dataclass schema generation;
+- permissive XML recovery presented as clean semantic input;
+- SQL result order treated as semantic without explicit `ORDER BY` + owned
+  reconstruction;
+- live cursors crossing semantic waists.
 
 Private tooling JSON and report-only measurements are classified separately;
 the strict gate applies at named trust boundaries.
@@ -255,7 +279,8 @@ Runtime tests cover:
 - observer failure;
 - cold/warm cache parity;
 - partial-work accounting;
-- no fire-and-forget tasks.
+- no fire-and-forget tasks;
+- primary-plus-cleanup failure preservation where both exist.
 
 ## 5. Exact exception register
 
@@ -381,6 +406,11 @@ a hand-edited architecture catalogue and is never compiler input.
 
 ## 10. Adding or changing a rule
 
+Prefer capability-level gates over one scanner or ratchet per syntax token
+(standard §10.2). Unlisted ordinary Python is allowed when it adds no new
+semantic capability; new capabilities and failure channels need a standard
+amendment first.
+
 A rule change includes:
 
 - exact motivating failure;
@@ -394,6 +424,7 @@ A rule change includes:
 
 Prefer elimination over detection. Prefer a precise specialized gate over a
 broad noisy lint. Do not add style rules without a LawVM failure model.
+Do not recreate a predecessor-refusal wall of token-by-token prohibitions.
 
 ## 11. Review checklist
 

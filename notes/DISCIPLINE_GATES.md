@@ -28,7 +28,10 @@ The repository-wide Python mechanism profile lives in
 exception contract live in `LAWVM_PYTHON_ENFORCEMENT_SPEC.md`. These gates
 follow the same eliminate → fail loud → test ladder and require guard-liveness
 fixtures. Exact semantic-profile deviations are recorded only in
-`tests/data/lawvm_python_exception_register.json`.
+`tests/data/lawvm_python_exception_register.json`. Regulate **capabilities and
+failure channels** (standard §10.2): unlisted ordinary Python is allowed when
+it adds no new semantic power; new power requires an amendment — do not grow a
+token-by-token refusal wall.
 
 ## The two conservation laws
 

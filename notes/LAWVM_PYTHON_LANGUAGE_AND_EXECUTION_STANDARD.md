@@ -317,7 +317,7 @@ New closed semantic boundary records use:
     kw_only=True,
     match_args=False,
 )
-class SemanticCarrier:
+class ExampleBoundaryRecord:
     ...
 ```
 
@@ -385,6 +385,22 @@ Mutation is allowed inside one phase through a run-owned `Workspace` or
 Freeze once at the waist. Do not make every hot local update allocate a new
 semantic graph merely to appear pure.
 
+### PY-124 — copying and immutable replacement
+
+Do not use `copy.copy` or `copy.deepcopy` to establish semantic ownership. They
+may invoke custom hooks, preserve hidden aliases, copy values a boundary should
+reject, or obscure which fields are meaningful. Prefer explicit field-by-field
+projection into owned carriers.
+
+`dataclasses.replace` is allowed for immutable transitions when constructor
+validation reruns, every changed field is explicit, unchanged children are
+already immutable, and the call does not conceal an identity or authority
+transition. Identity- or authority-changing transitions use a named
+constructor/factory rather than a generic patch.
+
+`deepcopy` remains useful in tests as an adversarial check that semantics do
+not depend on Python object identity.
+
 ## 3.4 Closed outcomes and vocabularies
 
 ### PY-140 — illegal states are constructor-invalid
@@ -442,6 +458,20 @@ Required:
   unsupported result.
 
 `case _:` that silently maps future variants to a default is not exhaustive.
+
+### PY-143 — static narrowing is not semantic validation
+
+`NewType`, `TypeGuard`, `TypeIs`, `Literal`, `overload`, and `Protocol` improve
+static discrimination. They do not establish authenticity, completeness,
+admission, authority, codec correctness, or closed candidate populations.
+
+At a semantic waist, prefer a function that returns a nominal validated value
+or a typed rejection over a boolean type guard. `NewType` remains useful for
+cheap static id brands whose runtime value is intentionally the underlying
+scalar; trust-boundary validation still requires a factory or constructor.
+`overload` may express one runtime proposition with several call shapes; it
+must not hide different policies, source regimes, authority contexts, or
+account strengths behind one name.
 
 ## 3.5 Population, multiplicity, and order
 
@@ -523,6 +553,32 @@ returns a typed streaming artifact whose protocol, checkpointing, failure,
 ordering, and terminal coverage are themselves the proposition. Ordinary
 generator convenience is not such an artifact.
 
+### PY-205 — private generator containment
+
+A private mechanical generator may exist inside semantic-profile code only when
+all are true:
+
+1. it does not leave the owning function or phase-local helper;
+2. it is immediately and completely consumed by that owner;
+3. it performs no I/O and mutates no semantic state;
+4. it has no external resource lifetime;
+5. every yielded member subsequently receives a terminal disposition;
+6. failure before exhaustion cannot become a smaller successful population;
+7. the generator itself has no semantic identity or retained codec.
+
+`yield from` has the same restrictions and must not compose partially accounted
+semantic streams. Generator expressions are allowed when immediately consumed
+locally for a pure mapping over an already accounted population; a filtering
+generator alone is insufficient unless rejected members are separately
+dispositioned. Short-circuit operators (`any`, `all`, `next`) may query an
+already complete population; they do not replace per-member accounting.
+`itertools.tee` and similar multi-consumer views are forbidden for semantic
+populations.
+
+Database cursors, XML iterators, and similar streaming readers are boundary
+objects: materialize under explicit bounds with truncation detection before
+semantic use.
+
 ## 3.6 Identity, equality, and hashing
 
 ### PY-220 — identity is intrinsic
@@ -576,6 +632,26 @@ Every durable identity/root recipe binds:
 
 No Python object hash, generic serializer, memory address, float formatting, or
 unordered iteration enters a root.
+
+### PY-223 — dunder and operator semantics
+
+Semantic carriers stay inert as required by PY-122. In particular:
+
+- `__bool__` must not encode status; use an explicit field or predicate;
+- `__len__` may report declared population size only and must not imply
+  completeness, availability, validity, or authority;
+- `__iter__` only for types whose proposition is an explicit population with
+  stated order and multiplicity;
+- default dataclass `__eq__` only when all fields define one equality domain;
+  otherwise use named comparisons (PY-221);
+- built-in `__hash__` is in-process mapping mechanics only — never a durable
+  id, root, cache permit, or cross-run identity (PY-220);
+- avoid total-ordering dunders; use named keys and equal-rank disposition;
+- `__repr__` / `__str__` are diagnostics only — never serialization, roots,
+  identity, parser round-trips, or exception classification;
+- operator overloading only where the type owns a clear algebra that cannot
+  conceal policy or unit conversion; otherwise use named methods;
+- `__del__`, weakref callbacks, and `atexit` never complete semantic work.
 
 ## 3.7 Determinism and ambient state
 
@@ -655,6 +731,37 @@ A contextual predicate is allowed only when all are true:
 Other callbacks belong after the semantic result or in a boundary/tooling
 profile.
 
+### PY-313 — higher-order callables, decorators, and contracts
+
+Local lambdas and closures are allowed for pure mechanical expressions that
+capture only immutable locals and do not escape. Do not store a closure,
+`functools.partial`, or arbitrary callable in a semantic carrier, plan,
+operation, admission object, or retained artifact. A contextual predicate that
+owns eligibility, ordering, identity, or selection uses an explicit nominal
+interface and bound policy identity (PY-312).
+
+Transparent decorators with no runtime semantic effect are allowed
+(`@final`, `@dataclass`, `@override`, and equivalent typing/representation
+decorators). Forbidden in the semantic profile are decorators that catch
+exceptions, retry, cache invisibly, register dynamically, rewrite signatures,
+select policy, add authorization, build codecs from annotations, change sync
+to async, or turn domain failure into an exception.
+
+`singledispatch`, metaclasses, and descriptors remain forbidden for semantic
+dispatch (PY-100). Production monkeypatching is forbidden; a monkeypatch-only
+test cannot be the sole proof of production-path liveness.
+
+**`icontract` is forbidden in the semantic profile.** Contract decorators that
+can be disabled under `python -O`, raise domain control-flow exceptions, or
+rely on frame/AST diagnostic reflection contradict PY-402, PY-400, and PY-100.
+Use constructor validation, exact programming exceptions, typed domain
+outcomes, explicit pure validators, and independent checkers instead. Boundary
+adapters return typed terminals rather than decorator exceptions. Tooling may
+use icontract only as redundant developer instrumentation over a pure
+function whose correctness survives contracts disabled — never as sole
+enforcement. An unused or semantic-path icontract dependency must be removed
+or confined to an explicit test/dev extra after census.
+
 ### PY-320 — caches are operational services
 
 Semantic carriers do not hide mutable caches or `cached_property`.
@@ -697,12 +804,32 @@ Expected conditions such as absent, ambiguous, unsupported, unavailable,
 withheld, no-write, residual, currentness-uncheckable, or source-pathology are
 typed outcomes, not broad exceptions.
 
+The decisive question for an adverse condition:
+
+> Could this occur during a valid execution over admissible real-world input?
+
+If yes, it is normally a typed outcome. If no, it is normally an exception.
+
 Exceptions represent:
 
-- constructor-contract violation;
-- programming/invariant defect;
+- constructor-contract violation or wrong Python-level type from a caller;
+- programming/invariant defect or impossible internal state;
 - an exact OS/network/storage/provider boundary failure;
 - unexpected failure outside the domain algebra.
+
+`raise` remains normal for those programming and mechanical-contract cases.
+Do not use exceptions for target-not-found, source-unavailable, unsupported
+amendment, ambiguity, withheld operation, or no-write-required — those are
+outputs of the legal computation. Prefer typed owners over EAFP patterns that
+collapse missing target, malformed key, wrong population, and programming
+error into one catch. `NotImplementedError` is for unimplemented developer
+interfaces only — never for unsupported amendment families or source shapes
+LawVM cannot yet compile (those are typed domain outcomes).
+
+Prefer exact leaf exception types for mechanical contracts. Exception messages
+are diagnostic prose, not stable reason codes; typed failure records carry
+stable codes. Exception objects do not enter semantic results, retained
+artifacts, or roots.
 
 ### PY-401 — broad handlers are hard zero in semantic code
 
@@ -714,15 +841,26 @@ Forbidden in the semantic profile:
 - catch-and-return-empty;
 - catch-and-try-another-semantic-path;
 - catch-and-downgrade without a typed witness;
-- control flow from `finally`;
-- loss of exception chaining.
+- control flow from `finally` (`return` / `break` / `continue`, semantic
+  reclassification, fallback selection);
+- loss of exception chaining;
+- swallowing `KeyboardInterrupt`, `SystemExit`, `GeneratorExit`, or caller
+  cancellation as legal-domain failure.
+
+The default semantic function contains no exception handler. A narrow handler
+is justified only for (A) translating an exact programming exception into a
+more specific programming exception, (B) atomic candidate-state containment of
+a documented mechanical mutation failure into an already-defined typed
+`FailedBeforeWrite` / `FailedAfterWrite` terminal, or (C) exact adapter
+containment of a known boundary exception class at the narrowest call.
+Unknown exceptions still propagate.
 
 Catch the narrow exception actually owned. Convert it to a typed boundary or
 domain result only at the owner that can state its subject, mutation state,
 retryability, and terminal disposition.
 
 Boundary-profile outer containment may catch `Exception` only under the exact
-requirements in §4.3.
+requirements in §4 / PY-713.
 
 ### PY-402 — assertions are forbidden in semantic production
 
@@ -731,8 +869,12 @@ validation, typed findings/residuals, or explicit invariant exceptions.
 
 Semantic behavior must be identical under `python -O`.
 
+`typing.assert_never()` remains appropriate for exhaustive closed-union
+dispatch; it is not an `assert` statement.
+
 Contracts and test-only assertions may duplicate a load-bearing invariant for
-diagnostic value; they are never its sole enforcement.
+diagnostic value; they are never its sole enforcement. `icontract` is not a
+semantic contract mechanism (PY-313).
 
 ### PY-403 — safe failure rendering
 
@@ -754,6 +896,26 @@ Use explicit chaining:
 ```python
 raise ExactBoundaryFailure(...) from exc
 ```
+
+Prefer `from exc`; use `from None` only when the lower detail is already
+retained and hiding it cannot obstruct accountability.
+
+### PY-404 — exception groups and cancellation
+
+`ExceptionGroup` / `except*` belong only at structured-concurrency boundary
+orchestration. They are hard zero in the synchronous semantic core.
+
+Where used at a boundary:
+
+- prefer `except* ExactFailure` over `except* Exception`;
+- preserve one unit identity and terminal per failed task;
+- never flatten several failures into one message-only result;
+- propagate unrecognized subexceptions;
+- keep caller cancellation as control flow, distinct from a typed per-unit
+  `TimedOut` where that terminal is owned;
+- merge order must not be exception-arrival order;
+- if primary and cleanup failures both exist, preserve both — do not let
+  cleanup silently replace the primary error.
 
 ## 3.10 Serialization and trust boundaries
 
@@ -867,6 +1029,34 @@ Semantic tasks have structured lifetime. No orphan task, background thread,
 atexit hook, finalizer, or implicit executor may continue changing a semantic
 population after its owner returns.
 
+### PY-603 — async boundary ownership
+
+`async def`, `await`, `async for`, and `async with` are hard zero in the
+semantic profile. The semantic computation is synchronous and deterministic
+over exact values.
+
+Async belongs only to boundary orchestration with measured value (parallel
+acquisition, storage/provider I/O, independent remote lookups, API transport,
+bounded projections). Results are collected into a complete, deterministic,
+immutable population before semantic invocation.
+
+Prefer structured concurrency (`asyncio.TaskGroup` or equivalent). Forbid
+fire-and-forget `create_task` / `ensure_future` unless the task is immediately
+owned by an explicit structured-lifetime object and cannot outlive it.
+`gather(return_exceptions=True)` is acceptable only inside a boundary wrapper
+that associates every item with its submitted unit, distinguishes
+success/typed-failure/unexpected-exception/cancellation, propagates caller
+cancellation, rejects duplicate or missing results, and reorders by submitted
+unit identity. Async generators are boundary-only and need an explicit
+termination protocol.
+
+Threads and process pools may run independent units around the fold; they must
+not order causally ordered legal-state mutation. Process-pool returns are
+reconstructed and validated as LawVM-owned values — pickle transport inside a
+trusted same-run pool is not a semantic artifact. Locks, queues, events, and
+`contextvars` are orchestration plumbing only; they must not select operation
+family, admission, target resolution, snapshot ownership, or query semantics.
+
 ## 3.12 Parsing and regex
 
 ### PY-700 — surface recognition cannot authorize semantics
@@ -893,6 +1083,48 @@ adapter, version-floor pin, typed surface, fail-loud unknown handling, and an
 exception-register entry with a re-review trigger.
 
 No private implementation object crosses a semantic waist.
+
+### PY-703 — structured parser and store boundaries
+
+XML, SQL, streaming cursors, and similar external structured parsers/stores
+belong to the boundary profile. They terminate into nominal LawVM values before
+semantic code.
+
+XML / tree parsers must own:
+
+- entity and network resolution policy (default: none);
+- depth, node, and byte-expansion bounds;
+- namespace handling;
+- source-byte versus character offset species;
+- parser recovery mode;
+- unknown-element disposition;
+- preservation of exact source evidence.
+
+A permissive or recovering parser must not silently produce a clean semantic
+input from hostile or incomplete markup.
+
+SQL / row stores must use:
+
+- parameterized queries;
+- explicit transaction scope;
+- explicit `ORDER BY` whenever order is claimed;
+- reconstruction of each admitted row into a nominal LawVM value.
+
+Database row order is never semantic by itself. Uniqueness constraints do not
+replace typed duplicate accounting.
+
+Streaming cursors and database/XML iterators are boundary-local. Semantic APIs
+consume complete owned populations, not live cursors.
+
+JSON retained/public codecs remain under PY-500–PY-503 (duplicate-key and
+nonfinite rejection, unknown-field policy, size/depth bounds, field-by-field
+nominal construction).
+
+Logging, metrics, and warnings are observers only. They must not parse back
+into compiler facts, alter semantics by configuration, serve as evidence by
+presence, include arbitrary `repr`, or erase a semantic result on observer
+failure. Warnings are never legal-domain outcomes. `sys.exit` is CLI
+entrypoint-only.
 
 ## 4. Boundary profile
 
@@ -995,6 +1227,41 @@ Generated Python declares its generator, schema/input roots, regeneration
 command, and ownership. Generated output follows the profile of its consumers.
 A generator may not emit constructs forbidden to hand-written code.
 
+### PY-803 — load-bearing docstring contract
+
+Docstrings are locally explanatory projections. They may describe the
+proposition a symbol claims to implement; they do not establish that it does,
+and they grant no semantic, replay, publication, or compatibility authority.
+
+Require a structured docstring only at load-bearing seams:
+
+- semantic waist functions;
+- serving semantic owners;
+- checkers;
+- boundary adapters;
+- retained codecs;
+- public or provisionally outward APIs;
+- types whose assurance terms are easy to overread.
+
+Recommended sections: subject, inputs, returns, side effects, raises,
+nonclaims, specification owner. Domain terminals belong under returns, not
+raises. Raises documents programming and invariant exceptions only. State
+purity/mutation and exact nonclaims when words such as canonical, complete,
+authoritative, proof, serving, admission, or certificate could be overread.
+Do not restate every field already explicit in the type.
+
+Hard forbids:
+
+- runtime parsing of docstrings;
+- hashing docstring text into semantic identities;
+- generating codecs or policy from docstrings;
+- treating doctest success as assurance proof;
+- comments or commit messages granting authority or overriding typed behavior;
+- using exception messages as stable machine-readable semantics.
+
+A documentation gate may check that selected symbols contain required
+sections. It must not infer semantic correctness from prose.
+
 ## 6. Standard construction patterns
 
 ## 6.1 Closed semantic outcome
@@ -1086,10 +1353,12 @@ The semantic profile is hard zero for the following mechanism classes:
 | Population loss | unaccounted filters, set/dict dedup, duplicate-key overwrite, non-strict correspondence, first-wins/equal-rank selection |
 | Accidental identity | `id`, built-in `hash`, position, address alone, rendered text, random/time/process identity |
 | Ambient input | env, locale, time, random, cwd, filesystem order, plugin discovery, hash seed, cache state, observer presence |
-| Failure masking | broad/bare catches, `suppress`, assert-only guards, fallback semantic paths, finally control flow |
+| Failure masking | broad/bare catches, `suppress`, assert-only guards, fallback semantic paths, finally control flow, ExceptionGroup in sync semantic core |
 | Codec escape | `asdict`, `astuple`, `repr`, `default=str`, pickle, arbitrary hooks, permissive unknown fields, duplicate-key collapse |
-| Effect escape | caller-owned sinks, influential observers, arbitrary callbacks, fire-and-forget tasks, mutable import-time registration |
+| Effect escape | caller-owned sinks, influential observers, arbitrary callbacks, fire-and-forget tasks, mutable import-time registration, semantic async |
+| Contract escape | `icontract` / decorator contracts as semantic enforcement, docstring/annotation authority |
 | Unsafe execution | eval/exec/compile, shell interpolation, sys.path mutation, unbounded hostile input |
+| Parser/store escape | permissive XML recovery as clean input, unordered SQL as semantic order, live cursors across semantic waists |
 
 The boundary profile permits only the boundary-specific mechanisms in §4.
 The tooling profile permits exploratory mechanisms but not semantic ownership.
@@ -1217,17 +1486,42 @@ It does not add a Python mechanism merely because it is idiomatic.
 
 ### 10.2 Adding a mechanism
 
-A mechanism not covered by this standard is forbidden in the semantic profile
-until the standard is amended.
+An unlisted Python syntax or standard-library operation is allowed when it
+introduces no new semantic capability and satisfies all existing ownership,
+shape, failure, determinism, population, and effect rules. A mechanism that
+introduces a new capability or failure channel requires an explicit standard
+amendment before use in the semantic profile.
 
-The amendment must show:
+Examples that need no individual ruling when existing rules already hold:
 
-- the missing capability;
+- assignment expressions;
+- local tuple unpacking;
+- f-strings used solely for diagnostics;
+- ordinary `if` / `for`;
+- local helper functions;
+- arithmetic over already validated integers.
+
+Examples that do require an amendment or exact exception:
+
+- resumable / lazy execution escaping a waist;
+- new exception-containment patterns;
+- hidden mutable lifetime;
+- reflection or dynamic dispatch;
+- ambient inputs;
+- new concurrency or effect channels;
+- authority-adjacent decorator or contract frameworks.
+
+When an amendment is required, it must show:
+
+- the missing capability or failure channel;
 - why existing allowed mechanisms cannot express it;
 - the semantic failure channels;
 - the exact profile;
 - enforcement and falsifier;
 - whether the mechanism should be categorical or exceptional.
+
+Do not recreate a predecessor-refusal wall of one rule, scanner, and ratchet
+per newly noticed syntax token.
 
 ### 10.3 Tightening
 
@@ -1275,8 +1569,11 @@ explicit order
 exact failure
 exact codecs
 no ambient effects
+capability-level rules, not token-by-token refusals
 ```
 
-Python remains flexible inside run-owned workspaces, boundary adapters, and
-tools. That flexibility stops before it can silently decide legal state,
-identity, completeness, authority, or a durable claim.
+Regulate capabilities and failure channels, not every syntax form. Unlisted
+ordinary Python is fine when it adds no new semantic power; new power requires
+an amendment. Python remains flexible inside run-owned workspaces, boundary
+adapters, and tools. That flexibility stops before it can silently decide
+legal state, identity, completeness, authority, or a durable claim.
