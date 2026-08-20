@@ -29,6 +29,7 @@ from pathlib import Path
 from threading import local
 from typing import Final, Protocol, cast
 
+from lawvm.poland.acquisition_types import PLAcquisitionItem
 from lawvm.poland.eli_api import (
     PLApiParseError,
     PLApiResourceKind,
@@ -44,6 +45,7 @@ from lawvm.poland.eli_api import (
     parse_poland_publication_index_bytes,
 )
 from lawvm.poland.identifiers import PLPublicationRef
+from lawvm.poland.sources import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.source_accounts import (
     PLArchiveWriter,
     PLSourceAccount,
@@ -59,7 +61,6 @@ from lawvm.poland.sources import PolandActMetadata, PolandMetadataParseError, pa
 from lawvm.poland.storage import poland_storage_class
 from lawvm.substrate.canonical_json import JsonValue
 
-POLAND_DEFAULT_ARCHIVE = Path(__file__).resolve().parents[3] / "data" / "poland.farchive"
 POLAND_DEFAULT_WORKERS: Final[int] = 4
 POLAND_DEFAULT_MIN_INTERVAL_SECONDS: Final[float] = 0.25
 POLAND_DEFAULT_RETRIES: Final[int] = 4
@@ -169,13 +170,6 @@ class _RateLimiter:
             if delay > 0:
                 time.sleep(delay)
             self._last_started = time.monotonic()
-
-
-@dataclass(frozen=True, slots=True)
-class PLAcquisitionItem:
-    observation: PLResponseObservation
-    payload: bytes | None
-    residual: PLSourceAccountResidual | None
 
 
 @dataclass(frozen=True, slots=True)

@@ -33,7 +33,7 @@ import zstandard as zstd
 from farchive import BatchItem
 
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.korea.acquisition import KoreanArchive, KoreanHttpResponse
+from lawvm.korea.archive_protocol import KoreanArchive, KoreanHttpResponse
 
 _GITHUB_RELEASES = "https://api.github.com/repos/legalize-kr/legalize-pipeline/releases"
 _KSKILL_PROXY = "https://k-skill-proxy.nomadamas.org"

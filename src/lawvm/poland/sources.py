@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from hashlib import sha256
+from pathlib import Path
 from typing import NoReturn, cast
 
 from lawvm.core.frozen_values import freeze_mapping
@@ -32,6 +33,7 @@ from lawvm.substrate.canonical_json import JsonValue
 
 POLAND_SOURCE_SCHEMA = "lawvm.poland.source_metadata.v1"
 POLAND_SOURCE_PARSER_SCHEMA = "lawvm.poland.sources.v1"
+POLAND_DEFAULT_ARCHIVE = Path(__file__).resolve().parents[3] / "data" / "poland.farchive"
 SEJM_ELI_API_BASE = "https://api.sejm.gov.pl/eli/acts"
 ELI_WEB_BASE = "https://eli.gov.pl/eli"
 
@@ -584,6 +586,7 @@ def source_role_for_variant(variant: PolandTextVariant) -> PolandSourceRole:
 
 __all__ = [
     "ELI_WEB_BASE",
+    "POLAND_DEFAULT_ARCHIVE",
     "POLAND_SOURCE_PARSER_SCHEMA",
     "POLAND_SOURCE_SCHEMA",
     "PolandActId",

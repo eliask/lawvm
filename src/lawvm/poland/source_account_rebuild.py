@@ -13,7 +13,7 @@ from pathlib import Path
 from collections.abc import Sequence
 from typing import Protocol
 
-from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
+from lawvm.poland.sources import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.eli_api import (
     PLResourceRequest,
     build_act_resource_requests,

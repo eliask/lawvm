@@ -1,12 +1,5 @@
 """Japanese Law frontend: e-Gov source/PIT acquisition and later replay."""
 
-from lawvm.japan.acquisition import (
-    JapanAcquisitionManifest,
-    JapanAcquisitionOptions,
-    JapanAcquisitionReport,
-    acquisition_manifest_locator,
-    acquire_japan_corpus,
-)
 from lawvm.japan.acquisition_audit import (
     JapanAcquisitionAudit,
     JapanAcquisitionAuditFinding,
@@ -360,9 +353,6 @@ __all__ = [
     "JPTransitionEdge",
     "JPHouseAct",
     "JPHouseSession",
-    "JapanAcquisitionOptions",
-    "JapanAcquisitionManifest",
-    "JapanAcquisitionReport",
     "JapanAttachmentOptions",
     "JapanAttachmentReport",
     "JPAttachmentRoleCensus",
@@ -386,11 +376,9 @@ __all__ = [
     "build_japan_attachment_role_census",
     "acquire_japan_law_data",
     "acquire_japan_bulk",
-    "acquire_japan_corpus",
     "JapanAcquisitionAudit",
     "JapanAcquisitionAuditFinding",
     "audit_japan_acquisition_run",
-    "acquisition_manifest_locator",
     "acquire_japan_house",
     "build_japan_source_census",
     "build_japan_transition_census",

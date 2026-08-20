@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.korea.acquisition import KoreanArchive, KoreanHttpResponse, KoreanTransport
+from lawvm.korea.archive_protocol import KoreanArchive, KoreanHttpResponse, KoreanTransport
 
 _GITHUB_API_COMMITS = "https://api.github.com/repos/legalize-kr/legalize-kr/commits"
 _GITHUB_API_RELEASE = "https://api.github.com/repos/legalize-kr/legalize-pipeline/releases/tags"
@@ -592,7 +592,7 @@ def acquire_legalize_snapshot(
     )
     http = transport
     if http is None:
-        from lawvm.korea.acquisition import UrllibKoreanTransport
+        from lawvm.korea.archive_protocol import UrllibKoreanTransport
 
         http = UrllibKoreanTransport(user_agent="LawVM/0.1 (Legalize-KR source account)")
 

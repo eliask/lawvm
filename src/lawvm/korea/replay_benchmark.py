@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, cast
 
-from lawvm.korea.acquisition import KoreanArchive
+from lawvm.korea.archive_protocol import KoreanArchive
 from lawvm.korea.history_witness import (
     KoreanHistoryWitnessCache,
     KoreanHistoryWitnessStatus,

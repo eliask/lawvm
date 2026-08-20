@@ -22,7 +22,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.korea.acquisition import KoreanArchive
+from lawvm.korea.archive_protocol import KoreanArchive
 
 class KoreanObservedNodeKind(StrEnum):
     """Structured units owned by the observed Korean XML parser."""

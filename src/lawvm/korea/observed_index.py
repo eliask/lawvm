@@ -18,7 +18,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, cast
 
-from lawvm.korea.acquisition import KoreanArchive
+from lawvm.korea.archive_protocol import KoreanArchive
 from lawvm.korea.observed_state import (
     KoreanObservedSourceIdentity,
     KoreanObservedState,

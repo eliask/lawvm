@@ -17,7 +17,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
-from lawvm.poland.acquisition import PLAcquisitionItem
+from lawvm.poland.acquisition_types import PLAcquisitionItem
 from lawvm.poland.eli_api import (
     PLApiResourceKind,
     PLResourceRequest,

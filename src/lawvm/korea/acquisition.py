@@ -42,6 +42,13 @@ import xml.etree.ElementTree as ET
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.korea.archive_protocol import (
+    KoreanArchive,
+    KoreanFormTransport,
+    KoreanHttpResponse,
+    KoreanTransport,
+    UrllibKoreanTransport,
+)
 
 class KoreanSourceLane(StrEnum):
     """Closed acquisition lanes from the Korean source hierarchy."""
@@ -85,143 +92,6 @@ class KoreanSourceRole(StrEnum):
     OFFICIAL_LOCAL_PROMULGATION = "official_local_promulgation"
     OFFICIAL_LOCAL_INDEX = "official_local_index"
     SOURCE_INDEX_ONLY = "source_index_only"
-
-
-@dataclass(frozen=True, slots=True)
-class KoreanHttpResponse:
-    """Transport result, including status ``0`` for no HTTP response."""
-
-    status_code: int
-    body: bytes
-    headers: Mapping[str, str]
-    content_type: str = ""
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "headers", freeze_mapping(self.headers))
-
-
-class KoreanTransport(Protocol):
-    def get(self, url: str, *, timeout_seconds: float) -> KoreanHttpResponse: ...
-
-
-@runtime_checkable
-class KoreanFormTransport(Protocol):
-    """Optional POST boundary for provider download forms.
-
-    The ordinary list/body lanes only need ``GET``.  The Law Center's full-list
-    service is a separate browser form, so keeping this capability in a
-    protocol of its own lets GET-only test transports and callers remain valid
-    while making an unavailable POST boundary an explicit acquisition finding.
-    """
-
-    def post_form(
-        self,
-        url: str,
-        fields: Sequence[tuple[str, str]],
-        *,
-        timeout_seconds: float,
-    ) -> KoreanHttpResponse: ...
-
-
-class UrllibKoreanTransport:
-    """Small HTTP boundary; all semantic/accounting decisions stay upstream."""
-
-    def __init__(self, *, user_agent: str = "LawVM/0.1 (Korean corpus acquisition)") -> None:
-        self._user_agent = user_agent
-
-    def get(self, url: str, *, timeout_seconds: float) -> KoreanHttpResponse:
-        request = Request(url, headers={"User-Agent": self._user_agent, "Accept": "application/json, application/xml, */*"})
-        try:
-            with urlopen(request, timeout=timeout_seconds) as response:
-                return KoreanHttpResponse(
-                    status_code=response.getcode(),
-                    body=response.read(),
-                    headers={key: value for key, value in response.headers.items()},
-                    content_type=response.headers.get("Content-Type", ""),
-                )
-        except HTTPError as exc:
-            return KoreanHttpResponse(
-                status_code=exc.code,
-                body=exc.read(),
-                headers={key: value for key, value in exc.headers.items()},
-                content_type=exc.headers.get("Content-Type", ""),
-            )
-        except (URLError, TimeoutError, OSError) as exc:
-            return KoreanHttpResponse(
-                status_code=0,
-                body=str(getattr(exc, "reason", exc)).encode("utf-8", "replace"),
-                headers={},
-                content_type="text/plain",
-            )
-
-    def post_form(
-        self,
-        url: str,
-        fields: Sequence[tuple[str, str]],
-        *,
-        timeout_seconds: float,
-    ) -> KoreanHttpResponse:
-        """Submit a small multipart form, matching the provider's browser flow."""
-
-        boundary = f"lawvm-{uuid.uuid4().hex}"
-        chunks: list[bytes] = []
-        for name, value in fields:
-            chunks.extend(
-                (
-                    f"--{boundary}\r\n".encode("ascii"),
-                    f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode(),
-                    value.encode("utf-8"),
-                    b"\r\n",
-                )
-            )
-        chunks.append(f"--{boundary}--\r\n".encode("ascii"))
-        request = Request(
-            url,
-            data=b"".join(chunks),
-            method="POST",
-            headers={
-                "User-Agent": self._user_agent,
-                "Accept": "application/xml, text/xml, text/html, */*",
-                "Content-Type": f"multipart/form-data; boundary={boundary}",
-            },
-        )
-        try:
-            with urlopen(request, timeout=timeout_seconds) as response:
-                return KoreanHttpResponse(
-                    status_code=response.getcode(),
-                    body=response.read(),
-                    headers={key: value for key, value in response.headers.items()},
-                    content_type=response.headers.get("Content-Type", ""),
-                )
-        except HTTPError as exc:
-            return KoreanHttpResponse(
-                status_code=exc.code,
-                body=exc.read(),
-                headers={key: value for key, value in exc.headers.items()},
-                content_type=exc.headers.get("Content-Type", ""),
-            )
-        except (URLError, TimeoutError, OSError) as exc:
-            return KoreanHttpResponse(
-                status_code=0,
-                body=str(getattr(exc, "reason", exc)).encode("utf-8", "replace"),
-                headers={},
-                content_type="text/plain",
-            )
-
-
-class KoreanArchive(Protocol):
-    def get(self, locator: str, *, at: datetime | None = None) -> bytes | None: ...
-
-    def store(
-        self,
-        locator: str,
-        data: bytes,
-        *,
-        observed_at: datetime | None = None,
-        storage_class: str | None = None,
-        series_key: str | None = None,
-        metadata: dict[str, Any] | None = None,
-    ) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -2759,5 +2629,6 @@ __all__ = [
     "KoreanSourceRole",
     "KoreanSyncOptions",
     "KoreanTransport",
+    "UrllibKoreanTransport",
     "sync_korea_corpus",
 ]

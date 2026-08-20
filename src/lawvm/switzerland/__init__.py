@@ -6,24 +6,6 @@ public carrier remains evidence-bearing; no exported source/surface object is
 a portable replay permit.
 """
 
-from lawvm.switzerland.acquisition import (
-    CHArtifactAcquisitionRequest,
-    CHArtifactAcquisitionResult,
-    CHAcquisitionDiagnostic,
-    CHAcquisitionStatus,
-    CHArchiveWriter,
-    CHHttpResponse,
-    CHStorageClass,
-    CHTransport,
-    UrllibCHTransport,
-    acquire_artifact,
-    archive_sparql_snapshot,
-    build_sparql_url,
-    fetch_sparql_snapshot,
-    open_ch_farchive,
-    resolve_ch_farchive_path,
-    storage_class_for_media_type,
-)
 from lawvm.switzerland.inventory import (
     CHImpactInventoryRow,
     classify_impact,
@@ -53,15 +35,6 @@ from lawvm.switzerland.sources import (
     FEDLEX_SPARQL_ENDPOINT,
 )
 from lawvm.switzerland.transitions import assemble_transition_bundle
-from lawvm.switzerland.corpus_acquisition import (
-    CHAcquisitionFrontierState,
-    CHAcquisitionLane,
-    CHAcquisitionOptions,
-    CHAcquisitionSummary,
-    CHCorpusAcquisition,
-    CH_DEFAULT_REQUEST_BUDGET,
-    run_acquisition,
-)
 from lawvm.switzerland.identity import (
     CHIdentityCrosswalk,
     CHSourceRecordV1,
@@ -178,17 +151,10 @@ from lawvm.switzerland.evidence import (
 )
 
 __all__ = [
-    "CHArtifactAcquisitionRequest",
-    "CHArtifactAcquisitionResult",
-    "CHAcquisitionDiagnostic",
-    "CHAcquisitionStatus",
-    "CHArchiveWriter",
     "CHArtifactRole",
     "CHArtifactWitness",
     "CHConsolidationVersion",
     "CHFinding",
-    "CHHttpResponse",
-    "CHStorageClass",
     "CHImpactDisposition",
     "CHImpactInventoryRow",
     "CHImpactWitness",
@@ -203,30 +169,13 @@ __all__ = [
     "CHTransitionKey",
     "CHVocabularyConcept",
     "CHVocabularyConceptKind",
-    "CHAcquisitionFrontierState",
-    "CHAcquisitionLane",
-    "CHAcquisitionOptions",
-    "CHAcquisitionSummary",
-    "CHCorpusAcquisition",
-    "CH_DEFAULT_REQUEST_BUDGET",
-    "CHTransport",
     "CH_JURISDICTION_CODE",
     "CH_PUBLICATION_BOUNDARY",
     "CH_SUPPORTED_LANGUAGES",
     "FEDLEX_BASE_URI",
     "FEDLEX_SPARQL_ENDPOINT",
-    "UrllibCHTransport",
-    "acquire_artifact",
-    "archive_sparql_snapshot",
-    "assemble_transition_bundle",
-    "build_sparql_url",
     "classify_impact",
-    "fetch_sparql_snapshot",
-    "open_ch_farchive",
-    "resolve_ch_farchive_path",
-    "storage_class_for_media_type",
-    "run_acquisition",
-    "CHIdentityCrosswalk",
+    "assemble_transition_bundle",
     "CHSourceRecordV1",
     "CHWorkKind",
     "adapt_expression_ref",

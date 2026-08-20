@@ -1,14 +1,5 @@
 """South Korean source acquisition and (later) observed-state frontend."""
 
-from lawvm.korea.acquisition import (
-    ALL_KOREAN_LANES,
-    KoreanAcquisitionDiagnostic,
-    KoreanAcquisitionReceipt,
-    KoreanAcquisitionStats,
-    KoreanSourceLane,
-    KoreanSyncOptions,
-    sync_korea_corpus,
-)
 from lawvm.korea.legalize_snapshot_adapter import (
     LegalizeAcquisitionDiagnostic,
     LegalizeAcquisitionReceipt,
@@ -114,13 +105,6 @@ from lawvm.korea.replay_benchmark import (
 )
 
 __all__ = [
-    "ALL_KOREAN_LANES",
-    "KoreanAcquisitionDiagnostic",
-    "KoreanAcquisitionReceipt",
-    "KoreanAcquisitionStats",
-    "KoreanSourceLane",
-    "KoreanSyncOptions",
-    "sync_korea_corpus",
     "LegalizeAcquisitionDiagnostic",
     "LegalizeAcquisitionReceipt",
     "LegalizeAcquisitionResult",

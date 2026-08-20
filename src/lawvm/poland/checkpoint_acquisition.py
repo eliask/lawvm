@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
 
-from lawvm.poland.acquisition import PLAcquisitionItem
+from lawvm.poland.acquisition_types import PLAcquisitionItem
 from lawvm.poland.checkpoints import (
     PLCheckpointDisposition,
     PLConsolidatedCheckpointCandidate,
