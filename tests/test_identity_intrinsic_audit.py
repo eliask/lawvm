@@ -141,6 +141,22 @@ def test_source_rule_id_synthetic_marker_is_sanctioned() -> None:
     assert not sweep_synthetic_label_leaks(node).clean  # the note key leaks
 
 
+def test_nested_source_rule_id_keeps_dataclass_field_path() -> None:
+    """Nested dataclasses retain names needed for the source-rule exemption."""
+    node = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                attrs={"source_rule_id": "__test__nested_n3_rule"},
+            ),
+        ),
+    )
+
+    assert sweep_synthetic_label_leaks(node).clean
+
+
 # ── (b) positional-id leaks go RED per surface ──────────────────────────────────
 
 
