@@ -23,8 +23,6 @@ What is asserted:
   (fail-loud), and the no-anchor count is bounded (the pilot must drive the
   measured ``no_typed_anchor_rate`` far below the pre-pilot 100%).
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -40,7 +38,6 @@ from lawvm.estonia.fetch import fetch_rt_xml, open_rt_archive
 # Same pinned amendment ids the provenance-totality EE sampler measures, so the
 # delta these tests guard is exactly the one the audit reports.
 _SAMPLE_IDS = ["127122011011", "119082015004", "128092014004"]
-
 
 def _rt_archive_path() -> Path | None:
     """Resolve the RT amendment archive, preferring the canonical data root.

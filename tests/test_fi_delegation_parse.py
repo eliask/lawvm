@@ -11,8 +11,6 @@ The parse is SURFACE-ONLY and ADDITIVE; these tests assert the construction-gram
 contract (closed-list anchors, kind classification, no silent drop, oracle-
 comparable projection key), NOT any production behaviour change.
 """
-from __future__ import annotations
-
 from lawvm.finland.delegation import _DELEGATION_PATTERNS
 from lawvm.finland.legal_surface.delegation_parse import (
     DELEGATION_LANE_CONSTRUCTION_OWNED,
@@ -30,7 +28,6 @@ from lawvm.finland.legal_surface.delegation_parse import (
     projection_grant_keys,
 )
 from lawvm.finland.legal_surface.family_census import classify
-
 
 # ---------------------------------------------------------------------------
 # IR + total token ownership

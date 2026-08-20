@@ -5,8 +5,6 @@ source members.  It proposes correspondence and a static pre-prestate
 ``CanonicalIntent.Replace`` body.  It does not admit, apply, or authorize.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -45,7 +43,6 @@ from lawvm.finland.source_revision_physical_occurrence import (
     extract_xml_physical_spans,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 SEEDED_MEMBER_LABELS = FINLAND_SOURCE_FORMULA_LABELS
 

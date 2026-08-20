@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 import re
 from lxml import etree as ET
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.source_context import (
 from lawvm.uk_legislation.source_fragment_context import _source_lead_text_before_subordinate_rows
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _tag
-
 
 _SOURCE_DEFINITION_TERM_RE = re.compile(
     r"\b(?:in|of)\s+the\s+definition\s+of\s+[“\"'‘](?P<term>.*?)[”\"'’]",

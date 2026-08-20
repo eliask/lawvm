@@ -18,8 +18,6 @@ Default-run tests exercise (no Cellar / no network):
 An opt-in Cellar-backed end-to-end (gated by ``LAWVM_SPEC_LEDGER_EU_E2E=1``)
 verifies a real CELEX yields a ledger.
 """
-from __future__ import annotations
-
 import os
 import types
 from pathlib import Path
@@ -35,7 +33,6 @@ from lawvm.eu.spec_ledger_adapter import (
 from lawvm.tools.spec_ledger import run_ledger
 
 _FIXTURES = Path(__file__).resolve().parent / "eu" / "fixtures"
-
 
 # --------------------------------------------------------------------------
 # Disposition map (against the frontend's own corpus divergence classes)

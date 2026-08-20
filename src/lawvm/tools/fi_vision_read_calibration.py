@@ -37,8 +37,6 @@ from GT — insertions / plausible substitutions).
 The full GPU sweep is OPERATOR-invoked via ``--live``; CI exercises the harness
 hermetically with a STUB reader (no ``:8080``, no libvoikko) — see the test.
 """
-from __future__ import annotations
-
 import argparse
 import base64
 import hashlib
@@ -91,7 +89,6 @@ PROMPT_VARIANTS: dict[str, str] = {
 
 DEFAULT_MODEL = "unsloth/Qwen3.6-35B-A3B-MTP-GGUF:UD-Q4_K_XL"
 DEFAULT_BASE_URL = "http://localhost:8080"
-
 
 # --------------------------------------------------------------------------- #
 # Ground-truth extraction — reading order, NEVER per-glyph stitched.            #

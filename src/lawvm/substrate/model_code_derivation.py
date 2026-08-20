@@ -45,8 +45,6 @@ pair yields edges across ALL applicable tiers — successes AND residuals — ne
 silent drop.
 """
 
-from __future__ import annotations
-
 import difflib
 import math
 import re
@@ -92,7 +90,6 @@ _ORC_CITE = re.compile(r"\(ORC\s+([0-9]+\.[0-9]+)\)")
 # reproduces).
 _MD_PREFIX = re.compile(r"^#+\s*")
 _WS = re.compile(r"\s+")
-
 
 @dataclass(frozen=True, slots=True)
 class Provision:

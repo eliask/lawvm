@@ -1,6 +1,4 @@
 """lawvm ee-residual-inventory — print known EE residual adjudication inventory."""
-from __future__ import annotations
-
 import json
 from collections import Counter
 from typing import TYPE_CHECKING, Any
@@ -12,7 +10,6 @@ from lawvm.estonia.residual_inventory import (
 
 if TYPE_CHECKING:
     import argparse
-
 
 def _inventory_payload(base_id: str | None = None, oracle_id: str | None = None) -> dict[str, Any]:
     if base_id is not None and oracle_id is not None:

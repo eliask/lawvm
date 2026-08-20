@@ -68,8 +68,6 @@ explicit three-way PRESENT / DANGLING / EXISTENCE_UNKNOWN status, and it is wire
 into the claim-surface backbone (``CLAIM_DANGLING_REFERENCE``) — so the public
 "broken cross-references in Finnish law" number is claim-backed and accounted.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -109,7 +107,6 @@ RESOLVED_CONFIDENCES: frozenset[str] = frozenset({"exact", "approximate"})
 NON_RESOLVED_CONFIDENCES: frozenset[str] = frozenset(
     {"statute_only", "ambiguous", "open", "unresolved", "broken"}
 )
-
 
 class DanglingReferenceError(ValueError):
     """A dangling-reference object violates a v1 invariant (out-of-set status)."""

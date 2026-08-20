@@ -1,13 +1,10 @@
 """Fail-loud coverage for the HE branch Parquet projection boundaries."""
-from __future__ import annotations
-
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import lawvm.tools.export_fi_he_branch_ops as branch_ops
-
 
 def _enable_fake_farchive(monkeypatch: pytest.MonkeyPatch, fake_module: object) -> None:
     """Make the production projection path use a hermetic farchive module."""

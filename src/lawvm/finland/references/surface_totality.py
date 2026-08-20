@@ -48,8 +48,6 @@ Both sweeps are PURE (no side effects, no production-behavior change): they read
 already-produced carriers and return typed finding records. They sit off the
 replay/apply path.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from typing import TYPE_CHECKING
@@ -86,7 +84,6 @@ _CLASSIFIED_CONFIDENCES: frozenset[CiteConfidence] = frozenset(
         CiteConfidence.OPEN,
     }
 )
-
 
 # ---------------------------------------------------------------------------
 # Typed sweep findings (self-evidencing per AGENTS.md §1.8 / EV-07)
@@ -241,7 +238,7 @@ def sweep_definition_totality(
 
 
 def sweep_citation_totality(
-    result: ExtractionResult,
+    result: "ExtractionResult",
     *,
     statute_id: str,
 ) -> tuple[CitationTotalityFinding, ...]:

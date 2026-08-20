@@ -44,8 +44,6 @@ fires).  Those unmodelled behaviours are documented in the audit note
 ``notes/TLA_SPEC_DRIFT_AUDIT_2026-06-30.md`` and are NOT drift in the mirror.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from typing import Literal
 
@@ -67,7 +65,6 @@ from lawvm.core.timeline_selection import (
 _ADDR = LegalAddress(path=(("section", "1"),))
 # Small finite date lattice mirroring the TLA+ ``Dates == 0..MaxDate`` ladder.
 _DATES = [f"2020-01-0{i}" for i in range(1, 6)]
-
 
 def _content(text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label="1", text=text)

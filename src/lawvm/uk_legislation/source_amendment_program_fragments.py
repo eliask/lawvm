@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 from lxml import etree as ET
@@ -22,7 +20,6 @@ from lawvm.uk_legislation.lowering_records import (
 )
 from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 _SOURCE_CARRIED_MULTI_SUBUNIT_REPEAL_RE = re.compile(
     r"^\s*(?:(?:[0-9A-Za-z]+|[ivxlcdm]+)\s+){0,2}"

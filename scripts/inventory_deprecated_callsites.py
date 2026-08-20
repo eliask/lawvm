@@ -22,8 +22,6 @@ call sites without importing the world.  A "call site" is a line containing
 ``<symbol>(`` that is not the ``def <symbol>(`` definition and not a pure
 comment line.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -66,7 +64,6 @@ _EXCLUDED_RELPATHS = frozenset(
         "scripts/inventory_deprecated_callsites.py",
     }
 )
-
 
 def _iter_python_files(repo_root: Path) -> list[Path]:
     files: list[Path] = []

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -11,7 +9,6 @@ from lawvm.core.observed_write_audit import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.write_receipt import WriteReceipt
-
 
 def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)

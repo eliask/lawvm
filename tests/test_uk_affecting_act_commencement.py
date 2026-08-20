@@ -1,6 +1,4 @@
 """Commencement lookup primitive for an affecting act's provisions (§6.8 resolver core)."""
-from __future__ import annotations
-
 from lawvm.uk_legislation.affecting_act_commencement import (
     START_DATE_PROVENANCE_EXACT,
     START_DATE_PROVENANCE_INHERITED,
@@ -47,7 +45,6 @@ _AFFECTING_XML = f"""<?xml version="1.0"?>
   </Schedules>
 </Legislation>
 """.encode()
-
 
 class TestParseRefs:
     def test_section_and_schedule(self) -> None:

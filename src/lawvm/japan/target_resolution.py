@@ -1,7 +1,5 @@
 """Scoped, ambiguity-preserving target resolution for Japanese quote clauses."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
@@ -14,7 +12,6 @@ from lawvm.japan.amendment_ast import (
     JPStructuralReference,
     JPSupplementaryRootCompoundPayload,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class JPTargetCandidate:

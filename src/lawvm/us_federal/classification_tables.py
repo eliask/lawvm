@@ -41,8 +41,6 @@ Anchor diagrams and the AGENTS.md contract this implements:
                                               by raising a string.
 """
 
-from __future__ import annotations
-
 import re
 import urllib.error
 import urllib.request
@@ -108,7 +106,6 @@ _PL_SUBSECTION_SUFFIX_RE = re.compile(r"^(?P<root>\d+)(?P<suffix>\(.*)$")
 _STATUTE_ID_RE = re.compile(
     r"^\s*PL\s+(?P<congress>\d{1,3})\s*[\u2013-]\s*(?P<number>\d{1,4})\s*$"
 )
-
 
 # ---------------------------------------------------------------------------
 # Fetching

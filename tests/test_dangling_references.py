@@ -12,8 +12,6 @@ known-present section reads PRESENT, and that a contentAbsent (unmaterialized)
 act reads EXISTENCE_UNKNOWN. It skips when the Finland corpus is not present.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -24,7 +22,6 @@ from lawvm.tools import dangling_references as dr
 _FINLEX_CORPUS_AVAILABLE = (
     Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
 ).exists()
-
 
 # ---------------------------------------------------------------------------
 # Synthetic fixtures (corpus-free)

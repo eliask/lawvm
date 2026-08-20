@@ -9,14 +9,11 @@ Mandatory acceptance criteria:
   6. test_duplicate_proposal_is_idempotent
   7. test_gap_discovery_finds_missed_citations
 """
-from __future__ import annotations
-
 import hashlib
 import importlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-
 
 importlib.import_module("lawvm.finland.claim_kinds")
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 from typing import cast
 
@@ -17,7 +15,6 @@ from lawvm.replay_adjudication import (
     OracleCheckpointProof,
     OracleCommensurabilityStatus,
 )
-
 
 _FINLEX_CORPUS_AVAILABLE = (
     Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"

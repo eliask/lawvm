@@ -16,8 +16,6 @@ Responsibilities (§D2):
   * ASSEMBLE the graph with a deterministic ``graph_id`` (invariant under the
     order lenses ran in: node/edge ids are sorted before hashing).
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -62,7 +60,6 @@ ENTITY_NODE_KINDS: frozenset[str] = frozenset(
 )
 
 ENTITY_ID_PREFIX = "entity:"
-
 
 class SurfaceAssemblyError(Exception):
     """A seed/graph could not be assembled. Always typed; never a silent drop."""

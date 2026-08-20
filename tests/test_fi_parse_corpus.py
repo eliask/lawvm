@@ -6,8 +6,6 @@ locator set. Asserts the discovered locator scheme, the table shape, the worst-f
 ranking, the success-criterion computation, and byte-for-byte DETERMINISM (run the
 driver twice → identical table).
 """
-from __future__ import annotations
-
 from lawvm.tools.fi_parse_corpus import (
     CorpusMember,
     RowResult,
@@ -35,7 +33,6 @@ _UNIVERSE = frozenset(
         "finlex://sd/2011/1531/fin/main.xml",
     }
 )
-
 
 def test_xml_sibling_pairs_media_pdf_with_main_xml() -> None:
     assert (

@@ -1,7 +1,5 @@
 """Tests for the AssumptionRegister credibility-layer object + the FI register."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.assumption_register import (
@@ -10,7 +8,6 @@ from lawvm.core.assumption_register import (
     assumption_register_root,
 )
 from lawvm.finland.fi_assumptions import build_fi_assumption_register
-
 
 def _entry(**overrides: object) -> AssumptionRegister:
     base: dict[str, object] = {

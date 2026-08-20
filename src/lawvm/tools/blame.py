@@ -44,8 +44,6 @@ takes precedence over every other state:
 Otherwise: an attributed op yields ``modified_by_op``; a resolved-but-untouched
 address under a clean timeline yields ``unmodified_base_text``.
 """
-from __future__ import annotations
-
 import json
 import sys
 from dataclasses import dataclass, field
@@ -73,7 +71,6 @@ from lawvm.tools.timeline_integrity import (
 )
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.tools.provision_state import provision_selector_diagnostic
-
 
 # ---------------------------------------------------------------------------
 # Helpers

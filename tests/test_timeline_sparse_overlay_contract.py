@@ -1,7 +1,5 @@
 """Production-path coverage for sparse timeline overlay ambiguity."""
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
@@ -9,7 +7,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_occurrence import TimelineSnapshotOwnership
 from lawvm.core.timeline_materialization import materialize_body
 from lawvm.core.timeline_results import TimelineIssue
-
 
 def _record_issue(sink: list[TimelineIssue] | None, **kwargs: object) -> None:
     if sink is None:

@@ -49,8 +49,6 @@ These tests pin (Pro §1's seven points):
    (a mitigated residual, not closed by these scans).
 """
 
-from __future__ import annotations
-
 import ast
 import re
 from collections.abc import Iterator, Mapping
@@ -75,7 +73,6 @@ from lawvm.finland.apply_replay_authorization import (
 
 _SRC_ROOT = Path(__file__).resolve().parent.parent / "src" / "lawvm"
 _REPO_ROOT = _SRC_ROOT.parent.parent
-
 
 def _src(module_relpath: str) -> str:
     return (_SRC_ROOT / module_relpath).read_text(encoding="utf-8")

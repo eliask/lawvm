@@ -1,7 +1,5 @@
 """Tests for the observation-only test epistemic census."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import cast
@@ -13,7 +11,6 @@ from scripts.inventory_test_evidence import (
     build_report,
     collect_test_evidence,
 )
-
 
 def _write(path: Path, value: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)

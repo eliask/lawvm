@@ -1,7 +1,5 @@
 """Tests for source-pinned omitted historical UK text effects."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.manual_claim_store import (
     buckets_from_rows,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 _INSERTED = (
     "or, if it is interest on tax which is not in fact assessed, as if it were "

@@ -1,7 +1,5 @@
 """Typed resolved-op apply boundary with replay evidence."""
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import logging
@@ -226,7 +224,6 @@ FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID = (
 FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID = (
     "fi.timeline.part_container_scope_rebind.v1"
 )
-
 
 def _part_container_scope_rebind_prefix(
     rop: ResolvedOp,
@@ -516,6 +513,11 @@ class ApplyResolvedOpRequest:
             raise TypeError(
                 "FI_APPLY_REQUEST_OP_CARRIER_INVALID: structural admission "
                 "requires an exact ResolvedOp, not an evidence relation"
+            )
+        if self.rop.resolved_target_address is None:
+            raise ValueError(
+                "FI_APPLY_REQUEST_TARGET_UNBOUND: structural admission requires "
+                "a ResolvedOp with a bound target address"
             )
 
 
@@ -1116,8 +1118,8 @@ def _capture_promotion_operation_frame(
 
 
 def run_fi_promotion_shadow_batch(
-    request: FiPromotionShadowRequest,
-) -> FiPromotionShadowResult:
+    request: "FiPromotionShadowRequest",
+) -> "FiPromotionShadowResult":
     """Production facade for the FI-local unpublished promotion driver."""
 
     # Local import keeps the apply primitive independent of its orchestration
@@ -1644,6 +1646,11 @@ def apply_resolved_op_with_audit(
         raise TypeError(
             "FI_APPLY_REQUEST_OP_CARRIER_INVALID: structural admission requires "
             "an exact ResolvedOp, not an evidence relation"
+        )
+    if request.rop.resolved_target_address is None:
+        raise ValueError(
+            "FI_APPLY_REQUEST_TARGET_UNBOUND: structural admission requires "
+            "a ResolvedOp with a bound target address"
         )
     if sinks.fi_creation_observations_out is not None and type(
         sinks.fi_creation_observations_out

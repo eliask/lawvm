@@ -1,7 +1,5 @@
 """Bounded EE exact whole-section replacement family."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -30,7 +28,6 @@ from lawvm.estonia.grafter import (
     _parse_section_payload,
     apply_ee_ops,
 )
-
 
 def _binding(label: str = "15") -> EEExactSectionBinding:
     target = IRNode(

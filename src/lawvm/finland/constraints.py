@@ -11,8 +11,6 @@ No XMLStatute dependency — depends only on lxml (read-only), IRNode, and
 AmendmentOp.
 """
 
-from __future__ import annotations
-
 import copy
 import re
 from contextlib import contextmanager
@@ -43,7 +41,6 @@ if TYPE_CHECKING:
 _NON_WORD_DIGIT_RE = re.compile(r"[^\d\w]")
 _LETTER_SUFFIX_TARGET_RE = re.compile(r"^(\d+)[a-z]$")
 _ITEM_LABEL_DECORATION_RE = re.compile(r"[)\s.]")
-
 
 @dataclass(frozen=True, slots=True)
 class _ConstraintTargetView:
@@ -257,7 +254,7 @@ def _find_muutos_node_uncached(
         num_el = el.find("{*}num")
         return (num_el.text or "").strip() if num_el is not None and num_el.text else ""
 
-    def _child_heading(el: "etree._Element") -> "etree._Element" | None:
+    def _child_heading(el: "etree._Element") -> etree._Element | None:
         heading = el.find("{*}heading")
         return heading if heading is not None else el.find("heading")
 
@@ -286,7 +283,7 @@ def _find_muutos_node_uncached(
     def _chapter_has_pseudo_markers(chapter_el: "etree._Element") -> bool:
         return any(_is_pseudo_chapter_marker_section(child) for child in chapter_el)
 
-    def _logical_chapter_segments(chapter_el: "etree._Element") -> list[tuple[str, str, "etree._Element" | None, list["etree._Element"]]]:
+    def _logical_chapter_segments(chapter_el: "etree._Element") -> list[tuple[str, str, etree._Element | None, list["etree._Element"]]]:
         raw_num = _child_num_text(chapter_el)
         current_label = _normalize_chapter_label(raw_num)
         current_num_text = raw_num
@@ -313,7 +310,7 @@ def _find_muutos_node_uncached(
         template_chapter: "etree._Element",
         *,
         num_text: str,
-        heading_el: "etree._Element" | None,
+        heading_el: etree._Element | None,
         children: list["etree._Element"],
     ) -> "etree._Element":
         chapter = copy.deepcopy(template_chapter)
@@ -408,7 +405,7 @@ def _find_muutos_node_uncached(
         cache.all_part_nodes[root_id] = nodes
         return nodes
 
-    def _logical_chapter_node(chapter_el: "etree._Element", wanted_label: str) -> "etree._Element" | None:
+    def _logical_chapter_node(chapter_el: "etree._Element", wanted_label: str) -> etree._Element | None:
         segments = _logical_chapter_segments(chapter_el)
         for label, num_text, heading_el, children in segments:
             if label != wanted_label:
@@ -427,7 +424,7 @@ def _find_muutos_node_uncached(
         chapter_el: "etree._Element",
         wanted_chapter: str,
         wanted_section: str,
-    ) -> tuple[bool, "etree._Element" | None]:
+    ) -> tuple[bool, etree._Element | None]:
         logical = _logical_chapter_node(chapter_el, wanted_chapter)
         if logical is None:
             return False, None

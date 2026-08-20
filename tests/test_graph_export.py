@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import csv
 import json
 import types
@@ -7,7 +5,6 @@ import types
 from lawvm.core.branch_authority import BranchGraphEdge, BranchLifecycleEvent, LegalBranch
 from lawvm.core.graph import CorpusGraph
 from lawvm.tools.export import export_jsonld, export_neo4j
-
 
 def _read_csv(path):
     with open(path, newline="", encoding="utf-8") as handle:

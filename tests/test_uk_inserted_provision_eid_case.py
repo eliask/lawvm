@@ -7,13 +7,10 @@ from labels lower-cased during target parsing, so a post-lowering pass restores
 the canonical case so grounding preserves the eId structurally instead of
 re-matching it by fuzzy text.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.addressing import _uk_canonicalize_eid_letter_case
 from lawvm.uk_legislation.effect_compiler import _canonicalize_payload_eid_letter_case
-
 
 def test_canonicalize_letter_case_segment_rule() -> None:
     f = _uk_canonicalize_eid_letter_case

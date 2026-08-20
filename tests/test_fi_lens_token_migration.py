@@ -18,8 +18,6 @@ This module keeps only the generic substrate-availability sanity: both the
 TokenTape and the MorphOverlay are populated on real-statute units, so the
 token-native lenses always have their required view in scope.
 """
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -27,7 +25,6 @@ import pytest
 
 from lawvm.core.legal_surface_tokens import MorphOverlay, TokenTape
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
-
 
 def _canonical_corpus_available() -> bool:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")

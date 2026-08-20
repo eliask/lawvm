@@ -23,8 +23,6 @@ disposition. ``Observation.kind`` is the registered FindingSpec code (registry
 anti-drift checks in ``tests/test_finding_registry.py`` cover the wire binding).
 """
 
-from __future__ import annotations
-
 from typing import Any, Optional, cast
 
 import pytest
@@ -50,7 +48,6 @@ from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction
 
 _ADDR = LegalAddress(path=(("section", "1"),))
-
 
 def _unit(unit_id: str, *, kind: str = "section", label: str = "1", tags=frozenset()) -> CoverageUnit:
     return CoverageUnit(

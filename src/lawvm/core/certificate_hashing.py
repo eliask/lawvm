@@ -5,15 +5,12 @@ Core must not import tools; this module is the canonical owner of the leaf/paylo
 hash vocabulary the certificate spec §3.1.1 / §3.4 defines.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 D_PROJECTION_PAYLOAD = "lawvm.projection_payload.v0"
-
 
 def canonical_json_bytes(obj: Any) -> bytes:
     """UTF-8 bytes of the canonical JSON encoding (§3.1 frozen profile)."""

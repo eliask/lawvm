@@ -9,8 +9,6 @@ the source-named section.  The claim is evidence and admission metadata only;
 the ordinary UK source selector and text lowerer still own operation semantics.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from collections.abc import Mapping
@@ -37,7 +35,6 @@ from lawvm.uk_legislation.target_parser import (
     _split_metadata_provisions,
 )
 from lawvm.uk_legislation.xml_helpers import _tag, _text_content
-
 
 HISTORICAL_TEXT_EFFECT_CLAIM_KIND = "historical_text_effect"
 HISTORICAL_TEXT_EFFECT_PROOF_SEMANTIC = "historical_text_effect_claim"

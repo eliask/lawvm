@@ -8,8 +8,6 @@ geometry + metadata codec, the convergence gate + termination modes (empty-patch
 correction, the unwitnessed_content tripwire, furniture-kept-as-hint, and the
 PageSimulacrum store round-trip.
 """
-from __future__ import annotations
-
 from datetime import datetime, timezone
 from typing import cast
 
@@ -53,7 +51,6 @@ _LINES = (
     "palautetaan valmisteveroa 4 senttiä litralta.",
     "12",
 )
-
 
 def _manifestation() -> SourceManifestation:
     return SourceManifestation(

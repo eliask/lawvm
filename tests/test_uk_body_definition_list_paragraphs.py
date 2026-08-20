@@ -9,13 +9,10 @@ AGENTS.md obligations:
   §0  owned rule
   §15 synthetic + corpus regression + negative + strict-mode where applicable
 """
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.uk_grafter import _LEG_NS, _parse_definition_ordered_list
-
 
 def _body_subsection_with_definition_list() -> ET._Element:
     """Mimics Finance Act 2000 s. 128(8)."""

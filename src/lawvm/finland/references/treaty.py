@@ -21,8 +21,6 @@ integration step; this module does not edit ``ref_mention_extractor``.
 bounded quantifiers (series number 1-6 digits, year exactly 4 digits) and the
 caller performs a cheap ``"SopS"`` substring guard before invoking the matcher.
 """
-from __future__ import annotations
-
 import re
 
 from lawvm.core.reference_mention import (
@@ -46,7 +44,6 @@ _SOPS_GUARD = "SopS"
 _SOPS_RE = re.compile(
     r"\bSopS\s+(?P<num>\d{1,6})/(?P<year>\d{4})\b",
 )
-
 
 def recognize_treaty_refs(text: str) -> list[ReferenceMention]:
     """Recognise Finnish treaty-series (SopS) references in ``text``.

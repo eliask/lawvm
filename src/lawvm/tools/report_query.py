@@ -1,6 +1,4 @@
 """Read-only query helper for shared LawVM evidence-row JSONL reports."""
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +11,6 @@ from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
 )
-
 
 @dataclass(frozen=True)
 class ReportQueryRecord:

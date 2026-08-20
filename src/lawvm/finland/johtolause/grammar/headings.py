@@ -58,8 +58,6 @@ Two further heading shapes are recognized as single-owner continuation arms:
     ``fi.including_preceding_heading_target``)
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 
@@ -85,7 +83,6 @@ from lawvm.finland.johtolause.surface_model import (
 _UUSI = cat("UUSI")
 _OTSIKKO = cat("OTSIKKO")
 _VALIOTSIKKO = cat("VALIOTSIKKO")
-
 
 # ---------------------------------------------------------------------------
 # Recognized heading intermediate (the emitter consumes this).

@@ -1,7 +1,5 @@
 """Tests for the reconcile verb: replay-L1 vs oracle-L1 + divergence classes."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from lxml import etree
@@ -35,7 +33,6 @@ _SECTION_XML = (
       </subsection>
     </section>'''
 ).encode("utf-8")
-
 
 def _patch_oracle(monkeypatch, section_xml: bytes = _SECTION_XML, **meta: Any) -> None:
     el = etree.fromstring(section_xml)

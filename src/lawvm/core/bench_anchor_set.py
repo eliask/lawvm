@@ -84,8 +84,6 @@ keep this module report-only. See the ``REPAIRS_NEEDED`` module constant below
 for the machine-readable list.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -124,7 +122,6 @@ FAILURE_REASONS: tuple[str, ...] = (
     "over_repeal",
     "unwitnessed_movement",
 )
-
 
 # ---------------------------------------------------------------------------
 # REPAIRS_NEEDED — the typed-residual defect ledger that keeps this module

@@ -1,7 +1,5 @@
 """Synthetic tests for Japan bulk, attachment, and House acquisition lanes."""
 
-from __future__ import annotations
-
 from io import BytesIO
 import json
 from contextlib import contextmanager
@@ -39,7 +37,6 @@ from lawvm.japan.sources import (
     _latest_acquisition_report_status,
     _latest_writer_report_status,
 )
-
 
 class _Archive:
     def __init__(self) -> None:

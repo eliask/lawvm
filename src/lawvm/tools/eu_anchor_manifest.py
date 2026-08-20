@@ -94,8 +94,6 @@ cross-jurisdiction residual reporting. The gate's diff/baseline machinery
 (``lawvm.core.ctsf_gate``) consumes the projected ``{family: count}`` set identically
 to FI/EE/UK.
 """
-from __future__ import annotations
-
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -118,7 +116,6 @@ MANIFEST_SCHEMA = "lawvm.eu_anchor_manifest.v1"
 # ``cellar://celex/{CELEX}/{consolidation_date}/{lang}/{fmt}``. Every act in this
 # corpus is stored at ``enacted`` (there is no consolidated manifestation).
 _ENACTED = "enacted"
-
 
 # ---------------------------------------------------------------------------
 # The EU verdict vocabulary + its projection onto the CTSF residual families.

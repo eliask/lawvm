@@ -55,8 +55,6 @@ inflected (modifier prefix held at its bound surface). Both forms are bounded â€
 never the unbounded Cartesian product that explodes (~2e8 strings, OOM) and
 fabricates incoherent mixed-case surfaces. See :func:`_inflected_surfaces`.
 """
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
@@ -164,7 +162,6 @@ _NICKNAME_HEADS: tuple[str, ...] = ("direktiivi", "asetus")
 # rather than attempting whole-phrase case agreement (which would both explode
 # combinatorially and fabricate incoherent forms for non-nominative fragments).
 _MAX_AGREEING_WORDS: int = 3
-
 
 class RegistryStatus(Enum):
     """Outcome of a nickname lookup."""

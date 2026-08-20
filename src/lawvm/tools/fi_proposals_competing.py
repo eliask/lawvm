@@ -22,8 +22,6 @@ AGENTS.md compliance
 §1.7  No legal conflict resolved by Python accident — we surface the conflict,
       we do not resolve it.
 """
-from __future__ import annotations
-
 import sys
 from datetime import date
 from pathlib import Path
@@ -37,7 +35,6 @@ from lawvm.tools._cli_duckdb import (
 from lawvm.tools._cli_output import emit_rows
 
 _DEFAULT_DATA_DIR = "data/fi/v1"
-
 
 def _find_corpus_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_he_corpus")

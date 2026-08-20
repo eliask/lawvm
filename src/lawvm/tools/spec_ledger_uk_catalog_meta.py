@@ -29,8 +29,6 @@ S/P classification for UK:
   ``uk_prospective_*``), and the ``uk_section_renumber_relabel`` migration-naming rule —
   each a statement about what UK drafting language *means*.
 """
-from __future__ import annotations
-
 from typing import Literal
 
 RuleRole = Literal["S", "P"]
@@ -72,7 +70,6 @@ _UK_P_SUBSTRINGS = (
     "_target_source_gap",
     "_deferred_to_base",
 )
-
 
 def classify_uk_rule_role(rule_id: str) -> RuleRole:
     """Return ``"P"`` for a compiler-survival policy id, else ``"S"``.

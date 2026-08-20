@@ -50,8 +50,6 @@ Unresolvable nodes (backrefs with no antecedent) are recorded in
 ResolvedSurfaceClause.residuals rather than silently dropped.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from enum import Enum
@@ -84,7 +82,6 @@ from lawvm.finland.johtolause.surface_model import (
     VerbKind,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 FI_TAIL_UNRESOLVED_RULE_ID = "fi.johtolause.tail_unresolved.v1"
 FI_TAIL_UNRESOLVED_KIND = "JOHTOLAUSE.TAIL_UNRESOLVED"

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime
 from typing import Any
 
@@ -18,7 +16,6 @@ from lawvm.tools.oracle_text import (
     _STALE_SNAPSHOT_YEARS,
     build_temporal_spans,
 )
-
 
 def test_find_section_el_distinguishes_lettered_sections() -> None:
     root = etree.fromstring(

@@ -9,7 +9,6 @@ Per AGENTS.md §15: each subcommand needs:
 
 These tests use in-memory DuckDB fixtures (no real parquet files needed).
 """
-from __future__ import annotations
 from typing import override
 
 import csv
@@ -28,7 +27,6 @@ from lawvm.tools._cli_duckdb import (
     source_expr_for_path,
 )
 from lawvm.tools._cli_output import emit_rows, format_table, json_safe
-
 
 # ---------------------------------------------------------------------------
 # Fixtures: real Parquet files written with DuckDB for in-process tests

@@ -6,8 +6,6 @@ expected source locators.  Parsing the notice preamble and admitting a
 checkpoint for comparison are later, typed steps; neither is replay authority.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.poland.identifiers import PLPublicationRef
 from lawvm.poland.sources import PolandActMetadata, PolandMetadataParseError, parse_poland_act_metadata_bytes
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_CHECKPOINT_SCHEMA = "lawvm.poland.consolidated_checkpoint_index.v1"
 _DETAIL_RE = re.compile(r"^https://api\.sejm\.gov\.pl/eli/acts/[A-Z][A-Z0-9_-]*/[0-9]{4}/[0-9]+$")

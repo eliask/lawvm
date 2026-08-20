@@ -5,12 +5,9 @@ These helpers classify source clauses whose effect-feed verb says a provision
 temporal/application state rather than an unconditional textual repeal.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.ir import LegalOperation
-
 
 UK_TEMPORAL_CEASES_TO_HAVE_EFFECT_REPLAY_EXCLUDED_RULE_ID = (
     "uk_effect_temporal_ceases_to_have_effect_replay_excluded"

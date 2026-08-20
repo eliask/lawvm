@@ -7,8 +7,6 @@ supplied occurrence is retained in the ordered account; non-INSERT occurrences
 remain visible as out-of-scope residual rows rather than disappearing.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, cast
@@ -32,7 +30,6 @@ from lawvm.finland.promotion_occupancy import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, seq_root
-
 
 FI_CREATION_CENSUS_SCHEMA = "lawvm.fi.creation_witness_census.v0"
 FI_CREATION_CENSUS_RULE_ID = "audit.fi.apply_creation_candidate.v1"

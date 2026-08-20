@@ -1,6 +1,4 @@
 """Explicit replay-plan stages for the Finnish frontend."""
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 from collections.abc import Iterable, Mapping, MutableMapping
@@ -118,7 +116,6 @@ from lawvm.finland.expression_lane import (
     require_expression_source_reader,
 )
 from lawvm.finland.source_normalize import SourceNormalizationProfile
-
 
 def _source_pathology_detail(values: Mapping[str, Any]) -> Mapping[str, FrozenDiagnosticValue]:
     """Validate replay-owned pathology detail before crossing the core waist."""
@@ -1356,7 +1353,7 @@ def execute_replay_plan(
     checkpoint_callback: ReplayCheckpointCallback | None = None,
     restructure_plans_out: list[Any] | None = None,
     signal_buffers: ReplaySignalBuffers | None = None,
-    pilot_evidence_inputs: "FiPilotReplayEvidenceInputs" | None = None,
+    pilot_evidence_inputs: "FiPilotReplayEvidenceInputs | None" = None,
     capture_source_group_bindings: bool = False,
     capture_ordinary_candidate_dossiers: bool = False,
     capture_fi_s2_member_accounts: bool = False,

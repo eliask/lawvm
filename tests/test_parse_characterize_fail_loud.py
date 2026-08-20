@@ -1,13 +1,10 @@
 """Production-path witnesses for parse-characterize residual accounting."""
-from __future__ import annotations
-
 import sys
 import types
 from pathlib import Path
 from typing import Any, cast
 
 from lawvm.tools import parse_characterize
-
 
 def _install_characterize_stubs(monkeypatch, *, johto, parse_error: bool) -> None:
     class FakeArchive:

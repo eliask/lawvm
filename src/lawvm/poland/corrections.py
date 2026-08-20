@@ -1,7 +1,5 @@
 """Source-correction events, kept separate from amendatory effects."""
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
@@ -10,7 +8,6 @@ from collections.abc import Iterable
 from lawvm.poland.amendment_ast import PLSourceSpan
 from lawvm.poland.sources import PolandActMetadata
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_CORRECTIONS_SCHEMA = "lawvm.poland.corrections.v1"
 _CORRECTION_CATEGORIES = frozenset({"Sprostowania", "Sprostowanie"})

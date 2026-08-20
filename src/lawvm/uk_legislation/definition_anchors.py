@@ -1,7 +1,4 @@
 """Definition-anchor normalization helpers for UK replay."""
-from __future__ import annotations
-
-
 def _uk_definition_term_lexical_variants(term: str) -> tuple[str, ...]:
     """Return narrow UK definition-anchor lexical variants.
 

@@ -7,11 +7,8 @@ production selector, resolver, replay writer, or public-claim path, and they
 contain no exact A5 subject or target.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
-
 
 class _FS0Slot(StrEnum):
     """Opaque future instantiation slots, not legal identifiers."""

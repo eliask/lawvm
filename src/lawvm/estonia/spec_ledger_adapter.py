@@ -12,8 +12,6 @@ the ``-j ee`` CLI dispatch through the registry without the core importing this 
 Run:  uv run python -m lawvm.tools.spec_ledger -j ee --corpus-bench --json ledger.json
       uv run python -m lawvm.tools.spec_ledger -j ee --corpus-full
 """
-from __future__ import annotations
-
 from collections import defaultdict
 from collections.abc import Iterator, Mapping
 
@@ -65,7 +63,6 @@ _EE_DIAGNOSIS_DISPOSITION: dict[str, WitnessDisposition] = {
     "descendant_residual_mix": "unknown",
     "presentation_punctuation_whitespace": "unknown",
 }
-
 
 # Believed-spec catalog authored by a sibling agent in
 # ``lawvm.tools.spec_ledger_ee_catalog``; import if present, else fall back to {}.

@@ -1,6 +1,4 @@
 """Stateful candidate runner for Finnish uncovered-body recovery."""
-from __future__ import annotations
-
 import logging
 import os
 import re
@@ -71,7 +69,6 @@ if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
 
 logger = logging.getLogger(__name__)
-
 
 @dataclass(slots=True)
 class UncoveredRecoveryRun:

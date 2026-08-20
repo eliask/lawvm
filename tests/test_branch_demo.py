@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import json
 import types
 
 from lawvm.tools.branch_demo import build_branch_demo_payload, main
 from lawvm.tools import cli
-
 
 def test_branch_demo_payload_keeps_proposal_out_of_default_enacted_lane() -> None:
     payload = build_branch_demo_payload()

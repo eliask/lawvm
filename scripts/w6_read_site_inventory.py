@@ -30,8 +30,6 @@ assignments in ops.py) are NOT reads and are excluded.
 Writes ``.tmp/w6_read_site_inventory.json``. AST-based, deterministic.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -68,7 +66,6 @@ _AMENDMENT_OP_RECEIVERS: frozenset[str] = frozenset(
 _NON_AMENDMENT_OP_RECEIVERS: frozenset[str] = frozenset(
     {"scope", "rop", "resolved", "clause", "view", "addr", "address", "record", "rec"}
 )
-
 
 def _receiver_name(node: ast.Attribute) -> str:
     val = node.value

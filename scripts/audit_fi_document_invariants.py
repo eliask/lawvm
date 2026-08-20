@@ -10,8 +10,6 @@ The default is a full source-ID sweep.  It is read-only; findings describe
 source or parser inconsistencies and do not rewrite either language edition.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -19,7 +17,6 @@ from pathlib import Path
 
 from lawvm.api.document_invariants import DocumentInvariantReport
 from lawvm.tools.fi_document_invariant_audit import audit_fi_corpus
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(

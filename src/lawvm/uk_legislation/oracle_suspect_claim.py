@@ -34,8 +34,6 @@ Contract (mirrors the house style — ``source_feed_reconciliation_claim`` /
   byte-unchanged.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from collections.abc import Mapping
 from enum import StrEnum
@@ -87,7 +85,6 @@ ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID = "uk_oracle_suspect_proof_rejected"
 # deliberately weaker diagnostic profile, but cannot be promoted to the exact
 # rooted proof lane without a migration crosswalk and fresh keeper evidence.
 ORACLE_SUSPECT_LEGACY_PROFILE = "legacy_bare_eid_comparison_only"
-
 
 class UKKeeperAnnotationStatus(StrEnum):
     """Keeper annotation state required by the oracle-suspect proof lane."""

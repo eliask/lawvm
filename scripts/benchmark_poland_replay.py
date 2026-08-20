@@ -10,8 +10,6 @@ and unexpected execution outcome.  The report is evidence; it never grants
 replay authority.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections import Counter
 from dataclasses import dataclass
@@ -31,7 +29,6 @@ from lawvm.poland.sources import (
     parse_poland_act_metadata_bytes,
 )
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_REPLAY_BENCHMARK_SCHEMA: Final = "lawvm.poland.replay_benchmark.v1"
 _DETAIL_PREFIX: Final = "https://api.sejm.gov.pl/eli/acts/"

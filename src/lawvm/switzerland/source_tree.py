@@ -5,8 +5,6 @@ units; later phases never receive an lxml node and therefore cannot reach back
 into raw XML to invent legal meaning.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass, field
@@ -35,7 +33,6 @@ _ARTICLE_NUM_PREFIX_RE = compile_classifier_regex(
     classifier_id="ch.source_tree.article_num_prefix_re",
 )
 _ARTICLE_LABEL_PREFIXES: Final[tuple[str, ...]] = ("artikel", "article", "articolo", "art")
-
 
 def _article_numeric_label(raw_label: str) -> str | None:
     """Return the numeric article label after a named surface cleanup."""

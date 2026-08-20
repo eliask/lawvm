@@ -9,8 +9,6 @@ Covers:
   - Typed enum accessors (Pro #16 Step 3)
 """
 
-from __future__ import annotations
-
 from dataclasses import fields
 import pytest
 
@@ -40,7 +38,6 @@ from lawvm.finland.johtolause.parsed_op_clause_ast import build_clause_ast, pars
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.johtolause.diagnostics import extract_ops_diagnostic
 from typing import Any, Optional, cast
-
 
 def _op(
     verb: str,

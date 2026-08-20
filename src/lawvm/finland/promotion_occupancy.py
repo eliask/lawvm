@@ -8,8 +8,6 @@ finalizer must join these occurrence-log entries to the existing closed subject
 denominator, apply dispositions, receipts, and before/after checkpoints.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
@@ -64,7 +62,6 @@ from lawvm.finland.totalization_table import (
     FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID,
     FI_TOTALIZATION_TABLE,
 )
-
 
 class FiPreApplyOccupancyAssessmentDisposition(StrEnum):
     """Closed outer sum for one pre-apply prediction."""

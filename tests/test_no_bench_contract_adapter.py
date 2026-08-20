@@ -10,8 +10,6 @@ and the §7 honesty invariant (positive structural_err iff residue is non-empty)
 No replay is run; the comparator is the unit under test and receives its
 canonical input type directly.
 """
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import Any
 
@@ -31,7 +29,6 @@ from lawvm.tools.no_bench import (
     _render_show_label,
     no_bench_unit_result,
 )
-
 
 def _replayed_body(*section_labels: str) -> IRNode:
     """Build a body IRNode whose children are SECTION nodes with the given labels.

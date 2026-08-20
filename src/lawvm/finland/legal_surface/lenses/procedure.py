@@ -27,8 +27,6 @@ unit's tape (+ morph overlay) and build each ``SourceSpanRef`` DIRECTLY from
 those offsets. ``required_views=("token_tape",)``. The process-noun head span
 anchors the node; the actor/deadline spans travel in the payload.
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -52,7 +50,6 @@ from lawvm.finland.references.procedure import (
 )
 
 _LENS_ID = "fi.procedure.v0"
-
 
 def _span_ref(unit_source_unit_id: str, unit_source_hash: str, unit_work_id: str,
               unit_address: str | None, raw_text: str, span: SourceSpan) -> SourceSpanRef:

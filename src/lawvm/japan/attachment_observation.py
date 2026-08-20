@@ -8,8 +8,6 @@ that cannot be opened is represented by a typed residual rather than silently
 disappearing from the accounting ledger.
 """
 
-from __future__ import annotations
-
 import hashlib
 import importlib
 import io
@@ -36,7 +34,6 @@ __all__ = [
     "extract_japan_attachment_observation",
     "extract_japan_attachment_layout",
 ]
-
 
 _PageStatus = Literal["text", "image_only", "unresolved"]
 _AttachmentKind = Literal["pdf", "image", "unknown"]

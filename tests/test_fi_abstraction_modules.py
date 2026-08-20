@@ -1,6 +1,4 @@
 """Tests for FI abstraction iteration modules."""
-from __future__ import annotations
-
 import typing
 from typing import Any, cast
 
@@ -61,7 +59,6 @@ from lawvm.finland.recovery_rule_registry import recovery_rule_ids
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.statute import ReplayState
 from lawvm.tools.audit_channels import normalize_warning_message, warnings_channel_spec
-
 
 def test_amendment_selection_resolution_uses_named_projection_carrier() -> None:
     from lawvm.finland import amendment_selection

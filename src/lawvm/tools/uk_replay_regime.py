@@ -1,13 +1,10 @@
 """Shared UK replay-regime normalization for diagnostic tools."""
 
-from __future__ import annotations
-
 import argparse
 from dataclasses import dataclass
 from enum import StrEnum
 import sys
 from typing import Any
-
 
 UK_APPLICABILITY_MODE_CHOICES = (
     "effective_date_only",

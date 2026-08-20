@@ -19,8 +19,6 @@ Internal storage substrate for Step 1.  All operations are explicit; no
 hidden global mutations.  Callers must construct a GraphStore with a concrete
 root path.
 """
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -53,7 +51,6 @@ from lawvm.core.provenance_graph import (
     attestation_canonical_payload,
     _graph_snapshot_canonical,
 )
-
 
 PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID = "provenance_graph.material_discriminator"
 PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID = (

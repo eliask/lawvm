@@ -27,8 +27,6 @@ archives that already contain junk: it NEVER deletes (deletion via
 ``Farchive.purge`` is the operator's call).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Iterator
@@ -51,7 +49,6 @@ _HTTP_ERROR_PREFIX: bytes = b"HTTP "
 # an opening tag.  Detected only for a legible reason label — any of these is
 # already rejected by the magic-bytes check.
 _HTML_PREFIXES: tuple[bytes, ...] = (b"<!DOCTYPE", b"<!doctype", b"<html", b"<HTML", b"<?xml")
-
 
 def is_real_pdf_blob(data: bytes) -> bool:
     """Return True iff ``data`` begins with the ``%PDF`` magic bytes.

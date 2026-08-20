@@ -9,8 +9,6 @@ This module owns:
 No parsing, no control flow, no side effects.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 
@@ -21,7 +19,6 @@ from lawvm.finland.source_verb import SourceVerb
 # ═══════════════════════════════════════════════════════════════════════
 # Token type
 # ═══════════════════════════════════════════════════════════════════════
-
 
 @dataclass(slots=True, frozen=True)
 class Token:

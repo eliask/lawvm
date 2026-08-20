@@ -39,8 +39,6 @@ unwitnessed conversion / smuggle / rekey) but never gate replay, so they are als
 0-delta.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import cast
@@ -89,7 +87,6 @@ UNSTATED_MIGRATION_AT_OP_CODE = "APPLY.UNSTATED_MIGRATION_AT_OP"
 # EV-06 (strict-blocking): a per-op ExecutionAuthorization that CITES an evidence
 # policy id which is not in the known/pinned policy set.
 UNKNOWN_ATTESTATION_POLICY_CODE = "EVID.UNKNOWN_ATTESTATION_POLICY"
-
 
 def _cited_policy_id(authorization: ExecutionAuthorization) -> str:
     """The evidence-policy id an authorization cites, or "" if it cites none.

@@ -11,8 +11,6 @@ No network: a SAVED fixture SPARQL response is parsed. Covers:
   its hash + the witness locator slug.
 """
 
-from __future__ import annotations
-
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,7 +39,6 @@ from lawvm.substrate.corpus_totality import (
 FIXTURES = Path(__file__).parent / "fixtures"
 SNAPSHOT_DATE = "2026-06-22"
 FETCHED_AT = datetime(2026, 6, 22, 12, 0, 0, tzinfo=timezone.utc)
-
 
 def _fixture_bytes(name: str) -> bytes:
     return (FIXTURES / name).read_bytes()

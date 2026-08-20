@@ -1,7 +1,5 @@
 """Small helper functions for the core IR carriers."""
 
-from __future__ import annotations
-
 import datetime as dt
 import functools
 import hashlib
@@ -22,9 +20,7 @@ from lawvm.core.semantic_types import IRNodeKind
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode, IRStatute
 
-
 IR_JSON_MAPPING_RULE_ID = "core.ir_json.mapping_shape"
-
 
 def _ir_mapping(value: Any, *, owner: str) -> Mapping[str, Any]:
     """Admit only string-key mappings at the IR JSON boundary.
@@ -297,7 +293,7 @@ def _restriction_date(node: "IRNode", field_name: str) -> str:
 
 def _materialize_irnode_as_of_validated(
     node: "IRNode", as_of: str
-) -> "IRNode" | None:
+) -> "IRNode | None":
     """Recursive restriction filter after the public argument checks."""
     start = _restriction_date(node, "RestrictStartDate")
     end = _restriction_date(node, "RestrictEndDate")
@@ -322,7 +318,7 @@ def _materialize_irnode_as_of_validated(
     return replace(node, children=children)
 
 
-def materialize_irnode_as_of(node: "IRNode", as_of: str) -> "IRNode" | None:
+def materialize_irnode_as_of(node: "IRNode", as_of: str) -> "IRNode | None":
     """Materialize an IR subtree using its neutral restriction-date attrs.
 
     This is the shared, value-preserving primitive for current-text surfaces
@@ -399,7 +395,7 @@ def irnode_to_text(node: "IRNode") -> str:
     lambda node, result: (node is None and result == "") or (node is not None and len(result) == 64),
     "hash is empty for tombstone, 64 hex chars for live content",
 )
-def irnode_content_hash(node: "IRNode" | None) -> str:
+def irnode_content_hash(node: "IRNode | None") -> str:
     """Return SHA-256 hex digest of irnode_to_text(node), or '' for None."""
     if node is None:
         return ""
@@ -407,7 +403,7 @@ def irnode_content_hash(node: "IRNode" | None) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def structural_subtree_hash(node: "IRNode" | None) -> str:
+def structural_subtree_hash(node: "IRNode | None") -> str:
     """Return the canonical structural hash of an IRNode subtree.
 
     Frozen recipe (CERTIFIED_TREE_TRANSITION_TRACE_V0.md §2.2): sha256 over a

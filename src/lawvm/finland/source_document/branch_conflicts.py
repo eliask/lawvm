@@ -31,8 +31,6 @@ Discipline (AGENTS.md §1.9, §1.10, §12): typed frozen carriers; Finnish
 statute-id knowledge stays in ``finland/``; no silent degradation — a check we
 cannot run is reported as unrun, not as passed.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 
@@ -45,7 +43,6 @@ from lawvm.core.source_document.proposal import (
     ProposalPackage,
 )
 from lawvm.finland.statute_id import looks_like_statute_id
-
 
 class BranchConflictSeverity(Enum):
     """How a finding should be treated by a downstream reader/gate.

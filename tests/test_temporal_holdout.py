@@ -7,8 +7,6 @@ report. No corpus builds — every test feeds hand-built
 :class:`AnchorObservation` / :class:`StatuteAttribution` fixtures into the pure
 split + gap seam.
 """
-from __future__ import annotations
-
 from lawvm.tools.fi_anchor_manifest import (
     AnchorObservation,
     StatuteAttribution,
@@ -19,7 +17,6 @@ from lawvm.tools.temporal_holdout import (
     compute_statute_holdout,
     split_anchors,
 )
-
 
 def _obs(
     version_tag: str,

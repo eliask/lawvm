@@ -6,8 +6,6 @@ It is extracted from ``timeline.py`` as a low-risk first split step; the
 legacy module re-exports these helpers for compatibility.
 """
 
-from __future__ import annotations
-
 import re as _re
 from dataclasses import dataclass
 from collections.abc import Callable, Iterator
@@ -21,7 +19,6 @@ from lawvm.roman import roman_to_arabic
 
 _LETTER_SUFFIX_LABEL_RE = _re.compile(r"^(\d+)([a-z]+)$", _re.IGNORECASE)
 STRUCTURAL_RENUMBER_SNAPSHOT_ATTR = "lawvm_structural_renumber_snapshot"
-
 
 @dataclass(frozen=True, slots=True, order=True)
 class LegalAddressSortKey:

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 from dataclasses import replace
 from typing import cast
@@ -25,7 +23,6 @@ from lawvm.finland.fi_fi_checkpoints import (
     FiFiTransitionAccountRoots,
     FiFiTransitionAccountRootResolution,
 )
-
 
 def _checkpoint_tree(text: str) -> IRNode:
     return IRNode(

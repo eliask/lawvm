@@ -5,8 +5,6 @@ the modules that own instrumentation, registries, and proof projections.
 Read-only catalog — no replay semantics.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -25,7 +23,6 @@ PeriodicAxis = Literal[
 ]
 
 CellStatus = Literal["filled", "partial", "hole", "closed"]
-
 
 @dataclass(frozen=True, slots=True)
 class PeriodicTableCell:

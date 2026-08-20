@@ -1,13 +1,10 @@
 """lawvm no-inventory -- Norway replayability inventory from local Lovdata archives."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
-
 
 def main(args: "argparse.Namespace") -> None:
     from lawvm.norway.inventory import build_no_inventory

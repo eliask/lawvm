@@ -1,7 +1,5 @@
 """Typed Japanese commencement facts and metadata assessment."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from datetime import date
 import hashlib
@@ -28,7 +26,6 @@ from lawvm.japan.house_text import JPHouseManifestation
 
 if TYPE_CHECKING:
     from lawvm.japan.attachment_observation import JPAttachmentLayoutObservation
-
 
 JAPAN_HOUSE_COMMENCEMENT_WITNESS_RULE_ID = (
     "japan.commencement.house_span_witness.v1"
@@ -817,7 +814,7 @@ def parse_external_appointing_instrument(
 
 def parse_external_appointing_instrument_from_layout(
     page_set: JPExternalSourcePageSet,
-    layout: JPAttachmentLayoutObservation,
+    layout: "JPAttachmentLayoutObservation",
     *,
     line_number: int,
     subject_witness: JPExternalSourceSubjectWitness | None = None,
@@ -881,7 +878,7 @@ def parse_external_appointing_instrument_from_layout(
 
 def parse_external_appointing_instrument_from_layout_lines(
     page_set: JPExternalSourcePageSet,
-    layout: JPAttachmentLayoutObservation,
+    layout: "JPAttachmentLayoutObservation",
     *,
     line_numbers: tuple[int, ...],
     subject_witness: JPExternalSourceSubjectWitness | None = None,

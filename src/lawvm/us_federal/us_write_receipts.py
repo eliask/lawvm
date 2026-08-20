@@ -29,8 +29,6 @@ unchanged. The receipt is additive evidence; it never feeds the dry-run gate
 (``effect_execution_authorization`` stays ``False`` always).
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, TreePaths
@@ -51,7 +49,6 @@ US_SECTION_TEXT_KIND = IRNodeKind.SECTION
 #: (redesignation) op. Registered in ``tools/spec_ledger_us_catalog.py``; mirrors
 #: NO's ``no_section_renumber_relabel`` and SE's ``se_renumber_relabel``.
 US_SECTION_REDESIGNATE_RELABEL_RULE_ID = "us_section_redesignate_relabel"
-
 
 def _us_legal_path_to_tree_path(addr: LegalAddress) -> TreePath:
     """Coerce a :class:`LegalAddress` path into the core ``TreePath`` shape."""

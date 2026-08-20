@@ -1,7 +1,5 @@
 """Typed per-unit disposition rows for a Finland benchmark run."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 import hashlib
@@ -28,7 +26,6 @@ from lawvm.substrate.verification_identity import (
     VerificationRunIdentity,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 FINLAND_BENCH_RUN_MANIFEST_SCHEMA = "lawvm.finland_bench_manifest.v3"
 FINLAND_BENCH_RUN_MANIFEST_RULE_ID = "fi.bench.run_manifest.v3"

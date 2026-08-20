@@ -3,13 +3,10 @@
 Each Token produced by tokenize() should carry char_start and char_end
 positions into the normalized input string (after whitespace collapse).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause.lexer import tokenize, witness_char_span
 from lawvm.core.parse_witness import ParseWitness
-
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -41,8 +41,6 @@ NEW handle with no binding FAILS the per-handle coverage gate
 regenerates the binding set.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -60,7 +58,6 @@ _DOMAIN_CLAIM_ASSUMPTION_BINDING_ROOT = "claim_assumption_binding"
 #: The declared binding-set version. Bumping it widens/changes the covered
 #: handle set (Pro §12: completeness is claim-relative and VERSIONED).
 CLAIM_ASSUMPTION_BINDING_VERSION = "v0"
-
 
 class ClaimAssumptionBindingError(ValueError):
     """A claim-assumption-binding object violates a v0 schema invariant."""

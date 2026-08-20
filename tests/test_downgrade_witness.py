@@ -16,8 +16,6 @@ Motivating cases (see ``notes/DISCIPLINE_GATES.md``):
   ``reclassification_reason``.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.downgrade_witness import (
@@ -27,7 +25,6 @@ from lawvm.core.downgrade_witness import (
     downgrade_witness_violation,
     downgrade_witness_violations,
 )
-
 
 # ---------------------------------------------------------------------------
 # Synthetic fixtures: witnessed passes, witnessless fires.

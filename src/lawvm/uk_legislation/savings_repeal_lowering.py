@@ -18,8 +18,6 @@ non-textual evidence rider.  Anything else remains on the existing blocking
 frontier.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
 
@@ -29,7 +27,6 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.uk_legislation.canonicalize import uk_addr_container
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 UK_SAVINGS_REPEAL_ADMITTED_RULE_ID = (
     "uk_effect_savings_reference_text_repeal_admitted"

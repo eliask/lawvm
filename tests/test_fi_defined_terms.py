@@ -3,8 +3,6 @@
 Gates the three CONSERVATIVE binding shapes, the complex-NP morphology refusal,
 and the NEGATIVE no-fabrication discipline.
 """
-from __future__ import annotations
-
 from lawvm.finland.references.defined_terms import (
     BINDING_JALJEMPANA,
     BINDING_PARENTHETICAL_ALIAS,
@@ -15,7 +13,6 @@ from lawvm.finland.references.defined_terms import (
     DefinedTermBinding,
     recognize_defined_term_bindings,
 )
-
 
 def _by_kind(bindings: list[DefinedTermBinding], kind: str) -> list[DefinedTermBinding]:
     return [b for b in bindings if b.binding_kind == kind]

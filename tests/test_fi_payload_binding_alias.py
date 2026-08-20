@@ -1,7 +1,5 @@
 """Regression witnesses for FI target/SV payload-coordinate aliases."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from farchive import Farchive
@@ -17,7 +15,6 @@ from lawvm.finland.payload_realization_binding import (
 )
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.transparent_store import TransparentCorpusStore
-
 
 def _model(*, sv_formula: str, sv_chapter: str = "4") -> AmendmentSourceModel:
     fi = """

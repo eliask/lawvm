@@ -24,8 +24,6 @@ order.  When present, ``load_uk_authority_grounding()`` returns
 ``dict[str, AuthorityGrounding]`` and each grounded UK rule row gains an
 ``authority_tier`` + ``HAVE|GAP|SPEC`` column read straight off the frozen row.
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -57,7 +55,6 @@ try:  # pragma: no cover - exercised by the import-present/absent tests via inje
 except ImportError:
     _AuthorityGroundingType = None
     _load_uk_authority_grounding = None
-
 
 # A grounding lookup maps rule_id -> (authority_tier, status) where status is one
 # of HAVE / GAP / SPEC.  We accept either a real ``AuthorityGrounding`` object

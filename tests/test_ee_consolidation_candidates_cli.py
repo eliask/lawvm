@@ -10,8 +10,6 @@ the real replay path. They cover:
 * the tool payload's `--tier` / `--top` filtering and `--json` round-trip;
 * determinism of the run-level JSON projection.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Optional, cast
 
@@ -25,7 +23,6 @@ from lawvm.estonia.consolidation_error_candidates import (
 from lawvm.estonia.residual_inventory import EEResidualBucket, EEResidualRecord
 from lawvm.estonia.residual_reporting import EEResidualSummary
 from lawvm.tools.cli import _build_parser as build_parser
-
 
 # ---------------------------------------------------------------------------
 # Lightweight fakes (no archive, no replay) — mirror the per-pair module tests

@@ -16,8 +16,6 @@ Design discipline (AGENTS.md):
 Phase: Phase 3 (Parse) + Phase 4 (Extract).
 Jurisdiction: Finland.
 """
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -57,7 +55,6 @@ _EID_SEC_RE = re.compile(r"sec_(\d{1,6}[a-z]?)(?:v\d{1,10})?(?:__|$)", re.IGNORE
 # ---------------------------------------------------------------------------
 # Extraction result type (AGENTS.md §1.8 — no silent lane disappearance)
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True, slots=True)
 class SectionTextExtractionDiagnostic:

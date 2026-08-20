@@ -17,8 +17,6 @@ apply seam's richer invariant and recovery codes instead of collapsing them to
 one generic failure.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections import OrderedDict
@@ -47,7 +45,6 @@ from lawvm.substrate.canonical_json import (
     semantic_hash,
 )
 from lawvm.core.state_head import StateHeadCache
-
 
 OPERATION_IDENTITY_SCHEMA = "lawvm.operation_identity.observation.v1"
 OUTCOME_SCHEMA = "lawvm.operation_outcome.observation.v1"

@@ -26,13 +26,10 @@ base as PDF-sourced (a lower-authority provenance) without changing its replay
 shape.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
-
 
 UK_PDF_BASE_PROVENANCE_OVERRIDE_RULE_ID = (
     "uk_pdf_replay_base.provenance_override_rejected"

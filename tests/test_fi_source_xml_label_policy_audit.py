@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from lawvm.finland.helpers import _normalize_source_part_num, _normalize_source_section_num
 from lawvm.finland.source_xml_label_policy_audit import (
     audit_source_xml_label_policies,
     summarize_label_policy_rows,
 )
-
 
 def test_source_section_num_normalizer_preserves_leading_sign_labels() -> None:
     assert _normalize_source_section_num("§ 1.") == "1"

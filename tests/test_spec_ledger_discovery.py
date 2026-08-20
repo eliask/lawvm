@@ -5,8 +5,6 @@ rule id is emitted (file:line), so a future refactor cannot regress the diagnost
 to a bare id list.  Uses a synthetic package directory with a known rule-id literal so
 the test does not depend on any jurisdiction's real source.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.tools.spec_ledger_discovery import (
@@ -14,7 +12,6 @@ from lawvm.tools.spec_ledger_discovery import (
     format_uncataloged,
     locate_rule_ids,
 )
-
 
 def _make_pkg(tmp_path: Path) -> Path:
     pkg = tmp_path / "jx_legislation"

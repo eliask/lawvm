@@ -11,8 +11,6 @@ narrowed to the container family) so the tests exercise the recognizer + emitter
 end-to-end without depending on the shared slice-1 section driver.
 """
 
-from __future__ import annotations
-
 from typing import Optional
 
 import pytest
@@ -34,7 +32,6 @@ from lawvm.finland.johtolause.surface_model import (
     VerbKind,
 )
 from lawvm.finland.source_verb import SourceVerb
-
 
 class _OutOfScope(Exception):
     """The local test driver declines a non-container clause (fail-loud)."""

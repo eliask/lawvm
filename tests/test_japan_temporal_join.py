@@ -1,7 +1,5 @@
 """Dependent-work temporal join regressions for the Japan frontend."""
 
-from __future__ import annotations
-
 from datetime import date
 
 from lawvm.japan.amendment_ast import JPSourceSpan
@@ -15,7 +13,6 @@ from lawvm.japan.temporal_join import (
     JPTemporalDependencyEdge,
     join_japan_temporal_dependency,
 )
-
 
 def _assessment(
     revision_id: str,

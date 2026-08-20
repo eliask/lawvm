@@ -16,8 +16,6 @@ driver's job, deferred to integration, exactly as for the other entangled
 families.
 """
 
-from __future__ import annotations
-
 from dataclasses import asdict
 from typing import Any, Optional
 
@@ -36,7 +34,6 @@ from lawvm.finland.johtolause.grammar.tail import (
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 from lawvm.finland.johtolause.surface_model import SurfaceNode, SurfaceWitness
-
 
 def _canon(node: SurfaceNode) -> Any:
     return _jsonify(asdict(node))

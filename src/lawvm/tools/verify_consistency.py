@@ -19,8 +19,6 @@ Arguments:
     --cache-dir    Directory to cache fetched XMLs (default: .tmp/estonia/)
     --verbose      Show per-provision details for all divergences
 """
-from __future__ import annotations
-
 import json
 import subprocess
 import sys
@@ -37,7 +35,6 @@ if TYPE_CHECKING:
 
 _DEFAULT_CACHE_DIR = Path(".tmp/estonia")
 _RT_URL = "https://www.riigiteataja.ee/akt/{gid}.xml"
-
 
 def _address_str(address: object) -> str:
     path = getattr(address, "path", ())

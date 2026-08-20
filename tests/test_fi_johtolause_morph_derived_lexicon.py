@@ -8,8 +8,6 @@ surface, and so the derivation never accidentally introduces a new surface that
 would change tokenization behaviour.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.lexicon import (
     _DERIVED_STRUCTURAL_HEADS,
     _DERIVED_STRUCTURAL_SURFACES,
@@ -28,7 +26,6 @@ _HISTORICAL_CORE_FORMS: dict[str, tuple[tuple[str, str], ...]] = {
     "momentti": (("momentti", "NOM"), ("momentin", "GEN"), ("momenttiin", "ILL")),
     "kohta": (("kohta", "NOM"), ("kohdan", "GEN"), ("kohtaan", "ILL")),
 }
-
 
 def test_derived_heads_are_closed_known_heads() -> None:
     """Every derived structural lemma is a closed M1 head (never guessed)."""

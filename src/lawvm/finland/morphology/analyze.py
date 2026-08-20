@@ -74,8 +74,6 @@ ADMISSIBILITY (Pro D6, conceptual roles):
       becomes attested) is a LATER step, deliberately NOT built here.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
@@ -104,7 +102,6 @@ _MORPH_CLASSES: tuple[str, ...] = tuple(_CLASS_BUILDERS)
 # discards combinations that do not reproduce the surface).
 _GRADATION_OPTIONS: tuple[bool, ...] = (False, True)
 _SINGLE_K_OPTIONS: tuple[str | None, ...] = (None, "zero", "v", "j")
-
 
 @dataclass(frozen=True, slots=True)
 class MorphAnalysis:

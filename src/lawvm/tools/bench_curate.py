@@ -9,8 +9,6 @@ Buckets:
 The main benchmark should measure only `core`. Other buckets stay as audit
 artifacts rather than polluting the score with incomparable statutes.
 """
-from __future__ import annotations
-
 import csv
 import json
 from pathlib import Path
@@ -26,7 +24,6 @@ from lawvm.core.source_completeness import (
     source_completeness_has_oracle_suspect_family,
     source_completeness_has_pending_family,
 )
-
 
 _DEFAULT_SUSPECT_MODE = "cache-only"
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from dataclasses import replace
 from typing import Any
@@ -11,7 +9,6 @@ from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
 from lawvm.uk_legislation.heading_facets import _is_heading_only_ref
 from lawvm.uk_legislation.replay_text import _compact_normalized_text
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 UK_SCHEDULE_LIST_ENTRY_INSERT_RULE_ID = "uk_effect_schedule_list_entry_insert"
 UK_NON_SCHEDULE_LIST_ENTRY_INSERT_RULE_ID = "uk_effect_non_schedule_list_entry_insert"

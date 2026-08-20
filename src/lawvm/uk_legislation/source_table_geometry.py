@@ -1,14 +1,11 @@
 """Typed validation of geometry attributes on source-owned UK tables."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 
 from lxml import etree as ET
 
 from lawvm.uk_legislation.xml_helpers import _tag
-
 
 _TABLE_CELL_TAGS = frozenset({"td", "th", "entry"})
 _TABLE_GEOMETRY_ATTRIBUTES = ("rowspan", "morerows", "colspan")

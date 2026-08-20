@@ -40,8 +40,6 @@ This is a pure addition: it imports the corpus + parser lazily, changes no
 parsing behavior, and is the accounting ledger over the swap boundary.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -75,7 +73,6 @@ CENSUS_ACCOUNTING_BUCKETS: tuple[str, ...] = (
     "genuine_delta_unclassified",
     "genuine_delta_adjudicated_fix",
 )
-
 
 @dataclass(frozen=True, slots=True)
 class CensusResidual:

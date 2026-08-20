@@ -1,6 +1,4 @@
 """Future-repeal pre-scan for uncovered body recovery."""
-from __future__ import annotations
-
 import re
 import datetime as dt
 from dataclasses import dataclass, field
@@ -32,7 +30,6 @@ PreScanRepealDiagnosticReason = Literal[
     "prescan_parse_error",
     "vts_extraction_error",
 ]
-
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)

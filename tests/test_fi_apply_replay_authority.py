@@ -16,8 +16,6 @@ pin the consistency assessment precisely:
    ``NO_WRITE_OBSERVED`` (NOT trivially consistent) — the backwards case §1.5.
 """
 
-from __future__ import annotations
-
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_replay_authorization import (
@@ -25,7 +23,6 @@ from lawvm.finland.apply_replay_authorization import (
     _receipt_boundary_authorized,
     assess_apply_outcome_consistency,
 )
-
 
 # ---------------------------------------------------------------------------
 # helpers

@@ -1,6 +1,4 @@
 """Audit channel wiring tests."""
-from __future__ import annotations
-
 from lawvm.tools.audit_channels import (
     AuditChannelWorkerFailure,
     _compile_with_warnings_worker,
@@ -10,7 +8,6 @@ from lawvm.tools.audit_channels import (
 )
 from lawvm.tools.fi_adjudication_audit import compile_one_statute
 from lawvm.tools.fi_invariant_audit import audit_one_statute, classify_violation
-
 
 def test_invariants_channel_spec_worker_callable() -> None:
     spec = invariants_channel_spec()

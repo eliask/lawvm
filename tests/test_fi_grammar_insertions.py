@@ -13,8 +13,6 @@ variants that carry a TRAILING provenance / citation span and the reinstatement
 preamble the old parser threads before ``uusi``.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.corpus_store import get_corpus_store
@@ -37,7 +35,6 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
     VerbKind,
 )
-
 
 def _as_insertion(node: SurfaceNode) -> SurfaceInsertion:
     assert isinstance(node, SurfaceInsertion)

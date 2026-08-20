@@ -51,8 +51,6 @@ Design contract:
     language versions later (same ``num/year`` / CELEX grammar, a different
     ``InvariantSpec``) without touching this core.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime
 import unicodedata
@@ -86,7 +84,6 @@ ALL_KINDS = (KIND_CITATION, KIND_DECIMAL, KIND_INTEGER, KIND_SYMBOL, KIND_DATE)
 # and typesetting legitimately move commas, periods, and parentheses.
 _PROTECTED_SYMBOLS = frozenset("±≤≥≈≠×÷∑√∞%€$£¥")
 _FORMULA_NEIGHBOURS = frozenset("=<>≤≥≈≠+−-*/×÷±()[]{}")
-
 
 # ---------------------------------------------------------------------------
 # Extractors (module-scope compiled constants; each passes the regex safety gate)

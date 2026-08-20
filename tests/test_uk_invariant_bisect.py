@@ -10,8 +10,6 @@ Integration tests (require data/uk_legislation.farchive):
     rules; the first bad amendment is identified and its violations are listed
   - after/before window bounds are respected (count < total_in_chain)
 """
-from __future__ import annotations
-
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -37,7 +35,6 @@ _BUNDLE_REQUIRED_KEYS = {
     "first_bad_violations",
     "steps",
 }
-
 
 @lru_cache(maxsize=8)
 def _build_real_bundle(

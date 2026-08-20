@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -17,7 +15,6 @@ from lawvm.switzerland.fixture_manifest import (
 )
 from lawvm.switzerland.sources import CHLanguage
 from tests._switzerland_test_support import archive_has_fixture_artifacts
-
 
 _FIXTURE = Path(
     "jurisdictions/switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json"

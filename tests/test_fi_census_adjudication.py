@@ -6,8 +6,6 @@ regression (a dropped/relabelled OLD node, or a non-source-witnessed addition)
 STAYS unclassified — the fail-loud invariant.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.census_adjudication import (
     is_old_exact_duplicate_only_delta,
     is_provenance_only_delta,
@@ -24,7 +22,6 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
     VerbKind,
 )
-
 
 def _ref(label, *, kind=TargetKind.SECTION, chapter="", sub=None, rule="fi.section_ref",
          span=(0, 2)):

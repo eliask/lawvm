@@ -34,8 +34,6 @@ Determinism: candidates are emitted in a stable total order so the producer can
 be run twice with an empty diff.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 
@@ -62,7 +60,6 @@ CONSOLIDATION_SIDE_ERROR_BUCKETS: frozenset[str] = frozenset(
 UNADJUDICATED_TRIAGE_BUCKET = "unadjudicated_needs_review"
 
 _EVIDENCE_SNIPPET_CHARS = 200
-
 
 @dataclass(frozen=True, slots=True)
 class ConsolidationErrorEvidence:

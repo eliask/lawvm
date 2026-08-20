@@ -1,7 +1,5 @@
 """Production-path audit for Sweden's three second-frontend seams."""
 
-from __future__ import annotations
-
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 from lawvm.substrate.source import Availability
@@ -24,7 +22,6 @@ from lawvm.sweden.source_history_adapter import (
     check_se_source_history_account,
     qualify_se_source_history,
 )
-
 
 def _bundle() -> SESourceBundle:
     payload: dict[str, JsonValue] = {

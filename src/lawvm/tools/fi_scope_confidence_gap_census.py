@@ -54,8 +54,6 @@ bounded worker pool (the default remains the small sequential probe)::
         --out /tmp/scope_gap_census.full.json
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import multiprocessing as mp
@@ -88,7 +86,6 @@ DEFAULT_SAMPLE_STATUTES: tuple[str, ...] = ("1990/1295", "2009/953", "2015/1480"
 # How many recurrence shapes the census surfaces (sol §C: "top-20 recurrence
 # shapes").
 TOP_SHAPE_LIMIT = 20
-
 
 def _scope_census_worker_context() -> BaseContext | None:
     """Use inherited workers where available instead of Python 3.14 forkserver.

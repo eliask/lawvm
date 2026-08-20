@@ -8,8 +8,6 @@ missing, but materializes a temporary ``ProvisionVersion`` when the compiled op,
 window bounds, and deferred occupant agree exactly.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -32,7 +30,6 @@ from lawvm.tools.timeline_integrity import (
     break_governs_as_of,
     timeline_breaks_from_findings,
 )
-
 
 def _timeline() -> dict[LegalAddress, ProvisionTimeline]:
     address = LegalAddress(path=(("chapter", "1"), ("section", "1")))

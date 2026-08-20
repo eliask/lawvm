@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 import types
 
@@ -10,7 +8,6 @@ from lawvm.graph_build import build_corpus_graph, build_corpus_graph_sync
 from lawvm.contracts import ProcessingStatus
 from lawvm.core.ir import LegalAddress, OperationSource, ProvisionTimeline, ProvisionVersion, ScopePredicate, IRNode
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def test_build_corpus_graph_exposes_partial_failure_ledger(monkeypatch) -> None:
     async def fake_build_statute_graph_fi(sid: str):

@@ -12,14 +12,11 @@ boundaries where a piece has an empty tail so neighbouring tokens would merge if
 the join lost its separator space).
 """
 
-from __future__ import annotations
-
 import random
 
 from lxml import etree
 
 import lawvm.new_zealand.source_tree as st
-
 
 # --- Reference implementation: the historical full-raw-concat + one normalize. --
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.core.phase_result import Finding
 from lawvm.tools.invariant_harvest import (
     InvariantHarvestRecord,
@@ -9,7 +7,6 @@ from lawvm.tools.invariant_harvest import (
     records_to_audit_rows,
     records_to_self_consistency_rows,
 )
-
 
 def test_classify_violation_mixed_hierarchy() -> None:
     vtype, path, detail = classify_violation(

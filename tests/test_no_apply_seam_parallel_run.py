@@ -26,8 +26,6 @@ multiset is pinned. A future edit to the NO materializer or the seam that
 perturbs the materialized IR or the adjudications breaks this gate loudly — the
 grounding-neutral contract (AGENTS.md §0).
 """
-from __future__ import annotations
-
 from lawvm.core.apply_seam import (
     ApplyProfile,
     CoverageDelta,
@@ -52,7 +50,6 @@ from lawvm.norway.grafter import (
     apply_no_ops_conserved,
     no_replay_write_receipts,
 )
-
 
 # ── op + statute builders (mirror the NO production op shape) ─────────────────
 

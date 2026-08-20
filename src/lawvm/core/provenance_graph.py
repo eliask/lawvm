@@ -14,8 +14,6 @@ API tier
 Core provenance substrate.  This is Step 1 of the v3 provenance graph
 transition.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from copy import deepcopy
@@ -26,7 +24,6 @@ from typing import Any, Literal, Self, SupportsIndex, cast
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict
-
 
 # ---------------------------------------------------------------------------
 # JSON-compatible leaf type alias (for type hints only)

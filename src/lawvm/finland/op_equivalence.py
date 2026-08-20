@@ -11,8 +11,6 @@ This module re-exports the full public API unchanged, and additionally the priva
 (:data:`~lawvm.core.op_equivalence.DEFAULT_FOLD_PROFILE`) reproduces the exact historical
 Finnish behaviour, so ``text_equivalence(a, b)`` here is byte-identical to before.
 """
-from __future__ import annotations
-
 from lawvm.core.op_equivalence import *  # noqa: F401,F403  (re-export the public fold API)
 from lawvm.core.op_equivalence import (  # noqa: F401  explicit names (incl. non-public helper)
     NON_MASKING_FOLDS,

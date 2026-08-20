@@ -14,8 +14,6 @@ exist; the hand-authored pair is the equivalence oracle, and a real-corpus smoke
 test asserts the structural invariants over live archived HTML blobs.
 """
 
-from __future__ import annotations
-
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -38,7 +36,6 @@ from lawvm.new_zealand.source_tree import (
     parse_nz_source_document,
     parse_nz_source_document_by_format,
 )
-
 
 # One Act, two manifestations. The XML is the PCO source vocabulary; the HTML is
 # the legislation.govt.nz rendition template (structural ``class`` tokens,

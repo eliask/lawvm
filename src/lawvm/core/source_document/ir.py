@@ -18,8 +18,6 @@ pdfplumber-vs-model dichotomy is false: both are noisy inputs to adjudication.
 Discipline (AGENTS.md §1.9): typed frozen carrier; tuple children, never list;
 no ``Any`` at this waist (``attrs`` is a closed ``Mapping[str, str]``).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import override
@@ -27,7 +25,6 @@ from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_document.anchors import SourceAnchor
-
 
 class AssuranceTier(Enum):
     """Producer-neutral assurance of an extracted node — a property of ADJUDICATION.

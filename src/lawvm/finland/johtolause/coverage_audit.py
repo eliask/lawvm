@@ -21,8 +21,6 @@ later step; first the instrument is validated and run corpus-wide to size the
 silent-drop tail.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Iterable
 
@@ -74,7 +72,6 @@ _GLUE_CATS: frozenset[str] = frozenset(
 # Cats that are acceptable as trailing residue (sentinels) — END sentinel
 # ``seuraavasti:`` and citation/provenance/reinstatement spans.
 _ACCEPTABLE_TRAILING: frozenset[str] = SKIP_CATS
-
 
 @dataclass(frozen=True)
 class UnconsumedSpan:

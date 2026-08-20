@@ -6,8 +6,6 @@ which attestations are still missing. They do not authorize legal-state
 mutation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, cast
 from collections.abc import Iterable, Mapping
@@ -26,7 +24,6 @@ from lawvm.core.projection_rows import (
 from lawvm.core.source_witness import SourceWitness
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import JsonValue
-
 
 _SOURCE_BUNDLE_REQUIRED_PROOFS: tuple[str, ...] = (
     "phase_local_replay_authorization",

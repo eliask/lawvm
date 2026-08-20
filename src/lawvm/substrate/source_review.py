@@ -6,8 +6,6 @@ review proposition over those exact objects.  A positive conclusion is never
 an execution or mutation permit.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
@@ -20,7 +18,6 @@ from lawvm.substrate.source_history import (
     SourceHistoryResidual,
     SourceResidualCode,
 )
-
 
 _HASH_PREFIX = "sha256:"
 _HASH_LENGTH = len(_HASH_PREFIX) + 64

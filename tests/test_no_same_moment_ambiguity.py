@@ -11,8 +11,6 @@ the winner.
 Guard-liveness (AGENTS.md §2.9): drives synthesized conflicting ops through the
 FULL ``apply_no_ops`` production lane, not just the detector unit.
 """
-from __future__ import annotations
-
 from lawvm.core.cross_act_same_moment import (
     SameMomentPrecedenceClaim,
     SAME_MOMENT_PRECEDENCE_CLAIM_KIND,
@@ -33,7 +31,6 @@ from lawvm.replay_adjudication import CompileAdjudication
 NO_SAME_MOMENT_AMBIGUITY_RULE_ID = (
     "no_same_moment_cross_act_incompatible_payload_ambiguous"
 )
-
 
 def _statute_with_section(label: str = "5", text: str = "Original text") -> IRStatute:
     return IRStatute(

@@ -26,8 +26,6 @@ EE diverges from SE in two load-bearing ways exercised here:
     input order. An out-of-input-order op set is included to confirm the kernel
     re-sorts to sequence order without changing the findings SET.
 """
-from __future__ import annotations
-
 from lawvm.core.cross_act_same_moment import (
     detect_cross_act_same_moment_conflicts,
 )
@@ -48,7 +46,6 @@ from lawvm.estonia.ordering import (
     ee_same_moment_payloads_incompatible,
 )
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 # ── op / statute builders (mirror the EE production op shape) ────────────────
 

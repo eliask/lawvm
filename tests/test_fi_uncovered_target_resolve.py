@@ -3,8 +3,6 @@
 The resolver is pure, so it is tested against a tiny fake state — no corpus,
 no full ReplayState. Each test pins one resolution rule / invariant.
 """
-from __future__ import annotations
-
 from typing import Optional, Set
 
 import pytest
@@ -20,7 +18,6 @@ from lawvm.finland.uncovered_target_resolve import (
     resolve_insert_chapter,
     resolve_target,
 )
-
 
 class FakeOp:
     """Minimal typed operation for the family-base-repeal check."""

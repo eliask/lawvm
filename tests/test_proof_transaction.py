@@ -1,7 +1,5 @@
 """Guard-liveness and parity tests for the shadow P3 transaction workspace."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -22,7 +20,6 @@ from lawvm.core.proof_transaction import (
     check_frozen_tree_transaction,
 )
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def _root() -> IRNode:
     return IRNode(

@@ -1,7 +1,5 @@
 """Reusable invariant profiles for replay/product surfaces."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 from collections.abc import Sequence
@@ -54,7 +52,6 @@ _VALID_TRANSITION_DETECTORS = frozenset(ReplayTransitionDetectorName.__args__)
 _VALID_TIMELINE_INVARIANTS = frozenset(TimelineInvariantFamily.__args__)
 _VALID_WARNING_FAMILIES = frozenset(ReplayWarningFamily.__args__)
 _VALID_LOCAL_POLICY_MODES = frozenset(LocalPolicyMode.__args__)
-
 
 @dataclass(frozen=True, slots=True)
 class TreeInvariantProfile:

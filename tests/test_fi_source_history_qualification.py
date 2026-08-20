@@ -1,7 +1,5 @@
 """Production-path qualification for FI source-history/currentness ownership."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import cast
 
@@ -17,7 +15,6 @@ from lawvm.finland.source_history_qualification import (
     qualify_fi_replay_source_history,
 )
 from lawvm.finland.statute import ReplayResult
-
 
 def test_source_history_adapter_rejects_lookalike_without_deriving_authority() -> None:
     with pytest.raises(FiReplaySourceHistoryQualificationError):

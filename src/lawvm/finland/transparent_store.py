@@ -36,7 +36,6 @@ Or via factory:
     LAWVM_CORPUS_STORE=transparent uv run lawvm diff 2002/738
 """
 
-from __future__ import annotations
 from typing import override
 
 import hashlib
@@ -145,7 +144,6 @@ _PIT_DIR_ENTRY_RE = re.compile(r'\bfin@(\d{8})\b')
 _FINLEX_SOURCE_LOCATOR_RE = re.compile(
     r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$"
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

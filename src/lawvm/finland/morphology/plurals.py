@@ -40,15 +40,12 @@ oikeuksia) that is NOT derivable from ``-Ude-`` --- is returned as
 ``unsupported`` so generation fails loud rather than emitting a wrong form.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 
 from .stems import Stems
 
 _VOWELS = frozenset("aeiouyäö")
 _FIRST_SYLLABLE_A_TO_O = frozenset("aei")  # 2-syll -a -> -o when 1st vowel here
-
 
 @dataclass(frozen=True, slots=True)
 class PluralStem:

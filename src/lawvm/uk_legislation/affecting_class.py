@@ -15,10 +15,7 @@ same fix shape landed twice (the literal ``_UK_AFFECTING_CLASS_SLUG_MAP.get(cls,
 cls.lower())`` is identical at both sites), so it is crystallised here before a
 third site appears.
 """
-from __future__ import annotations
-
 import re
-
 
 # Maps an effects-feed AffectingClass to its legislation.gov.uk document-type slug.
 # Necessarily incomplete: legislation.gov.uk has many types, so the effect

@@ -33,7 +33,6 @@ Run:
     cd LawVM && uv run pytest tests/test_fi_session_regressions_2026_04.py -v
 """
 
-from __future__ import annotations
 from lawvm.core.canonical_intent import Relabel
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.recovery_kind import RecoveryKind
@@ -71,7 +70,6 @@ from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.restructure_plan import resolved_op_is_owned_by_restructure_plan as _resolved_op_is_owned_by_restructure_plan
 from tests.corpus_pin_helpers import pinned_replay
-
 
 def _target_unit_kind(op: AmendmentOp) -> TargetUnitKind:
     return cast(TargetUnitKind, op.target_selector.relative_path[0].kind)

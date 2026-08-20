@@ -8,13 +8,10 @@ Provides:
 Extracted from refs_query, actors_query, pools_query, fi_proposals_query to
 avoid duplication (AGENTS.md §1.9).
 """
-from __future__ import annotations
-
 import json
 import sys
 from pathlib import Path
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Type coercion

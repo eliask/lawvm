@@ -12,8 +12,6 @@ re-scanning rendered prose.  A missing incumbent witness is a typed residual,
 not an invitation to recover semantics from raw text after the typed waist.
 """
 
-from __future__ import annotations
-
 import hashlib
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace as dataclass_replace
@@ -74,7 +72,6 @@ from lawvm.us_federal.nonpositive import (
     parse_usc_note_cite,
     resolve_nonpositive_target,
 )
-
 
 CLAUSE_AST_SHADOW_CONVERSION_RULE_ID = "us_clause_ast_shadow_conversion"
 CLAUSE_AST_SOURCE_SPAN_RULE_ID = "us_clause_ast_source_span_unavailable"

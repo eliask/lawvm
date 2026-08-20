@@ -1,5 +1,4 @@
 """UK archive source-surface availability classification."""
-from __future__ import annotations
 from typing import override
 
 from collections.abc import Callable
@@ -93,7 +92,6 @@ UK_AFFECTING_ACT_XML_SOURCE_RULE_IDS = frozenset(
         "uk_affecting_act_schedule_part_standalone_split_rejected",
     }
 )
-
 
 class UKSourceStatus(StrEnum):
     ABSENT = "absent"

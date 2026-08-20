@@ -1,14 +1,11 @@
 """Importable amendment-formula census entry point for Poland."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.amendment_census import PLAmendmentCensusReport, census_poland_amendments_farchive
-
 
 def write_amendment_census(report: PLAmendmentCensusReport, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)

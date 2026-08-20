@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -35,7 +33,6 @@ from lawvm.finland.replay_request import (
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
 from lawvm.finland.statute import FiReplayRunAccount
 from tests.corpus_pin_helpers import replay_xml_for_test
-
 
 def test_replay_result_retains_exact_source_read_accounts() -> None:
     """The returned replay owner keeps each validated acquisition account."""

@@ -1,6 +1,4 @@
 """Jurisdiction adapter registry for transition-graph exports."""
-from __future__ import annotations
-
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -17,7 +15,6 @@ from lawvm.tools.transition_graph_profile import (
 TransitionGraphReplayRunner = Callable[..., Any]
 TransitionGraphTreeMaterializer = Callable[[Any, str], Any]
 TransitionGraphTaskCleanup = Callable[[], None]
-
 
 @dataclass(frozen=True, slots=True)
 class TransitionGraphJurisdictionAdapter:

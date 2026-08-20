@@ -5,8 +5,6 @@ executor. It records existing replay findings; it does not repair or mutate the
 tree.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import NamedTuple, Protocol, cast
 
@@ -42,7 +40,6 @@ from lawvm.uk_legislation.replay_target_lookup import (
     _uk_node_in_target_root,
     uk_target_lookup_root,
 )
-
 
 class _InvariantTargetRoot(NamedTuple):
     root_name: str

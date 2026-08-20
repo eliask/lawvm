@@ -20,8 +20,6 @@ robust to the representational differences between the two grammars (the lens
 splits a dated commencement into a dateless COMMENCEMENT row + a FIXED_DATE row;
 the forest carries the date on the commencement clause).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.legal_surface_graph import SurfaceGraphSubject
@@ -45,7 +43,6 @@ _SUBJECT = SurfaceGraphSubject(
     source_bundle_hash="",
     language="fi",
 )
-
 
 def _forest_for(body: str, statute_id: str):
     return assemble_source_syntax_graph(

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import io
 import json
@@ -8,7 +6,6 @@ import re
 import subprocess
 import tarfile
 from pathlib import Path
-
 
 _MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 _DEVELOPER_LOCAL_PATH_RE = re.compile(

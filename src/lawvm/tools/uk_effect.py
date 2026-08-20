@@ -4,8 +4,6 @@ Archive-backed only. Shows the effect metadata, the extracted affecting-act
 source node, and the compiled operations for one effect_id.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import sys
@@ -40,7 +38,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 _LEG_BASE = "https://www.legislation.gov.uk"
 _DEFAULT_APPLICABILITY_MODE = "effective_date_plus_feed_applied"
-
 
 class _EIDPresence(NamedTuple):
     eid: str

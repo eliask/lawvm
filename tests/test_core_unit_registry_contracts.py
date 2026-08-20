@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -13,7 +11,6 @@ from lawvm.core.unit_registry import (
     UnitSpec,
     validate_intent_target,
 )
-
 
 def _addr(*path_pairs: tuple[str, str], special: FacetKind | None = None) -> LegalAddress:
     return LegalAddress(path=tuple(path_pairs), special=special)

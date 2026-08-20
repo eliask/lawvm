@@ -17,8 +17,6 @@ No stored status fields on assertions.
 
 AGENTS.md §1.10: no broad try/except in non-test code.
 """
-from __future__ import annotations
-
 import json
 import sys
 from collections.abc import Callable
@@ -58,7 +56,6 @@ from lawvm.core.provenance_graph_storage import (
 
 _DEFAULT_GRAPH_ROOT = "data/fi/v1/provenance_graph"
 _MISSING_ARG = object()
-
 
 def _arg_value(args: object, name: str, *, default: object = _MISSING_ARG) -> object:
     value = getattr(args, name, _MISSING_ARG)

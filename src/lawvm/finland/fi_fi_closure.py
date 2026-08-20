@@ -6,8 +6,6 @@ can be closed as a residual while an unsupported or unclassified row remains a
 blocking diagnostic.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections import Counter
 import json
@@ -17,7 +15,6 @@ from collections.abc import Iterable
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.finland.fi_fi_attribution import FiFiCause, FiFiCorpusLedger
 from lawvm.finland.fi_fi_dossiers import FiFiDossier, qualify_fi_fi_dossiers
-
 
 FI_FI_CLOSURE_RULE_ID = "fi.fi.closure_gate.v1"
 

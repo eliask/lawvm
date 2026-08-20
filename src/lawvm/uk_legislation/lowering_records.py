@@ -1,6 +1,4 @@
 """UK lowering-phase diagnostic record builders."""
-from __future__ import annotations
-
 from lxml import etree as ET
 import re
 from typing import Any, assert_never
@@ -40,7 +38,6 @@ from lawvm.uk_legislation.source_adjudication import classify_uk_manual_compile_
 from lawvm.uk_legislation.source_payload_helpers import (
     UK_FLAT_P1PARA_SCHEDULE_PARAGRAPH_INSERT_RULE_ID,
 )
-
 
 def _extracted_tag(extracted_el: ET._Element | None) -> str:
     if extracted_el is None:

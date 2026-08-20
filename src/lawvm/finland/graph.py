@@ -23,13 +23,10 @@ Entry points used by tools/build.py:
     delegation_edge_adapter.extract_delegations_canonical  (default lightweight
         _worker_fn delegation source — same canonical source as above)
 """
-from __future__ import annotations
-
 import re
 
 from lawvm.core.graph import CitationEdgeLike, DelegationEdgeLike, StatuteGraph
 from lawvm.core.named_swallow import log_emitter, named_swallow
-
 
 async def build_statute_graph_fi(sid: str) -> StatuteGraph:
     """Build a StatuteGraph for one Finnish statute, including provision timelines.

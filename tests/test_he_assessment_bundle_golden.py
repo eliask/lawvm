@@ -1,6 +1,4 @@
 '\nThis module hand-builds a SMALL, SYNTHETIC HE-style op universe (NO real HE text — real HE is\n#25, so the golden raises no provenance question) that exercises EVERY disposition + coverage\n\nThe synthetic universe (one bundle) covers the six required cases:\n\n  * ``unit:5``  — a byte-IDENTICAL independent match           → **reference_exact** (the ACCEPTED cell);\n  * ``unit:7``  — a matched PAYLOAD-DIFF                        → Unresolved(content_difference);\n  * ``unit:9``  — a SOURCE-ONLY op                             → Unresolved(witness_disagreement);\n  * ``unit:11`` — a REFERENCE-ONLY op                          → Unresolved(census_incomplete);\n  * ``unit:13`` — a DUPLICATE/ambiguous source locus (poisoned)→ Unresolved(ownership_conflict) ×2;\n  * ``enumeration:reference`` — a BLOCKING incomplete reference lane → Unresolved(census_incomplete).\n\nTHE EXACT REGISTERED LINEAGE CLASS STRINGS (so cross-validation is deterministic):\n\n  * SOURCE (candidate) ENGINE_LINEAGE: ``engine:pdfium_text_layer`` + ``engine:clause_parser_lowerer``\n  * REFERENCE            ENGINE_LINEAGE: ``engine:lxml_libxml2_xml_parse`` + ``engine:akn_lowerer``\n\nBoth sets are non-empty and DISJOINT, so the sole matched byte-identical cell mints a real\nlineage-independent ``ReferenceExact``; both claim values are carried and byte-equal, the spec is\nSTRICT (empty materiality scope), and the cited comparator carries an EMPTY fired-difference\nreceipt — the only reliance-grade case. The exact-only ``view_requirements`` names exactly the\none ``reference_exact`` cell, so a hardened validator ACCEPTS + SEALS that cell and REFUSES every\nnegative.\n'
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -35,7 +33,6 @@ _POLICY_ID = "lawvm.policy.he_reference_exact_view/v1"
 # identity of ``_BODY_MATCH``; the payload-diff cell contrasts it with ``_BODY_OTHER``.
 _BODY_MATCH = "SYNTHETIC SECTION FIVE BODY exact match across both independent lanes."
 _BODY_OTHER = "SYNTHETIC SECTION SEVEN BODY differing between the two lanes here."
-
 
 def _content_ref(prefix: str, marker: str) -> str:
     """A synthetic CONTENT-ADDRESSED source-package ref (a sha256 over a deterministic marker)."""

@@ -20,15 +20,12 @@ structural-payload parser path (``_parse_structural_payload_element``) that
 effect lowering uses; the corpus regression is
 ``test_uk_misses.py::test_uk_misses_ukpga_1990_8_section_322b_no_duplicate_label``.
 """
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.uk_legislation.uk_grafter import _LEG_NS
 from lawvm.uk_legislation.effect_payload_normalization import (
     _parse_structural_payload_element,
 )
-
 
 def _build_payload_xml() -> str:
     """Build just the inserted-section P1 payload (matches actual_el shape)."""

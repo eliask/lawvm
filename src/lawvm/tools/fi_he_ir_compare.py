@@ -67,8 +67,6 @@ deliberately reusable toward the FULL-HE-structure goal (extracting every sectio
 general + detailed perustelut AND the lakiehdotus bill texts — as verified IR); this
 module's deliverable is the narrower proposed-EFFECT op equivalence.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -198,7 +196,6 @@ _PDF_NO_CLAUSE_RETRYABLE = ("pdf_no_amend_verb", "pdf_amend_verb_unparsed")
 _NON_COMPARED_STATUSES = (
     _BENIGN_NONCOMPARED_STATUSES + _ESCALATION_PENDING_STATUSES + _PATHOLOGY_STATUSES
 )
-
 
 # --------------------------------------------------------------------------- #
 # Typed failures                                                              #

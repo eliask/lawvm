@@ -6,8 +6,6 @@ proven separately at scale). Asserts an inflected name resolves after a
 build -> serialize -> load cycle.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.finland.references.registries.statute_name import (
@@ -20,7 +18,6 @@ from lawvm.finland.references.registries.statute_name import (
     load_statute_name_registry,
     serialize_entries,
 )
-
 
 # A minimal AKN source XML with a docTitle and a FRBRWork dateIssued.
 def _akn_xml(title: str, *, date: str | None) -> bytes:

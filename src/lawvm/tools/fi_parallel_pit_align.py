@@ -16,8 +16,6 @@ counts and typed terminal verdicts only. A PIT pair that diverges is an *observe
 paired-expression divergence to journal*, never a replay mutation. Offline-only
 (determinism firewall). No schema freeze, no shared node IDs, no legal-state change.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -51,7 +49,6 @@ TERMINAL_STATUSES: tuple[str, ...] = (
     "normalization_collision",
     "unreadable",
 )
-
 
 @dataclass(frozen=True, slots=True)
 class PitAlignRow:

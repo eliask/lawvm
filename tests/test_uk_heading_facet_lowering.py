@@ -13,8 +13,6 @@ Negative tests pin the must-stay-manual neighbours: deictic sidenote inserts
 with no quoted heading anchor, and parenthetical "the title of which becomes"
 notes carried inside a body-amendment instruction.
 """
-from __future__ import annotations
-
 from dataclasses import replace
 from lxml import etree as ET
 from pathlib import Path
@@ -48,7 +46,6 @@ from lawvm.uk_legislation.source_context import evict_source_root_caches
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
 
 def _heading_substitute_effect(
     text: str, *, provisions: str, effect_type: str = "substituted"

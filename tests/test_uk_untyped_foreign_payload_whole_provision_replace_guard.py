@@ -26,8 +26,6 @@ AGENTS.md obligations covered:
   §1.5  no payload smuggling
   §15   synthetic unit test + negative tests
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.ir import LegalAddress
@@ -36,7 +34,6 @@ from lawvm.uk_legislation.effect_payload_rejections import (
     reject_untyped_foreign_payload_whole_provision_replace,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 def _effect(effect_type: str = "") -> UKEffectRecord:
     return UKEffectRecord(

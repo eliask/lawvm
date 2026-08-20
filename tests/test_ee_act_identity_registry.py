@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -15,7 +13,6 @@ from lawvm.estonia.grafter import (
     parse_ee_amendment_ops,
 )
 from lawvm.estonia.ee_instruction_waist import read_sentence_target_meta
-
 
 def test_lookup_ee_act_identity_finds_exact_akt_viide_and_alias() -> None:
     by_id = lookup_ee_act_identity(akt_viide="ee/104072013003")

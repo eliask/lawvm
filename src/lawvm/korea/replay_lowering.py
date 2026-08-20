@@ -6,8 +6,6 @@ archive I/O dependency; the replay orchestrator consumes these helpers after
 the parser has emitted typed claims.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import replace
@@ -69,7 +67,6 @@ from lawvm.korea.replay_transport import (
     _replace_quoted_insertion_text,
     _replace_whitespace_variant_text,
 )
-
 
 def _observed_kind_for_ir(kind: KoreanObservedNodeKind) -> IRNodeKind:
     mapping = {

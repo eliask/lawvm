@@ -15,8 +15,6 @@ A negative test confirms the recognizer DECLINES a plain section reference and a
 provenance anaphor (``mainitussa … asetuksessa``) without partial consumption.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -39,7 +37,6 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceBackRef,
     SurfaceSubRef,
 )
-
 
 def _filtered(text: str):
     raw = tokenize(text)

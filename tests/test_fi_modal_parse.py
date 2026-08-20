@@ -10,8 +10,6 @@ The parse is SURFACE-ONLY and ADDITIVE; these tests assert the construction-gram
 contract (closed cue list, kind classification, no silent drop, oracle-comparable
 projection key), NOT any production behaviour change.
 """
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.modal_census import (
     _modal_oracle_keys_for_span,
     _modal_segment_selector,
@@ -33,7 +31,6 @@ from lawvm.finland.legal_surface.modal_parse import (
     parse_modal_sentence,
     projection_modal_keys,
 )
-
 
 # ---------------------------------------------------------------------------
 # IR + total token ownership

@@ -14,8 +14,6 @@ These exercise the TOKEN-ALIGNED behavior of the rewritten recognizer:
 Span re-baselining vs the old regex implementation is EXPECTED and accepted;
 these tests assert the token-aligned spans directly.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import SourceSpanRef
 from lawvm.core.legal_surface_lens import (
     SourceSurfaceBundle,
@@ -33,7 +31,6 @@ from lawvm.finland.references.procedure import (
     recognize_procedure_frames,
     scan_procedure,
 )
-
 
 def _frame_text(text: str, frame) -> str:
     s = frame.source_span.byte_offset

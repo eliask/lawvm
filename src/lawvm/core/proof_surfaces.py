@@ -6,8 +6,6 @@ read model only: it does not authorize replay and does not replace phase-local
 compiler decisions.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Sequence
@@ -23,7 +21,6 @@ from lawvm.core.projection_rows import (
     require_string_key_mapping,
     require_string_tuple,
 )
-
 
 PROOF_SURFACE_ROW_DETAIL_RULE_ID = "proof_surfaces.row_detail_mapping"
 PROOF_SURFACE_SUMMARY_RULE_ID = "proof_surfaces.summary_mapping"

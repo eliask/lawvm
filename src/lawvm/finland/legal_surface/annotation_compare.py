@@ -55,8 +55,6 @@ mention is matched to at most one witness (greedy, lowest byte offset first) and
 vice versa; the leftover on each side is the one-sided bucket. Deterministic:
 both sides are sorted by (byte_offset, node_id) before pairing.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping
 
@@ -77,7 +75,6 @@ COMPARISON_STATUSES: frozenset[str] = frozenset(
         "both_present_noncomparable",
     }
 )
-
 
 @dataclass(frozen=True, slots=True)
 class _SpanNode:

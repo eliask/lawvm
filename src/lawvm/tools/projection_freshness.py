@@ -21,8 +21,6 @@ still better than no answer, and the warning makes the staleness visible instead
 of silent. Set ``LAWVM_STRICT_FRESHNESS=1`` to turn the warning into a hard
 error for CI / reproducibility contexts.
 """
-from __future__ import annotations
-
 import os
 import json
 import sys
@@ -30,7 +28,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lawvm.tools.tier2_state import read_state
-
 
 # ---------------------------------------------------------------------------
 # Verdict

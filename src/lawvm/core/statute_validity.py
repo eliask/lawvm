@@ -19,8 +19,6 @@ is in force ON that date); the kernel's existing ``expires`` cutoff is EXCLUSIVE
 ``D >= expires_on`` (equivalently ``D > valid_until``).
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 import json
@@ -64,7 +62,6 @@ FIXED_TERM_WHOLE_STATUTE_RULE_ID = "fixed_term_whole_statute_expiry"
 _QUERY_TYPES = frozenset({"governing", "in_force"})
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BASE_SENTINEL_DATE = "0000-00-00"
-
 
 def _validate_query_type(query_type: str) -> None:
     if not isinstance(query_type, str) or query_type not in _QUERY_TYPES:

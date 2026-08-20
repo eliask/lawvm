@@ -67,8 +67,6 @@ Closed-list discipline (mirrors vague.py §1.11 / actor_modal.py):
     :class:`ProcedureResidual` — self-evidencing (embeds the offending text),
     never a silent drop, never a guess.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import Literal
@@ -87,7 +85,6 @@ from lawvm.finland.references.role_actors import (
 # ---------------------------------------------------------------------------
 # Closed process-kind enum (NORMATIVE)
 # ---------------------------------------------------------------------------
-
 
 class ProcessKind(Enum):
     """The closed vocabulary of procedural process objects.

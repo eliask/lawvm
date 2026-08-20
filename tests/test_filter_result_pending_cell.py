@@ -6,8 +6,6 @@ three-way totality/disjointness identity, the closed-vocabulary validation, and
 the ``PartitionResult`` / ``filter_result_from_parts`` accessor parity.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -21,7 +19,6 @@ from lawvm.core.filter_result import (
     filter_result_from_parts,
 )
 from lawvm.core.stage_result import PartitionResult
-
 
 def test_pending_defaults_empty_back_compat() -> None:
     accepted = "keep-a"

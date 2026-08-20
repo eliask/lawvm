@@ -7,8 +7,6 @@ facts remain represented as optional fields and findings; they are never
 silently converted into an executable operation.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -31,7 +29,6 @@ FEDLEX_LEGICONSO_INFORMATION_SOURCE: Final[str] = (
 )
 FEDLEX_OC_PREFIX: Final[str] = "https://fedlex.data.admin.ch/eli/oc/"
 FEDLEX_CC_PREFIX: Final[str] = "https://fedlex.data.admin.ch/eli/cc/"
-
 
 class CHSourceContractError(ValueError):
     """Malformed or internally inconsistent Swiss source-contract data."""

@@ -10,8 +10,6 @@ sources may be local files or HTTPS URLs; remote archives are streamed into a
 seekable temporary file before iteration.
 """
 
-from __future__ import annotations
-
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, UTC
@@ -47,7 +45,6 @@ _AKN_CONSOL_CORRIGENDUM_PATH_RE = re.compile(
 )
 _CORRIGENDUM_LANG: dict[str, str] = {"sk": "fin", "fs": "swe"}
 _FINLEX_EXPRESSION_CODES = frozenset(("fin", "swe"))
-
 
 def _is_finlex_expression_member(name: str) -> bool:
     """Return whether an AKN member is a Finnish/Svenska expression lane.

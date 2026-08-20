@@ -1,7 +1,5 @@
 """Apply-group snapshot and path-hint replay helpers for Finland."""
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING
@@ -53,7 +51,6 @@ if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
     from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
     from lawvm.finland.source_model import AmendmentSourceModel
-
 
 @dataclass(frozen=True, slots=True)
 class ApplyGroupSnapshotRequest:

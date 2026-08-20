@@ -6,8 +6,6 @@ split, and (3) the ``--from-actual-replay`` feed that consumes ACTUAL replay
 output (the materialized after-tree) instead of a hand-picked candidate XML.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -40,7 +38,6 @@ from lawvm.new_zealand.dry_run_oracle import (
     classify_refusal_family,
 )
 from lawvm.new_zealand.source_tree import parse_nz_source_document
-
 
 _WORK_ID = "act_public_1992_122"
 _REAL_DB = (

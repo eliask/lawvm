@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 import re
 
 from lawvm.core.semantic_types import StructuralAction, structural_action_from_str
 from lawvm.uk_legislation.effects import _is_uk_repealed_by_effect_type
-
 
 # ---------------------------------------------------------------------------
 # Benign application/extent/overlay effect types

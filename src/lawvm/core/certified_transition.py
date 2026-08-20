@@ -6,8 +6,6 @@ these helpers project that receipt into CertifiedTreeTransition core rows
 (CERTIFIED_TREE_TRANSITION_TRACE_V0.md §5).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal, cast
 from collections.abc import Iterable, Mapping, Sequence
@@ -17,7 +15,6 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 
 CertifiedTreeTransitionAction = Literal["set_subtree", "delete_subtree"]
 SourceAnchor = Mapping[str, object]
-
 
 @dataclass(frozen=True, slots=True)
 class CertifiedTreeTransitionCore:

@@ -9,8 +9,6 @@ The carrier is evidence/projection data only.  It cannot authorize replay and
 does not decide a cause, target, operation, or oracle disposition.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import cast
 
@@ -19,7 +17,6 @@ from rapidfuzz.distance import Indel
 from lawvm.contracts import WireValue
 from lawvm.core.ctsf import ctsf_normalize_event_text
 from lawvm.semantic.model import SemanticDiffEvent, SemanticPath
-
 
 SEMANTIC_EVENT_ACCOUNT_RULE_ID = "core.semantic_event_account.ctsf.v1"
 

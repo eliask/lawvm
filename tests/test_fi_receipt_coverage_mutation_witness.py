@@ -1,7 +1,5 @@
 """Production-path witness for the FI receipt/coverage mutation frontier."""
 
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -18,7 +16,6 @@ from lawvm.finland.apply_resolved_op import (
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 def _section(text: str) -> IRNode:
     return IRNode(

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import json
 import subprocess
@@ -23,7 +21,6 @@ from lawvm.tools.provision_state import (
     resolve_address,
     resolve_address_for_query,
 )
-
 
 def _section(text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label="1", text=text)

@@ -40,8 +40,6 @@ no number-list logic of its own.
 §1.11 hot-path regex discipline: patterns are compiled at module scope with
 bounded quantifiers; a cheap ``"artikla"`` substring guard precedes the matcher.
 """
-from __future__ import annotations
-
 import re
 
 from lawvm.core.reference_mention import (
@@ -121,7 +119,6 @@ _TREATY_NAME_PLACEHOLDER = "fi-treaty-name:sopimus"
 #: predates 2000, so a low 2-digit year (e.g. 20) belongs to the 2000s while a
 #: high one (e.g. 66) belongs to the 1900s.
 _YEAR_PIVOT = 30
-
 
 def _normalize_sops_year(year: str) -> str:
     """Normalise a SopS year fragment to a 4-digit year.

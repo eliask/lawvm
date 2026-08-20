@@ -24,8 +24,6 @@ bundle unit's ``metadata`` like ``segmentation_graph``. The existing flattened
 text + sentence/clause/structural segmentation the construction islands consume
 stay byte-identical.
 """
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 
@@ -56,7 +54,6 @@ _ITEM_EID_RE = re.compile(r"(?:^|__)(?:para|point|item)_([0-9a-zA-Z]{1,32})v\d{1
 # ``1 luku`` -> ``1``; ``2)`` -> ``2``; ``a)`` -> ``a``.
 _NUM_LABEL_RE = re.compile(r"([0-9]{1,6})\s*([a-zA-Z\xe4\xf6\xc4\xd6])?")
 _NUM_ALPHA_RE = re.compile(r"([a-zA-Z\xe4\xf6\xc4\xd6])")
-
 
 def _localname(tag: object) -> str:
     if isinstance(tag, str):

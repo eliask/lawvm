@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -45,7 +43,6 @@ from lawvm.estonia.target_resolution import (
     split_embedded_act_sections,
     split_plaintext_numbered_op_texts,
 )
-
 
 def _payload(op):
     assert op.payload is not None

@@ -32,8 +32,6 @@ contract (``(statute_id, pl_section) -> LegalAddress | None``) so it can drop in
 the existing ``classification_index`` slot as the all-time superset.
 """
 
-from __future__ import annotations
-
 import os
 import re
 from dataclasses import dataclass
@@ -65,7 +63,6 @@ TABLE3_LOAD_SUCCEEDED_RULE_ID = "us_table3_loader_loaded"
 TABLE3_LOAD_DISABLED_RULE_ID = "us_table3_loader_disabled"
 TABLE3_LOAD_UNAVAILABLE_RULE_ID = "us_table3_loader_unavailable"
 TABLE3_LOAD_FAILED_RULE_ID = "us_table3_loader_failed"
-
 
 class Table3LoadStatus(StrEnum):
     """Outcome of the optional farchive-backed Table III load attempt."""

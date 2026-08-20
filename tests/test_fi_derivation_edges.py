@@ -25,8 +25,6 @@ Witnesses:
   typed-UNKNOWN resemblance + a residual, NEVER a fabricated derivation.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 import importlib
 from pathlib import Path
@@ -58,7 +56,6 @@ from lawvm.substrate.relation_edge import (
 )
 
 CV = "fi-derivation-edges:test"
-
 
 def _scope(edge: Mapping[str, object]) -> Mapping[str, object]:
     """Narrow an edge's ``effective_scope`` to a mapping so nested keys are typed."""

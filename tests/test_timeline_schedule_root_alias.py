@@ -1,7 +1,5 @@
 """Production timeline tests for the legacy supplements-root compatibility seam."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -20,7 +18,6 @@ from lawvm.core.timeline import (
 from lawvm.uk_legislation.timeline_invariants_probe import (
     UK_TIMELINE_SCHEDULE_ROOT_LEGACY_TARGET_BOUND_RULE_ID,
 )
-
 
 def _schedule_base() -> IRStatute:
     return IRStatute(

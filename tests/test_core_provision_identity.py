@@ -1,7 +1,5 @@
 """Witnesses for the observation-only intrinsic identity waist."""
 
-from __future__ import annotations
-
 import hashlib
 from pathlib import Path
 from typing import Any, cast
@@ -28,7 +26,6 @@ from lawvm.core.provision_identity import (
     ProvisionVersionId,
     SelectionDisposition,
 )
-
 
 def test_identity_report_is_keyword_only_and_non_positional() -> None:
     """The durable identity residual report must not regain tuple semantics."""

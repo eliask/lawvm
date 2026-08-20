@@ -1,7 +1,5 @@
 """Export LawVM materializations as a git-fast-import Markdown stream."""
 
-from __future__ import annotations
-
 import argparse
 import bisect
 import dataclasses
@@ -83,7 +81,6 @@ _SUBSTANTIVE_BODY_KINDS = frozenset(
         "subsection",
     }
 )
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class MaterializedSnapshot:

@@ -1,7 +1,5 @@
 """Substitution-series normalization for UK effect lowering."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
@@ -28,7 +26,6 @@ from lawvm.uk_legislation.target_anchors import (
 from lawvm.uk_legislation.target_parser import _parse_affected_target
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID = (
     "uk_effect_after_anchor_insert_promoted"

@@ -20,8 +20,6 @@ its own discovery (the discovered population is unchanged), and this helper only
 file:line provenance for the ids it is handed.  The literal regex is parameterizable so
 a caller can scope the scan (e.g. only quoted occurrences) if needed.
 """
-from __future__ import annotations
-
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -30,7 +28,6 @@ from pathlib import Path
 # ``re.escape`` is applied to the concrete id at call time, so this template only
 # needs the surrounding-quote anchors.
 _QUOTE = r"""['"]"""
-
 
 def locate_rule_ids(
     package_dir: Path,

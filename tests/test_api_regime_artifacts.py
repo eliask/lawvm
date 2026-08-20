@@ -1,7 +1,5 @@
 """Focused API tests for mixed family/regime projection artifacts."""
 
-from __future__ import annotations
-
 import json
 import sqlite3
 from pathlib import Path
@@ -15,7 +13,6 @@ from lawvm.api.service import (
     TransitionGraphCatalogError,
 )
 from tests.api_support import make_synthetic_family_db, make_transition_dir
-
 
 def _write_regime_graph(path: Path, *, regime_id: str = "fi:branching-regime") -> None:
     payload = {

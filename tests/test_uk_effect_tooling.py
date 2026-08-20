@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import json
 from argparse import Namespace
@@ -83,7 +81,6 @@ from lawvm.uk_legislation.manual_claim_templates import (
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKEffectRecord
 from lawvm.uk_legislation import witness_builders
-
 
 JsonObject = dict[str, Any]
 

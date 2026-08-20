@@ -7,8 +7,6 @@ Required by spec:
   test_no_arbitrary_python_in_policy
   test_profile_tag_enum_deleted (via primitive.py deprecation)
 """
-from __future__ import annotations
-
 import pytest
 from datetime import date, datetime, timezone
 from typing import Any, cast
@@ -38,7 +36,6 @@ from lawvm.core.provenance_graph import (
     attestation_kind_registry_hash,
     _sha256,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

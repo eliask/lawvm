@@ -23,14 +23,11 @@ Usage
         to_unit_registry,
     )
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from lawvm.core.unit_registry import UnitRegistry
-
 
 # ---------------------------------------------------------------------------
 # Kind enumerations (string Literals, not enums, for JSON/dict compat)

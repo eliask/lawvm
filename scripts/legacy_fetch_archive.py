@@ -7,11 +7,8 @@ Each caller needs a small, phase-owned migration to the current corpus/farchive
 surface before it can be safely run again.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
-
 
 class FetchArchive:
     """Removed legacy archive API.

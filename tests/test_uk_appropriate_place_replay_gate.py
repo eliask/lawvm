@@ -13,8 +13,6 @@ Proves the opt-in emission through ``UKReplayPipeline.compile_ops_for_statute``:
 The effects/archive surfaces are monkeypatched so the test is deterministic and
 does not depend on a specific corpus statute carrying this shape.
 """
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 
@@ -35,7 +33,6 @@ from lawvm.uk_legislation.effects import UKEffectRecord
 _SNIPPET = "At the appropriate place insert the following entry."
 _STATUTE = "ukpga/2008/17"
 _EFFECT_ID = "e-ap"
-
 
 def _appropriate_place_effect() -> UKEffectRecord:
     return UKEffectRecord(

@@ -6,8 +6,6 @@ classification — on hand-built witness definition sentences/blocks in the
 coordinate space the SegmentationGraph produces (the decoded body text). Does NOT
 touch the corpus.
 """
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.definition_parse import (
     DEFINITION_LANE_CONSTRUCTION_OWNED,
     DEFINITION_LANE_DECLINED,
@@ -18,7 +16,6 @@ from lawvm.finland.legal_surface.definition_parse import (
     projection_definition_keys,
 )
 from lawvm.finland.legal_surface.family_census import classify
-
 
 # --------------------------------------------------------------------------
 # Bare enumerated-block header (chapeau owned; items in following segments)

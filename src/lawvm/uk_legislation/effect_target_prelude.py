@@ -1,7 +1,5 @@
 """Target-list preprocessing for UK effect lowering."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 import re
 from lxml import etree as ET
@@ -72,7 +70,6 @@ from lawvm.uk_legislation.whole_act_text_patch import (
 from lawvm.uk_legislation.xml_helpers import _tag
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
-
 
 _UK_ENACTED_SCHEDULE_TABLE_ROW_PART_TARGET_RULE_ID = (
     "uk_effect_enacted_schedule_table_row_part_target_refined"

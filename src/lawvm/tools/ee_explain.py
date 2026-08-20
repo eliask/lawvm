@@ -9,8 +9,6 @@ Usage:
     lawvm ee-explain --base-id 193936 --oracle-id 13336397 --verbose
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from typing import TYPE_CHECKING, Any
@@ -22,7 +20,6 @@ from lawvm.tools.ee_reporting import (
 
 if TYPE_CHECKING:
     import argparse
-
 
 def _build_ee_explain_payload(base_id: str, oracle_id: str, verbose: bool = False) -> dict[str, Any]:
     """Build a deep-dive explanation payload for one EE pair."""
@@ -230,7 +227,7 @@ def _print_ee_explain(payload: dict[str, Any], verbose: bool = False) -> None:
             print(f"      note  : {d['residual_evidence']}")
 
 
-def main(args: argparse.Namespace) -> None:
+def main(args: "argparse.Namespace") -> None:
     payload = _build_ee_explain_payload(
         base_id=args.base_id,
         oracle_id=args.oracle_id,

@@ -1,7 +1,5 @@
 """Regression tests for duplicate labels carried by parent timeline payloads."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -16,7 +14,6 @@ from lawvm.core.timeline_invariants import (
     check_all_timeline_invariants_typed,
     check_no_overlapping_permanent_versions,
 )
-
 
 def _commencement(source: OperationSource, group_id: str, statute_id: str) -> TemporalEvent:
     return TemporalEvent(

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -11,7 +9,6 @@ from lawvm.core.resolver_binding import (
     ResolverCandidateSet,
     ResolverBinding,
 )
-
 
 def _binding(**kwargs: Any) -> ResolverBinding:
     return ResolverBinding(

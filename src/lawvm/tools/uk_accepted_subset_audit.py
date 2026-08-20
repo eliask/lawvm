@@ -7,8 +7,6 @@ subject, landed receipt, independent write audit, and mutation event.  Anything
 that cannot be joined exactly remains a blocking finding.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -28,7 +26,6 @@ from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
 )
-
 
 UK_ACCEPTED_SUBSET_CHECKER_RULE_ID = "uk_accepted_subset_audit.checker_v1"
 UK_ACCEPTED_SUBSET_CERTIFICATE_RULE_ID = (

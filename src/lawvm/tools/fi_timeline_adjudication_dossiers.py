@@ -5,8 +5,6 @@ the disagreement and never become a timeline, currentness, or replay input.
 This module owns only the exact row crosswalk and its reviewer handoff fields.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -17,7 +15,6 @@ from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, set_root
-
 
 FI_TIMELINE_DOSSIER_RULE_ID: Final[str] = "fi.timeline.adjudication.dossier.v1"
 FI_TIMELINE_FIXTURE_SCHEMA: Final[str] = "lawvm.fi.timeline_adjudication.v1"

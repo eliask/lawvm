@@ -20,8 +20,6 @@ count without lowering any invariant here. The sweep diagnostic
 The smoke corpus is the curated dev slice pinned by `nz-corpus build-corpus`
 under `data/nz/bench_corpus_smoke.csv`; skip if absent.
 """
-from __future__ import annotations
-
 import csv
 from pathlib import Path
 
@@ -59,7 +57,6 @@ _KNOWN_REFUSAL_RULES = frozenset(
         NZ_ACTUAL_REPLAY_REFUSED_FAMILY_NOT_PROMOTABLE_RULE_ID,
     }
 )
-
 
 def test_module_imports_eagerly() -> None:
     """Non-slow import sentinel (always runs under the bounded ``-m "not slow"``

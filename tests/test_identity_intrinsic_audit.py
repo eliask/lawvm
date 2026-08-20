@@ -6,8 +6,6 @@ any one stored surface drives the matching sweep RED. ``attrs.source_rule_id`` i
 the one sanctioned home for a synthesized rule id and stays green.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.branch_authority import BranchGraphEdge
@@ -25,7 +23,6 @@ from lawvm.core.ir import (
     ProvisionVersion,
 )
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ── Clean synthetic dossier ─────────────────────────────────────────────────────
 

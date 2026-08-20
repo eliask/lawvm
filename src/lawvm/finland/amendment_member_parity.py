@@ -6,8 +6,6 @@ process run.  It does not reconstruct Replace from ResolvedOp, does not write
 serving legal state, and cannot release serving activation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -41,7 +39,6 @@ from lawvm.finland.selected_family_predecessor_deletion import (
 from lawvm.substrate.roots import leaf_hash
 
 _PARITY_DOMAIN = "fi.amendment_member_parity.v1"
-
 
 class FinlandMemberParityDisposition(StrEnum):
     """One parity terminal for one seeded member."""

@@ -33,8 +33,6 @@ harness supplies only its own reader (a candidate-blind :data:`BlindVisionReader
 the first read, or the legacy convention-blind :data:`VisionReader`) and builds its
 own pendings.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Callable, Iterable
@@ -46,7 +44,6 @@ from lawvm.ingest.suspect_region import (
     FOLD_SET_FINGERPRINT,
     classify_reads,
 )
-
 
 class EscalationKind(StrEnum):
     """The CLOSED vocabulary of why a unit is escalation-pending (a CANDIDATE, not a ✔).

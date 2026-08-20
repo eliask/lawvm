@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, StructuralAction
@@ -34,7 +32,6 @@ from lawvm.estonia.ee_instruction_waist import (
     read_op_subsection_selection_meta,
     to_ee_parsed_instructions,
 )
-
 
 def test_to_ee_parsed_instructions_maps_structural_family() -> None:
     source = OperationSource(statute_id="ee/test", title="Riigilõivuseadus")

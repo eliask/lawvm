@@ -38,8 +38,6 @@ by the caller (the section cited alongside the act name) and the
 :mod:`lawvm.us_federal.nonpositive`.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import unicodedata
@@ -58,7 +56,6 @@ _REGISTRY_RESOURCE = "popular_name_registry.json"
 # editorial decoration on a popular-name citation, not part of the name.
 _AS_AMENDED_TAIL_RE = re.compile(r"[\s,(]*as amended[\s)]*$", re.IGNORECASE)
 _LEADING_ARTICLE_RE = re.compile(r"^(?:the)\s+", re.IGNORECASE)
-
 
 def normalize_act_name(name: str) -> str:
     """Normalize a popular act name to the registry's lookup key.

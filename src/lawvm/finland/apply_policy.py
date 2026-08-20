@@ -1,7 +1,5 @@
 """Path-resolution and occupancy-policy helpers for Finland apply flows."""
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
@@ -63,7 +61,6 @@ _OP_TYPE_TO_ACTION: dict[str, str] = {
     "INSERT": "insert",
     "REPEAL": "repeal",
 }
-
 
 @dataclass(frozen=True, slots=True)
 class _SectionOccupancyTargetView:
@@ -168,21 +165,21 @@ class FiSectionResolverAttemptRecorder(Protocol):
         self,
         *,
         path_hint: tuple[tuple[str, str], ...] | None,
-        standalone_section_targets: frozenset[StandaloneSectionTarget],
+        standalone_section_targets: "frozenset[StandaloneSectionTarget]",
         atomic_subsection_wave_authorization_present: bool,
         atomic_subsection_wave_block_present: bool,
-        migration_history_seed: tuple[MigrationEvent, ...],
-        replay_history_seed: tuple[LegalOperation, ...],
+        migration_history_seed: "tuple[MigrationEvent, ...]",
+        replay_history_seed: "tuple[LegalOperation, ...]",
     ) -> None: ...
 
     def record(
         self,
-        state: ReplayState,
+        state: "ReplayState",
         rop: ResolvedOp,
         attempt: FiSectionResolverAttempt,
     ) -> None: ...
 
-    def record_terminal(self, result: ApplyResolvedOpResult) -> None:
+    def record_terminal(self, result: "ApplyResolvedOpResult") -> None:
         """Observe the typed terminal after apply has made every audit."""
         ...
 

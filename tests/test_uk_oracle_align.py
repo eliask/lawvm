@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.oracle_align import (
@@ -7,7 +5,6 @@ from lawvm.uk_legislation.oracle_align import (
     align_uk_replay_to_oracle_with_report,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 def test_align_uk_replay_to_oracle_reports_eid_grounding() -> None:
     statute = IRStatute(

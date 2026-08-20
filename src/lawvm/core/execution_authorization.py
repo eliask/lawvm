@@ -1,7 +1,5 @@
 """Shared execution/replay authorization projection contract."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Iterable, Sequence
@@ -23,7 +21,6 @@ from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canoni
 
 if TYPE_CHECKING:
     from lawvm.core.evidence_kernel import AuthorizationResult
-
 
 _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "authorization_report_as_operation_payload",

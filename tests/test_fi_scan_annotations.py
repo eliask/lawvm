@@ -4,8 +4,6 @@ Verifies that AnnotatedStream.structural_view() and the full annotation
 pipeline (apply_annotations) produce correct, deterministic output for
 real johtolause text samples.
 """
-from __future__ import annotations
-
 import pytest
 from typing import cast
 
@@ -28,7 +26,6 @@ from lawvm.finland.johtolause.scan import (
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.source_language import TargetVersionLanguage
 from tests.fixtures.fi_curated_cases import CURATED_CASES
-
 
 class TestSpan:
     def test_contains(self):

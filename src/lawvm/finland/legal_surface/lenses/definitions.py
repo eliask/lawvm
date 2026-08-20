@@ -33,8 +33,6 @@ offsets into the same ``<p>``-joined body text, but we re-locate from the
 matched surface so the span is anchored in the *bundle's* unit, never a
 fabricated offset.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping
 
@@ -86,7 +84,6 @@ _TERM_USE_STATUS: Mapping[str, str] = {
     STATUS_OPEN: "open",
     STATUS_AMBIGUOUS: "ambiguous",
 }
-
 
 def _canonical_term_id(term: str) -> str:
     """Canonical id for a defined term's symbol entity.

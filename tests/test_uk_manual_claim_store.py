@@ -15,8 +15,6 @@ The compile-flow tests monkeypatch the effects/archive surfaces so they are
 deterministic and corpus-independent, mirroring
 ``test_uk_appropriate_place_replay_gate.py``.
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -56,7 +54,6 @@ from lawvm.uk_legislation.same_moment_precedence_claim import (
 _STATUTE = "ukpga/2008/17"
 _AP_SNIPPET = "At the appropriate place insert the following entry."
 _AP_EFFECT_ID = "e-ap-store"
-
 
 # ── Round-trip + bucketing (no archive) ──────────────────────────────────────
 def _same_moment_dict() -> dict:

@@ -5,8 +5,6 @@ The primary archived source artifact is the official PDF plus a derived
 plain-text extraction produced by `pdftotext`.
 """
 
-from __future__ import annotations
-
 from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 from enum import StrEnum
@@ -77,7 +75,6 @@ from lawvm.sweden.grafter import (
     se_official_act_text_to_dict,
     se_pdf_bytes_to_text,
 )
-
 
 _DEFAULT_CACHE = Path(__file__).parent.parent.parent.parent / "data" / "sweden.farchive"
 _IMMUTABLE_CACHE_HOURS = float("inf")

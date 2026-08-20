@@ -27,8 +27,6 @@ AGENTS.md obligations covered:
   §15.3 finding/observation test (witness fields)
   §15.4 strict-mode test (strict_disposition=block)
 """
-from __future__ import annotations
-
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
@@ -38,7 +36,6 @@ from lawvm.uk_legislation.effect_payload_normalization import (
     _UK_EFFECT_PAYLOAD_KIND_REALIGNED_TO_TARGET_LEAF_RULE_ID,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 # ---------------------------------------------------------------------------
 # Shared helpers

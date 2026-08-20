@@ -1,6 +1,6 @@
 """Estonia's θ totalization table — the §2.3 silent-noop motivating case (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3. EE is the
+Design reference:  §2.3. EE is the
 frontend §2.3 names as THE motivating case: "EE's silent noop is then
 unrepresentable — which is the point: it is a conservation hole today". Task
 #185 (``ee: derive conserved rejected-ness from the seam applied-signal``) closed
@@ -50,8 +50,6 @@ against the seven ``_EE_SKIP_ADJUDICATION_KINDS`` emit sites):
 * ``ee_replay_noop`` (content-identical no-op; #185)
 """
 
-from __future__ import annotations
-
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.totalization import (
     FailureClass,
@@ -61,7 +59,6 @@ from lawvm.core.totalization import (
 )
 
 __all__ = ["EE_TOTALIZATION_TABLE", "build_ee_totalization_table"]
-
 
 def build_ee_totalization_table() -> TotalizationTable:
     """Construct EE's strict θ table (§2.3 default = ``Reject``; no recoveries)."""

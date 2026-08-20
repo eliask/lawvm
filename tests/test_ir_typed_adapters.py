@@ -1,7 +1,5 @@
 """Tests for the typed LegalOperation action contract."""
 
-from __future__ import annotations
-
 from dataclasses import FrozenInstanceError
 from typing import Any, cast
 
@@ -17,7 +15,6 @@ from lawvm.core.ir import (
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.core.canonical_intent import FacetTarget, NodeTarget
-
 
 def _make_op(action: StructuralAction) -> LegalOperation:
     """Minimal LegalOperation factory for adapter testing."""

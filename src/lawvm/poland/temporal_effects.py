@@ -7,8 +7,6 @@ transitional rules.  It emits evidence or a bounded residual only; no carrier
 in this module can authorize replay.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -17,7 +15,6 @@ from enum import StrEnum
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 from lawvm.poland.amendment_ast import PLSourceSpan
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_TEMPORAL_EFFECT_SCHEMA = "lawvm.poland.temporal_effects.v1"
 

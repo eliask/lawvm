@@ -7,8 +7,6 @@ text realization comparison and finding shape; frontends own the source-unit
 inventory and exception classification.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from collections.abc import Mapping
@@ -18,7 +16,6 @@ from typing import final
 
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.substrate.canonical_json import JsonValue
-
 
 _WS_RE = re.compile(r"\s+")
 _NON_WORD_RE = re.compile(r"[^\w§]+", flags=re.UNICODE)

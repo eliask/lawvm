@@ -38,8 +38,6 @@ Two arms, mirroring the determinism-spine ratchet shape:
     empty-``kind`` guard, so the construction arm cannot be silently defanged by
     deleting the check while keeping the field name.
 """
-from __future__ import annotations
-
 import ast
 import inspect
 import textwrap
@@ -49,7 +47,6 @@ import pytest
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
-
 
 # --------------------------------------------------------------------------- #
 # CONSTRUCTION arm — bare label / blank level is structurally rejected.

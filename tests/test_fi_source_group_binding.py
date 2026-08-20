@@ -1,7 +1,5 @@
 """Falsifiers for FI's evidence-only source-group binding seam."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from collections.abc import Callable
 from pathlib import Path
@@ -59,7 +57,6 @@ _ALLOWED_LEGACY_SOURCE_GROUP_CONSUMER_PATHS = frozenset(
         "finland/source_group_binding.py",
     }
 )
-
 
 def test_legacy_source_group_consumers_are_allowlisted() -> None:
     """Freeze the reviewed A3 legacy-consumer boundary.

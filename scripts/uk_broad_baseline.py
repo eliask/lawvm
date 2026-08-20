@@ -37,8 +37,6 @@ Usage:
   # compare two snapshots (regression gate)
   uv run python scripts/uk_broad_baseline.py --compare before.json after.json
 """
-from __future__ import annotations
-
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections.abc import Iterable, Mapping, Sequence
@@ -103,7 +101,6 @@ _REGRESSION_TOL = 0.1
 _HIGH_FIDELITY_AFTER_GROUNDING_THRESHOLD = 95.0
 _GROUNDING_DOMINATED_DELTA_THRESHOLD = 20.0
 _STRUCTURAL_MATCH_THRESHOLD = 99.5
-
 
 def _rounded_phase_timings(timings: Mapping[str, float]) -> dict[str, float]:
     return {key: round(value, 6) for key, value in sorted(timings.items())}

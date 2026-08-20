@@ -18,8 +18,6 @@ Edge types (CrossRefEdge.edge_type):
 Source-of-truth: Finlex Akoma Ntoso consolidated XML in the corpus store.
 Patterns ported from earlier local graph prototypes on 2026-03-22.
 """
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from datetime import date
@@ -105,7 +103,6 @@ class CrossRefEdge:
                               # "" (unknown / legacy). Read by the reference-mention lift
                               # so a laki basis types as a statute cross-reference instead
                               # of a non-statutory instrument. Empty = legacy/instrument.
-
 
 @dataclass(frozen=True)
 class CrossRefDiagnostic:

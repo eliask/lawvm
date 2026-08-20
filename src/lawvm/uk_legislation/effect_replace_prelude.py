@@ -1,7 +1,5 @@
 """Replace-specific target planning for UK effect lowering."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from lxml import etree as ET
 from typing import Any
@@ -20,7 +18,6 @@ from lawvm.uk_legislation.substitution_metadata import (
     _repeal_tail_for_substituted_series_replacement,
 )
 from lawvm.uk_legislation.target_parser import _parse_affected_target
-
 
 @dataclass(frozen=True)
 class UKReplacePrelude:

@@ -7,8 +7,6 @@ alignment, the sampled consolidation-date skew, deterministic output, and the
 ``main`` evidence-emit path. A corpus-gated ``@slow`` test covers the real
 archive when ``LAWVM_CANONICAL_DATA_ROOT`` is linked.
 """
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -18,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_source_census as fpc
-
 
 class _FakeArchive:
     """Dict-backed farchive stub. ``locators`` matches SQL-LIKE patterns (``%`` -> ``.*``)."""

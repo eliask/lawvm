@@ -5,8 +5,6 @@ operation witness, effect candidate, preflight, and instruction-workqueue
 evidence rows into one report-query-compatible JSONL surface.
 """
 
-from __future__ import annotations
-
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -31,7 +29,6 @@ from lawvm.new_zealand.instruction_workqueue import (
     build_archived_work_instruction_workqueue,
 )
 from lawvm.new_zealand.operation_surface import NZOperationSurfaceReport, build_archived_work_operation_surface
-
 
 @dataclass(frozen=True)
 class NZEvidencePackReport:

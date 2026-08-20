@@ -26,8 +26,6 @@ Design:
   - AGENTS.md §1.9: no getattr / stringly-typed operations.
   - feedback_frozen_for_fp_not_serialization: only frozen dataclasses.
 """
-from __future__ import annotations
-
 import json
 from datetime import datetime, UTC
 
@@ -48,7 +46,6 @@ from lawvm.core.manual_claims.primitive import (
 )
 from lawvm.core.manual_claims.precedence import PrecedenceRegistry
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate, PhaseReplayGateEvaluation
-
 
 # ---------------------------------------------------------------------------
 # Internal helpers

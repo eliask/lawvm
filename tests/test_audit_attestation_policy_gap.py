@@ -1,6 +1,6 @@
 """Tests for the D12 ``EVID.ATTESTATION_POLICY_GAP_TOTALITY`` audit.
 
-Per :file:`notes_internal/audit_impl_D12.md`: an attestation policy id cited by a
+Per :file:: an attestation policy id cited by a
 proof-carrying output but absent from the loaded
 :class:`EvidencePolicyRegistry` is a FORGED policy cite — never a soft
 mismatch. The audit lives in :mod:`lawvm.core.evidence_policy`:
@@ -21,8 +21,6 @@ policy-hash commit block) is staged as a follow-up commit; until the wire,
 this audit runs from the unit/helper lane only.
 """
 
-from __future__ import annotations
-
 from lawvm.core.evidence_policy import (
     AttestationPolicyGap,
     EVID_ATTESTATION_POLICY_GAP_TOTALITY_RULE_ID,
@@ -36,7 +34,6 @@ from lawvm.core.evidence_policy import (
 )
 from lawvm.core.observation_registry import FINDING_REGISTRY
 from lawvm.core.phase_result import Finding, VIOLATION_ROLE
-
 
 _KNOWN_PID = "fi.v1.INLINE_STATUTE_RESOLUTION.strict"
 _OTHER_KNOWN_PID = "fi.v1.AMENDMENT_COMMENCEMENT.strict"

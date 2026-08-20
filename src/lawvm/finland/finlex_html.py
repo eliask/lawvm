@@ -18,8 +18,6 @@ Usage:
     labels = html_section_labels("2018", "1121")   # -> list[str] | None
 """
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess
@@ -42,7 +40,6 @@ def _resolve_default_cache() -> Path:
 
     path, _rule = resolve_farchive_path("finlex.farchive")
     return path
-
 
 _DEFAULT_CACHE = _resolve_default_cache()
 

@@ -1,6 +1,4 @@
 """Tests for `lawvm dump --json` / `--hashes` machine-readable read surface."""
-from __future__ import annotations
-
 from argparse import Namespace
 import json
 from types import SimpleNamespace
@@ -13,7 +11,6 @@ from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import dump
 from lawvm.tools.provision_state import DUMP_SCHEMA, build_statute_dump_response
-
 
 def _empty_master() -> SimpleNamespace:
     """Return a SimpleNamespace master with the minimal attrs dump.py now reads.

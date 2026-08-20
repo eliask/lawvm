@@ -4,8 +4,6 @@ The tests exercise only the in-memory lifecycle algebra.  They deliberately
 do not invoke replay, a store, or any authority/admission seam.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -28,7 +26,6 @@ from lawvm.core.public_claim_lifecycle import (
     register_lifecycle_event,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _root(domain: str, value: str = "x") -> str:
     return leaf_hash(domain, value)

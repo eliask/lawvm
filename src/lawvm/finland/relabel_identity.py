@@ -1,7 +1,5 @@
 """Typed identity helpers for same-parent Finnish relabel chains."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -27,7 +25,6 @@ from lawvm.finland.ops import ResolvedOp
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation
     from lawvm.finland.statute import ReplayState
-
 
 FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID = (
     "fi.atomic_subsection_relabel_wave.v1"

@@ -5,13 +5,10 @@ class-name map cannot enumerate every legislation type — e.g. ``NorthernIrelan
 has no entry and would fall back to the invalid slug ``northernirelandact`` (a 404),
 when the correct slug is ``nia``. Prefer the URI when present.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.uk_legislation.affecting_class import UnmappedAffectingClass
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 def _record(*, affecting_class: str, affecting_uri: str, year: str, number: str) -> UKEffectRecord:
     return UKEffectRecord(

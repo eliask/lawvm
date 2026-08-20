@@ -8,13 +8,10 @@ structural wrapper. It builds a synthetic ``<paragrahv>`` wrapping the
 ``<sisuTekst>`` blocks and delegates to ``_parse_muutmisseadus_ops``,
 which correctly lowers ``täiendatakse punktiga N`` directives into
 ``INSERT item N`` ops."""
-from __future__ import annotations
-
 from lawvm.estonia.grafter import parse_ee_amendment_ops
 from lawvm.replay_adjudication import CompileAdjudication
 
 _RULE_ID = "ee_inline_directive_punkt_supplement"
-
 
 def _inline_directive_xml(*, target_title: str = "Test Target Määrus") -> bytes:
     """Build a minimal EE muutmismaärus amendment whose directive lives in
@@ -80,7 +77,7 @@ def test_inline_directive_punkt_supplement_lowers_insert_op() -> None:
     # post-processors (e.g. _apply_old_format_commencement_effects);
     # the semantic signal we care about is the INSERT op itself,
     # not the tag. Verified direct-call vs full-chain via
-    # notes_internal/_trace_handler_vs_chain.py.
+    
     pass
 
 

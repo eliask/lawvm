@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -20,7 +18,6 @@ from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 BASE_URL = "http://publications.europa.eu/resource"
 USER_AGENT = "LawVM EU Cellar/0.1 (+https://op.europa.eu/en/web/cellar/home)"

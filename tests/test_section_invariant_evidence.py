@@ -3,10 +3,7 @@
 Verifies that timeline invariant violations at section level
 promote to PROVED_REPLAY_BUG in evidence section claims.
 """
-from __future__ import annotations
-
 from lawvm.tools.evidence_claims import _build_section_claims
-
 
 class TestInvariantViolationPromotesToReplayBug:
     """Timeline invariant violations should produce PROVED_REPLAY_BUG."""

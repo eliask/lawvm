@@ -42,8 +42,6 @@ Tests:
   7. Behavior regression — end-to-end compile produces identical output before/after
      eviction (via a synthetic compile loop stub)
 """
-from __future__ import annotations
-
 import ast
 import gc
 import inspect
@@ -114,7 +112,6 @@ from lawvm.uk_legislation.xml_helpers import (
     _text_content,
     evict_xml_helper_caches,
 )
-
 
 # ---------------------------------------------------------------------------
 # §2.9 guard-liveness: explicit registry of root-keyed caches the

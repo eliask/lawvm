@@ -21,7 +21,6 @@ a model regenerates it.
 
 Discipline (AGENTS.md §1.9): typed frozen carriers; tuple fields, never lists.
 """
-from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol

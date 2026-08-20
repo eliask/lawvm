@@ -14,14 +14,11 @@ committed census stays regenerable and the scanner cannot silently rot:
   the migration depends on, so the verdict schema cannot drift unnoticed.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import sys
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-
 
 def _load_script(stem: str):
     path = _REPO_ROOT / "scripts" / f"{stem}.py"

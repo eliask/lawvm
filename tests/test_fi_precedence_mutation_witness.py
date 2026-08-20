@@ -1,7 +1,5 @@
 """FI production-path witness for same-moment source-order precedence."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -11,7 +9,6 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import select_active_version_ex
-
 
 def test_same_moment_source_sequence_selects_latest_version() -> None:
     """A later operation in one source act owns the same-moment slot."""

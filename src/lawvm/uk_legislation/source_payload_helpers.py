@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from typing import Any
@@ -20,7 +18,6 @@ from lawvm.uk_legislation.xml_helpers import (
     _tag,
     _text_content,
 )
-
 
 UK_FLAT_P1PARA_SCHEDULE_PARAGRAPH_INSERT_RULE_ID = (
     "uk_effect_flat_p1para_schedule_paragraph_insert_payload_lowered"

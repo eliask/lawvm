@@ -11,8 +11,6 @@ Usage:
     lawvm ee-bench --compare v1 v2
 """
 
-from __future__ import annotations
-
 import csv
 import json
 import os
@@ -63,7 +61,6 @@ _CORPUS_CSV = (
 # ``initializer``/``initargs`` is the start-method-agnostic channel (#210).
 _WORKER_DB_PATH: str = ""
 _WORKER_META: dict[str, tuple[int, str]] = {}
-
 
 def _init_worker(db_path: str, meta: dict[str, tuple[int, str]]) -> None:
     """ProcessPoolExecutor initializer: install per-worker config in this process.

@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 import pytest
-
 
 # Post-fi-grammar-merge replay pin drift markers (§2.9 drift discipline).
 #

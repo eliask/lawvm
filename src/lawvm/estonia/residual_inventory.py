@@ -1,7 +1,5 @@
 """Deterministic EE residual inventory for known non-zero commensurable pairs."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import cast
 from typing import Literal
@@ -14,7 +12,6 @@ from lawvm.estonia.residual_evidence import (
     build_inserted_section_omission_family,
     build_shortened_section_family,
 )
-
 
 EEResidualBucket = Literal[
     "replay_bug",

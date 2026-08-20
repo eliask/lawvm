@@ -14,8 +14,6 @@ Pins the packet requirements:
     expression/parallel claims, not unrelated Finnish replay.
   * Unknown defaults when no legally reviewed rule matches (typed residual).
 """
-from __future__ import annotations
-
 import datetime as dt
 
 import pytest
@@ -37,7 +35,6 @@ from lawvm.core.expression_policy import (
 
 _FI = LanguageTag(value="fi")
 _SV = LanguageTag(value="sv")
-
 
 def _citation(provision: str = "79(4)") -> AuthorityCitation:
     return AuthorityCitation(

@@ -1,7 +1,5 @@
 """Tests for the bounded Finland member-effect population."""
 
-from __future__ import annotations
-
 import copy
 import inspect
 import os
@@ -36,7 +34,6 @@ from lawvm.finland.source_revision_physical_occurrence import (
     build_finland_source_formula_occurrence_terminal_account,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
-
 
 def _farchive_available() -> bool:
     configured = os.environ.get("LAWVM_FARCHIVE_DB")

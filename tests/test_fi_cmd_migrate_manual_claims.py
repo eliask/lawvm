@@ -1,10 +1,7 @@
 """Tests for cmd_migrate_manual_claims CLI."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any
-
 
 def _make_fake_v2_claims(base_dir: Path, n: int = 2) -> list[str]:
     """Create n fake v2.2 claim files + events.jsonl. Returns v2 claim ids."""

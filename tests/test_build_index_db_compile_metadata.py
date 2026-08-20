@@ -3,12 +3,9 @@
 Covers:
   6. test_duckdb_emit_includes_compile_metadata
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Helpers

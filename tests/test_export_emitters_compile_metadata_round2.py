@@ -6,8 +6,6 @@ Covers the 4 emitters deferred from Step 5:
   - export_fi_sections_text
   - export_parquet (statutes / sections / findings / ops projections)
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +15,6 @@ from lawvm.core.compile_metadata import CompileMetadata
 
 ParquetRow = dict[str, Any]
 SchemaMetadata = dict[bytes, bytes]
-
 
 # ---------------------------------------------------------------------------
 # Helper

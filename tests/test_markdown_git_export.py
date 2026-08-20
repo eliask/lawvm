@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import subprocess
 from datetime import datetime
 from types import SimpleNamespace
@@ -26,7 +24,6 @@ from lawvm.tools.export_transition_graph import ReplayBundle
 from lawvm.tools.transition_graph_jurisdictions import TransitionGraphJurisdictionAdapter
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 from lawvm.tools.transition_graph_interlinks import LawvmInterlinkRow
-
 
 def _row_with_rendered_link(*, text: str, start: int, end: int) -> LawvmInterlinkRow:
     return LawvmInterlinkRow(

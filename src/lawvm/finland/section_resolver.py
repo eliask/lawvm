@@ -18,8 +18,6 @@ promoted to a suffix match — too loose.
 Bare-label fallback: `2 §` matches by walking `<section>` elements and
 comparing `<num>` text.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -28,7 +26,6 @@ from lawvm.core.locator import (
     HierarchicalLocator,
     register_section_resolver,
 )
-
 
 _ABBREV = {
     "part": "part",

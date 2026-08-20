@@ -19,10 +19,7 @@ This module has no Finland-specific imports. Concrete Finland extraction and
 projection live in ``fi.frontend.pool_mention_extractor`` /
 ``fi.frontend.pool_mention_primitive``.
 """
-from __future__ import annotations
-
 from typing import Protocol, runtime_checkable
-
 
 @runtime_checkable
 class ProvisionMention(Protocol):

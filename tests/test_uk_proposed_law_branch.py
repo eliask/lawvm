@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import types
 from typing import Any, Mapping, cast
@@ -17,7 +15,6 @@ from lawvm.uk_legislation.proposed_law_branch import (
     build_uk_proposed_law_branch_payload,
     build_uk_proposed_law_branch_payload_from_dict,
 )
-
 
 def _object_dict(value: object) -> dict[str, Any]:
     assert isinstance(value, dict)

@@ -17,8 +17,6 @@ The gate asserts:
   (e) byte-identity: passing the sink does NOT perturb the materialized statute
       (the receipt lane is purely additive — AGENTS.md §0).
 """
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -34,7 +32,6 @@ from lawvm.estonia.ee_write_receipts import (
     emit_ee_op_receipt,
 )
 from lawvm.estonia.grafter import apply_ee_ops, apply_ee_ops_conserved
-
 
 # ── op + statute builders (mirror the EE production op shape) ─────────────────
 

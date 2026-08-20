@@ -7,8 +7,6 @@ produced parser evidence and source-expression observation.  It never chooses a
 legal clause, scans for a legal phrase, or produces a replay operation.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass, field
@@ -36,7 +34,6 @@ from lawvm.finland.source_verb import SourceVerb
 from lawvm.substrate.source import Availability, LogicalKind, SourceRole
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 FINLAND_SOURCE_COORDINATE_MAX_BYTES = 16 * 1024 * 1024
 FINLAND_SOURCE_COORDINATE_MAX_NESTING = 512

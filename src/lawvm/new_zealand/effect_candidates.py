@@ -9,8 +9,6 @@ change witness supports a candidate-only text replacement. Preflight still
 blocks candidate-only evidence lanes that are not dry-run replay proof.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections import Counter
@@ -45,7 +43,6 @@ from lawvm.new_zealand.text_comparison import normalized_nz_inline_occurrence_co
 from lawvm.new_zealand.version_diff import NZArchivedVersion, NZArchivedVersionDateWindow, archived_xml_version_date_window
 from lawvm.new_zealand.version_diff import archived_xml_version_change_window
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 # A canonical-effect candidate row is either emitted as a candidate or blocked.
 NZCandidateStatus = Literal["candidate_emitted", "blocked"]

@@ -5,8 +5,6 @@ Locks the frozen carrier shapes (``SpanRef`` / ``FreeformRegion`` /
 and the ``NodeMetadata`` ↔ ``attrs`` codec, incl. the CLOSED-vocabulary rejection
 of an unknown namespaced key (Decision 9). No network / no model / no fixtures.
 """
-from __future__ import annotations
-
 from typing import cast
 
 import pytest
@@ -33,7 +31,6 @@ from lawvm.ingest.simulacrum import (
 )
 
 _DIGEST = "a" * 64
-
 
 def _node(kind: SourceDocumentNodeKind, **attrs: str) -> SourceDocumentNode:
     return SourceDocumentNode(

@@ -1,7 +1,5 @@
 """UK / EE / NZ / US bench comparators → unified contract BenchUnitResult."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,7 +12,6 @@ from lawvm.core.bench_contract import (
 
 if TYPE_CHECKING:
     from lawvm.us_federal.bench import WindowStatus
-
 
 # ---------------------------------------------------------------------------
 # UK

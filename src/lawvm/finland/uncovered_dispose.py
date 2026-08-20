@@ -10,8 +10,6 @@ cascade computed this inline and immediately acted on it. Here the decision is a
 typed value carrying every input it weighed, so "why did this section REPLACE /
 not REPLACE?" is answerable from the verdict alone.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -26,7 +24,6 @@ from lawvm.finland.merge import _has_section_omissions_ir
 # Minimum fraction of the master section's text the merged result must retain;
 # below this, the omission-merge is treated as text corruption and rejected.
 _MERGE_MIN_TEXT_RATIO = 0.75
-
 
 @dataclass(frozen=True, slots=True)
 class ReplaceDecision:

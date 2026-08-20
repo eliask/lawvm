@@ -26,8 +26,6 @@ address universe (language-version change tracking).
 RELIANCE FRAMING: Source-plane measurement. Offline-only (raw archive, determinism
 firewall). No replay authority, no legal-state change, no schema freeze.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -56,7 +54,6 @@ VERSIONED_OBSERVED = "versioned_observed"
 STATE_STATUSES: tuple[str, ...] = ("available", "unreadable")
 #: Version-tag classification vs the other language.
 VERSION_CLASSES: tuple[str, ...] = ("shared", "fin_only", "swe_only")
-
 
 @dataclass(frozen=True, slots=True)
 class ObservedPitState:

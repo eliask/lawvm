@@ -66,8 +66,6 @@ ordering / canonicalize / source-payload helpers — the same import direction t
 tables and ``estonia`` / ``finland`` label algebras use.
 """
 
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Sequence
 
@@ -82,7 +80,6 @@ __all__ = [
     "uk_label_sort_key",
     "uk_parse_label",
 ]
-
 
 def _uk_stem_and_components(
     clean: str,

@@ -22,9 +22,6 @@ Pure stdlib, no replay/XML imports (extraction-ready, same discipline as
 ``core/regex_safety.py``).
 """
 
-from __future__ import annotations
-
-# Canonical ordered predicate vocabulary.  Each entry pairs the two surface
 # forms the call sites need:
 #   - regex_fragment: verbose-regex form for replay (whitespace as ``\s+``; the
 #     "same meaning" members carry the trailing ``as`` the replay grammar requires);
@@ -53,7 +50,6 @@ _PREDICATES: tuple[tuple[str, str], ...] = (
 
 _SHALL_BE_CONSTRUED = r"shall\s+be\s+construed"
 _INCLUDES = "includes"
-
 
 def predicate_alternation(*, with_shall: bool = True) -> str:
     """Return the predicate alternation body for interpolation into a regex.

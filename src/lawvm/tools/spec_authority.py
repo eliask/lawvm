@@ -15,8 +15,6 @@ The grounding is honest, not aspirational: a rule the note marks ``GAP`` or
 ``SPEC`` is recorded as such here, even where adjacent rules are ``HAVE``.  The
 point is faithful grounding in real drafting guidance, not inflating coverage.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,7 +31,6 @@ VALID_STATUSES: frozenset[str] = frozenset({"HAVE", "GAP", "SPEC"})
 # named LawVM constant.
 KeyKind = Literal["witness_rule_id", "guidance_family"]
 VALID_KEY_KINDS: frozenset[str] = frozenset({"witness_rule_id", "guidance_family"})
-
 
 @dataclass(frozen=True, slots=True)
 class AuthorityGrounding:

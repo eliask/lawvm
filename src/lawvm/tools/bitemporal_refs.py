@@ -24,8 +24,6 @@ A target whose body/tree cannot be materialized is reported as UNAVAILABLE
 Surface-fact discipline: a finding is "the cited target provision is
 absent/renumbered in the target's text-state", NOT "the law is invalid".
 """
-from __future__ import annotations
-
 import json
 import os
 import sys
@@ -41,7 +39,6 @@ from lawvm.finland.legal_surface.bitemporal import (
     scan_current_state,
     scan_one_statute,
 )
-
 
 # ---------------------------------------------------------------------------
 # Per-worker store (loaded once per process).

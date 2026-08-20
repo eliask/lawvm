@@ -10,8 +10,6 @@ The load-bearing assertions:
   * a citation to a LIVE target act is NOT flagged;
   * an unknown lifecycle is UNVERIFIABLE, never a false BROKEN (fail-loud).
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Optional
 
@@ -61,7 +59,6 @@ _ORACLE_REPEALED = (
     b"</finlex:inForce></finlex:statuteReference></finlex:repealedBy>"
     b"<body/></act></akomaNtoso>"
 )
-
 
 def _lifecycle_table(table: dict[str, StatuteLifecycle]):
     """A LifecycleLookup over a dict; unknown ids -> known=False (fail-loud)."""

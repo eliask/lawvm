@@ -18,8 +18,6 @@ on bare string; production-lane fire-drill driving a bare-string
 the typed diagnostic fires.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 from typing import Any
@@ -56,7 +54,6 @@ _FRONTEND_DIRS = tuple(
         and (path / "__init__.py").exists()
     )
 )
-
 
 def _ast_files() -> list[Path]:
     """Every frontend .py file (modules + nested package .py files)."""

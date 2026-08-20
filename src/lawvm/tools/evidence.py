@@ -4,8 +4,6 @@ Builds auditable evidence bundles directly from current replay/oracle/html state
 without depending on historical divergences.db exports.
 """
 
-from __future__ import annotations
-
 import concurrent.futures
 import contextlib
 import hashlib
@@ -51,7 +49,6 @@ from lawvm.tools._compile_report_record import report_record_from_facade
 from lawvm.tools.audit import _audit_html_one, _finlex_html_url
 from lawvm.tools.oracle_check import _classify_statute
 from lawvm.finland.transparent_store import is_known_missing_source
-
 
 from lawvm.tools._evidence_helpers import (
     _SOURCE_DEFECT_DATASET,

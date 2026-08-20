@@ -6,8 +6,6 @@ all-exact aggregation, date-consolidation skew detection, determinism, parser
 wiring and the ``main`` evidence-emit path. A corpus-gated ``@slow`` test covers
 the real archive when ``LAWVM_CANONICAL_DATA_ROOT`` is linked.
 """
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -17,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_pit_align as fpp
-
 
 class _FakeArchive:
     def __init__(self, store: dict[str, bytes]):

@@ -10,14 +10,11 @@ Two-strategy pipeline:
    table structure (scanned PDFs, complex merged cells), sends page images
    to a vision model that returns structured table markup.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-
 
 @dataclass(frozen=True, slots=True)
 class TableCell:

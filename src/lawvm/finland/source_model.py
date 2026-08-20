@@ -6,8 +6,6 @@ indexes and payload surfaces so later compiler phases do not independently
 walk and reinterpret the same XML tree.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import copy
 import hashlib
@@ -89,7 +87,6 @@ from lawvm.finland.swedish_source_reference import (
     parse_swedish_source_references,
 )
 from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
-
 
 FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID = (
     "fi.payload_binding.container_context.v1"
@@ -9016,8 +9013,8 @@ class AmendmentSourceModel:
         self,
         source_statute_id: str,
         *,
-        section_expiry_overrides: tuple[TemporarySectionExpiryOverride, ...] | None = None,
-    ) -> CommencementExpiryOverride | None:
+        section_expiry_overrides: "tuple[TemporarySectionExpiryOverride, ...] | None" = None,
+    ) -> "CommencementExpiryOverride | None":
         """Return commencement-clause expiry override metadata."""
         from lawvm.finland.metadata import _commencement_expiry_override
 

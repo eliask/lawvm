@@ -1,9 +1,6 @@
 """Deterministic rendering helpers for the frozen Finland rulebook."""
 
-from __future__ import annotations
-
 from lawvm.finland.rulebook.rulebook import FinlandRulebook
-
 
 def render_rulebook_markdown(rulebook: FinlandRulebook) -> str:
     lines: list[str] = ["# Finland Rulebook", ""]

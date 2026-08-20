@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from lxml import etree
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.finland.acquisition import build_amendment_acquisition_result
 from lawvm.tools.phase_witness import _build_acquisition_witness
-
 
 def _sec1_fallback_xml() -> bytes:
     return """

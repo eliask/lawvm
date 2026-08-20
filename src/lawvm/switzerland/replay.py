@@ -1,7 +1,5 @@
 """Expression-local Swiss dry-run/replay orchestration."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 
@@ -15,7 +13,6 @@ from lawvm.switzerland.effect_terminal_account import (
 )
 from lawvm.switzerland.lowering import CHLoweredExpressionOperation
 from lawvm.switzerland.timeline import CHExpressionTimeline, timeline_from_dry_runs
-
 
 @dataclass(frozen=True, slots=True)
 class CHReplayResult:

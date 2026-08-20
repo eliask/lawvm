@@ -37,8 +37,6 @@ text matches ``_IN_DEFINITION_AFTER_PARAGRAPH_INSERT_RE`` (and NOT the
 ``BEFORE_CONNECTOR`` variant), with a ``s. 5(2)`` target. Grounding-neutral
 by construction (test-only).
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lxml import etree as ET
@@ -54,7 +52,6 @@ _SOURCE_TEXT = (
     "after paragraph (a), insert— (b) a person of a prescribed "
     "description;"
 )
-
 
 def _blocking_definition_child_insert_source() -> tuple[ET._Element, ET._Element]:
     el = ET.Element("P2para")

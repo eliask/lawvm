@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.uk_legislation.source_context import evict_source_root_caches
@@ -14,7 +12,6 @@ from lawvm.uk_legislation.source_fragment_context import (
     _source_lead_text_before_subordinate_rows,
     _source_tail_text_after_subordinate_rows,
 )
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 

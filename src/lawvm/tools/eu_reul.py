@@ -1,6 +1,4 @@
 """lawvm eu-reul -- inspect EU CELEX/EULI bridge identifiers and retained-law URIs."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -12,7 +10,6 @@ if TYPE_CHECKING:
 from lawvm.core.ir import IRNode
 from lawvm.eu.reul_bridge import REULBridge
 from lawvm.eu.grafter import parse_eu_regulation_ir
-
 
 def _strip_uri_qualifier(token: str) -> str:
     return token.split("?", 1)[0].split("#", 1)[0].strip()

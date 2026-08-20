@@ -6,8 +6,6 @@ identity and points back to the prior observation.  Failed and optional lanes
 remain rows so acquisition cannot become a silent filter.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from hashlib import sha256
@@ -20,7 +18,6 @@ from lawvm.poland.eli_api import PLApiResourceKind, PLResourceRequest
 from lawvm.poland.identifiers import PLPublicationRef, PLSourceManifestationKind
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 POLAND_RESPONSE_SCHEMA = "lawvm.poland.response_observation.v1"
 

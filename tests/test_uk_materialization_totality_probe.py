@@ -16,8 +16,6 @@ fires (production-reachable from the fold-exit call site). Strict
 enforcement stays multi-session pending a TotalityPolicy ramp; the probe is
 the discipline-disclosing first step.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode, IRStatute
@@ -31,7 +29,6 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 _FINDING_KIND = "uk_replay_materialization_totality_silent_drop_observed"
 _PROBE_ENV_FLAG = "LAWVM_UK_MATERIALIZE_TOTALITY_PROBE"
-
 
 def _section(label: str) -> IRNode:
     return IRNode(

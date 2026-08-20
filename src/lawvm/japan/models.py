@@ -5,8 +5,6 @@ payloads are handled at the HTTP boundary, then immediately become frozen
 typed carriers; no JSON field is allowed to act as replay authority.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -24,7 +22,6 @@ EGOV_BULK_XML_URL = (
 _REVISION_ID_RE = re.compile(
     r"^(?P<law_id>[^_]+)_(?P<effective_date>\d{8})_(?P<amendment_law_id>[^_]+)$"
 )
-
 
 class JapanApiPayloadError(ValueError):
     """An e-Gov response did not satisfy the documented source schema."""

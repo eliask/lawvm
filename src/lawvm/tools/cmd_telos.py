@@ -18,8 +18,6 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   --limit N
   --data-dir PATH
 """
-from __future__ import annotations
-
 import sys
 from typing import Any
 
@@ -29,7 +27,6 @@ from lawvm.tools._cli_duckdb import (
     source_expr_for_path,
 )
 from lawvm.tools._cli_output import emit_rows
-
 
 _DEFAULT_DATA_DIR = "data/fi/v1"
 

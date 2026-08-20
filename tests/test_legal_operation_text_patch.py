@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import pytest
 from types import SimpleNamespace
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, TextPatchKindEnum
-
 
 def _addr() -> LegalAddress:
     return LegalAddress(path=(("section", "1"),))

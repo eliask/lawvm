@@ -1,7 +1,5 @@
 """Full-path liveness tests for the Estonia source-consumer census."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.estonia.source_consumer_census import (
@@ -10,7 +8,6 @@ from lawvm.estonia.source_consumer_census import (
     EESourceConsumerPlane,
     build_ee_source_consumer_census,
 )
-
 
 def test_source_consumer_current_tree_retains_the_estonia_falsifier() -> None:
     report = build_ee_source_consumer_census(Path(__file__).resolve().parents[1])

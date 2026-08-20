@@ -19,8 +19,6 @@ can rank/threshold candidates downstream.
 Determinism: nodes are sorted by id before pairing; the window is a fixed
 parameter; the gap is computed from raw span offsets. Same graph → same edges.
 """
-from __future__ import annotations
-
 from collections.abc import Mapping
 
 from lawvm.core.legal_surface_graph import (
@@ -38,7 +36,6 @@ RULE_COLOCATION = "fi.actor_temporal_colocation.actor_modal_temporal_colocated"
 # "co-located". Conservative default; this is a candidate-surfacing knob, not a
 # semantic threshold. Touching spans / containment → gap 0.
 DEFAULT_COLOCATION_WINDOW = 120
-
 
 def _span_gap(a: SourceSpanRef, b: SourceSpanRef) -> int | None:
     """Character gap between two spans in the SAME source unit, else None.

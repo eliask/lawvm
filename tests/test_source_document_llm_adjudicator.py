@@ -4,8 +4,6 @@ Unit tests drive a fake transport (``_chat`` overridden) so the reconcile /
 corroboration / tier / iteration / truncation logic is pinned without a server.
 One ``network`` test runs the real llama.cpp server at :8080 end to end.
 """
-from __future__ import annotations
-
 from typing import List
 
 import pytest
@@ -24,7 +22,6 @@ from lawvm.ingest.llm_backends.llm_adjudicator import (
 
 _DIGEST = "a" * 64
 _REGION = SourceAnchor(artifact_digest=_DIGEST, locator="page=3;block=1", page_num=3)
-
 
 def _cand(text: str, run_id: str, kind: str = "paragraph") -> ExtractionAssertion:
     return ExtractionAssertion(

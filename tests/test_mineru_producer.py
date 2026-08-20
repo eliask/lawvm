@@ -15,8 +15,6 @@ Covers the brief's G4 verify-gate assertions:
       type-DEFERS (``UnrepresentableSpan``), never a faked grid;
   (d) no-store / offline → ``propose_page`` returns ``None`` and makes no subprocess call.
 """
-from __future__ import annotations
-
 from typing import cast
 
 import pytest
@@ -60,7 +58,6 @@ from lawvm.tools.fi_appendix_structure import (
     table_escalation_route,
     verify_table_exact,
 )
-
 
 # --------------------------------------------------------------------------- #
 # HTML grid-occupancy parse (rowspan / colspan)                               #

@@ -4,8 +4,6 @@ These helpers interpret chapter-scoped johtolause structure against the live
 replay tree. They are separate from extraction and separate from deterministic
 apply, so they belong in their own module rather than inside grafter.py.
 """
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json
@@ -51,7 +49,6 @@ if TYPE_CHECKING:
     from lawvm.finland.johtolause.api import ClauseParseResult
     from lawvm.finland.johtolause.totality import ParseTotalityResidualRow
     from lawvm.finland.statute import ReplayState
-
 
 # The plural ``joista X ja Y § ... siirretään Z lukuun`` family is owned by
 # ``grammar.moves.recognize_coordinated_section_move`` and reaches this phase

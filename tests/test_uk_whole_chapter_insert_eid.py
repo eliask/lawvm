@@ -9,11 +9,8 @@ refuse to derive (return empty) when no structural label is available, so
 placement is never invented.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.target_anchors import _fallback_target_eid
-
 
 def test_fallback_eid_for_chapter_container() -> None:
     addr = LegalAddress((("part", "4"), ("chapter", "7A")))

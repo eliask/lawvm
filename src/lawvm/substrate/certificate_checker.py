@@ -14,8 +14,6 @@ Semantic source-instruction to legal-operation entailment remains outside this
 checker by design.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
@@ -35,7 +33,6 @@ from lawvm.substrate.trace_checker import (
     TraceCheckStatus,
     check_certified_trace,
 )
-
 
 CERTIFICATE_SCHEMA = "lawvm.certificate.v0"
 CERTIFICATE_ROOT_DOMAIN = "lawvm.certificate.v0.root"

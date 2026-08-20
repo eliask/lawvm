@@ -32,10 +32,7 @@ free-form string is rejected because it is not a typed instance, not because
 it is not a registered member of a closed vocabulary.
 """
 
-from __future__ import annotations
-
 from typing import Protocol, runtime_checkable
-
 
 @runtime_checkable
 class ScopeConfidence(Protocol):

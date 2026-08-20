@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.tools import coverage_totality_report as report
-
 
 def test_sampler_failure_is_retained_as_typed_witness(monkeypatch, tmp_path: Path) -> None:
     def _raise(_root: Path, _limit: int):

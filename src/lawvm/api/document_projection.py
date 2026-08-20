@@ -11,12 +11,9 @@ The raw ``NUM``/heading children remain source/presentation evidence and are
 not consulted here.
 """
 
-from __future__ import annotations
-
 from collections.abc import MutableMapping
 
 from lawvm.core.ir import IRNode
-
 
 # These nodes carry source/presentation material or wrappers, not legal
 # coordinates.  Keep this set deliberately small and explicit: adding a kind

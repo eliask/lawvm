@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -16,7 +14,6 @@ from lawvm.core.diagnostic_records import (
 )
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 def test_diagnostic_detail_defaults_strict_and_quirks_dispositions() -> None:
     detail = diagnostic_detail(rule_id="rule", phase="replay", blocking=True)

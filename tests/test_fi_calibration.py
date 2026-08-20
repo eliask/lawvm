@@ -8,8 +8,6 @@ validation are all exercised deterministically. Asserts the metric math, the
 U-curve ceiling logic, the operating-point derating (0.7x), the version-tag fold,
 the deterministic render, and byte-for-byte reproducibility (two runs diff empty).
 """
-from __future__ import annotations
-
 from lawvm.core.source_document.anchors import BBox
 from lawvm.ingest.page_elements import PageElements, PageLine
 from lawvm.tools.fi_calibration import (
@@ -37,7 +35,6 @@ from lawvm.tools.fi_calibration import (
 # --------------------------------------------------------------------------- #
 # Synthetic page fixtures (born-digital: full text layer on every line).       #
 # --------------------------------------------------------------------------- #
-
 
 def _line(text: str, y_order: int, y_top: float, x0: float = 40.0, x1: float = 300.0) -> PageLine:
     """A born-digital text line with geometry (10pt tall, at y_top)."""

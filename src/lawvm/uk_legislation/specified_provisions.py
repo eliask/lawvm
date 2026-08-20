@@ -1,8 +1,5 @@
 """Membership proof helpers for UK "specified provisions" source lists."""
 
-from __future__ import annotations
-
-
 def target_appears_in_specified_provisions_preview(
     *,
     target: str,
@@ -31,7 +28,6 @@ def target_appears_in_specified_provisions_preview(
         target=normalized_target,
         haystack=haystack,
     )
-
 
 def specified_provision_membership_needles(target: str) -> tuple[str, ...]:
     normalized = normalize_citation_text(target)

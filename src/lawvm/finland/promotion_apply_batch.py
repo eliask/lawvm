@@ -9,8 +9,6 @@ the batch itself does not prove the category complete; the neutral preflight
 owns that exact-denominator check.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, TypeAlias, cast
@@ -149,7 +147,6 @@ FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0 = (
     "lawvm.finland.transition_account_validation."
     "singleton_repeal_target_absent_authorized_noop.rc0"
 )
-
 
 def _equal_outside_exact_replaced_pair(
     before: IRNode,

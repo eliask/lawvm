@@ -1,7 +1,5 @@
 """Guard-liveness tests for descriptor binding, rebuild, and lifecycle query seams."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.core.claim_surface_manifest import ClaimSpec, ClaimSurfaceManifest
@@ -42,7 +40,6 @@ from lawvm.core.public_claim_surface import (
     rebuild_public_claim_projection,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _root(domain: str, value: str = "x") -> str:
     return leaf_hash(domain, value)

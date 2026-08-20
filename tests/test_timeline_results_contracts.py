@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import FrozenInstanceError
 from typing import Any, cast
 
@@ -57,7 +55,6 @@ from lawvm.core.timeline_plan import (
     TimelineDiagnosticExplanation,
     TimelinePlanOperationIdentity,
 )
-
 
 def _address() -> LegalAddress:
     return LegalAddress(path=(("section", "1"),))

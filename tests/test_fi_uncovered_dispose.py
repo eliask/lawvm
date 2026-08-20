@@ -3,12 +3,9 @@
 Pure decision over two section IR trees — tested with hand-built IRNodes, no
 corpus. Each test pins one branch of the REPLACE-allowed predicate + its reason.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.uncovered_dispose import compute_replace_decision, evaluate_omission_merge
-
 
 def _section(n_subsections: int) -> IRNode:
     subs = tuple(

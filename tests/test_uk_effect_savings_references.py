@@ -7,8 +7,6 @@ savings provision is an explicit schedule of the affecting instrument.  Partial
 substitutions and insertions with savings references are left to their own,
 more specific lowering paths.
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lxml import etree as ET
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.effect_compiler import (
     compile_effect_to_ir_ops,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 def _effect(*, effect_type: str, savings_references: list[dict[str, str]]) -> UKEffectRecord:
     return UKEffectRecord(

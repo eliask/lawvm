@@ -23,8 +23,6 @@ recorded as a typed :class:`ConsolidationAcquisitionFailure` — NEVER a silent
 empty oracle masquerading as "the consolidation matches the replay".
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Callable
 
@@ -55,7 +53,6 @@ _CONSOLIDATED_RE = re.compile(r"^0\d{4}[A-Z]\d+-(?P<date>\d{8})$")
 _CDM = "http://publications.europa.eu/ontology/cdm#"
 _PRED_CONSOLIDATES = f"{_CDM}act_consolidated_consolidates_resource_legal"
 _PRED_CELEX = f"{_CDM}resource_legal_id_celex"
-
 
 class ConsolidationAcquisitionFailure(RuntimeError):
     """Raised when the consolidated manifestation could not be acquired/parsed.

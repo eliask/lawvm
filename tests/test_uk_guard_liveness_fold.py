@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
-
 
 def _statute() -> IRStatute:
     return IRStatute(

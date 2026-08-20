@@ -35,8 +35,6 @@ heads (``(b)(1)``) into their levels, and emits a typed
 than guessing.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 import xml.etree.ElementTree as ET
@@ -163,7 +161,6 @@ _UPPER_ALPHA_RE = re.compile(r"^[A-Z]+$")
 # ``(4A)`` — a digit root with a single trailing letter. Digit-rooted, so always a
 # paragraph (never a letter level).
 _DIGIT_LETTER_PARAGRAPH_RE = re.compile(r"^(?P<num>[0-9]+)[A-Za-z]$")
-
 
 def _int_to_roman(value: int) -> str:
     out: list[str] = []

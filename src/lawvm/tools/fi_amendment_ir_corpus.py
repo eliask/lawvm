@@ -32,8 +32,6 @@ The orchestration (:func:`run_corpus_diff`) is DEPENDENCY-INJECTED: it takes a
 HERMETICALLY with fakes (no vision backend, no farchive) while the real CLI binds
 the farchive-backed router/comparer.
 """
-from __future__ import annotations
-
 import argparse
 import json
 from dataclasses import dataclass, field
@@ -60,7 +58,6 @@ LANE_GEOM = "geom"
 LANE_VISION = "vision"
 LANE_LOAD_ERROR = "load_error"
 LANE_CAP_SKIPPED = "cap_skipped"
-
 
 # --------------------------------------------------------------------------- #
 # Lane routing (cheap pdfium census; NO vision) + the geom text_fn.            #

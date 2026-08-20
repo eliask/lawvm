@@ -63,8 +63,6 @@ Notes
   explicitly via ``_ZERO_WIDTH_CHARS``.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -81,7 +79,6 @@ __all__ = [
     "_strip_all_whitespace",
     "_tokenize_words",
 ]
-
 
 # ---------------------------------------------------------------------------
 # Zero-width / BOM character set

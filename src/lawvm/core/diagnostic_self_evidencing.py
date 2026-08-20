@@ -55,8 +55,6 @@ by construction.
 The sweep is PURE: it reads already-produced :class:`Residual` records and returns
 typed finding records; no production behavior changes.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from collections.abc import Sequence
@@ -75,7 +73,6 @@ DIAGNOSTIC_NOT_SELF_EVIDENCING = "EVID.DIAGNOSTIC_NOT_SELF_EVIDENCING"
 #: offending clause text by design) and is, by construction, out of scope — a new
 #: snippet-carrying kind must be consciously added here, never silently swept.
 SOURCE_TEXT_FAILURE_KINDS = frozenset({"unowned_violation", "typed_residual"})
-
 
 @dataclass(frozen=True, slots=True)
 class DiagnosticSelfEvidencingFinding:

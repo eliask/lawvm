@@ -26,8 +26,6 @@ Discipline (AGENTS.md §1.9, §1.10): typed carriers; a service failure is a
 typed raise, never a silent empty page; the subprocess call is a seam
 (``_run_service``) so parsing is testable without the service.
 """
-from __future__ import annotations
-
 import io
 import os
 import shlex
@@ -54,7 +52,6 @@ _VISION_KINDS: Mapping[str, str] = {
     "TABLE": "table",
     "FOOTNOTE": "footnote",
 }
-
 
 def _parse_blocks(content: str) -> tuple[tuple[str, str], ...]:
     """Parse ``KIND: text`` blocks (wrapped lines allowed). No JSON, no regex.

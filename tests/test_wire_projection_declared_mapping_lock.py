@@ -1,6 +1,4 @@
 '\nSol ruling 2026-07-15 (VERIFIED wire-projection mismatch): LawVM\'s INTERNAL promotion\n(:func:`lawvm.finland.he_independent_lowering.independent_promotion`) checks the FULL operation\ntuple ``(action, target, payload)``. But the wire emitter\n(:mod:`lawvm.core.assessment_bundle`) DISCARDS the operation claim and publishes each HE\n``ReferenceExact`` cell as a payload-text-only ``codepoint_sequence`` claim over the DECLARED PDF\nunicode mapping (``/ToUnicode``). So a wire ``reference_exact`` certifies ONLY declared-PDF-mapping\npayload byte-equality at the matched locus — NOT the visible-PDF codepoints (K-22A) and NOT the\ncomplete operation tuple (action + target are NOT on the wire).\n\nThis ratchet LOCKS that projection so it cannot silently drift to claiming operation-tuple or\nsource-native/visible-PDF exactness. It asserts every emitted unit-universe row + every candidate /\nreference claim carries EXACTLY:\n\n  * ``claim_kind = codepoint_sequence``\n  * ``dimension = unicode_codepoints`` (unit-universe ``dimension`` + claim ``subject_dimension``)\n  * ``claim_family = declared_pdf_unicode_mapping``\n  * a payload-text-only claim value (``{"kind": "codepoint_sequence", "codepoints": [...]}``) with\n    NO ``action`` / ``target`` / operation key smuggled into the certified value.\n\nPlus a GUARD-LIVENESS self-test: a mutated emitter output that stamps ``source_native_unicode`` /\na visible-PDF family, or bundles ``action`` / ``target`` into the value, or an operation-tuple\nmarker onto a ``reference_exact`` ledger row, MUST FAIL :func:`assert_declared_mapping_projection`.\n\nThe always-on cells come from the committed golden bundle (:mod:`test_he_assessment_bundle_golden`,\nwhich drives the SAME :func:`build_assessment_bundle` HE emits through); a farchive-gated case\nre-runs a real HE bundle for reinforcement.\n'
-from __future__ import annotations
-
 import copy
 from collections.abc import Mapping
 from typing import cast
@@ -23,7 +21,6 @@ _OPERATION_TUPLE_KEYS = frozenset(
 _FORBIDDEN_CLAIM_FAMILIES = frozenset(
     {"source_native_unicode", "visible_pdf_unicode", "visible_pdf_codepoints", "operation_tuple"}
 )
-
 
 class WireProjectionError(AssertionError):
     """A wire bundle whose projection is NOT declared-PDF-mapping / payload-only (fail-closed)."""

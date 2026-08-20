@@ -4,8 +4,6 @@ Covers the grammar9/grammar10 rulings: a set-valued reference expression (range 
 coordination) is ONE source occurrence with a resolution_set of all-meant members,
 placed ONCE onto the rendered text; the viewer renders one anchor per occurrence.
 """
-from __future__ import annotations
-
 import json
 
 from lawvm.tools.transition_graph_interlinks import (
@@ -16,7 +14,6 @@ from lawvm.tools.transition_graph_interlinks import (
     placement_summary,
     surface_occurrence_id,
 )
-
 
 def _row(
     *,

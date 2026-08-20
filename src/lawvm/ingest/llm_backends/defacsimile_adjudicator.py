@@ -20,8 +20,6 @@ Tier (Decision 4): ``MULTI_WITNESS_ADJUDICATED`` only when a deterministic
 affordance INDEPENDENTLY fires on the same node (``corroborating_producers`` names
 them); otherwise ``SINGLE_WITNESS``. Absence of contradiction is not corroboration.
 """
-from __future__ import annotations
-
 import json
 import re
 import urllib.error
@@ -76,7 +74,6 @@ _CHROME_RECURRENCE_THRESHOLD = 2
 # A real section heading ("2.1 Laki luottolaitosten ...") carries many words and
 # is never treated as droppable chrome on length alone.
 _CHROME_MAX_WORDS = 6
-
 
 def _normalize_line(text: str) -> str:
     """Whitespace-collapsed, case-folded normal form for cross-page identity."""

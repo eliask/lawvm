@@ -8,8 +8,6 @@ Pins the packet-ruling repairs (pro_on_fin_swe_packets_2026-08-08.md §1):
     axis C (provisional numeric-window event candidates), axis D/F not_computed;
   * the 599 amenders are labeled "title-detected amendment-act candidates".
 """
-from __future__ import annotations
-
 import json
 import re
 from argparse import Namespace
@@ -18,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_fi_only as ffo
-
 
 class _FakeArchive:
     def __init__(self, store: dict[str, bytes]):

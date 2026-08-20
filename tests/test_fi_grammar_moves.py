@@ -15,8 +15,6 @@ recognizer-helper level rather than via a full-clause ``compare_surface_parsers`
 — see ``.tmp/validate_moves.py`` for the corpus-level characterization.
 """
 
-from __future__ import annotations
-
 from dataclasses import asdict, is_dataclass
 from typing import Optional
 
@@ -34,7 +32,6 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
 )
 from lawvm.finland.source_verb import SourceVerb
-
 
 def _tokens(text: str):
     raw = tokenize(text)

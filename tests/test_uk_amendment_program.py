@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,7 +22,6 @@ from lawvm.uk_legislation.amendment_program import (
     build_uk_amendment_program,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 def _op(
     op_id: str,

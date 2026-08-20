@@ -13,8 +13,6 @@ relation edges. These tests prove:
    the checker fire-drill — the firewall reaches a real consumer.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Optional
 
@@ -50,7 +48,6 @@ from lawvm.substrate.relation_edge import (
 from lawvm.substrate.relation_edge_bridge import reference_set_to_relation_edge
 
 CV = "fi:corpus:sha256:testcorpus"
-
 
 def _mention(
     target: Optional[ProvisionRef],

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import json
 from argparse import Namespace
@@ -7,7 +5,6 @@ from typing import Any
 from urllib.error import URLError
 
 from lawvm.eu import cellar
-
 
 class _FakeResponse:
     status = 200

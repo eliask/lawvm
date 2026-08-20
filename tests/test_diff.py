@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 from lxml import etree
@@ -8,7 +6,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.cli import _build_parser
 from lawvm.tools.diff import _diff_sections_ir_vs_xml, _diff_sync, _print_compile_summary
-
 
 def test_diff_strict_help_describes_quirks_mode_correctly(capsys) -> None:
     parser = _build_parser()

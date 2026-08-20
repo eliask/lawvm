@@ -18,14 +18,11 @@ registered FindingSpec code, so the registry anti-drift checks in
 ``tests/test_finding_registry.py`` cover the wire-to-registry binding.
 """
 
-from __future__ import annotations
-
 from lawvm.core.compare_eid_parity_audit import (
     COMPARE_EID_DOUBLE_CLASSIFIED,
     assert_compare_eid_parity,
 )
 from lawvm.uk_legislation.canonicalize import canonicalize_compare_eid
-
 
 def test_clean_partition_emits_no_finding() -> None:
     buckets = {

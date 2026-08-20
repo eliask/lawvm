@@ -1,7 +1,5 @@
 """Tests for the source-pinned historical UK insertion seam."""
 
-from __future__ import annotations
-
 import hashlib
 from pathlib import Path
 
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.manual_claim_store import (
     buckets_from_rows,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 _SOURCE = b"""<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
     DocumentURI="http://www.legislation.gov.uk/ukpga/2000/1/enacted"

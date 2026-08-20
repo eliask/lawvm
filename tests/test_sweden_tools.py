@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from argparse import Namespace as SimpleNamespace
 
@@ -15,7 +13,6 @@ from lawvm.sweden.fetch import (
     se_backfill_official_status_locator,
 )
 from lawvm.tools.sweden import main as sweden_main
-
 
 class _FakeArchiveContext:
     def __init__(self, stored: dict[str, bytes] | None = None) -> None:

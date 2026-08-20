@@ -29,8 +29,6 @@ The detectors are AST-based (so comments / docstrings / schema-id STRINGS never
 mis-count as code symbols). The committed baseline lives at
 ``tests/data/naming_hygiene_ratchet_baseline.json``.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from dataclasses import dataclass
@@ -43,7 +41,6 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_naming_hygiene.py"
 _EXCEPTION_PATH = _REPO_ROOT / "tests/data/naming_hygiene_ratchet_exceptions.json"
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(

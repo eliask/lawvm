@@ -1,6 +1,4 @@
 """H4 — shared replay-vs-oracle divergence diagnosis core."""
-from __future__ import annotations
-
 import re
 from typing import Any, Literal
 
@@ -28,7 +26,6 @@ DiagnosisCode = Literal[
     "SOURCE_PATHOLOGY",
     "UNKNOWN",
 ]
-
 
 _INLINE_EDITORIAL_RESIDUE_MARKERS = (
     "aiempi sanamuoto",

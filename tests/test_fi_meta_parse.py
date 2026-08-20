@@ -8,8 +8,6 @@ Covers:
   - SurfaceMetaClause meta_kind values and rule_id witness tracking
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.semantic_types import MetaClauseKind
@@ -32,7 +30,6 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceMetaClause,
 )
 from lawvm.finland.johtolause.api import parse_clause, ClauseParseResult
-
 
 # ---------------------------------------------------------------------------
 # extract_meta_surface_clauses: basic classification

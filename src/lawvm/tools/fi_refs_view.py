@@ -41,8 +41,6 @@ DEFERRED (not built in v0 — clean seams left)
   simple interval-containment filter on the current consolidation only.
 """
 
-from __future__ import annotations
-
 import argparse
 from dataclasses import dataclass, field
 from typing import Any
@@ -72,7 +70,6 @@ _RESIDUE_STATUSES: frozenset[str] = frozenset(
 
 #: Family glyph for the refs overlay (the per-overlay lane tag; only one in v0).
 _REFS_GLYPH = "→"
-
 
 def _sigil(ref_status: str | None) -> str:
     if ref_status is None:

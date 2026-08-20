@@ -1,7 +1,5 @@
 """Tests for the Korea observed-source XML waist."""
 
-from __future__ import annotations
-
 import hashlib
 from datetime import datetime
 from pathlib import Path
@@ -16,7 +14,6 @@ from lawvm.korea.observed_state import (
     parse_korean_law_xml,
 )
 from lawvm.korea.acquisition import KoreanArchive
-
 
 _KOREA_FARCHIVE = Path("data/korea.farchive")
 

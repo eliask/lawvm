@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Audit ELI relation reciprocity from a read-only Poland archive."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -14,7 +12,6 @@ if str(REPO_ROOT) not in sys.path:
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.relations import PLRelationAuditReport, audit_poland_farchive
-
 
 def _summary(report: PLRelationAuditReport, out_path: Path) -> dict[str, object]:
     # Keep the terminal output bounded; the JSON artifact contains every row.

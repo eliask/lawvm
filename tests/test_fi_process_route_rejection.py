@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import copy
 import datetime as dt
 from typing import Any, cast
@@ -33,7 +31,6 @@ from lawvm.finland.metadata import CommencementExpiryOverride
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 def _route_context(
     route_reason: str,

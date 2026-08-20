@@ -13,13 +13,10 @@ These tests pin BOTH directions:
   * the new negative paradigms ``analyze`` to the expected non-statute lemma.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.morphology.negative import negative_paradigms
 from lawvm.finland.references.lemma_gate import GateVerdict, lemma_gate
-
 
 # --------------------------------------------------------------------------- #
 # REJECT side — the preserved false-positive families (the by_name contract).

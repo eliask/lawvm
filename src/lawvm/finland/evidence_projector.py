@@ -1,13 +1,10 @@
 """Project replay evidence into stable meta rows, findings, and proof rows."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast, final
 
 from lawvm.core.phase_result import Finding
-
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)

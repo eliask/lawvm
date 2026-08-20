@@ -98,8 +98,6 @@ the sole impure seam and is NEVER exercised in CI (tests inject a stub). Default
 posture is OFF: with no store and no live flag this module makes no subprocess
 call and produces nothing, so the appendix lane is byte-identical to today.
 """
-from __future__ import annotations
-
 import json
 import os
 from dataclasses import dataclass, replace
@@ -131,7 +129,6 @@ MINERU_MODEL_ID_DEFAULT = "MinerU2.5-Pro-2605-1.2B"
 #: holds the card most of the time). Below this the producer falls back to CPU. Overridable via
 #: ``LAWVM_MINERU_GPU_HEADROOM_MB``.
 MINERU_GPU_HEADROOM_MB_DEFAULT = 8000
-
 
 # --------------------------------------------------------------------------- #
 # Determinism pins → content-address fingerprint                              #

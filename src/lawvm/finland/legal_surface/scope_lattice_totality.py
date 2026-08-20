@@ -71,8 +71,6 @@ could regress the corpus.
 This sweep is PURE: it reads already-produced carriers and returns typed finding
 records. It sits off the replay/apply path and mutates nothing.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 from collections.abc import Mapping
@@ -92,7 +90,6 @@ ScopeOverlapConflictKind = Literal[
     "same_source_equal_rank",
     "cross_source_same_moment",
 ]
-
 
 # ---------------------------------------------------------------------------
 # Typed sweep finding (self-evidencing per AGENTS.md §1.8 / EV-07)

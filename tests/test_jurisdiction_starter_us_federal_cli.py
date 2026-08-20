@@ -7,10 +7,7 @@ are thin shims over ``lawvm.us_federal.*`` whose logic is covered by the
 jurisdiction module tests.
 """
 
-from __future__ import annotations
-
 from lawvm.tools import cli
-
 
 def _parse(argv: list[str]):
     return cli._build_parser().parse_args(argv)

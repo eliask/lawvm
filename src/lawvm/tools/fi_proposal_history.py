@@ -15,8 +15,6 @@ AGENTS.md compliance
 §1.10 No bare except in non-test code.
 §1.8  No silent drops — all filter combinations documented.
 """
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,7 +35,6 @@ _LIFECYCLE_TO_STATE: dict[str, str | None] = {
     "enacted": "enacted",
     "rejected": "rejected",
 }
-
 
 def _find_corpus_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_he_corpus")

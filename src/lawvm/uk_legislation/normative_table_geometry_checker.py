@@ -1,7 +1,5 @@
 """Independent checker for UK normative-table geometry observations."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from lawvm.substrate.canonical_json import nfc
 from lawvm.substrate.roots import leaf_hash, seq_root
@@ -14,7 +12,6 @@ from lawvm.uk_legislation.normative_table_geometry import (
     UKTableGeometryUnavailable,
     UK_NORMATIVE_TABLE_MAX_DIMENSION,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class UKNormativeTableGeometryCheck:

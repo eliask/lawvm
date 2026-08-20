@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -22,7 +20,6 @@ from lawvm.finland.pilot_text_occurrence import (
     build_fi_2000_1021_occurrence_scope,
 )
 from lawvm.substrate.source import SourceUnit
-
 
 def _pilot() -> FiPilotOccurrenceScope:
     staged = get_corpus_store().read_source_staged("2000/1021")

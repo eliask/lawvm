@@ -99,8 +99,6 @@ Canonical residuals for the shapes the OLD B silently skipped (cross-reference,
 postposition complement, instrument-without-verb) are NOT re-surfaced as B
 residuals – the old B emitted no residual for them, so neither does the adapter.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
@@ -154,7 +152,6 @@ BindingStrength = Literal["must", "may"]
 # "ministeriö" is deliberately AMBIGUOUS in the institutional registry (it maps
 # to multiple ministry ids), so a bare-ministeriö delegation resolves to the
 # generic role here rather than an arbitrary single ministry.
-
 
 # Map an instrument surface token (verbatim) to its canonical InstrumentKind.
 # Used after a match to canonicalize. Longest roots checked first.

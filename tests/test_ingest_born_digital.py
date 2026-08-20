@@ -8,8 +8,6 @@ low-confidence table fallback routing to vision, and the OPT-IN ``struct_geom``
 fast-path in ``build_page_simulacra`` (a born-digital page never calls the vision
 model; a text-poor page still does).
 """
-from __future__ import annotations
-
 from datetime import datetime, timezone
 from typing import List
 
@@ -31,7 +29,6 @@ from lawvm.ingest.struct_wire import ImageElement
 
 PAGE_H = 800.0
 PAGE_W = 500.0
-
 
 def _man() -> SourceManifestation:
     return SourceManifestation(

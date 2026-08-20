@@ -24,15 +24,12 @@ both series are still generable; the flag only marks which is idiomatic.  M1
 generates all requested cases regardless and lets the caller choose.
 """
 
-from __future__ import annotations
-
 from .api import MorphCase
 from .harmony import harmonize
 from .plurals import PluralStem
 from .stems import Stems, partitive_ending
 
 _VOWELS = frozenset("aeiouyäö")
-
 
 def _illative(stems: Stems) -> tuple[str, str]:
     """Return ``(rule_id, surface)`` for the singular illative.

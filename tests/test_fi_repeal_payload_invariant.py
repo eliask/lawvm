@@ -11,8 +11,6 @@ convention, not a property of the shared ``core.ir.LegalOperation`` carrier (a
 near-identical check on the core type once broke Estonia and was reverted).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import (
@@ -29,7 +27,6 @@ from lawvm.finland.ops import (
     FinlandRepealPayloadError,
     validate_fi_repeal_payload,
 )
-
 
 def _section_target() -> LegalAddress:
     return LegalAddress(path=(("section", "5"),))

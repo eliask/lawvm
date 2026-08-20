@@ -1,7 +1,5 @@
 """Project Finland strict-report payloads into candidate-set and closure evidence."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from typing import Any, cast
@@ -195,7 +193,6 @@ def finland_strict_report_candidate_set_coverages(
             },
         ).to_dict(),
     ]
-
 
 def finland_strict_report_potential_operation_rows(
     payload: Mapping[str, Any],

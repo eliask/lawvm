@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.core.ir import IRNode, LegalAddress
@@ -12,7 +10,6 @@ from lawvm.finland.process_temporal_postprocessing import (
     _chapter_section_map_for_addresses,
 )
 from lawvm.finland.statute import ReplayState
-
 
 def _chapter_section(chapter: str, section: str) -> IRNode:
     return IRNode(

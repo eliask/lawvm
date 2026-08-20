@@ -1,7 +1,5 @@
 """Runtime setup for one ``process_muutoslaki`` invocation."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Callable
 
@@ -23,7 +21,6 @@ from lawvm.finland.process_result_builder import (
 )
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.vts import VtsSkippedTarget
-
 
 @dataclass(slots=True)
 class ProcessRuntimeContext:

@@ -13,12 +13,9 @@ cue vocabulary here prevents each FI-* expression lane from growing a
 language-specific copy of the same source-extraction rule.
 """
 
-from __future__ import annotations
-
 import re
 
 from lawvm.core.regex_safety import compile_classifier_regex
-
 
 FINLEX_FORMULA_CUE_RULE_ID = "fi.finlex.source_formula.operative_cue.v1"
 

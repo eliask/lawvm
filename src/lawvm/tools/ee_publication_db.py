@@ -1,6 +1,4 @@
 """Build an Estonia divergence publication SQLite database."""
-from __future__ import annotations
-
 import csv
 import hashlib
 import re
@@ -91,7 +89,6 @@ _OUTREACH_SOURCE_SURFACE_BUCKETS = frozenset(
         "source_oracle_drift",
     }
 )
-
 
 def _address_to_string(address: Any) -> str:
     return "/".join(f"{kind}:{label}" for kind, label in getattr(address, "path", ()))

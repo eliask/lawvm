@@ -12,8 +12,6 @@ It never constructs a ``SourceAccount`` from labels, replay timelines, or raw
 bytes, and its result cannot authorize replay, promotion, or mutation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import hashlib
@@ -67,7 +65,6 @@ from lawvm.substrate.source_history import (
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayResult
-
 
 FI_REPLAY_SOURCE_HISTORY_RULE_ID = "fi.replay.source_history_current_head.v1"
 
@@ -451,7 +448,7 @@ _OWNER_REQUIREMENT_SHAPES: tuple[
 )
 
 
-def _labels_from_replay(replay: ReplayResult) -> tuple[FiReplaySourceLabel, ...]:
+def _labels_from_replay(replay: "ReplayResult") -> tuple[FiReplaySourceLabel, ...]:
     """Retain typed checkpoint labels; never promote them to source objects."""
 
     products = replay.products
@@ -520,7 +517,7 @@ def _requirements(subject: str) -> tuple[FiReplaySourceHistoryOwnerRequirement, 
 
 
 def qualify_fi_replay_source_history(
-    replay: ReplayResult,
+    replay: "ReplayResult",
 ) -> FiReplaySourceHistoryQualification:
     """Qualify the FI replay's source-history/current-head prerequisites.
 

@@ -1,7 +1,5 @@
 """UK replay renumber operation helpers."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import Protocol, cast
 
@@ -35,7 +33,6 @@ UK_REPLAY_DESCENDANT_RENUMBER_RULE_ID = "uk_replay_descendant_renumber_provision
 # destination root is not a relocation permission; cross-compartment moves need
 # a distinct MOVE/migration lane (§1.6).
 UK_REPLAY_RENUMBER_ROOT_MISMATCH_RULE_ID = "uk_replay_renumber_root_mismatch"
-
 
 class _RenumberReplaySelf(Protocol):
     adjudications_out: list[CompileAdjudication]

@@ -46,8 +46,6 @@ shared label index.* It does NOT claim:
    checks SHORTFALL only, and ignores content drift).
 """
 
-from __future__ import annotations
-
 import enum
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -72,7 +70,6 @@ DEFAULT_UNIT_KIND = "section"
 # collide by accident; this neutral default exists so the core is usable without
 # a domain choice in tests.
 DEFAULT_UNIVERSE_DOMAIN = "lawvm.materialization_universe.section.v0"
-
 
 class MaterializationTotalityError(ValueError):
     """A materialization-totality object violates a v0 invariant."""

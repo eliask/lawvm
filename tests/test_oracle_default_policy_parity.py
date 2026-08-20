@@ -54,15 +54,12 @@ Surveyed defaults (see the per-frontend probe drivers below):
             → MANUAL_FRONTIER  (DOCUMENTED JUSTIFIED EXCEPTION)
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 
 import pytest
 
 from lawvm.tools.spec_ledger import _FALSIFYING, WitnessDisposition, disposition_for
-
 
 class OnlyOracleClass(Enum):
     """The three-valued only-oracle default class every frontend projects onto."""

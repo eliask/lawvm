@@ -1,6 +1,4 @@
 """Tests for the jurisdiction-neutral legal interlink substrate."""
-from __future__ import annotations
-
 from datetime import date
 
 import pytest
@@ -17,7 +15,6 @@ from lawvm.core.interlinks import (
     RenderedTextSpan,
     legal_interlink_to_row,
 )
-
 
 def test_resolved_interlink_requires_target_work() -> None:
     with pytest.raises(ValueError, match="target.work"):

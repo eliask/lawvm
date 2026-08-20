@@ -4,8 +4,6 @@ These helpers are intentionally narrower than replay-time text normalization.
 They exist to collapse obvious oracle-side editorial / encoding noise during
 verification without inventing missing legal content.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -81,7 +79,6 @@ _EE_LEADING_ORPHAN_SUBSECTION_PAREN_RE = re.compile(r"^\)\s+")
 _EE_INLINE_ORPHAN_SUBSECTION_PAREN_RE = re.compile(r"(?<=\.)\s+\)\s+(?=[A-ZÕÄÖÜŠŽ])")
 _EE_SUPERSCRIPT_DIGIT_TRANSLATION = str.maketrans("¹²³⁴⁵⁶⁷⁸⁹⁰", "1234567890")
 _EE_INLINE_SUPERSCRIPT_DIGIT_RE = re.compile(r"(?<=\d)([¹²³⁴⁵⁶⁷⁸⁹⁰])")
-
 
 class EENormalizationRuleClass(StrEnum):
     encoding_layout = "encoding_layout"

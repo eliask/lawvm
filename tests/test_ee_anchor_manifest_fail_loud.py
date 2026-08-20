@@ -1,11 +1,8 @@
 """Fail-loud ownership tests for the Estonia anchor manifest lane."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools import ee_anchor_manifest as manifest
-
 
 def _ref() -> manifest.EEAnchorRef:
     return manifest.EEAnchorRef(

@@ -19,15 +19,12 @@ tests prove:
    unseeded CELEX (the honest absence behind an ``open`` timeliness fact).
 """
 
-from __future__ import annotations
-
 from lawvm.finland.references.eu_transposition import (
     TRANSPOSITION_DEADLINE_SEED,
     TranspositionStatus,
     recognize_transposition_claims,
     transposition_deadline,
 )
-
 
 def test_resolved_claim_binds_known_directive_celex() -> None:
     text = (

@@ -36,8 +36,6 @@ hard-coded so the test runs without the 1.1 GB archive):
    oracle position. A stale or ambiguous anchor would BLOCK
    (``uk_replay_table_entry_row_insert_unresolved``), never over-apply.
 """
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 
@@ -64,7 +62,6 @@ _ENTRY_TEXT = "Section 275"
 _PRECEDING_SIBLING = "Registered provider (of social housing)"
 _FOLLOWING_SIBLING = "The regulator"
 _ORACLE_TARGET_LIST = [_PRECEDING_SIBLING, _FOLLOWING_SIBLING]
-
 
 class _EmptyEffect:
     """A real feed effect's shape: ids + verb populated, prose surfaces EMPTY."""

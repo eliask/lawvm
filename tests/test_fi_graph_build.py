@@ -1,6 +1,4 @@
 """End-to-end: build_legal_surface_graph over a synthetic Finnish statute."""
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.graph_build import (
     build_legal_surface_graph,
     lint_surface_graph,
@@ -28,7 +26,6 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 def test_build_graph_has_nodes_from_each_lens() -> None:
     graph = build_legal_surface_graph(_XML, "123/2020", surface_time="2026-01-01")

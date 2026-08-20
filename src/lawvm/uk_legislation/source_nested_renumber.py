@@ -6,8 +6,6 @@ contiguous lettered paragraphs by named text anchors.  The result is a typed
 ``TextSplitSpec`` consumed by core replay/timeline code.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 
@@ -20,7 +18,6 @@ from lawvm.core.ir import (
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.target_parser import _parse_affected_target
-
 
 UK_NESTED_RENUMBER_SPLIT_RULE_ID = "uk_effect_nested_renumber_split_lowered"
 

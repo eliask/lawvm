@@ -8,8 +8,6 @@ source witness for the edge and both selected branches.  Pending, competing,
 identity-drifting or incompletely witnessed inputs remain typed residuals.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from lawvm.core.provenance import OperationSource
 from lawvm.core.source_witness import DigestWitness, SourceWitness
@@ -35,7 +33,6 @@ from lawvm.japan.commencement import (
 )
 from lawvm.japan.models import JPRevisionId, JapanRevisionIdError
 from lawvm.japan.temporal_join import JPTemporalDependencyJoin
-
 
 JAPAN_TEMPORAL_CORE_EVENT_RULE_ID = "japan.temporal.core_event_admission.v1"
 JAPAN_TEMPORAL_DEPENDENCY_CORE_EVENT_RULE_ID = (

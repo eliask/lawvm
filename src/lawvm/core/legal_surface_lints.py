@@ -17,8 +17,6 @@ defaults:
 and every lint must carry ``forbidden_overclaims`` naming the conclusions it
 must never be read as making (e.g. "the statute is legally defective").
 """
-from __future__ import annotations
-
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
@@ -27,7 +25,6 @@ from lawvm.core.legal_surface_graph import LegalSurfaceGraph, SourceSpanRef
 
 LINT_SEVERITIES: frozenset[str] = frozenset({"info", "warning", "blocker", "bug"})
 LINT_STATUSES: frozenset[str] = frozenset({"active", "suppressed", "not_applicable"})
-
 
 class SurfaceLintError(Exception):
     """A lint pass produced an invalid SurfaceLint. Typed; never silent."""

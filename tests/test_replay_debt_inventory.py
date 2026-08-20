@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import csv
 import re
 from pathlib import Path
@@ -12,7 +10,6 @@ from scripts.build_replay_debt_inventory import (
     load_inventory_rows,
     main,
 )
-
 
 def _write_results_csv(path, rows: list[dict[str, str]]) -> None:
     headers = [

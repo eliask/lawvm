@@ -21,8 +21,6 @@ site already records a witness), so the gate codifies the existing discipline
 and prevents a future witnessless downgrade from landing silently.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -43,7 +41,6 @@ _WITNESS_KEYS = frozenset(
 #: ``blocking=False`` without a sibling witness (e.g. a pure record-copy helper
 #: that propagates an already-witnessed row). Empty today.
 _ALLOWLIST: frozenset[str] = frozenset()
-
 
 def _subscript_string_key(target: ast.expr) -> str | None:
     if (

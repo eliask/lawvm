@@ -1,7 +1,5 @@
 """Shared non-executable frontier work-item projection contract."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any, TypedDict
 from collections.abc import Mapping
@@ -27,7 +25,6 @@ if TYPE_CHECKING:
         ClaimAssertion,
         ExecutionAuthorizationResult,
     )
-
 
 _FRONTIER_WORK_ITEM_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "frontier_work_item_as_replay_authorization",
@@ -572,8 +569,8 @@ def frontier_work_item_evidence_report(
 def frontier_work_item_claim_closure_report(
     work_item: FrontierWorkItem | Mapping[str, Any],
     *,
-    assertion: ClaimAssertion | Mapping[str, Any],
-    authorization_result: ExecutionAuthorizationResult | Mapping[str, Any],
+    assertion: "ClaimAssertion | Mapping[str, Any]",
+    authorization_result: "ExecutionAuthorizationResult | Mapping[str, Any]",
     phase_replay_gate: PhaseLocalReplayGate | None = None,
     jurisdiction: str = "",
     report_kind: str = "frontier_work_item_claim_closure",

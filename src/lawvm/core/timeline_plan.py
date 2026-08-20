@@ -7,8 +7,6 @@ carriers here are a typed, deterministic projection of that owner for the
 diagnostic surface only (TM-1B).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Literal, cast, Any
 
@@ -16,7 +14,6 @@ from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
 from lawvm.core.ir import LegalAddress
 from lawvm.substrate.canonical_json import semantic_hash
-
 
 TIMELINE_PLAN_SCHEMA = "timeline_compilation_plan_observation.v1"
 TIMELINE_PLAN_RULE_ID = "timeline.compilation_plan_observation.v1"

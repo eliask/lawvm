@@ -27,8 +27,6 @@ term_use_resolves_to edge to a binding whose span starts after the use. The pass
 is also the seam for a genuine second lens / source unit contributing bindings —
 nothing in the query is single-unit-specific.
 """
-from __future__ import annotations
-
 from collections.abc import Mapping
 
 from lawvm.core.legal_surface_assembler import ENTITY_ID_PREFIX, mint_entity_node_id
@@ -37,7 +35,6 @@ from lawvm.core.legal_surface_lens import SurfaceEdgeSeed
 
 PASS_ID = "fi.definition_closure.v0"
 RULE_CROSS_LENS_RESOLVES = "fi.definition_closure.term_use_resolves_to"
-
 
 def _term_id_of_use(node: SurfaceNode) -> str | None:
     """The canonical term id a ``term_use`` node is about, if recoverable.

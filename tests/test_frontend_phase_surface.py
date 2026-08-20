@@ -1,7 +1,5 @@
 """Typed metadata invariants for frontend phase evidence surfaces."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -24,7 +22,6 @@ from lawvm.core.frontend_contract import (
     CapabilitySurfaceAvailability,
 )
 from lawvm.substrate.canonical_json import canonical_json_bytes
-
 
 def _diagnostic(
     *,

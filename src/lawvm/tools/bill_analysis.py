@@ -36,8 +36,6 @@ a missing statute raises ``SystemExit`` with the offending id, never a silent
 empty report.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from typing import TYPE_CHECKING, Any
@@ -46,7 +44,6 @@ if TYPE_CHECKING:
     from lawvm.core.legal_surface_graph import LegalSurfaceGraph, SurfaceNode
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.johtolause.types import ParsedOp
-
 
 # ---------------------------------------------------------------------------
 # Graph node-kind / payload-field constants (mirror the lens definitions; we

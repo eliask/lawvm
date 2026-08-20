@@ -1,7 +1,5 @@
 """Observation-only PDF/image attachment extraction for the Japan frontend."""
 
-from __future__ import annotations
-
 import io
 import json
 from argparse import Namespace
@@ -16,7 +14,6 @@ from lawvm.japan.attachment_observation import (
     extract_japan_attachment_observation,
 )
 from lawvm.japan import cli as japan_cli
-
 
 def _build_pdf(
     *, lines: tuple[str, ...] = (), page_groups: tuple[tuple[str, ...], ...] | None = None

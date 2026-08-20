@@ -1,6 +1,4 @@
 """Typed audit state for Finnish uncovered-body recovery."""
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -24,7 +22,6 @@ from lawvm.finland.uncovered_recovery_findings import (
 )
 
 FI_RECOVERY_UNCOVERED_BODY_RULE_ID = "fi.recovery.uncovered_body"
-
 
 @dataclass(frozen=True, slots=True)
 class UncoveredSectionKey:

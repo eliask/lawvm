@@ -27,8 +27,6 @@ or the bare ``"corpus:<date>"`` form used in the spec examples — never an
 imported P1 ``SourceBundleVersion`` object.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from enum import Enum, StrEnum
 from itertools import combinations, product
@@ -61,7 +59,6 @@ _DOMAIN_CANDIDATE_SET = "selection_candidate_set"
 _DOMAIN_SCOPE_PREDICATE = "scope_predicate"
 _DOMAIN_SELECTION_PROFILE = "selection_profile"
 _DOMAIN_SELECTION_UNIVERSE = "selection_universe"
-
 
 class SelectionError(ValueError):
     """A StateSelectionIndex object violates a v0 schema invariant."""

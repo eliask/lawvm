@@ -1,7 +1,5 @@
 """Compile one Finland amendment target group through staged contracts."""
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.elaboration_context import snapshot_replay_lookups, snapshot_target_context
@@ -26,7 +24,6 @@ _PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION = (
 _PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED = (
     "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED"
 )
-
 
 def _emit_observation_terminal(
     request: CompileGroupRequest,

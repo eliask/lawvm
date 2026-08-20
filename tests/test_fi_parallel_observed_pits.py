@@ -7,8 +7,6 @@ latest_for_language flag, the ObservedStateDelta precursor, determinism, parser
 wiring and the ``main`` evidence-emit path. A corpus-gated ``@slow`` test covers
 the real archive when ``LAWVM_CANONICAL_DATA_ROOT`` is linked.
 """
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -18,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_observed_pits as fpo
-
 
 class _FakeArchive:
     def __init__(self, store: dict[str, bytes]):

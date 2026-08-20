@@ -10,13 +10,10 @@ Generic ``PhaseResult``, unrelated ``ResolvedOp`` families, ``replay_xml``,
 ``ProvisionTimeline``, and ``materialize_pit_ex`` remain.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_resolved_op import SelectedFamilyServingTargetOp
-
 
 SELECTED_FAMILY_AFFECTING_WORK_ID = "2026/87"
 SELECTED_FAMILY_AFFECTED_WORK_ID = "2023/127"

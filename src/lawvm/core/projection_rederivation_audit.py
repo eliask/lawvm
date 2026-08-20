@@ -61,8 +61,6 @@ WHAT THIS DOES **NOT** YET DO:
     re-derivability, not row-set completeness.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -78,7 +76,6 @@ PROJECTION_REDERIVATION_DRIFT = "PROJECTION.REDERIVATION_DRIFT"
 _PROJECTION_AUDIT_STAGE = "projection-rederivation"
 _PROJECTION_AUDIT_OWNER = "projection_rederivation_audit"
 _PROJECTION_AUDIT_REASON = "committed_projection_hash_does_not_recompute_from_payload"
-
 
 class ProjectionRederivationInputError(ValueError):
     """A committed projection row is malformed for re-derivation (producer bug).

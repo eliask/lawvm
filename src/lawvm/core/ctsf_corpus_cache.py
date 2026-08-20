@@ -21,8 +21,6 @@ transient IR peaks) simply never happen.
 A ``copy.deepcopy`` is returned on every call so a caller that mutates the returned
 dict cannot poison the shared cache; the result is byte-identical to a fresh replay.
 """
-from __future__ import annotations
-
 import copy
 import functools
 from typing import Any, TypeVar
@@ -33,7 +31,6 @@ _Result = TypeVar("_Result")
 # Shared memo of default-corpus results, keyed by the wrapped scorer function.
 # ``clear_all_corpus_caches()`` drops it for tests/tooling wanting a cold replay.
 _CACHE: dict[Callable[..., Any], Any] = {}
-
 
 def memoize_default_corpus(
     func: Callable[..., _Result],

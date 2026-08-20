@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -24,7 +22,6 @@ from lawvm.core.branch_authority import (
 from lawvm.core.ir import LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.provenance import ExpiryOverride, MigrationEvent, OperationSource
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
-
 
 def _op(op_id: str, *, source: OperationSource | None = None) -> LegalOperation:
     return LegalOperation(

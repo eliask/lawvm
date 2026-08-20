@@ -12,8 +12,6 @@ Tests:
   4. Cache invalidation — explicit root eviction releases the entry
   5. Behavior parity — cached result matches uncached build for same root
 """
-from __future__ import annotations
-
 import time
 from lxml import etree as ET
 import pytest
@@ -27,7 +25,6 @@ from lawvm.uk_legislation.provision_extractor import (
     _source_elements_by_id,
     _node_raw_number_values,
 )
-
 
 # ---------------------------------------------------------------------------
 # Shared XML helpers

@@ -8,11 +8,8 @@ Patterns are drawn from Lainkirjoittajan opas and real Finnish statute
 amendment preambles.
 """
 
-from __future__ import annotations
-
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.api import parse_clause
-
 
 # ---------------------------------------------------------------------------
 # Helpers

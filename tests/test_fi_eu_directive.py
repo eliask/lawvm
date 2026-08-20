@@ -7,8 +7,6 @@ previously 0% captured:
   - ambiguous-seeded nickname => AMBIGUOUS (all candidates, no silent pick)
   - single-article phrase     => exactly one article mention
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.references.eu_directive import (
     _ARTIKLA_RE,
@@ -18,7 +16,6 @@ from lawvm.finland.references.eu_directive import (
     recognize_eu_directive_refs,
 )
 from lawvm.finland.references.registries import eu_nickname
-
 
 # ---------------------------------------------------------------------------
 # Morphology-driven head detection (the retired suffix-substring matcher)

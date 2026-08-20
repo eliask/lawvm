@@ -1,13 +1,10 @@
 """Fail-loud ownership tests for substrate exporter optional projections."""
 
-from __future__ import annotations
-
 import subprocess
 
 import pytest
 
 from lawvm.substrate import exporter
-
 
 class _FailingStore:
     def read_oracle(self, _engine_id: str) -> bytes:

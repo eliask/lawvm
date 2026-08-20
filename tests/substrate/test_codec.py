@@ -7,14 +7,11 @@ integration (address stability under identity vs zstd) lives in
 ``test_codec_exporter.py``.
 """
 
-from __future__ import annotations
-
 import hashlib
 
 import pytest
 
 from lawvm.substrate import codec
-
 
 def _sample_bytes() -> bytes:
     # Realistic JSONL-ish payload with high redundancy (compresses well) + a

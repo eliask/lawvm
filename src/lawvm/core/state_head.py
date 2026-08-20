@@ -8,14 +8,11 @@ operations. ``StateHeadCache`` memoizes only the two most recent immutable
 state objects, so it cannot retain an entire replay history.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import cast
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
-
 
 StateHeadState = IRNode | IRStatute
 

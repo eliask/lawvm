@@ -31,8 +31,6 @@ hermetically testable with a scripted fake. Every classification is content-addr
 :mod:`lawvm.finland.he_payload_verdict_store`: a re-run is a HIT, a model/prompt edit RE-KEYS, no
 stale reads.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -42,7 +40,6 @@ from enum import StrEnum
 from collections.abc import Callable
 
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
-
 
 class JohtolauseTag(StrEnum):
     """The closed set of classifications for one candidate amendment-verb head."""

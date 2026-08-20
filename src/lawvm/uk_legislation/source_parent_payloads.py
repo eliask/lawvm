@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 import re
 from functools import lru_cache
@@ -25,7 +23,6 @@ from lawvm.uk_legislation.target_parser import _parse_affected_target, _split_me
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag
 from lawvm.uk_legislation.xml_helpers import _text_content
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 UK_SOURCE_PARENT_SUBSTITUTION_RANGE_PAYLOAD_RULE_ID = (
     "uk_effect_source_parent_substitution_range_payload_lowered"

@@ -4,14 +4,11 @@ The canonical recognizer lives in :mod:`lawvm.japan.amendment_parser`; this
 module owns the stable typed waist and the historical exact-quote entry point.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace
 
 from lawvm.core.stage_result import Residual, StageResult
 from lawvm.japan.house_text import JPHouseManifestation, JPHouseSourceUnit
-
 
 @dataclass(frozen=True, slots=True)
 class JPSourceSpan:

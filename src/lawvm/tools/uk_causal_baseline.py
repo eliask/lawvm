@@ -12,8 +12,6 @@ intentional: a missing coordinate must not be turned into a guessed ``current``
 or ``today`` state merely to make a baseline appear clean.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -28,7 +26,6 @@ from lawvm.tools.uk_divergence_account import (
 )
 from lawvm.tools.uk_replay_regime import UKReplayLane, UKReplayRegime
 from lawvm.tools.uk_structural_comparison_v2 import UKComparisonProfile
-
 
 UK_CAUSAL_BASELINE_RULE_ID = "uk_causal_baseline.source_first_account_v1"
 UK_CAUSAL_BASELINE_SCHEMA = "lawvm.uk_causal_baseline.v1"

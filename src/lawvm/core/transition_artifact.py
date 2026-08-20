@@ -11,8 +11,6 @@ root for a plane that has no rows, but it may not omit the plane or let a
 checkpoint root stand in for a receipt/audit/finding root.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping
@@ -26,7 +24,6 @@ from lawvm.core.replay_contracts import (
     ReplayCheckpointSignalOffsets,
     ReplaySignalRange,
 )
-
 
 TRANSITION_ARTIFACT_SCHEMA = "lawvm.transition_artifact.v0"
 TRANSITION_KEY_SCHEMA = "lawvm.transition_key.v0"

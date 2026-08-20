@@ -5,8 +5,6 @@ source-pathology, and audit records. It deliberately does not replace
 frontend-local finding/adjudication classes.
 """
 
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Mapping
 
@@ -15,7 +13,6 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.frozen_values import (
     require_frozen_diagnostic_mapping,
 )
-
 
 BLOCKING_STRICT_DISPOSITIONS = frozenset({"block", "reject", "fail", "hard_fail", "strict_block"})
 DIAGNOSTIC_DETAIL_ENVELOPE_KEYS = frozenset(

@@ -38,8 +38,6 @@ Reference: AGENTS.md §1.10 (fail loud; no broad ``except``); §2.6 (rule of
 three — 30 sites shared the same hardened-config shape before
 ``parse_corpus_xml``).
 """
-from __future__ import annotations
-
 import ast
 import json
 import re
@@ -49,7 +47,6 @@ from typing import Any
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-
 
 # All LawVM source frontends scanned by this ratchet. Same set of roots as the
 # regex ratchet (scripts/inventory_parser_smells.py:_RATCHET_SCAN_ROOTS), so

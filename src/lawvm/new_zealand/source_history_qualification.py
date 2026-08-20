@@ -14,8 +14,6 @@ identity from a locator or XML path, select a current source, classify an
 official correction, or call replay.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -29,7 +27,6 @@ from lawvm.new_zealand.version_diff import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 NZ_SOURCE_HISTORY_QUALIFICATION_SCHEMA: Final[str] = (
     "lawvm.new_zealand.source_history_qualification.internal.v0"

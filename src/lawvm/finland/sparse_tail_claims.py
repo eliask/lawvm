@@ -1,7 +1,5 @@
 """Sparse omission-tail payload claims for Finland amendment bodies."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRNode
@@ -11,7 +9,6 @@ from lawvm.contracts import WireValue
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.source_model import AmendmentSourceModel
-
 
 SPARSE_OMISSION_TAIL_CLAIM_RULE = "ELAB.SPARSE_OMISSION_TAIL_CLAIM"
 SPARSE_OMISSION_TAIL_PRUNE_RULE = "ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER"

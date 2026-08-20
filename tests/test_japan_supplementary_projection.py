@@ -1,7 +1,5 @@
 """Source/checkpoint supplementary projection tests."""
 
-from __future__ import annotations
-
 from lawvm.japan.house_text import JPHouseManifestation, parse_house_manifestation
 from lawvm.japan.law_xml import JPLawDocument, parse_japanese_law_xml
 from lawvm.japan.models import JPRevisionId
@@ -10,7 +8,6 @@ from lawvm.japan.supplementary import (
     parse_house_supplementary_effects,
     project_house_supplementary_to_checkpoint,
 )
-
 
 _LAW_ID = "401AC0000000001"
 _REVISION = JPRevisionId.parse(f"{_LAW_ID}_20240101_506AC0000000003")

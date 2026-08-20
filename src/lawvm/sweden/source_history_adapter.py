@@ -11,8 +11,6 @@ extraction owners.  Missing commitments are a typed construction error rather
 than an inferred hash or a fallback to rendered text.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar
@@ -82,7 +80,6 @@ from lawvm.substrate.source_account_checker import (
     check_source_account,
 )
 from lawvm.sweden.fetch import SESourceBundle
-
 
 class SESourceHistoryAdapterError(ValueError):
     """A typed Sweden source-history crosswalk failure."""

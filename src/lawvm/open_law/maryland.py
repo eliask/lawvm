@@ -1,7 +1,5 @@
 """Maryland-specific Open Law corpus metadata helpers."""
 
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -14,7 +12,6 @@ MARYLAND_SOURCE_REPO = "maryland-dsd/law-xml"
 MARYLAND_CODIFIED_REPO = "maryland-dsd/law-xml-codified"
 
 _PUBLICATION_DATE_RE = re.compile(r"^publication/(\d{4}-\d{2}-\d{2})(?:[.-](.*))?$")
-
 
 @dataclass(frozen=True)
 class MarylandPublicationMetadata:

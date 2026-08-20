@@ -11,8 +11,6 @@ Covers (per AGENTS.md §15):
     and withholds (no finding, no text op) when unvalidated
   - registry registration (proof semantic + candidate template + cataloged rules)
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -57,7 +55,6 @@ _RESOLVED_SPAN = (
     "ukpga/2000/1/part:2/section:13",
     "ukpga/2000/1/part:2/section:14",
 )
-
 
 def _claim(**overrides: Any) -> RangeToContainerClaim:
     base = RangeToContainerClaim(

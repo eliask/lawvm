@@ -14,8 +14,6 @@ per-EID divergence surface in ``lawvm.tools.uk_oracle_check``:
 The synthetic ``UKDivergenceState`` is injected by monkeypatching the shared
 read-only core ``_compute_uk_divergence_state`` so no archive / replay is run.
 """
-from __future__ import annotations
-
 import lawvm.tools.uk_oracle_check as oc
 from lawvm.tools.uk_oracle_check import (
     UKDivergenceRow,
@@ -28,7 +26,6 @@ from lawvm.uk_legislation.source_adjudication import (
     UK_EFFECT_COMPARE_SHAPE_CLASSES,
     UK_EFFECT_SOURCE_PATHOLOGY_CLASSES,
 )
-
 
 # ── derivation helper (pure) ────────────────────────────────────────────────
 

@@ -7,8 +7,6 @@ Covers (per AGENTS.md §15):
   - PIT gate applies at post-trigger PIT and withholds at pre-trigger PIT
   - registry registration (rule id + proof semantic)
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
@@ -40,7 +38,6 @@ _SNIPPET = (
     "Section 12 is repealed at the end of 2026 if it has not been brought "
     "into force before the end of 2026."
 )
-
 
 def _did_not_commence_claim(**overrides) -> ContingentCommencementClaim:
     base = dict(

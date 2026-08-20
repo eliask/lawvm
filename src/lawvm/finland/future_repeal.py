@@ -1,12 +1,9 @@
 """Typed future-repeal bookkeeping for Finland replay."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import final
 
 from lawvm.core.elaboration_context import TargetUnitKind
-
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)

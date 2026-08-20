@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import importlib
 from collections import OrderedDict
 from dataclasses import dataclass, replace
@@ -80,7 +78,6 @@ from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
 from lawvm.tools.inspect_amendment import build_amendment_bundle
-
 
 def _target_unit_kind(op: AmendmentOp) -> str:
     return op.target_selector.relative_path[0].kind

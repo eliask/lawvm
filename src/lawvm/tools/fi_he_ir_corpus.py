@@ -24,8 +24,6 @@ The orchestration (:func:`run_he_corpus`) is DEPENDENCY-INJECTED: it takes a ``c
 (``HEUnit`` → :class:`HECompareResult`), so CI exercises the driver HERMETICALLY with a
 fake comparer (no farchive, no geom) while the CLI binds the farchive-backed one.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import random
@@ -56,7 +54,6 @@ from lawvm.tools.fi_he_ir_compare import (
 
 _DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
 _AKN_PATH_PREFIX = "akn/fi/doc/government-proposal/"
-
 
 @dataclass(frozen=True, slots=True)
 class HEUnit:

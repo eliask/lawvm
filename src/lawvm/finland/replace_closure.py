@@ -7,8 +7,6 @@ late ``ResolvedOp``.  The incumbent projection below is the only compatibility
 write-back to the mutable ``AmendmentOp`` shell.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
 from typing import cast
@@ -28,7 +26,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.group_ops import _GroupTargetView
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType
-
 
 _COMPLETE_PAYLOAD_AFTER_VACATING_RELABEL_RULE_ID = (
     "fi.elaboration.complete_payload_after_vacating_relabel.v1"

@@ -39,8 +39,6 @@ detector emits ``StatuteLifecycleUnverifiable``, NEVER a false BROKEN. An act wi
 a body but an open ``valid_to`` is "in force" (no recorded supersession), also not
 a finding. The scan never guesses a window and never silently drops a statute.
 """
-from __future__ import annotations
-
 import collections
 from dataclasses import dataclass, field
 from datetime import date
@@ -67,7 +65,6 @@ __all__ = [
     "DanglingCitationReport",
     "scan_dangling_citations",
 ]
-
 
 # ---------------------------------------------------------------------------
 # Registry-sourced LifecycleLookup (NO replay)

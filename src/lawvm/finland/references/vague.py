@@ -32,8 +32,6 @@ phrase is included only when no surface continuation could pin a target.
 scope over a closed, fixed phrase set with bounded quantifiers; the caller may
 do a cheap substring pre-guard before invoking the matcher.
 """
-from __future__ import annotations
-
 import re
 
 from lawvm.core.reference_mention import (
@@ -101,7 +99,6 @@ _alternation = "|".join(
     for phrase in _phrases_longest_first
 )
 _VAGUE_RE = re.compile(_alternation)
-
 
 def recognize_vague_refs(text: str) -> list[ReferenceMention]:
     """Recognise closed-list vague catch-all references in ``text``.

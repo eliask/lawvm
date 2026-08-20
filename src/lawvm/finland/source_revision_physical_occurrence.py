@@ -13,8 +13,6 @@ change), so a serialised-node search would create false anchors.  The lxml
 tree remains the semantic parse; this module retains only detached scalars.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from enum import Enum, StrEnum
 import hashlib
@@ -52,7 +50,6 @@ from lawvm.substrate.source import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 class FinlandPhysicalOccurrenceDisposition(StrEnum):
     """Terminal state of one source-plane occurrence observation."""

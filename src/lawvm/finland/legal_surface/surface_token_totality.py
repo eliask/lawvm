@@ -64,8 +64,6 @@ All three sweeps are PURE (no side effects, no production-behavior change): they
 read already-produced carriers and return typed finding records. They sit off the
 replay/apply path.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from collections.abc import Mapping
@@ -90,7 +88,6 @@ SURFACE_ORPHAN_ENTITY_NODE = "SURFACE.ORPHAN_ENTITY_NODE"
 #: construction, NOT swept (and would be caught by the registry/role taxonomy,
 #: not silently treated as an entity).
 _ENTITY_HANDLE_ROLE = "entity_handle"
-
 
 # ---------------------------------------------------------------------------
 # Typed sweep findings (self-evidencing per AGENTS.md §1.8 / EV-07)
@@ -155,7 +152,7 @@ class OrphanEntityNodeFinding:
 
 
 def sweep_token_realization(
-    cert: TokenPartitionCoverage,
+    cert: "TokenPartitionCoverage",
 ) -> tuple[TokenRealizationFinding, ...]:
     """Assert token-realization totality over one provision's partition census.
 
@@ -209,7 +206,7 @@ def sweep_token_realization(
 
 
 def assert_handoff_parity(
-    cert: TokenPartitionCoverage,
+    cert: "TokenPartitionCoverage",
 ) -> tuple[TokenRealizationFinding, ...]:
     """SURF-02: source→token handoff parity (the waist-edge form of SURF-01).
 

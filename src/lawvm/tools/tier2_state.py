@@ -32,8 +32,6 @@ State file format (typed, per AGENTS.md §1.9):
       }
     }
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -41,7 +39,6 @@ from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from collections.abc import Sequence
-
 
 # ---------------------------------------------------------------------------
 # Typed incremental state (AGENTS.md §1.9)

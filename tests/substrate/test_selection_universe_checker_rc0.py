@@ -1,7 +1,5 @@
 """Production-seam tests for the independent FS5 RC0 selection checker."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import cast
@@ -22,7 +20,6 @@ from lawvm.substrate.selection_universe_checker_rc0 import (
     SelectionCandidateUniverseCheckerRC0,
     check_selection_candidate_universe_rc0,
 )
-
 
 def _member(cell: str, fact: str, node: str) -> SelectionCandidateUniverseMemberRC0:
     return SelectionCandidateUniverseMemberRC0(

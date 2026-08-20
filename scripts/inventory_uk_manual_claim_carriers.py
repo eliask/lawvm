@@ -15,15 +15,12 @@ claim code.  The checked-in catalog supplies the reviewed authority boundary;
 refresh followed by review.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 from typing import Iterable
-
 
 SCHEMA = "lawvm.uk_manual_claim_carrier_inventory.v1"
 DEFAULT_CATALOG = Path("notes/UK_MANUAL_CLAIM_CARRIER_INVENTORY.json")

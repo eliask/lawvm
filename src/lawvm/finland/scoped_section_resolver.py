@@ -6,8 +6,6 @@ Finland frontend because Roman/Arabic part-label equivalence is a Finnish source
 normalization rule, not a core tree-ops rule.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Iterable, Mapping
 from typing import Literal
 
@@ -23,7 +21,6 @@ FindInsertParentPath = Callable[[str | None], Path | None]
 MissingPartPolicy = Literal["fallback", "not_found"]
 MissingChapterInPartPolicy = Literal["part", "not_found"]
 ProvisionIndex = Mapping[tuple[str, str], Iterable[Path]]
-
 
 def _kind_name(kind: IRNodeKind) -> str:
     return str(kind.value)

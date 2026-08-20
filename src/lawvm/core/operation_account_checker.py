@@ -12,8 +12,6 @@ typed unsupported result.  A verified result is evidence for a future
 phase-local admission owner, never replay authority or a portable capability.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Literal, cast, final
@@ -43,7 +41,6 @@ from lawvm.core.mutation_boundary import TreePath, TreePaths, validate_tree_path
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.statute_tree_paths import rooted_operation_for_statute_audit
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
-
 
 OPERATION_ACCOUNT_CHECKER_PROTOCOL = "lawvm.operation_account_checker.internal.v1"
 OPERATION_ACCOUNT_CHECKER_ID = "lawvm.core.operation_account_checker"

@@ -16,8 +16,6 @@ API tier
 Stable data/query surface. Build orchestration and jurisdiction-specific graph
 construction policy are intentionally outside this module.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol, TypedDict
 from collections.abc import Sequence, Mapping
@@ -25,7 +23,6 @@ from collections.abc import Sequence, Mapping
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, BranchLifecycleEvent, LegalBranch
 from lawvm.core.timeline import Timelines
-
 
 class DelegationEdgeLike(Protocol):
     statute_id: str

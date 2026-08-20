@@ -14,8 +14,6 @@ Per AGENTS.md §15, covers all 7 required test categories:
 7. No-leak: synthetic statute_id markers must not appear in production
    fi_sections_text rows.
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Any, cast, Dict
 
@@ -36,7 +34,6 @@ from lawvm.finland.section_text_extractor import (
     extract_sections_text,
     _eid_to_section_key,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

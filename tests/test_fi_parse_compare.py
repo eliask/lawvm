@@ -9,8 +9,6 @@ Hermetic tests pin the reworked tool WITHOUT a vision/LLM server:
 
 One live test runs the real :8080 backend end to end, skipped when unavailable.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -34,7 +32,6 @@ from lawvm.tools.fi_parse_compare import (
 )
 
 _DIGEST = "a" * 64
-
 
 def _anchor(loc: str = "page=1;block=1") -> SourceAnchor:
     return SourceAnchor(artifact_digest=_DIGEST, locator=loc, page_num=1)

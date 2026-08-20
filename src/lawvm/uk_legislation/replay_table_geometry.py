@@ -1,6 +1,4 @@
 """UK replay table geometry helpers."""
-from __future__ import annotations
-
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
 import re
@@ -16,7 +14,6 @@ from lawvm.uk_legislation.table_selectors import (
     UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID,
 )
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 UK_REPLAY_TABLE_CELL_STATUTORY_ALIAS_PREIMAGE_RULE_ID = (
     "uk_replay_table_cell_statutory_alias_preimage_resolved"

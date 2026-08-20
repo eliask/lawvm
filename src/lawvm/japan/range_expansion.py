@@ -9,8 +9,6 @@ the typed shape, source coverage, and destination occupancy against one IR
 snapshot; it does not mint operations or authorize replay.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import ClassVar, Literal
 
@@ -23,7 +21,6 @@ from lawvm.japan.amendment_ast import (
     JPStructuralReference,
 )
 from lawvm.japan.target_resolution import JPQuoteResolution
-
 
 JAPAN_RANGE_EXPANSION_RULE_ID = "japan.range_shift.expansion_observation.v1"
 JPRangeExpansionStatus = Literal["eligible", "blocked"]

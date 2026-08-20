@@ -11,11 +11,8 @@ dependency on legacy ``surface_parse``.  The function bodies are an exact
 relocation; behavior is unchanged.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.source_verb import SourceVerb
-
 
 def _has_citation_before_hard_boundary(tokens: list[Token], start: int, n: int) -> bool:
     """Return True if a CITATION_SPAN appears before the next hard boundary.

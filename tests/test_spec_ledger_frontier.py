@@ -7,8 +7,6 @@ fixed synthetic ledger — a rare, wide-blast, plausibly-defective rule rises ov
 frequent-benign one that the old firing-count rank would have topped. All fixtures are
 synthetic; no corpus is run.
 """
-from __future__ import annotations
-
 import math
 
 from lawvm.tools.spec_ledger import (
@@ -20,7 +18,6 @@ from lawvm.tools.spec_ledger import (
     frontier_score,
     suspicion,
 )
-
 
 def _div(sid, section, disposition, rule_id):
     return DivergenceRow(

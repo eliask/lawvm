@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.statute_facets import is_statute_title_address, replace_statute_title, statute_title_address
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline import compile_timelines, materialize_pit
-
 
 def test_statute_title_address_is_empty_path_heading_facet() -> None:
     assert is_statute_title_address(LegalAddress(path=(), special=FacetKind.HEADING))

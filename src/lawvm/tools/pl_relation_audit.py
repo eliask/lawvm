@@ -1,14 +1,11 @@
 """Write the reciprocal ELI relation-consistency account for Poland."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.relations import PLRelationAuditReport, audit_poland_farchive
-
 
 def write_relation_audit(report: PLRelationAuditReport, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)

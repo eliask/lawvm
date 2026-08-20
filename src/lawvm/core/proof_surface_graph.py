@@ -5,8 +5,6 @@ authority.  Rows become facade observation assertions.  They do not become
 source-span verified claims, execution authorizations, or replay operations.
 """
 
-from __future__ import annotations
-
 import json
 from datetime import date
 from typing import Any
@@ -41,7 +39,6 @@ _FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "proof_surface_row_as_source_span_verification",
     "graph_projection_as_execution_authority",
 )
-
 
 def graph_from_proof_surface(
     surface: ProofSurface | EvidenceSurfaceReport | Mapping[str, Any],

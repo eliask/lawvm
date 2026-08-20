@@ -6,8 +6,6 @@ those history witnesses into typed, auditable rows. It does not lower them to
 canonical effects or claim replay support.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections import Counter
@@ -35,7 +33,6 @@ from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.dependencies import latest_xml_locator_for_work
 from lawvm.new_zealand.source_tree import NZHistoryWitness, NZSourceDocument, NZSourceNode, parse_archived_work_latest
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
-
 
 NZ_OPERATION_EFFECT_BLOCKED_RULE_ID = "nz_operation_surface_effect_lowering_not_implemented"
 

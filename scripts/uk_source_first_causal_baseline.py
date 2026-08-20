@@ -15,8 +15,6 @@ Example (small canary):
         --ids ukpga/1978/30 --out .tmp/uk_source_first_causal_baseline.json
 """
 
-from __future__ import annotations
-
 import argparse
 from collections.abc import Sequence
 import hashlib
@@ -38,7 +36,6 @@ from lawvm.tools.uk_coordinate_manifest import (
     load_uk_coordinate_manifest,
 )
 from lawvm.tools.uk_structural_review import dump_uk_statute
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"

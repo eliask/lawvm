@@ -39,8 +39,6 @@ mapping classifies as ``unresolved`` (fail safe), and any after_eid=None event
 with no usable mechanism is itself a contract violation surfaced by
 ``unclassified_suppression_events``.
 """
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Iterable
 
@@ -84,7 +82,6 @@ _GROUNDING_MECHANISM_CLASSIFICATION: dict[str, str] = {
 GROUNDING_SUPPRESSION_MECHANISMS: frozenset[str] = frozenset(
     _GROUNDING_MECHANISM_CLASSIFICATION
 )
-
 
 def is_suppression_event(event: dict[str, Any]) -> bool:
     """Return True for an alignment event that left the node without an EID.

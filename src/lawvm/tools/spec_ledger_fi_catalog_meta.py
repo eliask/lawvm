@@ -21,8 +21,6 @@ An id absent from ``_FI_RULE_ROLES`` defaults to ``"S"`` in the core; the anti-d
 guard (tests/test_fi_spec_ledger_meta.py) requires every catalogued id to carry an
 explicit role and falsifier, so the default never silently absorbs a new rule.
 """
-from __future__ import annotations
-
 from typing import Literal
 
 RuleRole = Literal["S", "P"]
@@ -191,7 +189,6 @@ _FI_RULE_ROLES: dict[str, RuleRole] = {
     "fi.operation_source_part_scope_without_chapter.v1": "P",
     "fi.letter_suffix_descendant_scope_from_stem.v1": "P",
 }
-
 
 # ---------------------------------------------------------------------------
 # Per-rule falsifier: the oracle observation that would refute believed_spec.

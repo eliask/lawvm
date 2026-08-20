@@ -11,8 +11,6 @@ Per AGENTS.md §15 — all 7 categories:
 
 Integration tests use in-memory DuckDB Parquet fixtures.
 """
-from __future__ import annotations
-
 import csv
 import io
 import importlib
@@ -24,7 +22,6 @@ from typing import Any
 import pytest
 
 _HAS_DUCKDB = importlib.util.find_spec("duckdb") is not None
-
 
 def _duckdb_module() -> Any:
     return importlib.import_module("duckdb")

@@ -1,7 +1,5 @@
 """Production-path audit for UK's three second-frontend seams."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -16,7 +14,6 @@ from lawvm.uk_legislation.second_frontend_qualification import (
     UKSecondFrontendRequirementCode,
     qualify_uk_second_frontend,
 )
-
 
 _ARCHIVE = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 

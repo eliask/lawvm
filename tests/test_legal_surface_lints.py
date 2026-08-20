@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import cast
 
@@ -13,7 +11,6 @@ from lawvm.core.legal_surface_lints import (
     SurfaceLintPassRegistry,
     run_lint_passes,
 )
-
 
 class _MissingSurfaceOnly:
     lint_pass_id = "missing_surface_only"

@@ -7,8 +7,6 @@ campaign emits evidence only; it cannot authorize replay or alter the checked
 out source tree.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -24,7 +22,6 @@ from scripts.fi_semantic_mutation_runner import (
     _tail,
     _pytest,
 )
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 KERNEL = Path("src/lawvm/finland/apply_structure_ops.py")

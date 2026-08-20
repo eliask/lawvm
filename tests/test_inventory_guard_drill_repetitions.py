@@ -1,10 +1,7 @@
 """Tests for the observation-only A1 guard-drill repetition census."""
-from __future__ import annotations
-
 from pathlib import Path
 
 from scripts.inventory_guard_drill_repetitions import build_report
-
 
 def test_synthetic_census_requires_and_counts_three_live_envelopes(tmp_path: Path) -> None:
     source = """

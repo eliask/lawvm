@@ -6,8 +6,6 @@ resolver they share. The deterministic dispatcher still lives in
 cohabit with typed/legacy dispatch.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 import logging
@@ -54,7 +52,6 @@ if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
 
 logger = logging.getLogger(__name__)
-
 
 @dataclass(frozen=True)
 class _SubsectionApplyView:
@@ -1254,7 +1251,7 @@ def _apply_subsection_repeal(
     ctx_label: str,
     source_pathologies_out: list[SourcePathology] | None = None,
     strict_profile: StrictProfile | None = None,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """REPEAL a whole subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
     if view.op_type != "REPEAL" or not view.target_paragraph or view.target_item:
@@ -1355,7 +1352,7 @@ def _apply_subsection_replace(
     ctx_label: str,
     source_pathologies_out: list[SourcePathology] | None = None,
     strict_profile: StrictProfile | None = None,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """REPLACE a whole subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
     if view.op_type != "REPLACE" or view.target_item or view.target_special:
@@ -2109,7 +2106,7 @@ def _apply_subsection_insert(
     source_pathologies_out: list[SourcePathology] | None = None,
     strict_profile: StrictProfile | None = None,
     allow_expired_temporary_duplicate_label_replace: bool = False,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """INSERT a new subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
     if view.op_type != "INSERT" or not (view.target_subsection_label or view.target_paragraph) or view.target_item:

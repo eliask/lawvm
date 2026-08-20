@@ -19,8 +19,6 @@ Three layers, mirroring the US bench/dry-run test discipline (no network anywher
    exact numbers.
 """
 
-from __future__ import annotations
-
 import ast
 import dataclasses
 import os
@@ -72,7 +70,6 @@ US_DIR = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "us_federal"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CORPUS = REPO_ROOT / "jurisdictions" / "us" / "bench" / "us_bench_corpus.csv"
 FIXTURES = Path(__file__).parent / "fixtures" / "us_federal"
-
 
 # ---------------------------------------------------------------------------
 # 1. Catalog coverage / anti-drift (offline, AST)

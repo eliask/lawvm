@@ -1,14 +1,11 @@
 """Shared frozen envelope types for the Finland rulebook scaffold."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.finland.rulebook.registries import EmitId, GuardId
 
 PatternAtom = str | StrEnum
-
 
 class RulebookValidationError(ValueError):
     """Raised when a frozen rulebook object violates a structural invariant."""

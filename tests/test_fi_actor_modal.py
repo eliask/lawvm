@@ -5,8 +5,6 @@ shapes (token / polarity / voice / spans / status) and the typed-residual
 behaviour, and explicitly assert that NO legal conclusion vocabulary is ever
 produced.
 """
-from __future__ import annotations
-
 from dataclasses import fields
 
 from lawvm.finland.references.actor_modal import (
@@ -15,7 +13,6 @@ from lawvm.finland.references.actor_modal import (
     SurfaceModality,
     recognize_actor_modal_frames,
 )
-
 
 def _frame_for_actor(scan, actor_fragment: str) -> ActorModalFrame:
     for frame in scan.frames:

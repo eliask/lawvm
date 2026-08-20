@@ -20,8 +20,6 @@ outcome, not a defect.
 No real statute payload text is produced by this tool's summary — only locators, integer counts,
 section loci (e.g. ``1121/2018 §7``), and source sha256 hashes.
 """
-from __future__ import annotations
-
 import argparse
 import json
 from collections import Counter
@@ -31,7 +29,6 @@ from pathlib import Path
 from lawvm.finland import statute_seqA_slice as slice_mod
 from lawvm.finland.statute_disposition_adapter import run_from_farchive
 from lawvm.tools.fi_he_op_census import verify_rx_cell_reliance_grade
-
 
 @dataclass(frozen=True, slots=True)
 class RxCell:

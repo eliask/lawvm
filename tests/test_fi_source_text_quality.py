@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.finland.fi_fi_attribution import (
     FI_SOURCE_TEXT_QUALITY_RULE_ID,
     FiFiCause,
@@ -10,7 +8,6 @@ from lawvm.finland.fi_fi_attribution import (
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.model import SemanticStructureNode
 from lawvm.tools.structural_review import StructuralSectionComparison
-
 
 def _section(text: str) -> SemanticStructureNode:
     return SemanticStructureNode(

@@ -30,8 +30,6 @@ Data source:
 See also: docs/estonia-pilot.md for full recon.
 """
 
-from __future__ import annotations
-
 import html as _html
 import re
 from collections import Counter
@@ -246,7 +244,6 @@ from lawvm.estonia.grafter_parse import (  # noqa: F401
 
 _EE_REPEATED_SECTION_HEADING_BODY_RULE = "ee_repeated_section_heading_body_split"
 _EE_CROSS_ACT_TRANSITIONAL_SECTION_REPEAL_RULE = "ee_cross_act_transitional_section_repeal"
-
 
 # ---------------------------------------------------------------------------
 # Context-inheritance helpers for amendment item loops

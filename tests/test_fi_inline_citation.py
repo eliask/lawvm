@@ -18,8 +18,6 @@ Module coverage:
   - lawvm.finland.references.inline_citation_extractor
   - tests.fi_conformance_corpus.inline.fixtures
 """
-from __future__ import annotations
-
 from typing import Any, Dict
 
 import pytest
@@ -47,7 +45,6 @@ from tests.fi_conformance_corpus.inline.fixtures import (
     STATUTE_BODY_COURT_REFS,
     InlineCorpusFixture,
 )
-
 
 # ===========================================================================
 # Helpers

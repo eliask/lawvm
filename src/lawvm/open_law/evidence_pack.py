@@ -1,7 +1,5 @@
 """Evidence-pack writer for the Open Law Maryland frontend."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -20,7 +18,6 @@ from lawvm.open_law.corpus_audit import (
 )
 from lawvm.open_law.local_git import MarylandLocalRepos
 from lawvm.open_law.maryland import build_maryland_inventory, maryland_manifest_to_jsonable
-
 
 @dataclass(frozen=True)
 class OpenLawEvidencePack:

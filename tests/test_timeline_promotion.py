@@ -1,7 +1,5 @@
 """Tests for robust-only timeline invariant evidence promotion."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.contracts import WireEncodingError
@@ -13,7 +11,6 @@ from lawvm.core.timeline_invariants import (
     timeline_invariant_violation_row,
 )
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
-
 
 def test_promotable_row_requires_robust_tier_when_present() -> None:
     assert is_promotable_timeline_invariant_row(

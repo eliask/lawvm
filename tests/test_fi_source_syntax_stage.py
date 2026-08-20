@@ -16,8 +16,6 @@ cheap legal signal NO construction family owns), driven through the production
 go RED. An AST call-site ratchet backstops it (the production builder must call the
 staged form / the gate and branch on ``.coverage``).
 """
-from __future__ import annotations
-
 import ast
 import inspect
 import os
@@ -86,7 +84,6 @@ _SUBJECT = SurfaceGraphSubject(
     source_bundle_hash="",
     language="fi",
 )
-
 
 def _clean_unit():
     bundle = build_surface_bundle(_CLEAN_XML, _CLEAN_ID)

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -24,7 +22,6 @@ from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.tools.cli import _INVARIANT_DETECTOR_CHOICES
 from lawvm.tools.invariant_bisect import _run_fi_invariant_detector_messages
-
 
 def test_tree_invariant_profile_projects_surface_messages_and_typed_rows() -> None:
     tree = IRNode(

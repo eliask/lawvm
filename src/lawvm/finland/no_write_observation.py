@@ -8,8 +8,6 @@ roots, and any earlier repeal operations that make the target-absent pass a
 repeat.  It is evidence only and never authorizes a mutation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import cast
 from collections.abc import Mapping, Sequence
@@ -18,7 +16,6 @@ from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir import LegalOperation
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
 from lawvm.substrate.canonical_json import nfc
-
 
 FI_NORMAL_NO_WRITE_OBSERVATION_RULE_ID = "fi.apply.normal_no_write.v1"
 FI_NORMAL_NO_WRITE_OBSERVATION_KIND = "FI.NORMAL_NO_WRITE_OBSERVATION"

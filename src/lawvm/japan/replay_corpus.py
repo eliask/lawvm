@@ -13,8 +13,6 @@ would make the error rate meaningless.  Every supplied case therefore gets a
 receipt, including expected source/selection failures and bounded case errors.
 """
 
-from __future__ import annotations
-
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -57,7 +55,6 @@ __all__ = [
     "iter_japan_replay_manifest_file",
     "build_japan_replay_manifest_file",
 ]
-
 
 JAPAN_REPLAY_CORPUS_RULE_ID = "japan.replay.corpus_account.v1"
 JAPAN_REPLAY_MANIFEST_RULE_ID = "japan.replay.manifest_builder.v1"

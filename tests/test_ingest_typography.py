@@ -9,8 +9,6 @@ typo.* keys' round-trip through the NodeMetadata codec + into the lowered node.
 A single live 1-page real-PDF test exercises the true pdfplumber extraction; it
 skips when the ``pdf`` extra is absent (never a hard dep in the test gate).
 """
-from __future__ import annotations
-
 import importlib
 
 import pytest
@@ -29,7 +27,6 @@ from lawvm.ingest.page_elements import (
     size_class_for,
 )
 from lawvm.ingest.page_level import _metadata_for_text
-
 
 # --------------------------------------------------------------------------- #
 # Font-name → family / bold / italic (pure string parsers).                    #

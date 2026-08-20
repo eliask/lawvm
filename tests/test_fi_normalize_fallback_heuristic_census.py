@@ -34,8 +34,6 @@ the totals) by re-running the census and updating the two dicts + totals:
     uv run python -m lawvm.finland.normalize_fallback_heuristic_census --json
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -141,7 +139,6 @@ JOHTO_STATUTES_BASELINE = len(JOHTO_LOAD_BEARING)
 JOHTO_OPS_BASELINE = sum(JOHTO_LOAD_BEARING.values())
 TITLE_STATUTES_BASELINE = len(TITLE_LOAD_BEARING)
 TITLE_OPS_BASELINE = sum(TITLE_LOAD_BEARING.values())
-
 
 # ---------------------------------------------------------------------------
 # Registry / shape (corpus-free, always run)

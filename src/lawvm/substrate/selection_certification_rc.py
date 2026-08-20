@@ -14,8 +14,6 @@ Deletion trigger: a ratified heterogeneous cell/universe schema replaces RC0
 with an explicit identity crosswalk and semantic-equivalence gate.
 """
 
-from __future__ import annotations
-
 import enum
 from dataclasses import dataclass, field as dataclass_field
 
@@ -33,7 +31,6 @@ _MEMBER_DOMAIN = "selection_candidate_universe_member_rc0"
 _CELL_POPULATION_DOMAIN = "selection_candidate_universe_cell_population_rc0"
 
 IntervalRC0 = tuple[str, str | None]
-
 
 class SelectionCandidateUniverseRC0Error(ValueError):
     """The producer attempted to build a non-map candidate universe."""

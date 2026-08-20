@@ -3,8 +3,6 @@
 This module owns only lexical month names and mechanical day/month/year
 construction. Grammar ownership stays with the caller.
 """
-from __future__ import annotations
-
 import datetime as dt
 import re
 from dataclasses import dataclass
@@ -29,7 +27,6 @@ FI_MONTH_GENITIVE_TO_NUMBER: dict[str, int] = {
     partitive[:-2] + "n": number
     for partitive, number in FI_MONTH_PARTITIVE_TO_NUMBER.items()
 }
-
 
 def fi_partitive_month_number(
     month_name: str | None,

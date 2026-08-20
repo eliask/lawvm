@@ -6,8 +6,6 @@ known head lemma, it records that lemma at the token's index. Out-of-vocabulary
 tokens get NO annotation (honest unknown), and ambiguous surfaces carry all
 matching lemmas with ``unique=False``.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.legal_surface_tokens import (
@@ -37,7 +35,6 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </content></section></body></act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 def _tape() -> TokenTape:
     return build_token_tape("u#body", _SNIPPET)

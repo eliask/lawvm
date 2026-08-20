@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Write an evidence-only census of EU relations in a Poland Farchive."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -17,7 +15,6 @@ from lawvm.poland.eu_relations import (
     PLEuRelationCensusReport,
     census_poland_eu_relations_farchive,
 )
-
 
 def _summary(report: PLEuRelationCensusReport, out_path: Path) -> dict[str, object]:
     return {

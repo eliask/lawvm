@@ -70,8 +70,6 @@ section-label helpers — the same import direction the θ tables and
 ``estonia/label_algebra.py`` use.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.label_algebra import LabelAlgebra, LabelComponent, ParsedLabel
@@ -84,7 +82,6 @@ __all__ = [
     "fi_parse_label",
     "fi_label_sort_key",
 ]
-
 
 def _fi_stem_and_components(
     sort_key: tuple[int, str]

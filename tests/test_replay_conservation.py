@@ -20,8 +20,6 @@ Discipline classes enforced (see ``notes/DISCIPLINE_GATES.md``):
                   not sum to the total.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 from typing import Any, cast
@@ -40,7 +38,6 @@ from lawvm.core.replay_conservation import (
     conservation_violations,
     partition_violations,
 )
-
 
 # ---------------------------------------------------------------------------
 # Per-receipt invariants (the silent-consume / silent-widen / untyped classes

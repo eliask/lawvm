@@ -5,8 +5,6 @@ spans. These tests assert: token-aligned spans, correct frame PAYLOAD fields,
 case-sensitivity (``VM`` vs ``vm``), multi-word / hyphenated actor matching,
 determinism, and lens == recognizer pass-through.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import SourceSpanRef, SurfaceGraphSubject
 from lawvm.core.legal_surface_lens import (
     SourceSurfaceBundle,
@@ -16,7 +14,6 @@ from lawvm.core.legal_surface_lens import (
 from lawvm.finland.legal_surface.lenses.actor_modal import ActorModalLens
 from lawvm.finland.legal_surface.tokenize import build_token_tape
 from lawvm.finland.references.actor_modal import recognize_actor_modal_frames
-
 
 def _tape(text: str):
     return build_token_tape("u#body", text)

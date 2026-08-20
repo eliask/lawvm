@@ -17,8 +17,6 @@ Three of the nine converted sites are exercised here
 share the same ``_emit_corrigendum_failure`` shape and are covered by the
 shape assertion in ``test_emit_corrigendum_failure_carries_full_payload``.
 """
-from __future__ import annotations
-
 import dataclasses
 import subprocess
 from pathlib import Path
@@ -26,7 +24,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import corrigendum as corr
-
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -1,7 +1,5 @@
 """Materialization horizon decisions for Finland replay."""
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass
 from typing import Literal
@@ -9,7 +7,6 @@ from collections.abc import Callable, Iterable
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
-
 
 def oracle_version_future_repeal_only_uses_cutoff_date(
     *,

@@ -15,8 +15,6 @@ Rule ID  : uk_effect_application_overlay_no_textual_action_observed
 Family   : applicability_scope
 Blocking : False
 """
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.core.compile_records import is_blocking_compile_record
@@ -70,7 +68,6 @@ _TEXTUAL_VERBS = (
     "sum substituted",
     "entry substituted",
 )
-
 
 def _overlay_effect(effect_type: str) -> UKEffectRecord:
     return UKEffectRecord(

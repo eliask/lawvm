@@ -82,8 +82,6 @@ replay seam carries the source operation's effective date as
 ``MutationEvent.source_effective``; the emitter forwards that field to the
 lineage event instead of consulting a later timeline or raw source text.
 """
-from __future__ import annotations
-
 from typing import Literal
 from collections.abc import Iterable
 
@@ -92,7 +90,6 @@ from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.provenance import MigrationEvent
 
 MigrationKind = Literal["renumber", "move", "split", "merge"]
-
 
 def _address_from_mutation_path(
     path: tuple[tuple[str, str], ...],

@@ -8,8 +8,6 @@ statuses), the "sign roots not rows" rule, the honest default status, and the
 detached ``signature_attestation_root`` (empty = valid empty SetRoot).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.substrate.signature_attestation import (
@@ -20,7 +18,6 @@ from lawvm.substrate.signature_attestation import (
     signature_attestation_from_canonical_dict,
     signature_attestation_root,
 )
-
 
 def _att(**kw) -> SignatureAttestation:
     return SignatureAttestation(

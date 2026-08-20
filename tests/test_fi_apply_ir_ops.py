@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode
@@ -12,7 +10,6 @@ from lawvm.finland.apply_ir_ops import (
 from lawvm.finland.source_normalization_kinds import (
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
 )
-
 
 def test_strip_standalone_subsection_item_prefixes_uses_compiled_pattern(
     monkeypatch: pytest.MonkeyPatch,

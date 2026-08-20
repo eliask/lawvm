@@ -1,7 +1,5 @@
 """Developer CLI for the Open Law Library frontend."""
 
-from __future__ import annotations
-
 import json
 import hashlib
 from argparse import Namespace
@@ -36,7 +34,6 @@ _EXPECTED_EVIDENCE_PACK_FILES = frozenset(
     )
 )
 _DEVELOPER_LOCAL_PATH_MARKERS = ("/" + "home" + "/", "/" + "Users" + "/")
-
 
 def main(args: Namespace) -> None:
     command = args.open_law_command

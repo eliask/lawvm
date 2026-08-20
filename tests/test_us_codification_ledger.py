@@ -1,7 +1,5 @@
 """Stage 8 underlying-Act and codification-plane witnesses."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import LegalAddress, LegalOperation
@@ -28,7 +26,6 @@ from lawvm.us_federal.codification_ledger import (
 )
 from lawvm.us_federal.nonpositive import NonPositiveResolveStatus, NonPositiveTargetWitness
 from lawvm.us_federal.table3 import Table3Resolution, Table3ResolveStatus
-
 
 def _work(ref: str = "118-1") -> USOriginatingWorkId:
     return USOriginatingWorkId(

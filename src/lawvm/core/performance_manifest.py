@@ -9,15 +9,12 @@ The carrier is observation metadata.  It never grants replay authority and it
 does not make cache admission decisions.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Iterable, Mapping
 from typing import Any
-
 
 MANIFEST_SCHEMA = "lawvm.performance_run_manifest.v1"
 

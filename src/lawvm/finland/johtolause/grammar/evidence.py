@@ -18,13 +18,10 @@ Neither structure carries legal meaning; they are bookkeeping the emitter and
 the totality checker consume.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from lawvm.finland.johtolause.grammar.combinators import Span
-
 
 class Disposition(StrEnum):
     """Why a token range is accounted for (the token-accounting taxonomy)."""

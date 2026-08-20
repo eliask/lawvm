@@ -7,8 +7,6 @@ and every candidate family that is not admitted remains a typed residual.
 point; callers that need the full census use :func:`parse_japanese_amendments`.
 """
 
-from __future__ import annotations
-
 from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -45,7 +43,6 @@ from lawvm.japan.amendment_ast import (
     _find_next_quote,
 )
 from lawvm.japan.house_text import JPHouseManifestation, JPHouseSourceUnit
-
 
 ALL_JAPAN_AMENDMENT_FAMILIES: frozenset[str] = frozenset(
     {

@@ -6,8 +6,6 @@ delayed or otherwise unresolved judgment remains a residual; no date is
 derived from a publication date, metadata candidate, or raw judgment prose.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -20,7 +18,6 @@ from lawvm.poland.constitutional_effects import (
     PLConstitutionalEffectKind,
 )
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_CONSTITUTIONAL_LOWERING_SCHEMA = "lawvm.poland.constitutional_lowering.v1"
 

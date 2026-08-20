@@ -18,8 +18,6 @@ explicit "whole Act (other than ...) is repealed" source text reproduces the
 trigger (matching ``_PARTIAL_WHOLE_ACT_REPEAL_RE``). Grounding-neutral by
 construction (test-only).
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
 import lawvm.uk_legislation.effect_target_prelude as effect_target_prelude
@@ -29,7 +27,6 @@ from lawvm.uk_legislation.strict_profile import UK_INGESTION_V1, UkStrictProfile
 _LIFT_RULE_ID = "uk_strict_profile_lifted_partial_whole_act_repeal"
 _BLOCK_RULE_ID = "uk_effect_partial_whole_act_repeal_rejected"
 _SOURCE_TEXT = "The whole Act (other than sections 1 and 2) is repealed."
-
 
 def _partial_whole_act_repeal_effect() -> UKEffectRecord:
     return UKEffectRecord(

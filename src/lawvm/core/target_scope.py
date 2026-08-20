@@ -4,8 +4,6 @@ Internal FI/core code should carry neutral unit kinds only. Legacy
 codes belong at narrow boundary ingress, not in the shared
 normalization contract itself.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal, Any
 from collections.abc import Mapping
@@ -13,7 +11,6 @@ from collections.abc import Mapping
 TargetUnitKind = Literal["section", "chapter", "part"]
 NeutralTargetUnitKind = Literal["", "section", "chapter", "part"]
 TargetUnitKindInput = str | None
-
 
 def _scope_text(value: Any) -> str:
     return str(value or "").strip()

@@ -1,7 +1,5 @@
 """Tests for the historical Korean observed-source revision index."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,7 +14,6 @@ from lawvm.korea.observed_index import (
     select_observed_revision,
 )
 from tests.test_korea_observed_state import CORPUS_WITNESS_XML
-
 
 @dataclass(frozen=True, slots=True)
 class FakeSpan:

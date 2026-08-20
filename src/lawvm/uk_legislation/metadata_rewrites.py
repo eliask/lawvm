@@ -4,8 +4,6 @@ These helpers lower explicit UK effect-feed metadata such as "renumbered as"
 without letting the replay layer infer a move from text coincidence.
 """
 
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, replace as dc_replace
@@ -22,7 +20,6 @@ from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.target_parser import _parse_affected_target
 from lawvm.uk_legislation.uk_grafter import _LEG_NS, _clean_num, _extract_num
 from lawvm.uk_legislation.xml_helpers import _tag
-
 
 _UK_METADATA_RENUMBER_RE = re.compile(
     r"(?P<source>.+?)\s+renumbered\s+as\s+(?P<dest>.+)",

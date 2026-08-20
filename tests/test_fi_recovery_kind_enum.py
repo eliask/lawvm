@@ -7,8 +7,6 @@ the consumer set are the same checkable object, and an unregistered member fails
 loud instead of silently failing the allowance match.
 """
 
-from __future__ import annotations
-
 import ast
 import re
 from pathlib import Path
@@ -33,7 +31,6 @@ _FINLAND_DIR = Path(apply_typed_dispatch.__file__).parent
 # The producer files that emit recovery/rebound kinds plus the apply-time
 # consumer; the only files allowed to reference RecoveryKind members.
 _VOCAB_FILES = tuple(sorted(_FINLAND_DIR.glob("*.py")))
-
 
 def _produced_recovery_members() -> set[str]:
     """AST-scan finland for every ``RecoveryKind.MEMBER`` a producer references.

@@ -9,8 +9,6 @@ Per AGENTS.md §15 — all 7 categories:
   6. No-leak test (n/a — no internal markers)
   7. Cross-jurisdiction error (fi-only command rejects 'ee')
 """
-from __future__ import annotations
-
 import csv
 import io
 import importlib
@@ -22,7 +20,6 @@ from typing import Any
 import pytest
 
 _HAS_DUCKDB = importlib.util.find_spec("duckdb") is not None
-
 
 def _duckdb_module() -> Any:
     return importlib.import_module("duckdb")

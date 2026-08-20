@@ -15,8 +15,6 @@ freshness, intent-kind corruption, target/relabel-endpoint decoys, anchor invari
 totality.
 """
 
-from __future__ import annotations
-
 from enum import StrEnum
 from typing import Any, cast
 
@@ -49,7 +47,6 @@ from lawvm.finland.op_provenance import Parsed
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 
 _RC = ActionReconciliationRejectionCode
-
 
 def _addr(*steps: tuple[str, str]) -> LegalAddress:
     return LegalAddress(path=tuple(steps))

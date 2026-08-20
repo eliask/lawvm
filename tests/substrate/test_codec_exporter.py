@@ -14,8 +14,6 @@ The codec sits BENEATH the content address. Exporting the same work under
 Uses the same synthetic adapter as ``test_exporter.py`` so it runs in ms.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +24,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate import codec
 from lawvm.substrate.checker import CheckMode, IntegrityVerdict, TopLineVerdict, check_pack
 from lawvm.substrate.exporter import export_work_pack, load_pack_for_check
-
 
 # --------------------------------------------------------------------------- #
 # Synthetic adapter (mirrors test_exporter.py)                                 #

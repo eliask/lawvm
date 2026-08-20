@@ -10,8 +10,6 @@ non-guarantees a checker can detect drift over.
 The register is hand-curated v0 — see the UK module docstring honesty boundary.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -22,7 +20,6 @@ from lawvm.core.assumption_register import (
     assumption_register_root,
 )
 from lawvm.uk_legislation.uk_assumptions import build_uk_assumption_register
-
 
 # --------------------------------------------------------------------------- #
 # The register builds and is well-formed.                                      #

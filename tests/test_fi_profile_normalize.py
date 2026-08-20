@@ -7,8 +7,6 @@ Tests verify:
 4. apply_all() fires observations when rules change children.
 """
 
-from __future__ import annotations
-
 from typing import List
 
 from lawvm.core.ir import IRNode
@@ -41,7 +39,6 @@ from lawvm.finland.profile.normalize import (
     _apply_split_trailing_content_only_paragraphs_into_subsections,
     apply_all,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

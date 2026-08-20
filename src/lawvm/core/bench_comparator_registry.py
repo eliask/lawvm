@@ -14,8 +14,6 @@ A comparator's signature is jurisdiction-defined (its inputs differ); the only
 contract is its **return type** — a :class:`BenchUnitResult`.
 """
 
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Callable
 
@@ -24,7 +22,6 @@ from lawvm.core.bench_contract import BenchUnitResult
 BenchComparator = Callable[..., BenchUnitResult]
 
 _COMPARATORS: dict[str, BenchComparator] = {}
-
 
 def register_bench_comparator(jurisdiction: str, fn: BenchComparator) -> None:
     """Register the comparator that emits :class:`BenchUnitResult`s for *jurisdiction*.

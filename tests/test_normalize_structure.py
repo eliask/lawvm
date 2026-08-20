@@ -5,10 +5,7 @@ produces the same output as the client-side JS normalizeStructureNode,
 ensuring viewer rendering is identical after the server-side migration.
 """
 
-from __future__ import annotations
-
 from lawvm.semantic.normalize_structure import normalize_structure_for_viewer
-
 
 def test_none_input_returns_none() -> None:
     assert normalize_structure_for_viewer(None) is None

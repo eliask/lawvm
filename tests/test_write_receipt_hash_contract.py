@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -9,7 +7,6 @@ from lawvm.core.write_receipt import (
     WRITE_RECEIPT_PRE_HASHES_RULE_ID,
     WriteReceipt,
 )
-
 
 def _receipt(**kwargs: Any) -> WriteReceipt:
     return WriteReceipt(

@@ -34,8 +34,6 @@ shapes that were genuinely duplicated. See the audit note "Don't reinvent
 canonical capabilities".
 """
 
-from __future__ import annotations
-
 import re
 
 #: The ``sellaisena/sellaisina kuin`` amendment-history sub-clause marker. A
@@ -46,7 +44,6 @@ import re
 #: reader (``tools.fi_he_ir_compare``) and the HE-branch johtolause parser
 #: (``finland.he_branch_parser``).
 HISTORY_MARKER_RE = re.compile(r"sellais(?:ena|ina)\s+kuin", re.IGNORECASE)
-
 
 def strip_source_provenance_tail(kumotaan_text: str) -> str:
     """Drop a trailing ``, sellaisena/sellaisina kuin ...`` provenance tail.

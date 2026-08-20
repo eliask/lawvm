@@ -9,8 +9,6 @@ confirmed live fixture (HE 91/1998), and assert the FI HE reading lane re-types 
 ``source_semantic_split`` (escalation-pending) while leaving a born-digital HE untouched.
 """
 
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -24,7 +22,6 @@ from lawvm.ingest.text_layer_repair import NO_PRIOR
 pytest.importorskip("pypdfium2")
 
 _FA = "data/fi_government_proposal.farchive"
-
 
 # --------------------------------------------------------------------------- #
 # Minimal-PDF builder (hermetic — no authoring library, no model).             #

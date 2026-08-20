@@ -1,7 +1,5 @@
 """Shared report-facing payload elaboration contracts."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 from collections.abc import Mapping
@@ -13,7 +11,6 @@ from lawvm.core.evidence_surface_report import (
 )
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_mapping_rows
-
 
 _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "payload_elaboration_report_as_replay_authorization",

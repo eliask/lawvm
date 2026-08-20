@@ -7,13 +7,10 @@ check/validation logic.
 Run:
     uv run pytest tests/test_verify_observations.py -v
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.phase_result import Finding, Observation, PhaseResult
 from lawvm.core.observation_registry import finding_codes_by_role
-
 
 OBSERVATION_CODES = set(finding_codes_by_role("observation"))
 

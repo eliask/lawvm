@@ -13,8 +13,6 @@ Dependencies:
 - ``TargetContext``, ``ReplayLookups`` (core.elaboration_context) — typed snapshots
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import asdict, dataclass, replace as dc_replace
 from itertools import pairwise
@@ -46,7 +44,6 @@ if TYPE_CHECKING:
 _ITEM_TARGET_STRIP_RE = re.compile(r"[)\s.]")
 _ITEM_TARGET_NUM_SUFFIX_RE = re.compile(r"(\d+)([a-z]?)", flags=re.I)
 _ITEM_TARGET_ALPHA_RE = re.compile(r"[a-z]", flags=re.I)
-
 
 def normalize_group_ops_for_repeal_reenact(
     group_ops: list[AmendmentOp],

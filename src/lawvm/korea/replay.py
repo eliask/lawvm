@@ -8,8 +8,6 @@ matches therefore remain distinct from strict admission, and unrelated
 source residuals stay visible instead of authorizing replay.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -114,7 +112,6 @@ from lawvm.korea.replay_normalization import (
     _surface_occurrence_count,
 )
 _DETAIL_LOCATOR_RE = re.compile(r"^kr://legalize/cache/detail/[0-9]+\.xml$")
-
 
 @dataclass(frozen=True, slots=True)
 class KoreanReplayTargetDigest:

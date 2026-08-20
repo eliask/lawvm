@@ -5,8 +5,6 @@ The recognizer records SURFACE FACTS ONLY. These tests assert the surface shapes
 no-boundable-scope -> None behaviour, the jos-inside-a-word precision guard, and
 explicitly assert that NO legal conclusion vocabulary is ever produced.
 """
-from __future__ import annotations
-
 import dataclasses
 from dataclasses import fields
 
@@ -17,7 +15,6 @@ from lawvm.finland.references.exception_condition import (
     ExceptionConditionCue,
     recognize_exception_condition_cues,
 )
-
 
 def _by_marker(cues, marker: str) -> ExceptionConditionCue:
     for c in cues:

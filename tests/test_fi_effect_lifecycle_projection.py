@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import replace
 
@@ -71,7 +69,6 @@ from lawvm.finland.temporal_rewrites import (
     _rebind_base_temporal_events_to_scoped_operations,
 )
 from tests.corpus_pin_helpers import pinned_replay
-
 
 def build_finland_effect_lifecycle(
     *,

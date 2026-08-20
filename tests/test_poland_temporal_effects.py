@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.poland.amendment_ast import PLSourceSpan
@@ -9,7 +7,6 @@ from lawvm.poland.temporal_effects import (
     PLExpiryBoundary,
     parse_poland_temporal_effect,
 )
-
 
 def test_temporal_effect_parses_retroactive_force() -> None:
     result = parse_poland_temporal_effect(

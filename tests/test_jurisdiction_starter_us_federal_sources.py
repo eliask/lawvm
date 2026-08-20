@@ -3,8 +3,6 @@
 No network: every test uses a tmp farchive, never the canonical corpus.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -28,7 +26,6 @@ from lawvm.us_federal.sources import (
 )
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "us_federal"
-
 
 def test_plaw_locator_canonical_form() -> None:
     assert plaw_locator(118, 5) == "us://plaw/118/publ5.xml"

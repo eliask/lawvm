@@ -1,7 +1,5 @@
 """FS3--FS6 shadow qualification for the internal finite selection lane."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -58,7 +56,6 @@ from lawvm.substrate.timeline_selection_account import (
     build_timeline_selection_account,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _fact(
     node: str,

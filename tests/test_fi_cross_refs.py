@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 from lawvm.contracts import to_wire_jsonable
 from lawvm.finland.references.cross_refs import (
     CrossRefDiagnostic,
     extract_affected_document_refs,
     extract_cross_refs,
 )
-
 
 _AMENDING_PREAMBLE = (
     '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'

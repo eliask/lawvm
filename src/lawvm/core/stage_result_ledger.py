@@ -42,8 +42,6 @@ forbidden by ``set_root`` (spec §3.1.1), which is the correct invariant for a
 stage account (no two identical residual records).
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -58,7 +56,6 @@ __all__ = [
     "stage_finding_rows",
     "stage_coverage_row",
 ]
-
 
 def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)

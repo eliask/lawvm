@@ -7,8 +7,6 @@ dimension is unknown, conflicting, source-missing, or manual.  It is an
 evidence/query carrier only; it never selects a date or authorizes an effect.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.temporal_extent_totality_probe import (
     TemporalStatus,
     UKTemporalExtentDisposition,
 )
-
 
 UK_STATE_COORDINATE_RULE_ID = "uk_state_coordinate.typed_commensurability_v1"
 UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID = (

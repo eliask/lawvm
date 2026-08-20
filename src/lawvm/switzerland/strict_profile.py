@@ -6,15 +6,12 @@ the result is rebound at the phase-local apply seam and is never serialized as
 a portable capability.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core.expression_policy import ExpressionRequirementResult, RequirementStatus
 from lawvm.switzerland.cross_language_admission import CHAdmissionDisposition, CHCrossLanguageOperationAdmission
 from lawvm.switzerland.source_dossier import CHSourceDossier
-
 
 class CHStrictGateStatus(StrEnum):
     PASS = "pass"

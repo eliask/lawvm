@@ -1,7 +1,5 @@
 """Contract tests for the FI same-moment precedence campaign."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +12,6 @@ from scripts.fi_precedence_mutation_runner import (
     _PATCH_PRECEDENCE_REVERSAL,
     MutationSpecificationError,
 )
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _RUN_PATH = _ROOT / "tests/data/fi_precedence_mutation_run_v1.json"

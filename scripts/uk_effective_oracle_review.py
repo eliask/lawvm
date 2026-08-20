@@ -4,8 +4,6 @@
 This is a compare/oracle review surface only.  It does not authorize replay and
 does not change broad-baseline scoring.
 """
-from __future__ import annotations
-
 import argparse
 import json
 from dataclasses import asdict, dataclass
@@ -21,7 +19,6 @@ from lawvm.core.evidence_surface_report import (
     EvidenceSurfaceReport,
     freeze_evidence_surface_detail,
 )
-
 
 _FORBIDDEN_SHORTCUTS = (
     "effective_oracle_witness_as_replay_authority",

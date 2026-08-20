@@ -31,8 +31,6 @@ Each pass and the graph query it runs:
                                          binding is defined later than the use).
   * ``definition.ambiguous_term_use``  — term_use with status ``ambiguous``.
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 
@@ -68,7 +66,6 @@ _FORBIDDEN_OVERCLAIMS: tuple[str, ...] = (
     "any legal consequence follows",
     "the provision is unenforceable",
 )
-
 
 def _mint_lint_id(*parts: str) -> str:
     """Deterministic lint id over the lint kind + its subject/support node ids."""

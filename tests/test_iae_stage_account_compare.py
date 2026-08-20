@@ -1,7 +1,5 @@
 """Guard-liveness tests for the bounded IAE-02 stage-account comparator."""
 
-from __future__ import annotations
-
 import copy
 import json
 from pathlib import Path
@@ -21,7 +19,6 @@ from lawvm.tools.stage_account_compare import (
     StageAccountComparisonErrorCode,
     compare_stage_account_rows,
 )
-
 
 _CORPUS = Path("data/finlex.farchive")
 _corpus_skip = pytest.mark.skipif(

@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from datetime import date
 from typing import Any
 
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.corpus import get_consolidated_oracle_inspection
-
 
 def _selector_from_args(args: Any) -> ConsolidatedArtifactSelector:
     selector_mode = str(getattr(args, "selector_mode", "latest_cached_editorial") or "")

@@ -11,8 +11,6 @@ compatible no-op audit call ... the hook makes the firewall explicit"*.
 Migrated to the shared ``lawvm.uk_legislation.probe_base`` harness per §2.6
 rule-of-three. Second probe migrated (after D12 at commit ``cad2caea``).
 """
-from __future__ import annotations
-
 from collections.abc import Iterable
 
 from lawvm.core.execution_authorization import (
@@ -46,7 +44,6 @@ _PROBE_SPEC = ProbeSpec(
     ),
     core_registry_finding_kind=EVID_OBSERVATION_PROMOTED_TO_AUTHORITY_FINDING_CODE,
 )
-
 
 def probe_uk_observation_promoted_to_authority(
     authority_source_kinds: Iterable[str] | None = None,

@@ -1,7 +1,5 @@
 """Tiered aggregation for Finland bench replay diagnostics."""
 
-from __future__ import annotations
-
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
@@ -35,7 +33,6 @@ _REGISTRY_AUDIT_KINDS = frozenset(
 
 _TEMPORAL_FINDING_PREFIXES = ("TIME.",)
 _OPERATIVE_FINDING_PREFIXES = ("ELAB.", "APPLY.", "PARSE.", "REPLAY.")
-
 
 def _finding_kind_from_key(key: str) -> str:
     if key.startswith("finding:"):

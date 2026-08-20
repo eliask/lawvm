@@ -6,8 +6,6 @@ prose, and a non-temporal decline. Asserts the IR, the total-ownership
 postcondition, the projection key set, and the differential census classification
 against the production temporal oracle.
 """
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.family_census import classify
 from lawvm.finland.legal_surface.temporal_census import (
     _temporal_miss_shape,
@@ -26,7 +24,6 @@ from lawvm.finland.legal_surface.temporal_parse import (
     projection_temporal_keys,
     temporal_key,
 )
-
 
 # --------------------------------------------------------------------------- #
 # IR — commencement

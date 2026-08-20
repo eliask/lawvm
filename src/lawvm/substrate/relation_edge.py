@@ -32,8 +32,6 @@ effect_execution_authorization=False`` posture maps to ``authority_plane=surface
 combination the legality matrix ACCEPTS.
 """
 
-from __future__ import annotations
-
 import enum
 import inspect
 import os
@@ -48,7 +46,6 @@ from lawvm.substrate.roots import leaf_hash
 
 SCHEMA_RELATION_EDGE = "lawvm.legal_relation_edge.v0"
 _DOMAIN_RELATION_EDGE = "legal_relation_edge"
-
 
 class DerivationResidualProtocol(Protocol):
     """Minimal typed seam for residuals retained by derivation exporters.

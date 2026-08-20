@@ -33,8 +33,6 @@ Data-dir layout:
         sections.parquet            <- #5 telos flag + section rows
         statutes.parquet            <- replay status per statute
 """
-from __future__ import annotations
-
 import json
 import sys
 from dataclasses import asdict, dataclass, field
@@ -46,7 +44,6 @@ from lawvm.tools._cli_duckdb import (
     source_expr_for_path,
 )
 from lawvm.tools._cli_output import json_safe
-
 
 # ---------------------------------------------------------------------------
 # HE-ID normalisation

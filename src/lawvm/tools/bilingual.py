@@ -13,8 +13,6 @@ Usage:
     lawvm bilingual --all                 # corpus-wide scan
     lawvm bilingual --all --divergences   # only show diverged statutes
 """
-from __future__ import annotations
-
 import re
 import sys
 from dataclasses import dataclass, field
@@ -47,7 +45,6 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 #   "Del I"   -> "I"   (leading Roman after word)
 #   "1. del"  -> "1"
 _ORDINAL_RE = re.compile(r'^([IVXivx]+|\d+)')
-
 
 def _ordinal(label: str) -> str:
     """Extract the leading ordinal token from a chapter/part label."""

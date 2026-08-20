@@ -13,8 +13,6 @@ Authority path:
 ParsedOps are derived from ClauseAST via clause_ast_to_legal_ops.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -67,7 +65,6 @@ if TYPE_CHECKING:
         SourceExpressionPopulationRecorder,
         SourceExpressionPopulationRequest,
     )
-
 
 FINLAND_JOHTOLAUSE_FRONTEND_ID = "finland.johtolause.parse_clause"
 FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY = FrontendCapability(
@@ -500,9 +497,9 @@ class ClauseParseResult:
     """
 
     clause_ast: ClauseAST
-    surface_clause: _SurfaceClauseType | None = None
-    enriched_surface_clause: _SurfaceClauseType | None = None
-    resolved: _ResolvedSurfaceClauseType | None = None
+    surface_clause: "_SurfaceClauseType | None" = None
+    enriched_surface_clause: "_SurfaceClauseType | None" = None
+    resolved: "_ResolvedSurfaceClauseType | None" = None
     parsed_ops: list[ParsedOp] = field(default_factory=list)
     residuals: list[dict[str, Any]] = field(default_factory=list)
     diagnostics: list[str] = field(default_factory=list)
@@ -521,7 +518,7 @@ class ClauseParseResult:
     parse_totality_residuals: tuple[ParseTotalityResidualRow, ...] = ()
     parser_lane: str = "grammar_owned"
     grammar_decline_reason: str | None = None
-    grammar_decline_evidence: GrammarDeclineEvidence | None = None
+    grammar_decline_evidence: "GrammarDeclineEvidence | None" = None
     # The parser-owned evidence tape is carried through the canonical parse
     # result so downstream frontend normalization can consume the exact tape
     # that produced this result.  ``parser_input_text`` binds the tape to its
@@ -529,7 +526,7 @@ class ClauseParseResult:
     # rebuild the tape rather than silently reusing it.
     parser_evidence: ClauseParserEvidenceTape | None = None
     parser_input_text: str = ""
-    source_expression_population: SourceExpressionPopulation | None = None
+    source_expression_population: "SourceExpressionPopulation | None" = None
 
     @property
     def used_legacy_fallback(self) -> bool:
@@ -554,7 +551,7 @@ def parse_clause(
     *,
     statute_id: str = "",
     totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
-    source_expression_request: SourceExpressionPopulationRequest | None = None,
+    source_expression_request: "SourceExpressionPopulationRequest | None" = None,
 ) -> ClauseParseResult:
     """Parse a Finnish amendment johtolause to ClauseAST.
 
@@ -622,7 +619,7 @@ def parse_clause(
     # bench is net-positive (smoke structural 96.18% -> 96.24%, Levenshtein flat).
     # Set LAWVM_FI_NEW_PARSER=0 to force the old surface_parse as primary.
     _jolloin_arg = _jolloin_pairs if _jolloin_pairs else None
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None
     if source_expression_request is not None:
         from lawvm.finland.johtolause.source_expression_population import (
             SourceExpressionPopulationRecorder,
@@ -944,9 +941,9 @@ def _build_finland_clause_phase_surface(
     structural_token_count: int,
     jolloin_pair_count: int,
     target_version_binding_count: int,
-    original_surface_clause: _SurfaceClauseType,
-    enriched_surface_clause: _SurfaceClauseType | None,
-    resolved: _ResolvedSurfaceClauseType | None,
+    original_surface_clause: "_SurfaceClauseType",
+    enriched_surface_clause: "_SurfaceClauseType | None",
+    resolved: "_ResolvedSurfaceClauseType | None",
     clause_ast: ClauseAST,
     parsed_ops: list[ParsedOp],
     compatibility_artifacts: tuple[DerivedCompatibilityArtifact, ...],
@@ -960,7 +957,7 @@ def _build_finland_clause_phase_surface(
     supplementary_clause_count: int,
     parser_lane: str,
     grammar_decline_reason: str | None,
-    grammar_decline_evidence: GrammarDeclineEvidence | None,
+    grammar_decline_evidence: "GrammarDeclineEvidence | None",
     parser_normalization_rule_ids: tuple[str, ...],
     parse_totality_coverage: ParseTotalityCoverageRow,
     parse_totality_residuals: tuple[ParseTotalityResidualRow, ...],
@@ -1215,9 +1212,9 @@ def _build_parsed_ops_compatibility_artifact(
 def _build_finland_surface_parse_result(
     *,
     source_hash: str,
-    original_surface_clause: _SurfaceClauseType,
-    enriched_surface_clause: _SurfaceClauseType | None,
-    resolved: _ResolvedSurfaceClauseType | None,
+    original_surface_clause: "_SurfaceClauseType",
+    enriched_surface_clause: "_SurfaceClauseType | None",
+    resolved: "_ResolvedSurfaceClauseType | None",
     meta_clause_count: int,
     text_amend_clause_count: int,
     supplementary_nodes: tuple[Any, ...],
@@ -1284,7 +1281,7 @@ def _build_finland_frontend_diagnostics(
     lowering_diagnostics: tuple[Any, ...],
     parser_lane: str,
     grammar_decline_reason: str | None,
-    grammar_decline_evidence: GrammarDeclineEvidence | None,
+    grammar_decline_evidence: "GrammarDeclineEvidence | None",
     parser_normalization_rule_ids: tuple[str, ...],
     parse_totality_coverage: ParseTotalityCoverageRow,
     parse_totality_residuals: tuple[ParseTotalityResidualRow, ...],
@@ -1919,9 +1916,9 @@ def _extract_text_amend_clauses(text: str) -> list[Any]:
 
 
 def _inject_meta_nodes(
-    surface_clause: _SurfaceClauseType,
-    meta_nodes: Sequence[_SurfaceNodeType],
-) -> _SurfaceClauseType:
+    surface_clause: "_SurfaceClauseType",
+    meta_nodes: "Sequence[_SurfaceNodeType]",
+) -> "_SurfaceClauseType":
     from lawvm.finland.johtolause.surface_model import (
         SurfaceClause as _SC,
         SurfaceVerbGroup as _SVG,

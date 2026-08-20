@@ -18,8 +18,6 @@ Two comparison-only, monotone reconciliations on the UK compare-eId surface:
 Both accept EITHER form and can only remove penalized keys — they never
 manufacture a divergence; a live-provision drop still convicts.
 """
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -30,7 +28,6 @@ from lawvm.uk_legislation.source_adjudication import (
 from lawvm.uk_legislation.uk_grafter import extract_eid_map_bytes
 
 _NS = "http://www.legislation.gov.uk/namespaces/legislation"
-
 
 def _oracle_xml(inner: str) -> bytes:
     return (

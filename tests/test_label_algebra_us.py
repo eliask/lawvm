@@ -1,6 +1,6 @@
 """Conformance + unit test for U.S. federal's ``LabelAlgebra`` (#186, §4.2 item 4).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4 +
+Design reference:  §4.2 item 4 +
 §7 delta #4. Mirrors ``tests/test_label_algebra.py`` (the EE conformance test) and
 ``tests/test_label_algebra_fi.py``.
 
@@ -29,8 +29,6 @@ PARALLEL-FIRST. The grafter is NOT routed through the algebra; this test is the
 guardrail that keeps the declared algebra honest until any routing lands.
 """
 
-from __future__ import annotations
-
 import functools
 
 import pytest
@@ -38,7 +36,6 @@ import pytest
 from lawvm.core.label_algebra import LabelAlgebra, ParsedLabel
 from lawvm.core.tree_ops import default_label_sort_key, normalized_label_key
 from lawvm.us_federal.label_algebra import US_LABEL_ALGEBRA, us_parse_label
-
 
 # ---------------------------------------------------------------------------
 # US conformance: the declared algebra mirrors the ACTUAL US label code

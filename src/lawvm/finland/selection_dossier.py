@@ -13,8 +13,6 @@ event, or missing temporal finding remains a blocked account with a typed
 residual; no caller-supplied population can turn it into a positive claim.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date, timedelta
@@ -56,7 +54,6 @@ from lawvm.substrate.timeline_selection_account import (
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayResult
-
 
 FI_R4B_SELECTION_PROFILE_ID = "fi.selection.relative.2026_87_2023_127.e1"
 FI_R4B_SELECTION_BRANCH_ID = "actual"

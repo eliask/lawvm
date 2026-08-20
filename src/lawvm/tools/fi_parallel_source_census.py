@@ -26,8 +26,6 @@ TOTAL ACCOUNTING (BL-SRC-01): the jsonl grain is one row per ``(work, language)`
 cell, and every enumerated cell ends in a terminal status. Absence of a row never
 means absence of a problem — a missing cell is an explicit ``missing`` row.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -65,7 +63,6 @@ _ORIGINAL_MEDIA_RE = compile_classifier_regex(
     classifier_id="lawvm.fi.parallel_source_census.original_media",
 )
 _CORRIGENDUM_LANG_PREFIX = {"sk": "fin", "fs": "swe"}
-
 
 class _ArchiveLike(Protocol):
     """The read-only farchive surface this census consumes (mirrors farchive.Farchive)."""

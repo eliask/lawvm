@@ -37,8 +37,6 @@ The renderer is a PURE function of the report (plus a declared scope label and a
 display cap): same report in, same Markdown out — deterministic ordering, no
 silent truncation (a capped findings list always states "showing top N of M").
 """
-from __future__ import annotations
-
 import argparse
 import sys
 
@@ -75,7 +73,6 @@ _REASON_GLOSS: dict[str, str] = {
     REASON_UNKNOWN_NO_STATUTE_ID: "the target reference carries no statute identity",
     REASON_UNKNOWN_UNPARSEABLE_XML: "the target act's stored XML could not be parsed",
 }
-
 
 def _gloss(reason: str) -> str:
     return _REASON_GLOSS.get(reason, reason)

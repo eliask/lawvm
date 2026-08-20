@@ -1,12 +1,9 @@
 """REUL bridge smoke tests."""
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.eu.reul_bridge import _parse_celex, REULBridge
-
 
 def test_map_celex_to_uk_eid_normalizes_known_kinds() -> None:
     bridge = REULBridge()

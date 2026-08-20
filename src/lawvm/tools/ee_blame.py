@@ -10,8 +10,6 @@ Usage:
     lawvm ee-blame 131052018017 --as-of 2019-03-23 --verbose
     lawvm ee-blame 131052018017 --as-of 2019-03-23 --archive .tmp/rt.db
 """
-from __future__ import annotations
-
 import sys
 from collections import defaultdict
 from typing import TYPE_CHECKING
@@ -23,7 +21,6 @@ from dataclasses import dataclass, replace
 
 from lawvm.core.ir import IRNode, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ---------------------------------------------------------------------------
 # Provision address walker

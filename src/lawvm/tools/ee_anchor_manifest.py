@@ -52,8 +52,6 @@ it to the replay; oracle-side defects type non-billable. The structure signature
 (wording-independent nesting shape) is computed identically to Finland, so a word
 substitution is not a structural touch on the EE side either.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -73,7 +71,6 @@ from lawvm.tools.fi_anchor_manifest import (
     TouchObservation,
     attribute_divergences,
 )
-
 
 MANIFEST_SCHEMA = "lawvm.ee_anchor_manifest.v1"
 

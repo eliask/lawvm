@@ -22,8 +22,6 @@ Verified URL templates (HE re-resolved 2026-06-13; the old /FI/vaski/*.aspx is d
 An unknown ref kind/type returns None from ``ref_url`` -> the caller emits plain
 text. A missing link is fine; a wrong/404 link is not.
 """
-from __future__ import annotations
-
 import os
 import re
 
@@ -81,7 +79,6 @@ _COMMITTEE_TYPES = frozenset(
 )
 
 HYPERLINK_MODES = ("auto", "always", "never")
-
 
 def hyperlink(text: str, url: str) -> str:
     """Wrap ``text`` in an OSC 8 hyperlink pointing at ``url``.

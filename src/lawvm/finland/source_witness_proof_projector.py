@@ -1,7 +1,5 @@
 """Build Finland source witnesses for consolidated, corrigendum, and adjudication surfaces."""
 
-from __future__ import annotations
-
 import hashlib
 from typing import Any
 from collections.abc import Mapping
@@ -14,7 +12,6 @@ from lawvm.finland.proof_surface_row_helpers import (
     preview_digest_witness,
     string_sequence,
 )
-
 
 def consolidated_artifact_source_witness(
     *,

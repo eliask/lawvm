@@ -25,8 +25,6 @@ An admitted projection may explain a complete comparison residual; it may not
 rewrite the materialized text or mint a legal operation.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from enum import StrEnum
@@ -41,7 +39,6 @@ from lawvm.us_federal.source_account import (
 
 if TYPE_CHECKING:
     from lawvm.us_federal.measurement import USMeasurementAccount
-
 
 # ---------------------------------------------------------------------------
 # Stable rule vocabulary

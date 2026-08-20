@@ -11,8 +11,6 @@ before the amendment loop, plus the pure helper functions it relies on.
 updated IRNode together with the set of chapter-seed skip records that were
 seeded.  The caller is responsible for propagating the new IR.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -36,7 +34,6 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 DEBUG = False
 _MISSING_CHAPTER_SPAN_RE = compile_classifier_regex(r"\bpuuttuu\s+luvut?\s+(\d+)\s*[-–]\s*(\d+)\b", re.IGNORECASE, classifier_id="fi.chapter_seed.missing_chapter_span_re")
-
 
 def _chapter_sort_key(label: str) -> DefaultLabelSortKey:
     return default_label_sort_key(label)

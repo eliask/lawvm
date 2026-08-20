@@ -1,7 +1,5 @@
 """Per-invocation and guard-liveness pins for FI pre-apply occupancy assessments."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 import time
 from typing import Any, cast
@@ -172,7 +170,6 @@ from lawvm.finland.promotion_shadow_batch import (
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import nfc
 from lawvm.substrate.selection import SCHEMA_SELECTION_PROFILE, SelectionProfile
-
 
 def _address(label: str) -> LegalAddress:
     return LegalAddress(path=(("section", label),))

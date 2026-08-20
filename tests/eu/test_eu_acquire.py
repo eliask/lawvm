@@ -4,8 +4,6 @@ No network: SAVED fixture bytes only. A small synthetic tree notice exposes a
 FIN/fmx4 manifestation item; a synthetic Formex item stands in for the witness.
 """
 
-from __future__ import annotations
-
 import hashlib
 import zipfile
 from datetime import datetime, timezone
@@ -85,7 +83,6 @@ FORMEX_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 HTML_ERROR_PAGE = b"""<!DOCTYPE html><html><head><title>403 Forbidden</title></head>
 <body>Bot block.</body></html>"""
-
 
 def _fake_fetch_notice(*_a, **_k):
     return NOTICE_XML, {"sha256": hashlib.sha256(NOTICE_XML).hexdigest()}

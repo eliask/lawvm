@@ -49,8 +49,6 @@ are pinned here so a NET-NEW one cannot land silently. Lifting them is future
 work belonging to a separate task (one per file-family).
 """
 
-from __future__ import annotations
-
 import ast
 import json
 import re
@@ -69,7 +67,6 @@ _BASELINE_PATH = "tests/data/core_finland_module_paths_baseline.json"
 # ANY core file; the W7 M13 lift moves the v0 binding set to the concept-id
 # form (``fi.frontend.<concept>``), which does not match this pattern.
 _FINLAND_MODPATH_RE = re.compile(r"lawvm\.finland\.[A-Za-z_][A-Za-z_0-9.]*")
-
 
 def _python_files(root: Path) -> list[Path]:
     """Return every ``.py`` file under *root*, sorted for stable diffs."""

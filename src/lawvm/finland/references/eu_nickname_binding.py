@@ -43,8 +43,6 @@ Fail-loud (AGENTS.md §0.3, "tag-don't-guess"):
     seed builds), so an inflected use (``…asetuksen``) of a nickname bound in the
     nominative resolves without a fuzzy suffix guess.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.finland.references.defined_terms import (
@@ -61,7 +59,6 @@ from lawvm.finland.references.eu_reference import (
     recognize_eu_acts,
 )
 from lawvm.finland.references.registries.eu_nickname import _inflected_surfaces
-
 
 @dataclass(frozen=True, slots=True)
 class StatuteLocalNicknames:

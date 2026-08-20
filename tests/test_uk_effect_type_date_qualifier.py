@@ -6,8 +6,6 @@ date defeats the exact-string structural classification, so the effect is droppe
 and its insert never replays. The parser splits the date off, recovering both the
 base verb and the missing effective date.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.effects import (
 )
 
 _ARCHIVE = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
 
 class TestNormalizeTrailingDate:
     def test_single_date_is_split_off(self) -> None:

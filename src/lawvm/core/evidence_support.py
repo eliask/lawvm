@@ -8,8 +8,6 @@ API tier
 Internal shared helper surface. Depend on this from core modules freely, but do
 not treat it as a public stable product contract.
 """
-from __future__ import annotations
-
 import math
 import re
 from typing import Any
@@ -39,7 +37,6 @@ ORACLE_INCORRECT_DIAGNOSES = frozenset({
 _PREEXISTING_LOW_BASELINE_SCORE = 0.75
 _NEGLIGIBLE_BLAME_DROP_EPS = 0.01
 _SIMILARITY_NON_WORD_RE = re.compile(r"[^\w]")
-
 
 def clean_similarity_text(text: str) -> str:
     """Normalize text for evidence-only similarity scoring."""

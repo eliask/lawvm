@@ -11,8 +11,6 @@ replies) + an injected FAKE crop function. Covers the §7 spec's acceptance list
   * journal round-trip (byte-identical) + determinism (twice ⇒ identical journal+ledger)
   * verify_ledger still gates the emitted ledger; the M1 single-pass path is unchanged
 """
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -61,7 +59,6 @@ from lawvm.ingest.simulacrum import ConvergenceInfo, PageSimulacrum, SpanRef
 
 _DIGEST = "b" * 64
 _ROOT_ANCHOR = SourceAnchor(artifact_digest=_DIGEST, locator="manifestation")
-
 
 def _anchor(page: int) -> SourceAnchor:
     return SourceAnchor(artifact_digest=_DIGEST, locator=f"page={page}", page_num=page)

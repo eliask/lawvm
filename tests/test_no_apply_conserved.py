@@ -6,8 +6,6 @@ partition of the bare :func:`apply_no_ops` behaviour, and that the returned
 statute IS the bare variant's replayed statute (the conserved wrapper adds the
 receipt; it does not change replay semantics).
 """
-from __future__ import annotations
-
 import io
 import tarfile
 
@@ -25,7 +23,6 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.norway.grafter import apply_no_ops, apply_no_ops_conserved, NOApplyResult
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 def _statute_with_section(label: str = "2", text: str = "Original text.") -> IRStatute:
     return IRStatute(

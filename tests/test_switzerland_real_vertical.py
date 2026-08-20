@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 from datetime import date
@@ -42,7 +40,6 @@ from lawvm.switzerland.sources import (
     CHTransitionKey,
 )
 from tests._switzerland_test_support import archive_has_manifest_artifacts
-
 
 pytestmark = pytest.mark.skipif(
     not (

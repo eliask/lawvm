@@ -47,14 +47,11 @@ observation rather than silently dropping it — mirroring the corpus discipline
 that a genuine PDF limitation is a *typed observation*, never a silent drop.
 """
 
-from __future__ import annotations
-
 import importlib
 import io
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Detection constants (documented, not magic — validated on real C19 acts)

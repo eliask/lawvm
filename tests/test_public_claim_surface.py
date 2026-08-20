@@ -1,7 +1,5 @@
 """Tests for the registered public-claim projection/evidence seam."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import cast
 
@@ -44,7 +42,6 @@ from lawvm.core.public_claim_surface import (
     validate_implication_graph,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _root(domain: str, value: str = "x") -> str:
     return leaf_hash(domain, value)

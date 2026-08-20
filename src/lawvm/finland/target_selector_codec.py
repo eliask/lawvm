@@ -42,8 +42,6 @@ Mapping (mirrors ``_synthesize_target_address`` *structure*, see ops.py ~1806):
   lossy for it — see the W2 FINDING in the codec module docstring tail).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.semantic_types import FacetKind
@@ -63,7 +61,6 @@ _SPECIAL_TOKEN_TO_FACET: dict[str, FacetKind] = {
     "otsikko_edella": FacetKind.HEADING,
     "johd": FacetKind.INTRO,
 }
-
 
 def facet_for_legacy_target_special(token: str | None) -> FacetKind | None:
     """Return the typed facet for one legacy ``target_special`` token.

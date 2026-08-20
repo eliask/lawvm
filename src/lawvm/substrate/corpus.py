@@ -40,8 +40,6 @@ already produces and emits a NEW corpus pack kind; it does not modify the
 exporter, checker, or manifest schemas.
 """
 
-from __future__ import annotations
-
 import datetime as _dt
 import hashlib
 import json
@@ -76,7 +74,6 @@ STORAGE_CODEC = "identity"
 _DOMAIN_BASE = "base"
 _DOMAIN_EDGES = "edges"
 _DOMAIN_RESOLUTION = "resolution"
-
 
 # --------------------------------------------------------------------------- #
 # (a) cross-work content-leaf dedup measurement                               #

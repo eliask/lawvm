@@ -21,8 +21,6 @@ Run:
     uv run pytest tests/test_fi_apply_write_receipt_seam.py -v
 """
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from types import SimpleNamespace
 from typing import Any, List, cast
@@ -68,7 +66,6 @@ from lawvm.finland.target_selector_facades import (
     fi_chapter_target,
     fi_section_target,
 )
-
 
 # ---------------------------------------------------------------------------
 # helpers

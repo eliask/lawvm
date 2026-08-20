@@ -1,7 +1,5 @@
 """Shared provenance carriers for core timeline and replay surfaces."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -11,7 +9,6 @@ from lawvm.core.branch_authority import AuthorityLayer, BranchContext, COMMENCED
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalAddress
     from lawvm.core.mutation_boundary import TreePath
-
 
 @dataclass(frozen=True, slots=True)
 class ExpiryOverride:

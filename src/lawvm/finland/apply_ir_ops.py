@@ -6,8 +6,6 @@ operations. Keeping these helpers separate lets the execution dispatcher shrink
 without changing the compatibility surface used by grafter-adjacent modules.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import re
 
@@ -25,7 +23,6 @@ from lawvm.finland.source_pathology import build_destructive_shape_loss_risk_pat
 from lawvm.finland.source_normalization_kinds import (
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
 )
-
 
 _STANDALONE_SUBSECTION_ITEM_PREFIX_RE = re.compile(
     r"^\s{0,40}\d+[a-z]?\s{0,20}[\).]\s{1,80}([\s\S]{0,20000})$",

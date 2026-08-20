@@ -1,14 +1,11 @@
 """Write the official consolidated-checkpoint candidate census for Poland."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.checkpoints import PLCheckpointIndexReport, index_poland_checkpoints_farchive
-
 
 def write_checkpoint_census(report: PLCheckpointIndexReport, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)

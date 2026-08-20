@@ -5,8 +5,6 @@ Exercises the 8-way universe classification and per-work generation-target rows
 SV source), the amendment-chain + SV-payload accounting, determinism, parser
 wiring and the ``main`` evidence-emit path over a dict-backed fake archive.
 """
-from __future__ import annotations
-
 import json
 import re
 from argparse import Namespace
@@ -15,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_sv_generation as fsvg
-
 
 class _FakeArchive:
     def __init__(self, store: dict[str, bytes]):

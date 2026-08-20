@@ -5,8 +5,6 @@ The source language uses both ``at the end ... there shall be added`` and
 the same typed ``TEXT_END`` path and retain a negative target-binding witness.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import UKEffectRecord, load_effects_for_statute_from_archive
 from lawvm.uk_legislation.source_context import evict_source_root_caches
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"

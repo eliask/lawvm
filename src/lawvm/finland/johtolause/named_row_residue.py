@@ -8,14 +8,11 @@ reachable.  Both parser lanes use this one recognizer; neither lane should
 grow a slightly different token walk.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
 from lawvm.finland.johtolause.lexicon import Token
-
 
 class NamedRowResidueKind(Enum):
     """Source-language shape of one non-address named-row tail."""

@@ -28,8 +28,6 @@ prefixes in one pytest subprocess (xdist default is 4 workers); it is
 skipped by default and runs only with ``--run-slow`` or via the periodic
 drift-check surface.
 """
-from __future__ import annotations
-
 import importlib.util
 import re
 import subprocess
@@ -37,7 +35,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFTEST_PATH = REPO_ROOT / "tests" / "conftest.py"

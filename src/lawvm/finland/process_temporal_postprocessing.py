@@ -7,8 +7,6 @@ operation injection. It mutates caller-owned report/op streams deliberately; it
 does not apply tree mutations itself.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
@@ -72,7 +70,6 @@ if TYPE_CHECKING:
     from lawvm.finland.metadata import TemporarySectionExpiryOverride
     from lawvm.finland.statute import ReplayState
 
-
 RecordProcessFinding = Callable[..., Finding]
 ReplayPrint = Callable[[str], None]
 
@@ -90,7 +87,7 @@ class ProcessTemporalPostprocessContext:
     johto: str
     source_model: AmendmentSourceModel
     base_ir: IRNode
-    state: ReplayState
+    state: "ReplayState"
     replay_mode: str
     amendment_issue_date: dt.date | None
     amendment_effective_date: dt.date | None
@@ -101,7 +98,7 @@ class ProcessTemporalPostprocessContext:
     process_findings: list[Finding]
     record_finding: RecordProcessFinding
     replay_print: ReplayPrint
-    section_expiry_overrides: tuple[TemporarySectionExpiryOverride, ...] = ()
+    section_expiry_overrides: "tuple[TemporarySectionExpiryOverride, ...]" = ()
     primary_timeline_ownership: tuple[PrimaryTimelineOwnership, ...] = ()
     amendment_op_id_account: AmendmentOpIdPopulationAccount = (
         AmendmentOpIdPopulationAccount()
@@ -1465,7 +1462,7 @@ def _build_kumotaan_target_candidate_account(
     *,
     labels: list[str],
     chapter_section_map: dict[str | None, set[str]] | None,
-    state: ReplayState,
+    state: "ReplayState",
     amendment_id: str,
     default_effective_date: dt.date,
     primary_ownership: tuple[PrimaryTimelineOwnership, ...],

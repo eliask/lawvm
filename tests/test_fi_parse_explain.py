@@ -11,8 +11,6 @@ Two layers, mirroring the census-accounting test gating:
   mode serializes. Skips cleanly when the canonical corpus is not linked.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -23,7 +21,6 @@ import pytest
 from lawvm.tools.fi_parse_explain import _collect, main
 
 KNOWN_SID = "2002/375"
-
 
 # ---------------------------------------------------------------------------
 # Structure (corpus-free, always run)

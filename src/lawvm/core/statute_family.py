@@ -15,8 +15,6 @@ Ambiguous and unmatched rows remain in the projection so a viewer cannot turn
 missing evidence into an apparently continuous statute.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import difflib
 import hashlib
@@ -24,7 +22,6 @@ from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Iterable
-
 
 class FamilyValidationError(ValueError):
     """An explicit family descriptor is structurally unsafe to project."""

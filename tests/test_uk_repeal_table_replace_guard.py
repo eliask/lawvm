@@ -6,8 +6,6 @@ Schedule — a list of repeals by extent, not replacement content — lowering i
 whole-node replace destroys the target. The guard withholds the operation and
 preserves the target (over-retention is the safe wrong).
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lxml import etree as ET
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.effects import UKEffectRecord
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 
 _REJECT_RULE = "uk_effect_repeal_table_replacement_payload_rejected"
-
 
 def _effect(effect_type: str) -> UKEffectRecord:
     return UKEffectRecord(

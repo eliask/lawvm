@@ -21,8 +21,6 @@ inference lane emits ``uk_effect_applied_by_action_inference_blocked`` and
 returns ``blocked=True`` — the row stays visible on the evidence plane (§1.8
 conservation) but no structural op is emitted against the principal text.
 """
-from __future__ import annotations
-
 from dataclasses import replace
 from lxml import etree as ET
 
@@ -35,7 +33,6 @@ from lawvm.uk_legislation.source_action_inference import (
     parse_uk_source_action_instruction,
 )
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
-
 
 _APPLIED_BY_SCHEDULE_TEXT = (
     "SCHEDULE 7A TRANSITIONAL PROVISIONS Application of amendments "

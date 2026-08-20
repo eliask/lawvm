@@ -12,8 +12,6 @@ plane.  The missing seams remain typed owner requirements until the Sweden
 frontend supplies their actual owners.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final
@@ -28,7 +26,6 @@ from lawvm.sweden.source_history_adapter import (
     SESourceHistoryQualification,
     SESourceHistoryQualificationStatus,
 )
-
 
 SE_SECOND_FRONTEND_QUALIFICATION_SCHEMA: Final[str] = (
     "lawvm.sweden.second_frontend_qualification.internal.v0"

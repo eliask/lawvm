@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -8,7 +6,6 @@ from lawvm.poland.eli_api import official_journal_landing_locator
 from lawvm.poland.identifiers import PLPublicationRef
 from scripts import acquire_poland_official_pdfs as batch
 from scripts.benchmark_poland_replay import PLReplayBenchmarkCandidate
-
 
 class _Archive(batch._ArchiveProtocol):
     def __init__(self, payloads: dict[str, bytes]) -> None:

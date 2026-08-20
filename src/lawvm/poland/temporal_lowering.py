@@ -7,8 +7,6 @@ Publication-relative rules therefore require an explicit publication date, and
 external-event rules remain pending ``ActivationRule`` conditions.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
@@ -34,7 +32,6 @@ from lawvm.poland.temporal_effects import (
     PLTemporalEffectKind,
 )
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_TEMPORAL_LOWERING_SCHEMA = "lawvm.poland.temporal_lowering.v1"
 

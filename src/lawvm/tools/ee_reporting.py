@@ -1,10 +1,7 @@
 """Shared EE reporting helpers for policy summaries and publication strata."""
-from __future__ import annotations
-
 from collections.abc import Iterable
 from enum import StrEnum
 from typing import Any
-
 
 class EEBenchmarkReportingStratum(StrEnum):
     CORE_COMMENSURABLE = "EE_CORE_COMMENSURABLE"

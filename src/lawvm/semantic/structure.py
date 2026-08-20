@@ -1,7 +1,5 @@
 """Compatibility re-export surface for semantic structure helpers."""
 
-from __future__ import annotations
-
 from lawvm.semantic.align import (
     align_semantic_children,
     align_semantic_facets,

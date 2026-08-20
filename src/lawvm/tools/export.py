@@ -21,8 +21,6 @@ Data sources (all from farchive, no replay needed):
   data/finlex.farchive               — statute XML (title, typeStatute) and oracle consolidated
   data/finland/amendment_parents.csv — amendment→parent linkages
 """
-from __future__ import annotations
-
 import asyncio
 import csv
 import json
@@ -30,7 +28,6 @@ import re
 import sys
 from pathlib import Path
 from collections.abc import Mapping, Sequence
-
 
 # ---------------------------------------------------------------------------
 # Corpus reader

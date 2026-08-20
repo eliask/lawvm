@@ -7,8 +7,6 @@ three are evidence/state-account records only.  A positive assessment or
 selected occurrence never grants replay or mutation authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, TypeAlias
@@ -20,7 +18,6 @@ from lawvm.substrate.source_history import (
     SourceHistoryResidual,
     SourceResidualCode,
 )
-
 
 _HASH_PREFIX = "sha256:"
 _HASH_LENGTH = len(_HASH_PREFIX) + 64

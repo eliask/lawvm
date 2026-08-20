@@ -245,8 +245,6 @@ rest of LawVM's oracle-touch machinery. This quotient is COMPARISON-ONLY: the fo
 canonical form is used solely to DECIDE equality between two witnesses and is never
 written back into produced IR.
 """
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass
@@ -316,7 +314,6 @@ _LINEBREAK_HYPHEN_MARK_RE = re.compile(r"(?<=[^\W\d_])- ")
 # The typographic range/citation dashes (U+2012–2015) plus the slash — universal
 # range/citation marks whose adjacent space WHITESPACE_SEP folds regardless of surface.
 _SEP_DASH_SLASH = r"/‒-―"
-
 
 def _rejoin_linebreak_hyphens(text: str) -> str:
     """Resolve a whitespace-collapsed ASCII line-break hyphen by REUSING ``dehyphenate``.

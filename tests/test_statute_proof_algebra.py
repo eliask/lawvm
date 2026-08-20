@@ -6,8 +6,6 @@ Covers:
   3. Late fallback rules (Gap 1, Gap 4, Gap 3a, Gap 3b)
   4. Parity tests: legacy _build_proof_claims() vs build_proof_claims_typed()
 """
-from __future__ import annotations
-
 import json
 from typing import Any, Dict
 
@@ -39,7 +37,6 @@ from lawvm.tools.evidence_statute_rules import (
     rule_unanimous_section_claims_oracle_or_noncomm,
     rule_no_strong_claim,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

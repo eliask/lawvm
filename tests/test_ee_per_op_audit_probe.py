@@ -26,8 +26,6 @@ These tests drive:
 Strict enforcement stays multi-session pending an EE ``strict_profile`` lane;
 the probes are the discipline-disclosing first step, observation-only at v0.
 """
-from __future__ import annotations
-
 import inspect
 
 from lawvm.core.ir import (
@@ -57,7 +55,6 @@ _MB_KIND = EE_MUTATION_BOUNDARY_PER_OP_VIOLATION_KIND
 _MB_ENV_FLAG = "LAWVM_EE_MUTATION_BOUNDARY_PER_OP"
 _CT_KIND = EE_COMMENCEMENT_EFFECT_TOTALITY_KIND
 _CT_ENV_FLAG = "LAWVM_EE_COMMENCEMENT_EFFECT_TOTALITY_PROBE"
-
 
 # ── shared synthetic IR helpers ──────────────────────────────────────────────
 def _section(label: str, *, text: str = "") -> IRNode:

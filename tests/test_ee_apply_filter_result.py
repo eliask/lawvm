@@ -1,13 +1,10 @@
 """Unit tests for ``EEPitResult.apply_filter_result`` — the conserved
 apply-phase partition field that gives downstream tooling visibility
 into accepted-vs-rejected op counts without re-parsing adjudications."""
-from __future__ import annotations
-
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.estonia.replay import EEPitResult
-
 
 def test_apply_filter_result_defaults_to_none() -> None:
     """New EEPitResult without a conserved-apply path starts with

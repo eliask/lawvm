@@ -51,15 +51,12 @@ Internal pipeline waist. This is a real compiler boundary for source-local
 payload facts before live elaboration.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.semantic_types import IRNodeKind, PayloadSourceShape
 from lawvm.core.target_scope import TargetUnitKind
-
 
 # ---------------------------------------------------------------------------
 # GroupSurface

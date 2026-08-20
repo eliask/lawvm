@@ -1,7 +1,5 @@
 """Finland projection into core effect-lifecycle carriers."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from collections.abc import Sequence
 
@@ -43,7 +41,6 @@ from lawvm.finland.ops import OpType, ResolvedOp, ScopeConfidence
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
-
 
 # Typed source-provision rule for commencement/expiry projection effects.
 # Consumers use this identifier to distinguish lifecycle metadata from a

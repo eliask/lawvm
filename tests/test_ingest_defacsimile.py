@@ -12,8 +12,6 @@ Covers (spec §2 / the Track-C gate list):
     triplicates → one, paragraph rejoined, legit table header KEPT; the "14 §"
     body vs "14" page-number guardrail.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.source_document.anchors import SourceAnchor
@@ -46,7 +44,6 @@ from lawvm.ingest.simulacrum import (
 
 _DIGEST = "a" * 64
 _ROOT_ANCHOR = SourceAnchor(artifact_digest=_DIGEST, locator="manifestation")
-
 
 def _anchor(page: int) -> SourceAnchor:
     return SourceAnchor(artifact_digest=_DIGEST, locator=f"page={page}", page_num=page)

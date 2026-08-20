@@ -1,13 +1,11 @@
 """Typed carriers for the Open Law Library frontend."""
 
-from __future__ import annotations
 from typing import override
 
 from dataclasses import dataclass
 from enum import Enum
 
 from lawvm.core.ir import IRNode
-
 
 class OpenLawAction(Enum):
     """Structured operation names emitted in the Open Law ``codify`` namespace."""

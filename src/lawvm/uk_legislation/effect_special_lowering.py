@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from lxml import etree as ET
@@ -71,7 +69,6 @@ from lawvm.uk_legislation.witness_builders import (
     _uk_text_rewrite_spec,
 )
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag
-
 
 def _strip_payload_leading_label(node: IRNode) -> IRNode:
     label = str(node.label or "").strip()

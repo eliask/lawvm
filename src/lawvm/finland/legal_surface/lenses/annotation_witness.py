@@ -21,8 +21,6 @@ legally valid or even correct (an unparseable href is recorded as a witness too,
 ``candidate`` (a witness, not an asserted surface_fact); surface_only by the
 firewall.
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -46,7 +44,6 @@ SCHEMA_VERSION = "v0"
 
 _RULE_WITNESS = "fi.annotation_witness.v0.ref_element"
 _RULE_BLOCKED = "fi.annotation_witness.v0.missing_xml_bytes"
-
 
 def _witness_text_hash(rec: AnnotationRefRecord, index: int) -> str:
     """Content address for a witness whose displayed text can't be char-anchored.

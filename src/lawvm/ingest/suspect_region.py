@@ -29,8 +29,6 @@ Two independent signals, deliberately cheap and deterministic:
 Both are AFFORDANCES, not authority: a suspect mark is a proposal to re-read, and
 the re-read still rides the convergence fixpoint + assurance gates.
 """
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass
@@ -48,7 +46,6 @@ from lawvm.core.source_document.anchors import BBox
 # --------------------------------------------------------------------------- #
 # Typed carrier — a re-read candidate. NEVER an edit, only a proposal.         #
 # --------------------------------------------------------------------------- #
-
 
 @dataclass(frozen=True, slots=True)
 class SuspectRegion:

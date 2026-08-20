@@ -22,14 +22,11 @@ argv builder in test code, so a future regression that rebuilds the argv
 list without the separator is caught.
 """
 
-from __future__ import annotations
-
 import subprocess
 from typing import Any
 
 from lawvm.estonia.fetch import _curl as ee_curl
 from lawvm.norway.statsrad import fetch_statsrad_url
-
 
 def _payload_after_separator(argv: list[str]) -> list[str]:
     """Return the argv tail after the last ``--`` (the URL payload).

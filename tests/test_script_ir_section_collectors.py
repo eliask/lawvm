@@ -1,7 +1,5 @@
 """Utility scripts must preserve the typed IR kind boundary."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from scripts.capture_gold import _collect_body_sections
@@ -11,7 +9,6 @@ from scripts.eu_corpus_fmx4_test import (
 )
 from scripts.eu_corpus_test import _count_sections as _count_eu_sections
 from scripts.llm_extract_bench import _extract_amendment_body_sections
-
 
 def _tree() -> IRNode:
     return IRNode(

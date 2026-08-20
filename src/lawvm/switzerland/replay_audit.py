@@ -8,8 +8,6 @@ after-state is an error; a blocked source/parser/admission row is a typed
 frontier residual, never silently omitted from the denominator account.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -58,7 +56,6 @@ from lawvm.switzerland.sources import (
 )
 from lawvm.switzerland.source_dossier import CHSourceDossier
 from lawvm.switzerland.source_units import CHAddressResolutionStatus, CHSourceUnitIndex
-
 
 class CHReplayAuditArchive(Protocol):
     def get(self, locator: str, *, at: datetime | None = None) -> bytes | None: ...

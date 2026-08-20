@@ -1,6 +1,4 @@
 """UK manual-frontier claim-template availability metadata."""
-from __future__ import annotations
-
 UK_MANUAL_CLAIM_TEMPLATE_RULE_IDS = frozenset(
     {
         "uk_manual_frontier_application_by_reference_deixis_resolution_candidate",
@@ -75,7 +73,6 @@ _ACTIONABLE_MANUAL_COMPILE_STATUSES = frozenset(
         "source_or_feed_target_conflict",
     }
 )
-
 
 def uk_manual_claim_template_status(
     *,

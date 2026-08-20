@@ -5,8 +5,6 @@ one amendment, emit the source-lane decision, clause/effect surface summary,
 payload/elaboration state, lowered ops, replay-fold witness, and materialized
 product summary as one JSON-ready bundle.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
@@ -30,7 +28,6 @@ from lawvm.tools._section_debug import summarize_node
 from lawvm.tools.inspect_amendment import build_amendment_bundle
 from lawvm.tools.product_debug import build_product_debug_bundle
 from lawvm.tools.snapshot_debug import build_snapshot_debug_bundle
-
 
 def _jsonable(value: Any) -> Any:
     if value is None:

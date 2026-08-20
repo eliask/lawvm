@@ -24,8 +24,6 @@ order produced by the sampler, and all tallies are emitted sorted by key. No
 clock, no randomness.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,7 +40,6 @@ from lawvm.new_zealand.dry_run import (
     build_archived_work_dry_run_repeal,
     scope_from_arg,
 )
-
 
 # Number of ``work_id:op_id`` (or ``work_id``) exemplars retained per tally key.
 _EXEMPLAR_LIMIT = 5

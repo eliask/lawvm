@@ -1,10 +1,7 @@
 """Production-path witnesses for FI pool projection failures."""
-from __future__ import annotations
-
 import json
 
 from lawvm.tools import export_fi_pools
-
 
 class _BrokenStore:
     def read_oracle(self, _statute_id: str) -> bytes:

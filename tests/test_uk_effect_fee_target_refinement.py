@@ -18,8 +18,6 @@ AGENTS.md obligations covered:
   §15.4  strict-mode test (strict_disposition=block)
   §15.5  narrow-exception regression (RuntimeError must NOT be caught)
 """
-from __future__ import annotations
-
 from typing import Any
 from unittest.mock import patch
 
@@ -30,7 +28,6 @@ from lawvm.uk_legislation.effect_compiler import (
     _UK_EFFECT_FEE_TARGET_REFINEMENT_FAILED_RULE_ID,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 # ---------------------------------------------------------------------------
 # Shared helpers

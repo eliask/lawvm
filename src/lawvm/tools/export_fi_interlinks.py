@@ -9,8 +9,6 @@ This exporter is an adapter layer over existing Finland citation primitives:
 Recognition and resolution remain in LawVM frontend/core code.  Viewers should
 consume this projection and must not parse legal prose themselves.
 """
-from __future__ import annotations
-
 import dataclasses
 import functools
 import json
@@ -40,7 +38,6 @@ from lawvm.finland.legal_surface.overlay_projection import (
     OVERLAY_ROW_COLUMNS,
     graph_to_overlay_rows,
 )
-
 
 @dataclasses.dataclass(frozen=True)
 class FiProjectionResult(PartitionResult[dict[str, Any]]):

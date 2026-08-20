@@ -16,8 +16,6 @@ Tests two things:
    ("where", "refer", "substitute") are implied by the plan produced from
    _REFERENT_QUALIFIED_SUBSTITUTION_RE.
 """
-from __future__ import annotations
-
 import re
 from typing import Any
 
@@ -41,7 +39,6 @@ from lawvm.core.regex_safety import (
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
 
 def _wrap(pattern: str, flags: int = 0) -> PrefilteredPattern:
     """Compile + wrap (skipping the risk gate for test patterns)."""

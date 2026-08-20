@@ -7,8 +7,6 @@ env-gated on ``LAWVM_NEMOTRON_PARSE_CMD`` + a sample PDF.
 Also the ISOLATION RATCHET: pins that the heavy VLM stack never leaks into
 the main pyproject and that ``subprojects/`` stays outside main CI collection.
 """
-from __future__ import annotations
-
 import os
 from datetime import datetime
 from pathlib import Path
@@ -26,7 +24,6 @@ from lawvm.ingest.llm_backends.nemotron_client import (
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SUBPROJECT = _REPO_ROOT / "subprojects" / "nemotron_parse"
 _WIRE_GOLDEN = _SUBPROJECT / "tests" / "data" / "wire_contract_golden.txt"
-
 
 def _manifestation(bytes_: bytes = b"%PDF-1.4") -> SourceManifestation:
     return SourceManifestation(

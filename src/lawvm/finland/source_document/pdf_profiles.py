@@ -16,8 +16,6 @@ every model backend off (review §1.3).
 Discipline (AGENTS.md §1.9, §1.10): typed frozen carriers; pdfplumber failure
 is a typed residual, never a swallowed exception.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -99,7 +97,6 @@ _NATIVE_PDF_PRODUCER = Producer(
     producer_kind="script",
 )
 _BACKEND_VERSION = "pdfplumber:0.11"
-
 
 @dataclass(frozen=True, slots=True)
 class PdfIngestResult:

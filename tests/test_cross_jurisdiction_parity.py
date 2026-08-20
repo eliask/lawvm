@@ -10,8 +10,6 @@ Asserts:
 * the finding code is registered at role=observation (non-blocking).
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -28,7 +26,6 @@ from lawvm.core.cross_jurisdiction_parity import (
     render_matrix,
 )
 from lawvm.core.observation_registry import get_finding_spec, is_registered_finding_kind
-
 
 # ── The matrix is built from real registrations + total ───────────────────────
 

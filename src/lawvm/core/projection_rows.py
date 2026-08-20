@@ -7,11 +7,8 @@ limited to JSON/projection plumbing; it does not interpret row semantics or
 grant replay authority.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from typing import TypeVar, cast, overload, Any
-
 
 _RowT = TypeVar("_RowT")
 _ProjectionValueT = TypeVar("_ProjectionValueT")

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import dataclasses
 
 import pytest
@@ -10,7 +8,6 @@ from lawvm.uk_legislation.effect_accounting import (
     build_uk_effect_accounting,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 def _effect(effect_id: str) -> UKEffectRecord:
     return UKEffectRecord(

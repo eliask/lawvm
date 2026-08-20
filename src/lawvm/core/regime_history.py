@@ -12,8 +12,6 @@ source describes partial replacement, parallel successors, saved effects, or
 other non-linear relationships.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass
 from enum import StrEnum
@@ -22,7 +20,6 @@ from collections.abc import Iterable
 
 from lawvm.contracts import WireValue
 from lawvm.core.statute_family import FamilyTransitionEffect
-
 
 class RegimeValidationError(ValueError):
     """A graph or effect cannot be admitted as a safe projection."""

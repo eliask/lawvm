@@ -19,12 +19,9 @@ Views:
 * CLAUSES     — sentence / clause segmentation over a provision or raw text.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Corpus access (lazy — only the forest / clause-by-statute views need it)

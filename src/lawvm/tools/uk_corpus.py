@@ -23,8 +23,6 @@ Immutability model:
 Rate limiting: default 0.3 s between requests; HTTP 429 → backoff (respects
 Retry-After); 404/410 → recorded permanent miss, never retried.
 """
-from __future__ import annotations
-
 import csv
 import hashlib
 import io
@@ -91,7 +89,6 @@ _UK_CSV_UNESCAPED_TITLE_QUOTE_REPAIR_RULE_ID = (
 )
 _UK_EFFECTS_EMPTY_FEED_RULE_ID = "uk_effects_feed_explicit_empty"
 _UK_MULTIPLE_CHOICE_MANIFEST_FAMILY = "source_pathology"
-
 
 @dataclass(frozen=True, slots=True)
 class UKCorpusEnumerationFailure:

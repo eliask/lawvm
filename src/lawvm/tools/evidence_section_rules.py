@@ -7,8 +7,6 @@ tuples consumed by the staged resolver in evidence_claim_algebra.py.
 Every rule is a 1:1 extraction from a branch in the legacy
 _build_section_claims() function.
 """
-from __future__ import annotations
-
 from lawvm.core.section_evidence_context import SectionEvidenceContext
 from lawvm.tools.evidence_claim_algebra import (
     ClaimSelector,
@@ -28,7 +26,6 @@ from lawvm.tools.evidence_claims import (
 # =========================================================================
 # PREEMPTIVE POSITIVE RULES
 # =========================================================================
-
 
 def rule_oracle_stale_diagnosis(
     ctx: SectionEvidenceContext,

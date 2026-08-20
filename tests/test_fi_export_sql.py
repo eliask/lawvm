@@ -3,15 +3,12 @@
 These tests verify the projection and SQL query infrastructure without
 requiring a populated farchive corpus or duckdb.
 """
-from __future__ import annotations
-
 import json
 import sys
 import types
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-
 
 class TestExportParquet:
     """Tests for the JSONL export infrastructure."""

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -20,7 +18,6 @@ from lawvm.uk_legislation.source_adjudication import (
     is_core_uk_comparison,
     normalize_uk_replay_compare_eids,
 )
-
 
 def _uk_replay_string_constants(path: Path) -> set[str]:
     tree = ast.parse(path.read_text())

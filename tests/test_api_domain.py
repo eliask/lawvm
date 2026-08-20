@@ -1,6 +1,4 @@
 """Domain DTO serialization and query validation for the LawVM API."""
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -15,7 +13,6 @@ from lawvm.api.domain import (
     normalize_language,
     to_jsonable,
 )
-
 
 def test_to_jsonable_dataclass_and_tuples() -> None:
     release = ReleaseIdentity(

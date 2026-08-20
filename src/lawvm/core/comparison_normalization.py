@@ -4,8 +4,6 @@ These rules are for oracle/display comparison projections. They must not be
 used to repair source text, replay payloads, or legal tree state silently.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 from typing import Any, Literal, cast
@@ -15,7 +13,6 @@ from lawvm.core.ir import IRNode
 
 ComparisonRuleKind = Literal["translation", "literal", "regex", "placeholder", "callable"]
 TranslationTable = Mapping[int, str | int | None]
-
 
 @dataclass(frozen=True, slots=True)
 class ComparisonNormalizationRule:

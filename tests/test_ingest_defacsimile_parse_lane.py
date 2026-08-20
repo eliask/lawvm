@@ -12,8 +12,6 @@ network / NO PDF lib / NO model. Asserts the integration wiring:
 * a 2nd call is a byte-identical CACHE HIT (idempotent — the fold is pure over
   the immutable simulacra + the content-addressed ledger).
 """
-from __future__ import annotations
-
 from datetime import datetime, timezone
 
 from lawvm.core.source_document.extraction import SourceManifestation
@@ -42,7 +40,6 @@ _PAGE_BODY = {
     1: "Ensimmainen kappale jatkuu",
     2: "seuraavalle sivulle saumassa.",
 }
-
 
 def _manifestation() -> SourceManifestation:
     return SourceManifestation(

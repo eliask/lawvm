@@ -28,8 +28,6 @@ Typed merge operator architecture (PRO_RESPONSE05 §6, PRO_RESPONSE4_1 Query 2):
     canonical intent migration reaches Step 2 (apply reads typed contract).
 """
 
-from __future__ import annotations
-
 import logging
 import re
 from dataclasses import dataclass, field
@@ -76,7 +74,6 @@ _TARGETED_INNER_OMISSION_RESOLUTION_RULE = (
     "ELAB.TARGETED_INNER_OMISSION_RESOLUTION"
 )
 _INHERITED_OMISSION_MARKER_CLEANUP_RULE = "ELAB.INHERITED_OMISSION_MARKER_CLEANUP"
-
 
 @dataclass(frozen=True)
 class MergeContainerContext:

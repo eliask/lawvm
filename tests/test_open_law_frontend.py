@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 import hashlib
 import json
@@ -30,7 +28,6 @@ from lawvm.open_law.models import OpenLawAction, OpenLawAnnotationLane, OpenLawF
 from lawvm.open_law.planner import plan_maryland_comar_operation
 from lawvm.open_law.xml import parse_open_law_xml, wrap_open_law_body_with_prefix
 from lawvm.tools.open_law import _print_explain, _print_verify_pack
-
 
 _BASE_XML = """<?xml version='1.0' encoding='utf-8'?>
 <document xmlns="https://open.law/schemas/library" id="Code of Maryland Regulations">

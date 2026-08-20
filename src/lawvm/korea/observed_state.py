@@ -8,8 +8,6 @@ and annexes remain evidence until a future Korean amendment compiler proves
 their authority.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -25,7 +23,6 @@ from xml.etree import ElementTree
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.korea.acquisition import KoreanArchive
-
 
 class KoreanObservedNodeKind(StrEnum):
     """Structured units owned by the observed Korean XML parser."""

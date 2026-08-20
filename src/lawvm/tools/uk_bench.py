@@ -21,8 +21,6 @@ Usage (from LawVM/):
     lawvm bench -j uk --corpus-csv   # build/refresh data/uk/bench_corpus.csv
 """
 
-from __future__ import annotations
-
 import csv
 import json
 import hashlib
@@ -124,7 +122,6 @@ _CURATE_PRESET_MIN_YEARS = {
     "modern-tight": 1990,
 }
 _CURATE_HARD_PRESETS = frozenset({"hard-canary", "hard-tight", "hard-stress"})
-
 
 def _oracle_suspect_claim_path(statute_id: str) -> Path:
     """Path to the authored oracle_suspect (D3) claim file for a statute."""
@@ -8850,7 +8847,7 @@ def main(args) -> None:
 
     run_kwargs["progress_start"] = _print_row_start
 
-    unit_results: list[BenchUnitResult] = []
+    unit_results: "list[BenchUnitResult]" = []
     accounting_gate_failures: list[UKEffectAccountingGateFailure] = []
     guard_liveness_failures: list[UKGuardLivenessGateFailure] = []
     try:

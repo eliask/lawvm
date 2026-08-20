@@ -25,8 +25,6 @@ one whole-body unit), the boundary is marked with ``# TODO(eu-ingestion)``.
 
 Boundaries that real ingestion must replace are marked ``# TODO(eu-ingestion)``.
 """
-from __future__ import annotations
-
 import hashlib
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -58,7 +56,6 @@ SYNTHETIC_EU_ACT_XML: bytes = b"""<?xml version="1.0" encoding="UTF-8"?>
   </ENACTING.TERMS>
 </ACT>
 """
-
 
 @dataclass(frozen=True, slots=True)
 class EuActDocument:

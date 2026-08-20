@@ -1,7 +1,5 @@
 """Shared projection contracts for branch/proposal impact views."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -17,7 +15,6 @@ from lawvm.core.projection_rows import require_string_key_mapping
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation
-
 
 BRANCH_IMPACT_ROW_DETAIL_RULE_ID = "branch_projection.row_detail_mapping"
 BRANCH_IMPACT_PROJECTION_DETAIL_RULE_ID = "branch_projection.projection_detail_mapping"

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import sys
 from typing import Any, Literal
@@ -12,7 +10,6 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.tools._section_debug import render_node_text, resolve_section_key, score_text_pair
 from lawvm.tools.section_keys import extract_ir_sections, extract_oracle_sections
-
 
 def _section_text_from_state(state: ReplayState, target_key: str) -> str:
     sections = extract_ir_sections(state.ir)

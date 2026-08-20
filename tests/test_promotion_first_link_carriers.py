@@ -12,8 +12,6 @@ These carriers are EVIDENCE ONLY; none of them authorizes mutation, and none is
 dossier-required yet (that is a later consolidation step).
 """
 
-from __future__ import annotations
-
 from typing import cast
 
 import pytest
@@ -50,7 +48,6 @@ from lawvm.substrate.source import (
 _FINGERPRINT = "sha256:" + "11" * 32
 _PAYLOAD = "sha256:" + "22" * 32
 _EXTENT = "sha256:" + "33" * 32
-
 
 # ---------------------------------------------------------------------------
 # Source-witness fixtures

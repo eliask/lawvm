@@ -7,8 +7,6 @@ invariant so a future ``OpType`` change that would alter serialization fails
 loudly instead of silently corrupting the corpus format.
 """
 
-from __future__ import annotations
-
 import json
 
 import pyarrow as pa
@@ -16,7 +14,6 @@ import pytest
 
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 LEGACY_WIRE = {
     OpType.REPLACE: "REPLACE",

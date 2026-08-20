@@ -64,8 +64,6 @@ fabricated into a binding.
 Per AGENTS.md §1.11: all patterns compiled at module scope, bounded quantifiers,
 substring guards before regex on long text.
 """
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
@@ -117,7 +115,6 @@ BINDING_TARKOITETAAN = "tarkoitetaan"
 #: status values.
 STATUS_OK = "ok"
 STATUS_UNSUPPORTED_MORPHOLOGY = "unsupported_morphology"
-
 
 @dataclass(frozen=True, slots=True)
 class DefinedTermBinding:

@@ -5,8 +5,6 @@ stub readers — NO localhost backend, no farchive, no vision model. The cheap l
 earns a CANDIDATE; an injected vision witness resolves it into a RECEIPT that RECORDS
 (agreed / verdict_changed) without itself asserting a graduation.
 """
-from __future__ import annotations
-
 from lawvm.ingest.corroboration import (
     CorroborationReceipt,
     EscalationKind,
@@ -20,7 +18,6 @@ from lawvm.ingest.corroboration import (
 _GARBLED_CANDIDATE = "bcdfghjklmnpqrstvwxzbcdfghjklmn"
 _CLEAN_VISION = "the section is amended as follows in this act"
 _CLEAN_CANDIDATE = "the section is amended as follows"
-
 
 def _pending(kind: EscalationKind = EscalationKind.GARBLE_READ, *, candidate: str) -> EscalationPending:
     return EscalationPending(

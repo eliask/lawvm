@@ -10,8 +10,6 @@ Covers:
   - Finland-specific lowering: TemporalEvent → ActivationRule
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from typing import Any, cast
 
@@ -46,7 +44,6 @@ from lawvm.core.timeline_temporal_events import (
     temporal_overrides_for_op,
 )
 from lawvm.core.timeline_selection import VersionSelectionResult
-
 
 def _set_runtime_attr(obj: object, name: str, value: object) -> None:
     setattr(obj, name, value)

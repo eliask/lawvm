@@ -35,8 +35,6 @@ vectors for parity against the canonical owner; delete or privatize the
 generic account carriers when that owner arrives.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, TypeVar, Any
@@ -55,7 +53,6 @@ from lawvm.substrate.canonical_json import (
     semantic_hash,
 )
 from lawvm.substrate.roots import leaf_hash, map_root, seq_root, set_root
-
 
 __all__ = [
     "ACCOUNT_CATEGORIES_SUPPORTED",

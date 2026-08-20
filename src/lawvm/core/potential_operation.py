@@ -5,8 +5,6 @@ or a visible compiled/failed operation candidate. It is passive evidence: it
 does not authorize replay and does not prove source-text cue exhaustiveness.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict, cast
 from collections.abc import Mapping
@@ -20,7 +18,6 @@ from lawvm.core.projection_rows import (
     require_string_sequence,
     require_typed_rows,
 )
-
 
 PotentialOperationClassification = Literal[
     "compiled",

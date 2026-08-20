@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 
 import pytest
@@ -13,7 +11,6 @@ from lawvm.core.stage_artifact_store import (
     StageArtifactIdentity,
     StagePlaneRoots,
 )
-
 
 def _digest(seed: str) -> str:
     return "sha256:" + hashlib.sha256(seed.encode("ascii")).hexdigest()

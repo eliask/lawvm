@@ -44,8 +44,6 @@ The full sweep needs the GPU and is OPERATOR-invoked. CI runs it hermetically at
 small scale with a fake vision reader over fixtures. Deterministic line-based /
 CSV output (two runs diff empty).
 """
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -109,7 +107,6 @@ CLIFF_DERATE = 0.70
 # WER "within noise of best" band: a level counts as ceiling-eligible if its WER is
 # within this of the corpus-best WER for the stratum (bounded by measured variance).
 _WER_NOISE_BAND = 0.02
-
 
 # --------------------------------------------------------------------------- #
 # Deterministic per-region gold + region model.                                #

@@ -1,6 +1,4 @@
 """Tests for content-based version drift detection."""
-from __future__ import annotations
-
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
@@ -12,7 +10,6 @@ from lawvm.tools.version_drift import (
     _clean,
     detect_content_version_drift,
 )
-
 
 # ---------------------------------------------------------------------------
 # Unit tests for helpers

@@ -15,8 +15,6 @@ Covers the gate as the PRIMARY / load-bearing correctness surface:
   the corpus is absent — data-less CI is never failed by this gate.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -63,7 +61,6 @@ requires_corpus = pytest.mark.skipif(
     not real_anchor_corpus_available(),
     reason="Finlex corpus archive absent; real #183 anchor corpus cannot be scored",
 )
-
 
 def test_default_corpus_cache_contract_is_hermetic() -> None:
     """The rent optimization is bounded to default calls and cannot leak state."""

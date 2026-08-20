@@ -1,7 +1,5 @@
 """Typed source authority for Finland fixed entry-into-force clauses."""
 
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 from collections.abc import Iterable
@@ -52,7 +50,6 @@ from lawvm.finland.process_temporal_authority import (
 )
 from lawvm.finland.replay_pipeline import _selection_metadata_by_amendment_record
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
-
 
 def _xml(paragraphs: str, *, extra: str = "") -> bytes:
     return (

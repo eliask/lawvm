@@ -1,7 +1,5 @@
 """Production FI actual-operation account qualification witnesses."""
 
-from __future__ import annotations
-
 from typing import cast
 
 import pytest
@@ -32,7 +30,6 @@ from lawvm.finland.promotion_apply_batch import (
 )
 from lawvm.finland.promotion_shadow_batch import FiPromotionShadowExecuted
 from lawvm.substrate.roots import leaf_hash
-
 
 def _closed_batch() -> FiPromotionApplyBatchClosed:
     subject, population, resolver_evidence, occurrence = _single_batch_inputs()

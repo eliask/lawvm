@@ -8,12 +8,9 @@ such a node.  Because the fee-target refinement loop only catches ``ValueError``
 source XML contained a comment near a table (witnessed on ukpga/1978/30).
 """
 
-from __future__ import annotations
-
 from lawvm.uk_legislation import table_sources as TS
 
 ET = TS.ET
-
 
 def _root(xml: str) -> TS.ET._Element:
     return ET.fromstring(xml)

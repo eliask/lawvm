@@ -36,8 +36,6 @@ has to lower ``.N`` to ``subsection:N`` and let the resolver do the right thing.
 Finlex's "momentti"/"kohta" wording is the same level pair surfaced as the
 canonical subsection/paragraph here.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 
@@ -62,7 +60,6 @@ _SECTION_SELECTOR_RE = re.compile(
     """,
     re.VERBOSE,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class ParsedSelector:

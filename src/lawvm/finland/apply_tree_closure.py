@@ -37,8 +37,6 @@ Markers (IR ``attrs`` keys) the sweep recognizes:
   provider_id+model_version OR registry_version+entry_id — else OV-02.
 """
 
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Iterator, Mapping
 
@@ -53,7 +51,6 @@ OVERLAY_PROMOTION_PROVIDER_ID_ATTR = "lawvm_overlay_provider_id"
 OVERLAY_PROMOTION_MODEL_VERSION_ATTR = "lawvm_overlay_model_version"
 OVERLAY_PROMOTION_REGISTRY_VERSION_ATTR = "lawvm_overlay_registry_version"
 OVERLAY_PROMOTION_ENTRY_ID_ATTR = "lawvm_overlay_entry_id"
-
 
 class SurfaceAuthorityClosureError(AssertionError):
     """A surface-origin node in the replay tree minted replay authority (FW-01).

@@ -14,8 +14,6 @@ must not be assumed to align Finnish and Swedish expressions.  The
 label normalizer produces and is the semantic comparison waist.
 """
 
-from __future__ import annotations
-
 from typing import Any, Protocol
 
 from lawvm.core.expression_account import LanguageTag
@@ -27,7 +25,6 @@ from lawvm.finland.language import (
 
 # Keep the versioned consolidated-snapshot locator parsing in the adapter: the
 # ``sd-cons/{sid}/fin@{version}/main.xml`` shape is a Finlex convention.
-
 
 class UnsupportedJurisdictionError(ValueError):
     """The requested jurisdiction has no adapter. Maps to a typed outcome."""

@@ -1,6 +1,4 @@
 """lawvm no-coverage -- attribute Norway replay coverage by provision path."""
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +8,6 @@ from lawvm.core.mutation_boundary import TreePath
 
 if TYPE_CHECKING:
     pass
-
 
 def _normalize_base_id(base_id: str) -> str:
     if base_id.startswith("no/"):

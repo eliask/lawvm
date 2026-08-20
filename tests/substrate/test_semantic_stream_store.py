@@ -1,7 +1,5 @@
 """Conformance tests for the storage-neutral two-consumer stream boundary."""
 
-from __future__ import annotations
-
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -34,7 +32,6 @@ from lawvm.new_zealand.source_history_adapter import (
     NZSourceVersionTransitionEvidence,
 )
 from lawvm.new_zealand.version_diff import NZNodeChange, NZVersionDiff
-
 
 def _payload_reference(
     store: SemanticStreamStore, payload: bytes = b"record-1"

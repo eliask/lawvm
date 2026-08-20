@@ -15,8 +15,6 @@ Design rules (per AGENTS.md + reproducibility contract)
 * Falls back to empty graph when no snapshots exist on disk (explicit, not silent).
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,7 +25,6 @@ from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_policy import EvidencePolicyRegistry
 from lawvm.core.provenance_graph import attestation_kind_registry_hash
 from lawvm.core.strict_profile_registry import get_default_strict_profile
-
 
 # ---------------------------------------------------------------------------
 # Typed fail-loud diagnostics for §1.10 — replacing silent ``except Exception: pass``

@@ -21,15 +21,12 @@ Each HEProjectionFixture contains:
 Assertions are partial: only listed keys must match. Extra keys allowed
 (backward-compatible schema growth).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 # ---------------------------------------------------------------------------
 # Fixture type
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class HEProjectionFixture:

@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.source_path_index import duplicate_preserving_source_path_index
-
 
 @dataclass(frozen=True)
 class _SourceRow:

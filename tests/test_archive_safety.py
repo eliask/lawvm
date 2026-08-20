@@ -14,8 +14,6 @@ regression that re-introduces bare ``zf.read()`` at either site fails here
 rather than silently re-opening the decompression-bomb surface.
 """
 
-from __future__ import annotations
-
 import io
 import tarfile
 import zipfile
@@ -31,7 +29,6 @@ from lawvm.core.archive_safety import (
     safe_tar_read,
     safe_zip_read,
 )
-
 
 def _build_zip(members: dict[str, bytes]) -> bytes:
     buf = io.BytesIO()

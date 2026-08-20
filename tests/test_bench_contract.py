@@ -1,7 +1,5 @@
 """Tests for the unified cross-jurisdiction benchmark contract."""
 
-from __future__ import annotations
-
 from typing import MutableMapping, cast
 
 import pytest
@@ -35,7 +33,6 @@ from lawvm.core.bench_contract import (
     headline_error,
     residue_reconciliation_violation,
 )
-
 
 def _scored(unit_id, structural_err=None, text_err=None, residue=None):
     return BenchUnitResult(

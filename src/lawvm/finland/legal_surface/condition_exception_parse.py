@@ -89,8 +89,6 @@ A condition/exception parse over a sentence span carries:
 qualifier cue spans, qualified-clause spans, and residual spans partitions the
 sentence char range exactly).
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 
@@ -159,7 +157,6 @@ _CUE_TOKENS_LONGEST_FIRST: tuple[str, ...] = tuple(
 #: Finnish word-char class for the cue word-boundary guards (mirror the
 #: production ``_WC`` negative-lookaround discipline).
 _WC = r"[\wäöåÄÖÅ]"
-
 
 def _build_cue_re() -> re.Pattern[str]:
     """Compile a longest-first, word-bounded alternation over the closed cues.

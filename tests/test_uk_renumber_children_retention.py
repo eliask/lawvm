@@ -26,14 +26,11 @@ These tests drive the *real* production path end-to-end via ``replay_uk_ops``
 on the resulting tree shape.  Reverting the retained/moved nesting-admissibility
 filter in production turns ``test_renumber_retains_non_admitted_children`` RED.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import _NESTING_ORDER
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
-
 
 def _source() -> OperationSource:
     return OperationSource(statute_id="ukpga/2003/43", title="Amending Act")

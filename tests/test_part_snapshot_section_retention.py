@@ -24,8 +24,6 @@ preserve live descendants (test_timeline_properties.
 ``test_materialize_pit_unowned_chapter_snapshot_does_not_mask_live_section_child``).
 This synthetic timeline therefore names the re-emitted part complete-subtree.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -36,7 +34,6 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import materialize_pit_ex
-
 
 def _section(label: str, body: str) -> IRNode:
     return IRNode(

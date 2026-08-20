@@ -1,7 +1,5 @@
 """UK replay structural replacement action branch."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import Any, Protocol
 
@@ -35,7 +33,6 @@ from lawvm.uk_legislation.substitution_metadata import (
 )
 from lawvm.uk_legislation.text_rewrite_fragments import _fragment_substitution
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 _UK_REPLAY_SOURCE_LABEL_CHANGING_SUBSTITUTION_RESOLVED_RULE_ID = (
     "uk_replay_source_label_changing_substitution_resolved"

@@ -12,8 +12,6 @@ Level-1 reader, a Level-2 composer, or the orchestrator may all signal / handle 
 condition. ``blackboard`` re-exports them (``from lawvm.ingest.conditions import *``)
 so every existing import site keeps working unchanged.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 
@@ -22,7 +20,6 @@ from typing import override
 from lawvm.ingest.simulacrum import SpanRef
 
 __all__ = ["Restart", "OwnerLevel", "Escalation", "EscalationResolution"]
-
 
 # The closed set of RESTARTS a signaler may offer. Restarts are DATA — a handler
 # up the chain picks one and the signaler resumes from the signal point; the

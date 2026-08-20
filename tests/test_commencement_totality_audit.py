@@ -1,6 +1,6 @@
 """Tests for ``core.commencement_totality_audit`` (D7 / LS-23).
 
-Per :file:`notes_internal/audit_impl_D7.md` §6 — the synthetic regression
+Per :file: §6 — the synthetic regression
 covers four cases:
 
 * firing: an op with no commence TemporalEvent and no pending tag → exactly
@@ -19,8 +19,6 @@ Audit-plane-only contract: the function emits observations and never raises.
 covers the wire-to-registry binding here.
 """
 
-from __future__ import annotations
-
 from lawvm.core.commencement_totality_audit import (
     COMMENCEMENT_OP_WITHOUT_TEMPORAL_AUTHORIZATION,
     assert_effect_totality,
@@ -28,7 +26,6 @@ from lawvm.core.commencement_totality_audit import (
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalScope
-
 
 _TARGET = LegalAddress(path=(("section", "1"),))
 

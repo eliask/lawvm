@@ -54,8 +54,6 @@ PLANE. This frontend module imports the neutral seam type from
 ``peg`` / core label helpers — the same import direction the θ tables use.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.label_algebra import LabelAlgebra, LabelComponent, ParsedLabel
@@ -68,7 +66,6 @@ __all__ = [
     "ee_parse_label",
     "ee_label_sort_key",
 ]
-
 
 def _ee_stem_and_components(
     normalized: str, sort_key: tuple[object, ...]

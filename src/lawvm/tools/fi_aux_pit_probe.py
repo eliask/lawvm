@@ -25,8 +25,6 @@ CLI::
 The core scoring split into a pure helper (:func:`score_pit_vs_oracle_tree`) so
 it is unit-testable without a corpus.
 """
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import sys
@@ -38,7 +36,6 @@ from collections.abc import Iterable
 import lxml.etree as etree
 
 from lawvm.core.xml_parse import parse_corpus_xml
-
 
 # ---------------------------------------------------------------------------
 # Snapshot enumeration + as-of derivation

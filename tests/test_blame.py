@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 from argparse import Namespace
 from types import SimpleNamespace
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import blame
-
 
 def test_blame_sync_replays_quietly(monkeypatch, capsys) -> None:
     called: dict[str, object] = {}

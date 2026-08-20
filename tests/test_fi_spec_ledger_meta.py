@@ -11,8 +11,6 @@ coverage). This guards the §3.5 ``rule_role`` and §3.2(4) ``falsifier`` sideca
   is flagged by the sibling believed_spec test, and here every catalogued id must also be
   role+falsifier annotated).
 """
-from __future__ import annotations
-
 from lawvm.finland.spec_ledger_adapter import (
     _FI_RULE_FALSIFIERS_FULL,
     _FI_RULE_ROLES_FULL,
@@ -22,7 +20,6 @@ from lawvm.tools.spec_ledger_fi_catalog_meta import (
     _FI_RULE_FALSIFIERS,
     _FI_RULE_ROLES,
 )
-
 
 def test_every_cataloged_fi_rule_has_a_role() -> None:
     missing = sorted(set(_FI_RULE_SPECS_FULL) - set(_FI_RULE_ROLES_FULL))

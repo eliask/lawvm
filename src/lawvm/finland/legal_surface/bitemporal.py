@@ -46,8 +46,6 @@ lower bound on "when the citation could have been written", deliberately
 conservative; it never claims a more precise date than the id supports. When the
 mention already carries a concrete ``valid_at`` start, that is used as-is.
 """
-from __future__ import annotations
-
 import collections
 from collections import OrderedDict
 from collections.abc import Callable
@@ -75,7 +73,6 @@ from lawvm.finland.references.broken_detection import (
 if TYPE_CHECKING:
     from lawvm.core.reference_mention import ProvisionRef, ReferenceMention
     from lawvm.corpus_store import CorpusStore
-
 
 __all__ = [
     "StatuteScanResult",
@@ -871,8 +868,8 @@ class CurrentStateFinding:
         rule_id: Stable rule identifier.
     """
 
-    source: ProvisionRef
-    target: ProvisionRef
+    source: "ProvisionRef"
+    target: "ProvisionRef"
     kind: str
     message: str
     rule_id: str = "fi.refs.current_state.absent"
@@ -893,8 +890,8 @@ class CurrentStateUnavailable:
         rule_id: Stable rule identifier.
     """
 
-    source: ProvisionRef
-    target: ProvisionRef
+    source: "ProvisionRef"
+    target: "ProvisionRef"
     reason: str
     rule_id: str = "fi.refs.current_state.unavailable"
 

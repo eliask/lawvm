@@ -1,7 +1,5 @@
 """Source-plane tests for detached Finland physical occurrences."""
 
-from __future__ import annotations
-
 import hashlib
 import os
 from dataclasses import dataclass, replace
@@ -67,7 +65,6 @@ from lawvm.substrate.source import (
     SourceRole,
     SourceUnit,
 )
-
 
 def _digest(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()

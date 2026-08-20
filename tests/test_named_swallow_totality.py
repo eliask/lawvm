@@ -32,8 +32,6 @@ This test pins two invariants:
    and the ``build_named_swallow_finding`` direct shape (consolidated_artifacts.py,
    sweden/grafter.py).
 """
-from __future__ import annotations
-
 import ast
 import logging
 from collections.abc import Callable
@@ -54,7 +52,6 @@ from lawvm.core.named_swallow import (
 )
 from lawvm.core.observation_registry import FINDING_REGISTRY
 from lawvm.core.phase_result import Finding
-
 
 # ---------------------------------------------------------------------------
 # MIGRATED FILES — the AST-scan totality surface

@@ -5,8 +5,6 @@ table, footnotes across pages become one unified set, a paragraph split by a pag
 break is stitched — and a genuine break (different column width, repeated header,
 terminated sentence) is NOT merged.
 """
-from __future__ import annotations
-
 from lawvm.core.source_document import (
     AssuranceTier,
     SourceAnchor,
@@ -16,7 +14,6 @@ from lawvm.core.source_document import (
 )
 
 _DIGEST = "a" * 64
-
 
 def _anchor(page: int) -> SourceAnchor:
     return SourceAnchor(artifact_digest=_DIGEST, locator=f"page={page}", page_num=page)

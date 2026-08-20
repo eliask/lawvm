@@ -17,8 +17,6 @@ Pins the QA3 amendments:
 * expected-expression policy is split (rule vs result) and lives in the Finland
   registry with no strong defaults.
 """
-from __future__ import annotations
-
 import datetime
 
 import pytest
@@ -59,7 +57,6 @@ from lawvm.finland.language import (
     language_tag_to_finlex,
 )
 from lawvm.finland.expected_expression import FINLAND_EXPRESSION_RULES
-
 
 def _work(sid: str = "2004/301") -> LegalWorkRef:
     return finland_sid_to_work_ref(sid)

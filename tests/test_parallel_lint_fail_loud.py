@@ -1,10 +1,7 @@
 """Production-path coverage for parallel-lint worker/scheduler boundaries."""
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.tools import parallel_lint
-
 
 def _pair() -> parallel_lint.LintPair:
     left = parallel_lint.ExpressionArtifact(

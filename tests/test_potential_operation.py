@@ -1,7 +1,5 @@
 """Typed metadata invariants for passive potential-operation accounting."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -13,7 +11,6 @@ from lawvm.core.potential_operation import (
     PotentialOperation,
     potential_operation_evidence_report,
 )
-
 
 def _operation(
     *,

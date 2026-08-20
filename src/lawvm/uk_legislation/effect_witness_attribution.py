@@ -17,8 +17,6 @@ carries a non-empty ``witness_rule_id`` or is loudly tagged
 blank.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Iterable, Mapping, Sequence
@@ -39,7 +37,6 @@ from lawvm.uk_legislation.phase_discipline import (
 UNATTRIBUTED_WITNESS_BLIND_SPOT = "unattributed_witness_blind_spot"
 
 _MANUAL_FRONTIER_RULE_ID = "uk_manual_compile_frontier_classified"
-
 
 @dataclass(frozen=True, slots=True)
 class UKEffectSourceWitness:

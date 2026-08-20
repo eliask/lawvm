@@ -10,10 +10,7 @@ instead of `lawvm.core.compile_result` so the shared kernel does not own
 jurisdiction-specific defaults.
 """
 
-from __future__ import annotations
-
 from lawvm.core.compile_result import StrictProfile
-
 
 def default_finland_strict_profile() -> StrictProfile:
     """Current Finland ingestion-oriented strict profile."""

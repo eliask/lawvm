@@ -1,7 +1,5 @@
 """lawvm replay-inspect -- inspect one replayed section subtree and metadata."""
 
-from __future__ import annotations
-
 import json
 from typing import Any, Literal
 
@@ -9,7 +7,6 @@ from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
-
 
 def _format_path(path: TreePath) -> str:
     if not path:

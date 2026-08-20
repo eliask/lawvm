@@ -12,8 +12,6 @@ Mirrors ``test_spec_ledger.py`` (the FI adapter) for the UK adapter:
 Unit assertions use synthetic fixtures, never corpus literals, so they stay
 green without the archive. The existing FI ledger tests are unaffected.
 """
-from __future__ import annotations
-
 import dataclasses
 import os
 from pathlib import Path
@@ -40,7 +38,6 @@ from lawvm.tools.uk_oracle_check import (
     _covering_diagnostic_row,
     uk_divergence_rows_for_statute,
 )
-
 
 # ---------------------------------------------------------------------------
 # Per-EID row shape

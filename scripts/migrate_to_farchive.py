@@ -13,8 +13,6 @@ Usage:
     uv run python scripts/migrate_to_farchive.py [--source .tmp/finlex_archive.db] [--dest data/finlex.farchive]
     uv run python scripts/migrate_to_farchive.py --ingest-html-cache [--html-cache .tmp/finlex_html_cache.db] [--dest data/finlex.farchive]
 """
-from __future__ import annotations
-
 import argparse
 import sqlite3
 import sys
@@ -28,7 +26,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 from farchive import Farchive, CompressionPolicy
 from lawvm.corpus_store import validate_farchive_create_path
 from scripts.legacy_fetch_archive import FetchArchive
-
 
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Migrate FetchArchive → Farchive")

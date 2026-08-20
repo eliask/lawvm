@@ -7,8 +7,6 @@ recorded as a typed ``AmendmentSourcePathology`` (mirroring amendment_index's
 and the SELECTED candidate set is unchanged for the candidates that DO have a
 source.
 """
-from __future__ import annotations
-
 import datetime as dt
 from typing import cast
 
@@ -19,7 +17,6 @@ import lawvm.finland.amendment_selection as sel
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
-
 
 _PRESENT_XML = (
     b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'

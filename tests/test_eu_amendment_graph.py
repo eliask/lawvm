@@ -8,8 +8,6 @@ and de-duplicated, and a CELLAR-500/HTML body fails LOUD (never a silent empty
 DAG).
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -23,7 +21,6 @@ from lawvm.eu.eu_amendment_graph import (
 )
 
 BASE = "32016R0044"
-
 
 def _row(relkind: str, celex: str, eif_min: str = "", eif_max: str = "") -> dict:
     row = {

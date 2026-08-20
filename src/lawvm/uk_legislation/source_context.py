@@ -1,6 +1,4 @@
 """UK affecting-source context extraction and source-lane recovery helpers."""
-from __future__ import annotations
-
 import copy
 import re
 from lxml import etree as ET
@@ -127,7 +125,6 @@ _SHARED_BLOCK_AMENDMENT_PLACEMENT_RE = re.compile(
     r"\s*[.;]?\s*$",
     flags=re.I,
 )
-
 
 @dataclass(frozen=True)
 class UKAffectingSourceContext:

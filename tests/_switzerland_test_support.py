@@ -1,11 +1,8 @@
 """Collection-time checks for optional Swiss live-byte fixtures."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Iterable
-
 
 def _open_archive(path: Path):
     if not path.exists():

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 from dataclasses import replace
 import json
@@ -45,7 +43,6 @@ from lawvm.tools.uk_candidates import (
     _uk_residual_claim_evidence_rows_from_candidate_rows,
     _uk_replay_regime_kwargs_from_bench_row,
 )
-
 
 def test_primary_frontier_score_prefers_replay_commencement() -> None:
     row = SimpleNamespace(

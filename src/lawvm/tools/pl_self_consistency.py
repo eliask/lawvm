@@ -1,12 +1,9 @@
 """Small, deterministic conservation checks for Poland evidence reports."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.poland.amendment_census import PLAmendmentCensusReport
 from lawvm.poland.census import PLSourceCensusReport
-
 
 @dataclass(frozen=True, slots=True)
 class PLSelfConsistencyReport:

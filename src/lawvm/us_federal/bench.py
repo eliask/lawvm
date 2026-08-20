@@ -28,8 +28,6 @@ Runnable without the global CLI::
     python -m lawvm.us_federal.bench --corpus jurisdictions/us/bench/us_bench_corpus.csv --json
 """
 
-from __future__ import annotations
-
 import argparse
 import dataclasses
 import json
@@ -72,7 +70,6 @@ DEFAULT_CORPUS_PATH = Path("jurisdictions/us/bench/us_bench_corpus.csv")
 # Set LAWVM_US_CLASSIFICATION_INDEX env var to the path of the serialized JSON index.
 _CLASSIFICATION_INDEX: Any = None
 _CLASSIFICATION_INDEX_LOADED = False
-
 
 def _get_classification_index() -> Any:
     """Lazily load the PL§→USC§ classification index from JSON.

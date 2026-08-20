@@ -19,8 +19,6 @@ Behavior is identical to the pre-extraction ``grammar.sections`` — this module
 is a pure relocation, no logic change.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 
 from lawvm.core.reference_mention import ProvisionRef
@@ -41,7 +39,6 @@ from lawvm.finland.johtolause.lexicon import Token
 # ---------------------------------------------------------------------------
 # Intermediate sub-reference (mirrors surface_parse.SubRef, recognizer-local).
 # ---------------------------------------------------------------------------
-
 
 _INTRO_WORDS = frozenset({"johdanto", "johdannon"})
 

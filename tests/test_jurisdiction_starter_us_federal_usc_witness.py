@@ -1,7 +1,5 @@
 """USC ``source-credit`` witness extraction (Title 11 §§361-362 fixture)."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -20,7 +18,6 @@ FIXTURE = (
     / "us_federal"
     / "USCODE-2023-title11-ch3-subchIV-fixture.htm"
 )
-
 
 @pytest.fixture(scope="module")
 def document():

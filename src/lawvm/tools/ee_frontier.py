@@ -1,6 +1,4 @@
 """lawvm ee-frontier — rank EE bench rows by open vs adjudicated residuals."""
-from __future__ import annotations
-
 import csv
 import json
 import sys
@@ -23,7 +21,6 @@ from lawvm.tools.ee_reporting import (
 
 if TYPE_CHECKING:
     import argparse
-
 
 @dataclass(frozen=True)
 class EEFrontierRow:

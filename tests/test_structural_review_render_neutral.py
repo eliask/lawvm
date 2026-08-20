@@ -7,8 +7,6 @@ err%. The aligned dump (`_render_aligned_node`) must render such pairs with a
 distinct neutral marker (not the counted `+L`/`+F`) and must not let them force a
 node's counted `~` marker.
 """
-from __future__ import annotations
-
 from lawvm.tools.structural_review import (
     _DIFF_MARK_CH,
     _DIFF_MARK_EQ,
@@ -17,7 +15,6 @@ from lawvm.tools.structural_review import (
     _DIFF_MARK_PR,
     _render_aligned_node,
 )
-
 
 def _aligned_section(left_heading: str, right_heading: str) -> dict:
     """Build a minimal aligned section node with one differing heading facet."""

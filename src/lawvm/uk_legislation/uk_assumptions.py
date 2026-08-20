@@ -113,10 +113,7 @@ The six entries below encode the six load-bearing UK non-guarantees:
    revive repealed-Act X — is not modelled.
 """
 
-from __future__ import annotations
-
 from lawvm.core.assumption_register import AssumptionRegister
-
 
 def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
     """The United Kingdom declared non-guarantees, hand-curated for v0.

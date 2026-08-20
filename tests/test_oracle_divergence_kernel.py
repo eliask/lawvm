@@ -15,8 +15,6 @@ Synthetic coverage of the jurisdiction-neutral typing algebra:
 * deterministic ordering and the fail-loud non-set guard.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 import pytest
@@ -28,7 +26,6 @@ from lawvm.core.oracle_divergence import (
     classify_divergences,
 )
 from lawvm.uk_legislation.canonicalize import canonicalize_compare_eid
-
 
 def _covers(*eids: str) -> Callable[[str], bool]:
     members = {e.lower() for e in eids}

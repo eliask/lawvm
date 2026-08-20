@@ -1,6 +1,4 @@
 """Finnish transition-graph export profile."""
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
@@ -17,7 +15,6 @@ from lawvm.tools.transition_graph_profile import (
 
 _HE_HREF_RE = re.compile(r"/akn/fi/doc/government-proposal/(\d{4})/(\d{1,4}-\d{1,4}|\d{1,4})")
 _HE_TEXT_RE = compile_classifier_regex(r"\bHE\s{1,4}(\d{1,4}-\d{1,4}|\d{1,4})/(\d{4})\s{0,4}vp", re.IGNORECASE, classifier_id="fi.transition_graph_profile.he_text_re")
-
 
 def fi_current_statute_url(_canonical_id: str, engine_id: str) -> str:
     year, sep, num = engine_id.partition("/")

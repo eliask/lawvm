@@ -18,8 +18,6 @@ Each fixture is a PoolCorpusFixture with:
   - expected_unit: str | None
   - description: str
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Dict, Optional
 
@@ -28,7 +26,6 @@ from lawvm.finland.pool_mention_primitive import QuantityKind, PoolResolutionCon
 # ---------------------------------------------------------------------------
 # Fixture type
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class PoolCorpusFixture:

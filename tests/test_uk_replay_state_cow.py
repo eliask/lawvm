@@ -27,8 +27,6 @@ break the frozen-tuple property if it did so on an ``IRNode`` shared with
 the live tree (silent regression), making (1) a failing test rather than a
 hidden regression.
 """
-from __future__ import annotations
-
 import copy
 import dataclasses
 import time
@@ -50,7 +48,6 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 import lawvm.uk_legislation.replay_invariant_diagnostics as replay_invariant_diagnostics
 from lawvm.uk_legislation.replay_state import NodeIndexEntry, UKCoWAncestorChainLocateFailed
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor, replay_uk_ops
-
 
 # ---------------------------------------------------------------------------
 # Synthetic statute + op builders

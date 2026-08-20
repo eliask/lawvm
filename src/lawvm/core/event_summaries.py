@@ -1,10 +1,7 @@
 """Shared event-summary helpers for core carrier surfaces."""
 
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Iterable
-
 
 def distinct_event_kinds(events: Iterable[Any]) -> tuple[str, ...]:
     """Return sorted distinct string kinds for an event sequence."""

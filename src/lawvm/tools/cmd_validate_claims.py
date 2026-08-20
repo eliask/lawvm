@@ -9,8 +9,6 @@ Does NOT mutate the assertion itself (immutable per spec §12.1).
 
 AGENTS.md §1.10: no broad try/except in non-test code.
 """
-from __future__ import annotations
-
 import importlib
 import json
 import sys
@@ -31,7 +29,6 @@ from lawvm.core.provenance_graph_storage import (
 )
 
 _DEFAULT_GRAPH_ROOT = "data/fi/v1/provenance_graph"
-
 
 def _get_store(graph_store_root: str) -> GraphStore:
     return GraphStore(Path(graph_store_root))

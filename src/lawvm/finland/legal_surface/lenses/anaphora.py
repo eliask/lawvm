@@ -31,8 +31,6 @@ it ``unit.raw_text`` verbatim, so we build each ``SourceSpanRef`` DIRECTLY from
 ``char_offset`` + ``len(surface_text)`` rather than re-locating via
 ``locate_span`` — exact, and correct for repeated surfaces.
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -68,7 +66,6 @@ _STATUS_TO_GRAPH: dict[AnaphorStatus, str] = {
     AnaphorStatus.AMBIGUOUS: "ambiguous",
     AnaphorStatus.OPEN: "open",
 }
-
 
 def _graph_status(anaphor_status: AnaphorStatus) -> str:
     """Map an AnaphorStatus to a graph node status (fail-loud on the unmapped)."""

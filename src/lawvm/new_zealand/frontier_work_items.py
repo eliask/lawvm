@@ -17,8 +17,6 @@ Frontier rows are deliberately non-executable. They describe useful manual
 work; they never authorize replay or lower a candidate operation.
 """
 
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -31,7 +29,6 @@ from lawvm.new_zealand.instruction_workqueue import (
     NZInstructionWorkQueueRow,
     build_archived_work_instruction_workqueue,
 )
-
 
 _FRONTIER_QUEUE_STATUSES: frozenset[str] = frozenset({"blocked", "review"})
 

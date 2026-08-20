@@ -14,15 +14,12 @@ authoritative current source for a statute's live divergence section set.
 Live section-set reassessment must be done from current lawvm CLI outputs.
 """
 
-from __future__ import annotations
-
 import argparse
 import csv
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
 
 def _stem_to_statute_id(path: Path) -> str:
     stem = path.stem

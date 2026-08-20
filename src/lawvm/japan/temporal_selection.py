@@ -6,8 +6,6 @@ prose, infers a date from checkpoint metadata, or grants replay authority.
 Pending and unresolved branches remain visible and block a single PIT answer.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -15,7 +13,6 @@ from typing import ClassVar, Literal
 
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.japan.commencement import JPTemporalAssessment, JPTemporalBranch
-
 
 JAPAN_TEMPORAL_PIT_SELECTION_RULE_ID = "japan.temporal.pit_selection.v1"
 JAPAN_TEMPORAL_PRECEDENCE_RULE_ID = (

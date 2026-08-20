@@ -4,8 +4,6 @@ Unifies the worker-pool + ordered-reassembly pattern shared by:
   - scripts/audit_*.py (ProcessPoolExecutor over statute IDs)
   - export_fi_* via _parallel_corpus.project_corpus_parallel
 """
-from __future__ import annotations
-
 import os
 import time
 from collections.abc import Callable, Sequence
@@ -16,7 +14,6 @@ from typing import Any, TypeVar
 T = TypeVar("T")
 
 MAX_WORKERS = 8
-
 
 @dataclass(frozen=True, slots=True)
 class SweepFailure:

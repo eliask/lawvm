@@ -46,8 +46,6 @@ Phase: Acquire. Out of scope: FMX4 → IR extraction (``cellar.extract_fmx4_stru
 and downstream parsing handle that off the stored witness).
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -72,7 +70,6 @@ _LOCATOR_SCHEME = "cellar://celex"
 # The format slug used for the FRBR tree notice witness (alongside fmx4/xhtml
 # manifestation slugs). The notice is the metadata witness that selected the item.
 _NOTICE_FORMAT_SLUG = "notice"
-
 
 # ---------------------------------------------------------------------------
 # Typed primitives

@@ -12,8 +12,6 @@ to the affecting XML but invalid under canonical UK nesting:
 Both fixes are owned normalizations in
 ``effect_payload_normalization.prepare_uk_operation_payload_node``.
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +26,6 @@ from lawvm.uk_legislation.effect_payload_normalization import (
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline, replay_uk_ops
-
 
 def _minimal_effect() -> UKEffectRecord:
     return UKEffectRecord(

@@ -1,13 +1,10 @@
 """lawvm no-statsrad -- fetch Norway Offisielt fra statsråd into Farchive in one go."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
-
 
 def main(args: "argparse.Namespace") -> None:
     from lawvm.norway.statsrad import (

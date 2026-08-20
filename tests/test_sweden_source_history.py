@@ -1,7 +1,5 @@
 """Qualification seam for the non-FI Swedish source family."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -45,7 +43,6 @@ from lawvm.sweden.source_history_adapter import (
     qualify_se_source_correction_verticals,
     qualify_se_source_history,
 )
-
 
 def _bundle(
     *,

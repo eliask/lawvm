@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import os
 from pathlib import Path
 from typing import cast
@@ -54,7 +52,6 @@ from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode
 from lawvm.new_zealand.version_diff import NZArchivedVersion
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools.cli import _build_parser
-
 
 def _node(
     path: tuple[str, ...],

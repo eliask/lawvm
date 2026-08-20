@@ -10,8 +10,6 @@ contract (closed cue list mirrored from the production H6 lens, kind
 classification, attachment status, no silent drop, oracle-comparable projection
 key), NOT any production behaviour change.
 """
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.condition_exception_census import (
     _condexc_oracle_keys_for_span,
     _condexc_segment_selector,
@@ -30,7 +28,6 @@ from lawvm.finland.legal_surface.condition_exception_parse import (
     projection_condexc_keys,
 )
 from lawvm.finland.legal_surface.family_census import classify
-
 
 # ---------------------------------------------------------------------------
 # IR + total token ownership

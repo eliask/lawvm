@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 import pytest
 from typing import cast
 
 from lawvm.poland.storage import PLStorageClass, classify_poland_payload, poland_storage_class
-
 
 @pytest.mark.parametrize(
     ("payload", "expected"),

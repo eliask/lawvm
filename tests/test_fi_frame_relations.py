@@ -19,8 +19,6 @@ Cases:
   (f) tighter window never adds edges;
   (g) sanction lint: a sanction unit with NO exception cue is flagged, surface-only.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_assembler import run_edge_passes
 from lawvm.core.legal_surface_lints import run_lint_passes
 from lawvm.finland.legal_surface.frame_relations import (
@@ -58,7 +56,6 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </body></act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 def _build():
     return build_legal_surface_graph(_XML, "999/2025")

@@ -14,11 +14,8 @@ Mirrors the iter2 W5 M6 ``TestCloneElementDeepcopyMigration`` precedent at
 ``tests/test_uk_xml_helpers.py`` for ``_clone_element`` — the same
 equivalence shape pinned for the EE preambul single-target clone site.
 """
-from __future__ import annotations
-
 import copy
 import xml.etree.ElementTree as ET
-
 
 # ---------------------------------------------------------------------------
 # Reference oracle — the prior serialize→parse round-trip form, kept here

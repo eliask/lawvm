@@ -33,8 +33,6 @@ Writes ``.tmp/w6_target_column_accessor_parity.json``. Deterministic: same pins,
 same ops, same verdict. Replay is read-only; nothing is mutated.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -63,7 +61,6 @@ _COLUMNS: tuple[str, ...] = (
 )
 
 _DEFAULT_OUT = _REPO_ROOT / ".tmp" / "w6_target_column_accessor_parity.json"
-
 
 def _legacy_tuple_of(op: Any) -> dict[str, Any]:
     """The op's read-only legacy projection as a plain dict.

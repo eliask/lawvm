@@ -25,8 +25,6 @@ jurisdictions. This test therefore asserts the tombstone accounting, not
 residual neutralization.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress
@@ -43,7 +41,6 @@ _EXPECTED_TEMPORARY_EXPIRY_SECTIONS = {
     ("section", "3a"),
     ("section", "4e"),
 }
-
 
 def _address_leaf(address: LegalAddress) -> tuple[str, str]:
     kind, label = address.path[-1]

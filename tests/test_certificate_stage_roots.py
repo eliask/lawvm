@@ -11,8 +11,6 @@ Like the rest of the cert suite, the real-corpus feeder test builds a bundle for
 implies a checked certificate or any verdict.
 """
 
-from __future__ import annotations
-
 import json
 import shutil
 from pathlib import Path
@@ -53,7 +51,6 @@ _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus bundle tests",
 )
-
 
 def _residual() -> Residual:
     return Residual(

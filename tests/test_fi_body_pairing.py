@@ -10,8 +10,6 @@ Tests cover:
 6. ClauseAST-from-AmendmentOps bridge
 """
 
-from __future__ import annotations
-
 import lxml.etree as etree
 
 from lawvm.contracts import to_wire_jsonable
@@ -44,7 +42,6 @@ from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from typing import Optional
-
 
 # ---------------------------------------------------------------------------
 # Helpers

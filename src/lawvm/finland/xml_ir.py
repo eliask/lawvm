@@ -6,8 +6,6 @@ as court-location schedules. This wrapper preserves those tables as paragraph
 rows so replay can target them deterministically.
 """
 
-from __future__ import annotations
-
 import re
 
 import lxml.etree as etree
@@ -69,7 +67,6 @@ from lawvm.finland.profile.normalize import (
 from lawvm.finland.source_revision_physical_occurrence import (
     FinlandSourceCrosswalkSink,
 )
-
 
 # Court-location tables occur in both authentic Finland expressions.  The
 # structural shape is the authority here; the language of the cell text is
@@ -498,7 +495,7 @@ def _merge_unlabeled_heading_sections_into_empty_numbered_shells(children: list[
 def fi_xml_to_ir_node(
     el: etree._Element,
     label_postprocessor=None,
-    sink: "_IngestSink" | None = None,
+    sink: _IngestSink | None = None,
     _structural_path: tuple[tuple[str, str], ...] = (),
     *,
     preserve_positional_label_witness: bool = False,

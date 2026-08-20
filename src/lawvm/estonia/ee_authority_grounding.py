@@ -27,8 +27,6 @@ citation would be fabricating legal authority.  The ``external`` kind exists in
 the schema only so a future acquisition of a real EE drafting source can be
 recorded faithfully.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,7 +44,6 @@ VALID_STATUSES: frozenset[str] = frozenset({"HAVE", "GAP", "SPEC"})
 # latter; see the module docstring.
 AuthorityKind = Literal["external", "internal_spec"]
 VALID_AUTHORITY_KINDS: frozenset[str] = frozenset({"external", "internal_spec"})
-
 
 @dataclass(frozen=True, slots=True)
 class EEAuthorityGrounding:

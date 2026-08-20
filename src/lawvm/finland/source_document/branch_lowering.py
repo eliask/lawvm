@@ -23,9 +23,6 @@ Discipline (AGENTS.md §1.9, §1.10): typed carriers; the non-authorization
 invariant is enforced by construction (the ``ExecutionAuthorization`` two-flag
 waist), not merely documented.
 """
-from __future__ import annotations
-
-
 from lawvm.core.branch_authority import (
     DRAFT_AUTHORITY,
     PENDING_CONDITION_STATUS,
@@ -53,7 +50,6 @@ _PROPOSAL_SAFE_DEFAULT = "project_as_would_change_view_but_never_replay_a_propos
 _PROPOSAL_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "treat_proposal_candidate_op_as_enacted_replay_input",
 )
-
 
 def _parse_provision_ref(target_provision_ref: str) -> LegalAddress:
     """Parse a rendered provision locator into a ``LegalAddress``.

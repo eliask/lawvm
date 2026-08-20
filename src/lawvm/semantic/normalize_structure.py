@@ -13,8 +13,6 @@ essentially a validation pass that stamps a ``_normalized`` marker.
 For legacy or non-pipeline data the function applies the full
 normalization chain.
 """
-from __future__ import annotations
-
 import re
 from typing import Any
 
@@ -23,7 +21,6 @@ from lawvm.semantic.model import (
     canonical_structure_kind,
     normalize_semantic_label,
 )
-
 
 _FACET_CHILD_KINDS = frozenset({"heading", "intro"})
 

@@ -1,7 +1,5 @@
 """Typed construction helpers shared by the three Swiss language lanes."""
 
-from __future__ import annotations
-
 from datetime import date
 import re
 from re import Pattern
@@ -41,7 +39,6 @@ _REFERENCE_SELECTOR_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="ch.parser.common.reference_selector_re",
 )
-
 
 def scan_article_labels(
     text: str,

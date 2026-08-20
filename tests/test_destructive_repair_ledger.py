@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from types import SimpleNamespace
 
@@ -13,7 +11,6 @@ from lawvm.tools.destructive_repair_ledger import (
     render_markdown,
     validate_ledger_registry,
 )
-
 
 def test_build_ledger_contains_seeded_tranche0_families() -> None:
     ledger = build_ledger()

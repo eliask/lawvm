@@ -30,8 +30,6 @@ targets):
 Every rejected candidate and every unlocatable surface becomes an explicit
 :class:`SurfaceResidualSeed` (fail-loud; never a silent drop).
 """
-from __future__ import annotations
-
 import dataclasses
 import datetime as dt
 import hashlib
@@ -88,7 +86,6 @@ _RULE_HAS_CANDIDATE = "fi.references.v0.has_candidate"
 _RULE_UNRESOLVED_BECAUSE = "fi.references.v0.unresolved_because"
 _RULE_REJECTED = "fi.references.v0.rejected_candidate"
 _RULE_UNLOCATABLE = "fi.references.v0.unlocatable_surface"
-
 
 # ── cite_confidence -> graph ResolutionStatus (NODE_STATUSES) ────────────────
 #

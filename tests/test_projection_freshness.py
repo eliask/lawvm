@@ -5,8 +5,6 @@ guard closes the same class for build-time projections: on load, a projection
 whose recorded source_farchive_hash no longer matches the current farchive must
 be reported stale (LOUD warning, or hard error under LAWVM_STRICT_FRESHNESS).
 """
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -19,7 +17,6 @@ from lawvm.tools.tier2_state import (
     write_projection_state_after_export,
     write_state,
 )
-
 
 def _write_farchive(root: Path, name: str, payload: bytes) -> Path:
     p = root / name

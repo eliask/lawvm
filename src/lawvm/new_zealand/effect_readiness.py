@@ -4,8 +4,6 @@ This is a pre-lowering evidence surface. It does not emit ``LegalOperation``s
 and does not claim replay support.
 """
 
-from __future__ import annotations
-
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -23,7 +21,6 @@ from lawvm.new_zealand.payload_surface import (
     NZPayloadSurfaceReport,
     build_archived_work_payload_surface,
 )
-
 
 class NZInstructionSemanticCandidateStatus(StrEnum):
     """Closed instruction-semantic candidate status for an NZ effect-readiness row."""

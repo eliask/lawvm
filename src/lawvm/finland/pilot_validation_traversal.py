@@ -13,8 +13,6 @@ synchronous recomputations: a traversal may not span an ``await``, task spawn,
 or callback into mutable application code.
 """
 
-from __future__ import annotations
-
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from functools import wraps
@@ -24,7 +22,6 @@ from collections.abc import Callable
 _Carrier = TypeVar("_Carrier")
 _Result = TypeVar("_Result")
 _Params = ParamSpec("_Params")
-
 
 @dataclass(slots=True)
 class _ValidationTraversal:

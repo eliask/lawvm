@@ -1,7 +1,5 @@
 """UK replay insertion routing and EID lookup helpers."""
 
-from __future__ import annotations
-
 from typing import Any, Protocol, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
@@ -93,7 +91,6 @@ _UK_CROSSHEADING_PARENT_KINDS = frozenset(
         "pblock",
     }
 )
-
 
 class _InsertReplaySelf(Protocol):
     statute: IRStatute

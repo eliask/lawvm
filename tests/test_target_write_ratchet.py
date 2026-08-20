@@ -19,8 +19,6 @@ Model: mirrors ``tests/test_deprecated_callsite_ratchet.py`` and
 ``tests/test_regex_ratchet.py`` (monotone per-file baseline + guard liveness via
 the production scan function).
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -30,7 +28,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_target_writes.py"
-
 
 def _load_inventory_module() -> Any:
     """Import scripts/inventory_target_writes.py (not a package module)."""

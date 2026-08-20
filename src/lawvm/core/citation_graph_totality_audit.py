@@ -55,8 +55,6 @@ present-mention totality. A mention that never reaches the fold-exit surface
 receipt accounting (AGENTS.md §1.8).
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import Any
 
@@ -67,7 +65,6 @@ from lawvm.core.reference_mention import (
     ReferenceResolution,
     compute_surface_expr_id,
 )
-
 
 # Public finding code, also registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.

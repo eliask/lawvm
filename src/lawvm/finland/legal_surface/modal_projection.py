@@ -56,8 +56,6 @@ The projection is surface-only: it reads ONLY the assembled forest's
 structural segment via the modal family's OWN construction parse. It re-implements
 no grammar, makes no deontic-force conclusion, and authorises no replay.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.legal_surface_lens import (
@@ -90,7 +88,6 @@ FOREST_UNOWNED_ACTOR_MODAL_GATES: tuple[str, ...] = (
 
 #: The phrase identifying the DENSE lens the forest reproduces 1:1 (same parser).
 FOREST_OWNED_DENSE_LENS = "fi.deontic_core.v0"
-
 
 @dataclass(frozen=True, slots=True)
 class ProjectedModal:

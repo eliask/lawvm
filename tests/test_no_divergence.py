@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 from types import SimpleNamespace
 
 import lawvm.tools.no_divergence as no_divergence
-
 
 def _fake_result(*, source_signal: str = "", divergences: list[object] | None = None):
     counts: dict[str, int] = {}

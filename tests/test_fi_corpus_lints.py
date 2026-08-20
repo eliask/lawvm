@@ -12,8 +12,6 @@ Cases:
   (d) target body absent from the store                   → no false finding
   (e) firewall: every lint surface_only / not legal_conclusion / not replay
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -35,7 +33,6 @@ _A_ID = "2003/314"  # cites B 5 §:n 2 momentti  (exists → clean)
 _C_ID = "2010/100"  # cites B 5 §:n 9 momentti  (out of range → absent)
 _D_ID = "2015/500"  # cites B 7 §:n 1 momentti  (7 § is flat → type mismatch)
 _E_ID = "2018/200"  # cites B 5 §:n 2 momentti — same as A (de-dup target)
-
 
 def _citer_xml(citing_section: str, ref_href: str, surface: str) -> bytes:
     return (

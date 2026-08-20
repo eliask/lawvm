@@ -14,8 +14,6 @@ already-partitioned :class:`FilterResult`, proving:
     disjoint partition), never dropped or double-counted.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any, Optional, cast
 
@@ -32,7 +30,6 @@ from lawvm.core.filter_result import (
     check_filter_result_conservation,
     enforce_group_atomicity,
 )
-
 
 @dataclass(frozen=True)
 class _Op:

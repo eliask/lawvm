@@ -14,8 +14,6 @@ assert:
   * lens adapter == recognizer pass-through (token spans flow to SourceSpanRef);
   * determinism.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_lens import (
     SourceSurfaceBundle,
     SourceSurfaceUnit,
@@ -29,7 +27,6 @@ from lawvm.finland.references.sanction import (
     recognize_sanction_frames,
     sanction_kind,
 )
-
 
 def _frames_of_kind(scan, kind: SanctionKind):
     return [f for f in scan.frames if f.sanction_kind == kind]

@@ -1,7 +1,5 @@
 """Qualification tests for the read-only materialized-state CNF adapter."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,7 +25,6 @@ from lawvm.core.cnf_selected_state_qualification import (
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.roots import leaf_hash
-
 
 def _context() -> CNFSelectedStateContext:
     return CNFSelectedStateContext(

@@ -25,8 +25,6 @@ The edge is sourced from the construction's ``attached_core_index`` /
       proximity ``exception_scopes_frame`` count on the same statute, and each
       construction edge attaches WITHIN the qualifier's own sentence.
 """
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
@@ -51,7 +49,6 @@ from lawvm.finland.legal_surface.norm_composition import (
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
 _NORM_KINDS = {EDGE_CONDITION_ATTACHES, EDGE_EXCEPTION_EXCEPTS}
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "\n".join(f"      <p>{p}</p>" for p in paragraphs)

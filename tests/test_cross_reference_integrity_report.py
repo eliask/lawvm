@@ -12,8 +12,6 @@ pin the credibility-bearing properties:
 * the JSON round-trip re-asserts the report's totality/closed-status guards.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -27,7 +25,6 @@ from lawvm.tools.dangling_references import (
     DanglingReferenceReport,
     DanglingReferenceRow,
 )
-
 
 def _dangling_row(
     *,

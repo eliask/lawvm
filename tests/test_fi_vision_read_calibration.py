@@ -7,8 +7,6 @@ out: GT extraction+validation, the CER/WER/hallucination math on known pairs, th
 crop/reflow geometry, and the read-cache keying — plus the config-grid runner and the
 multi-read consensus + agreement-predicts-correctness measurement.
 """
-from __future__ import annotations
-
 from lawvm.core.source_document.anchors import BBox
 from lawvm.tools.fi_vision_read_calibration import (
     Config,
@@ -32,7 +30,6 @@ from lawvm.tools.fi_vision_read_calibration import (
 # --------------------------------------------------------------------------- #
 # Fixtures — synthetic born-digital lines with geometry + word gaps.            #
 # --------------------------------------------------------------------------- #
-
 
 def _line(text: str, y_top: float, x0: float = 40.0, x1: float = 400.0,
           gaps: tuple[float, ...] = ()) -> PageTextLine:

@@ -10,8 +10,6 @@ change which value wins — only skip pairs that provably cannot beat the runnin
 best. These tests assert the pruned result is float-identical to the naive max
 across hand-picked edge cases and a deterministic fuzz corpus.
 """
-from __future__ import annotations
-
 import random
 
 from lawvm.core.evidence_support import (
@@ -20,7 +18,6 @@ from lawvm.core.evidence_support import (
     clean_similarity_text,
     section_similarity,
 )
-
 
 def _naive_best(replay_texts: list[str], oracle_texts: list[str]) -> float:
     return max(

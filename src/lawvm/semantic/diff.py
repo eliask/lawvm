@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from functools import lru_cache
 import re
 
@@ -64,7 +62,6 @@ _HYPHEN_SPACED_BOTH_RE = re.compile(r"(\w)\s+-\s+(\w)")
 _HYPHEN_SPACED_LEFT_RE = re.compile(r"(\w)\s+-(\w)")
 _HYPHEN_SPACED_RIGHT_RE = re.compile(r"(\w)-\s+(\w)")
 _COMPOUND_HYPHEN_RE = re.compile(r"(\w)-(\w)")
-
 
 def _normalize_heading_for_diff(text: str) -> str:
     """Strip trailing period and Finlex attribution suffix for heading comparison.

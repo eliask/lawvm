@@ -7,10 +7,7 @@ Extracts visible-text from PDF bytes by shelling out to ``pdftotext``
 
 Single function, no caching — callers cache as appropriate per use-site.
 """
-from __future__ import annotations
-
 import subprocess
-
 
 def pdf_to_text(pdf_bytes: bytes, max_pages: int = 5000) -> str | None:
     """Return visible-text of ``pdf_bytes`` via ``pdftotext``.

@@ -5,8 +5,6 @@ Covers:
   2. Parity tests: legacy _build_section_claims() vs typed build_section_claims_typed()
   3. Resolver mechanics
 """
-from __future__ import annotations
-
 import json
 from typing import Any, Dict, List, Optional, cast
 
@@ -65,7 +63,6 @@ from lawvm.tools.evidence_section_rules import (
     rule_section_source_barrier_defeater,
     rule_timeline_invariant_violation,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

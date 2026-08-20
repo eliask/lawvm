@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 import importlib
 import io
@@ -43,7 +41,6 @@ from lawvm.norway.sources import (
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def test_has_operative_content_detects_enum_kind_section_with_text() -> None:
     # §1.10 regression test: the previous in-closure membership test

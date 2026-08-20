@@ -5,8 +5,6 @@ operations have a structurally valid parent. They are replay preparation, not
 operation parsing.
 """
 
-from __future__ import annotations
-
 import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -46,7 +44,6 @@ _ANCHOR_LIST_TOKEN_RE = re.compile(
 _SINGULAR_SAME_LABEL_MOVE_CLAUSE_RE = compile_classifier_regex(r"(?P<section>(?:\d{1,4}\s{0,3}[a-z]|\d{1,4}))\s{0,3}§\s{0,3},?\s{0,3}"
     r"joka\s{1,8}(?:samalla\s{1,8}siirretään|siirretään)\s{1,8}"
     r"(?P<chapter>(?:\d{1,4}\s{0,3}[a-z]|\d{1,4}))\s{1,8}lukuun", re.IGNORECASE, classifier_id="fi.amendment_chapter_precreate.singular_same_label_move_clause_re")
-
 
 @dataclass(frozen=True, slots=True)
 class ChapterRef:
@@ -88,7 +85,7 @@ class ChapterMembershipMigration:
 class PrecreatedChaptersResult:
     """Result of pre-creating amendment-body chapters."""
 
-    state: ReplayState
+    state: "ReplayState"
     created_refs: tuple[ChapterRef, ...]
 
 
@@ -96,8 +93,8 @@ class PrecreatedChaptersResult:
 class PrecreateApplyChaptersRequest:
     """Inputs for pre-creating amendment body chapters before apply."""
 
-    state: ReplayState
-    resolved: list[ResolvedOp]
+    state: "ReplayState"
+    resolved: "list[ResolvedOp]"
     amendment_id: str
     vts_ops_enrich_done: bool
     johto: str = ""
@@ -109,7 +106,7 @@ class PrecreateApplyChaptersRequest:
 class PrecreateApplyChaptersResult:
     """State and chapter refs produced by pre-apply chapter creation."""
 
-    state: ReplayState
+    state: "ReplayState"
     real_chapter_refs: tuple[ChapterRef, ...]
     pseudo_chapter_refs: tuple[ChapterRef, ...]
     membership_migrations: tuple[ChapterMembershipMigration, ...] = ()
@@ -315,7 +312,7 @@ def _part_label_for_element(el: etree._Element) -> str:
 
 
 def _globally_unique_chapter_path(
-    state: ReplayState,
+    state: "ReplayState",
     chapter_label: str,
 ) -> tuple[tuple[str, str], ...] | None:
     """Return the chapter path iff exactly one chapter carries this label tree-wide.
@@ -341,7 +338,7 @@ def _globally_unique_chapter_path(
 
 
 def _find_existing_chapter_path(
-    state: ReplayState,
+    state: "ReplayState",
     chapter_label: str,
     part_label: str,
 ) -> tuple[tuple[str, str], ...] | None:
@@ -365,7 +362,7 @@ def _find_existing_chapter_path(
 
 
 def state_has_scoped_chapter(
-    state: ReplayState,
+    state: "ReplayState",
     part_label: str,
     chapter_label: str,
 ) -> bool:
@@ -459,7 +456,7 @@ def precreate_apply_chapters(
 
 
 def _chapterization_required_labels(
-    state: ReplayState,
+    state: "ReplayState",
     source_chapters: tuple[SourceChapter, ...],
     johto: str,
 ) -> set[tuple[str, str]]:
@@ -562,7 +559,7 @@ def _find_direct_flat_section_path(
 
 
 def _find_unique_section_path_outside_chapter(
-    state: ReplayState,
+    state: "ReplayState",
     section_label: str,
     *,
     destination_chapter: str,
@@ -700,12 +697,12 @@ def _flat_section_labels(tree: IRNode) -> tuple[str, ...]:
 
 
 def _migrate_flat_sections_into_source_chapters(
-    state: ReplayState,
+    state: "ReplayState",
     source_chapters: tuple[SourceChapter, ...],
     johto: str,
     *,
     created_refs: tuple[ChapterRef, ...],
-) -> tuple[ReplayState, tuple[ChapterMembershipMigration, ...]]:
+) -> "tuple[ReplayState, tuple[ChapterMembershipMigration, ...]]":
     starts = _chapter_start_labels(
         source_chapters=source_chapters,
         johto=johto,
@@ -810,7 +807,7 @@ def _migrate_flat_sections_into_source_chapters(
 
 
 def _chapter_insert_parent(
-    state: ReplayState,
+    state: "ReplayState",
     *,
     part_label: str,
     chapter_label: str,
@@ -841,7 +838,7 @@ def _chapter_insert_parent(
 
 
 def _pre_create_source_chapters(
-    state: ReplayState,
+    state: "ReplayState",
     amendment_id: str,
     source_chapters: tuple[SourceChapter, ...],
     *,
@@ -878,7 +875,7 @@ def _pre_create_source_chapters(
 
 
 def _pre_create_amendment_chapters(
-    state: ReplayState,
+    state: "ReplayState",
     muutos_body: etree._Element,
     amendment_id: str,
     *,
@@ -922,7 +919,7 @@ def _pre_create_amendment_chapters(
 
 
 def _pre_create_source_pseudo_marker_chapters(
-    state: ReplayState,
+    state: "ReplayState",
     amendment_id: str,
     source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
 ) -> PrecreatedChaptersResult:
@@ -952,7 +949,7 @@ def _pre_create_source_pseudo_marker_chapters(
 
 
 def _pre_create_pseudo_marker_chapters(
-    state: ReplayState,
+    state: "ReplayState",
     muutos_body: etree._Element,
     amendment_id: str,
 ) -> PrecreatedChaptersResult:

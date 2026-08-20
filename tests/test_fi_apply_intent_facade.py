@@ -1,7 +1,5 @@
 """Tests for Finland ApplyIntentFacade dispatch and lane catalog."""
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -25,7 +23,6 @@ from lawvm.finland.apply_intent_facade import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 def _sec(label: str, text: str = "body") -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)

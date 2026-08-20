@@ -51,8 +51,6 @@ completeness obligations, not text-state evidence). Widening the class is a
 seam-visible semantics change: update the seam spec note when doing so.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any
 from collections.abc import Iterable, Mapping
@@ -63,7 +61,6 @@ OCCUPANCY_VIOLATION_KIND = "APPLY.OCCUPANCY_POLICY_VIOLATION"
 FAILED_OPERATION_KIND = "APPLY.FAILED_OPERATION"
 DISJOINT_INSERT_KIND = "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT"
 WINDOW_UNMATERIALIZED_CODE = "TEMPORAL.WINDOW_UNMATERIALIZED"
-
 
 @dataclass(frozen=True)
 class TimelineBreak:

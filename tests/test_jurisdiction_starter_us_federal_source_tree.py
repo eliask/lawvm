@@ -4,8 +4,6 @@ No network: parses a committed small xhtml fixture and round-trips one staged
 edition through a tmp farchive via the USC import module.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -30,7 +28,6 @@ FIXTURE = (
     / "us_federal"
     / "USCODE-2023-title11-ch3-subchIV-fixture.htm"
 )
-
 
 @pytest.fixture(scope="module")
 def fixture_bytes() -> bytes:

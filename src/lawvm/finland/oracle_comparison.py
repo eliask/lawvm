@@ -17,8 +17,6 @@ See also: lawvm/finland/editorial_adjudication.py for related editorial
 adjudication (not pure comparison normalization).
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -26,7 +24,6 @@ from typing import Any, cast
 
 from lawvm.core.comparison_normalization import ComparisonNormalizationRule, normalize_comparison_text
 from lawvm.core.regex_safety import compile_classifier_regex
-
 
 _REPEAL_CITATION_RE = (
     r'(?:'

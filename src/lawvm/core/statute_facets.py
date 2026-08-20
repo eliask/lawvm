@@ -1,10 +1,7 @@
 """Core helpers for statute-level facets that are outside the body tree."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRStatute, LegalAddress
 from lawvm.core.semantic_types import FacetKind
-
 
 def statute_title_address() -> LegalAddress:
     """Return the canonical whole-statute title facet address."""

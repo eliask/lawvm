@@ -39,15 +39,12 @@ This module is a pure addition: it imports nothing from the grammar and changes
 no parsing behavior. It is the accounting ledger over the fallback boundary.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Literal
 
 FuturePath = Literal["own", "adjudicate", "keep_legacy"]
-
 
 @dataclass(frozen=True, slots=True)
 class ResidueAuditResidual:

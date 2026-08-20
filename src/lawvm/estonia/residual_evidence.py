@@ -1,10 +1,7 @@
 """Generated evidence helpers for repeated Estonia residual families."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Sequence
-
 
 @dataclass(frozen=True)
 class GeneratedEEResidualEvidence:

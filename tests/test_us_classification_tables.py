@@ -9,8 +9,6 @@ Covers, with NO network (all parsing tests use synthetic HTML):
 - serialization round-trip.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -37,7 +35,6 @@ _SYNTHETIC_HTML = """<!DOCTYPE html>
 </body>
 </html>
 """
-
 
 # ---------------------------------------------------------------------------
 # Fetch URL plumbing -- pure function, no network call

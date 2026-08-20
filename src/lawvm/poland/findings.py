@@ -1,11 +1,8 @@
 """Small typed finding ledger for Poland phase outputs."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Iterable
-
 
 POLAND_FINDINGS_SCHEMA = "lawvm.poland.findings.v1"
 

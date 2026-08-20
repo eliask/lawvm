@@ -45,8 +45,6 @@ masquerading as "this act has no amendments". Edges come back SORTED so the DAG
 is a reproducible function of (endpoint, base CELEX, response bytes).
 """
 
-from __future__ import annotations
-
 import json
 import urllib.parse
 import urllib.request
@@ -71,7 +69,6 @@ PRED_AMENDS = f"{CDM}resource_legal_amends_resource_legal"
 PRED_CORRECTS = f"{CDM}resource_legal_corrects_resource_legal"
 PRED_CELEX = f"{CDM}resource_legal_id_celex"
 PRED_EIF = f"{CDM}resource_legal_date_entry-into-force"
-
 
 class AmendmentGraphError(RuntimeError):
     """Raised when a SPARQL amendment-graph response is not real results JSON."""

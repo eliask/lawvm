@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Write the three-way Poland amendment completeness account."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -17,7 +15,6 @@ from lawvm.poland.relation_completeness import (
     PLAmendmentCompletenessReport,
     build_poland_amendment_completeness_farchive,
 )
-
 
 def _summary(report: PLAmendmentCompletenessReport, out_path: Path) -> dict[str, object]:
     return {

@@ -30,11 +30,8 @@ SurfaceNode types:
     SurfaceClause   — the complete surface parse result
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace as _dc_replace
-
 
 from lawvm.core.clause_ast import ClauseNode, ItemShiftClause, NamedRowClause
 from lawvm.core.regex_safety import compile_classifier_regex

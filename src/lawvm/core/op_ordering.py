@@ -46,8 +46,6 @@ delegates to the very detector SE calls today with identical arguments. The
 parallel-run equality gate (old direct-detector path vs ``order_ops``) is the
 proof; see ``tests/test_se_order_ops_parallel_run.py``.
 """
-from __future__ import annotations
-
 from collections.abc import Sequence as AbcSequence
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple
@@ -86,7 +84,6 @@ __all__ = [
     "OrderedOps",
     "order_ops",
 ]
-
 
 # A frontend-supplied ``(op, op) -> bool`` incompatible-payload comparator. When
 # ``None`` the shared detector's default conservative predicate is used.

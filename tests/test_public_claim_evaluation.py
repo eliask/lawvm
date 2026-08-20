@@ -1,7 +1,5 @@
 """Focused production tests for the non-authorizing public-claim foundation."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -46,7 +44,6 @@ from lawvm.core.public_claim_evaluation import (
 )
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.substrate.roots import leaf_hash
-
 
 def _root(domain: str, value: str = "x") -> str:
     return leaf_hash(domain, value)

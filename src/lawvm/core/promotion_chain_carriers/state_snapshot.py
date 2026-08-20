@@ -11,8 +11,6 @@ with a pinned checkpoint; that reconciliation belongs to the validating
 transition-account builder.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -43,7 +41,6 @@ _MAX_STRUCTURAL_TOKENS = 500_000
 _MAX_STRING_BYTES = 48 * 1024 * 1024
 _MAX_SINGLE_STRING_BYTES = 8 * 1024 * 1024
 _MAX_ESTIMATED_CANONICAL_BYTES = 64 * 1024 * 1024
-
 
 class IRStateSnapshotError(ValueError):
     """The supplied IR tree cannot be captured by the closed snapshot grammar."""

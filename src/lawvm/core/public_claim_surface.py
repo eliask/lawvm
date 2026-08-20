@@ -11,8 +11,6 @@ an execution permission, a source-authenticity assertion, or a legal-equivalence
 claim.  Unknown/missing proof stays an explicit residual or disclosed atom.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Any
@@ -29,7 +27,6 @@ from lawvm.core.public_claim_evaluation import (
 from lawvm.core.public_claim_lifecycle import PublicClaimLifecycleProjection
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, map_root
-
 
 class PublicClaimSurfaceError(ValueError):
     """A public-claim registry, implication, or projection violation."""

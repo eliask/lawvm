@@ -24,8 +24,6 @@ Usage (via lawvm CLI):
     lawvm bisect 2006/1299 --mode legal_pit
     lawvm bisect 2006/1299 --top 10
 """
-from __future__ import annotations
-
 import re
 import sys
 from typing import Literal
@@ -39,7 +37,6 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.statute import StatuteContext, ReplayState, _serialize_text_node
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.oracle_comparison import normalize_finlex_oracle_comparison_text
-
 
 # ---------------------------------------------------------------------------
 # Scoring — mirrors batch_test.py exactly

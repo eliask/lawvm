@@ -1,14 +1,11 @@
 """Gate for the statute-NAME -> id registry (M2 / R5a substrate)."""
 
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.finland.references.registries import (
     StatuteNameEntry,
     build_registry,
 )
-
 
 def _fixture_registry():
     """A small hand registry, incl. one name with two temporal versions.

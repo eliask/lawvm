@@ -12,8 +12,6 @@ operation.  Its canonical encoding is strict so a future persistent stage
 store can reject corruption rather than silently widening a query.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping
@@ -26,7 +24,6 @@ from lawvm.finland.body_pairing import (
     ObservedBodyUnit,
     ObservedBodyWrapperFacts,
 )
-
 
 FI_SOURCE_STRUCTURE_ARTIFACT_SCHEMA = "lawvm.fi.source_structure_artifact.v0"
 FI_SOURCE_STRUCTURE_COVERAGE = "operative_body_structure_without_text"

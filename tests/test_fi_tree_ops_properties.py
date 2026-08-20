@@ -24,8 +24,6 @@ C. Omission merge:
     12. If amendment has no omissions, result equals amendment (full replace)
 """
 
-from __future__ import annotations
-
 import string
 from itertools import pairwise
 from typing import List, Optional, cast
@@ -61,7 +59,6 @@ from lawvm.finland.merge import (
     _merge_subsection_with_omission_ir,
 )
 from lawvm.finland.ops import OpType, AmendmentOp, get_replay_profile
-
 
 # ---------------------------------------------------------------------------
 # Strategies (generators for hypothesis)

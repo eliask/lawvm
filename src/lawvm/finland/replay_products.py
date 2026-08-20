@@ -1,5 +1,4 @@
 """Typed replay/materialization products for the Finnish frontend."""
-from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
@@ -118,7 +117,6 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.statute import ReplayState, StatuteContext
 
-
 _FI_LABEL_NORMALIZER_NAME = "fi_label_norm_v1"
 _FI_SLOT_IDENTITY_NORMALIZER_NAME = "fi_slot_identity_norm_v1"
 _FI_LINEAGE_MODE_REKEYED_WITH_MIGRATIONS = "rekeyed_with_migrations"
@@ -145,7 +143,6 @@ FI_VTS_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
 FI_ITEM_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
     "fi.replay.item_repeal_placeholder_projection.v1"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class FiSourceCompilationStage:
@@ -727,7 +724,7 @@ class ReplayProducts:
     # residuals + findings), carried so the certificate dossier routes it into a
     # per-stage account subroot instead of discarding it. ``None`` only on the
     # full-products-skipped path.
-    materialization_stage: "StageResult[IRStatute]" | None = None
+    materialization_stage: "StageResult[IRStatute] | None" = None
     # StageResult-endgame WAIST #7: the per-replay apply/replay execution
     # apply-outcome CONSISTENCY EVIDENCE assessed over every landed write
     # (authority containment S0: EVIDENCE, never authority — a landed result can
@@ -739,7 +736,7 @@ class ReplayProducts:
     # write. ``None`` until the apply path's receipts/findings are known (set at
     # ReplayResult assembly); the certificate re-derives it from ``bundle.result``
     # so the writer never trusts an un-set carrier.
-    apply_outcome_consistency: "ApplyOutcomeConsistency" | None = None
+    apply_outcome_consistency: "ApplyOutcomeConsistency | None" = None
     # StageResult-endgame WAIST #3: the per-replay STRUCTURAL (IRNode /
     # LegalAddress) write-footprint account aggregated over every landed
     # WriteReceipt of the replay. Each landed write already carries the canonical
@@ -754,7 +751,7 @@ class ReplayProducts:
     # coverage. The apply-decline VERDICT stays on the existing #3 apply ``Finding``
     # channel (``apply_structure_ops``); this carrier is the additive checkable
     # account.
-    structural_stage: "StageResult[IRNode]" | None = None
+    structural_stage: "StageResult[IRNode] | None" = None
     # StageResult-endgame WAIST #6: the per-replay CANONICAL-OPERATION compile
     # account aggregated over every amendment's ``compile_amendment_ops`` decline
     # partition. Each amendment already builds one canonical-op ``StageResult``
@@ -770,7 +767,7 @@ class ReplayProducts:
     # ``structural_stage``). The decline VERDICT stays on the existing #6
     # residual/finding single-channel; this carrier is the additive checkable
     # account.
-    canonical_op_stage: "StageResult[None]" | None = None
+    canonical_op_stage: "StageResult[None] | None" = None
 
     def __setattr__(self, name: str, value: Any) -> None:
         # AUTHORITY CONTAINMENT (S0-03): the apply-outcome consistency carrier is

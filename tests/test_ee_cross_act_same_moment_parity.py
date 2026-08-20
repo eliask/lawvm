@@ -21,8 +21,6 @@ findings remain ``resolution: "sequence_order_unproven"`` and ``blocking=True``.
 This parity test pins EE's no-claims shape; the precedence-claim surface has its
 own coverage in :mod:`tests.test_core_cross_act_same_moment`.
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.cross_act_same_moment import detect_cross_act_same_moment_conflicts
@@ -36,7 +34,6 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.estonia.ordering import EE_SAME_MOMENT_AMBIGUITY_RULE_ID, ee_same_moment_payloads_incompatible
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 def _replace_op(
     op_id: str,

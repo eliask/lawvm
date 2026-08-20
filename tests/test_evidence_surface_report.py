@@ -1,14 +1,11 @@
 """Typed identity validation for the shared evidence-report envelope."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
 import pytest
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-
 
 def _report(
     *,

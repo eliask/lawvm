@@ -14,8 +14,6 @@ families in turn, and asserts the audit surfaces every one of them — a mis-typ
 defect cannot hide under any non-failing family.
 """
 
-from __future__ import annotations
-
 from lawvm.core.agreement_residual import AgreementResidual, AgreementResidualFamily
 from lawvm.core.ctsf_gate import FAIL_FAMILIES, audit_agreement_residual_family_typing
 from lawvm.tools.ctsf_gate import canonical_billable_replay_defect_rule_ids
@@ -24,7 +22,6 @@ _ALL_FAMILIES: tuple[str, ...] = AgreementResidualFamily.__args__
 _NON_FAILING_FAMILIES: tuple[str, ...] = tuple(
     f for f in _ALL_FAMILIES if f not in FAIL_FAMILIES
 )
-
 
 def _residual(*, family: str, rule_id: str) -> AgreementResidual:
     """A minimal well-formed residual carrying a chosen family + rule id."""

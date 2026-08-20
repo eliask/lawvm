@@ -27,8 +27,6 @@ Both scans are pure AST visitors (no regex over prose; patterns compiled at
 module scope), bounded by the file set, and deterministic. They are imported by
 ``tests/test_fail_loud_ratchet.py`` and ``tests/test_confidence_control_ratchet.py``.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -37,7 +35,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from collections.abc import Iterable
-
 
 # ===========================================================================
 # Shared file enumeration (mirrors inventory_parser_smells.iter_scanned_files,

@@ -21,8 +21,6 @@ read from environment variables (or an injected mapping in tests), sent only
 on the request URL, and represented in metadata only as ``present``/``missing``.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -44,7 +42,6 @@ import xml.etree.ElementTree as ET
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
-
 
 class KoreanSourceLane(StrEnum):
     """Closed acquisition lanes from the Korean source hierarchy."""

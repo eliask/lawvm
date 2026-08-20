@@ -19,8 +19,6 @@ Subcommands:
   ingest-scrape-json      archive browser-scraped Sweden doc-page HTML map
   show-archive SFS_ID     inspect archived Sweden bundle/text artifacts
 """
-from __future__ import annotations
-
 import json
 import re
 import sys
@@ -94,7 +92,6 @@ from lawvm.sweden.grafter import (
 
 if TYPE_CHECKING:
     import argparse
-
 
 @dataclass(frozen=True, slots=True)
 class SwedenToolFailure:

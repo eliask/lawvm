@@ -14,8 +14,6 @@ Run with: uv run python -m pytest tests/test_crosshair_kernels.py -v
 Note: CrossHair tests are slow (10-30s each). Marked as slow.
 """
 
-from __future__ import annotations
-
 import pytest
 
 pytest.importorskip("crosshair")
@@ -27,7 +25,6 @@ AnalysisKind = _core_and_libs.AnalysisKind
 AnalysisOptionSet = _options.AnalysisOptionSet
 MessageType = _statespace.MessageType
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ---------------------------------------------------------------------------
 # Helpers

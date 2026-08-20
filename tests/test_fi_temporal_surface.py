@@ -9,8 +9,6 @@ never silently dropped).
 This exercises the SURFACE lens only — it does not touch the replay / expiry
 engine (``legal_pit``, fixed-term expiry apply path, ``core.temporal``).
 """
-from __future__ import annotations
-
 from datetime import date
 
 from lawvm.core.reference_mention import SourceSpan
@@ -20,7 +18,6 @@ from lawvm.finland.references.temporal import (
     TemporalStatus,
     recognize_temporal_exprs,
 )
-
 
 def _by_kind(text: str, kind: TemporalKind) -> list[TemporalExpr]:
     return [e for e in recognize_temporal_exprs(text) if e.kind is kind]

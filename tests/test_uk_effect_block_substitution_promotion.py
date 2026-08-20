@@ -25,8 +25,6 @@ AGENTS.md obligations covered:
   §15.3 finding/observation test (witness fields, dispositions, blocking)
   §15.4 adjudication-parity assertion (no recovery observation emitted for promoted ops)
 """
-from __future__ import annotations
-
 from lxml import etree as ET
 from typing import Any, Optional
 
@@ -44,7 +42,6 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 # ---------------------------------------------------------------------------
 # Source XML fixtures
 # ---------------------------------------------------------------------------
-
 
 def _block_amendment_el() -> ET._Element:
     """Minimal BlockAmendment XML for 'For subsection (4) substitute—'."""

@@ -1,13 +1,10 @@
 """Finding recorder for ``process_muutoslaki`` phase-owned signals."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding
-
 
 @dataclass(slots=True)
 class ProcessFindingRecorder:

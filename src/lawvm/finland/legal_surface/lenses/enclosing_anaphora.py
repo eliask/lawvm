@@ -30,8 +30,6 @@ ordinary mention, owned by the reference / discourse-anaphora lens). A
 determiner+noun followed by an explicit provision number (``Tämän lain 7 §:n 3
 momentin …``) is an ordinary CROSS-reference, also NOT minted here.
 """
-from __future__ import annotations
-
 import hashlib
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -102,7 +100,6 @@ _EXPLICIT_REF_AFTER_NOUN = re.compile(
 #: vs CONDITION (``sovelletaan``).
 _MATRIX_EXCEPTION_RE = compile_classifier_regex(r"\b(ei\s{1,8}kuitenkaan\s{1,8}sovelleta|ei\s{1,8}sovelleta|estämättä)\b", re.IGNORECASE, classifier_id="fi.legal_surface.lenses.enclosing_anaphora.matrix_exception_re")
 _MATRIX_CONDITION_RE = compile_classifier_regex(r"\bsovelletaan\b", re.IGNORECASE, classifier_id="fi.legal_surface.lenses.enclosing_anaphora.matrix_condition_re")
-
 
 def _matrix_after(text: str, noun_end: int) -> tuple[str, int, int] | None:
     """Classify + locate the applicability matrix after an anaphor noun.

@@ -20,8 +20,6 @@ Usage:
     lawvm disagreement --analyze  --label disagree_v1
     lawvm disagreement --populate --analyze --top 50 --label disagree_v1
 """
-from __future__ import annotations
-
 import csv
 import io
 import json
@@ -30,7 +28,6 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
 
 @dataclass(frozen=True, slots=True)
 class DisagreementFailure:

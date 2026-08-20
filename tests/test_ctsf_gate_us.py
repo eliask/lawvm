@@ -36,8 +36,6 @@ checkout). The unit surface (diff logic over the committed baseline, round-trip)
 corpus-free.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -66,7 +64,6 @@ requires_us_corpus = pytest.mark.skipif(
     not us_anchor_corpus_available(),
     reason="us_federal.farchive absent; US #205 anchor corpus cannot be scored",
 )
-
 
 # ---------------------------------------------------------------------------
 # Frozen corpus membership + committed baseline (corpus-free)

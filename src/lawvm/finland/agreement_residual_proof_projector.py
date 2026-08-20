@@ -1,7 +1,5 @@
 """Project Finland oracle/adjudication rows into agreement residual evidence."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from typing import Any
@@ -19,7 +17,6 @@ FINLEX_RESIDUAL_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "editorial_witness_as_replay_authorization",
     "agreement_residual_as_mutation_instruction",
 )
-
 
 def finlex_editorial_witness_agreement_residual(
     row: Mapping[str, Any],

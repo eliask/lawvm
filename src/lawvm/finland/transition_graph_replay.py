@@ -1,6 +1,4 @@
 """Finnish replay adapter for transition-graph exports."""
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.compile_result import SourcePathology
@@ -10,7 +8,6 @@ from lawvm.tools.export_transition_graph import (
 )
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 from lawvm.finland.expression_lane import FinlandExpressionLane
-
 
 def clear_fi_transition_graph_task_caches() -> None:
     """Release FI replay-local indexes after one export task.

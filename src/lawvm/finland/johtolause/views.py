@@ -23,8 +23,6 @@ Architecture:
     structural_view() method.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.token_model import (
     AnnotationSet,
@@ -32,7 +30,6 @@ from lawvm.finland.johtolause.token_model import (
     TokenTape,
 )
 from lawvm.finland.source_verb import SourceVerb
-
 
 # ---------------------------------------------------------------------------
 # Sentinel token configuration — built from sentinels.py (single source of truth)

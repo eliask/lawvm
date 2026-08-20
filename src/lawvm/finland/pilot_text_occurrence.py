@@ -10,8 +10,6 @@ Evidence only.  The result never closes the D2 candidate population and never
 authorizes replay, mutation, permits, publication, or reliance.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, field
 from typing import ClassVar, TypeAlias, cast
@@ -96,7 +94,6 @@ _DOMAIN_FI_SOURCE_BUNDLE_PROJECTION = "fi_pilot_source_bundle_projection.v1"
 _FI_PILOT_PRESENTATION_TEXT_HASH = (
     "sha256:70e03086abecfc9f0080c7ae73bee6e28a7c704021d71acb113aefb53dc1e8df"
 )
-
 
 def _sha256(value: bytes) -> str:
     return f"sha256:{hashlib.sha256(value).hexdigest()}"

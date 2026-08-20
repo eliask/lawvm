@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.ir import IRNode
@@ -21,7 +19,6 @@ from lawvm.core.tree_ops import (
     resolve,
     resolve_required,
 )
-
 
 def _body_with_duplicate_sections() -> IRNode:
     return IRNode(

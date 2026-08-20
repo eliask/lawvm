@@ -6,8 +6,6 @@ evidence and bank the semantic checks a future exact insert account must own:
 physical ordering, payload identity, and occupied-slot handling.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -32,7 +30,6 @@ from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
 from lawvm.uk_legislation.source_context import evict_source_root_caches
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _CROSSHEADING_TEXT = "Sentences of detention passed during detention and training order"

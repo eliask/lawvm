@@ -24,8 +24,6 @@ Discipline (AGENTS.md §1.9, §1.10): typed carriers; a transport failure is a
 typed raise, never a silent empty result; the HTTP POST is a seam
 (``_chat``) so the reconcile/compose logic is testable without a server.
 """
-from __future__ import annotations
-
 import json
 import urllib.error
 import urllib.request
@@ -70,7 +68,6 @@ _SYSTEM_PROMPT = (
     "<the composed reading>\n"
     "Do not add commentary, confidence, or markdown."
 )
-
 
 class AdjudicationTruncated(Exception):
     """The model hit ``max_tokens`` mid-answer (``finish_reason='length'``).

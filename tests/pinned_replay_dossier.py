@@ -17,8 +17,6 @@ This is intentionally process-scoped and opt-in.  It is not the persistent
 StageArtifact/CAS seam and it never grants replay or mutation authority.
 """
 
-from __future__ import annotations
-
 import copy
 import datetime as dt
 import hashlib
@@ -32,7 +30,6 @@ from typing import TYPE_CHECKING, Iterable, Mapping, TypeAlias, cast
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
     from lawvm.finland.statute import ReplayResult
-
 
 PINNED_REPLAY_DOSSIER_SCHEMA = "lawvm.fi.pinned_replay_dossier.v1"
 

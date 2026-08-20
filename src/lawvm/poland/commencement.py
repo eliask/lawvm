@@ -1,7 +1,5 @@
 """Typed Polish commencement rules and pending temporal conditions."""
 
-from __future__ import annotations
-
 import calendar
 import re
 from dataclasses import dataclass
@@ -10,7 +8,6 @@ from enum import StrEnum
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.poland.amendment_ast import PLSourceSpan
-
 
 POLAND_COMMENCEMENT_SCHEMA = "lawvm.poland.commencement.v1"
 

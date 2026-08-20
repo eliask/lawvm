@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 
 import pytest
@@ -17,7 +15,6 @@ from lawvm.core.comparison_normalization import (
 )
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-
 
 TYPOGRAPHY_RULE = ComparisonNormalizationRule(
     name="quote_typography",

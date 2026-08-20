@@ -9,8 +9,6 @@ Covers each canonical delegation surface shape, the may/must distinction from
 the modal surface, the untypeable-actor → residual fail-loud path, and the
 hard safety boundary that NO legal-validity / discretion vocabulary is emitted.
 """
-from __future__ import annotations
-
 import dataclasses
 
 from lawvm.finland.references.delegation import (
@@ -19,7 +17,6 @@ from lawvm.finland.references.delegation import (
     DelegationScan,
     recognize_delegation_frames,
 )
-
 
 def _frames(text: str) -> tuple[DelegationFrame, ...]:
     return recognize_delegation_frames(text).frames

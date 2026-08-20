@@ -1,7 +1,5 @@
 """Evidence-only operation-congruence checks for the CNF seam."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import cast
 
@@ -41,7 +39,6 @@ from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.substrate.roots import leaf_hash
-
 
 def _root(domain: str, value: str = "x") -> str:
     return leaf_hash(domain, value)

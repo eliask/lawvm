@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 from pathlib import Path
 from types import SimpleNamespace
 
 from lawvm.tools.no_commencement_candidates import build_no_commencement_candidate_report
-
 
 def test_no_commencement_candidates_uses_loaded_index_data_dir(monkeypatch, tmp_path) -> None:
     index_data_dir = tmp_path / "indexed-source"

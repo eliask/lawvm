@@ -15,8 +15,6 @@ themselves. For v0 we expose ONE whole-body unit per statute:
 matched ``surface_text`` into a SourceSpanRef anchored in ``raw_text`` (a
 left-to-right cursor handles repeated identical surfaces).
 """
-from __future__ import annotations
-
 import hashlib
 import xml.etree.ElementTree as ET
 
@@ -46,7 +44,6 @@ from lawvm.finland.legal_surface.tokenize import (
 )
 
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

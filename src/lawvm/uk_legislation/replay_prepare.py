@@ -1,7 +1,5 @@
 """UK replay preparation orchestration."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any
 from collections.abc import Sequence
@@ -38,7 +36,6 @@ from lawvm.uk_legislation.replay_records import (
 from lawvm.uk_legislation.whole_act_text_patch import (
     UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID,
 )
-
 
 _UK_ADDRESS_ALIAS_PROVENANCE_TAG = "uk_address_alias:point_to_item"
 

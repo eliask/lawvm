@@ -13,12 +13,9 @@ Usage:
     lawvm lower-audit <statute_id>
     lawvm lower-audit <statute_id> --source 2017/794
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 
 from lawvm.core.semantic_types import FacetKind
-
 
 # ---------------------------------------------------------------------------
 # Action mapping: ParsedOp.verb -> expected LegalOperation.action

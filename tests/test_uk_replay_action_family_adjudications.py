@@ -23,8 +23,6 @@ AGENTS.md obligations covered:
   §15.3 finding/observation test (witness fields)
   §15.4 strict-mode test (strict_disposition=block)
 """
-from __future__ import annotations
-
 from typing import Any, Optional
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
@@ -40,7 +38,6 @@ from lawvm.uk_legislation.replay_replace_apply import (
     _UK_REPLAY_REPLACE_MATERIALIZED_AS_INSERT_FOR_MISSING_LEAF_RULE_ID,
 )
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
-
 
 # ---------------------------------------------------------------------------
 # Shared helpers

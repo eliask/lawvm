@@ -14,8 +14,6 @@ section+chapter+part, chapter, part (+redundant-scope), section+facet,
 section+subsection+item(+subitem).
 """
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 
 import pytest
@@ -32,7 +30,6 @@ from lawvm.finland.target_selector_facades import (
     fi_section_target,
     replace_target,
 )
-
 
 # (facade-produced ``target_selector`` kwarg, hand-written legacy record) pairs.
 # The right side is the exact 8-column shape the facade's selector must lower to.

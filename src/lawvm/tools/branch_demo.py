@@ -6,8 +6,6 @@ default enacted operation lane without requiring a jurisdiction-specific
 proposal parser.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from typing import Any
@@ -27,7 +25,6 @@ from lawvm.core.branch_projection import (
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-
 
 def build_branch_demo_payload() -> dict[str, Any]:
     branch = LegalBranch(

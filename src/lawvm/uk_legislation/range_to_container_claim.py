@@ -41,8 +41,6 @@ resolved member set that work consumes. The gate deliberately emits no overlay a
 mutates no base text.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -108,7 +106,6 @@ _RECOGNIZED_BASES = frozenset(
 # a bare label token. The endpoints name labels; the resolved member eids must
 # carry those labels at their leaf.
 _EID_LEAF_LABEL_RE = re.compile(r"([0-9A-Za-z]+)\s*$")
-
 
 @dataclass(frozen=True, slots=True)
 class RangeToContainerClaim:

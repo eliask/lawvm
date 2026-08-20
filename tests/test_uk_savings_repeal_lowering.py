@@ -1,7 +1,5 @@
 """Source-owned UK savings-qualified repeal admission regressions."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +18,6 @@ from lawvm.uk_legislation.savings_repeal_lowering import (
     validate_source_owned_savings_repeal,
 )
 from lawvm.uk_legislation.source_context import evict_source_root_caches
-
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 _SCHEDULE_REF = {

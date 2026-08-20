@@ -16,11 +16,9 @@ The statute-name API is re-exported flat below.  ``eu_nickname`` is accessed
 via its submodule path (``from ...registries import eu_nickname``) because both
 registries define a ``RegistryResult`` of their own shape.
 
-See ``notes_internal/FI_MORPHOLOGY_DESIGN_DECISION.md`` (Index B) and
+See  (Index B) and
 ``FI_PARSE_OVERLAY_IR_MODEL.md``.
 """
-
-from __future__ import annotations
 
 from .statute_name import (
     STATUTE_NAME_ALIASES,

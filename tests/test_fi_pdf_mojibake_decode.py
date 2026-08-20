@@ -26,8 +26,6 @@ required — the decoder operates on plain ``{"text", "fontname"}`` char dicts):
      ``2025/358`` fin PDF: anchors decode AND clean-font text is unchanged.
      Skips if the corpus / pdfplumber is unavailable.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -38,7 +36,6 @@ from lawvm.finland.pdf_layout import (
     _mojibake_decode_glyph,
     _solve_mojibake_delta,
 )
-
 
 _CIPHER_FONT = "FCPBGG+TimesNewRoman"
 _CLEAN_FONT = "IKXCZN+TimesNewRoman"

@@ -35,8 +35,6 @@ evidence+date_computable, overlay+external_assessment, all with
 exactly as the §14 reference bridge does.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.references.eu_transposition import (
     TranspositionClaim,
     TranspositionStatus,
@@ -62,7 +60,6 @@ _BIND_TO_SEMANTICS: dict[TranspositionStatus, TargetSetSemantics] = {
     TranspositionStatus.AMBIGUOUS: TargetSetSemantics.CANDIDATE_AMBIGUITY,
     TranspositionStatus.STATUTE_ONLY: TargetSetSemantics.OPEN,
 }
-
 
 def _assert_legal(body: dict[str, JsonValue], label: str) -> dict[str, JsonValue]:
     """Guard: the body MUST be a matrix-legal edge (§25.3), else fail loudly here."""

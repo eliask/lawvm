@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from lawvm.tools import bisect_support
-
 
 def test_bisect_batch_failure_is_retained_on_section_row(monkeypatch) -> None:
     import lawvm.finland.corpus as corpus_module

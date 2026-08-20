@@ -15,8 +15,6 @@ in ``lawvm.core.compile_views``. The old ``CompileResult`` envelope has been
 removed; top-level dossier consumers should use ``lawvm.core.compile_facade``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -69,7 +67,6 @@ from lawvm.core.timeline import (
 if TYPE_CHECKING:
     from lawvm.core.ir import IRStatute, ProvisionTimeline, ProvisionVersion
     from lawvm.core.timeline_results import MaterializationResult
-
 
 StrictMode = Literal["strict", "quirks"]
 
@@ -723,7 +720,7 @@ class CanonicalEffect:
     group_id: str = ""  # groups related effects from one clause
     payload: Any | None = None  # IRNode for structural, patch spec for text
     witness_ref: str = ""  # construction rule or source span
-    source: "OperationSource" | None = None
+    source: OperationSource | None = None
 
     def __post_init__(self) -> None:
         if self.family == "structural":
@@ -821,7 +818,7 @@ class CanonicalBundle:
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = ()
     effects: tuple[CanonicalEffect, ...] = ()
     groups: tuple[EffectGroup, ...] = ()
-    source: "OperationSource" | None = None
+    source: OperationSource | None = None
 
     def __post_init__(self) -> None:
         violations = _validate_bundle_purity(self.structural_ops)

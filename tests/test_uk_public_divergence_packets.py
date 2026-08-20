@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import io
 import json
@@ -8,7 +6,6 @@ from pathlib import Path
 from typing import Any, cast
 
 from scripts import uk_public_divergence_packets as packets
-
 
 def _write_json(path: Path, payload) -> Path:
     path.write_text(json.dumps(payload))

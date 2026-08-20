@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -59,7 +57,6 @@ from lawvm.semantic.model import (
     SemanticStructureNode,
 )
 from lawvm.tools.structural_review import StructuralSectionComparison
-
 
 def _comparison(
     left: SemanticStructureNode | None,

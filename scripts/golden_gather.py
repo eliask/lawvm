@@ -17,8 +17,6 @@ Output:
     LawVM/.tmp/golden_gathered/{statute_id_normalized}.json
     e.g. .tmp/golden_gathered/2006_395.json
 """
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -43,7 +41,6 @@ _LAWVM_DIR = _HERE.parent.parent  # scripts/ → LawVM/
 _FARCHIVE_PATH = _LAWVM_DIR / "data" / "finlex.farchive"
 _DIVERGENCES_DB = _LAWVM_DIR / ".tmp" / "divergences.db"
 _OUTPUT_DIR = _LAWVM_DIR / ".tmp" / "golden_gathered"
-
 
 class _ArchiveGet(Protocol):
     def get(self, locator: str) -> bytes | None: ...

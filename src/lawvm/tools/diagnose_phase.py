@@ -42,15 +42,12 @@ Usage:
         --first-bad-amendment 2013/982
 """
 
-from __future__ import annotations
-
 import contextlib
 import io
 import json
 from typing import Any, Literal
 
 from lawvm.core.timeline_plan import TimelineDiagnosticExplanation
-
 
 # ---------------------------------------------------------------------------
 # Detector helpers

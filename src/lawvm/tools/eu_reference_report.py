@@ -42,8 +42,6 @@ HONESTY BOUNDARY (load-bearing — feeds an external demo):
   cover; such a reference is simply absent here, not denied. The report states the
   scanned slice so a slice is never mistaken for the whole corpus.
 """
-from __future__ import annotations
-
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -62,7 +60,6 @@ from lawvm.finland.references.eu_transposition import (
 from lawvm.substrate.canonical_json import JsonValue, nfc
 
 _SCHEMA_EU_REF_REPORT = "lawvm.eu_reference_report.v1"
-
 
 class _StoreLike(Protocol):
     def list_statute_ids(self) -> list[str]: ...

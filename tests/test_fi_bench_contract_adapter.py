@@ -1,7 +1,5 @@
 """Finland bench comparator → unified contract BenchUnitResult."""
 
-from __future__ import annotations
-
 from collections import Counter
 from types import SimpleNamespace
 
@@ -17,7 +15,6 @@ from lawvm.core.bench_contract import (
 )
 from lawvm.finland.effect_terminal_account import FiSvEffectTerminalCoverage
 from lawvm.tools import bench
-
 
 class _DummyReplay:
     def serialize_text(self) -> str:

@@ -16,8 +16,6 @@ pre-pass ``apply_no_ops`` used at base ``52923487`` (before the
 two on representative op sets — including the renumber-vacate topological cases
 (the highest-risk reorder) — is the cutover proof.
 """
-from __future__ import annotations
-
 import itertools
 
 from lawvm.core.cross_act_same_moment import (
@@ -41,7 +39,6 @@ from lawvm.norway.grafter import (
 )
 
 NO_SAME_MOMENT_KIND = "no_same_moment_cross_act_incompatible_payload_ambiguous"
-
 
 # ── op builders (mirror the NO production op shape) ──────────────────────────
 

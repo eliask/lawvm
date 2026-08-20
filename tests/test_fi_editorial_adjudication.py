@@ -23,8 +23,6 @@ leaf pairs.  Unit tests use the same kind so that direct-slot lookup (Strategy 1
 works; the integration test exercises the ancestor drill-down path (Strategy 2)
 which is how real Finland replay timelines are structured.
 """
-from __future__ import annotations
-
 import pytest
 from lxml import etree
 
@@ -39,7 +37,6 @@ from lawvm.finland.editorial_adjudication import (
     collect_and_cross_check,
     _find_slot_in_content,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers — use "paragraph" kind to match Finland timeline structure

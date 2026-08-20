@@ -17,8 +17,6 @@ Run fast (unit tests only):
 Run including gold-DB tests (requires populated .cache/pipeline_gold.db):
     uv run pytest tests/test_fi_citation_routing.py -x -q -m slow
 """
-from __future__ import annotations
-
 import os
 import pytest
 
@@ -40,7 +38,6 @@ from lawvm.finland.johtolause.affected_statute import (
     parse_delegated_authority_lead_in,
     parse_routing_surface,
 )
-
 
 # ---------------------------------------------------------------------------
 # Section 1: Unit tests — hand-crafted inputs

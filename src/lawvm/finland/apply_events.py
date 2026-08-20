@@ -6,8 +6,6 @@ surface.  The helpers here are pure formatting/recording utilities: they do
 not read live replay state or mutate IR.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from typing import Any
 
@@ -33,7 +31,6 @@ from lawvm.finland.fallback_op_ids import intrinsic_operation_id_v1
 from lawvm.finland.execution_subject_adapter import (
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
 )
-
 
 # Exact source-owned heading payload carried through a subsection dispatch.  The
 # payload parser proves this projection before apply; the allowance exists only

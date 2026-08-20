@@ -15,13 +15,10 @@ Finnish-specific regex strings directly.
 Detector registration happens at import time.  The Finland frontend's startup
 path must ensure this module is imported before oracle projection runs.
 """
-from __future__ import annotations
-
 import re
 from typing import Any
 
 from lxml import etree
-
 
 # ---------------------------------------------------------------------------
 # Finnish-specific regex constants

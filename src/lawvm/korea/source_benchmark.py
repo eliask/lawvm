@@ -9,8 +9,6 @@ and only counters are retained, so a full run is bounded by one XML document
 plus the locator inventory.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import sys
@@ -30,7 +28,6 @@ from lawvm.korea.observed_state import (
     KoreanObservedState,
     parse_korean_law_xml,
 )
-
 
 class KoreanSourceBenchArchive(KoreanArchive, Protocol):
     """Read-only archive surface required by the source benchmark."""

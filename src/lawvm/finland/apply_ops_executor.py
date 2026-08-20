@@ -4,8 +4,6 @@ This module owns the resolved-op apply orchestration for one amendment.  The
 boundary is still ``ApplyOpsRequest``/``ApplyOpsSinks``; ``grafter.py`` re-exports
 ``_apply_ops_to_tree_typed`` while callers migrate.
 """
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import replace as dc_replace
 from typing import TYPE_CHECKING
@@ -89,7 +87,6 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.statute import ReplayState
 
-
 _SAME_WAVE_SHIFTED_SUBSECTION_REPEAL_RULE_ID = "same_wave_shifted_subsection_repeal_target"
 _SAME_SLOT_CONFLICT_RULE_ID = (
     "fi.timeline.same_effective_target_precedence_unproved"
@@ -111,7 +108,7 @@ def _order_explicit_heading_owner_by_canonical_sequence(
     sequence account; otherwise preserve input order.
     """
 
-    ordered: list[ResolvedOp] = []
+    ordered: "list[ResolvedOp]" = []
     cursor = 0
     while cursor < len(resolved):
         group_key = resolved[cursor].resolved_group_key_view
@@ -1734,13 +1731,13 @@ def _apply_ops_to_tree_typed(
 
 
 def _with_amendment_temporal_source(
-    rop: ResolvedOp,
+    rop: "ResolvedOp",
     *,
     amendment_id: str,
     source_title: str,
     amendment_issue_date: dt.date | None,
     amendment_effective_date: dt.date | None,
-) -> ResolvedOp:
+) -> "ResolvedOp":
     """Fill missing source dates before mutation and migration recording."""
 
     enacted = amendment_issue_date.isoformat() if amendment_issue_date else ""

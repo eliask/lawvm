@@ -80,14 +80,11 @@ allowed-proceeds) so silent-degradation is structurally impossible.
 
 §1.12 RE-DERIVATION RISK: NONE — ``UkStrictProfile`` is a constant carrier.
 """
-from __future__ import annotations
-
 import os
 from dataclasses import dataclass
 from typing import Any
 
 from lawvm.core.compile_result import StrictProfile
-
 
 def default_uk_strict_profile() -> StrictProfile:
     """Current UK ingestion-oriented strict profile (v0).

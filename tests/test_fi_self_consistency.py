@@ -5,8 +5,6 @@ directly. The end-to-end projector row shape is exercised against a known
 statute (1958/370) when a populated corpus is reachable, and skipped otherwise
 so the suite stays runnable in a bare worktree.
 """
-from __future__ import annotations
-
 import pytest
 
 import lawvm.tools.self_consistency as sc
@@ -20,7 +18,6 @@ from lawvm.tools.self_consistency import (
     _occupancy_scope,
     _parse_replay_log,
 )
-
 
 # ---------------------------------------------------------------------------
 # CLI jurisdiction dispatch

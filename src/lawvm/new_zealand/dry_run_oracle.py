@@ -27,8 +27,6 @@ It never authorizes actual replay, never mutates the archive, and never turns
 the oracle into source truth. ``replay_claims`` stays ``False`` everywhere.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -60,7 +58,6 @@ from lawvm.new_zealand.effect_candidates import (
 )
 from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode
 from lawvm.new_zealand.version_diff import archived_xml_version_change_window
-
 
 # Rule ids for the whole-tree comparison residual taxonomy.
 NZ_DRY_RUN_ORACLE_NODE_AGREES_RULE_ID = "nz_dry_run_oracle_candidate_node_agrees_with_oracle"

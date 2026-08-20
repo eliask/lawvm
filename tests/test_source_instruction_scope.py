@@ -2,8 +2,6 @@
 occurrence identity + omission-honest pilot scope manifest (Pro §6), reworked to
 close sol review
 (SOL-P0-01..04). The negative pins at the end are the sol witnesses."""
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.source_instruction_scope import (
@@ -33,7 +31,6 @@ from lawvm.core.source_instruction_scope import (
     build_self_declared_draft_manifest,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _loc(
     *,

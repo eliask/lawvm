@@ -1,7 +1,5 @@
 """Stage 1 payload-surface extraction for Finland compile groups."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import cast
 
@@ -58,7 +56,6 @@ _PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION = (
     "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
 )
 _FLAT_DOTTED_BODY_PAYLOAD_SURFACE = "ELAB.FLAT_DOTTED_BODY_PAYLOAD_SURFACE"
-
 
 @dataclass(frozen=True, slots=True)
 class _GroupSurfaceTargetView:

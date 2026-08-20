@@ -48,8 +48,6 @@ HERMETICALLY with a fake per-PDF processor + an injected stratum map (see the
 test). ``--dry-run`` plans the samples (the cheap pdfium census only) without ever
 touching vision.
 """
-from __future__ import annotations
-
 import argparse
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -92,7 +90,6 @@ _STRATUM_ORDER: tuple[str, ...] = (
 
 # The residual defect classes, ranked in the report worst-first by residual count.
 _DEFECT_CLASSES: tuple[str, ...] = ("EXTRA", "STRUCTURE", "MISSING", "NUMERIC")
-
 
 class TokenMeter(Protocol):
     """A best-effort cumulative token/wall meter on the vision client (OPTIONAL).

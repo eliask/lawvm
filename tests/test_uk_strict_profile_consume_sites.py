@@ -27,10 +27,7 @@ profile`` per-site to return a profile with the specific gate enabled.
 Cohesive later commits should add those tests when each site's future-wire
 is concretely exercised against a real corpus statute.
 """
-from __future__ import annotations
-
 from pathlib import Path
-
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind

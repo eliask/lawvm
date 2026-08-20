@@ -10,8 +10,6 @@ OUT of the candidate set. The signal is ADDITIVE: it never changes
 ``oracle_match`` and the actual-replay path keeps refusing every non-"agrees" op.
 """
 
-from __future__ import annotations
-
 import json
 
 from lawvm.new_zealand.dry_run import (
@@ -40,7 +38,6 @@ from lawvm.new_zealand.version_diff import (
     NZArchivedVersion,
     NZArchivedVersionChangeWindow,
 )
-
 
 def _node(
     kind: str,

@@ -9,8 +9,6 @@ Covers:
   - Empty / no-op text produces a well-formed (empty) result
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.clause_ast import ClauseAST
@@ -32,7 +30,6 @@ from lawvm.finland.johtolause.surface_model import (
     VerbKind,
 )
 from tests.fixtures.fi_curated_cases import CURATED_CASES
-
 
 # ---------------------------------------------------------------------------
 # Basic smoke tests

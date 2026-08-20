@@ -1,7 +1,5 @@
 """Typed metadata invariants for proof-surface read models."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -12,7 +10,6 @@ from lawvm.core.proof_surfaces import (
     ProofSurfaceRow,
     proof_surface_from_evidence_report,
 )
-
 
 def _row() -> ProofSurfaceRow:
     return ProofSurfaceRow(

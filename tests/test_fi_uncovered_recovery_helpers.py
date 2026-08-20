@@ -4,8 +4,6 @@ These cover the stateless label/heading/part helpers lifted out of the
 ``_recover_uncovered_body_ops`` closure cascade so they can be tested without
 constructing a full ReplayState.
 """
-from __future__ import annotations
-
 from typing import Any, cast
 
 import lxml.etree as etree
@@ -77,7 +75,6 @@ from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.target_selector_codec import AmendmentOpV1Record, TargetSelectorCodecV1
 from lawvm.finland.target_selector_facades import fi_part_target, fi_section_target
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBinding
-
 
 def _op_cols(
     *,

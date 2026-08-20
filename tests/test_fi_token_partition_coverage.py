@@ -13,8 +13,6 @@ Two layers:
   node sit on tokens the total parse did not own?).
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -42,7 +40,6 @@ from lawvm.finland.legal_surface.token_partition_coverage import (
     render_certificate,
     render_coverage_certificate,
 )
-
 
 # ---------------------------------------------------------------------------
 # Synthetic builders (no parsing — direct construction of frozen objects)

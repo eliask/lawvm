@@ -1,7 +1,5 @@
 """Production oracle-comparison paths retain content-addressed evidence."""
 
-from __future__ import annotations
-
 import hashlib
 from pathlib import Path
 
@@ -12,7 +10,6 @@ from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.tools.drift import SectionResult, _analyse_statute, _write_csv
 
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _xml(text: str) -> bytes:
     return (

@@ -6,8 +6,6 @@ consolidated XML reprint notes, especially ``reprint.amend`` entries.
 Provision-level ``history-note`` entries then provide finer operation witnesses.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections import Counter
@@ -25,7 +23,6 @@ from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 class ArchiveReader(Protocol):
     def get(self, locator: str, *, at: object | None = None) -> bytes | None: ...

@@ -1,7 +1,5 @@
 """Cross-heading target preprocessing for UK effect lowering."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 import re
 from lxml import etree as ET
@@ -71,7 +69,6 @@ class UKCrossheadingContext:
     text_patch_fragment: dict[str, str] | None
     compound_heading_text: str | None
     group_repeal_selector: dict[str, Any] | None
-
 
 # The parent list is the semantic owner of the quoted substitution; a CLML
 # child row may carry only ``the italic heading before section N``.  Keep the

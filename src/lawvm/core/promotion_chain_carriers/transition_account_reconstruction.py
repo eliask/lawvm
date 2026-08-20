@@ -21,15 +21,12 @@ identity crosswalk and semantic-equivalence gate; no public v1 identity is
 reserved here.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
 
 from .hashing import is_content_hash
 from .transition_account import _TransitionAccountRC0
-
 
 TRANSITION_ACCOUNT_RECONSTRUCTION_COMPARISON_RULE_ID_RC0 = (
     "lawvm.transition_account_reconstruction.exact_value_equality.rc0"

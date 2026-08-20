@@ -14,8 +14,6 @@ Usage (from LawVM/):
     uv run python scripts/fetch_uk_affecting_acts.py --statute ukpga/1998/42 --dry-run
     uv run python scripts/fetch_uk_affecting_acts.py  # all statutes in bench corpus
 """
-from __future__ import annotations
-
 import argparse
 import csv
 from collections import Counter
@@ -33,7 +31,6 @@ _CORPUS_CSV = _REPO_ROOT / "data" / "uk" / "bench_corpus.csv"
 
 # Minimum delay between HTTP requests.
 _MIN_DELAY = 0.5
-
 
 # ---------------------------------------------------------------------------
 # Corpus helpers

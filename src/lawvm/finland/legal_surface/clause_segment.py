@@ -53,8 +53,6 @@ The cue cases open a NEW clause starting AT the cue. Punctuation boundaries
 close the current clause AFTER the punctuation. Leading/trailing whitespace is
 trimmed off every emitted span; an all-whitespace span is dropped.
 """
-from __future__ import annotations
-
 import hashlib
 from bisect import bisect_left
 
@@ -78,7 +76,6 @@ CLAUSE_BOUNDARY_CHARS: str = ",;.\n"
 
 #: Additional clause-initial-ish openers a cue may directly follow.
 CLAUSE_INITIAL_OPENERS: str = ":(["
-
 
 def is_clause_initial_ish(text: str, start: int) -> bool:
     """Is the offset ``start`` clause-initial-ish in ``text``?

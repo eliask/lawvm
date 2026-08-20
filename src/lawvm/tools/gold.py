@@ -20,8 +20,6 @@ Usage:
     lawvm gold verify <statute_id> --strict  # check strictness for one statute
     lawvm gold export                     # dump manifest as JSON
 """
-from __future__ import annotations
-
 import json
 import re
 import sys
@@ -30,7 +28,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import Levenshtein
-
 
 # ---------------------------------------------------------------------------
 # Storage

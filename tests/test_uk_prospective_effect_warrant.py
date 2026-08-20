@@ -1,6 +1,4 @@
 """Sensor for UK prospective (uncommenced) structural effects applied to current."""
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -9,7 +7,6 @@ from lawvm.uk_legislation.prospective_effect_warrant import (
     collect_prospective_effect_observations,
     prospective_effect_applied_observation,
 )
-
 
 def _effect(in_force_dates, *, effect_type: str = "inserted") -> UKEffectRecord:
     return UKEffectRecord(

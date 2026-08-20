@@ -36,8 +36,6 @@ This test pins:
   ``PARSE.PURE_REPEAL_CLAUSE_RECONSTRUCTED`` finding would never fire
   when the duplicate is suppressed, breaking the witness contract.
 """
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
@@ -47,7 +45,6 @@ from lawvm.finland.kumotaan_replay import (
     _inject_pure_kumotaan_repeal_ops,
 )
 from lawvm.finland.statute import ReplayState
-
 
 def _state_with_chapter_5_section_34() -> ReplayState:
     """Build a small ReplayState so ``state.find_section_path('34')`` resolves

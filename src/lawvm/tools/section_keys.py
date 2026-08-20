@@ -4,8 +4,6 @@ Section numbers are not globally unique inside a Finnish statute. Some statutes
 reuse the same section labels across chapters, so section-level comparison must
 key provisions by their container path when available.
 """
-from __future__ import annotations
-
 import copy
 import re
 from dataclasses import dataclass
@@ -21,7 +19,6 @@ from lawvm.finland.oracle_versioned_children import (
     dedup_versioned_children as _dedup_versioned_children,
     strip_prior_wording_sibling,
 )
-
 
 _CONTAINER_KINDS = ("book", "part", "subpart", "title", "subtitle", "chapter")
 _KIND_ORDER = {

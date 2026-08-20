@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import os
 import pytest
 from pathlib import Path
@@ -31,7 +29,6 @@ from lawvm.tools.uk_operation_account_residual_portfolio import (
 from lawvm.uk_legislation.replay_target_lookup import (
     uk_body_crossheading_p1group_path_matches_target,
 )
-
 
 def _effect(
     effect_id: str,

@@ -1,7 +1,5 @@
 """Shared timeline/materialization result carriers."""
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace as dc_replace
 from types import MappingProxyType
@@ -72,7 +70,6 @@ _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
         "TIMELINE_INPUT_AUTHORIZATION_PROJECTION_UNAVAILABLE",
     }
 )
-
 
 def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):

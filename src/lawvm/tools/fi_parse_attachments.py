@@ -11,8 +11,6 @@ mutable parse products live elsewhere, with their evidence tiers preserved
 A PDF that fails to parse is a TYPED failure record, never a crash and never a
 silently dropped attachment.
 """
-from __future__ import annotations
-
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -36,7 +34,6 @@ _FINLEX_DEFAULT = "data/finlex.farchive"
 # PER-PDF (each PDF's pages stay sequential-with-context inside parse_*_and_cache);
 # only distinct PDFs run in parallel.
 _DEFAULT_WORKERS = 6
-
 
 def _classify(locator: str) -> str:
     """Attachment kind + source_role from a finlex PDF locator."""

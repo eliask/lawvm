@@ -39,8 +39,6 @@ frontends). Typed, frozen, deterministic; fail-loud on shape-invalid input
 (a RECOVER row with an empty ``rule_id`` raises at construction).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, cast, final
@@ -57,7 +55,6 @@ __all__ = [
     "Disposition",
     "TotalizationTable",
 ]
-
 
 class FailureClass(StrEnum):
     """The closed vocabulary of precondition-failure classes (§2.3).

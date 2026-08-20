@@ -35,8 +35,6 @@ HTTP + rate-limit + store-if-new semantics mirror ``uk_acquire.py`` (same
 ``LAWVM_USER_AGENT``, same monotonic-timer delay, same digest-dedup ``store``).
 """
 
-from __future__ import annotations
-
 import hashlib
 import time
 import urllib.error
@@ -72,7 +70,6 @@ _DEFAULT_DELAY = 1.0
 # XML namespaces used in UK stubs.
 _NS_UKM = "http://www.legislation.gov.uk/namespaces/metadata"
 _NS_ATOM = "http://www.w3.org/2005/Atom"
-
 
 # ---------------------------------------------------------------------------
 # PDF URL extraction (no network) + PDF lane locator scheme

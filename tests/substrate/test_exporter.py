@@ -14,8 +14,6 @@ The unit tests drive the exporter with a SYNTHETIC adapter (a tiny replay bundle
 A marked slow e2e replays a real FI statute end to end.
 """
 
-from __future__ import annotations
-
 import json
 import dataclasses
 from pathlib import Path
@@ -76,7 +74,6 @@ from lawvm.substrate.signature_attestation import (
     signature_attestation_root,
 )
 from lawvm.substrate.totality import TotalityShortfallCode, TotalityVerdict
-
 
 # --------------------------------------------------------------------------- #
 # Synthetic adapter                                                            #

@@ -3,8 +3,6 @@
 Report/read-model adapters only; no replay authorization semantics.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from functools import lru_cache
@@ -35,7 +33,6 @@ _MUTATION_BOUNDARY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "treat_allowed_recovery_as_universal_target_widening",
 )
 _PROOF_IDENTITY_SCHEMA = "lawvm.fi.mutation_boundary_proof_id.v2"
-
 
 def mutation_boundary_proof_rows(
     reports: tuple[MutationInvariantReport | Mapping[str, Any], ...],

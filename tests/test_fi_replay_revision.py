@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.elaboration_context import snapshot_replay_lookups
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.statute import ReplayState
-
 
 def test_replay_state_with_ir_increments_revision() -> None:
     state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY))

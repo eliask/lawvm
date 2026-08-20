@@ -35,8 +35,6 @@ Schema additions (Slice 3):
   effect_execution_authorization:   bool
   emit_profile:        string
 """
-from __future__ import annotations
-
 import importlib
 import json
 import sys
@@ -65,7 +63,6 @@ if TYPE_CHECKING:
     from lawvm.finland.legal_surface.projection import ReferenceSuccessorProjectionRow
     from lawvm.finland.references.registries.statute_name import StatuteNameRegistry
     from lawvm.finland.references.resolve import StatuteSuccessorEdge
-
 
 class FinlexRepealedByCandidateStatus(StrEnum):
     """Closed status set for Finlex repealedBy candidate evidence rows."""
@@ -471,7 +468,7 @@ def load_reference_successor_edges(path: str | Path) -> list["StatuteSuccessorEd
     """
     from lawvm.finland.references.resolve import StatuteSuccessorEdge
 
-    edges: list[StatuteSuccessorEdge] = []
+    edges: "list[StatuteSuccessorEdge]" = []
     edge_path = Path(path)
     for line_no, raw in enumerate(edge_path.read_text(encoding="utf-8").splitlines(), 1):
         if not raw.strip():
@@ -621,7 +618,7 @@ def promote_repealed_by_candidates_to_successor_edges(
             [],
         ).append(claim_index)
 
-    accepted_edges: list[StatuteSuccessorEdge] = []
+    accepted_edges: "list[StatuteSuccessorEdge]" = []
     rejected: list[RejectedRepealedByCandidatePromotion] = []
     consumed_claim_indexes: set[int] = set()
     for candidate in candidates:

@@ -7,8 +7,6 @@ source policy admit it.  In particular, this module never creates a replay
 operation or a commencement fact.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -28,7 +26,6 @@ from lawvm.japan.source_bundle import (
 
 if TYPE_CHECKING:
     from lawvm.japan.attachment_observation import JPAttachmentLayoutObservation
-
 
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -1918,7 +1915,7 @@ def bind_japan_external_source_text_span(
 
 def bind_japan_external_source_layout_line(
     page_set: JPExternalSourcePageSet,
-    layout: JPAttachmentLayoutObservation,
+    layout: "JPAttachmentLayoutObservation",
     *,
     line_number: int,
     expected_text: str | None = None,

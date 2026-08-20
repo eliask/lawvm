@@ -16,8 +16,6 @@ Example tiny validation run::
       --max-requests 2 --workers 1 --min-interval 0.5 --pretty
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from collections.abc import Sequence
@@ -48,7 +46,6 @@ from lawvm.poland.checkpoints import (
     PLConsolidatedCheckpointCandidate,
     index_poland_checkpoints_farchive,
 )
-
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import io
 import json
 import tarfile
@@ -9,7 +7,6 @@ from lawvm.norway.index import NOAmendmentIndex, NOAmendmentIndexEntry
 from lawvm.norway.index import build_no_amendment_index, save_no_amendment_index
 from lawvm.norway.inventory import NOInventory, build_no_inventory, build_no_missing_base_report
 from lawvm.norway.sources import ingest_no_public_archives, open_no_archive
-
 
 _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">

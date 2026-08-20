@@ -6,8 +6,6 @@ anchors and unsupported payload shapes are typed findings and leave the input
 state unchanged for that operation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from dataclasses import replace
 
@@ -22,7 +20,6 @@ from lawvm.core.apply_seam import (
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
-
 
 POLAND_REPLAY_SCHEMA = "lawvm.poland.replay.v1"
 _INSERT_AFTER_REPEALED_ANCHOR_RULE_ID = "POLAND.REPLAY.INSERT_AFTER_REPEALED_ANCHOR"

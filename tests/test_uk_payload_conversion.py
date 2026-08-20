@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -10,7 +8,6 @@ from lawvm.uk_legislation.payload_conversion import (
     UK_PAYLOAD_MAPPING_RULE_ID,
     _to_mutable_node,
 )
-
 
 def test_uk_payload_conversion_preserves_kind_aliases() -> None:
     node = _to_mutable_node(

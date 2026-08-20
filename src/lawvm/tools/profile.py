@@ -47,15 +47,12 @@ Usage (via lawvm CLI):
     lawvm profile -j us title11:2016->2018 --as-of 2000-01-01 --top 20
     lawvm profile -j uk ukpga/1998/42 --as-of 2000-01-01 --top 20
 """
-from __future__ import annotations
-
 import argparse
 import cProfile
 import pstats
 import sys
 from io import StringIO
 from typing import Any, TextIO
-
 
 def _run_profiled_fi_replay(
     args: argparse.Namespace,

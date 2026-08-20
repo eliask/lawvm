@@ -1,14 +1,11 @@
 """Typed Polish payload construction for canonical replay operations."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.poland.amendment_ast import PLTargetKind, PLTargetRef, PLTextPayload
-
 
 POLAND_PAYLOAD_SCHEMA = "lawvm.poland.payloads.v1"
 

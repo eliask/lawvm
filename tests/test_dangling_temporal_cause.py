@@ -9,8 +9,6 @@ cause report's totality guard refuses a split that does not sum.
 One CORPUS-GATED witness test proves the range-aware matcher end-to-end on a real
 Finnish act with a known range repeal note. It skips when the corpus is absent.
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import cast
 
@@ -27,7 +25,6 @@ from lawvm.tools.dangling_references import (
 _FINLEX_CORPUS_AVAILABLE = (
     Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
 ).exists()
-
 
 # ---------------------------------------------------------------------------
 # parse_repeal_notes + spec coverage (pure)

@@ -40,13 +40,11 @@ on top of tree_ops invariants; this module cannot by itself decide whether
 a jurisdiction-local transition is legally applicable.
 """
 
-from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from typing import override
 
 import icontract
-
 
 class OccupancyAction(Enum):
     """Actions that cause occupancy transitions.

@@ -7,8 +7,6 @@ status or mints replay authority.  A later admission seam may consume a clean
 assessment after every selected branch has an independent date witness.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -20,7 +18,6 @@ from lawvm.japan.commencement import (
     JPTemporalBranch,
     temporal_branch_for_operation,
 )
-
 
 JAPAN_TEMPORAL_SCOPE_RULE_ID = "japan.commencement.scoped_applicability.v1"
 JPTemporalScopeStatus = Literal[

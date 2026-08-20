@@ -19,8 +19,6 @@ Authorities: Constitution §79(4) + HE 192/2024 (interpretive equality of the
 FI/SV Act texts); 1919 Constitution §22; Constitution §51; Statute Book Act
 2000/188 §§2, 11.
 """
-from __future__ import annotations
-
 import datetime as _dt
 
 from lawvm.core.expression_account import LanguageTag
@@ -42,7 +40,6 @@ _CURRENT_CONSTITUTION_FROM = _dt.date(2000, 3, 1)
 _FI = LanguageTag(value="fi")
 _SV = LanguageTag(value="sv")
 _FI_SV = frozenset({_FI, _SV})
-
 
 def _citation(
     authority_work_id: str,

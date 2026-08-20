@@ -1,7 +1,5 @@
 """Contract tests for the FI apply-side sibling-drop campaign."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +12,6 @@ from scripts.fi_apply_sibling_mutation_runner import (
     _PATCH_SIBLING_DROP,
     MutationSpecificationError,
 )
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _RUN_PATH = _ROOT / "tests/data/fi_apply_sibling_mutation_run_v1.json"

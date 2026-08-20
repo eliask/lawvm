@@ -104,8 +104,6 @@ as-is for cross-jurisdiction residual reporting. The gate's diff/baseline machin
 (``lawvm.core.ctsf_gate``) consumes the projected ``{window: {family: count}}`` set
 identically to FI/EE/UK/EU/NZ/SE/NO.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -119,7 +117,6 @@ from lawvm.core.agreement_residual import (
 from lawvm.core.ctsf_corpus_cache import memoize_default_corpus
 
 MANIFEST_SCHEMA = "lawvm.us_anchor_manifest.v1"
-
 
 # ---------------------------------------------------------------------------
 # The US verdict vocabulary + its projection onto the CTSF residual families.

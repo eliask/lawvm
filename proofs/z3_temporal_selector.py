@@ -6,8 +6,6 @@ Encodes the two selection strategies from lawvm.core.timeline:
 
 Proves four properties (P1-P4) about the two-rail selector.
 """
-from __future__ import annotations
-
 from z3 import (
     And,
     Consts,
@@ -20,7 +18,6 @@ from z3 import (
     Solver,
     unsat,
 )
-
 
 def _build_model():
     """Build Z3 sorts, functions, and axioms for temporal selection."""

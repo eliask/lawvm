@@ -10,8 +10,6 @@ from the operative plane (the firewall bites). The live-LOCUS end-to-end pack
 lives in the e2e harness, not here.
 """
 
-from __future__ import annotations
-
 import pytest
 from typing import Callable, cast
 
@@ -36,7 +34,6 @@ from lawvm.substrate.relation_edge import (
 CV = "us-oh-model-code:test"
 BASELINE = "us-local:cities:oh/portsmouth"
 SIBLING = "us-local:cities:oh/newlexington"
-
 
 # --- fixtures -------------------------------------------------------------- #
 # A baseline provision and a sibling that differ ONLY by the markdown header

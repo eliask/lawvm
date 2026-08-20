@@ -1,6 +1,4 @@
 """lawvm uk-effects -- list/search UK effects-feed rows for one statute."""
-from __future__ import annotations
-
 import hashlib
 import json
 import sys
@@ -41,7 +39,6 @@ _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 _DEFAULT_APPLICABILITY_MODE = "effective_date_plus_feed_applied"
 _DEFAULT_AFFECTING_SOURCE_CACHE_LIMIT = 8
 UK_CLAIM_TEMPLATE_RULE_IDS = _UK_CLAIM_TEMPLATE_RULE_IDS
-
 
 class _BoundedCacheLookup(NamedTuple):
     hit: bool

@@ -6,8 +6,6 @@ Required by spec:
   test_migration_one_shot_idempotent
   test_existing_v2_2_data_migrates_cleanly (marked slow)
 """
-from __future__ import annotations
-
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -44,7 +42,6 @@ from lawvm.core.provenance_graph_storage import GraphStore
 from lawvm.core.proof_surfaces import proof_surface_from_evidence_report
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
 from lawvm.substrate.canonical_json import CanonicalJsonError
-
 
 # ---------------------------------------------------------------------------
 # Helpers

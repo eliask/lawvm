@@ -12,8 +12,6 @@ Real corpus witness: SI 2000/1043 reg. 11(3) is substituted at 2005-07-16 by
 BOTH uksi/2005/894 and wsi/2005/1806 (a UK SI and a Welsh SI).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.cross_act_same_moment import (
@@ -50,7 +48,6 @@ from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
 _CONFLICT_RULE_ID = same_moment_conflict_finding_kind("uk")
 _TARGET = "reg. 11(3)"
 _DATE = "2005-07-16"
-
 
 def _effect(
     *,

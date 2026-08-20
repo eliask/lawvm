@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -15,7 +13,6 @@ from lawvm.new_zealand.commencement import (
 )
 from lawvm.new_zealand.operation_surface import build_operation_surface
 from lawvm.new_zealand.source_tree import parse_nz_source_document
-
 
 # A small act with three commencement (brought-into-force) history notes:
 #   * a determinate one (a live primary-body provision with an ISO date),

@@ -6,8 +6,6 @@ fix (sibling ``DOC_N`` ACT-body resolution), the truly-missing amender store, th
 and the corrigendum ``CORR``-body acquisition.
 """
 
-from __future__ import annotations
-
 from datetime import datetime, timezone
 from email.message import Message
 from pathlib import Path
@@ -25,7 +23,6 @@ from lawvm.eu.eu_acquire import (
 )
 
 FETCHED_AT = datetime(2026, 7, 6, 12, 0, 0, tzinfo=timezone.utc)
-
 
 def _http_404(url: str) -> HTTPError:
     """A properly-typed 404 (a missing sibling ``DOC_N`` index the probe expects)."""

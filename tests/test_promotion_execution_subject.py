@@ -11,8 +11,6 @@ representability across EVERY executable address lane; non-canonical rejection
 detection.
 """
 
-from __future__ import annotations
-
 import copy
 import dataclasses as dc
 import json
@@ -61,7 +59,6 @@ _UNREPRESENTABLE = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTAB
 _UNREPR_ADDR = ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
 _CLAIM_MISMATCH = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH
 _INTERNAL = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_INTERNAL_PROJECTION_INCONSISTENT
-
 
 def _hash(label: str) -> str:
     return canonical_json_hash({"fixture": label})

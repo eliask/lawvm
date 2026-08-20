@@ -1,6 +1,4 @@
 """Shared facade-backed compile report record projection for tool readers."""
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Sequence
 
@@ -9,7 +7,6 @@ from lawvm.core.compile_views import (
     projection_rows_from_findings,
     source_pathology_rows_from_findings,
 )
-
 
 def compile_summary_record_from_facade(
     *,

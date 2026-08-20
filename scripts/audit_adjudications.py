@@ -11,8 +11,6 @@ Usage:
     uv run python scripts/audit_adjudications.py --resume
 """
 
-from __future__ import annotations
-
 import argparse
 import csv
 import sys
@@ -36,7 +34,6 @@ __all__ = ["AdjRow", "FailureRow", "WorkerResult", "_compile_one", "compile_one_
 
 DEFAULT_CORPUS = str(LAWVM_DIR / ".tmp" / "diff_triage_corpus.txt")
 DEFAULT_OUTPUT = str(LAWVM_DIR / ".tmp" / "adjudication_audit.csv")
-
 
 def _load_corpus(path: str) -> list[str]:
     from lawvm.tools.corpus_io import load_statute_ids, resolve_line_list_source

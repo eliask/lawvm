@@ -6,8 +6,6 @@ surface used by compile-group elaboration. It is deliberately separate from
 depending on the replay driver.
 """
 
-from __future__ import annotations
-
 import copy
 import re
 from dataclasses import dataclass
@@ -34,7 +32,6 @@ from lawvm.finland.source_pathology import (
     SECTIONLESS_BODY_ROOT_PAYLOAD_ATTR,
 )
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
-
 
 _PAYLOAD_NORMALIZATION_RULE_ATTR = "lawvm_payload_normalization_rule"
 _UNLABELED_ADJACENT_SECTION_CONTINUATION_RULE_ID = (

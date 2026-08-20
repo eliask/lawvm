@@ -31,8 +31,6 @@ Usage:
     uv run python scripts/acquire_eu_consolidations.py --limit-per-base 5
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -63,7 +61,6 @@ _FROZEN_CORPUS_BASES: tuple[str, ...] = (
 _STORAGE_CLASS = "eu_consolidation_fmx4"
 _LANG = "eng"
 _FMT = "fmx4"
-
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)

@@ -43,8 +43,6 @@ document, the legal slice, both belief hashes, and the searched-for-and-absent
 declared cause.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -65,7 +63,6 @@ from lawvm.open_law.xml import parse_open_law_xml
 
 _COMAR_PREFIX = "us/md/exec/comar/"
 _MARYLAND_COMAR_DOC = "Code of Maryland Regulations"
-
 
 @dataclass(frozen=True)
 class DeclaredEditorialCause:

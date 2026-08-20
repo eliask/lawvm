@@ -20,8 +20,6 @@ small crafted USLM 1.0 document that exercises:
     amendment notes quote former-text sections by their original identifiers).
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -130,7 +128,6 @@ _SYNTHETIC_USLM = """<?xml version="1.0" encoding="UTF-8"?>
   </main>
 </uscDoc>
 """.encode("utf-8")
-
 
 @pytest.fixture(scope="module")
 def uslm_bytes() -> bytes:

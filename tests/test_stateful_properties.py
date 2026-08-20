@@ -9,8 +9,6 @@ Run:
     uv run pytest tests/test_stateful_properties.py -v
 """
 
-from __future__ import annotations
-
 import string
 from itertools import pairwise
 from typing import List, Optional, Set
@@ -39,7 +37,6 @@ from lawvm.core.tree_ops import (
 from lawvm.core.timeline import select_active_version_ex
 from lawvm.core.phase_result import PhaseResult, PhaseBuilder
 from lawvm.core.observation_registry import finding_codes_by_role
-
 
 # ============================================================================
 # Shared strategies

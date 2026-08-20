@@ -3,8 +3,6 @@
 Run:
     uv run pytest tests/test_phase_result_helpers.py -v
 """
-from __future__ import annotations
-
 import pytest
 from typing import Any, cast
 
@@ -20,7 +18,6 @@ from lawvm.core.phase_result import Finding, PhaseBuilder, PhaseResult
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.temporal import ActivationRule
 from lawvm.core.provenance import MigrationEvent
-
 
 def _obs(kind: str, stage: str = "test_stage") -> Finding:
     return Finding(

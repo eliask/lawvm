@@ -26,8 +26,6 @@ Multiple-Choices blob recognizer and the same Atom-entry parse the live feed
 loader uses, so it cannot disagree with acquisition about what a blob *is*.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -55,7 +53,6 @@ _HTTP_404_BANNER_PREFIXES = (
     "http 404",
     "404 not found",
 )
-
 
 class UKEffectFeedState(StrEnum):
     """Typed acquisition-frontier state of a statute's effect feed.

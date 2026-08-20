@@ -26,8 +26,6 @@ via ``locate_span``. Spans are token-aligned (re-baselined vs. the prior
 char-regex spans); the lens stays a thin adapter. The whole-frame span anchors
 the node; the subject span travels in the payload.
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -48,7 +46,6 @@ from lawvm.finland.references.delegation import (
 )
 
 _LENS_ID = "fi.delegation.v0"
-
 
 def _span_ref(unit_source_unit_id: str, unit_source_hash: str, unit_work_id: str,
               unit_address: str | None, raw_text: str, span: SourceSpan) -> SourceSpanRef:

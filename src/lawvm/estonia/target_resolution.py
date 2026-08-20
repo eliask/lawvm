@@ -4,8 +4,6 @@ This module is the first mechanical extraction from the old target-resolution
 cluster in ``grafter.py``. It currently hosts the strict/title matching helpers
 that feed the registry-backed target gates.
 """
-from __future__ import annotations
-
 import copy
 import re
 from dataclasses import dataclass, replace
@@ -71,7 +69,6 @@ _EE_NESTED_DIRECT_TARGET_LAW_CLAUSE_RULE = "ee_nested_direct_target_law_clause"
 _EE_NESTED_DIRECT_TARGET_HEADER_CARRY_RULE = "ee_nested_direct_target_law_clause_header_carry"
 _OP_TEXT_RULE_PREFIX = "\x1eLAWVM_RULE:"
 _OP_TEXT_RULE_SUFFIX = "\x1f"
-
 
 def _record_ee_parse_rejection(
     adjudications_out: list[CompileAdjudication] | None,

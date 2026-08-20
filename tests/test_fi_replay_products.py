@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import copy
 import datetime as dt
 from contextlib import redirect_stdout
@@ -102,7 +100,6 @@ from lawvm.tools.inspect_amendment import build_amendment_bundle
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
-
 
 def test_fi_label_norm_fast_path_keeps_trailing_decoration_contract() -> None:
     from lawvm.finland.replay_products import fi_label_norm

@@ -12,8 +12,6 @@ body to match the consolidation: it CLASSIFIES each per-article divergence and
 returns it as evidence. The caller decides; the kernel does not fit-to-oracle.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -29,7 +27,6 @@ DivergenceKind = Literal[
     "present_in_replay_absent_in_oracle",
     "present_in_oracle_absent_in_replay",
 ]
-
 
 @dataclass(frozen=True, slots=True)
 class ArticleDivergence:

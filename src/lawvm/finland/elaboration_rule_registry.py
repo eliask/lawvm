@@ -1,12 +1,9 @@
 """Registry of named Finland elaboration / uncovered recovery rules."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
 OwnerPhase = Literal["elaboration", "uncovered_recovery", "payload_normalize", "apply", "process"]
-
 
 @dataclass(frozen=True, slots=True)
 class ElaborationRuleSpec:

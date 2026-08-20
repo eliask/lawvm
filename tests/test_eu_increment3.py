@@ -20,8 +20,6 @@ diagnostic; every applied op lands or is a typed RejectedItem; every compared
 article is owned by exactly one corpus divergence class (denominator == sum).
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -53,7 +51,6 @@ _ITEM = IRNodeKind.ITEM
 _PARAG = IRNodeKind.PARAGRAPH
 _ANNEX = IRNodeKind.ANNEX
 _P = IRNodeKind.P
-
 
 # --------------------------------------------------------------------------- #
 # Goal 1 — the harder sub-article shapes now PARSE (parse → lower)             #

@@ -1,7 +1,5 @@
 """Source-normalization Finland rulebook family."""
 
-from __future__ import annotations
-
 from lawvm.finland.rulebook.atoms import SourceAtom
 from lawvm.finland.rulebook.common import (
     AuthorityTier,
@@ -14,7 +12,6 @@ from lawvm.finland.rulebook.common import (
 )
 from lawvm.finland.rulebook.families import SourceRule
 from lawvm.finland.rulebook.registries import EmitId
-
 
 SOURCE_OMIT_EDITORIAL_KUMOTTU_BANNER = SourceRule(
     header=RuleHeader(

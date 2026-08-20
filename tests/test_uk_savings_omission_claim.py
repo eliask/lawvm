@@ -9,8 +9,6 @@ Covers (per AGENTS.md §15):
     and withholds (no finding, no text op) when unvalidated
   - registry registration (proof semantic + candidate template + cataloged rules)
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -46,7 +44,6 @@ _SAVING_SNIPPET = (
 _SOURCE = (
     'In section 5(2) omit the words "and the registrar", ' + _SAVING_SNIPPET + "."
 )
-
 
 def _claim(**overrides: Any) -> SavingsScopedOmissionClaim:
     base = SavingsScopedOmissionClaim(

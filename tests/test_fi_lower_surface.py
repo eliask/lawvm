@@ -6,8 +6,6 @@ Validates that:
    matching what the current parser produces
 """
 
-from __future__ import annotations
-
 import pytest
 from typing import Any, cast
 
@@ -29,7 +27,6 @@ from lawvm.finland.johtolause.surface_model import (
     VerbKind,
 )
 from lawvm.finland.johtolause.types import ParsedOp
-
 
 # ---------------------------------------------------------------------------
 # Helpers

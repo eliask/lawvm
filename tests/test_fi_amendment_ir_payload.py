@@ -17,8 +17,6 @@ plus the two body-extraction helpers (XML inventory + PDF reading-text segmenter
 and the end-to-end wiring through ``compare_statute`` (XML bytes monkeypatched,
 PDF text injected).
 """
-from __future__ import annotations
-
 from lawvm.tools import fi_amendment_ir_compare as mod
 from lawvm.tools.fi_amendment_ir_compare import (
     CompareResult,
@@ -52,7 +50,6 @@ _XML_BODY = (
     "<section><num>2 a §</num><content><p>Uusi kaksi a teksti.</p></content></section>"
     "</body></act></akomaNtoso>"
 ).encode("utf-8")
-
 
 # --------------------------------------------------------------------------- #
 # (a) inert-encoding differences fold away — no payload_mismatch              #

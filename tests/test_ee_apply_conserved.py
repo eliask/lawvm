@@ -6,8 +6,6 @@ partition of the bare :func:`apply_ee_ops` behaviour, and that the returned
 statute IS the bare variant's replayed statute (the conserved wrapper adds the
 receipt; it does not change replay semantics).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.filter_result import FilterResult, RejectedItem
@@ -23,7 +21,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.estonia.fetch import AmendmentRef
 from lawvm.estonia.grafter import apply_ee_ops, apply_ee_ops_conserved, EEApplyResult
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 def _statute_with_section(label: str = "5", text: str = "Original text") -> IRStatute:
     return IRStatute(

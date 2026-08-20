@@ -42,8 +42,6 @@ a verdict. Every non-applied operation is a typed, visible skip residual: replay
 ops + typed skips = the full op census.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from dataclasses import dataclass, field
@@ -229,7 +227,6 @@ _SKIP_RULE_ID: dict[str, str] = {
         "nz_chain_replay_insert_def_term_or_suffix_collision_recognized"
     ),
 }
-
 
 @dataclass(frozen=True)
 class NZChainSkip:

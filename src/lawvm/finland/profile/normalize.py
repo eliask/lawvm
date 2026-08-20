@@ -34,8 +34,6 @@ Usage::
     subsection_children = apply_subsection_post_rules(sub_children, obs)
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -57,7 +55,6 @@ from lawvm.xml_ingest import (
     _paragraph_is_content_only,
     _split_trailing_content_only_paragraphs_into_subsections as _split_trailing_base,
 )
-
 
 # ---------------------------------------------------------------------------
 # Rule descriptor

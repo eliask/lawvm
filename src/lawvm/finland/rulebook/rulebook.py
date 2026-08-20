@@ -1,7 +1,5 @@
 """Frozen Finland rulebook scaffold data."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.finland.rulebook.clause_rules import (
@@ -55,7 +53,6 @@ from lawvm.finland.rulebook.temporal_rules import (
     TEMPORAL_PHASED_ACTIVATION,
     TEMPORAL_VALIAIKAISESTI_IMMEDIATE_CLUSTER,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class FinlandRulebook:

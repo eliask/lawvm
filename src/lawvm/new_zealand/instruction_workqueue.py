@@ -5,8 +5,6 @@ without emitting canonical effects, replaying candidates, or claiming oracle
 agreement.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections import Counter
@@ -43,7 +41,6 @@ from lawvm.new_zealand.text_comparison import (
     normalized_nz_inline_occurrence_count,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 class NZWorkQueueStatus(StrEnum):
     """Closed queue disposition for an NZ instruction-workqueue row.

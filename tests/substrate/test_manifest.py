@@ -4,14 +4,11 @@
 ``to_canonical_dict`` is deterministic and round-trips through the wrapper.
 """
 
-from __future__ import annotations
-
 import dataclasses
 
 from lawvm.substrate.canonical_json import semantic_hash, unwrap_and_verify, wrap_row
 from lawvm.substrate.manifest import PackLayer, PackManifest, PackProvenance
 from lawvm.substrate.roots import leaf_hash
-
 
 def _layer() -> PackLayer:
     return PackLayer(

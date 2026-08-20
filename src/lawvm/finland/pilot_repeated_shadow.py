@@ -17,8 +17,6 @@ closed transition vocabulary.  Stop if either step needs a generic runner
 registry or a second replay compiler.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -213,7 +211,6 @@ FI_PILOT_APPLY_CODE_REF = ArtifactRef(
         },
     ),
 )
-
 
 _EXPECTED_TOP_LEVEL_KEYS = frozenset(
     {

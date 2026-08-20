@@ -5,8 +5,6 @@ compiler: cache records are complete ``StageArtifact`` values, and every
 would-be hit still runs the reference builder and complete comparator.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -26,7 +24,6 @@ from lawvm.core.stage_artifact_store import (
     StageRuntime,
     StageSpec,
 )
-
 
 def _manifest(*, revision: str = "tree-1") -> PerformanceRunManifest:
     return PerformanceRunManifest(

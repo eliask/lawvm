@@ -40,8 +40,6 @@ justified (no op left ``None`` had a unique-byte-run body inside its clause), (d
 the reachable fraction is a real, non-trivial majority, and (e) on a synthetic
 artifact where a clause body IS a contiguous run the post-pass mints a TRUE anchor.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -73,7 +71,6 @@ from lawvm.us_federal.sources import (
 
 # Pinned Public Laws for the retained US source-anchor witness slice.
 _SAMPLE_LOCATORS = [plaw_locator(108, 126), plaw_locator(108, 121), plaw_locator(108, 128)]
-
 
 def _us_archive_path() -> Path | None:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")

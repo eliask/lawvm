@@ -24,8 +24,6 @@ The EV-05 resolver is OBSERVE-only: its witness routes to
 ``AppliedOp.observations``, never production ``findings`` — so SE's materialized
 statute + adjudications stay byte-identical. SE is NOT flipped to block.
 """
-from __future__ import annotations
-
 from lawvm.core.apply_seam import (
     REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE,
     AppliedOp,
@@ -48,7 +46,6 @@ from lawvm.sweden.grafter import (
     _se_execution_authorization,
     apply_se_ops,
 )
-
 
 # ── shared fixtures (mirror the SE production op + statute shape) ──────────────
 

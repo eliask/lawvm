@@ -17,8 +17,6 @@ classifies, it does not block.
 The classifier is total: every ``UKCommencementMetadata`` maps to exactly one
 ``UKSICommencementAuditState``.
 """
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, assert_never
@@ -95,7 +93,6 @@ REASON_PROSPECTIVE_AFFECTING_PROVISION_UNRESOLVED = (
 )
 REASON_SOURCE_XML_UNAVAILABLE = "source_xml_unavailable"
 REASON_SOURCE_XML_PARSE_ERROR = "source_xml_parse_error"
-
 
 @dataclass(frozen=True)
 class UKSICommencementAuditState:

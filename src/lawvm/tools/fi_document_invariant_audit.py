@@ -7,8 +7,6 @@ corpus and LawVM's parser; they never authorize a repair or silently choose a
 language as canonical.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from collections.abc import Callable, Sequence
@@ -24,7 +22,6 @@ from lawvm.api.profiles import adapter_for
 from lawvm.api.service import SourceDocumentReader, _flat_rows
 from lawvm.corpus_store import CorpusStore, get_corpus_store
 from lawvm.core.ir import IRNode
-
 
 @dataclass(frozen=True, slots=True)
 class FiDocumentInvariantSummary:

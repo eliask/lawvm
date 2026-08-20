@@ -18,8 +18,6 @@ No network. Two layers:
    with the SBRA June 21, 2024 sunset cited.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -32,7 +30,6 @@ from lawvm.us_federal.sunset import (
     US_SUNSET_REVERSION_RULE_ID,
     classify_sunset_reversion,
 )
-
 
 def _section(
     section: str,

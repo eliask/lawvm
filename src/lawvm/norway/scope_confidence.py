@@ -24,8 +24,6 @@ rather than the rich Finland-local ``ScopeResolutionSource`` /
 ``ScopeResolutionConfidence`` enum pair.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceProtocol
@@ -37,7 +35,6 @@ from lawvm.core.target_resolution import (
     SCOPE_CONFIDENCE_INFERRED_FROM_LIVE_UNIQUE,
     SCOPE_CONFIDENCE_INFERRED_FROM_PAYLOAD,
 )
-
 
 # Closed §2.2 ladder vocabulary (AGENTS.md §2.2 "track how it was obtained").
 # Reuses the canonical constants from ``lawvm.core.target_resolution`` so a

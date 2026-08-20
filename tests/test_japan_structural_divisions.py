@@ -1,7 +1,5 @@
 """Structural division references remain typed through Japan replay."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.japan.amendment_parser import (
@@ -19,7 +17,6 @@ from lawvm.japan.target_resolution import JPQuoteResolution
 from lawvm.japan.models import JPRevisionRecord
 from lawvm.japan.replay import replay_japanese_operation, replay_japanese_operation_group
 from lawvm.japan.target_resolution import resolve_japanese_structural_target
-
 
 def _revision() -> JPRevisionRecord:
     return JPRevisionRecord.from_payload(

@@ -22,8 +22,6 @@ Migration steps
 
 AGENTS.md §1.10: no broad try/except in non-test code.
 """
-from __future__ import annotations
-
 import json
 from datetime import date, datetime, UTC
 from pathlib import Path
@@ -43,7 +41,6 @@ from lawvm.core.provenance_graph import (
     _sha256,
 )
 from lawvm.core.provenance_graph_storage import GraphStore
-
 
 _DEFAULT_DATA_DIR = "data"
 _V2_MANUAL_CLAIMS_SUBDIR = "manual_claims"

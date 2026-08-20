@@ -4,8 +4,6 @@
 This is a manual review aid only. It does not authorize replay and does not
 claim the official consolidation is wrong.
 """
-from __future__ import annotations
-
 import argparse
 import json
 from dataclasses import asdict, dataclass
@@ -25,7 +23,6 @@ from lawvm.core.evidence_surface_report import (
     freeze_evidence_surface_detail,
 )
 from lawvm.roman import arabic_to_roman
-
 
 _LEG_BASE = "https://www.legislation.gov.uk"
 _DEFAULT_ARCHIVE = Path("data/uk_legislation.farchive")

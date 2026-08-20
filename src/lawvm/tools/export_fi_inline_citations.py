@@ -17,14 +17,11 @@ Called from export_parquet:
     export_fi_inline_citations(corpus, data_dir=..., use_parquet=True,
                                he_farchive_path=..., limit=...)
 """
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 from typing import Any
 
 from lawvm.core.inline_citation import inline_citation_to_row
-
 
 def _load_corpus_store() -> Any:
     """Load the Finland consolidated corpus store for statute XML acquisition."""

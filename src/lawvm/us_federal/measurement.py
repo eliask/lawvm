@@ -16,8 +16,6 @@ current dry-run emitted, with unresolved source-span identity retained as a
 typed status instead of being silently assigned a row ordinal.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -46,7 +44,6 @@ from lawvm.us_federal.bench import (
 from lawvm.us_federal.evidence_pack import USEvidencePackReport
 from lawvm.us_federal.source_account import USOfficialManifestationLadder
 from lawvm.us_federal.sources import UsArchiveReader, open_us_federal_farchive
-
 
 MEASUREMENT_SCHEMA = "us_federal.measurement.v1"
 MEASUREMENT_PARITY_RULE_ID = "us_measurement_compact_full_parity"

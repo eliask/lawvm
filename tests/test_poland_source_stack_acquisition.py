@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 from threading import Lock
@@ -19,7 +17,6 @@ from lawvm.poland.source_stack_acquisition import (
     PLSourceStackAcquisitionConfig,
     PLSourceStackObservationStatus,
 )
-
 
 class _MemoryArchive:
     def __init__(self) -> None:

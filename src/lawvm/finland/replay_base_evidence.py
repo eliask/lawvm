@@ -1,6 +1,4 @@
 """Seed replay-run evidence streams from base-statute witnesses."""
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Protocol, cast
 from collections.abc import Iterable, Mapping
@@ -9,7 +7,6 @@ from lawvm.finland.replay_findings import xml_ingest_observation_finding
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
 from lawvm.finland.source_normalize import source_normalization_fact_finding_kind
 from lawvm.core.semantic_types import SourceNormalizationFact
-
 
 class _ReplayBaseObservation(Protocol):
     """Typed shape for an elaboration observation carried by a base context."""

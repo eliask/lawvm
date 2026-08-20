@@ -11,12 +11,9 @@ Covers:
   8. Empty inputs -> trivial unique
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
-
 
 def solve_slot_assignment(*args, **kwargs):
     """Load the optional CP-SAT pilot only when a solver test executes."""

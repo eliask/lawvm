@@ -1,8 +1,5 @@
-from __future__ import annotations
-
 import json
 from argparse import Namespace
-
 
 from lawvm.tools.no_source_excerpt import main as no_source_excerpt_main
 

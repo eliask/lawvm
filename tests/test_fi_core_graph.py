@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import Any, Mapping, cast
 
 import pytest
@@ -11,7 +10,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.references.cross_refs import CrossRefEdge
 from lawvm.finland.delegation import DelegationEdge
-
 
 def test_silent_breakage_returns_none_for_ambiguous_same_label_sections() -> None:
     ch1_addr = LegalAddress(path=(("chapter", "1"), ("section", "5")))

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -21,7 +19,6 @@ from lawvm.tools.fi_creation_witness_census import (
     build_fi_creation_witness_census,
 )
 from tests.corpus_pin_helpers import replay_xml_for_test
-
 
 @pytest.fixture(scope="module")
 def insert_occurrences() -> tuple[FiPromotionApplyOccurrence, ...]:

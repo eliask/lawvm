@@ -51,8 +51,6 @@ genuinely exists — and that depth degradation is recorded honestly (the edge
 stays ``resolved`` to a real node, never inventing a phantom alakohta node).
 """
 
-from __future__ import annotations
-
 import datetime as _dt
 import json
 import re
@@ -148,7 +146,6 @@ _KIND_PARAG = "paragraph"
 # the opaque work-level cite, ``celex:<CELEX>/<article>[/<kohta>][/k<alakohta>]``
 # for an article-windowed cite (``ProvisionRef.serialized()`` form).
 _FI_CELEX_TARGET = re.compile(r"^celex:(?P<celex>[0-9][0-9A-Za-z]+)(?P<rest>/.*)?$")
-
 
 # --------------------------------------------------------------------------- #
 # STEP 0/1 — consolidated Formex structural parse                              #

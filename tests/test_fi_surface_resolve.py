@@ -15,8 +15,6 @@ Covers:
 10. Empty clause round-trip
 """
 
-from __future__ import annotations
-
 import pytest
 from typing import Any, cast
 
@@ -61,7 +59,6 @@ from lawvm.finland.johtolause.surface_resolve import (
     _ResolverCtx,
     resolve_surface_clause,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

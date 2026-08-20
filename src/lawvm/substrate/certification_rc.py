@@ -20,8 +20,6 @@ Deletion trigger: ratified heterogeneous residual/disposition carriers replace
 these private rows; only independent regression fixtures remain.
 """
 
-from __future__ import annotations
-
 import enum
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -68,7 +66,6 @@ class ResidualEffectRC0(enum.Enum):
     PERMITS = "permits"
     QUALIFIES = "qualifies"
     BLOCKS = "blocks"
-
 
 class ResidualVerificationStatusRC0(enum.Enum):
     VERIFIED_BLOCKED = "VERIFIED_BLOCKED"

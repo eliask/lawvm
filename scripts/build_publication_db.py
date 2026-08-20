@@ -16,8 +16,6 @@ Run from LawVM/ dir:
     uv run python scripts/build_publication_db.py [--cache-dir .tmp/evidence_bundle_cache/] [--output .tmp/finlex_errors_publication.db]
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import json
@@ -50,7 +48,6 @@ from lawvm.tools.editorial_hygiene import (
 )
 from lawvm.tools._section_debug import resolve_section_key, score_text_pair
 from lawvm.tools.section_keys import section_key_sort_text
-
 
 # ---------------------------------------------------------------------------
 # Schema

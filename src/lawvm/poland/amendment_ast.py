@@ -6,14 +6,11 @@ explicit residual for everything it did not prove.  Lowering is a separate
 phase; a parser result never authorizes a tree mutation by itself.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core.scope_confidence import ScopeConfidence
 from lawvm.poland.drafting_rules import PLDraftingPolicyId
-
 
 POLAND_AMENDMENT_AST_SCHEMA = "lawvm.poland.amendment_ast.v1"
 
@@ -92,7 +89,7 @@ class PLTargetRef:
 
     kind: PLTargetKind
     label: str
-    parent: "PLTargetRef" | None = None
+    parent: PLTargetRef | None = None
     source_text: str = ""
 
     def __post_init__(self) -> None:

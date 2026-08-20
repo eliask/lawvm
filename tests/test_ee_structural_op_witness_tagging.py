@@ -15,8 +15,6 @@ stream (no archive):
     identical, only ``witness_rule_id`` is populated;
   - META / RENUMBER ops are left unattributed (conservative).
 """
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
@@ -25,7 +23,6 @@ from lawvm.estonia.peg import (
     _attribute_generic_structural_ops,
     extract_ee_ops,
 )
-
 
 def _attributed_ops(text: str) -> list[LegalOperation]:
     raw = extract_ee_ops(text, OperationSource(statute_id="ee/test", raw_text=text))

@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.statute import ReplayState
-
 
 def _sec(label: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label)

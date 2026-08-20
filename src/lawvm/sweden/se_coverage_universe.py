@@ -30,8 +30,6 @@ Maps pro-note §6 UniverseSpec; the projection-plane shape it commits over is
 ``aggregate_se_official_coverage``'s return dict.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -49,7 +47,6 @@ _DOMAIN_SE_COVERAGE_UNIVERSE = "se_coverage_scan_universe"
 _SE_COVERAGE_VALID_OUTCOMES = frozenset(
     {"replay_ok", "older_base_required", "error"}
 )
-
 
 def se_coverage_universe_entry(
     amending_sfs_id: str,

@@ -7,8 +7,6 @@ affected-set match, determinism, parser wiring and the ``main`` evidence-emit
 path. A corpus-gated test covers the real archive when the canonical finlex
 farchive is linked.
 """
-from __future__ import annotations
-
 import json
 import re
 from argparse import Namespace
@@ -17,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_snapshot_events as fpse
-
 
 class _FakeArchive:
     def __init__(self, store: dict[str, bytes]):

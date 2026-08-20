@@ -32,8 +32,6 @@ The vision backend is assumed present (localhost:8080); if it is unreachable the
 harness FAILS LOUD (``ParseBackendUnavailable``) — there is no deterministic
 fallback, consistent with the parsed_store discipline.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -48,7 +46,6 @@ from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNode
 from lawvm.ingest.page_elements import dehyphenate
 
 _GOV_FARCHIVE = "data/fi_government_proposal.farchive"
-
 
 # --------------------------------------------------------------------------- #
 # Full-doc text extraction (both witnesses)                                    #

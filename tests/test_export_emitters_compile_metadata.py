@@ -7,13 +7,10 @@ Covers:
   11. real-corpus regression: build CompileMetadata from synthetic graph + profile,
       emit fi_refs parquet, verify metadata round-trips
 """
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Helpers

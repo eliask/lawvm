@@ -6,8 +6,6 @@ Polish commencement parser together with the candidate metadata value so a
 later timeline phase can make an explicit, source-backed admission.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import cast
@@ -20,7 +18,6 @@ from lawvm.poland.commencement import (
     resolve_publication_relative_date,
 )
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_TEMPORAL_EVIDENCE_SCHEMA = "lawvm.poland.temporal_evidence.v1"
 

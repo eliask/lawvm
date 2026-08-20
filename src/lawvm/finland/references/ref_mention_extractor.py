@@ -42,8 +42,6 @@ Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
 Source: Finlex Akoma Ntoso consolidated XML in the corpus store.
 Promotion from: ``lawvm.finland.cross_refs`` (CrossRefEdge, CrossRefDiagnostic).
 """
-from __future__ import annotations
-
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -244,7 +242,6 @@ def _head_alt(
     if not forms:  # pragma: no cover - reference_v1 always emits these heads
         raise AssertionError(f"M1 generated no surfaces for statute head {lemma!r}")
     return "|".join(sorted(forms, key=lambda s: (-len(s), s)))
-
 
 # Curated (case, number) sets — exactly the cases each arm historically matched.
 _LAKI_CASES = (

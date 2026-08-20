@@ -7,8 +7,6 @@ engineering question "what did the parser own versus retain as residual for
 this manifestation?"; it is not a legal-family certification.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from typing import ClassVar, Literal
@@ -23,7 +21,6 @@ __all__ = [
     "JAPAN_FAMILY_QUALIFICATION_RULE_ID",
     "build_japan_family_qualification_matrix",
 ]
-
 
 JAPAN_FAMILY_QUALIFICATION_RULE_ID = "japan.parser.family_qualification.v1"
 JPFamilyQualificationStatus = Literal[

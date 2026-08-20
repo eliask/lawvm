@@ -1,7 +1,5 @@
 """UK replay applicability predicates."""
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import Any
 
@@ -24,7 +22,6 @@ from lawvm.uk_legislation.lowering_records import (
     _append_uk_effect_lowering_observation,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 UK_EFFECT_NONSTRUCTURAL_SUBSTITUTED_SERIES_ALL_INSERTS_ADMITTED_RULE_ID = (
     "uk_effect_nonstructural_substituted_series_all_inserts_admitted"

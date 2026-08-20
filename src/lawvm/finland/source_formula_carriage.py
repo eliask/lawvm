@@ -5,8 +5,6 @@ source shape.  The result carries the existing source-formula account without
 adding a second source/effect owner, a member relation, or replay authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Literal
 from lawvm.core.provenance import SourceAnchor
@@ -39,7 +37,6 @@ from lawvm.finland.source_revision_physical_occurrence import (
 )
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.substrate.source import LogicalKind, SourceRole
-
 
 FINLAND_SOURCE_FORMULA_AFFECTING_WORK_ID = "2026/87"
 FINLAND_SOURCE_FORMULA_AFFECTED_WORK_ID = "2023/127"

@@ -46,8 +46,6 @@ codes, so they are not registered in ``FINDING_REGISTRY`` (consistent with the
 existing meta-gates in the companion harness).
 """
 
-from __future__ import annotations
-
 import pathlib
 import re
 from typing import Dict
@@ -59,7 +57,6 @@ from lawvm.core.observation_registry import FINDING_REGISTRY
 # Importing it (rather than re-deriving) guarantees the matrix walks exactly the
 # same tables the per-drill gates enforce — there is no second, drifting copy.
 import tests.test_fi_guard_liveness as harness
-
 
 # ---------------------------------------------------------------------------
 # Matrix column helpers (reuse harness logic; no second copy of the tables)

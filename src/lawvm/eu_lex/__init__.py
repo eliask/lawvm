@@ -19,8 +19,6 @@ boundary. The natural long-term home, once ingestion is real, is
 keeping it beside the existing on-demand Cellar/IR EU frontend in
 ``src/lawvm/eu/``. That fold is a follow-up, not part of this scaffold.
 """
-from __future__ import annotations
-
 from lawvm.eu_lex.bundle import (
     EuActDocument,
     build_eu_surface_bundle,

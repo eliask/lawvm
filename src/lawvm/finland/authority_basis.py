@@ -9,10 +9,6 @@ This is a neutral leaf module (stdlib only): both the legacy top-level
 without either depending on the other, removing the previous
 ``references`` → legacy-``delegation`` backreach.
 """
-from __future__ import annotations
-
-
-
 def _classify_authority_kind(name_word: str) -> str:
     """Classify a ``nojalla`` authority-basis from the act-name word before its id.
 
@@ -52,7 +48,6 @@ def _classify_authority_kind(name_word: str) -> str:
     ):
         return 'act'
     return ''
-
 
 def _normalize_year(year_str: str, citing_year: int | None = None) -> str:
     """Normalize a 2-digit year string to 4-digit (e.g. '86' → '1986', '04' → '2004').

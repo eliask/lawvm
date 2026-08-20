@@ -34,8 +34,6 @@ Two subcommands:
                                                report regressions / fixes / drift
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import sys
@@ -44,7 +42,6 @@ from dataclasses import dataclass, asdict
 from collections.abc import Sequence
 
 _AMENDMENT_VERB_PREFIXES = ("muute", "kumot", "lisät", "siirre", "korva")
-
 
 def _archive_path() -> str:
     import os

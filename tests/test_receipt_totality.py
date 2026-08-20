@@ -32,8 +32,6 @@ one observation — and separately pins the seam's content-identical no-op
 normalization. It does not depend on any frontend's transient receipt count
 (EE, which a sibling lane is concurrently making emit receipts, would change).
 """
-from __future__ import annotations
-
 import lawvm.core.apply_seam as apply_seam_module
 from typing import Any, cast
 
@@ -64,7 +62,6 @@ from lawvm.core.receipt_totality import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.write_receipt import WriteReceipt
-
 
 # ── A small tree materializer + op corpus shared across the cases ─────────────
 

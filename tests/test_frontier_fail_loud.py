@@ -1,13 +1,10 @@
 """Fail-loud ownership tests for the Finland frontier report."""
 
-from __future__ import annotations
-
 import sqlite3
 
 import pytest
 
 from lawvm.tools import frontier
-
 
 def test_oracle_cache_failure_is_typed(monkeypatch, tmp_path) -> None:
     def _raise(*_args, **_kwargs):

@@ -21,12 +21,9 @@ Run:
     cd LawVM && uv run pytest tests/test_fi_conformance.py tests/test_fi_peg_curated.py tests/test_fi_grafter_fallback.py -q
 """
 
-from __future__ import annotations
-
 from types import SimpleNamespace
 from pathlib import Path
 from typing import Any, cast
-
 
 from lawvm.core.clause_ast import (
     ClauseAST,

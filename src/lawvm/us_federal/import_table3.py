@@ -32,8 +32,6 @@ Runnable without the global CLI::
         --table /tmp/us_olrc/stage_tables/usctable1.htm
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 import sys
@@ -64,7 +62,6 @@ _TABLE_HTM_RE = re.compile(r"^usctable(?P<n>[1-6])\.htm$", re.IGNORECASE)
 # address build (``resolve`` / ``usc_address``) instead of flowing to the typed
 # uncodified/holdout path.
 _USC_TITLE_RE = re.compile(r"^\d{1,2}$")
-
 
 @dataclass(frozen=True, slots=True)
 class Table3Record:

@@ -56,8 +56,6 @@ attempted/failed population accounting rather than turning a rate into replay
 authority. Corpus selection and reporting are not owned here.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import Any
 
@@ -73,7 +71,6 @@ PROVENANCE_SOURCE_ANCHOR_MISSING = "PROVENANCE.SOURCE_ANCHOR_MISSING"
 _PROVENANCE_AUDIT_STAGE = "provenance-totality"
 _PROVENANCE_AUDIT_OWNER = "provenance_totality_audit"
 _PROVENANCE_AUDIT_REASON = "op_carries_no_typed_source_anchor"
-
 
 def _format_address(address: LegalAddress | None) -> str:
     if address is None:

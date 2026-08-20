@@ -17,13 +17,10 @@ The tests are intentionally narrow: they check the ``label`` and
 false positives from dunder attributes that are legitimate Python
 (``__init__``, ``__module__``, etc.).
 """
-from __future__ import annotations
-
 import json
 
 from lawvm.core.phase_result import Finding
 from lawvm.semantic.model import SemanticStructureNode
-
 
 # ---------------------------------------------------------------------------
 # Marker set — these strings are the ones that must NOT leak

@@ -1,7 +1,5 @@
 """Canonical-operation and target-resolution gates for the Polish frontend."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -27,7 +25,6 @@ from lawvm.poland.target_resolution import (
     poland_target_address,
     resolve_poland_target,
 )
-
 
 def _replace_result():
     return parse_poland_amendment_clause(

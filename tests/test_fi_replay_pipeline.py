@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -51,7 +49,6 @@ from lawvm.finland.vts import (
     VtsSourceDiagnostic,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 def _corpus_stub() -> CorpusStore:
     return cast(CorpusStore, object())

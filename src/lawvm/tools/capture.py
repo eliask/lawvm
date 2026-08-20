@@ -5,8 +5,6 @@ grouped by amendment source. This is intended as a first-step measurement tool
 for decomposed-pipeline work: it captures what was extracted/compiled/applied
 per amendment without refactoring the replay engine yet.
 """
-from __future__ import annotations
-
 import io
 import json
 import sys
@@ -33,7 +31,6 @@ from lawvm.tools.capture_models import (
     CaptureSourceCompletenessView,
     CaptureSourcePathologyView,
 )
-
 
 def _collapse_ws(text: str) -> str:
     return " ".join((text or "").replace("\xa0", " ").split())

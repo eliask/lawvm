@@ -1,6 +1,4 @@
 'Contract tests for the jurisdiction-agnostic ``Disposition`` substrate.\n\nSubstrate-pure — imports stdlib only.\n'
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.source_document.disposition import (
@@ -13,7 +11,6 @@ from lawvm.core.source_document.disposition import (
     prose_inert_equivalence,
     reference_equivalent_under_parser,
 )
-
 
 def _exact() -> ReferenceExact:
     return ReferenceExact(reference_id="fi/2020/1/§3", equivalence_id="eq:x")

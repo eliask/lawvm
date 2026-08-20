@@ -16,8 +16,6 @@ the upstream documentation reviewed for this frontend publishes no rate-limit
 contract, so the defaults are intentionally conservative and configurable.
 """
 
-from __future__ import annotations
-
 import threading
 import time
 import urllib.error
@@ -60,7 +58,6 @@ from lawvm.poland.source_manifestations import (
 from lawvm.poland.sources import PolandActMetadata, PolandMetadataParseError, parse_poland_act_metadata_bytes
 from lawvm.poland.storage import poland_storage_class
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_DEFAULT_ARCHIVE = Path(__file__).resolve().parents[3] / "data" / "poland.farchive"
 POLAND_DEFAULT_WORKERS: Final[int] = 4

@@ -11,8 +11,6 @@ The validator binds the claim to REALITY and never infers: a compiled REPEAL op
 must target each eId, the bound feed effect must be an applied repeal, and the
 oracle must retain each eId live. Any failing leg rejects the whole claim.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 from types import SimpleNamespace
@@ -63,7 +61,6 @@ from lawvm.uk_legislation.state_coordinate import (
 )
 _SID = "ukpga/1949/97"
 _EFFECT = "key-2f041c004682bd263f12bd03ab983845"
-
 
 def _claim(
     *,

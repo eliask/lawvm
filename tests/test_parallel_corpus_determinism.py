@@ -9,8 +9,6 @@ completion scheduling.
 These tests pin that invariant hermetically (no farchive / corpus store needed)
 by driving the helper with a deterministic, order-sensitive fake projector.
 """
-from __future__ import annotations
-
 from typing import Any, List
 
 import pytest
@@ -26,7 +24,6 @@ from lawvm.tools._parallel_corpus import project_corpus_parallel, _make_shards
 from tests.fixtures.parallel_corpus_projector import _fake_projector
 
 _PROJECTOR_REF = ("tests.fixtures.parallel_corpus_projector", "_fake_projector")
-
 
 def _expected_serial(statute_ids: List[str]) -> tuple[list, list]:
     rows: list = []

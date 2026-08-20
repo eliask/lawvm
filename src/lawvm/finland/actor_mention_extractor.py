@@ -32,8 +32,6 @@ Design discipline (AGENTS.md §1.1, §1.6, §1.8, §1.11, §1.13):
 Source: Finlex Akoma Ntoso consolidated XML.
 Registry: lawvm.finland.canonical_actor_registry.REGISTRY.
 """
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 import xml.etree.ElementTree as ET
@@ -144,7 +142,6 @@ _MODAL_PATTERNS: tuple[tuple[str, ActorModalKind, re.Pattern[str] | PrefilteredP
         compile_classifier_regex(r"\bvoi\b", re.IGNORECASE, classifier_id="fi.actor_mention_extractor.(in _modal_patterns tuple)"),
     ),
 )
-
 
 class ModalVerbRecognizer:
     """Named recognizer for Finnish modal-verb classification (AGENTS.md §1.13).

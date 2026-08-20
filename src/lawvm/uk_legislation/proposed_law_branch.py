@@ -5,8 +5,6 @@ UK bill sources. It proves the UK frontend can project proposed/draft claims
 into the shared branch graph without promoting them into enacted replay.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any, cast
 from collections.abc import Mapping, Sequence
@@ -35,7 +33,6 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline_addresses import legal_address_identity_token
-
 
 @dataclass(frozen=True)
 class UKProposedLawOperationSpec:

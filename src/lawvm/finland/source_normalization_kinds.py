@@ -4,8 +4,6 @@ These kinds are frontend-local and should not live in the shared core enum host.
 They are carried through ``SourceNormalizationFact.kind`` as string values.
 """
 
-from __future__ import annotations
-
 from typing import Final
 
 UNNUMBERED_PEER_REPARENT: Final[str] = "unnumbered_peer_reparent"

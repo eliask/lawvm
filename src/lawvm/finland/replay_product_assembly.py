@@ -1,6 +1,4 @@
 """Assemble Finland replay products after amendment replay has folded."""
-from __future__ import annotations
-
 from collections.abc import MutableMapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
@@ -70,7 +68,6 @@ _FI_MATERIALIZED_ATTACHMENTS_WRAPPER_SPLIT_RULE = "fi_materialized_attachments_w
 _FI_MATERIALIZED_PROVISIONS_WRAPPER_PROJECTION_RULE = (
     "fi_materialized_provisions_wrapper_projection_v1"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class ReplayProductAssemblyRequest:

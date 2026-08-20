@@ -1,7 +1,5 @@
 """Stage 2 payload elaboration for Finland compile groups."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterable
@@ -54,7 +52,6 @@ FI_SOURCE_COMPLETE_CONTAINER_FRAGMENTARY_MEMBER_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
     "fi.timeline.source_complete_chapter_member_inventory_account.v1"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class _ContainerTargetView:

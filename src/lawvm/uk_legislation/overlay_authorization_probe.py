@@ -15,8 +15,6 @@ from the harness; the per-finding tail (audit_finding_kind, audit_role,
 audit_stage, audit_blocking, finding_detail, audit_rule_id,
 authorizations_supplied_count) flows through ``extra_detail``.
 """
-from __future__ import annotations
-
 from collections.abc import Iterable, Iterator
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -50,7 +48,6 @@ _PROBE_SPEC = ProbeSpec(
     witness_prior_art="d8_overlay_authorized_false_audit_compile_timelines_wire",
     core_registry_finding_kind=OVERLAY_UNAUTHORIZED_PROMOTION_FINDING_CODE,
 )
-
 
 def probe_uk_overlay_authorization(
     replayed: IRStatute | None,

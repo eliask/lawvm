@@ -1,13 +1,10 @@
 """Tests for ``lawvm.roman`` shared Roman numeral utilities."""
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
 
 from lawvm.roman import arabic_to_roman, roman_to_arabic
-
 
 CANONICAL_PAIRS = [
     (1, "I"),

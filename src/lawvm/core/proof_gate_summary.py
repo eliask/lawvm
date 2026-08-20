@@ -4,8 +4,6 @@ The summary is accounting over already-visible proof surfaces. It does not
 authorize replay and it does not prove that a frontier has been closed.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -20,7 +18,6 @@ from lawvm.core.temporal_resolution import (
     TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
     TEMPORAL_UNRESOLVED_CONTINGENT,
 )
-
 
 _UNRESOLVED_TEMPORAL_STATUSES = frozenset(
     {

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from typing import Any
 from collections.abc import Callable
@@ -29,7 +27,6 @@ from lawvm.semantic.model import (
 
 _KUMOTTU_EDITORIAL_TEXT_RE = re.compile(r"\bon\s+kumottu\b", re.IGNORECASE)
 _KUMOTTU_EDITORIAL_LAW_REF_RE = re.compile(r"\b[LAP]:ll[äa]\b", re.IGNORECASE)
-
 
 # ---------------------------------------------------------------------------
 # Jurisdiction dispatch: inline repeal stub detectors

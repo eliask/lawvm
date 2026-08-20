@@ -16,8 +16,6 @@ locator type therefore keeps the three variants distinct instead of choosing
 one as a hidden default.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections.abc import Mapping
@@ -31,7 +29,6 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.poland.identifiers import PLPublicationRef, PLSourceManifestationKind
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_SOURCE_SCHEMA = "lawvm.poland.source_metadata.v1"
 POLAND_SOURCE_PARSER_SCHEMA = "lawvm.poland.sources.v1"

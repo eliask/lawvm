@@ -10,15 +10,12 @@ This module is source-plane infrastructure only.  None of its values grants
 replay or legal-effect authority.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_IDENTIFIER_SCHEMA: Final[str] = "lawvm.poland.identifiers.v1"
 _PUBLISHER_RE: Final[re.Pattern[str]] = re.compile(r"[A-Z][A-Z0-9_-]*")

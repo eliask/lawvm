@@ -26,8 +26,6 @@ Extracted from grafter.py (Phase A, lines 125–334 in the original file).
 Clause-waist parsers consolidated here from clause_waist.py.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass, field, replace as dc_replace
@@ -186,7 +184,6 @@ _SPARSE_OSALTA_ROW_OMISSION_RE = re.compile(
     r"(?P<row>[a-zåäö][a-zåäö-]{1,80})\s+sivutoimiston\s+osalta\s+seuraavasti\b",
     flags=re.I,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class _SupplementTargetView:

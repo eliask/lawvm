@@ -7,8 +7,6 @@ Covers:
   - Integration: parse_clause() meta_clauses -> temporal_lowering -> ActivationRules
 """
 
-from __future__ import annotations
-
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.core.temporal import ActivationRule
 from lawvm.finland.johtolause.surface_model import SurfaceMetaClause
@@ -18,7 +16,6 @@ from lawvm.finland.temporal_lowering import (
     classify_contingent,
     default_activation_rule,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers — lightweight SurfaceMetaClause builders

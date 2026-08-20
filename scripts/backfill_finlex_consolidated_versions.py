@@ -8,8 +8,6 @@ locator family under ``finlex://sd-cons/.../lang@YYYYNNNN``.
 Existing canonical versioned locators are left untouched.
 """
 
-from __future__ import annotations
-
 import argparse
 import sys
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ from lawvm.finland.consolidated_artifacts import (
     extract_consolidated_xml_identity,
     parse_consolidated_locator,
 )
-
 
 @dataclass
 class BackfillStats:

@@ -10,8 +10,6 @@ against the live CELLAR registry and asserts the farchive grew + the summary is
 well-formed, skipping cleanly with a typed witness if REST is down.
 """
 
-from __future__ import annotations
-
 import os
 from datetime import datetime, timezone
 
@@ -38,7 +36,6 @@ FETCHED_AT = datetime(2026, 6, 30, 12, 0, 0, tzinfo=timezone.utc)
 # registry member that is NOT a well-formed act CELEX → recorded as non-act).
 _ACTS = ("32016R0044", "32016R0679", "32017R0488")
 _CORRIGENDUM = "32016R0044R(01)"
-
 
 def _snapshot(celexes: tuple[str, ...]) -> EnumerationSnapshot:
     q = EnumerationQuery()

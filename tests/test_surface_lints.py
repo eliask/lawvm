@@ -7,8 +7,6 @@ report's accounting — per-lint_kind, per-severity, node-kind census, the
 worst-statute worklist, and the errored bucket.
 """
 
-from __future__ import annotations
-
 from lawvm.tools.surface_lints import (
     _Aggregate,
     _LintResult,
@@ -18,7 +16,6 @@ from lawvm.tools.surface_lints import (
     _worst_statutes,
     SurfaceLintFailure,
 )
-
 
 def _synthetic_results() -> list[_LintResult]:
     # Statute A: two lint kinds, mixed severity, three node kinds.

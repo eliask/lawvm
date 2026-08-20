@@ -1,13 +1,10 @@
 """Unified Finland corpus I/O for bench CSVs, store access, and oracle reads."""
-from __future__ import annotations
-
 import csv
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 CorpusKind = Literal["bench_core", "bench_corpus", "batch_test", "line_list", "custom"]
-
 
 @dataclass(frozen=True, slots=True)
 class CorpusSource:

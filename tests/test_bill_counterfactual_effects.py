@@ -13,8 +13,6 @@ tier 1 AND tier 2 are non-empty and correctly provenance-tagged.  It skips when
 the Finland corpus is not present.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -34,7 +32,6 @@ from lawvm.tools.transition_graph_interlinks import LawvmInterlinkRow
 _FINLEX_CORPUS_AVAILABLE = (
     Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
 ).exists()
-
 
 # ---------------------------------------------------------------------------
 # Synthetic fixture factories (corpus-free)

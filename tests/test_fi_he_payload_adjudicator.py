@@ -3,8 +3,6 @@
 The LLM transport is INJECTED (``chat_fn``), so these exercise the FI-specific prompt,
 verdict typing and witness-disagreement accounting with a scripted fake — no backend.
 """
-from __future__ import annotations
-
 from lawvm.finland.he_payload_adjudicator import (
     DivergenceVerdict,
     adjudicate_payload_divergence,
@@ -18,7 +16,6 @@ from lawvm.finland.he_payload_adjudicator import (
 #: from this so the determinism-firewall cache in he_payload_verdict_store re-keys (any stored
 #: verdict from the old five-label classifier is invalidated, never served stale).
 _FINGERPRINT_BEFORE_SEGMENTATION_NOISE = "e3c3f73a9362ef70"
-
 
 def test_prompt_snippet_is_bounded_and_centered_on_the_divergence() -> None:
     left = "A" * 2000 + "johdosta" + "Z" * 2000

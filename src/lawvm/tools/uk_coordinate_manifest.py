@@ -7,8 +7,6 @@ and handed to replay as typed coordinates.  It never supplies a default date,
 territory, purpose, or effect checkpoint.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import json
@@ -26,7 +24,6 @@ from lawvm.uk_legislation.state_coordinate import (
     UKLegalStateCoordinate,
     UK_COORDINATE_MANIFEST_RULE_ID,
 )
-
 
 UK_COORDINATE_MANIFEST_SCHEMA = "lawvm.uk_coordinate_manifest.v1"
 _COORDINATE_SCHEMA = "uk_legal_state_coordinate.v1"

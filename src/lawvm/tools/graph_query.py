@@ -13,8 +13,6 @@ Subcommands (flags):
   --corpus <csv>           Override corpus CSV (default: .tmp/batch_test_list.csv)
   --concurrency N          Build concurrency (default: 8 lightweight, 4 with-timelines)
 """
-from __future__ import annotations
-
 import asyncio
 import csv
 import re
@@ -26,7 +24,6 @@ if TYPE_CHECKING:
     import argparse
 
 _DEFAULT_CORPUS = Path(".tmp/batch_test_list.csv")
-
 
 def _read_corpus(csv_path: Path) -> list[str]:
     """Read statute IDs from corpus CSV (format: N,YYYY/NNN)."""

@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import cast
 
 from lawvm.roman import roman_to_arabic as _shared_roman_to_arabic
-
 
 _ROMAN_CHILD_LABEL_RE = re.compile(
     r"(?P<prefix>^|(?:[;]\s*(?:and|or)?\s+)|(?:\b(?:and|or)\s+)|(?:[-–—]\s*))"

@@ -8,8 +8,6 @@ candidates, reports the DISTINCT corroborating producers, and lets
 ``assurance_for`` set the tier. It never stamps assurance by fiat, never
 privileges a producer.
 """
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Optional, Tuple
 
@@ -28,7 +26,6 @@ from lawvm.core.source_document import (
 )
 
 _DIGEST = "a" * 64
-
 
 def _candidate(text: str, run_id: str, kind: str = "paragraph") -> ExtractionAssertion:
     return ExtractionAssertion(

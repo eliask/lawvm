@@ -1,7 +1,5 @@
 """Typed lower/replay family-account regressions for the Japan frontend."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.japan.amendment_parser import parse_japanese_amendments
@@ -15,7 +13,6 @@ from lawvm.japan.lowering import lower_exact_quote_clause
 from lawvm.japan.models import JPRevisionId, JPRevisionRecord
 from lawvm.japan.replay import replay_japanese_operation
 from lawvm.japan.target_resolution import resolve_japanese_quote_target
-
 
 def _statute() -> IRStatute:
     sentence = IRNode(kind=IRNodeKind.SENTENCE, label="1", text="旧文言を含む文。")

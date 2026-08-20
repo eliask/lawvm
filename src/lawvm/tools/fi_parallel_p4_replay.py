@@ -24,8 +24,6 @@ cnf: exact/divergent/not_computed/blocked). A typed comparison result is the
 only output — the vertical never mutates legal state and claims no public
 replay authority.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -43,7 +41,6 @@ DEFAULT_ARCHIVE = "finlex.farchive"
 
 JSONL_NAME = "fi_parallel_p4_replay_v0.jsonl"
 FIXTURE_MANIFEST = Path("data/fi/fixtures/fi_sv_p4_0_v0.json")
-
 
 class SemanticRelation(StrEnum):
     """A3 ``semantic_relation`` closed values."""

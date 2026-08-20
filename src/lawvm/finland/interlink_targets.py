@@ -4,8 +4,6 @@ This module is jurisdiction-owned enrichment for neutral ``lawvm_interlinks``.
 The shared viewer/export substrate owns row shape and deduplication; Finland
 owns Finlex URLs, Finnish locator labels, and local corpus preview extraction.
 """
-from __future__ import annotations
-
 import dataclasses
 import json
 import re
@@ -33,7 +31,6 @@ from lawvm.tools.transition_graph_overlays import (
     LawvmSurfaceOverlayExportProvider,
     SurfaceOverlayProjector,
 )
-
 
 class _PreviewCorpus(Protocol):
     def read_source(self, statute_id: str, /) -> bytes | None: ...

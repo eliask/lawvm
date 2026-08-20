@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import re
 from dataclasses import dataclass, replace as dc_replace
@@ -43,7 +41,6 @@ from lawvm.uk_legislation.table_selectors import (
     UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID as _UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID,
 )
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 _UK_REPLAY_TABLE_ENTRY_ROW_INSERT_UNRESOLVED_RULE_ID = (
     "uk_replay_table_entry_row_insert_unresolved"

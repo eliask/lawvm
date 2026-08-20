@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from lawvm.tools.corpus_sweep import SweepFailure, sweep_corpus_ordered
-
 
 def test_serial_sweep_retains_typed_worker_failure_and_legacy_error() -> None:
     def worker(sid: str) -> str:

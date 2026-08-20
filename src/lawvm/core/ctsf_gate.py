@@ -7,8 +7,6 @@ This module owns the deterministic diff engine: synthetic corpus, typed-residual
 set projection, baseline JSON loading, and :func:`residual_set_diff_gate`.
 """
 
-from __future__ import annotations
-
 import json
 import logging
 from collections.abc import Mapping
@@ -72,7 +70,6 @@ SCALAR_GATE_STATUS = "telemetry_no_gate_to_retire_tool_kept_as_diagnostic"
 FAIL_FAMILIES: tuple[str, ...] = ("replay_bug", "unknown")
 
 GateVerdict = Literal["PASS", "WARN", "FAIL"]
-
 
 def audit_agreement_residual_family_typing(
     residuals: Iterable[AgreementResidual],

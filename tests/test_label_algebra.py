@@ -1,6 +1,6 @@
 """Conformance + unit test for the ``LabelAlgebra`` seam (#186, §4.2 item 4).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4 +
+Design reference:  §4.2 item 4 +
 §7 delta #4.
 
 WHAT THIS GUARDS. ``estonia/label_algebra.EE_LABEL_ALGEBRA`` is a DECLARED SPEC
@@ -25,15 +25,12 @@ load-bearing routing is the deferred follow-up. This test is the guardrail that
 keeps the declared algebra honest until that routing lands.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.label_algebra import LabelAlgebra, ParsedLabel
 from lawvm.core.tree_ops import default_label_sort_key, normalized_label_key
 from lawvm.estonia.label_algebra import EE_LABEL_ALGEBRA, ee_parse_label
 from lawvm.estonia.peg import _normalize_num
-
 
 # ---------------------------------------------------------------------------
 # EE conformance: the declared algebra mirrors EE's ACTUAL label code

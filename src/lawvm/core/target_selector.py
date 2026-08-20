@@ -18,14 +18,11 @@ as the Finland legacy ``AmendmentOp`` ``target_*`` columns) belong in a codec at
 the jurisdiction boundary, never here.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
-
 
 class ScopeStatus(StrEnum):
     """How the enclosing (parent) scope of a target was determined."""

@@ -11,8 +11,6 @@ the object/link/head update durable with ``synchronous=FULL``.  The API is
 per-stream linearizable; it never claims cross-stream atomicity.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, UTC
@@ -28,7 +26,6 @@ from lawvm.core.promotion_chain_carriers.hashing import (
     is_content_hash,
 )
 from lawvm.substrate.canonical_json import nfc
-
 
 SEMANTIC_STREAM_STORE_SCHEMA = "lawvm.semantic_stream_store.v1"
 SEMANTIC_STREAM_OBJECT_SCHEMA = "lawvm.semantic_stream_object.v1"

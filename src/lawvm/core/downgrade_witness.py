@@ -24,11 +24,8 @@ non-empty ``reclassification_reason`` (the justification). A *witnessed*
 downgrade passes; a *witnessless* one fires.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Iterable
-
 
 class DowngradeWitnessError(ValueError):
     """A bug-kind was downgraded to a non-blocking observation without a witness."""

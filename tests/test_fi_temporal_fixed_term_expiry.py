@@ -6,8 +6,6 @@ the real corpus and is skipped when data/finlex.farchive is absent. The seam
 SEMANTICS are gated by LAWVM_ENABLE_FIXED_TERM_STATUTE_BOUNDS, set via monkeypatch
 in the tests that assert the expired/blocked behaviour.
 """
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
@@ -55,7 +53,6 @@ from lawvm.finland.transition_graph_profile import finland_transition_graph_expo
 
 _CORPUS = Path("data/finlex.farchive")
 _VOIMAANTULO = LegalAddress(path=(("section", "7"),))
-
 
 def _enable_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(FIXED_TERM_BOUNDS_FLAG, "1")

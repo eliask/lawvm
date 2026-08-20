@@ -13,8 +13,6 @@ recovered by the curated :data:`STATUTE_NAME_ALIASES` table wired into
     nickname) is NOT in the table — quality discipline, no silent picks.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.finland.references.registries.statute_name import (
@@ -22,7 +20,6 @@ from lawvm.finland.references.registries.statute_name import (
     StatuteNameAlias,
     build_registry,
 )
-
 
 # ---------------------------------------------------------------------------
 # A seeded alias resolves via lookup (single -> mapped id).

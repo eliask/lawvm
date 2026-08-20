@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 from collections.abc import Sequence
@@ -9,7 +7,6 @@ from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import TextPatchKindEnum, legacy_text_action_value
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _action_name
-
 
 @dataclass(frozen=True, slots=True)
 class UKBeforeEdgeCycle:

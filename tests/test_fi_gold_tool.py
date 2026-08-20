@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from lawvm.tools import gold
-
 
 def test_cmd_verify_replays_quietly(monkeypatch, tmp_path, capsys) -> None:
     manifest_path = tmp_path / "manifest.json"

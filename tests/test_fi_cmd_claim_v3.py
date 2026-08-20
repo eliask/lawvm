@@ -15,7 +15,6 @@ Test IDs per spec:
   12. test_cmd_validate_claims_emits_new_validator_attestations_does_not_mutate_assertion
   13. test_cmd_claim_propose_real_corpus_regression  (marked slow)
 """
-from __future__ import annotations
 from typing import override
 
 import importlib
@@ -33,7 +32,6 @@ from lawvm.core.provenance_graph_storage import (
 )
 
 JsonObj = dict[str, Any]
-
 
 # ---------------------------------------------------------------------------
 # Helpers

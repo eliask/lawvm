@@ -1,7 +1,5 @@
 """Tests for new EE tooling: ee-explain, ee-bench --statute, ee-corpus stats."""
 
-from __future__ import annotations
-
 import argparse
 from types import SimpleNamespace
 from typing import Any, cast
@@ -18,7 +16,6 @@ from lawvm.tools.ee_reporting import (
     build_ee_benchmark_reporting_summary,
     classify_ee_benchmark_reporting_stratum,
 )
-
 
 # ---------------------------------------------------------------------------
 # ee-explain tests

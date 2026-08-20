@@ -8,8 +8,6 @@ Run:
     uv run pytest tests/test_compile_result.py -v
 """
 
-from __future__ import annotations
-
 import pytest
 from dataclasses import replace
 from typing import Any, cast
@@ -72,7 +70,6 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import FacetKind
 from lawvm.replay_adjudication import CompileAdjudication, SourceAdjudication
 from lawvm.core.target_scope import normalize_target_unit_kind
-
 
 # ---------------------------------------------------------------------------
 # Helpers

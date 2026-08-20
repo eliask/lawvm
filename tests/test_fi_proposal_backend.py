@@ -6,8 +6,6 @@ Covers:
   - inject_bad_statute_id (injection simulation)
   - ClaimSchema + QuotedSource construction
 """
-from __future__ import annotations
-
 import hashlib
 from typing import Any, cast
 from lawvm.core.manual_claims.proposal_backend import (
@@ -18,7 +16,6 @@ from lawvm.core.manual_claims.proposal_backend import (
 )
 from lawvm.core.manual_claims.primitive import ExtractionFrontierRow
 from datetime import datetime, timezone
-
 
 def _make_frontier_row(statute_id: str = "711/2022") -> ExtractionFrontierRow:
     return ExtractionFrontierRow(

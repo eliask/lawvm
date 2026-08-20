@@ -30,8 +30,6 @@ not yet attestable; that is the documented trigger for a later pinned in-house
 lexicon (deliberately NOT built here), tested below.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.morphology.analyze import (
@@ -49,7 +47,6 @@ from lawvm.finland.morphology.heads import _HEADS, head_entry, is_known_head
 # soundness check to confirm SOME flag combination reproduces the surface.
 _GRAD = (False, True)
 _SK: tuple[str | None, ...] = (None, "zero", "v", "j")
-
 
 def _round_trips(surface: str, analysis: MorphAnalysis) -> bool:
     """True if some MorphEntry for ``analysis`` generates ``surface``.

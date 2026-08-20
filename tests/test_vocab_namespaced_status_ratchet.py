@@ -38,8 +38,6 @@ ratchet, ``test_confidence_control_ratchet.py``, owns the flow-control half);
 together they cover VOCAB-02's "bare in a cross-phase schema" surface and the
 flow-control predicate.
 """
-from __future__ import annotations
-
 import ast
 import importlib.util
 import json
@@ -64,7 +62,6 @@ _NAMESPACED_STATUS_KINDS = frozenset(
         "phase_status",
     }
 )
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(

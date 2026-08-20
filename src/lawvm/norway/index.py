@@ -1,6 +1,4 @@
 """Index Norway amendment sources into replayable metadata."""
-from __future__ import annotations
-
 import hashlib
 import json
 from datetime import datetime, UTC
@@ -25,7 +23,6 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
 
 NO_ACQUISITION_DUPLICATE_LOGICAL_LOCATOR = "no_acquisition_duplicate_logical_locator"
-
 
 @dataclass(frozen=True)
 class NOAmendmentIndexEntry:

@@ -26,8 +26,6 @@ The five:
   4. interlink_targets.project_fi_interlinks_partition -> InterlinkProjection
   5. process_structural_prepare._drop_seeded_chapter_ops -> PartitionResult
 """
-from __future__ import annotations
-
 import inspect
 import typing
 from pathlib import Path
@@ -36,7 +34,6 @@ from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.stage_result import PartitionResult, Residual
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-
 
 def _return_annotation(func: object) -> object:
     """Resolved return annotation of a function (handles string annotations)."""

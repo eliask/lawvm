@@ -36,8 +36,6 @@ Stable public dossier surface. Reporting/storage consumers should prefer this
 module over ``compile_result`` for top-level compile products.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -70,7 +68,6 @@ if TYPE_CHECKING:
     from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
     from lawvm.core.provenance_graph import ProvenanceGraph
     from lawvm.core.timeline_results import TimelineCompilationResult
-
 
 def _finding_sort_key(finding: Finding) -> tuple[object, ...]:
     """Canonical ordering key for persisted/projected findings."""
@@ -138,9 +135,9 @@ class CompileFacade:
     bundle: CanonicalBundle
     finding_ledger: tuple[Finding, ...]
     replay_mode: str
-    verdict: "CompileVerdict" | None = None
+    verdict: "CompileVerdict | None" = None
     strict_profile_name: str | None = None
-    compile_metadata: "CompileMetadata" | None = None
+    compile_metadata: "CompileMetadata | None" = None
 
     def __post_init__(self) -> None:
         if not self.replay_mode:
@@ -467,7 +464,7 @@ class CompileFacade:
         replay_mode: str,
         *,
         strict_profile_name: str | None = None,
-        verdict: "CompileVerdict" | None = None,
+        verdict: "CompileVerdict | None" = None,
     ) -> "CompileFacade":
         """Build a CompileFacade from a top-level PhaseResult.
 
@@ -555,7 +552,7 @@ class CompileFacade:
         bundle: CanonicalBundle,
         finding_ledger: tuple[Finding, ...],
         replay_mode: str,
-        verdict: "CompileVerdict" | None = None,
+        verdict: "CompileVerdict | None" = None,
         strict_profile_name: str | None = None,
         graph: "ProvenanceGraph",
         strict_profile: "StrictProfile",

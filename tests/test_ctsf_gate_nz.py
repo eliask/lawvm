@@ -24,8 +24,6 @@ they SKIP cleanly when it is absent (a corpus-free CI checkout). The unit surfac
 corpus-free.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -54,7 +52,6 @@ requires_nz_corpus = pytest.mark.skipif(
     not nz_anchor_corpus_available(),
     reason="NZ legislation Farchive absent; NZ #205 anchor corpus cannot be scored",
 )
-
 
 def _load_nz_baseline() -> dict[str, dict[str, int]]:
     """Load the frozen NZ typed-residual baseline ({sid: {family: count}}).

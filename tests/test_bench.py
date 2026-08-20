@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import argparse
 import csv
 import json
@@ -42,7 +40,6 @@ from lawvm.tools import bench_diagnostic_tiers
 from lawvm.tools import cli
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
-
 
 class _DummyReplay:
     def serialize_text(self) -> str:

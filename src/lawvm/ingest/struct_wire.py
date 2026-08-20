@@ -40,8 +40,6 @@ the tier adjudication decides (the tree STRUCTURE is a single model claim unless
 a deterministic structure witness corroborates it). Hygiene mirrors v1: a
 hallucinated line/char/image ref fabricates NO text and is dropped, never clamped.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
 
@@ -52,7 +50,6 @@ from lawvm.core.source_document.ir import SourceDocumentNodeKind
 # command boundary. Kept identical to v1 so the framing lesson transfers.
 STRUCT_COMMAND_SEPARATOR = "\x1f"
 _STRUCT_SEPARATOR_DEBUG_GLYPH = "␟"  # ␟ SYMBOL FOR UNIT SEPARATOR
-
 
 def render_struct_wire_for_debug(content: str) -> str:
     """Human-displayable build wire: the raw 0x1F terminator becomes ``␟`` + newline."""

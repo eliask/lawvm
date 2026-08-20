@@ -19,8 +19,6 @@ AGENTS.md obligations covered:
   §15.3 finding/observation test (witness fields)
   §15.4 disposition test (apply/apply — not block)
 """
-from __future__ import annotations
-
 from lxml import etree as ET
 from typing import Any, Optional
 
@@ -36,7 +34,6 @@ from lawvm.uk_legislation.effect_substitution_normalization import (
 from lawvm.uk_legislation.effects import UKEffectRecord
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
-
 
 def _source_backed_actual_el() -> ET._Element:
     """Minimal source XML element simulating a real extracted provision."""

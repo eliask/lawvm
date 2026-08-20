@@ -1,7 +1,5 @@
 """Language-neutral Swiss amendment surface and candidate carriers."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
@@ -12,7 +10,6 @@ from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.substrate.roots import leaf_hash
 from lawvm.switzerland.payload_surface import CHPayloadSurface
-
 
 class CHCandidateDisposition(StrEnum):
     READY = "ready"

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -11,7 +9,6 @@ from scripts.inventory_replay_adjudications import (
     build_surface_comparison,
     collect_adjudication_kinds,
 )
-
 
 def _write_fixture(path: Path) -> None:
     path.write_text(

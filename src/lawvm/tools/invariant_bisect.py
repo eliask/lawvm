@@ -56,8 +56,6 @@ Usage:
     lawvm invariant-bisect 1995/398 --verbose
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any, Literal
@@ -78,7 +76,6 @@ _DEFAULT_UK_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 # than strict label-sorted order, so sort_order is a diagnostic lint, not a
 # hard structural invariant suitable for the UK ``all_tree`` gate.
 _UK_ALL_TREE_EXCLUDED_FAMILIES = frozenset({"sort_order"})
-
 
 def _run_fi_invariant_detector_messages(
     ir: Any,

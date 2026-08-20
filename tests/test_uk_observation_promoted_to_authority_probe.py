@@ -18,8 +18,6 @@ the firewall explicit"). The §2.9 fire-drill below drives a known-violating
 input directly through the probe to assert the wire is reachable (the
 guard-liveness §2.9 rule, complementing the runtime no-op tests).
 """
-from __future__ import annotations
-
 import inspect
 from pathlib import Path
 
@@ -40,7 +38,6 @@ _PROBE_ENV_FLAG = "LAWVM_UK_OBSERVATION_PROMOTED_TO_AUTHORITY_PROBE"
 #   "ELAB.MISSING_PAYLOAD_SURFACE", ..., role="observation").
 # Used as the known-violating authority_source_kinds input below.
 _VIOLATING_OBSERVATION_KIND = "ELAB.MISSING_PAYLOAD_SURFACE"
-
 
 @pytest.fixture(autouse=True)
 def _enable_probe(monkeypatch):

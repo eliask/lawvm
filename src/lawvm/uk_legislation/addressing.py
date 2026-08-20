@@ -3,8 +3,6 @@
 These helpers are pure normalization/order utilities used by the UK replay
 compiler. They deliberately do not resolve targets against live state.
 """
-from __future__ import annotations
-
 from functools import lru_cache
 import re
 from typing import Any, NamedTuple
@@ -14,7 +12,6 @@ from lawvm.core.mutation_boundary import TreePathStep
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT, uk_addr_container
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 _LOWER_ALPHA_RE = re.compile(r"[a-z]+")
 

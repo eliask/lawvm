@@ -40,8 +40,6 @@ stays DECLARED (routing N-A: not a single-cell partition). See the table module
 docstring for the per-site routing rationale.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -61,7 +59,6 @@ from lawvm.finland.totalization_table import (
 )
 
 _FI_SRC = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "finland"
-
 
 def _fi_source_blob() -> str:
     """Concatenate every FI ``.py`` source (cached per-process by the fixture)."""

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -14,7 +12,6 @@ import pytest
 
 from lawvm.tools import import_zip
 from lawvm.tools.import_zip import import_consolidated_zip, import_statute_zip
-
 
 @dataclass(frozen=True)
 class _Span:

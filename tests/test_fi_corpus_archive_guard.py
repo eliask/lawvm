@@ -7,8 +7,6 @@ writable constructor), which then masqueraded downstream as
 CorpusArchiveMissingError and must never create a file on disk.
 """
 
-from __future__ import annotations
-
 import ast
 import os
 from pathlib import Path
@@ -21,7 +19,6 @@ from lawvm.corpus_store import (
     open_corpus_archive,
     resolve_farchive_path,
 )
-
 
 def _make_populated_archive(path: Path) -> None:
     """Create a Farchive whose size clears the 1 MB populated-corpus floor."""

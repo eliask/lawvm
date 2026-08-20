@@ -7,8 +7,6 @@ a UK-scoped kind (`uk_replay_materialization_totality_silent_drop_observed`)
 without a defined core-registered finding code. The ProbeSpec
 `core_registry_finding_kind=""` matches the existing omission.
 """
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.ir import IRStatute
@@ -35,7 +33,6 @@ UK_MATERIALIZE_TOTALITY_SILENT_DROP_KIND = (
 )
 
 _UK_UNIVERSE_DOMAIN = "uk.materialization_universe.section.v0"
-
 
 def _typed_absences_from_landed_events(
     mutation_events: Sequence[MutationEvent],

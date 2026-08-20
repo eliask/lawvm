@@ -22,8 +22,6 @@ Recognition (the Legal Surface Graph build + projection) stays in jurisdiction
 code, supplied via :class:`LawvmSurfaceOverlayExportProvider`; this neutral
 module owns only placement and the SQLite-row shape.
 """
-from __future__ import annotations
-
 import dataclasses
 from collections.abc import Callable
 from typing import Any
@@ -43,7 +41,6 @@ SURFACE_OVERLAY_ROW_COLUMNS: tuple[str, ...] = OVERLAY_ROW_COLUMNS
 # row is a flat dict keyed by SURFACE_OVERLAY_ROW_COLUMNS, with NULL rendered_*
 # columns (the whole-body projection carries no point-in-time placement).
 SurfaceOverlayProjector = Callable[[str, object | None], list[dict[str, object]]]
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class LawvmSurfaceOverlayExportProvider:

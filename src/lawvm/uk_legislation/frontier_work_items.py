@@ -1,7 +1,5 @@
 """UK projections into the shared frontier work-item contract."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 
@@ -31,7 +29,6 @@ from lawvm.uk_legislation.specified_provisions import (
     target_appears_in_specified_provisions_preview,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
-
 
 UK_FRONTIER_TABLE_CARRIER_WITNESS_PROJECTED_RULE_ID = (
     "uk_frontier_table_carrier_witness_projected"

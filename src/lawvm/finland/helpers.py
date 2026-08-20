@@ -8,8 +8,6 @@ creating circular dependencies back into grafter.py.
 Grafter.py re-exports all of these under its own namespace for backward
 compatibility.
 """
-from __future__ import annotations
-
 import functools
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -45,7 +43,6 @@ FINLEX_SECTION_RANGE_DASHES: tuple[str, ...] = (
     "\u2013",  # en dash
     "-",       # ASCII hyphen-minus
 )
-
 
 @functools.lru_cache(maxsize=4096)
 def _norm_num_token(text: str) -> str:

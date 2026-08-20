@@ -16,8 +16,6 @@ Tree shapes used
              subsection.  Recursive descent must short-circuit at 2 matches
              and report ambiguous without walking the whole tree.
 """
-from __future__ import annotations
-
 import time
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
@@ -28,7 +26,6 @@ from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_AMBIGUOUS_RECURSIVE_DESCENT_RULE_ID,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor, replay_uk_ops
-
 
 def _source() -> OperationSource:
     return OperationSource(statute_id="ukpga/2000/99", title="Perf Amending Act")

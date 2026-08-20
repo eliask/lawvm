@@ -25,8 +25,6 @@ Each site has:
   3. Adversarial: long string that would have triggered catastrophic backtracking
      on the old unbounded pattern completes in < 100 ms.
 """
-from __future__ import annotations
-
 import re
 import time
 from typing import cast
@@ -50,7 +48,6 @@ _UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_PARENT_RE = cast(
     re.Pattern[str],
     vars(uk_source_parent_payloads)["_UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_PARENT_RE"],
 )
-
 
 # ---------------------------------------------------------------------------
 # SE-3 — grafter._SE_REPLACE_CLAUSE_RE / _SE_REPEAL_CLAUSE_RE

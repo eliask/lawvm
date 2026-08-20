@@ -7,8 +7,6 @@ temporal effect.  This module therefore accounts for the relation surface
 without resolving an EU identifier into replay authority.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from collections.abc import Iterable
@@ -24,7 +22,6 @@ from lawvm.poland.sources import (
     parse_poland_act_metadata_bytes,
 )
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_EU_RELATION_CENSUS_SCHEMA = "lawvm.poland.eu_relation_census.v1"
 _CELEX_LIKE_RE = re.compile(r"^(?:CELEX:)?[0-9]{4,}[A-Z][0-9]{4,}$")

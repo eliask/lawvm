@@ -1,14 +1,11 @@
 """Contract checks for the observation-only F1 whole-section mutation account."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
 from scripts.inventory_test_evidence import collect_test_evidence
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _MATRIX_PATH = _ROOT / "tests/data/fi_f1_whole_section_mutation_matrix_v1.json"

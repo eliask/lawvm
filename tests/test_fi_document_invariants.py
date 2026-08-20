@@ -1,7 +1,5 @@
 """Synthetic and opt-in corpus tests for multilingual document invariants."""
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -13,7 +11,6 @@ from lawvm.api.service import _flat_rows
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.fi_document_invariant_audit import audit_fi_corpus
-
 
 def _tree(*, part_label: str, section_label: str, section_kind: IRNodeKind = IRNodeKind.SECTION) -> IRNode:
     section = IRNode(

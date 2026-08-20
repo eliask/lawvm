@@ -13,8 +13,6 @@ or their relative order.
 These are family-equivalence assertions, not exact-count snapshots — they
 survive any same-output reorder of the internal walk.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import iter_tree_invariant_violations
@@ -27,7 +25,6 @@ _UK_REPLAY_FAMILIES = (
     "unexpected_child_kind",
     "mixed_hierarchy_child",
 )
-
 
 def _uk_kind(value: str) -> IRNodeKind:
     return IRNodeKind(value)

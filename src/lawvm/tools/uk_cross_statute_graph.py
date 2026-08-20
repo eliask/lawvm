@@ -58,8 +58,6 @@ New here
 - Dangling-target detection (targets whose statute is absent from the base
   corpus — the pre-1994 acquisition gap) and delegation-depth summary.
 """
-from __future__ import annotations
-
 import json
 import re
 import sys
@@ -160,7 +158,6 @@ _MODIFIES_SUBSTRINGS: tuple[str, ...] = (
     "disapplied",
     "applied with modifications",
 )
-
 
 def _normalize_effect_type(effect_type: str) -> str:
     return " ".join(str(effect_type or "").strip().lower().split())

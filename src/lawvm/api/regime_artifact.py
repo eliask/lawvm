@@ -7,8 +7,6 @@ raw dictionaries.  Comparisons are typed, claim-scoped projections with
 two-sided terminal accounting; they never authorize replay or identity.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 from collections.abc import Mapping, Sequence
@@ -22,7 +20,6 @@ from lawvm.core.regime_history import (
     TransitionDisposition,
 )
 from lawvm.core.statute_family import FamilyTransitionEffect
-
 
 REGIME_GRAPH_SCHEMA = "lawvm.regime_transition_graph.v1"
 

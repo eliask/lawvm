@@ -1,7 +1,5 @@
 """Contract tests for the observation-only FI apply-guard mutation campaign."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -13,7 +11,6 @@ from scripts.fi_apply_guard_mutation_runner import (
     _MUTANTS,
     MutationSpecificationError,
 )
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _RUN_PATH = _ROOT / "tests/data/fi_apply_guard_mutation_run_v1.json"

@@ -1,7 +1,5 @@
 """Project Finland source-pathology and failed-operation rows into proof surfaces."""
 
-from __future__ import annotations
-
 import hashlib
 import importlib
 import json
@@ -34,7 +32,6 @@ FAILED_OPERATION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 FAILED_OPERATION_SAFE_DEFAULT = (
     "treat_failed_operation_as_non_executable_frontier_until_source_target_payload_and_boundary_are_proven"
 )
-
 
 class SourcePathologyProjectionRow(TypedDict):
     """Stable outer shape for one source-pathology evidence projection.

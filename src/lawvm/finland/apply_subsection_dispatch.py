@@ -4,8 +4,6 @@ This module owns the shared subsection dispatcher used by both typed and
 legacy section-level paths.
 """
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass
 import re
@@ -71,7 +69,6 @@ _PRESERVE_SAME_WAVE_INSERT_DESCENDANT_RULE_ID = (
 FI_SPARSE_DESCENDANT_HEADING_SHELL_OWNERSHIP_RULE_ID = (
     "fi.payload.sparse_descendant_heading_shell_nonowner.v1"
 )
-
 
 @dataclass(frozen=True)
 class _SubsectionRoutingView:
@@ -726,7 +723,7 @@ def _apply_deterministic_subsection_op(
     replay_history_ops: list[_LegalOperation] | None = None,
     base_ir: IRNode | None = None,
     migration_ledger=None,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """Apply subsection/item operation via tree_ops."""
     if rop is not None:
         rop = _follow_same_wave_subsection_migration(

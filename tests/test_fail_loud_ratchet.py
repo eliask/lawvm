@@ -22,8 +22,6 @@ baseline was 65 broad-swallow sites; the current committed scope is zero after
 typed-carrier and narrow-boundary closures. The gate still forbids adding a new
 unowned broad swallow.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -36,7 +34,6 @@ _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_control_flow_smells.py"
 _CORE_FAIL_LOUD_BASELINE_PATH = (
     _REPO_ROOT / "tests/data/core_fail_loud_ratchet_baseline.json"
 )
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(

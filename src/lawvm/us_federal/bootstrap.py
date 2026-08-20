@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import override
 
 import argparse
@@ -7,7 +6,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 import xml.etree.ElementTree as ET
-
 
 def _normalize_text(text: str) -> str:
     return " ".join(text.split())

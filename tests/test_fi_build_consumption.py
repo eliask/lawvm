@@ -11,8 +11,6 @@ Plus the guard-liveness case: a known build that DECLARES consumption
 (``consumed_subject_count > 0``) but has no edges must be invalid, never
 clean — distinguishing "consumed nothing" from "emitter forgot".
 """
-from __future__ import annotations
-
 import importlib
 import json
 from pathlib import Path
@@ -54,7 +52,6 @@ from lawvm.core.retraction_taint_projection import (
 )
 
 JsonObj = dict[str, Any]
-
 
 # ---------------------------------------------------------------------------
 # Helpers (graph-store CLI fixtures, mirroring test_cmd_claim_v3)

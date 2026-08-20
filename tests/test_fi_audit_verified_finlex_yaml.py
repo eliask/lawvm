@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
 
 from scripts.audit_verified_finlex_yaml import _candidate_db_paths, _resolve_db_path
-
 
 def test_candidate_db_paths_prefers_local_default_first() -> None:
     candidates = _candidate_db_paths(".tmp/finlex_errors_publication.db")

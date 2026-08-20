@@ -9,8 +9,6 @@ names for backward compatibility so existing import sites remain unchanged
 (Agents.md §4 — frontends own their locality, core owns the shared waist).
 """
 
-from __future__ import annotations
-
 import hashlib
 import os
 from abc import ABC, abstractmethod
@@ -22,7 +20,6 @@ from lawvm.core.source_witness import DigestWitness, SourceWitness
 if TYPE_CHECKING:
     from farchive import Farchive
     from lawvm.core.source_read_result import SourceReadResult
-
 
 def _read_with_content_witness(
     data: bytes | None,
@@ -539,7 +536,7 @@ def open_corpus_archive(
     allow_create: bool = False,
     writable: bool = False,
     explicit_env: str = "LAWVM_FARCHIVE_DB",
-) -> tuple[Farchive, Path, str]:
+) -> "tuple[Farchive, Path, str]":
     """Open a corpus archive through the resolver, fail-loud on missing/stub.
 
     The corpus is always required to already exist and be populated: a missing

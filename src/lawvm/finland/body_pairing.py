@@ -32,8 +32,6 @@ Design decisions (from PRO_FI_PEG_VPRI_2026-04-07c.md §2, §5):
 - Enforcement is blocking finding, not warning-only
 """
 
-from __future__ import annotations
-
 import copy
 from dataclasses import dataclass
 from typing import Literal
@@ -63,7 +61,6 @@ from lawvm.finland.johtolause.surface_model import TargetKind
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
-
 
 # ---------------------------------------------------------------------------
 # Types

@@ -1,7 +1,4 @@
 """Production-path liveness for tool-level typed failure carriers."""
-from __future__ import annotations
-
-
 def test_bitemporal_worker_retains_typed_failure(monkeypatch) -> None:
     from lawvm.tools import bitemporal_refs
 
@@ -19,7 +16,6 @@ def test_bitemporal_worker_retains_typed_failure(monkeypatch) -> None:
     assert result.error is not None
     assert result.error.startswith("fi.bitemporal_refs.scan_failed 2099/1:")
     assert "synthetic bitemporal failure" in result.error
-
 
 def test_gap_discovery_retains_source_store_failure(monkeypatch, capsys) -> None:
     from lawvm.finland import corpus

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from typing import Any
@@ -12,7 +10,6 @@ from lawvm.uk_legislation.source_definition_context import (
 )
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag, _text_content
-
 
 UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_RULE_ID = (
     "uk_effect_definition_child_structural_sibling_insert_lowered"

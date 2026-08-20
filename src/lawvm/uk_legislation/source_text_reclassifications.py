@@ -5,8 +5,6 @@ metadata. They return evidence only; the lowering caller owns the typed record
 and any action reclassification.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.provision_extractor import _instruction_text_before_am
 from lawvm.uk_legislation.source_context import _source_ancestor_chain
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _tag
-
 
 class StructuredTailSubstitutionTrimSelector(NamedTuple):
     selector: str

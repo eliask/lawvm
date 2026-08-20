@@ -10,15 +10,12 @@ Usage:
     lawvm bench-report --json                  # emit JSON
 """
 
-from __future__ import annotations
-
 import argparse
 import csv
 import json
 import sys
 from pathlib import Path
 from typing import Any
-
 
 def _first_present_column(
     rows: list[dict[str, str]],

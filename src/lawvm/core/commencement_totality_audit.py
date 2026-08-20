@@ -53,8 +53,6 @@ WHAT THIS DOES **NOT** YET DO:
     accounting (AGENTS.md §1.8).
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -67,7 +65,6 @@ from lawvm.core.timeline_temporal_events import (
     TemporalOperationSelectionRow,
     matching_temporal_events_for_op,
 )
-
 
 # Public finding code, also registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.

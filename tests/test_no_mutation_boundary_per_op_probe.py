@@ -17,8 +17,6 @@ This test drives a known per-op mutation-boundary escape through the real
 proof that the projector is byte-identical to the seam observation it drains.
 Strict enforcement stays multi-session pending a NO ``strict_profile`` lane.
 """
-from __future__ import annotations
-
 import inspect
 
 from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
@@ -43,7 +41,6 @@ from lawvm.norway.grafter import apply_no_ops
 
 _FINDING_KIND = NO_MUTATION_BOUNDARY_PER_OP_VIOLATION_KIND
 _PROBE_ENV_FLAG = "LAWVM_NO_MUTATION_BOUNDARY_PER_OP"
-
 
 def _section(label: str, *, text: str = "") -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text, children=())

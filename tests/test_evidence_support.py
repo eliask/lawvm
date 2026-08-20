@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
 
 from lawvm.core.evidence_support import has_negligible_blame_drop_on_preexisting_residue
-
 
 def _witness() -> dict[str, Any]:
     return {

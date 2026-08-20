@@ -10,8 +10,6 @@ private RC0 transition-account implementation and it does not freeze a public
 operation/account schema.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Literal, final
@@ -35,7 +33,6 @@ from lawvm.core.operation_calculus import (
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
-
 
 class FootprintComparisonStatus(StrEnum):
     """Independent declared-vs-observed footprint status."""

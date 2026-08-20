@@ -11,8 +11,6 @@ Usage:
     lawvm census --graph .tmp/corpus_graph/ --output .tmp/census_results/ --report
     lawvm census --graph .tmp/corpus_graph/ --output .tmp/census_results/ --only 1.1,1.3
 """
-from __future__ import annotations
-
 import csv
 import re
 from collections import Counter, defaultdict
@@ -28,7 +26,6 @@ CensusStats = dict[str, Any]
 CensusResult = tuple[CensusRows, CensusStats]
 
 _MANDATORY_RE = re.compile(r'\b(säädetään|on annettava|on säädettävä)\b', re.I)
-
 
 # ---------------------------------------------------------------------------
 # Census 1.1: Stale Reference Census

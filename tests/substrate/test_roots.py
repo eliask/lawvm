@@ -5,8 +5,6 @@ Byte-for-byte equality with the verified cert-bundle ``leaf_hash`` /
 empty/duplicate-key/key-presence rules (§8.4 open-reconciliation).
 """
 
-from __future__ import annotations
-
 from typing import Iterator
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.substrate.roots import (
     seq_root,
     set_root,
 )
-
 
 def test_leaf_hash_matches_cert_bundle() -> None:
     from lawvm.tools.certificate_bundle import leaf_hash as cert_leaf

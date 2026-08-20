@@ -34,8 +34,6 @@ Runnable without the global CLI::
     python -m lawvm.us_federal.import_release --congress 113 --pl 100 --all-titles
 """
 
-from __future__ import annotations
-
 import argparse
 import io
 import re
@@ -102,7 +100,6 @@ _USER_AGENT = (
 _RELEASE_POINT_MEMBER_RE = re.compile(
     r"^(?:.*/)?(?:xml_)?usc(?P<title>\d{2})(?:@\d+-\d+)?\.xml$"
 )
-
 
 class ReleasePointMemberNotFound(Exception):
     """Raised when a release-point zip has no XML matching the requested title.

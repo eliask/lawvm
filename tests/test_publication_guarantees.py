@@ -9,11 +9,8 @@ Statute-level rollup must:
 - Be derived from section-level claims via _primary_proof_tier
 - Not independently reclassify from raw diagnoses
 """
-from __future__ import annotations
-
 from lawvm.tools.evidence_claims import _build_section_claims
 from lawvm.tools._evidence_helpers import _PRIMARY_TIER_ORDER
-
 
 class TestD1EveryProvedClaimHasRuleId:
     """Every PROVED_* claim must have a non-empty inference_rule."""

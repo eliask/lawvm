@@ -25,8 +25,6 @@ seam.  Until a key root is independently ratified, even a cryptographically
 valid supplied-key result leaves trusted human closure explicitly unproved.
 """
 
-from __future__ import annotations
-
 import base64
 import binascii
 import datetime as dt
@@ -92,7 +90,6 @@ _PINNED_CUE_IDS = (
     "sha256:ddf09d637b37592f782ef59c4ae961ec2626de7819d79abf9667f3832e9d8053",
     "sha256:335db4a9f47ea0a4842664279214fa3d1e569570c278a55c20cc5c7258ca677a",
 )
-
 
 class FiPilotClosedLabelAccountError(ValueError):
     """A pilot label-account or attestation value is malformed."""

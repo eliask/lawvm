@@ -29,13 +29,10 @@ Internal validator surface for kernel timeline correctness. Important for
 tests/diagnostics, but not a primary public product API.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace as dc_replace
 from itertools import pairwise
 from typing import Any, Literal, NamedTuple, TypedDict, cast
 from collections.abc import Mapping, Sequence
-
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping

@@ -8,11 +8,8 @@ invariant — but ONLY at Roman-numbered structural container levels, never at l
 paragraph labels or lettered schedules, so it cannot manufacture a false match.
 """
 
-from __future__ import annotations
-
 from lawvm.uk_legislation.canonicalize import canonicalize_compare_eid
 from lawvm.tools.uk_bench import _score_eids
-
 
 def test_section_roman_canonicalizes_to_arabic():
     assert canonicalize_compare_eid("section-II") == "section-2"

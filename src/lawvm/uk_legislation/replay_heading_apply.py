@@ -1,7 +1,5 @@
 """UK replay heading-wrapper apply helpers."""
 
-from __future__ import annotations
-
 from typing import Any, Protocol
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -16,7 +14,6 @@ from lawvm.uk_legislation.replay_records import (
     uk_replay_action_target_detail,
     uk_replay_blocking_action_target_detail,
 )
-
 
 class _HeadingReplaySelf(Protocol):
     adjudications_out: list[CompileAdjudication]

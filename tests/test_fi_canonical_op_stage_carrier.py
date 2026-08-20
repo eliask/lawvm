@@ -22,8 +22,6 @@ Cases:
       objects field-for-field.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 import pytest
@@ -45,7 +43,6 @@ from lawvm.finland.replay_request import ReplayXmlRequest
 from tests.corpus_pin_helpers import replay_xml_for_test
 
 _GREEN_PARENT = "1985/336"
-
 
 @pytest.fixture(scope="module")
 def green_replay():

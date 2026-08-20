@@ -7,8 +7,6 @@ marker. It never creates a legal target, an operation, or replay authority.
 Language-specific operative prose remains in the owning frontend parser.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 
@@ -16,7 +14,6 @@ import lxml.etree as etree
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
-
 
 FINLEX_STRUCTURAL_SOURCE_RULE_ID = "fi.finlex.structural_source.part_marker.v1"
 

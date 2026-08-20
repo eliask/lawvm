@@ -22,8 +22,6 @@ Two layers:
   (not failed) when the archive is unavailable so the unit shard stays hermetic.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +32,6 @@ from lawvm.tools.uk_oracle_check import (
     _classify_divergences,
     _is_manual_frontier_rule,
 )
-
 
 def _legacy_classify_divergences(
     *,

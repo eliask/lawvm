@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -11,7 +9,6 @@ import lawvm.new_zealand.instruction_workqueue as nz_instruction_workqueue
 import lawvm.new_zealand.operation_surface as nz_operation_surface
 import lawvm.new_zealand.payload_surface as nz_payload_surface
 import lawvm.new_zealand.source_tree as nz_source_tree
-
 
 class _FakeArchive:
     def close(self) -> None:

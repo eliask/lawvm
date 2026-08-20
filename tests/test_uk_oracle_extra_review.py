@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 import json
 
 from scripts import uk_oracle_extra_review as review
-
 
 _NS = "http://www.legislation.gov.uk/namespaces/legislation"
 

@@ -15,8 +15,6 @@ Module coverage:
   - lawvm.finland.references.ref_mention_extractor (extraction entry points)
   - tests.fi_conformance_corpus.refs.fixtures (conformance fixtures)
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Any, Dict, Iterable, cast
 
@@ -57,7 +55,6 @@ from tests.fi_conformance_corpus.refs.fixtures import (
 )
 from tests.fi_conformance_corpus.preparatory.fixtures import FULL_CHAIN
 from lawvm.core.preparatory_reference import PreparatoryReferenceKind
-
 
 # ===========================================================================
 # Helpers

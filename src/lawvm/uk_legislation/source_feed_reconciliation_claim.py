@@ -58,8 +58,6 @@ mirroring ``deixis_application_claim``'s diagnostics-only gate. Absent a claim,
 both paths emit nothing.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -137,7 +135,6 @@ _RECOGNIZED_BASES = frozenset(
 )
 # The bases whose authoritative surface is the source-named child.
 _CHILD_RESOLVING_BASES = frozenset({BASIS_SOURCE_CHILD_LOCATABLE})
-
 
 @dataclass(frozen=True, slots=True)
 class SourceFeedReconciliationClaim:

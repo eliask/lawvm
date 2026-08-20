@@ -7,8 +7,6 @@ provision". Plus a real-corpus smoke that the graph builds over ~20 statutes and
 has cross-statute edges. The authority firewall is asserted to hold over the
 merged graph (surface_only / never effect_execution_authorization).
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -29,7 +27,6 @@ _B_ID = "2022/711"
 _A_ID = "2003/314"
 _C_ID = "2010/100"
 _D_ID = "2015/500"  # cites B at the ACT level only (no provision)
-
 
 def _statute_xml(citing_section: str, ref_href: str, surface: str) -> bytes:
     return (

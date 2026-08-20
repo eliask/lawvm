@@ -11,8 +11,6 @@ iteration order.  A caller may use the report to decide whether to enter the
 existing preparation/apply seam; the program itself never authorizes replay.
 """
 
-from __future__ import annotations
-
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -31,7 +29,6 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
-
 
 UK_AMENDMENT_PROGRAM_RULE_ID = "uk_amendment_program.typed_ordering_v1"
 

@@ -57,8 +57,6 @@ The HTTP + rate-limit + store-if-new + ``%PDF`` semantics mirror
 :mod:`lawvm.uk_legislation.pdf_acquire` (same ``LAWVM_USER_AGENT``, monotonic-timer delay,
 digest-dedup ``store``).
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -101,7 +99,6 @@ _BACKOFF_BASE: float = 1.0
 OUTCOME_ACQUIRED = "acquired"
 OUTCOME_UNAVAILABLE = "pdf_unavailable"
 OUTCOME_ERROR = "fetch_error"
-
 
 # --------------------------------------------------------------------------- #
 # Universe enumeration + seed-frozen sampling.                                 #

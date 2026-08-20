@@ -4,8 +4,6 @@ Unifies which invariant profiles and replay lint families run on each surface,
 and provides shared projection helpers for replay_fold and audit scripts.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Protocol, cast, Any
@@ -64,7 +62,6 @@ class _ReplayProfileMetaSink(Protocol):
     """
 
     def __setitem__(self, key: str, value: Any, /) -> None: ...
-
 
 def _meta_setdefault(
     sink: _ReplayProfileMetaSink,

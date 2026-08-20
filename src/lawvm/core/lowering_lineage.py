@@ -1,6 +1,4 @@
 'Typed, PROVEN lineage-disjointness independence for two-path ``ReferenceExact`` (Sol §4.2).\n\nWHAT THIS REPLACES\n------------------\nThe two-independent-paths promotion used to call two lowering paths "independent" when the\ncaller-supplied ``lowering_id`` STRINGS merely differed (:mod:`lawvm.core.op_dual_apply`, and the\nFI HE ``independent_promotion`` gate). Two arbitrary unequal strings sufficed — nothing PROVED the\ntwo paths shared no components. A shared parser wearing two different id strings would have\nlaundered a false ``ReferenceExact``.\n\nTHE PREDICATE\n-------------\nIndependence is by LINEAGE, not by an id string. A lowering path DECLARES the typed SET of\nengine-lineage component CLASSES it depends on — the engine that ACQUIRED/decoded its source\nbytes and the engine that LOWERED those bytes into amendment ops. Two paths are independent IFF\nthose component-class sets are DISJOINT. A shared component (the same acquisition engine, or the\nsame lowering grammar under two id strings) is a typed :class:`LineageDependent` verdict NAMING\nthe offending shared class — the PROOF that replaces the string inequality.\n\nThe verdict is DATA, not an exception (a closed :data:`LineageIndependenceVerdict` union), so a\ncaller decides the disposition explicitly and can fold the verdict record into a certification\'s\nevidence — nobody has to trust a boolean. Every carrier is a frozen dataclass over plain strings\n(``frozenset``/``tuple`` of registered class ids), content-addressable and round-trippable through\n:meth:`LineageIndependent.to_record` / :meth:`from_record` — it is meant to be exported over the\nwire (task #21).\n\n'
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,7 +18,6 @@ __all__ = [
     "LoweringLineageRecord",
     "lineage_independent",
 ]
-
 
 class LoweringLineageRecord(TypedDict):
     """The named, wire-safe serialization of a :class:`LoweringLineage` (task #21 export)."""

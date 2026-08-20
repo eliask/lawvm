@@ -23,8 +23,6 @@ claim.  The independent checker below consumes only typed carriers and the
 primitive canonical-JSON/root functions; it never calls the producer.
 """
 
-from __future__ import annotations
-
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -34,7 +32,6 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
-
 
 # A single constructive entrypoint marker is guarded by
 # ``tests/test_cnf_foundation.py``.  A future consumer must extend this seam or

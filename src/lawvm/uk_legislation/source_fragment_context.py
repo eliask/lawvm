@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import functools
 import re
 from lxml import etree as ET
@@ -29,7 +27,6 @@ from lawvm.uk_legislation.xml_helpers import (
     _tag,
     _text_content,
 )
-
 
 # Literal spaces replace \s+ inside optional groups;
 # BRANCH (|...) replaces (?:...)?-wrapping-\s+; .{0,1000} bounds block.

@@ -1,9 +1,6 @@
 """Static catalog of Finland recovery rule ids used by proof surfaces."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-
 
 @dataclass(frozen=True, slots=True)
 class RecoveryRuleSpec:

@@ -73,8 +73,6 @@ enumerate that momentti number is a defensible-but-unverified inference and carr
 APPROXIMATE confidence instead (honesty over recall — the target's existence was
 not confirmed).
 """
-from __future__ import annotations
-
 import dataclasses
 import re
 import xml.etree.ElementTree as ET
@@ -100,7 +98,6 @@ _PARAGRAPH = "paragraph"
 _SEC_EID_RE = re.compile(r"(?:^|__)sec_([A-Za-z0-9.-]{1,32})(?=__|$)")
 # Trailing AKN version tag (``…v3``) appended to a section label segment.
 _SEC_VERSION_SUFFIX_RE = re.compile(r"v\d+$")
-
 
 class EllipticalStatus(Enum):
     """Resolution outcome for one elliptical internal reference."""

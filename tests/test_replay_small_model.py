@@ -4,8 +4,6 @@ This file covers the P2 tranche from the execution plan with a deliberately
 tiny reference model: two disjoint sections, replace/repeal/insert.
 """
 
-from __future__ import annotations
-
 import string
 
 from hypothesis import given, settings
@@ -18,7 +16,6 @@ from tests.test_timeline_properties import (
     _compile_explicit_timelines_ex,
     _compile_timelines_with_explicit_temporal_authority,
 )
-
 
 SHORT_TEXT = st.text(
     alphabet=string.ascii_letters + string.digits + " .,;-",

@@ -76,8 +76,6 @@ empty-id self ProvisionRef (the integration step supplies the id), never OPEN â€
 at module scope over a closed determiner+head set, bounded quantifiers, with a
 cheap substring pre-guard before the scan.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from enum import Enum
@@ -91,7 +89,6 @@ from lawvm.core.reference_mention import (
 )
 from lawvm.finland.references.by_name import recognize_by_name_refs
 from lawvm.finland.references.internal_refs import recognize_internal_refs
-
 
 # ---------------------------------------------------------------------------
 # Status + result types

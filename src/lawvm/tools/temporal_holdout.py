@@ -40,8 +40,6 @@ testable with synthetic fixtures and no corpus build.
 Keep runs BOUNDED: the naive full-3546 all_pit sweep deadlocks, so the CLI takes
 an explicit small ``--corpus`` list (or reads one from a file).
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -54,7 +52,6 @@ from lawvm.tools.fi_anchor_manifest import (
     attribute_statute,
     observation_to_residual,
 )
-
 
 HOLDOUT_SCHEMA = "lawvm.temporal_holdout.v1"
 

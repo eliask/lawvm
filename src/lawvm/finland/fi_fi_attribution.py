@@ -12,8 +12,6 @@ stronger source/oracle/temporal owner is routed to the named
 ``UNCLASSIFIED`` rows remain fail-closed for malformed/manual carriers.
 """
 
-from __future__ import annotations
-
 import argparse
 import csv
 from collections import Counter
@@ -84,7 +82,6 @@ from lawvm.semantic.model import (
     is_semantic_facet_kind,
 )
 from lawvm.tools.structural_review import StructuralSectionComparison
-
 
 FI_FI_ATTRIBUTION_RULE_ID = "fi.fi.difference_attribution.v1"
 FI_FI_EXPORT_VERSION = "fi-fi-ledger-v1"

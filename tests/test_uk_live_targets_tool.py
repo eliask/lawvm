@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 from hashlib import sha256
 from pathlib import Path
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import uk_live_targets
-
 
 def test_target_paths_from_ir_exports_kind_label_paths_without_body_root() -> None:
     statute = IRStatute(

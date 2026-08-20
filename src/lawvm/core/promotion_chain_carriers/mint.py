@@ -1,7 +1,5 @@
 """Pure dossier verifier and execution-permit minter; no replay/apply imports."""
 
-from __future__ import annotations
-
 from enum import StrEnum
 
 from .dossier import PromotionDossier, validate_first_link_bindings
@@ -29,7 +27,6 @@ from .types import (
     ProofCheckStatus,
 )
 from typing import Any
-
 
 def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
     """Return the first malformed public carrier path without dispatching values."""

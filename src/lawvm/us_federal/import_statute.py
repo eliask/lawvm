@@ -34,8 +34,6 @@ Runnable without the global CLI::
     python -m lawvm.us_federal.import_statute path/to/STATUTE-115-uslm.xml
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 import sys
@@ -81,7 +79,6 @@ _USER_AGENT = (
 # is advisory only (we never block on it); it documents the reachable window.
 STATUTE_VOLUME_MIN = 1
 STATUTE_VOLUME_MAX = 128
-
 
 def _q(local: str, ns: str = USLM_NS) -> str:
     return f"{{{ns}}}{local}"

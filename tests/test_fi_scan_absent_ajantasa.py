@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import yaml
@@ -12,7 +10,6 @@ from scripts.scan_absent_ajantasa import (
     _mechanism_label_fi,
     _status_label_fi,
 )
-
 
 def test_finlex_alkup_url_uses_current_saadoskokoelma_scheme() -> None:
     assert (

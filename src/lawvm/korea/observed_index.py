@@ -7,8 +7,6 @@ observed-state parser, and represented by a compact revision row.  No row
 becomes an amendment operation or a legal-state mutation.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from argparse import Namespace
@@ -26,7 +24,6 @@ from lawvm.korea.observed_state import (
     KoreanObservedState,
     parse_korean_law_xml,
 )
-
 
 class KoreanObservedHistorySpan(Protocol):
     """Structural subset of an farchive ``StateSpan`` used by the index."""

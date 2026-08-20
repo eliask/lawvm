@@ -7,8 +7,6 @@ one exact qualification and candidate claim so it cannot be reused as a bearer
 capability for another subject.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from typing import ClassVar, TypeAlias
 
@@ -48,7 +46,6 @@ _FORBIDDEN_SHORTCUTS = (
     "qualification_as_execution_subject_proof",
     "signature_as_policy_authority",
 )
-
 
 class FiPilotAuthorizationAssessmentError(ValueError):
     """One FI pilot assessment input is malformed or contradictory."""

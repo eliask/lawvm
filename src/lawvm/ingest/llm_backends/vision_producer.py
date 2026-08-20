@@ -31,8 +31,6 @@ input is dropped, never clamped or guessed.
 Discipline (AGENTS.md §1.9, §1.10): typed carriers; transport failure is a typed
 raise; the HTTP POST is a seam (``_post_chat``) so parsing is testable serverless.
 """
-from __future__ import annotations
-
 import base64
 import io
 import json
@@ -58,7 +56,6 @@ if TYPE_CHECKING:
 
     # The v2 struct lane consumes a page's numbered elements (text + images).
     PageStructInput = PageElements
-
 
 @dataclass(frozen=True, slots=True)
 class StructPageResult:

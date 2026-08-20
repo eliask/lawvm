@@ -50,8 +50,6 @@ every addressable node in the address tree. Typed non-selection ownership is
 also deferred until it has a checker-owned proof lane."
 """
 
-from __future__ import annotations
-
 import enum
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -66,7 +64,6 @@ from lawvm.substrate.selection_certification_rc import (
 # --------------------------------------------------------------------------- #
 # The totality verdict + its typed shortfalls.                                #
 # --------------------------------------------------------------------------- #
-
 
 class TotalityVerdict(enum.Enum):
     """The third lens (design §23) — orthogonal to integrity × certification.

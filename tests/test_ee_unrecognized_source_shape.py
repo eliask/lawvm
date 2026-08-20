@@ -7,15 +7,12 @@ blocking: the parser surfaces the unrecognized-source shape without
 lowering it, so over-retention (the safe wrong per AGENTS §0) is
 preserved while the silent-drop smell of §1.8 is closed.
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.estonia.grafter import parse_ee_amendment_ops
 from lawvm.replay_adjudication import CompileAdjudication
 
 _RULE_ID = "ee_parse_amendment_unrecognized_source_shape"
-
 
 def _amendment_xml(*, paragrahv: bool = False, sisu_tekst: bool = True,
                    lisa: bool = False, veaparandus: bool = False) -> bytes:
@@ -176,7 +173,7 @@ def test_parse_ee_amendment_ops_emits_empty_old_surface_receipt_on_corpus_witnes
       per AGENTS §1.10.
 
     Wiiness identification: 2026-06-27 broad corpus sweep found 128
-    amendments firing this receipt (notes_internal/
+    amendments firing this receipt (
     EE_UNLOWERED_OPS_SWEEP_20260627.md, Stream 1 side-tracking).
 
     Skips gracefully if the EE archive isn't reachable so the test is

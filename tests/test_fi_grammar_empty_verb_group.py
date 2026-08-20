@@ -10,13 +10,10 @@ real group) when the un-modelled span carries a structural anchor the old parser
 would have recognized.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause import surface_parse
 from lawvm.finland.johtolause.grammar import parser as new_parser
 from lawvm.finland.johtolause.grammar.diff import compare_surface_parsers
 from lawvm.finland.johtolause.grammar.parser import OutOfScope
-
 
 def _assert_zero_delta(text: str) -> None:
     report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)

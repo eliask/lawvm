@@ -1,7 +1,5 @@
 """Source-owned recovery for whitespace-only UK XML text-surface drift."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -19,7 +17,6 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor, UKReplayPipeline
-
 
 def _source() -> OperationSource:
     return OperationSource(

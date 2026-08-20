@@ -8,8 +8,6 @@ entries are guidance-section family keys with no single named constant; they are
 asserted to be clearly marked as such rather than silently failing the constant
 check.
 """
-from __future__ import annotations
-
 import dataclasses
 import json
 import re
@@ -29,7 +27,6 @@ from lawvm.tools.spec_authority import (
 _UK_LEGISLATION_DIR = (
     Path(__file__).resolve().parents[1] / "src" / "lawvm" / "uk_legislation"
 )
-
 
 def test_grounding_json_parses_and_is_nonempty():
     grounding = load_uk_authority_grounding()

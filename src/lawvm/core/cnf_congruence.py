@@ -11,8 +11,6 @@ owner.  Until that owner is independently qualified, a result is
 ``UNSUPPORTED`` rather than a positive equivalence claim.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, cast, Any
@@ -31,7 +29,6 @@ from lawvm.core.operation_calculus import (
 from lawvm.core.operation_closure import OperationFamily, operation_family
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.substrate.roots import leaf_hash
-
 
 class CNFCongruenceError(ValueError):
     """A malformed congruence carrier."""

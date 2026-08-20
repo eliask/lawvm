@@ -12,8 +12,6 @@ AGENTS.md obligations covered:
   §1.5  no payload smuggling
   §15   synthetic unit test + negative test + corpus regression
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lxml import etree as ET
@@ -24,7 +22,6 @@ from lawvm.uk_legislation.effect_payload_rejections import (
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.uk_grafter import _LEG_NS
-
 
 def _minimal_effect(effect_type: str = "applied (with modifications)") -> UKEffectRecord:
     return UKEffectRecord(

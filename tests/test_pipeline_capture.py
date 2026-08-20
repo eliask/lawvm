@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -9,7 +7,6 @@ from lawvm.core.pipeline_capture import (
     AmendmentCapture,
     CaptureStore,
 )
-
 
 def _insert_raw_row(
     store: CaptureStore,

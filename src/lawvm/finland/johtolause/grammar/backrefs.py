@@ -44,8 +44,6 @@ emit insertions / are skipped as provenance spans, respectively, and are out of
 scope here.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -84,7 +82,6 @@ _OSA = cat("OSA")
 # ``t2.text.lower() in ("mainitun", "mainittu")`` arity test).  Every other
 # BACKREF determiner (``mainittujen`` / ``mainitut``) is plural.
 _SINGULAR_DETERMINERS = frozenset({"mainitun", "mainittu"})
-
 
 # ---------------------------------------------------------------------------
 # Recognized back-reference (the intermediate the emitter consumes).
@@ -297,7 +294,7 @@ class ParsedPartBackref:
 
     prefix_span: Span
     inner_section: ParsedSection | None
-    inner_chapter: "ParsedContainer" | None
+    inner_chapter: "ParsedContainer | None"
 
 
 def recognize_part_backref(scan: _Scan, part: str = "") -> ParsedPartBackref | None:

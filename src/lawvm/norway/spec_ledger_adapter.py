@@ -35,8 +35,6 @@ no such receipt => an unattributed blind spot (the ledger's frontier).
 Run:  uv run python -m lawvm.tools.spec_ledger -j no no/lov/2008-05-15-35
       uv run python -m lawvm.tools.spec_ledger -j no --corpus-bench --json ledger.json
 """
-from __future__ import annotations
-
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 
@@ -79,7 +77,6 @@ def _load_no_rule_specs() -> dict[str, str]:
     except ImportError:
         return {}
     return dict(_NO_RULE_SPECS)
-
 
 _NO_RULE_SPECS: dict[str, str] = _load_no_rule_specs()
 

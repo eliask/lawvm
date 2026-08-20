@@ -30,15 +30,12 @@ AGENTS.md discipline:
   §12: Finnish-specific provision_ref parsing belongs in finland/.
   Frozen dataclass + slots.
 """
-from __future__ import annotations
-
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from lawvm.core.manual_claims.primitive import ClaimScope, SourceLocator
 from lawvm.core.manual_claims.source_provider import FetchedSource, make_fetched_source
-
 
 def _resolve_provision_ref_to_section_key(
     provision_ref: str,

@@ -45,8 +45,6 @@ The 599-amender rows are likewise relabeled as "title-detected Finnish
 amendment-act candidates without an archived Swedish original" — a triage
 corpus, not the denominator of a global policy claim.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -93,7 +91,6 @@ EVENT_UNRESOLVED = "unresolved"
 # Axis E (SV realization/source status).
 SV_ORIGINAL_PRESENT = "original_expression_present"
 SV_ARCHIVE_MISSING = "archive_missing"
-
 
 @dataclass(frozen=True, slots=True)
 class FiOnlyTagRow:

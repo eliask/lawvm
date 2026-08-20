@@ -71,8 +71,6 @@ HONESTY BOUNDARY (what is computed vs. not):
   identity is registry-resolved or source-asserted, never invented.
 """
 
-from __future__ import annotations
-
 import difflib
 import enum
 import math
@@ -101,7 +99,6 @@ from lawvm.substrate.roots import leaf_hash
 # --------------------------------------------------------------------------- #
 # The four kinds — the non-conflation taxonomy.                               #
 # --------------------------------------------------------------------------- #
-
 
 class DerivationKind(enum.Enum):
     """The four categorically-distinct ways one FI provision relates to another.

@@ -42,8 +42,6 @@ commensurability layer, migrating *all* neutralizer rules, and making CTSF the
 gating metric.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import hashlib
 import re
@@ -108,7 +106,6 @@ CTSF_EQUALITY_DISCLAIMER = (
 # ---------------------------------------------------------------------------
 
 OccupancyState = Literal["live", "repealed", "empty_shell"]
-
 
 # ---------------------------------------------------------------------------
 # Typed residuals — CNF_UNSUPPORTED_<kind>.  A node carrying something CTSF v0

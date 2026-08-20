@@ -1,12 +1,9 @@
 """lawvm cite — show cross-reference edges for a Finnish statute."""
-from __future__ import annotations
-
 import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
-
 
 def main(args: "argparse.Namespace") -> None:
     from lawvm.finland.references.cross_refs import extract_cross_refs, extract_eu_refs

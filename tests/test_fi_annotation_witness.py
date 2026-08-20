@@ -12,8 +12,6 @@ Covers:
 
 Synthetic AKN XML so the statuses are deterministic without a corpus.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import SurfaceGraphSubject
 from lawvm.finland.legal_surface.annotation_compare import (
     COMPARISON_STATUSES,
@@ -34,7 +32,6 @@ from lawvm.finland.references.annotation_witness_census import (
     run_annotation_witness_census,
 )
 from lawvm.finland.references.cross_refs import iter_body_annotation_refs
-
 
 _AKN = 'xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"'
 

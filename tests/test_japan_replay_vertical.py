@@ -1,7 +1,5 @@
 """Synthetic and archived-witness tests for the Japan exact-quote vertical."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from datetime import date
 import json
@@ -72,7 +70,6 @@ from lawvm.japan.target_resolution import (
     resolve_japanese_quote_target,
     resolve_japanese_structural_target,
 )
-
 
 def _synthetic_statute(sentence_text: str = "旧文言を含む文。") -> IRStatute:
     sentence = IRNode(

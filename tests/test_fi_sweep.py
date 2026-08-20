@@ -11,8 +11,6 @@ canned ``RowResult`` rows, and the per-locator stratum is an injected dict. Asse
     a durable verdict reconstructs a bit-identical row, keyed on source×pipeline×gold);
   * the report shape + the ranked residual-defect-class table.
 """
-from __future__ import annotations
-
 import json
 
 from lawvm.tools.fi_parse_corpus import CorpusMember, RowResult
@@ -30,7 +28,6 @@ from lawvm.tools.fi_sweep import (
 # --------------------------------------------------------------------------- #
 
 _STRATA = ("born_digital", "mixed", "scanned")
-
 
 def _loc(stratum: str, i: int) -> str:
     # A real finlex-shaped media locator so it pairs with a main.xml sibling.

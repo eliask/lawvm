@@ -7,8 +7,6 @@ can be built from facts rather than from a second parser or a cache hit.  It
 contains no XML/IR object, callback, or execution authority.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
@@ -16,7 +14,6 @@ from dataclasses import dataclass
 from typing import Literal, cast
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
-
 
 CITED_SCOPE_STATE_READ_ACCOUNT_SCHEMA = "lawvm.fi.cited_scope.state_read_account.v1"
 CITED_SCOPE_STATE_READ_RULE_ID = "perf.fi.cited_scope.state_read_account.v1"

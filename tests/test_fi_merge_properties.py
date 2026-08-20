@@ -7,8 +7,6 @@ These focus on the exact shape bugs behind the long-tail replay regressions:
    rangaistussäännös-style provisions
 """
 
-from __future__ import annotations
-
 import string
 
 from hypothesis import example, given, settings
@@ -21,7 +19,6 @@ from lawvm.core.tree_ops import check_invariants
 from lawvm.finland import merge as finland_merge
 from lawvm.finland.replay_tree_normalize import hoist_trailing_wrapup_ir as _hoist_trailing_wrapup_ir
 from lawvm.finland.helpers import classify_rangaistussaannos
-
 
 SHORT_TEXT = st.text(
     alphabet=string.ascii_letters + string.digits + " .,;-",

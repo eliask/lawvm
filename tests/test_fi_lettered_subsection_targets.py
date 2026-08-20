@@ -1,7 +1,5 @@
 """Regression witnesses for FI lettered momentti target preservation."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -17,7 +15,6 @@ from lawvm.finland.ops import (
     _lettered_subsection_replace_transport_payload,
 )
 from lawvm.finland.payload_normalize import _build_subsection_slot_assignment
-
 
 def test_replace_and_insert_keep_lettered_momentti_in_clause_ast() -> None:
     """The parser must preserve ``1 a momentti`` for both action families."""

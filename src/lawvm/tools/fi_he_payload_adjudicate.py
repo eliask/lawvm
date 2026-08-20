@@ -17,8 +17,6 @@ model/prompt fingerprint, so a re-run is a cache HIT and the verdicts never re-f
 per-divergence verdicts (he_id, section label, verdict, both body snippets) are ALSO streamed to
 a run JSONL (``--verdicts-jsonl``) for characterization/spot-checking.
 """
-from __future__ import annotations
-
 import argparse
 import collections
 import json
@@ -43,7 +41,6 @@ from lawvm.tools.fi_he_ir_corpus import _DEFAULT_FARCHIVE, enumerate_he_units
 
 #: A bounded snippet of each body streamed to the run JSONL (for characterization/spot-check).
 _JSONL_SNIPPET = 400
-
 
 @dataclass(frozen=True, slots=True)
 class HEPayloadAdjudicationFailure:

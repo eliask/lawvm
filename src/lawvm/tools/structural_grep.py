@@ -13,8 +13,6 @@ Usage:
     lawvm sgrep --has-op REPEAL --replay-text-matches "." --count
     lawvm sgrep --diff-kind text_only --verbose --corpus .tmp/statutes.txt
 """
-from __future__ import annotations
-
 import json
 import multiprocessing as mp
 import re
@@ -29,7 +27,6 @@ warnings.filterwarnings("ignore", message=".*duplicate.*label.*")
 
 _HERE = Path(__file__).resolve()
 _LAWVM_DIR = _HERE.parent.parent.parent.parent
-
 
 # ---------------------------------------------------------------------------
 # Filter specification

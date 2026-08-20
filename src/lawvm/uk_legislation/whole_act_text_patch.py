@@ -6,10 +6,7 @@ all-occurrences substitution shapes; listed enactments, exclusions, and
 title/short-title carve-outs remain unsupported.
 """
 
-from __future__ import annotations
-
 import re
-
 
 UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID = (
     "uk_effect_simple_whole_act_all_occurrences_substitution_text_patch"

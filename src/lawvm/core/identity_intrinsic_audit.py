@@ -28,13 +28,10 @@ generic over arbitrary nested Python structures so a frontend can hand it a
 mix — every leaf string in an identity-bearing slot is checked.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any
 from collections.abc import Iterable, Mapping, Sequence
-
 
 # ── Allowed exception ──────────────────────────────────────────────────────────
 #

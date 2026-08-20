@@ -6,8 +6,6 @@ an affecting-source fragment is available but the archived current XML lacks
 simple corroborating markers.  It does not authorize replay and does not claim
 the official consolidation is wrong.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -36,7 +34,6 @@ from lawvm.uk_legislation.effects import (
     UKEffectRecord,
     load_effects_for_statute_from_archive,
 )
-
 
 _DEFAULT_ARCHIVE = Path("data/uk_legislation.farchive")
 _LEG_BASE = "https://www.legislation.gov.uk"

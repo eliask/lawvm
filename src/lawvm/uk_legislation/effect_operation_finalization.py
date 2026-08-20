@@ -1,7 +1,5 @@
 """Final operation assembly for a lowered UK effect target."""
 
-from __future__ import annotations
-
 from lxml import etree as ET
 from dataclasses import dataclass
 from typing import Any
@@ -22,7 +20,6 @@ from lawvm.uk_legislation.substitution_metadata import UKSourceLabelChangingSubs
 from lawvm.uk_legislation.target_anchors import _target_anchor_eid
 from lawvm.uk_legislation.text_patch_lowering import build_uk_text_patch_items
 from lawvm.uk_legislation.witnesses import UKEffectWitness, UKProvisionExtractionWitness
-
 
 @dataclass(frozen=True)
 class UKFinalizedTargetOperation:

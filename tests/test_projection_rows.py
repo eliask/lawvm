@@ -1,7 +1,5 @@
 """Shared projection-row boundary validators."""
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -16,7 +14,6 @@ from lawvm.core.projection_rows import (
     require_string_tuple,
     require_typed_rows,
 )
-
 
 def test_require_string_key_mapping_preserves_valid_mapping() -> None:
     value = {"witness": {"source": "fixture"}}

@@ -29,8 +29,6 @@ boilerplate and the later-promoted sole-annex target frontier are typed
 diagnostics, not silent loss.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -41,7 +39,6 @@ from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
 
 FIXTURES = Path(__file__).parent / "eu" / "fixtures"
 BASE_CELEX = "32016R0044"
-
 
 # --------------------------------------------------------------------------- #
 # Real ACT-root whole-article REPLACE (QUOT.S wrapper, no double-count)        #

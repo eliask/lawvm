@@ -1,5 +1,4 @@
 """Inventory replay-facing adjudication kinds from replay pipeline source files."""
-from __future__ import annotations
 from typing import override
 
 import argparse
@@ -19,7 +18,6 @@ REPLAY_SOURCE_FILES = {
     "UK": "src/lawvm/uk_legislation/uk_amendment_replay.py",
     "FI": "src/lawvm/finland/grafter.py",
 }
-
 
 def _is_replay_family_kind(kind: str) -> bool:
     return kind.startswith("replay_") or re.match(r"^[a-z]+_replay_", kind) is not None

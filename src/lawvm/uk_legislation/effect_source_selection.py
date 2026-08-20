@@ -1,7 +1,5 @@
 """Affecting-source selection for UK effect replay."""
 
-from __future__ import annotations
-
 from lxml import etree as ET
 import time
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ from lawvm.uk_legislation.source_context import (
     _select_enacted_source_for_current_shell,
     shared_block_amendment_payload_for_placement,
 )
-
 
 @dataclass(frozen=True)
 class EffectSourceSelection:

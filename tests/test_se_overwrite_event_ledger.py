@@ -10,9 +10,6 @@ identity-mutation is auditable, not silent.
 See src/lawvm/sweden/se_overwrite_event_ledger.py.
 """
 
-from __future__ import annotations
-
-
 import pytest
 
 from lawvm.sweden.se_overwrite_event_ledger import (
@@ -20,7 +17,6 @@ from lawvm.sweden.se_overwrite_event_ledger import (
     se_overwrite_event_root,
     se_store_with_overwrite_event,
 )
-
 
 class _MemoryArchive:
     """Tiny in-memory store implementing the _ArchiveLike.store/get/has shape."""

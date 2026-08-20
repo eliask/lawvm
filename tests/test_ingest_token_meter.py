@@ -14,8 +14,6 @@ choke point is exercised end-to-end. Covers:
   * ``summary()`` computes wall tok/s, compute tok/s, and their ratio;
   * the meter is a pure side channel — ``_post_chat`` returns identical content.
 """
-from __future__ import annotations
-
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +28,6 @@ from lawvm.ingest.llm_backends.token_meter import (
     summarize,
 )
 from lawvm.ingest.llm_backends.vision_producer import VisionPageProducer
-
 
 # --------------------------------------------------------------------------- #
 # Fakes: a response body + a urlopen that returns it (no network).             #

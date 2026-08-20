@@ -1,7 +1,5 @@
 """Synthetic and source-shaped gates for the Polish amendment AST parser."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.poland.amendment_ast import (
@@ -17,7 +15,6 @@ from lawvm.poland.amendment_parser import (
     parse_poland_declared_scope,
     parse_poland_amendment_program,
 )
-
 
 def test_replace_article_is_typed_and_payload_owned() -> None:
     result = parse_poland_amendment_clause(

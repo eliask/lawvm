@@ -7,12 +7,9 @@ The classifier is deliberately conservative and total: every payload receives
 one class, including empty and binary/unknown payloads.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-
 
 class PLStorageClass(StrEnum):
     """Compression-policy classes used by ``data/poland.farchive``."""

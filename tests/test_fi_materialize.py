@@ -5,8 +5,6 @@ provision (INSERT/REPLACE/REPEAL, unsupported → finding, the never-replay-auth
 invariant). One slow test loads the REAL enacted 603/2006 §4 (full amendment
 replay) and materializes the vm045 INSERT — the actual counterfactual law.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -27,7 +25,6 @@ from lawvm.finland.source_document import (
 )
 
 _ANCHOR = SourceAnchor(artifact_digest="a" * 64, locator="johtolause", page_num=10)
-
 
 def _unit(label: str, text: str = "") -> IRNode:
     return IRNode(kind=IRNodeKind.P, label=label, text=text)

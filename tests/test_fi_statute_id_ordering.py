@@ -18,8 +18,6 @@ These tests pin the invariant at the normalization boundary
 - a statute that legitimately has zero amendments still builds a valid base
   plan without error (no over-correction).
 """
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import cast
 
@@ -36,7 +34,6 @@ from lawvm.finland.statute_id import (
     looks_like_statute_id,
     split_year_num,
 )
-
 
 # Witness: a real amended FI statute. 301/2004 (canonical) == 2004/301 (engine).
 _CANONICAL = "301/2004"

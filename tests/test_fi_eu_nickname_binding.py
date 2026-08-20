@@ -14,14 +14,11 @@ ad-hoc nickname is not in the static seed. This gate covers:
     — not a repealed provenance act — is bound);
   - the static ``_SEED`` path is unaffected.
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.references.eu_directive import recognize_eu_directive_refs
 from lawvm.finland.references.eu_nickname_binding import (
     build_statute_local_nicknames,
 )
-
 
 # ---------------------------------------------------------------------------
 # Binding pre-pass

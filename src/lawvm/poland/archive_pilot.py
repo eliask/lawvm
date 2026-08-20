@@ -12,8 +12,6 @@ missing official PDF or an unresolved target relation remains visible and
 prevents the archive pilot from claiming a source-complete compile.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256
@@ -49,7 +47,6 @@ from lawvm.poland.structural_source import (
     parse_poland_structure_bytes,
 )
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_ARCHIVE_PILOT_SCHEMA = "lawvm.poland.archive_pilot.v1"
 _DETAIL_BASE = "https://api.sejm.gov.pl/eli/acts/"

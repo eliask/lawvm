@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -26,7 +24,6 @@ from scripts.uk_repeal_semantics_scan import (
     _owner_phase_counts,
     _selected_source_audit_summary,
 )
-
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 

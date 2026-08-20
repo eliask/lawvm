@@ -39,8 +39,6 @@ a typed ``error`` result (never dropped); errored works are counted and excluded
 from the similarity distribution with the exclusion stated.
 """
 
-from __future__ import annotations
-
 import json
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -72,7 +70,6 @@ _CAP_EXEMPLAR_LIMIT = 5
 # Histogram bin edges for the [0, 1] similarity distribution. Ten equal bins;
 # the final bin is closed on the right so a perfect 1.0 lands in the top bin.
 _HISTOGRAM_BIN_COUNT = 10
-
 
 @dataclass(frozen=True, slots=True)
 class NZChainReplayWorkFailure:

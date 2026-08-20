@@ -21,8 +21,6 @@ Design constraints (§12 anti-patterns)
   - Registry hash is deterministic: same predicates → same hash across processes.
   - No Pydantic; frozen dataclasses + module-level Python dicts.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Sequence
@@ -54,7 +52,6 @@ KNOWN_OPS: frozenset[str] = frozenset({
 
 EVIDENCE_POLICY_JSON_SHAPE_RULE_ID = "evidence_policy.registry_json.shape"
 EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID = "evidence_policy.carrier_shape"
-
 
 def _policy_mapping(value: Any, *, field_name: str) -> dict[str, JsonValue]:
     if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
@@ -738,7 +735,7 @@ def attestation_policy_gap_findings(
     from lawvm.core.observation_registry import get_finding_spec  # noqa: PLC0415
     from lawvm.core.phase_result import Finding, VIOLATION_ROLE  # noqa: PLC0415
 
-    findings: list[Finding] = []
+    findings: "list[Finding]" = []
     for gap in gaps:
         spec = get_finding_spec(EVID_UNKNOWN_ATTESTATION_POLICY_FINDING_CODE)
         if spec is None:  # pragma: no cover - defensive: registry-row present

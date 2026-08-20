@@ -1,12 +1,9 @@
 """Typed comparison surfaces for replay versus e-Gov checkpoints."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRStatute
 from lawvm.core import tree_ops
-
 
 JAPAN_CHECKPOINT_COORDINATE_METADATA_RULE_ID = (
     "japan.checkpoint.coordinate_metadata.v1"

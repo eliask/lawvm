@@ -1,7 +1,5 @@
 """Production-path FI terminal-outcome conservation witnesses."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import cast
 
@@ -35,7 +33,6 @@ from lawvm.finland.promotion_apply_occurrence import (
 )
 from lawvm.finland.promotion_shadow_batch import FiPromotionShadowExecuted
 from lawvm.substrate.roots import leaf_hash
-
 
 def _closed_batch() -> FiPromotionApplyBatchClosed:
     subject, population, resolver_evidence, occurrence = _single_batch_inputs()

@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from lawvm.new_zealand.dates import nz_date_text_to_iso
-
 
 def test_nz_date_text_to_iso_normalizes_history_note_dates() -> None:
     assert nz_date_text_to_iso("1 January 2025") == "2025-01-01"

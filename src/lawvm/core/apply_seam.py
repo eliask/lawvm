@@ -50,8 +50,6 @@ shape-invalid input (§1.10). The receipt + coverage outputs are ADDITIVE eviden
 materialized state or findings changing.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Generic, Literal, Protocol, TypeVar, cast, Any
@@ -197,7 +195,6 @@ __all__ = [
     "NeutralTransitionAccount",
     "apply_op",
 ]
-
 
 RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE = (
     "APPLY.RECOVERY_ALLOWANCE_REJECTED"
@@ -775,7 +772,7 @@ class MaterializeResult(Generic[State]):
     new_state: State
     findings: tuple[object, ...] = ()
     applied: bool = True
-    failure: "ApplyFailure" | None = None
+    failure: ApplyFailure | None = None
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
     declared_recovery_rule_ids: tuple[str, ...] = ()
     #: Paired path→rule ownership carriers. Every metric admits only allowances

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from datetime import date
 from typing import cast
 
@@ -25,7 +23,6 @@ from lawvm.core.regime_history import (
     regime_graph_to_dict,
 )
 from lawvm.core.statute_family import FamilyTransitionEffect
-
 
 def _work(work_id: str, *, start: date | None = None) -> RegimeWork:
     return RegimeWork(work_id, work_id, "fi", "fi", f"{work_id}.db", start)

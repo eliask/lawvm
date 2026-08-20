@@ -22,8 +22,6 @@ heuristics. The one statute-id scan is a module-level classifier regex.
 Discipline (AGENTS.md §1.9, §1.10): typed carriers; a non-HE document is a typed
 finding, never a silent empty op-set.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -76,7 +74,6 @@ _PREAMBLE_END_PATTERN = r"seuraavasti:|\d+[\sa-zä]{0,3}§|\d+\s{0,3}luku"
 # lawvm-regex: owning_parser extracts the amended-statute id from the johtolause
 # preamble; the FIRST match is the target law (later ids are its amendment history).
 _STATUTE_ID_RE = re.compile(r"\((\d{1,4}/\d{4})\)")
-
 
 class HeDocKind(Enum):
     """Draft-document class — decides whether bill text can be extracted at all."""

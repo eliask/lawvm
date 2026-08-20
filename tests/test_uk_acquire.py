@@ -1,7 +1,5 @@
 """Tests for lawvm uk-acquire command and the uk_acquire shared library."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from dataclasses import replace
@@ -19,7 +17,6 @@ from lawvm.uk_legislation.uk_acquire import (
     build_acquire_plan,
     acquire_statute,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

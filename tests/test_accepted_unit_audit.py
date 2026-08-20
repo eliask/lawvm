@@ -5,8 +5,6 @@ Covers the generic harness (:mod:`lawvm.tools.accepted_unit_audit`) and the FI H
 LEAK-FREE blind queue, the report-only Clopper–Pearson / rule-of-three bounds, and the
 adversarial "never fabricate a bound" discipline. Hermetic — no farchive, no geom.
 """
-from __future__ import annotations
-
 import json
 import random
 from typing import cast
@@ -51,7 +49,6 @@ _STRAT = AuditStratum(
     script_class=ScriptClass.LATIN,
     quality_band=QualityBand.CLEAN,
 )
-
 
 def _unit(cid: str, acceptance: AcceptanceClass) -> AcceptedAuditUnit:
     return AcceptedAuditUnit(

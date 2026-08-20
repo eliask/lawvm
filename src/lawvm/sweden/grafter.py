@@ -41,8 +41,6 @@ Actionables
   extending the local ``classification`` string enumeration.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 import contextvars
 from dataclasses import asdict, dataclass, field, replace
@@ -120,7 +118,6 @@ from lawvm.core.totalization import (
     Reject,
 )
 from lawvm.sweden.totalization_table import SE_TOTALIZATION_TABLE
-
 
 class SeCapabilityGap(NotImplementedError):
     """A named, non-billable Sweden replay/rebuild capability gap.

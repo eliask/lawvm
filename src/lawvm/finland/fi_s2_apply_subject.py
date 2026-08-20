@@ -7,8 +7,6 @@ neutral execution subject is evidence only and never authorizes or selects a
 mutation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import cast
 
@@ -40,7 +38,6 @@ from lawvm.finland.fi_s2_member_account import (
 )
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.apply_policy import FiSectionResolverAttempt
-
 
 FI_S2_APPLY_SUBJECT_RULE_ID = "fi.s2.apply_subject_observation.v1"
 

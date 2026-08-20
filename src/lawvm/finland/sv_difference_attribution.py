@@ -7,8 +7,6 @@ closed cause.  It never authorizes replay and it never rewrites either side of
 the comparison.  Unknown evidence remains ``UNCLASSIFIED``.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -34,7 +32,6 @@ from lawvm.finland.oracle_comparison import (
 )
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
 from lawvm.semantic.model import SemanticDiffEvent
-
 
 SV_DIFFERENCE_ATTRIBUTION_RULE_ID = "fi.sv.difference_attribution.v1"
 SV_SOURCE_TYPO_CANDIDATE_RULE_ID = "fi.sv.source_typo_candidate.v1"

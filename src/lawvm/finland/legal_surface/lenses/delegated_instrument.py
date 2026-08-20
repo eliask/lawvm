@@ -62,8 +62,6 @@ anchored on those offsets with no per-sentence coordinate translation (the prior
 per-sentence ``base + core.instrument_start`` re-baselining is gone; the spans are
 identical because both are whole-token offsets into the same text).
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -86,7 +84,6 @@ _LENS_ID = "fi.delegated_instrument.v0"
 
 #: The node kind this lens mints (the lower instrument a delegation grants).
 DELEGATED_INSTRUMENT_NODE_KIND = "delegated_instrument"
-
 
 def _span_ref(
     unit_source_unit_id: str,

@@ -2,8 +2,6 @@
 
 Skipped when data/uk_legislation.farchive is absent.
 """
-from __future__ import annotations
-
 import io
 import json
 import sys
@@ -15,7 +13,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DB_PATH = _REPO_ROOT / "data" / "uk_legislation.farchive"
-
 
 def _archive_available() -> bool:
     return _DB_PATH.exists()

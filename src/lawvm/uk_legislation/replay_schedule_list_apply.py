@@ -6,8 +6,6 @@ adjudications and do not change legal semantics relative to the monolithic
 executor implementation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 from typing import Any, NamedTuple, Protocol
@@ -35,7 +33,6 @@ from lawvm.uk_legislation.replay_text import (
     _schedule_entry_parenthetical_paragraph_anchor,
 )
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 _UK_REPLAY_SCHEDULE_LIST_ENTRY_ANCHOR_UNRESOLVED_RULE_ID = (
     "uk_replay_schedule_list_entry_anchor_unresolved"

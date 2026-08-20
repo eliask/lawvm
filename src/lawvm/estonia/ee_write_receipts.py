@@ -29,8 +29,6 @@ the typed named migration ``ee_section_renumber_relabel``, mirroring SE's
 a §1.6 unstated-migration violation strict mode must reject.
 """
 
-from __future__ import annotations
-
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.semantic_types import legacy_text_action_value
@@ -48,7 +46,6 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 #: (one id per family). Without it the divergence audits as a ``violation``;
 #: with it, the receipt's :meth:`WriteReceipt.divergence_explained` is True.
 EE_SECTION_RENUMBER_RELABEL_RULE_ID = "ee_section_renumber_relabel"
-
 
 def _ee_action_name(op: LegalOperation) -> str:
     """Return the op's action as a plain string (enum or str tolerant).

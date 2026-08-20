@@ -41,8 +41,6 @@ Two honest proofs are produced and projected onto the shared core objects:
    materialized in agreement. Monotone coverage.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from collections.abc import Mapping as MappingABC
@@ -828,7 +826,6 @@ US_DRY_RUN_RESIDUAL_ORACLE_CASE_PROJECTION_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_CREATED_SECTION_DASH_PROJECTION_RULE_ID = (
     "us_dry_run_residual_oracle_created_section_dash_projection"
 )
-
 
 def _norm(text: str) -> str:
     return normalize_inline_comparison_text(text)

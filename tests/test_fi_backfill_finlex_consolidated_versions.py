@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 import importlib
 from pathlib import Path
 
 backfill = importlib.import_module("scripts.backfill_finlex_consolidated_versions")
-
 
 def _consolidated_xml(pit_version: str, *, lang: str = "fin") -> bytes:
     return f"""<?xml version="1.0" encoding="UTF-8"?>

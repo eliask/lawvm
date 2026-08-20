@@ -1,7 +1,5 @@
 """Parser lane selector for Finland johtolause surface parsing."""
 
-from __future__ import annotations
-
 import os
 from dataclasses import dataclass
 from enum import StrEnum
@@ -31,7 +29,6 @@ _UNCONSUMED_TAIL_RE = compile_classifier_regex(
     classifier_id="fi.parser_facade.unconsumed_tail",
 )
 _MAX_DECLINE_SNIPPET_CHARS = 400
-
 
 @dataclass(frozen=True, slots=True)
 class GrammarDeclineEvidence:
@@ -146,7 +143,7 @@ def parse_tokens_production(
     *,
     jolloin_renumber_pairs: Any = None,
     source_text: str | None = None,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
 ) -> ProductionParseResult:
     """Grammar-primary parse with legacy fallback on ``OutOfScope``.
 

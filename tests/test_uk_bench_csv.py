@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import csv
 import concurrent.futures
 import hashlib
@@ -15,7 +13,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools import uk_bench
 from lawvm.tools.uk_bench import _BenchResult, _BenchScoreWitnessRow, _primary_score_mode
-
 
 def _fake_bench_result_from_entry(entry: dict[str, object]) -> _BenchResult:
     return _BenchResult(

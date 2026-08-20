@@ -14,8 +14,6 @@ analog. Exercises:
 * grounding-neutrality: passing the sink does NOT change the replayed statute
   (the §2.7 byte-stable invariant) — the receipts are additive evidence.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import replace as dc_replace
 
@@ -51,7 +49,6 @@ from lawvm.uk_legislation.uk_write_receipts import (
     emit_uk_op_receipt,
 )
 from lawvm.tools.spec_ledger_uk_catalog import _UK_RULE_SPECS
-
 
 def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)

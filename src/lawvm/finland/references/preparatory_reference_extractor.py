@@ -32,8 +32,6 @@ Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
 Source: Finlex Akoma Ntoso consolidated XML in the corpus store.
 Core primitive: lawvm.core.preparatory_reference.PreparatoryReference.
 """
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -143,7 +141,6 @@ _PARLIAMENT_RESPONSE_COMM_RE = re.compile(
 _LAW_INITIATIVE_RE = re.compile(
     r'LA\s+(?P<n>\d{1,6})/' + _DOMESTIC_YEAR_GROUP
 )
-
 
 # Century pivot for 2-digit preparatory years.  2-digit forms only ever appear
 # in pre-2000 footers (the 4-digit form is universal from ~2000 on), so "92" is

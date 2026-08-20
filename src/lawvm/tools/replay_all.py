@@ -15,14 +15,11 @@ included; there is NO amendment filter.
 Robust to per-statute failures: failures are counted and the run continues.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 import time
 from dataclasses import dataclass
 from typing import Any
-
 
 @dataclass(frozen=True, slots=True)
 class ReplayAllFailure:

@@ -1,6 +1,4 @@
 "The RX blind-audit PACKET GENERATOR — structural + blindness gate (task #22b, lawvm side).\n\nThis test asserts the\nproducer's contract WITHOUT the compiler:\n\n  * COMPLETENESS — exactly the 44 frozen reliance-grade RX cells generate a packet (the compiler's\n    census-completeness gate demands exact set equality; a 43-of-44 is a failure).\n  * BLINDNESS (structural) — no StageA packet leaks a candidate op / XML reference / RX status /\n    census term / real claim id (he-id). The real claim id lives ONLY in the sealed unit map.\n  * UNIT-MAP ROUND-TRIP — the opaque audit_id <-> real claim id mapping round-trips and is the ONLY\n    place it exists; the presentation order is a salted permutation of the handles.\n  * CONTENT-ADDRESSING — the packet root re-derives from the rendered locus material, and each\n    rendered image's stored sha256 matches its PNG bytes (an INDEPENDENT poppler renderer).\n  * STAGE-B SHAPE — every candidate envelope carries exactly the six neutral MATERIAL_FIELDS.\n\nSkipped cleanly when the farchive is absent (fresh-clone CI stays green); marked slow.\n"
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -19,7 +17,6 @@ pytestmark = [
 _EXPECTED_PACKET_COUNT = 44
 _SALT = "test-audit-salt-0001"
 _PSALT = "test-presentation-salt-0001"
-
 
 @pytest.fixture(scope="module")
 def _generated(tmp_path_factory) -> dict:

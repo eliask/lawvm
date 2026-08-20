@@ -1,7 +1,5 @@
 """Tests for the core IdentityLedger read-only lineage carrier."""
 
-from __future__ import annotations
-
 import pytest
 from typing import Any, cast
 
@@ -15,7 +13,6 @@ from lawvm.finland.migration_ledger import (
     MigrationLedger,
     current_address_with_prefix_migrations_from_events,
 )
-
 
 def identity_ledger_from_migration_ledger(ledger: MigrationLedger) -> IdentityLedger:
     """Snapshot a mutable replay ledger into a frozen IdentityLedger."""

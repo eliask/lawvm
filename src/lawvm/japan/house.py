@@ -6,8 +6,6 @@ enacted-text pages.  The House manifestation is stored under its own source
 role; it is never silently relabelled as a Gazette or e-Gov source.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess
@@ -33,7 +31,6 @@ from lawvm.japan.sources import (
 
 if TYPE_CHECKING:
     from farchive import Farchive
-
 
 HOUSE_ROOT_URL = "https://www.shugiin.go.jp/internet/itdb_housei.nsf/html/"
 HOUSE_BASE_URL = f"{HOUSE_ROOT_URL}housei/"

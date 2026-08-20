@@ -1,7 +1,5 @@
 """Finland adapter for the generic post-fold payload realization audit."""
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
@@ -23,7 +21,6 @@ from lawvm.finland._receipt_path_norm import _FI_KIND_ALIAS_TO_IR
 from lawvm.finland.ops import ResolvedOp
 
 _REALIZING_ACTION_TYPES = frozenset({"INSERT", "REPLACE"})
-
 
 @dataclass(frozen=True, slots=True)
 class _RealizationCandidate:

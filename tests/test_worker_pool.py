@@ -1,6 +1,4 @@
 """Tests for lawvm.tools._worker_pool — managed_executor and open_farchive_immutable."""
-from __future__ import annotations
-
 import pickle
 import time
 from concurrent.futures import as_completed
@@ -10,7 +8,6 @@ import pytest
 
 import lawvm.tools._worker_pool as worker_pool
 from lawvm.tools._worker_pool import managed_executor, open_farchive_immutable
-
 
 def _identity(x: int) -> int:
     return x

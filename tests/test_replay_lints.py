@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.replay_lints import (
     build_flattened_sublist_findings,
@@ -7,7 +5,6 @@ from lawvm.core.replay_lints import (
     build_text_duplication_findings,
 )
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def test_build_text_duplication_findings_replay_fold_phase() -> None:
     repeated = " ".join(["sama", "teksti"] * 45)

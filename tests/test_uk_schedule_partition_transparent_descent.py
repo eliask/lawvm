@@ -17,8 +17,6 @@ target_absent root-cause analysis).
 Rule ID verified:
   uk_replay_schedule_partition_transparent_paragraph_resolved
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
@@ -26,7 +24,6 @@ from lawvm.uk_legislation.replay_executor import UKReplayExecutor
 from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID,
 )
-
 
 def _source() -> OperationSource:
     return OperationSource(statute_id="ukpga/2026/99", title="Amending Act")

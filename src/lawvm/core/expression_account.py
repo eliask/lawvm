@@ -40,8 +40,6 @@ provenance; address equality is proved (``ParallelAddressBinding``), never a
 constructor invariant; observed and replayed state claims are separate immutable
 claims over possibly shared state values.
 """
-from __future__ import annotations
-
 import datetime as _dt
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -49,7 +47,6 @@ from enum import StrEnum
 from lawvm.core.canonical_intent import CoverageMode
 from lawvm.core.ir import LegalAddress, ScopePredicate
 from lawvm.core.semantic_types import FacetKind, StructuralAction
-
 
 class _UnsupportedParallelEffectProfile(ValueError):
     """Raised when a ``ParallelEffectProjectionRC0`` falls outside its supported universe."""

@@ -1,7 +1,5 @@
 """Public semantic-structure compatibility package."""
 
-from __future__ import annotations
-
 from lawvm.semantic.structure import (
     SEMANTIC_CONTRACT_VERSION,
     SEMANTIC_STRUCTURE_KINDS,

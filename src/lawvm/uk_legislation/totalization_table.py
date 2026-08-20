@@ -1,6 +1,6 @@
 """The United Kingdom's θ totalization table — the seam-sourced strict frontend (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3. This extends
+Design reference:  §2.3. This extends
 the θ ``TotalizationTable`` (``core/totalization.py``) to the UK, mirroring the
 NO/SE/EE work already merged. It encodes the UK's off-domain
 (precondition-failure) dispositions as data and routes the UK's off-domain
@@ -60,8 +60,6 @@ the neutral ``core.totalization`` type; the kernel never imports the UK package
 (the registry direction). The table is frozen, typed, deterministic.
 """
 
-from __future__ import annotations
-
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.totalization import (
     FailureClass,
@@ -70,7 +68,6 @@ from lawvm.core.totalization import (
 )
 
 __all__ = ["UK_TOTALIZATION_TABLE", "build_uk_totalization_table"]
-
 
 def build_uk_totalization_table() -> TotalizationTable:
     """Construct the UK's seam-sourced strict θ table (§2.3 default = ``Reject``).

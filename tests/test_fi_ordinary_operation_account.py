@@ -1,7 +1,5 @@
 """Falsifiers for the evidence-only FI A6 sequential account."""
 
-from __future__ import annotations
-
 from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -37,7 +35,6 @@ from lawvm.tools.a6_private_bundle_preflight import (
     validate_private_evidence_bundle_candidate,
     write_private_evidence_bundle,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class _RealA6Packet:

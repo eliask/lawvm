@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import csv
 from pathlib import Path
 
@@ -18,7 +16,6 @@ from lawvm.new_zealand.bench_corpus import (
 )
 
 _FARCHIVE = Path("data/nz_legislation.farchive")
-
 
 def _row(work_id: str, *, families: dict[str, int]) -> NZBenchCorpusRow:
     n = sum(families.values())

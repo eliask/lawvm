@@ -19,8 +19,6 @@ seam observer (the same core audit the UK fold runs), asserts the drained
 adjudication fires, and proves byte-identity with the seam observation it drains.
 Strict enforcement stays multi-session pending a UK ``strict_profile`` lane.
 """
-from __future__ import annotations
-
 import inspect
 from pathlib import Path
 
@@ -47,7 +45,6 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 _FINDING_KIND = UK_MUTATION_BOUNDARY_PER_OP_VIOLATION_KIND
 _PROBE_ENV_FLAG = "LAWVM_UK_MUTATION_BOUNDARY_PER_OP"
-
 
 def _section(label: str, *, text: str = "") -> IRNode:
     return IRNode(

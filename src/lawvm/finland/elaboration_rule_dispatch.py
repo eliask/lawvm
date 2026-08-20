@@ -1,7 +1,5 @@
 """Runtime dispatch for ElaborationRuleRegistry-covered pipelines."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from typing import TypeVar
 
@@ -33,7 +31,6 @@ PROCESS_AMENDMENT_PIPELINE: tuple[str, ...] = (
     "fi.process.apply_fold",
     "fi.process.result_builder",
 )
-
 
 def validate_elaboration_pipeline(rule_ids: tuple[str, ...]) -> tuple[ElaborationRuleSpec, ...]:
     """Resolve *rule_ids* through the registry or fail fast."""

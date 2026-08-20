@@ -1,7 +1,5 @@
 """The UK repeal-table matcher must not invent affected-act slugs."""
 
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
@@ -9,7 +7,6 @@ from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.table_sources import (
     _uk_repeal_table_enactment_match_basis,
 )
-
 
 def _effect(
     *,

@@ -6,8 +6,6 @@ Usage:
     lawvm parse-johto --statute 2006/1299 "muutetaan 5 §:n 2 momentti seuraavasti:"
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -20,7 +18,6 @@ from lawvm.finland.johtolause.totality import (
     ParseTotalityMode,
     ParseTotalityPolicy,
 )
-
 
 def _parse_totality_policy_from_cli_environment(
     environ: Mapping[str, str],

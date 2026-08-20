@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 from pathlib import Path
@@ -13,7 +11,6 @@ from lawvm.finland.ops import FailedOp
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.tools import strict_report
 from lawvm.finland.op_provenance import serialized_provenance_from_bags
-
 
 def test_load_strict_run_reads_source_pathology_codes(tmp_path, monkeypatch) -> None:
     strict_dir = tmp_path / "strict_runs"

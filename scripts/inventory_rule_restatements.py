@@ -16,8 +16,6 @@ reported as a typed ``not_measured`` row rather than silently becoming an empty
 success.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -27,7 +25,6 @@ from typing import Literal, Mapping, Sequence, cast
 
 from lawvm.core.observation_registry import FINDING_REGISTRY
 from lawvm.substrate.canonical_json import JsonValue
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_ID = "lawvm.rule_restatement_inventory"

@@ -27,8 +27,6 @@ dependency, network, or a real PDF.
 Discipline (AGENTS.md §1.9, §1.10): typed frozen carriers; tuple children,
 never list; a page Docling cannot read is a typed raise, never a silent empty.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Protocol
 from collections.abc import Iterable, Sequence
@@ -48,7 +46,6 @@ _HEADING_LABELS: frozenset[str] = frozenset(
     {"section_header", "title", "page_header", "heading", "subtitle"}
 )
 _FOOTNOTE_LABELS: frozenset[str] = frozenset({"footnote"})
-
 
 # ---------------------------------------------------------------------------
 # Minimal typed VIEW of a Docling document (the pure-seam boundary).

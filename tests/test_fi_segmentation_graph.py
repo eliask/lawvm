@@ -8,8 +8,6 @@ statutes, and the span->segment query including the boundary-crossing AMBIGUOUS
 case. The carrier-level invariants (partition / earlier-parent link / residual
 reason required) are exercised via fail-loud construction.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -20,7 +18,6 @@ from lawvm.core.legal_surface_tokens import (
     StructuralSegment,
 )
 from lawvm.finland.legal_surface.clause_segment import build_segmentation_graph
-
 
 def _seg(text: str) -> SegmentationGraph:
     return build_segmentation_graph("u#body", text)

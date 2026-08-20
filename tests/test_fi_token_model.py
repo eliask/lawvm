@@ -1,7 +1,5 @@
 """Basic construction and invariant tests for the Phase 2 token model types."""
 
-from __future__ import annotations
-
 import pytest
 from typing import Any, cast
 
@@ -12,7 +10,6 @@ from lawvm.finland.johtolause.token_model import (
     StructuralTokenView,
     TokenTape,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -1,7 +1,5 @@
 """J0 transition census for Japanese replay source availability."""
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 import json
@@ -16,7 +14,6 @@ from lawvm.japan.models import (
     revision_xml_locator,
 )
 from lawvm.japan.sources import JapanArchiveReader
-
 
 @dataclass(frozen=True, slots=True)
 class JPCensusTransition:

@@ -32,8 +32,6 @@ invariants" is never asserted — only "all required invariants for THIS declare
 claim surface at THIS version".
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
@@ -100,7 +98,6 @@ Plane = str
 # DEFER / IMPL-by-construction). Free typed token, cross-referenced to the
 # registry row via ``audit_registry_ref``.
 InvariantStatus = str
-
 
 class InvariantSpecError(ValueError):
     """An invariant-spec object violates a v0 schema invariant."""

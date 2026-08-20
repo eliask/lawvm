@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import insert_relative_witnessed, move_at_witnessed
-
 
 def _tree() -> IRNode:
     return IRNode(

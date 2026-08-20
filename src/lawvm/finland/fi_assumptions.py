@@ -14,10 +14,7 @@ this is a HAND-CURATED v0 — it does not auto-discover entries from the suite's
 wired into the pack manifest / compile dossier.
 """
 
-from __future__ import annotations
-
 from lawvm.core.assumption_register import AssumptionRegister
-
 
 def build_fi_assumption_register() -> tuple[AssumptionRegister, ...]:
     """The Finland declared non-guarantees, hand-curated for v0.

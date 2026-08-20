@@ -5,8 +5,6 @@ replay-product boundary: converting or injecting typed LegalOperations once a
 kumotaan target has been established.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
@@ -26,7 +24,6 @@ from lawvm.finland.scoped_section_resolver import section_paths_for_label
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
-
 
 def _next_source_local_recovery_sequence(
     operations: list[_LegalOperation],
@@ -515,7 +512,7 @@ def _inject_pure_kumotaan_repeal_ops(
     kumotaan_labels: list[str],
     chap_map_sets: dict[str | None, set[str]] | None,
     amendment_effective_date: dt.date,
-    state: ReplayState,
+    state: "ReplayState",
     source_raw_text: str,
     primary_accounted_repeal_targets: tuple[LegalAddress, ...] = (),
 ) -> PureKumotaanInjectionResult:
@@ -790,7 +787,7 @@ def _resolve_pure_kumotaan_subsection_section(
     *,
     section_label: str,
     sub_labels: tuple[str, ...],
-    state: ReplayState,
+    state: "ReplayState",
     chapter_label: str | None,
 ) -> tuple[_ResolvedKumotaanSubsectionSection | None, PureKumotaanSubsectionSkippedTarget | None]:
     live_paths = tuple(
@@ -847,7 +844,7 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
     kumotaan_subsection_targets: tuple[KumotaanSubsectionTarget, ...],
     amendment_effective_date: dt.date,
     amendment_issue_date: dt.date | None = None,
-    state: ReplayState,
+    state: "ReplayState",
     source_raw_text: str = "",
     primary_accounted_repeal_targets: tuple[LegalAddress, ...] = (),
 ) -> PureKumotaanSubsectionInjectionResult:
@@ -1072,7 +1069,7 @@ def _resolve_pure_kumotaan_item_target(
     lo_ops_out: list[_LegalOperation],
     amendment_id: str,
     target: KumotaanItemTarget,
-    state: ReplayState,
+    state: "ReplayState",
 ) -> tuple[_ResolvedKumotaanItemTarget | None, PureKumotaanItemSkippedTarget | None]:
     if target.chapter_label:
         raw_path = state.find_section_path(target.section_label, target.chapter_label)
@@ -1232,7 +1229,7 @@ def _inject_pure_kumotaan_item_repeal_ops(
     kumotaan_item_targets: tuple[KumotaanItemTarget, ...],
     amendment_effective_date: dt.date,
     amendment_issue_date: dt.date | None = None,
-    state: ReplayState,
+    state: "ReplayState",
     source_raw_text: str = "",
     primary_accounted_repeal_targets: tuple[LegalAddress, ...] = (),
 ) -> PureKumotaanItemInjectionResult:

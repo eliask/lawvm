@@ -5,7 +5,6 @@ kernels. Each test is named after the mutant it kills.
 
 Pro adversarial review attack #12: seeded bug injection evaluation.
 """
-from __future__ import annotations
 from lawvm.core.ir import LegalAddress, ProvisionVersion
 
 from lawvm.core.ir import IRNode
@@ -14,7 +13,6 @@ from lawvm.core.timeline import (
     ProvisionTimeline,
     select_active_version,
 )
-
 
 def _make_version(
     effective: str = "2020-01-01",

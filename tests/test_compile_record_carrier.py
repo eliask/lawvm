@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -9,7 +7,6 @@ from lawvm.core.compile_records import (
     CompileRecord,
     is_blocking_compile_record,
 )
-
 
 def test_compile_record_carrier_defaults_to_blocking() -> None:
     record = CompileRecord()

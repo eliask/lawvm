@@ -17,8 +17,6 @@ behavior when required scope is omitted).
 Executable temporal authority is carried by explicit temporal events.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace as dc_replace
 from typing import Any, Literal, NamedTuple, cast
 from collections.abc import Callable
@@ -229,7 +227,6 @@ TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID = (
 TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID = (
     "timeline.target_bound_from_active_ancestor"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class _TargetVersionProducerCommitment:

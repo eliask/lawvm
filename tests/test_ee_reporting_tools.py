@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 from types import SimpleNamespace
 
@@ -17,7 +15,6 @@ from lawvm.tools.ee_reporting import (
     classify_ee_benchmark_reporting_stratum,
 )
 from lawvm.tools import cli, ee_replay, verify_consistency
-
 
 def test_build_ee_residual_summary_counts_matched_and_unknown() -> None:
     summary = build_ee_residual_summary(

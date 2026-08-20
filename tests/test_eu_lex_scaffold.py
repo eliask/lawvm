@@ -9,8 +9,6 @@ These prove SHAPE alignment, not cross-jurisdiction closure. Two claims:
      side uses (``mint_entity_node_id`` + the ``celex:<CELEX>`` canonical id from
      ``finland/references/resolve.py``).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.legal_surface_assembler import mint_entity_node_id
@@ -29,7 +27,6 @@ from lawvm.eu_lex.bundle import SYNTHETIC_EU_ACT_XML, decode_eu_body_text
 # the id we mint matches what the FI side would carry for that exact act.
 _GDPR_CELEX = "32016R0679"
 _SYNTHETIC_CELEX = "32099R0001"
-
 
 # ── celex_to_entity_id alignment with the FI frontier node ───────────────────
 

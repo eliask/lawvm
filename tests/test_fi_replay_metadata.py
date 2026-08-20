@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -14,7 +12,6 @@ from lawvm.finland.replay_request import (
     ReplayXmlSinks,
     resolve_replay_xml_request,
 )
-
 
 def test_replay_compile_metadata_preserves_known_and_unknown_channels() -> None:
     source = {

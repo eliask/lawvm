@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections import Counter
 from typing import Any, cast
 
@@ -35,7 +33,6 @@ TREE_PATHS = st.lists(
     ),
     max_size=3,
 ).map(tuple)
-
 
 def test_tree_path_from_legal_address_uses_boundary_path_shape() -> None:
     address = LegalAddress(path=(("section", "1"), ("subsection", "2")))

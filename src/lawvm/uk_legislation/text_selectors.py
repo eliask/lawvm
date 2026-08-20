@@ -32,15 +32,12 @@ Extraction-readiness:
     (same in-tree, standalone-ready discipline as ``core/regex_safety.py``).
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
 # ASCII Unit Separator — matches nlp_parser.US, used inside some sentinel forms.
 US = "\x1f"
-
 
 # ---------------------------------------------------------------------------
 # Selector algebra

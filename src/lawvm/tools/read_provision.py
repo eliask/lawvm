@@ -18,15 +18,12 @@ The shared ``§a:b.c.d`` selector (``core.selector``) is lowered to the legacy
 locator form before being handed to any engine, so the analyst never has to
 retype a different grammar across the drill-down ladder.
 """
-from __future__ import annotations
-
 import datetime
 import json
 import sys
 from typing import Any
 
 from lawvm.core.selector import to_locator_string
-
 
 def _today_iso() -> str:
     return datetime.date.today().isoformat()

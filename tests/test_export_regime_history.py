@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import sqlite3
 from pathlib import Path
@@ -7,7 +5,6 @@ from typing import Mapping, cast
 
 from lawvm.api.regime_artifact import read_regime_artifact
 from lawvm.tools.export_regime_history import export_regime_history
-
 
 def _db(path: Path, work_id: str, title: str, *, address: str = "section:1") -> None:
     conn = sqlite3.connect(path)

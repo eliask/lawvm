@@ -49,10 +49,7 @@ a small typed record; the CALLER frames it (a ``DefinedTermBinding`` with a
 ``SourceSpan`` in the binder, a ``DefinitionEntry`` with block-local char offsets
 in the forest).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
-
 
 @dataclass(frozen=True, slots=True)
 class RecognizedEntry:

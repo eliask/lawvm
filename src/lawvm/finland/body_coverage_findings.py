@@ -1,9 +1,6 @@
 """Finding adapters for Finland body-coverage analysis."""
 
-from __future__ import annotations
-
 from lawvm.core.phase_result import Finding
-
 
 def high_uncovered_body_degraded_finding(
     *,

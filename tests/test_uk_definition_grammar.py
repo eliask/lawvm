@@ -1,7 +1,5 @@
 """Tests for the canonical UK definition-predicate vocabulary."""
 
-from __future__ import annotations
-
 from lawvm.uk_legislation.definition_grammar import (
     predicate_alternation,
     predicate_substring_regex,
@@ -9,7 +7,6 @@ from lawvm.uk_legislation.definition_grammar import (
 from lawvm.uk_legislation.source_definition_fragments import (
     _looks_like_appropriate_place_definition_entry_insert_text,
 )
-
 
 class TestPredicateAlternation:
     def test_with_shall_matches_historical_replay_constant(self) -> None:

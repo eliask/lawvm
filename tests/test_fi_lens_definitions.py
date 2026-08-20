@@ -9,8 +9,6 @@ and asserts (a) the expected lint fires per synthetic statute, (b) the clean
 case fires nothing, and (c) the §D7 authority firewall holds on every emitted
 node / edge / lint.
 """
-from __future__ import annotations
-
 from collections.abc import Iterable
 from typing import cast
 
@@ -42,7 +40,6 @@ from lawvm.finland.legal_surface.lints import (
     definition_lint_passes,
 )
 from lawvm.finland.legal_surface.passes import DefinitionClosurePass
-
 
 # ── Synthetic statute helpers ────────────────────────────────────────────────
 

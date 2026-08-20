@@ -1,4 +1,3 @@
-from __future__ import annotations
 from lawvm.core.ir import IRStatute
 from lawvm.core.filter_result import filter_result_from_parts
 
@@ -35,7 +34,6 @@ from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.ir import OperationSource
 from lawvm.core.semantic_types import IRNodeKind
-
 
 class _ReadOnlyArchiveLease:
     """Per-test close calls must not close the module-owned archive."""

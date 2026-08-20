@@ -63,8 +63,6 @@ materialized in the timeline?". A window the scheduler materialized is silent
 here (the interval is present); a window neither materialized nor carried as a
 residual is the SCHED finding.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from collections.abc import Mapping
@@ -84,7 +82,6 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 SCHED_WINDOW_UNMATERIALIZED = "SCHED.WINDOW_UNMATERIALIZED"
-
 
 # ---------------------------------------------------------------------------
 # Typed sweep finding (self-evidencing per AGENTS.md §1.8 / EV-07)

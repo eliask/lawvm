@@ -12,8 +12,6 @@ the ``-j fi`` CLI dispatch through the registry without the core importing this 
 Run:  uv run python -m lawvm.tools.spec_ledger 1958/370 [more sids ...]
       uv run python -m lawvm.tools.spec_ledger -j fi --corpus-bench --json ledger.json
 """
-from __future__ import annotations
-
 from collections import defaultdict
 from collections.abc import Iterator
 
@@ -96,7 +94,6 @@ def _load_fi_rule_specs() -> dict[str, str]:
     except ImportError:
         pass
     return specs
-
 
 _FI_RULE_SPECS_FULL: dict[str, str] = _load_fi_rule_specs()
 

@@ -19,8 +19,6 @@ Usage (standalone):
 Called from export_parquet:
     export_fi_sections_text(corpus, data_dir=..., use_parquet=True)
 """
-from __future__ import annotations
-
 import json
 import sys
 import time
@@ -29,7 +27,6 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.core.section_text import section_text_to_row
-
 
 # ---------------------------------------------------------------------------
 # Parquet schema column spec (pinned for schema-stability tests).

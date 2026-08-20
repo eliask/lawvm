@@ -1,7 +1,5 @@
 """UK replay text-miss classification helpers."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextPatchSpec
@@ -26,7 +24,6 @@ from lawvm.uk_legislation.replay_text import (
     _text_patch_replacement_preserves_anchor,
 )
 from lawvm.uk_legislation.text_rewrite_fragments import _text_rewrite_rule_ids_for_op
-
 
 UK_REPLAY_RESPECTIVELY_ALL_OCCURRENCES_TEXT_REWRITE_RULE_ID = (
     "uk_effect_respectively_all_occurrences_substitution_text_patch"

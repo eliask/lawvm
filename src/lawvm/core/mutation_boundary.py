@@ -1,7 +1,5 @@
 """Shared IR changed-path helpers for mutation-boundary checks."""
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from typing import TypeAlias, cast, Any
@@ -15,7 +13,6 @@ TreePathStep: TypeAlias = tuple[str, str]
 TreePath: TypeAlias = tuple[TreePathStep, ...]
 TreePaths: TypeAlias = tuple[TreePath, ...]
 RenumberedTreePaths: TypeAlias = tuple[tuple[TreePath, TreePath], ...]
-
 
 @dataclass(frozen=True, slots=True)
 class NodeShapeSignature:

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import dataclasses
 from collections.abc import Mapping
 from typing import cast
@@ -22,7 +20,6 @@ from lawvm.substrate.certification_rc import (
     verify_residual_dispositions,
 )
 from lawvm.substrate.roots import leaf_hash, map_root, set_root
-
 
 def _row(body: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     return wrap_row(body)

@@ -52,8 +52,6 @@ WHAT IT DOES NOT PROMISE (honesty boundary):
   separate ``supplements`` (appendix) list for appendix ops; an appendix-only op
   leaves ``body`` unchanged and so reads clean here (conservative v0 scope).
 """
-from __future__ import annotations
-
 from collections.abc import Iterable
 
 from lawvm.core.mutation_boundary_proof import (
@@ -100,7 +98,6 @@ _PROBE_SPEC = ProbeSpec(
     # documented in core/invariant_spec.py at the LS-01 row.
     witness_prior_art="fi_apply_resolved_op_mutation_boundary_at_op_gate",
 )
-
 
 def boundary_probe_enabled() -> bool:
     """True when the per-op mutation-boundary adjudication should be projected.

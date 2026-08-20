@@ -1,6 +1,4 @@
 """Guard-liveness and strict-admission tests for the UK fold-exit gate."""
-from __future__ import annotations
-
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.strict_fold_exit_gate import (
 from lawvm.uk_legislation.source_adjudication import (
     classify_uk_replay_adjudication_bucket,
 )
-
 
 def _statute() -> IRStatute:
     return IRStatute(

@@ -5,8 +5,6 @@ roots from detached facts.  It must not import the population builder,
 incumbent lowerer, resolver, executor, timeline, PIT, oracle, or parser.
 """
 
-from __future__ import annotations
-
 from lawvm.core.canonical_intent import IntentKind, NodeTarget, Replace
 from lawvm.finland.amendment_member_effect import (
     SEEDED_MEMBER_LABELS,
@@ -18,7 +16,6 @@ from lawvm.finland.source_formula_carriage import (
     validate_finland_source_formula_occurrence_request,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def check_finland_amendment_member_effect_population(
     population: FinlandAmendmentMemberEffectPopulation,

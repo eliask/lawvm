@@ -28,8 +28,6 @@ label is presentation):
    ``fi.lens.grammar_text_normalization``.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.core.ctsf import CTSFNode
@@ -40,7 +38,6 @@ from lawvm.core.ctsf_admission_gate import (
     WitnessCase,
 )
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
-
 
 def _wf(text: str) -> tuple[SemanticStructureFacet, ...]:
     return (SemanticStructureFacet(kind="wording", text=text),)

@@ -22,11 +22,8 @@ Frontends decide how to populate the buckets. This module only defines the
 shared carrier and the common partition helpers.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, final
-
 
 CoverageClaimKind = Literal[
     "explicit",

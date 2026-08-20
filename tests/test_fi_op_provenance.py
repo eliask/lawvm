@@ -8,8 +8,6 @@ authorization registry. Phase 1 does not wire the provenance type into
 tests cover the type's own semantics and the strict-disposition retirement.
 """
 
-from __future__ import annotations
-
 from typing import cast
 
 from lawvm.core.compile_result import StrictProfile
@@ -36,7 +34,6 @@ from lawvm.finland.recovery_authorization_registry import (
 )
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 def _body_recovered() -> Recovered:
     return Recovered(

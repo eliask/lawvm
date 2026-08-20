@@ -6,8 +6,6 @@ smell from AGENTS.md §1.10. Core-scoped only; committed baseline may only fall.
 
 Baseline: ``tests/data/core_dict_get_guess_ratchet_baseline.json``.
 """
-from __future__ import annotations
-
 import ast
 import json
 from pathlib import Path
@@ -17,7 +15,6 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/core_dict_get_guess_ratchet_baseline.json"
 _SCAN_ROOT = "src/lawvm/core"
-
 
 def scan_dict_get_literal_guesses(text: str) -> list[int]:
     """Return line numbers of ``.get(..., <non-None literal>)`` calls."""

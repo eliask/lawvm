@@ -4,8 +4,6 @@ The uncovered-body fallback uses these labels as a guard: source body sections
 not mentioned in the operative preamble should not silently enter replay.
 """
 
-from __future__ import annotations
-
 import functools
 import re
 from collections.abc import Sequence
@@ -89,7 +87,6 @@ _ILLATIVE_SECTION_SUBSECTION_INSERT_RE = re.compile(
 )
 _PRECEDING_ILLATIVE_SECTION_SIBLING_RE = compile_classifier_regex(r"(?P<section>\d{1,4}+\s{0,3}+[a-z]?)\s*§\s*:\s*(?:ään|aan)\s+"
     r"(?:ja|sekä)\s*$", re.I, classifier_id="fi.johto_scope_mentions.preceding_illative_section_sibling_re")
-
 
 @dataclass(frozen=True, slots=True)
 class MovedSectionDestination:

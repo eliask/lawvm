@@ -8,8 +8,6 @@ settled semantics:
 plus the firewall (surface_only / not effect_execution_authorization) and the candidate (not
 asserted) status invariant.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_assembler import assemble_surface_graph
 from lawvm.core.legal_surface_graph import (
     SourceSpanRef,
@@ -43,7 +41,6 @@ _XML_ACTOR_NEAR_DATE = f"""<?xml version="1.0" encoding="UTF-8"?>
   </content></section></body></act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 # ── (a) colocation candidate edge ────────────────────────────────────────────
 

@@ -15,8 +15,6 @@ Covers:
     only when no executable temporal_events exist
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from typing import Any, cast
 
@@ -47,7 +45,6 @@ from lawvm.finland.effect_lowering import (
     lower_johto_effects,
     lower_meta_clause,
 )
-
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------

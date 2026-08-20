@@ -1,6 +1,4 @@
 """Pure support contracts for Finnish uncovered-body recovery."""
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -31,7 +29,6 @@ from lawvm.finland.uncovered_recovery_state import (
     FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
     UncoveredRecoveryGuards,
 )
-
 
 class ChapterPayloadOutcome(Enum):
     """Disposition of a section whose chapter payload is owned by an INSERT op."""

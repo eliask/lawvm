@@ -63,10 +63,6 @@ documented exclusions (``US_NON_RULE_LITERALS``):
 (The f-string fragments that carry a ``:`` — e.g. ``us_dry_run:title`` — are excluded by
 the discovery's ``:``-fragment filter, not enumerated here.)
 """
-from __future__ import annotations
-
-
-# ``us_…`` literals under src/lawvm/us_federal/ that are deliberately NOT believed-spec
 # witness rule ids (see the module docstring). The coverage test excludes these from the
 # denominator and asserts they never appear as catalog keys.
 US_NON_RULE_LITERALS: frozenset[str] = frozenset(
@@ -2896,7 +2892,6 @@ _US_RULE_CONFIDENCE: dict[str, str] = {
     "us_dry_run_structural_parent_override_full_subtree": US_CONFIDENCE_HEURISTIC,
     "us_nonpositive_named_act_citation": US_CONFIDENCE_HEURISTIC,
 }
-
 
 class USConfidenceClassificationError(KeyError):
     """A cataloged US rule id has no explicit confidence classification.

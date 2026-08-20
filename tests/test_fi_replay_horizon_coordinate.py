@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.replay_horizon import ReplayHorizonRequest, choose_replay_horizon
-
 
 def _future_repeal_request(*, as_of: str) -> ReplayHorizonRequest:
     compiled_op: dict[str, object] = {

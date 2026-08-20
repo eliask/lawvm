@@ -7,8 +7,6 @@ caught, never passed on a stale cached root), schema-set determinism, head-famil
 separation, and that nothing here reads as authority.
 """
 
-from __future__ import annotations
-
 import copy
 from typing import cast
 
@@ -46,7 +44,6 @@ from lawvm.substrate.selection import SCHEMA_SELECTION_PROFILE, SelectionProfile
 _ROOT = "sha256:" + "aa" * 32
 _FINGERPRINT = "sha256:" + "bb" * 32
 _HEAD = "sha256:" + "cc" * 32
-
 
 def _profile() -> SelectionProfile:
     return SelectionProfile(

@@ -29,8 +29,6 @@ TODO (future work):
     - Span-level witness tracking (char offsets into source text)
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -212,7 +210,6 @@ _SUBORDINATE_COMMENCEMENT_LEADS = frozenset(
         "vaikka",
     }
 )
-
 
 def _law_wide_subject_is_closed(
     sentence: str,

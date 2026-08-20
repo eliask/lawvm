@@ -1,6 +1,4 @@
 """Tests for Finland XML-backed manual-frontier claim kinds."""
-from __future__ import annotations
-
 import hashlib
 import importlib
 from datetime import date, datetime, timezone
@@ -26,7 +24,6 @@ from lawvm.core.manual_claims.primitive import (
     ValidatorStatus,
 )
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
-
 
 _XML_FRONTIER_KINDS = (
     "fi.v1.CORRIGENDUM_SOURCE_CORRECTION",

@@ -1,7 +1,5 @@
 """Core operation-group admission and all-or-none receipt witnesses."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.core.apply_seam import (
@@ -31,7 +29,6 @@ from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.state_head import StateHeadCache
 from lawvm.core import tree_ops
-
 
 def _statute() -> IRStatute:
     return IRStatute(

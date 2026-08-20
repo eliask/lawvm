@@ -4,12 +4,9 @@ Covers FI_REFERENCE_CATALOGUE.md families ``treaty.sops`` (T1, EXACT) and
 ``vague.open_catchall`` (T3, OPEN — the tag-don't-guess boundary). The negative
 case pins the boundary: a determinate self-ref must NOT be swept into OPEN.
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.references.treaty import recognize_treaty_refs
 from lawvm.finland.references.vague import recognize_vague_refs
-
 
 # --- treaty.sops (T1, EXACT) ------------------------------------------------
 

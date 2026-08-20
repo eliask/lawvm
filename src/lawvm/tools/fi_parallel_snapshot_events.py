@@ -33,8 +33,6 @@ Statuses are the QA3 §9 A1 closed enum:
 Offline, read-only, deterministic; emits typed verdicts only — no replay
 authority, no legal-state change, no schema freeze.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -59,7 +57,6 @@ SUMMARY_NAME = "fi_parallel_snapshot_events_summary_v0.json"
 
 #: Amendment-parents index (source lane for event candidates).
 AMENDMENT_PARENTS_CSV = Path("data/finland/amendment_parents.csv")
-
 
 class SnapshotEventBindingStatus(StrEnum):
     """Closed binding statuses (QA3 §9 A1 ``SnapshotLegalEventBinding.status``)."""

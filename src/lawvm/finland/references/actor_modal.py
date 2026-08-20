@@ -51,8 +51,6 @@ pairing, object capture and gap/clause windows are TOKEN-INDEX / token-char-offs
 operations. Emitted spans are whole-token aligned (re-baselined vs. the old
 char-regex spans — expected and accepted). The frame PAYLOAD shape is UNCHANGED.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import Literal
@@ -135,7 +133,6 @@ _MODAL_MARKERS: tuple[tuple[str, Polarity, Voice], ...] = (
 # (imported above as ``_ROLE_ACTORS``). Surface forms include the nominative and
 # the common genitive/partitive variants that head an actor noun phrase in legal
 # prose. These role classes act as the grammatical subject of a modal.
-
 
 def _build_actor_phrases() -> tuple[str, ...]:
     """Union of registry phrase variants and closed role actors, longest-first.

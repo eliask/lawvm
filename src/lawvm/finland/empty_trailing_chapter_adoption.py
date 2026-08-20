@@ -18,14 +18,11 @@ and 2001/275 (empty ``6 luku Voimaantulo ja siirtymäsäännökset`` → §33, �
 §35).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace as dc_replace
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
-
 
 @dataclass(frozen=True, slots=True)
 class EmptyTrailingChapterAdoption:

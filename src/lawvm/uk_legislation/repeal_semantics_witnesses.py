@@ -5,8 +5,6 @@ future rules such as "repeal of a repeal does not revive" and "do not double-ent
 the same repeal from both body text and a repeal schedule".
 """
 
-from __future__ import annotations
-
 from collections import defaultdict
 from dataclasses import dataclass, field
 import re
@@ -27,7 +25,6 @@ from lawvm.uk_legislation.phase_discipline import (
     uk_phase_owner_for_diagnostic,
 )
 from lawvm.uk_legislation.source_context import UKAffectingSourceContext
-
 
 _REPEAL_EFFECT_WORDS = ("repeal", "revoke", "omit", "cease")
 _REPEAL_FORMS = frozenset({"repeal", "repealed", "repealing"})

@@ -10,11 +10,8 @@ Core owns the registry structure; frontends register their own kinds.
 
 Frontends call register_claim_kind() at module import time to add their kinds.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Callable
-
 
 @dataclass(frozen=True, slots=True)
 class ClaimKindSpec:

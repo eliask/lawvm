@@ -14,8 +14,6 @@ Operating contract: AGENTS.md §2.10 (projection plane — a projection is
 never the source of truth; it must be re-derivable from a committed
 dossier) + §2.9 (synthetic test per meaningful change).
 """
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -25,7 +23,6 @@ from lawvm.finland.ir_tree_dump import (
     format_unified_statute,
     merge_attachments_into_root,
 )
-
 
 def _body_ir() -> IRNode:
     return IRNode(

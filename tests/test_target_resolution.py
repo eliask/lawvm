@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -19,7 +17,6 @@ from lawvm.core.target_resolution import (
     TargetResolutionCoverage,
     target_resolution_candidate_from_mapping,
 )
-
 
 def test_target_resolution_coverage_projects_selected_target() -> None:
     detail = TargetResolutionCoverage(

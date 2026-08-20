@@ -6,8 +6,6 @@ edges).  This module computes that projection for a set of retracted
 assertion ids and renders it for ``lawvm claim retract`` /
 ``lawvm claim taint-report``.  Nothing here persists anything.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from typing import cast, Any
@@ -21,7 +19,6 @@ from lawvm.core.build_consumption import (
     build_consumption_status,
 )
 from lawvm.core.provenance_graph import ProvenanceAttestation, ProvenanceGraph
-
 
 @dataclass(frozen=True, slots=True)
 class ConsumingBuildProjection:

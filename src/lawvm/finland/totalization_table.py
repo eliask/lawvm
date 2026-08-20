@@ -86,8 +86,6 @@ Grounded line-by-line in the FI source (verified at base 88c742ca7):
   by a different node (restructure_plan.py ~2259); ``ExecutedOp(success=False)``.
 """
 
-from __future__ import annotations
-
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.totalization import (
     FailureClass,
@@ -114,7 +112,6 @@ FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID = (
 #: the off-``allowed_from`` violation and the allowed-but-non-primary note share
 #: this kind — the code the θ NoopIdempotent cells cite for the observation lane.
 FI_OCCUPANCY_OBSERVATION_KIND = "APPLY.OCCUPANCY_POLICY_VIOLATION"
-
 
 def build_fi_totalization_table() -> TotalizationTable:
     """Construct FI's θ table (mixed routed / observation-based).

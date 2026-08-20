@@ -6,8 +6,6 @@ it never turns a relation or a checkpoint inclusion into a replay operation.
 Missing or disagreeing surfaces remain rows with a named disposition.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
@@ -22,7 +20,6 @@ from lawvm.poland.checkpoints import (
 from lawvm.poland.identifiers import PLPublicationRef
 from lawvm.poland.sources import PolandActMetadata, PolandMetadataParseError, parse_poland_act_metadata_bytes
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_AMENDMENT_COMPLETENESS_SCHEMA = "lawvm.poland.amendment_relation_completeness.v1"
 

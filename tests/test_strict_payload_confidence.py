@@ -3,11 +3,8 @@
 Verifies that section claims carry strict_payload_confidence
 derived from C1 section-local strict verdicts.
 """
-from __future__ import annotations
-
 from lawvm.core.compile_result import SectionStrictVerdict
 from lawvm.tools.evidence_claims import _build_section_claims
-
 
 def _make_section_result(section: str = "1") -> dict:
     return {

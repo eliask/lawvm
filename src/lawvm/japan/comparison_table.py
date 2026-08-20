@@ -7,8 +7,6 @@ and amendment effect still require a source-policy admission and a typed
 validator.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -24,7 +22,6 @@ from lawvm.core.stage_result import (
 )
 from lawvm.japan.amendment_ast import JPSourceSpan
 from lawvm.japan.house_text import JPHouseManifestation
-
 
 @dataclass(frozen=True, slots=True)
 class JPComparisonTableCell:

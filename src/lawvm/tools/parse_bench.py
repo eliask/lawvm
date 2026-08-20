@@ -42,8 +42,6 @@ Non-amendment enactments (``... säädetään``, ministry decrees) produce zero 
 by design; they are reported separately, not counted as drops.
 """
 
-from __future__ import annotations
-
 import collections
 import json
 import multiprocessing as mp
@@ -53,7 +51,6 @@ from dataclasses import dataclass
 from multiprocessing.context import BaseContext
 
 from lawvm.finland.johtolause.coverage_audit import classify_uncovered_spans
-
 
 _AMENDMENT_VERB_PREFIXES = ("muute", "kumot", "lisät", "siirre", "korva")
 

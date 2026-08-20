@@ -1,7 +1,5 @@
 """French Swiss amendment parser for the guarded whole-article family."""
 
-from __future__ import annotations
-
 import re
 from datetime import date
 
@@ -126,7 +124,6 @@ _UNSUPPORTED_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="ch.parser.fr.unsupported_re",
 )
-
 
 def parse_fr_clause(
     clause: CHClauseUnit,

@@ -1,6 +1,4 @@
 """A1 typed envelope closure around existing FI apply guard drills."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -12,7 +10,6 @@ from tests.fi_apply_guard_envelope import (
     load_envelopes,
     run_envelope,
 )
-
 
 def test_declared_envelopes_have_exact_registry_polarity() -> None:
     envelopes = load_envelopes()

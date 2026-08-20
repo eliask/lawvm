@@ -42,8 +42,6 @@ substituted at ``2005-07-16`` by BOTH ``uksi/2005/894`` and ``wsi/2005/1806``
 basis an owned claim records to resolve which instrument prevails.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -105,7 +103,6 @@ CLAIM_REJECTED_BASIS_RULE_ID = "uk_same_moment_precedence_claim_rejected_basis"
 # The ordering finding's resolution value when a validated claim resolves it.
 # The default (no-claim) value emitted by the ordering finding.
 RESOLUTION_LEXICAL_ORDER_UNPROVEN = "affecting_act_id_lexical_order_unproven"
-
 
 @dataclass(frozen=True, slots=True)
 class SameMomentPrecedenceClaim:

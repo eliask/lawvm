@@ -1,6 +1,4 @@
 """Shared finding/key carriers for Finland uncovered recovery."""
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 
 from lawvm.core.phase_result import Finding
@@ -17,7 +15,6 @@ from lawvm.finland.uncovered_body_findings import (
     uncovered_body_recovery_finding as _uncovered_body_recovery_finding_impl,
     uncovered_body_recovery_skipped_finding as _uncovered_body_recovery_skipped_finding_impl,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class UncoveredSkipKey:

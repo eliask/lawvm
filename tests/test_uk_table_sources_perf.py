@@ -17,8 +17,6 @@ Tests:
   7. Empty source (no fee tables) — returns empty index and no refinements
   8. _uk_table_driven_fee_target_refinements behavior equivalence with index
 """
-from __future__ import annotations
-
 import time
 from lxml import etree as ET
 import pytest
@@ -36,7 +34,6 @@ from lawvm.uk_legislation.effect_table_lowering import (
     _is_repeal_table_effect_type_candidate,
     _uk_table_row_insert_surface_prefilter,
 )
-
 
 # ---------------------------------------------------------------------------
 # Shared XML helpers

@@ -4,11 +4,8 @@ Built once per statute in build_evidence_bundle, then threaded to all
 sub-tools (_section_bisect_support, _classify_statute, etc.) to avoid
 redundant replay/fetch calls.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
-
 
 @dataclass
 class EvidenceContext:

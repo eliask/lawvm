@@ -13,8 +13,6 @@ precedence, migration, and authorization semantics remain outside this
 module.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal, TypeAlias, TypeGuard
 
@@ -31,7 +29,6 @@ from lawvm.core.mutation_boundary import (
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.tree_ops import normalized_label_key, with_children
-
 
 EditKind: TypeAlias = Literal[
     "replace",

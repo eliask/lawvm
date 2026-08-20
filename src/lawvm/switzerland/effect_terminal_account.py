@@ -1,10 +1,7 @@
 """Closed terminal accounting for every Swiss source/effect/apply row."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
-
 
 class CHEffectTerminalStatus(StrEnum):
     APPLIED = "applied"

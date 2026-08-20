@@ -23,10 +23,6 @@ The gates import the jurisdiction modules explicitly so the registration import
 side effects fire deterministically, regardless of collection order.
 """
 
-from __future__ import annotations
-
-
-# ---------------------------------------------------------------------------
 # 1. Bench comparator registry.
 # ---------------------------------------------------------------------------
 
@@ -36,7 +32,6 @@ from __future__ import annotations
 _EXPECTED_BENCH_JURISDICTIONS = frozenset(
     {"fi", "us", "uk", "nz", "ee", "se", "eu", "no"}
 )
-
 
 def _import_all_bench_modules() -> None:
     """Trigger each jurisdiction's ``register_bench_comparator`` import side effect."""

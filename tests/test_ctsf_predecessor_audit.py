@@ -6,11 +6,8 @@ residual carriers; consumers may call that owner, but a second projection
 implementation may not quietly appear in a frontend or comparison helper.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SRC_ROOT = _REPO_ROOT / "src" / "lawvm"

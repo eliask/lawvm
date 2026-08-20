@@ -5,8 +5,6 @@ parser behaviour version / a fold implementation RE-KEYS the ``spec_id``, and th
 composed ``equivalence_id`` reproduces the one ``compare_he``'s ReferenceExact / payload
 disposition path is proven under (so the spec is a faithful DESCRIPTION, not a new equivalence).
 """
-from __future__ import annotations
-
 from lawvm.core.op_equivalence import EncodingFold
 from lawvm.tools.fi_he_ir_compare import (
     FI_HE_PAYLOAD_EQUIVALENCE_ID,
@@ -21,7 +19,6 @@ from lawvm.tools.fi_he_op_equivalence_spec import (
     build_he_op_equivalence_spec,
     declared_rules,
 )
-
 
 def _build() -> HEOpEquivalenceSpec:
     return build_he_op_equivalence_spec(

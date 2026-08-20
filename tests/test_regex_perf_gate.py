@@ -24,8 +24,6 @@ Group B — adversarial timing for classifiers fixed in A8, A10, A14
     ``time.perf_counter()`` with a generous 100 ms ceiling — these should now
     be sub-millisecond; the ceiling only catches order-of-magnitude regressions.
 """
-from __future__ import annotations
-
 import ast
 import re
 import time
@@ -46,7 +44,6 @@ _SRC_ROOT = _REPO_ROOT / "src" / "lawvm"
 _MODULE_PATTERN_ASSIGNMENT_RE = re.compile(
     r"(?m)^\s*_[A-Za-z0-9_]*(?:_RE|_PATTERN)\s*="
 )
-
 
 @dataclass(frozen=True, slots=True)
 class RegexPatternScan:

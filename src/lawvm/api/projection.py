@@ -15,8 +15,6 @@ A lower detail level may omit data but never improves a claim, coverage, or
 certificate disposition. Detail level does not change any hash.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.api.domain import (
@@ -29,7 +27,6 @@ from lawvm.api.domain import (
 
 # Result kinds that can actually provide audit data today.
 _AUDIT_CAPABLE: frozenset[str] = frozenset({"state"})
-
 
 def _truncate(text: str, limit: int = 400) -> str:
     if len(text) <= limit:

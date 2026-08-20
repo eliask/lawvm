@@ -6,15 +6,12 @@ fail-loud soundness: under syncretism, a missing required role, unresolved
 coordination, or anaphora the binder must emit TYPED RESIDUE and bind NO role.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.case_frame import (
     FrameRole,
     ResidueReason,
     bind_case_frames,
 )
 from lawvm.finland.morphology.api import MorphCase
-
 
 def _assignment(text: str):
     result = bind_case_frames(text)

@@ -28,8 +28,6 @@ firing-state half of that liveness contract:
 The clean-corpus pass lives next to the production gate; here we prove the guard
 genuinely fires, closing the guard-liveness loop (NO_FIRE_DRILL_YET -> drilled).
 """
-from __future__ import annotations
-
 import itertools
 from typing import Any
 
@@ -41,7 +39,6 @@ from lawvm.core.replay_determinism_audit import (
 )
 
 from tests.test_replay_determinism import SAMPLE_STATUTES, compute_fingerprint
-
 
 def test_replay_determinism_audit_emits_finding_on_perturbed_production_replay(
     monkeypatch: pytest.MonkeyPatch,

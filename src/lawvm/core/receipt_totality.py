@@ -45,8 +45,6 @@ it on the same ``landed`` branch), and the non-emitting profiles set
 ``receipts_expected=False``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal, final
 
@@ -63,7 +61,6 @@ __all__ = [
     "ReceiptTotalityFindingDetail",
     "check_receipt_totality",
 ]
-
 
 #: The non-blocking observation code the contract emits when the landed-writes ↔
 #: receipts bijection is broken (a landed write with no receipt, or a receipt with

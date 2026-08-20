@@ -3,14 +3,11 @@
 Extracted from refs_query, actors_query, pools_query, fi_proposals_query to
 avoid duplication across query modules (AGENTS.md §1.9 typed contracts, DRY).
 """
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import sys
 from pathlib import Path
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # DuckDB availability check

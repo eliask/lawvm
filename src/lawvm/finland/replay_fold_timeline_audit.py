@@ -5,8 +5,6 @@ is a legal-state product, not a source witness, and comparing it with a later
 timeline projection can only identify an unresolved authority seam.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Iterator
 
@@ -39,7 +37,6 @@ _BACKFILL_STRUCTURAL_KINDS = frozenset(
         IRNodeKind.SECTION,
     }
 )
-
 
 @dataclass(frozen=True, slots=True)
 class FoldTimelineAuthorityResidual:

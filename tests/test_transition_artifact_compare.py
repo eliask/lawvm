@@ -1,7 +1,5 @@
 """Complete-account parity tests for transition artifact shadows."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 import hashlib
 from typing import Any, cast
@@ -14,7 +12,6 @@ from lawvm.core.transition_artifact_compare import (
     TransitionArtifactMismatch,
     compare_transition_artifacts,
 )
-
 
 def _root(label: str) -> str:
     return f"sha256:{hashlib.sha256(label.encode()).hexdigest()}"

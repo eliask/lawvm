@@ -30,12 +30,9 @@ source-XML parse site (see ``tests/test_corpus_xml_parser_ratchet.py`` for the
 monotone ratchet that forbids new raw ``etree.fromstring`` calls without a
 ``parser=`` keyword in frontend modules).
 """
-from __future__ import annotations
-
 from lxml import etree
 
 __all__ = ["parse_corpus_xml"]
-
 
 # Hardened parser config — see module docstring.  Module-scope so the parser
 # state is reused (lxml parser reuse is significantly cheaper than rebuilding).

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import os
 from argparse import Namespace
@@ -13,7 +11,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.tools import diagnose_phase
-
 
 def test_diagnose_phase_json_suppresses_raw_replay_chatter_for_1978_38(monkeypatch, capsys) -> None:
     clean_ir = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.SECTION, label="1"),))

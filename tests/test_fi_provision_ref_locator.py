@@ -11,12 +11,9 @@ Covers:
   7. FinlexSectionSourceProvider: non-existent serialized ref returns None
   8. Real-corpus regression: 5 NULL-canonical-id rows fetched, ≥4/5 return bytes
 """
-from __future__ import annotations
-
 from unittest import mock
 
 from pathlib import Path
-
 
 from lawvm.finland.provision_ref_locator import parse_provision_ref_serialized
 from lawvm.core.locator import LocatorSegment

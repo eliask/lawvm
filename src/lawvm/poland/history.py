@@ -8,8 +8,6 @@ targets stay as typed residuals; no target is fabricated and no replay state is
 changed.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -34,7 +32,6 @@ from lawvm.poland.sources import (
 )
 from lawvm.poland.storage import poland_storage_class
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
-
 
 POLAND_HISTORY_SCHEMA = "lawvm.poland.history_closure.v1"
 POLAND_HISTORY_ACCOUNT_PREFIX = "pl://history-closure/"

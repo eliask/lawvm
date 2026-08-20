@@ -26,8 +26,6 @@ show one clean view; when they disagree we show BOTH and classify the cause:
 This is the generalized antidote to the in-force-vs-superseded ambiguity that a
 flat L0 read invites.
 """
-from __future__ import annotations
-
 import datetime
 import json
 import re
@@ -51,7 +49,6 @@ _AGREE_RATIO = 0.995
 # do not carry. Stripped before the agree comparison so a heading-only delta is
 # never miscounted as a divergence.
 _SECTION_NUM_MARKER_RE = re.compile(r"^\s*\d+\s*(?:[a-zäöå])?\s*§\s*")
-
 
 def _strip_section_heading(replay_text: str, oracle_body: str) -> str:
     """Drop the leading 'N § <heading>' that replay renders but oracle-L1 omits.

@@ -14,8 +14,6 @@ Usage (standalone):
 Called from export_parquet:
     export_fi_pools(corpus, data_dir=..., use_parquet=True)
 """
-from __future__ import annotations
-
 import json
 import sys
 from dataclasses import dataclass
@@ -23,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.finland.pool_mention_primitive import pool_mention_to_row
-
 
 @dataclass(frozen=True, slots=True)
 class FIPoolsExportFailure:

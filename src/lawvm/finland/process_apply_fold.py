@@ -1,7 +1,5 @@
 """Post-apply fold invariant accounting for one amendment."""
 
-from __future__ import annotations
-
 from lawvm.core import tree_ops as _tops
 from lawvm.core.phase_result import Finding
 from lawvm.finland.statute import ReplayState
@@ -9,7 +7,6 @@ from lawvm.finland.statute import ReplayState
 FI_PROCESS_POST_APPLY_DUPLICATE_PRESERVATION_RULE_ID = (
     "fi.process.post_apply_duplicate_preservation"
 )
-
 
 def normalize_process_apply_fold(
     state: ReplayState,

@@ -11,11 +11,8 @@ This is computed on the *final head* of a compound only; the modifier prefix
 does not change the harmony of the inflected tail.
 """
 
-from __future__ import annotations
-
 _BACK_VOWELS = frozenset("aou")
 _FRONT_VOWELS = frozenset("äöy")  # a-umlaut, o-umlaut, y
-
 
 def is_back_harmony(stem: str) -> bool:
     """Return True if ``stem`` selects back-vowel suffixes.

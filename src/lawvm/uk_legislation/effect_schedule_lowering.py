@@ -1,7 +1,5 @@
 """Schedule-entry and schedule-table special lowering for UK effects."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 import json
@@ -75,7 +73,6 @@ from lawvm.uk_legislation.witnesses import (
     UKProvisionExtractionWitness,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 _UK_SCHEDULE_LIST_ENTRY_TABLE_ROWS_RULE_ID = "uk_effect_schedule_list_entry_table_rows_lowered"
 _UK_NON_SCHEDULE_TABLE_PAYLOAD_DEFERRED_RULE_ID = (

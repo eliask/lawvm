@@ -6,8 +6,6 @@ This module owns the **frozen post-replay snapshot** used for audit, evidence
 projection, and cross-frontend lineage queries without mutating replay state.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import ClassVar, final, Any
@@ -25,7 +23,6 @@ from lawvm.core.provision_identity import (
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.timeline import current_address_from_migration_events
 from lawvm.substrate.roots import leaf_hash
-
 
 class IdentityLedgerError(ValueError):
     """Base error for an invalid frozen migration-identity snapshot."""

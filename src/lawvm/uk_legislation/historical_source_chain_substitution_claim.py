@@ -7,8 +7,6 @@ ordinary source compiler.  It is deliberately separate from the one-section
 insertion claim so action-family intent cannot be silently rewritten.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from collections.abc import Mapping
@@ -31,7 +29,6 @@ from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONT
 from lawvm.uk_legislation.provision_extractor import extract_provision_element_from_bytes
 from lawvm.uk_legislation.target_parser import _parse_affected_target, _split_metadata_provisions
 from lawvm.uk_legislation.xml_helpers import _tag, _text_content
-
 
 HISTORICAL_SOURCE_CHAIN_SUBSTITUTION_CLAIM_KIND = (
     "historical_source_chain_substitution"

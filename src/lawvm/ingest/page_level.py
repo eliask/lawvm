@@ -26,8 +26,6 @@ The orchestration is EXPOSED (``converge_page`` / ``build_page_simulacra``); the
 central integration step (Track C merge) wires ``struct_document_ingest`` to call
 it — this module does NOT rewire the existing compose orchestration (scope guard).
 """
-from __future__ import annotations
-
 import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -109,7 +107,6 @@ _MAX_REREADS_PER_PAGE = 8
 _DEFAULT_PAGE_CONCURRENCY = int(
     os.environ.get("LAWVM_INGEST_PAGE_CONCURRENCY", "8") or "8"
 )
-
 
 # --------------------------------------------------------------------------- #
 # Metadata capture (Decision 7) — geometry + cues + hints, deterministic.      #

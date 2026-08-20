@@ -5,8 +5,6 @@ classifications: single (deterministic), ambiguous (multiple candidates),
 or fallback (positional assignment).
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -25,7 +23,6 @@ from lawvm.finland.payload_normalize import (
     _assign_subsection_slots,
 )
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 # ---------------------------------------------------------------------------
 # Registry tests

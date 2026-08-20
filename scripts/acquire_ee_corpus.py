@@ -22,8 +22,6 @@ Usage (from LawVM/ dir):
     uv run python scripts/acquire_ee_corpus.py --workers 8        # parallel XML fetches
     uv run python scripts/acquire_ee_corpus.py --delay 0.5        # polite delay between fetches
 """
-from __future__ import annotations
-
 import argparse
 import re
 import sys
@@ -49,7 +47,6 @@ _RT_PART_NAMES = {
     "4": "RT III (local government)",
     "5": "RT IV (EU)",
 }
-
 
 # ---------------------------------------------------------------------------
 # Phase 1: Discover all aktViide from publication feeds

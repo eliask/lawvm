@@ -5,8 +5,6 @@ finding ledger. It is intentionally separate from ``compile_result``, which
 owns the semantic center (bundle, verdicts, strictness derivation).
 """
 
-from __future__ import annotations
-
 from math import inf
 from typing import Any
 from collections.abc import Iterable, Mapping
@@ -58,7 +56,6 @@ _FINDING_ROLE_ORDER: dict[str, int] = {
     OBLIGATION_ROLE: 1,
     VIOLATION_ROLE: 2,
 }
-
 
 def source_pathology_rows_from_findings(
     findings: Iterable[Finding],

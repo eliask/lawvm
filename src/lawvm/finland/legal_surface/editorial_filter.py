@@ -29,8 +29,6 @@ It filters only the flat text extraction — it never touches the raw XML
 structural signal (commencement, version boundaries, entryIntoForce refs) is
 lost.
 """
-from __future__ import annotations
-
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Mapping
 
@@ -48,7 +46,6 @@ EDITORIAL_NOTE_NAMES = frozenset(
 PROVISION_CONTAINER_TAGS = frozenset(
     {"chapter", "section", "article", "subsection", "paragraph", "point", "item"}
 )
-
 
 def _localname(tag: object) -> str:
     if isinstance(tag, str):

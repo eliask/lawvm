@@ -1,4 +1,3 @@
-from __future__ import annotations
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_to_text
 
@@ -14,7 +13,6 @@ from lawvm.estonia.compare import (
     irnode_to_ee_comparison_text,
     normalize_ee_comparison_text,
 )
-
 
 def test_normalize_ee_comparison_text_cleans_editorial_noise_only() -> None:
     text = (

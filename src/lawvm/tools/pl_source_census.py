@@ -5,15 +5,12 @@ compatibility.  This module is the stable tool seam named by the Poland
 blueprint and deliberately only writes evidence/projection rows.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.census import PLSourceCensusReport, census_poland_farchive
-
 
 def write_source_census(report: PLSourceCensusReport, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)

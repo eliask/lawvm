@@ -15,8 +15,6 @@ in dedicated ``apply_*`` modules catalogued by :data:`APPLY_INTENT_LANES`; this
 facade owns lane *selection* only, not the slice implementations.
 """
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -51,7 +49,6 @@ if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState, StatuteContext
 
 logger = logging.getLogger(__name__)
-
 
 def _amendment_target_label_for_diagnostic(op: AmendmentOp) -> str:
     """Return the typed focus label used by fail-loud apply diagnostics.

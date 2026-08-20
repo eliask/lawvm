@@ -5,8 +5,6 @@ independent of replay: parsing proposes typed operations and residuals, while
 the replay module owns lowering, tree writes, and point-in-time accounting.
 """
 
-from __future__ import annotations
-
 import re
 from bisect import bisect_right
 from dataclasses import dataclass
@@ -182,8 +180,6 @@ _OPERATIVE_ANCHOR_PHRASES = (
     "다음과같이 개정한다.",
     "다음과같이 한다.",
 )
-
-
 
 class KoreanReplayStatus(StrEnum):
     """Semantic result of the typed operation fold."""

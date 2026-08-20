@@ -1,6 +1,4 @@
 """Source-faithfulness sensor for UK whole-provision repeals."""
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 from lawvm.core.semantic_types import StructuralAction
@@ -9,7 +7,6 @@ from lawvm.uk_legislation.repeal_source_warrant import (
     collect_repeal_source_warrant_observations,
     repeal_op_target_in_source,
 )
-
 
 def _op(action, target, raw_text, *, op_id="op1", statute_id="ukpga/2006/46"):
     return SimpleNamespace(

@@ -4,12 +4,9 @@ Verifies that audit_scan_preservation correctly identifies structural
 tokens that survive through the annotation pipeline vs those covered
 by annotation spans vs those that are unaccounted (information loss).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools.peg_audit import audit_scan_preservation, ScanAuditResult
-
 
 class TestSimpleJohtolause:
     """Johtolause with no provenance — all structural tokens in view."""

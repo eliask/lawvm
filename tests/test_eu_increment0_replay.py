@@ -15,8 +15,6 @@ date-of-application touching the same provision), coverage is measured, and the
 oracle divergence is a first-class finding.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
@@ -29,7 +27,6 @@ from lawvm.eu.pipeline import apply_eu_ops_conserved
 
 FIXTURES = Path(__file__).parent / "eu" / "fixtures"
 BASE_CELEX = "32016R0679"
-
 
 def _base() -> IRStatute:
     return parse_eu_regulation_ir(FIXTURES / "base_act_excerpt.fmx4.xml", celex=BASE_CELEX)

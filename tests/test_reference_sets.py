@@ -16,8 +16,6 @@ These tests prove:
   * the flattened ``ReferenceMention`` projection is unchanged (the emitter
     still produces N rows — the fold is additive).
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import (
     CiteConfidence,
     CiteKind,
@@ -31,7 +29,6 @@ from lawvm.core.reference_mention import (
 )
 from lawvm.finland.references.eu_directive import recognize_eu_directive_refs
 from lawvm.finland.references.reference_sets import fold_reference_set
-
 
 def _mention(
     target: ProvisionRef | None,

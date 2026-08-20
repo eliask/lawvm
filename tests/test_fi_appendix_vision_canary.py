@@ -31,8 +31,6 @@ the canary set) with:
 
     uv run python -m lawvm.tools.fi_appendix_vision_eval emit-canary
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -60,7 +58,6 @@ from lawvm.tools.fi_appendix_vision_eval import (
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _FIXTURE_PATH = _REPO_ROOT / CANARY_FIXTURE_PATH
-
 
 def _load_cases() -> tuple[CanaryCase, ...]:
     return canary_cases_of(load_canary_fixture(_FIXTURE_PATH))

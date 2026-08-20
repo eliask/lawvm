@@ -10,8 +10,6 @@ One live test converts a real PDF via the ``docling`` extra only when installed
 AND ``LAWVM_HE_SAMPLE_PDF`` points at a local draft — env-gated, never a
 committed abs path or a vendored blob; skipped in CI.
 """
-from __future__ import annotations
-
 import importlib.util
 import os
 from datetime import datetime
@@ -41,7 +39,6 @@ _DIGEST = "d" * 64
 
 # Real PDF for the live convert test — via env, never a committed abs path.
 _HE_PDF = Path(os.environ.get("LAWVM_HE_SAMPLE_PDF") or "/nonexistent/no-he-sample.pdf")
-
 
 def _manifestation(bytes_: bytes = b"%PDF-1.4") -> SourceManifestation:
     return SourceManifestation(

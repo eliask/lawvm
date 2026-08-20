@@ -9,8 +9,6 @@ and the two entries must be adjacent.  A failed check remains a typed
 residual; it never supplies a partial witness.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping
@@ -22,7 +20,6 @@ import unicodedata
 
 from lawvm.korea.observed_state import KoreanObservedState
 from lawvm.korea.replay import KoreanRevisionChainWitness
-
 
 _TITLE_LABELS = frozenset(
     {

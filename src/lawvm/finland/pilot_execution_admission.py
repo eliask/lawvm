@@ -18,8 +18,6 @@ around this boundary.  Replace the FI-local owner only when a shared
 state-store shape has survived heterogeneous frontend falsification.
 """
 
-from __future__ import annotations
-
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import StrEnum
 import hashlib
@@ -106,7 +104,6 @@ _MAIN_FOLD_PUBLICATION_SEAL = object()
 FI_PILOT_MAIN_FOLD_PUBLICATION_RULE_ID = (
     "fi.2000_1021.main_fold_exact_terminal_publication.v0"
 )
-
 
 class FiPilotLocalAdmissionRejectionCode(StrEnum):
     OUT_OF_SCOPE = "out_of_scope"

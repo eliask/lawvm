@@ -16,13 +16,10 @@ stop mattering (e.g. if the parser later starts tolerating the defect, or the
 manual entries drift).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland import corrigendum as corr
 from lawvm.finland.johtolause.api import parse_clause
-
 
 # Each case pins:
 #   amendment_id : the SID as it appears in source_defect_fixes_fi.yaml (NUM/YEAR)

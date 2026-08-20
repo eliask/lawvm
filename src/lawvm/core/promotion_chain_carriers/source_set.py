@@ -25,8 +25,6 @@ return a typed rejection rather than dropping it — and, per sol's step-2 revie
 cached root.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
@@ -100,7 +98,6 @@ def _lane_selection_body(evidence: SourceLaneSelectionEvidence) -> dict[str, Jso
             for attempt in evidence.attempts
         ],
     }
-
 
 def _detail_commitment(detail: Mapping[str, object]) -> str:
     return detail_commitment(_DOMAIN_SOURCE_LANE_DETAIL, detail)

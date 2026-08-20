@@ -1,5 +1,4 @@
 """UK replay adjudication emission tests."""
-from __future__ import annotations
 from dataclasses import replace as dc_replace
 import json
 from lxml import etree as ET
@@ -60,7 +59,6 @@ from lawvm.uk_legislation.uk_amendment_replay import (
     _prepare_replay_uk_ops,
     replay_uk_ops,
 )
-
 
 def _body_path(path: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
     return root_statute_tree_path(path, root="body")

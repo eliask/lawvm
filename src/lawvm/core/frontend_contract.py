@@ -6,8 +6,6 @@ particular parse result is replay-authorized and do not replace phase-surface
 diagnostics.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
@@ -25,7 +23,6 @@ from lawvm.core.projection_rows import (
 )
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, map_root
-
 
 _FRONTEND_CAPABILITY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "frontend_capability_as_replay_authorization",

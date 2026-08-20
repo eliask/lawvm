@@ -4,12 +4,9 @@ This module is intentionally small and non-executing. It gives a starter
 frontend a machine-readable P5 artifact before clause parsing exists, while
 making every row an explicit non-claim.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import Any, Iterable
-
 
 P5_BLOCKED_STATUS = "blocked"
 P5_BLOCKED_RULE_FAMILY = "blocked_clause_surface"

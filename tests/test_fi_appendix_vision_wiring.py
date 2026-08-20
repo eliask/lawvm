@@ -19,11 +19,8 @@ The committed 14-case ``fi_appendix_vision_canary`` fixture (test_fi_appendix_vi
 the distinct frozen DRIFT-canary (a false-graduation regression ratchet); THIS file is the
 end-to-end wiring/behaviour proof.
 """
-from __future__ import annotations
-
 import io
 from typing import Tuple
-
 
 from lawvm.tools.fi_appendix_structure import (
     GRADE_EXACT_VISUAL,

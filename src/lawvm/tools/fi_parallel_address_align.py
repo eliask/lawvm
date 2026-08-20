@@ -36,8 +36,6 @@ RELIANCE FRAMING (load-bearing — Source-plane measurement, AGENTS.md §2.10):
   fin/swe expressions (the cleanest apples-to-apples; consolidated PITs follow in
   later phases).
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -110,7 +108,6 @@ _ROMAN_RE = compile_classifier_regex(
     r"^[ivxlcdm]+$",
     classifier_id="lawvm.fi.parallel_address_align.roman_ordinal",
 )
-
 
 def _strip_language_suffix(s: str) -> str:
     """Strip a trailing Finnish/Swedish legal-unit suffix word from a label.

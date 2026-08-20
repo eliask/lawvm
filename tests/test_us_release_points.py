@@ -10,8 +10,6 @@ Patterns mirror ``test_jurisdiction_starter_us_federal_import.py``:
 - storage class + metadata round-trip via ``archive.resolve(locator)``
 """
 
-from __future__ import annotations
-
 import email.message
 import io
 import urllib.error
@@ -35,7 +33,6 @@ from lawvm.us_federal.sources import (
     open_us_federal_farchive,
     reserved_usc_release_point_locator,
 )
-
 
 # Smallest valid USLM XML snippet for synthetic fixtures (USLM namespace
 # matches the real GPO schema; content is illustrative, not legal text).

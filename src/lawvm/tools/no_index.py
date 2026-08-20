@@ -1,13 +1,10 @@
 """lawvm no-index -- build or inspect a Norway amendment index."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import argparse
-
 
 def main(args: "argparse.Namespace") -> None:
     from lawvm.norway.commencement import (

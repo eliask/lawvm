@@ -3,8 +3,6 @@
 Extracted from evidence.py — Markdown rendering, text printing,
 and file output helpers.
 """
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass, field
 import json
@@ -15,7 +13,6 @@ from collections.abc import Iterable, Mapping
 from lawvm.tools._evidence_helpers import (
     _section_similarity,
 )
-
 
 @dataclass(frozen=True)
 class CompilerObservationSupportRow:

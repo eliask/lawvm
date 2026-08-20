@@ -1,7 +1,5 @@
 """UK replay adjudication record helpers."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
@@ -26,7 +24,6 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.uk_legislation.phase_discipline import uk_phase_owner_for_diagnostic
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
-
 
 UK_REPLAY_SCHEDULE_ENTRY_REPEAL_GRANULARITY_BLOCKED_RULE_ID = (
     "uk_replay_schedule_entry_repeal_granularity_blocked"

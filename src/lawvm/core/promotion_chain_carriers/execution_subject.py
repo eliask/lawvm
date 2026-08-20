@@ -66,8 +66,6 @@ is one vocabulary. Authority is minted only at the permit boundary after an
 independent verifier (OLD minter stays `VERIFIER_ABSENT`).
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -122,7 +120,6 @@ _IR_KIND_VALUES = frozenset(member.value for member in IRNodeKind)
 _TARGET_UNIT_KINDS = frozenset({"section", "chapter", "part"})  # core TargetUnitKind
 _ROUTING_KINDS = frozenset({"Replace", "Insert", "Repeal", "TextPatch", "Relabel", "Move"})
 _TARGET_FAMILIES = frozenset({"node", "facet", "text"})
-
 
 class ExecutionSubjectRejectionCode(StrEnum):
     """Closed vocabulary of typed execution-subject rejections (sol reconcile §§1-7)."""

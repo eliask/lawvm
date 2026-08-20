@@ -15,8 +15,6 @@ DIAGNOSTIC / READ-ONLY: this module only *reads* ``replay_ee_to_pit`` output
 introduces no behavior change. All ordering is stable for byte-deterministic
 reports (no timestamps, sorted keys).
 """
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
@@ -24,7 +22,6 @@ from typing import Any, Protocol, runtime_checkable
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.estonia.replay import replay_ee_to_pit
-
 
 @runtime_checkable
 class _ReplayResultLike(Protocol):

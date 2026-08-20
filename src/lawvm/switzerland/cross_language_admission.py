@@ -1,7 +1,5 @@
 """Cross-expression admission for the Swiss three-language vertical slice."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
@@ -36,7 +34,6 @@ from lawvm.switzerland.sources import (
     CH_SUPPORTED_LANGUAGES,
     FEDLEX_LEGICONSO_INFORMATION_SOURCE,
 )
-
 
 class CHAdmissionDisposition(StrEnum):
     ADMITTED = "admitted"

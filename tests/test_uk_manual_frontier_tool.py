@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 import json
 from pathlib import Path
@@ -11,7 +9,6 @@ import pytest
 from lawvm.tools import uk_effects
 from lawvm.tools import uk_manual_frontier
 from lawvm.uk_legislation import effects as uk_legislation_effects
-
 
 class _FakeArchive:
     def __init__(self, path: Path) -> None:

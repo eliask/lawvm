@@ -1,7 +1,5 @@
 """Typed metadata invariants for passive source-pathology projections."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -12,7 +10,6 @@ from lawvm.core.source_pathology import (
     source_pathology_evidence_report,
     source_pathology_projection,
 )
-
 
 def _projection() -> SourcePathologyProjection:
     return SourcePathologyProjection(

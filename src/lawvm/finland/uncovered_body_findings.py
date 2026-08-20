@@ -1,10 +1,7 @@
 """Finding builders for Finland uncovered-body recovery."""
 
-from __future__ import annotations
-
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding
-
 
 def strict_rejected_uncovered_body_finding(
     *,

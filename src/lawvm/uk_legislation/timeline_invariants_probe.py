@@ -10,8 +10,6 @@ from the harness. The pit_date-unavailable and general-exception skip cases
 both flow through ``make_probe_skip_adjudication`` with their custom
 reason text in ``shortfall_probe_skip_reason``.
 """
-from __future__ import annotations
-
 from collections import defaultdict
 from dataclasses import dataclass, replace as dc_replace
 from collections.abc import Iterator, Sequence
@@ -140,7 +138,6 @@ UK_TIMELINE_SCHEDULE_ROOT_ALIAS_RULE_ID = (
 UK_TIMELINE_SCHEDULE_ROOT_LEGACY_TARGET_BOUND_RULE_ID = (
     "uk_replay_timeline_schedule_root_legacy_target_bound"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class UKTimelineSnapshotComposition:

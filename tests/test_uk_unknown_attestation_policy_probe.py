@@ -18,8 +18,6 @@ a known-violating proof_row (forged authorization_rule_id not in the
 registry's known set) directly through the probe to assert the wire is
 reachable.
 """
-from __future__ import annotations
-
 import inspect
 from pathlib import Path
 
@@ -38,7 +36,6 @@ _PROBE_ENV_FLAG = "LAWVM_UK_UNKNOWN_ATTESTATION_POLICY_PROBE"
 # A "forged" policy_id not in the empty v0 registry's known set — the audit
 # must surface this as one AttestationPolicyGap per proof row citing it.
 _FORGED_POLICY_ID = "forged:ukpga-2020-1:fake_pred"
-
 
 @pytest.fixture(autouse=True)
 def _enable_probe(monkeypatch):

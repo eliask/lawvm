@@ -11,14 +11,11 @@ API tier: stable kernel surface type.  New code should prefer these types
 when working with table content.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
 _ROW_KEY_BASES = frozenset({"explicit_label", "named_anchor", "header_key", "ordinal"})
 _ROW_KEY_STRENGTHS = frozenset({"strong", "medium", "weak"})
-
 
 @dataclass(frozen=True)
 class RowKey:

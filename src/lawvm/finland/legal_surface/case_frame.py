@@ -41,8 +41,6 @@ Verbs are out of morphology scope; the predicate is detected by a CLOSED surface
 table, never morph-analyzed.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from enum import Enum
@@ -52,7 +50,6 @@ from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.surface_model import SurfaceClause, SurfaceVerbGroup, VerbKind
 from lawvm.finland.morphology.analyze import analyze_open
 from lawvm.finland.morphology.api import MorphCase
-
 
 # --------------------------------------------------------------------------- #
 # Roles, frames, residue reasons

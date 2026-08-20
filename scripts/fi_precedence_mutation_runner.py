@@ -6,8 +6,6 @@ fresh pytest subprocesses, and records evidence only. It cannot authorize
 replay or modify the checked-out source tree.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -23,7 +21,6 @@ from scripts.fi_semantic_mutation_runner import (
     _pytest,
     _tail,
 )
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 KERNEL = Path("src/lawvm/core/timeline_selection.py")

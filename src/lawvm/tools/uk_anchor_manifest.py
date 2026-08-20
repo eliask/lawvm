@@ -107,8 +107,6 @@ nothing Finland-specific). The shared taxonomy
 anchor *enumeration* (enacted+current per act), *scoring* (UK replay + UK eId text
 comparison), and the content-addressing are UK-specific.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -127,7 +125,6 @@ from lawvm.tools.fi_anchor_manifest import (
     TouchObservation,
     attribute_divergences,
 )
-
 
 MANIFEST_SCHEMA = "lawvm.uk_anchor_manifest.v1"
 

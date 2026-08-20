@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
@@ -14,7 +12,6 @@ from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.new_zealand.version_diff import NZArchivedVersion, NZArchivedVersionDateWindow
 from lawvm.tools.cli import _build_parser
 from lawvm.tools.report_query import load_report_query_records
-
 
 def test_nz_evidence_pack_bundles_existing_rows_without_replay_claim(tmp_path) -> None:
     operation_surface = build_operation_surface(

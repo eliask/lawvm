@@ -10,8 +10,6 @@ Usage:
     lawvm drift --corpus --top 20
     lawvm drift --corpus --output .tmp/drift_results.csv
 """
-from __future__ import annotations
-
 import csv
 import io
 import json
@@ -40,7 +38,6 @@ from lawvm.finland.helpers import _fi_label_postprocessor
 
 CAPTURE_DB = Path(".cache/pipeline_gold.db")
 DRIFT_THRESHOLD = 0.98  # below this similarity = "drifted"
-
 
 # ---------------------------------------------------------------------------
 # Helpers

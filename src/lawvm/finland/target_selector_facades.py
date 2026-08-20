@@ -34,8 +34,6 @@ coarse cross-jurisdiction :class:`FacetKind` is derived from it for the typed
 selector but is never consulted on the way back to legacy.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Final, TypedDict, cast
 
 from lawvm.core.target_selector import (
@@ -52,7 +50,6 @@ from lawvm.finland.target_selector_codec import (
 
 if TYPE_CHECKING:
     from lawvm.finland.ops import AmendmentOp
-
 
 class _Unset:
     """Sentinel: a ``replace_target`` field the caller did not change.

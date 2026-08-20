@@ -5,8 +5,6 @@ No network: a committed real-derived volume fixture (a 3-law slice of govinfo
 corpus is never touched.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lxml import etree
@@ -25,7 +23,6 @@ from lawvm.us_federal.sources import (
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "us_federal"
 SAMPLE_VOLUME = FIXTURE_DIR / "STATUTE-115-uslm-sample.xml"
-
 
 def test_iter_statute_plaws_classifies_units() -> None:
     units = list(iter_statute_plaws(SAMPLE_VOLUME.read_bytes()))

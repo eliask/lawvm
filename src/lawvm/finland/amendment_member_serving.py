@@ -8,8 +8,6 @@ The 2026/87 -> 2023/127 request remains the current qualified witness, not
 a second serving-write dispatcher.
 """
 
-from __future__ import annotations
-
 import contextvars
 from contextlib import contextmanager
 from collections.abc import Iterator
@@ -36,7 +34,6 @@ from lawvm.finland.amendment_member_prestate import (
 )
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.statute_id import engine_statute_id
-
 
 class FinlandMemberServingDisposition(StrEnum):
     """One serving-write terminal for an admitted selected-family Replace."""

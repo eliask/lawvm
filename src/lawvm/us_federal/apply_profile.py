@@ -41,8 +41,6 @@ the oracle). The boundary audit is pure projection over strings. Typed, frozen,
 deterministic; an unlocatable target surfaces a finding, never a silent pass.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.apply_seam import (
@@ -99,7 +97,6 @@ _US_CONTENT_IDENTICAL_NOOP_REASON = "content_identical_replacement"
 # Surface tag stamped onto the emitted observation detail.
 _US_BOUNDARY_STAGE = "apply"
 _US_BOUNDARY_OWNER = "us_char_span_boundary_audit"
-
 
 @dataclass(frozen=True, slots=True)
 class USMaterializeOutcome:

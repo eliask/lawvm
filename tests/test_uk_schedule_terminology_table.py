@@ -1,7 +1,5 @@
 """Source-owned lowering for UK terminology substitution tables."""
 
-from __future__ import annotations
-
 from pathlib import Path
 import time
 
@@ -27,7 +25,6 @@ from lawvm.uk_legislation.source_definition_fragments import (
     source_definition_entry_text_fragments,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _RULE_ID = "uk_effect_schedule_terminology_table_word_substitution"

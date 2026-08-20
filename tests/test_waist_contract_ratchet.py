@@ -46,8 +46,6 @@ enumerated function still exists (so the registry cannot silently rot), and the
 six-field-completeness audit this only gates at the bare-value boundary.
 """
 
-from __future__ import annotations
-
 import ast
 import json
 from pathlib import Path
@@ -64,7 +62,6 @@ _BASELINE_PATH = "tests/data/waist_contract_ratchet_baseline.json"
 _CONTRACT_CARRIERS = frozenset(
     {"StageResult", "PartitionResult", "FiProjectionResult", "SourceReadResult"}
 )
-
 
 class _WaistSpec(TypedDict):
     waist: str  # the §2 waist name

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime as dt
 
 import lxml.etree as etree
@@ -23,7 +21,6 @@ from lawvm.finland.metadata import (
     _temporary_section_expiry_overrides,
     _temporary_section_expiry_override,
 )
-
 
 def _assert_section_expiry_override(
     override: TemporarySectionExpiryOverride,

@@ -5,11 +5,8 @@ FULL universe (no yield bias), the locator == fetch-URL identity (so acquired PD
 census locator), the ``%PDF`` magic guard, retry-only-on-transient policy, and the manifest counting /
 per-decade breakdown. The live network path is exercised out-of-band (it is not a CI dependency).
 """
-from __future__ import annotations
-
 from lawvm.finland import statute_seqA_slice as slice_mod
 from lawvm.tools import fi_statute_pdf_acquire as acq
-
 
 def _universe() -> tuple[tuple[int, int], ...]:
     # A synthetic multi-era universe (no farchive needed): decades 1930..2020.

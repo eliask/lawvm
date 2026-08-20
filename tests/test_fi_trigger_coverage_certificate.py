@@ -17,8 +17,6 @@ Per AGENTS.md §15: synthetic unit tests + finding/observation tests +
 negative tests + strict-mode tests + no-leak tests + schema-stability.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from typing import Any, cast
 
@@ -40,7 +38,6 @@ from lawvm.finland.trigger_coverage import (
     produce_unknown_certificate,
     search_commencement_decrees,
 )
-
 
 _TODAY = dt.date(2026, 6, 4)
 _STATUTE_ID = "2024/100"

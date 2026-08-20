@@ -1,7 +1,5 @@
 """Tests for the UK typed insertion-placement accounting seam."""
 
-from __future__ import annotations
-
 import dataclasses
 
 import pytest
@@ -14,7 +12,6 @@ from lawvm.uk_legislation.target_placement_probe import (
     derive_uk_insertion_placement_witnesses,
     probe_uk_target_placement,
 )
-
 
 def _event(
     *,

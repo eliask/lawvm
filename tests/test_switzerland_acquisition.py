@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import hashlib
 from dataclasses import dataclass, replace
@@ -30,7 +28,6 @@ from lawvm.switzerland.corpus_acquisition import (
     _uri_locator,
     run_acquisition,
 )
-
 
 @dataclass
 class _Stored:

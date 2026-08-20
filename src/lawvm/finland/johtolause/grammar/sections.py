@@ -31,8 +31,6 @@ Out of scope for slice 1 (the driver raises ``OutOfScope`` for these): insertion
 clauses, cross-verb-group chapter/part inheritance, and anaphora.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -70,7 +68,6 @@ if TYPE_CHECKING:
 # after the low-level scanner / number-list helpers it depends on are defined —
 # so external callers (``S.SubRef`` / ``S._sub_ref`` / …) keep resolving and the
 # import cycle is broken by ordering. See the re-import block near end of file.
-
 
 # A (number, letter-suffix) pair, e.g. ("5", "a") or ("12", "").
 NumSuffix = tuple[str, str]
@@ -833,7 +830,7 @@ def _source_expression_draft(
     parsed: ParsedSection,
     chapter: str,
     part: str,
-) -> SourceExpressionSectionDraft:
+) -> "SourceExpressionSectionDraft":
     """Copy ``ParsedSection`` facts into the detached observation carrier."""
     from lawvm.finland.johtolause.source_expression_population import (
         SourceExpressionForm,
@@ -912,7 +909,7 @@ def _record_source_expression_section(
     parsed: ParsedSection,
     chapter: str,
     part: str,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None",
     action: SourceVerb | None,
 ) -> None:
     if source_expression_recorder is not None:
@@ -943,7 +940,7 @@ def _emit_renumber(
     chapter: str,
     part: str,
     *,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
     action: SourceVerb | None = None,
 ) -> list[SurfaceNode]:
     """Emit the renumber arm (faithful to _section_ref's NUMERO branch)."""
@@ -1039,7 +1036,7 @@ def _emit_suffix(
     chapter: str,
     part: str,
     *,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
     action: SourceVerb | None = None,
 ) -> list[SurfaceNode]:
     """Emit the suffix arm (faithful to the body of _section_ref)."""
@@ -1139,7 +1136,7 @@ def emit_section_nodes(
     chapter: str = "",
     part: str = "",
     *,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
     action: SourceVerb | None = None,
 ) -> list[SurfaceNode]:
     """Turn a recognized ``ParsedSection`` into frozen Surface* nodes.

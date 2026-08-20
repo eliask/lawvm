@@ -12,8 +12,6 @@ Two contracts:
 
 Hermetic — no farchive, no geom, no vision.
 """
-from __future__ import annotations
-
 from typing import cast
 
 from lawvm.core.source_document.disposition import (
@@ -41,7 +39,6 @@ from lawvm.tools.fi_he_ir_corpus import (
     report_to_json,
     render_report,
 )
-
 
 # --------------------------------------------------------------------------- #
 # 1. The per-status mapping.                                                    #

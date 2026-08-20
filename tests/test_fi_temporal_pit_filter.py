@@ -15,8 +15,6 @@ compile_timelines → ProvisionVersion.expires → _eligible() → absent from P
 output when as_of > expires.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -39,7 +37,6 @@ from lawvm.core.timeline import select_background_version
 from lawvm.core.timeline import select_temporary_version
 from lawvm.core.timeline_results import TimelineIssue
 from lawvm.core.timeline_selection import eligible
-
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
@@ -23,7 +21,6 @@ from lawvm.korea.stream_mirror import (
     mirror_once,
 )
 from lawvm.tools.cli import _build_parser
-
 
 @dataclass(frozen=True)
 class _State:

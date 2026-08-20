@@ -9,12 +9,9 @@ duplicates (fail-loud), the collision would block live replay of any base act
 with more than one amender. The assembly seam prefixes each op_id with the
 (unique) affecting-act CELEX to restore a provably-bijective partition.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.eu.pipeline import EUReplayPipeline, apply_eu_ops_conserved
 from tests.test_eu_apply_conserved import _baseline_statute
-
 
 def _colliding_op(section_label: str) -> LegalOperation:
     # Mirror the parser's un-prefixed, per-call-counter op_id scheme: both

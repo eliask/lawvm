@@ -25,8 +25,6 @@ gap is ~100% of mutating ops BY CONSTRUCTION — the honest firewall-hole size. 
 the real numbers, and ``test_resolved_authorization_closes_the_gate`` proves the
 gate goes quiet once a proof is minted (the increment-2 promotion target).
 """
-from __future__ import annotations
-
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE,
@@ -46,7 +44,6 @@ from lawvm.core.ir import (
 )
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ── A small tree materializer + op corpus shared across the profile cases ─────
 

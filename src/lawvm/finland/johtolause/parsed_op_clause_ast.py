@@ -4,9 +4,6 @@ Shared core owns ClauseAST itself. Finland owns the legacy ParsedOp carrier and
 the compatibility lowering from that carrier into ClauseAST.
 """
 
-from __future__ import annotations
-
-
 from lawvm.core.clause_ast import ClauseAST, ClauseNode, LabelAmend, RefAmend, ScopedBlock, VerbGroup
 from lawvm.core.ir import LegalAddress
 from lawvm.core.parse_witness import ParseWitness
@@ -23,7 +20,6 @@ _VERB_TO_ACTION: dict[str, StructuralAction] = {
 
 _KNOWN_PARSEDOP_KINDS = {"P", "L", "O", "N", "A"}
 _KNOWN_PARSEDOP_VERBS = set(_VERB_TO_ACTION.keys())
-
 
 def _facet_from_legacy(op: ParsedOp) -> FacetKind | None:
     if op.facet is FacetKind.HEADING:

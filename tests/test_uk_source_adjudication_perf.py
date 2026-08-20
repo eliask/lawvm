@@ -13,8 +13,6 @@ These tests verify:
   3. Adversarial inputs that would have caused catastrophic backtracking now
      complete in well under 100 ms.
 """
-from __future__ import annotations
-
 import time
 
 from lawvm.uk_legislation.source_adjudication import (
@@ -22,7 +20,6 @@ from lawvm.uk_legislation.source_adjudication import (
 )
 
 _CEILING_MS = 100  # generous ceiling; old code took ~1180 ms on these inputs
-
 
 # ---------------------------------------------------------------------------
 # Positive cases

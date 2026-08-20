@@ -13,8 +13,6 @@ authorisation. These tests pin the projection shape per AGENTS.md §2.9:
 synthetic positive+negative cases, a kind-classification discrimination test
 (renumber vs move), an event_id-determinism pin, and an empty-input test.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -31,7 +29,6 @@ from lawvm.uk_legislation.uk_migration_events import (
     _classify_pair_kind,
     _make_event_id,
 )
-
 
 # TreePath shape: Tuple[Tuple[str, str], ...] — sequence of (kind, label) pairs.
 # Reused here as the address shapes the structural MutationEvent ledger records.

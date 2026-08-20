@@ -26,8 +26,6 @@ The negative-cache partition is the guard under test: the locator
 inverted: a *real* guard (language isolation) must fire from production.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -39,7 +37,6 @@ from lawvm.finland.language import (
     finland_sid_to_work_ref,
 )
 from lawvm.finland.transparent_store import TransparentCorpusStore
-
 
 def _make_source_xml(sid: str, lang: str, body_marker: str) -> bytes:
     year, num = sid.split("/", 1)

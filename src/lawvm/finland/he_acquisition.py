@@ -32,8 +32,6 @@ Out of scope: body-atom extraction, cross-reference extraction, lifecycle
 beyond finlex:state, lausunnot, ptk_speeches, MeV integration.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -73,7 +71,6 @@ _USER_AGENT = "LawVM/0.1 (+https://lawvm.org)"
 
 # AKN path prefix for government proposals inside the zip
 _HE_PATH_PREFIX = "akn/fi/doc/government-proposal/"
-
 
 # ---------------------------------------------------------------------------
 # Typed primitives

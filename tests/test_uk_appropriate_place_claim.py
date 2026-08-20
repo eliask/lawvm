@@ -9,8 +9,6 @@ Covers (per AGENTS.md §15):
     (no operation) when unvalidated
   - registry registration (proof semantic + candidate rule ids)
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -63,7 +61,6 @@ _TABLE_ROWS = (
     ("Northern Ireland Troubles (Legacy and Reconciliation) Act 2023",),
     ("section 26", "revocation of immunity under that Act", "making of false statements"),
 )
-
 
 def _alpha_claim(**overrides: Any) -> AppropriatePlaceInsertClaim:
     base = AppropriatePlaceInsertClaim(

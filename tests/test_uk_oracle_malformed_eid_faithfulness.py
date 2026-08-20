@@ -26,10 +26,7 @@ section-42/-43 separate, oracle merges them); it is already handled at the
 *comparison* layer as ``body_oracle_collapsed_range_granularity_residual`` in
 scripts/uk_broad_baseline.py -- no extraction change is warranted.
 """
-from __future__ import annotations
-
 from lawvm.uk_legislation.uk_grafter import extract_eid_map_bytes
-
 
 def _values(xml: bytes) -> set[str]:
     return set(extract_eid_map_bytes(xml)["eid_map"].values())

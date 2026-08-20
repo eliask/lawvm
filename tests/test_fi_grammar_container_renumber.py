@@ -19,8 +19,6 @@ NOT wired into ``grammar/parser.py`` yet (that is the driver's job), so these
 tests drive the recognizers directly — no end-to-end pipeline needed.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause import surface_parse
@@ -39,7 +37,6 @@ from lawvm.finland.johtolause.grammar.sections import _Scan
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 from lawvm.finland.johtolause.surface_model import SurfaceNode, SurfaceTargetRef, TargetKind
-
 
 def _rule_id(node: SurfaceTargetRef) -> str:
     """The witness rule_id, asserting the witness is present (type-narrowing)."""

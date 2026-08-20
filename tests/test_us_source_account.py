@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 from pathlib import Path
 
@@ -20,7 +18,6 @@ from lawvm.us_federal.source_account import (
     relationship_target_finding,
 )
 from lawvm.us_federal.sources import plaw_locator
-
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "us_federal"
 _BEFORE = (_FIXTURES / "usc-dryrun-before.htm").read_bytes()

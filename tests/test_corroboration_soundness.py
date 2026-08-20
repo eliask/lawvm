@@ -11,8 +11,6 @@ no vision model) — each assertion is a fact about the code that runs in produc
   * T0.5d — the first read rides a candidate-FREE :class:`BlindReadTask`: the blind reader
     has NO programmatic path to the candidate (blindness is a TYPE, not a convention).
 """
-from __future__ import annotations
-
 import dataclasses
 
 from lawvm.ingest.corroboration import (
@@ -29,7 +27,6 @@ from lawvm.ingest.suspect_region import (
     AgreementVerdict,
     classify_reads,
 )
-
 
 def _pending(*, candidate: str) -> EscalationPending:
     return EscalationPending(

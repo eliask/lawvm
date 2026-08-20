@@ -4,11 +4,9 @@ This enum is a frontend bridge for Finnish amendment clause parsing and
 tokenization. Shared core semantics should use jurisdiction-neutral enums.
 """
 
-from __future__ import annotations
 from typing import override
 
 from enum import Enum
-
 
 class SourceVerb(Enum):
     """Legacy Finland amendment-verb classification."""

@@ -7,8 +7,6 @@ and the observation checker without changing replay or granting rewrite
 authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -41,7 +39,6 @@ from lawvm.estonia.fetch import fetch_rt_xml, open_rt_archive
 from lawvm.estonia.grafter import apply_ee_ops
 from lawvm.estonia.grafter_parse import parse_ee_statute
 from lawvm.estonia.replay import replay_ee_to_pit
-
 
 def _archive_path() -> Path | None:
     candidates: list[Path] = []

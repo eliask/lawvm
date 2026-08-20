@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import argparse
 import sys
 import types
@@ -7,7 +5,6 @@ from dataclasses import dataclass
 
 from lawvm.core.filter_result import FilterResult
 from lawvm.tools.delegate import _parse_type_filter, main
-
 
 @dataclass(frozen=True)
 class _Edge:

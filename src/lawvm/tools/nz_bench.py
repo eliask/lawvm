@@ -39,8 +39,6 @@ and NEVER weakens the fail-closed contract — the strict replayed count above i
 untouched. It only counts the windows that are blocked *solely* by refusals.
 """
 
-from __future__ import annotations
-
 import csv
 import json
 import os
@@ -88,7 +86,6 @@ _VERIFICATION_FAILED_REFUSAL_RULE_IDS = frozenset(
         NZ_ACTUAL_REPLAY_REFUSED_OP_NEIGHBOURS_PERTURBED_RULE_ID,
     }
 )
-
 
 # ---------------------------------------------------------------------------
 # Corpus loading

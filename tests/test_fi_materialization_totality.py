@@ -14,8 +14,6 @@ score did not move. These tests prove the per-unit lens
   oracle-grounded witness fact — they survive the fix), never as violations.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -33,7 +31,6 @@ from lawvm.finland.materialization_totality import (
     check_materialization_totality,
     universe_from_tree,
 )
-
 
 # --------------------------------------------------------------------------- #
 # Synthetic tree builders mirroring the 1929/234 part_5 shape.                 #

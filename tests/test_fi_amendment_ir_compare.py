@@ -14,8 +14,6 @@ exercised end to end. Covers:
   * typed strata (xml/pdf incomplete) surfaced as status, never silent empty;
   * locator parsing.
 """
-from __future__ import annotations
-
 import pytest
 
 import lawvm.tools.fi_amendment_ir_compare as air
@@ -47,7 +45,6 @@ JOHTO = (
     "muutetaan sähkön ja eräiden polttoaineiden valmisteverosta annetun lain "
     "(1260/1996) 7 §, 10 § ja 16 § sekä lisätään uusi 2 a § seuraavasti:"
 )
-
 
 def _gazette_page(johto: str) -> str:
     """Wrap a johtolause in realistic surrounding gazette reading text (noise)."""

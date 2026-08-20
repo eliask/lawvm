@@ -6,9 +6,6 @@ Tests cover:
   - facade namespace markers are correct
   - empty PhaseResult produces empty graph
 """
-from __future__ import annotations
-
-
 import pytest
 
 from lawvm.core.phase_result import Finding, PhaseResult
@@ -23,7 +20,6 @@ from lawvm.core.provenance_graph_facade import (
     findings_from_graph,
     graph_from_phase_result,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

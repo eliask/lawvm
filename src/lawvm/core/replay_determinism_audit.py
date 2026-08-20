@@ -56,8 +56,6 @@ reach output, and it never edits anything. A flagged site is a lead, not a
 proven leak.
 """
 
-from __future__ import annotations
-
 import ast
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -79,7 +77,6 @@ _REPLAY_DETERMINISM_AUDIT_REASON = "replay_output_diverges_across_identical_runs
 # Hash domain for the run-output content hash. A fixed string so two runs of the
 # same output hash identically and a different output cannot collide with it.
 _REPLAY_OUTPUT_HASH_DOMAIN = "lawvm.replay_determinism.output.v1"
-
 
 class ReplayDeterminismInputError(ValueError):
     """The harness was called with a structurally invalid request (caller bug).

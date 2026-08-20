@@ -37,13 +37,9 @@ API tier
 Parse-layer contract for temporal and conditional effects.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass
 from enum import StrEnum
-
-
 
 # ---------------------------------------------------------------------------
 # EffectKind discriminant

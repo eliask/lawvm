@@ -22,8 +22,6 @@ Two layers, mirroring the fallback-residue registry test:
   when it is.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -49,7 +47,6 @@ from lawvm.finland.johtolause.census_adjudication import (
     OLD_EXACT_DUPLICATE_ONLY,
     PROVENANCE_ONLY_DELTA,
 )
-
 
 # ---------------------------------------------------------------------------
 # Structure (corpus-free, always run)

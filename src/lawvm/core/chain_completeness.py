@@ -25,8 +25,6 @@ Stable proof/certificate surface for section-level completeness. Older
 per-reason buckets remain as explicit read-model projections; blocker records
 are the authoritative model.
 """
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
@@ -46,7 +44,6 @@ BOUNDARY_VIOLATION_BLOCKERS = (
     "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET",
 )
 MISSING_EFFECTIVE_DATE_BLOCKER = "TIME.MISSING_EFFECTIVE_DATE"
-
 
 def _row_extraction_provenance_tags(row: Any) -> set[str]:
     """Return a compiled-op row's extraction-bag provenance tag strings.

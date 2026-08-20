@@ -23,8 +23,6 @@ lens already minted, SENTENCE-LOCAL and candidate-not-asserted:
   (h) permission cores license NEITHER edge family;
   (i) graph invariants hold with the new edge kinds (edge_kind ∈ EDGE_KINDS).
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import EDGE_KINDS
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
 from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
@@ -39,7 +37,6 @@ from lawvm.finland.legal_surface.norm_composition import (
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
 _DEONTIC_FRAME_KINDS = {EDGE_DELEGATES_TO, EDGE_SANCTIONED_BY}
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "\n".join(f"      <p>{p}</p>" for p in paragraphs)

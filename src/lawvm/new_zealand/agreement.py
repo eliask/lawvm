@@ -7,8 +7,6 @@ candidate materialization, benchmark reports should mark oracle agreement as
 blocked rather than treating source-vs-source comparison as replay success.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,7 +21,6 @@ from lawvm.core.agreement_residual import (
 from lawvm.core.source_path_index import duplicate_preserving_source_path_index
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.source_tree import NZSourceDocument, parse_nz_source_document
-
 
 # Status -> AgreementResidual status. ``exact`` rows agree; a present/present
 # divergence or a present/absent topology gap is a residual; the text-exact

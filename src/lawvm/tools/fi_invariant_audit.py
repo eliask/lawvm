@@ -1,6 +1,4 @@
 """Finland corpus invariant audit worker and classifiers."""
-from __future__ import annotations
-
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +13,6 @@ from lawvm.tools.invariant_harvest import (
     InvariantHarvestRecord,
     records_to_audit_rows,
 )
-
 
 def _infer_phase(row: dict[str, str]) -> str:
     explicit_phase = str(row.get("phase") or "").strip()

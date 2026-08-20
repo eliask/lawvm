@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 
@@ -13,7 +11,6 @@ from lawvm.finland.payload_realization_audit import (
     payload_realization_findings,
 )
 from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
-
 
 def _resolved(payload_text: str, *, op_id: str = "op1", op_type: OpType = OpType.REPLACE) -> ResolvedOp:
     return ResolvedOp(

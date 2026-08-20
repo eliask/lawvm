@@ -10,8 +10,6 @@ Tests cover:
   - GraphBuilder finalize idempotent
   - negative evidence kinds flagged
 """
-from __future__ import annotations
-
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -42,7 +40,6 @@ from lawvm.core.provenance_graph import (
     get_attestation_kind,
 )
 from lawvm.core.provenance_graph_storage import GraphStore
-
 
 # ---------------------------------------------------------------------------
 # Fixtures

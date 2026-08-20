@@ -20,12 +20,9 @@ the test below pins that current behavior so a future, context-guarded attempt
 has a regression witness.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.grammar import sections as S
 from lawvm.finland.johtolause.grammar.combinators import Cursor
 from lawvm.finland.johtolause.lexer import tokenize
-
 
 def _sub_ref_after_pykala(text: str):
     """Tokenize ``text``, position just past the first §, run ``_sub_ref``."""

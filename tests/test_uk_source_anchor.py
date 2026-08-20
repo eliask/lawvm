@@ -38,8 +38,6 @@ unique-byte-run body inside its clause), (d) the reachable fraction is a real,
 non-trivial majority, and (e) on a synthetic artifact where a clause IS a
 contiguous run the post-pass mints a TRUE anchor.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -63,7 +61,6 @@ from lawvm.uk_legislation.uk_amendment_replay import (
 
 # Pinned affected-act ids for the retained UK source-anchor witness slice.
 _SAMPLE_IDS = ["asc/2021/1", "ukpga/2000/27", "ukpga/1998/11"]
-
 
 def _uk_archive_path() -> Path | None:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")

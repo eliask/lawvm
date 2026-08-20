@@ -24,8 +24,6 @@ the frozen grammar10 §9 names, so the SQLite/parquet column contract and the ro
 dataclass are unchanged (export-LOCAL grouping; no reference node-identity or
 extraction-schema migration).
 """
-from __future__ import annotations
-
 import dataclasses
 import hashlib
 import json
@@ -35,7 +33,6 @@ from collections.abc import Callable, Iterable
 
 from lawvm.core.interlinks import INTERLINK_ROW_COLUMNS
 from lawvm.core.ir import IRNode
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class LawvmInterlinkRow:

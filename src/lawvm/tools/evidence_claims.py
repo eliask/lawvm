@@ -3,8 +3,6 @@
 Extracted from evidence.py — builds section-level and statute-level
 proof claims with tier classification.
 """
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, cast
 from collections.abc import Mapping
 
@@ -29,7 +27,6 @@ if TYPE_CHECKING:
 _ALIGN_SPARSE_OMISSION_KIND = "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE"
 _PAYLOAD_COMPLETENESS_KIND = "ELAB.PAYLOAD_COMPLETENESS"
 _DETERMINISTIC_SUBSECTION_HELPER = "_apply_deterministic_subsection_op"
-
 
 def _is_deterministic_sparse_oracle_stale_support(support: Mapping[str, Any]) -> bool:
     if not support:
@@ -2294,7 +2291,7 @@ def build_section_claims_typed(
         apply_phase_shadow_paths=apply_phase_shadow_paths,
     )
 
-    results: list[ResolvedSectionClaims] = []
+    results: "list[ResolvedSectionClaims]" = []
     # Iterate in section_results order to match legacy row ordering
     for item in section_results:
         section = str(item.get("section") or "")

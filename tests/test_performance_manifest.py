@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -9,7 +7,6 @@ from lawvm.core.performance_manifest import (
     PerformanceRunMode,
     content_tree_root,
 )
-
 
 def _manifest() -> PerformanceRunManifest:
     return PerformanceRunManifest(

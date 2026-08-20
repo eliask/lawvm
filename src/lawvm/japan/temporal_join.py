@@ -8,8 +8,6 @@ date, then for the cited work at the dependent branch's effective date.  It
 only emits an observation/evidence join; no carrier here authorizes replay.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 from typing import ClassVar, Literal
@@ -20,7 +18,6 @@ from lawvm.japan.temporal_selection import (
     JPTemporalPrecedenceWitness,
     select_japan_temporal_branch,
 )
-
 
 JAPAN_TEMPORAL_DEPENDENCY_JOIN_RULE_ID = "japan.temporal.dependency_join.v1"
 JPTemporalDependencyJoinStatus = Literal["joined", "blocked"]

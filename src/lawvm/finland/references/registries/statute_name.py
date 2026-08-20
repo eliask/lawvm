@@ -32,8 +32,6 @@ Design (per ``FI_MORPHOLOGY_DESIGN_DECISION.md`` Index B):
   fail loud (no inflected variants) rather than guess.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import datetime as dt
 import json
@@ -76,7 +74,6 @@ _HEADS_BY_LEN: tuple[str, ...] = tuple(
         reverse=True,
     ),
 )
-
 
 @dataclass(frozen=True, slots=True)
 class StatuteNameEntry:

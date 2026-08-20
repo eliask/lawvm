@@ -10,8 +10,6 @@ This is a PILOT -- diagnostic only, not replacing the heuristic chain.
 Phase 1 from the rollout plan: parallel comparison.
 """
 
-from __future__ import annotations
-
 import re
 import time
 from dataclasses import dataclass
@@ -19,7 +17,6 @@ from typing import Any, Literal
 from collections.abc import Callable
 
 from ortools.sat.python import cp_model
-
 
 # ---------------------------------------------------------------------------
 # Witness dataclass

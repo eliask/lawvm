@@ -6,8 +6,6 @@ carry an explicit non-enacted branch context so they cannot leak into ordinary
 point-in-time materialization by accident.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Any
 from collections.abc import Sequence
@@ -16,7 +14,6 @@ if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation, TextPatchSpec
     from lawvm.core.provenance import OperationSource
     from lawvm.core.semantic_types import StructuralAction
-
 
 AuthorityLayer = Literal[
     "enacted",

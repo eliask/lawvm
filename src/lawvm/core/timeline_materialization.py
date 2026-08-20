@@ -1,7 +1,5 @@
 """Pure PIT/body materialization helpers for timeline consumers."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace as dc_replace
@@ -44,7 +42,6 @@ from lawvm.core.timeline_occurrence import (
     selected_timeline_snapshot_ownership,
 )
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
-
 
 SPARSE_PRESERVED_TAIL_ATTR = "lawvm_sparse_preserved_tail"
 SPARSE_PARENT_OVERLAY_POLICY = "sparse_parent_overlay_preserve_tail"

@@ -19,8 +19,6 @@ must NOT promote ambiguous labels per-label — it stays at its original
 ``(-1, s, 0)`` fallback — and promotion happens only through the run-aware path.
 """
 
-from __future__ import annotations
-
 from typing import cast
 
 from lawvm.core.ir import IRNode
@@ -34,7 +32,6 @@ from lawvm.core.tree_ops import (
     find_label_sequence_gap_warnings,
     resort_children,
 )
-
 
 def _item(label: str) -> IRNode:
     return IRNode(kind=IRNodeKind.ITEM, label=label, text=label)

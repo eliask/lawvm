@@ -4,8 +4,6 @@ The core boundary exports canonical semantic contracts (bundle, finding, and
 temporal models). These adjudication records are frontend-facing projection
 models for replay summaries and should stay outside core.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 import re
@@ -13,7 +11,6 @@ from typing import Any
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
-
 
 class OracleCommensurabilityStatus(StrEnum):
     """Closed benchmark disposition for one replay/oracle pairing."""

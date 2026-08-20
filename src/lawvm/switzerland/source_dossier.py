@@ -1,7 +1,5 @@
 """Source-complete Swiss transition dossier assembled before semantics."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from typing import ClassVar, Protocol
@@ -24,7 +22,6 @@ from lawvm.switzerland.sources import (
     CHLanguageArtifactSet,
     CHTransitionBundle,
 )
-
 
 class CHArchiveReader(Protocol):
     def get(self, locator: str, *, at: object | None = None) -> bytes | None: ...

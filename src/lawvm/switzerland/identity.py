@@ -5,8 +5,6 @@ The Fedlex URI graph is evidence footing.  This module adapts it to the core
 ordinals, or publisher ``eId`` values as legal identity.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
@@ -21,7 +19,6 @@ from lawvm.switzerland.sources import (
     FEDLEX_CC_PREFIX,
     FEDLEX_OC_PREFIX,
 )
-
 
 class CHWorkKind(StrEnum):
     OFFICIAL_COMPILATION = "official_compilation"

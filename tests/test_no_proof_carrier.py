@@ -19,8 +19,6 @@ Both are OBSERVE-only: their witnesses route to ``AppliedOp.observations``, neve
 production ``findings`` — so NO's materialized statute stays byte-identical. NO is
 NOT flipped to block on either gate.
 """
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 
 from lawvm.core.apply_seam import (
@@ -48,7 +46,6 @@ from lawvm.norway.grafter import (
     apply_no_ops,
 )
 from lawvm.norway.scope_confidence import NOScopeConfidence
-
 
 # ── shared fixtures ───────────────────────────────────────────────────────────
 

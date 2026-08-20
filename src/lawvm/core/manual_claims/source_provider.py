@@ -13,8 +13,6 @@ AGENTS.md discipline:
   §1.10: no broad try/except.
   Frozen dataclass + slots per project convention.
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from typing import Protocol
@@ -24,7 +22,6 @@ from lawvm.core.source_locator import (
     SourceLocator as CoreSourceLocator,
     source_locator_from_legacy_manual_locator,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class FetchedSource:

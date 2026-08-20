@@ -45,8 +45,6 @@ constants, and all tallies are emitted sorted by key. No clock, no randomness.
 is measurement only.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import sys
@@ -147,7 +145,6 @@ NZ_NORTH_STAR_UNBUCKETED_FAMILY_BUCKET = NZ_NORTH_STAR_BUCKET_FRONTIER
 # ``nz:act_public_2022_77:nz-opw-110:repeal``). Used to map an agreeing proof
 # back to the ground-truth witness it confirms.
 _WITNESS_ROW_ID_RE = re.compile(r"(nz-opw-\d+)")
-
 
 def _bucket_for_family(history_family: str) -> str:
     return _FAMILY_TO_BUCKET.get(history_family, NZ_NORTH_STAR_UNBUCKETED_FAMILY_BUCKET)

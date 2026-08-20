@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 from argparse import Namespace
 import json
 
 from lawvm.tools import cli
 from lawvm.tools import audit as audit_tools
 from lawvm.tools.audit import _compare_html_vs_xml_sections
-
 
 def test_compare_html_vs_xml_sections_reconciles_unique_scoped_aliases() -> None:
     cons_xml = """<?xml version="1.0" encoding="utf-8"?>

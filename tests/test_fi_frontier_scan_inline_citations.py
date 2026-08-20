@@ -8,8 +8,6 @@ Covers:
   5. Default source is inline_citations (not fi_refs)
   6. citation_text is carried on ExtractionFrontierRow from inline_citations
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -20,7 +18,6 @@ from lawvm.tools.cmd_propose_claims import (
     _FRONTIER_SOURCE_INLINE_CITATIONS,
     _scan_frontier_from_parquet,
 )
-
 
 # ---------------------------------------------------------------------------
 # Test 1: JSONL fallback — NULL canonical_id rows produce ExtractionFrontierRow

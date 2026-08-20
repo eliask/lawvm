@@ -25,10 +25,7 @@ This test replays the real corpus across the 2009/1304 boundary and asserts §18
 the corpus archive is absent.
 """
 
-from __future__ import annotations
-
 import pytest
-
 
 def _corpus_available() -> bool:
     from lawvm.corpus_store import resolve_farchive_path

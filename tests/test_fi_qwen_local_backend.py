@@ -4,8 +4,6 @@ Test 9 (optional, marked slow + requires_local_llm):
   test_qwen_local_backend_smoke — actually hits http://localhost:11434.
   Skip with informative message if server not reachable.
 """
-from __future__ import annotations
-
 import hashlib
 import importlib
 from datetime import datetime, timezone
@@ -16,7 +14,6 @@ importlib.import_module("lawvm.finland.claim_kinds")
 
 from lawvm.core.manual_claims.primitive import ExtractionFrontierRow
 from lawvm.core.manual_claims.proposal_backend import ClaimSchema, QuotedSource
-
 
 def _make_frontier_row() -> ExtractionFrontierRow:
     return ExtractionFrontierRow(

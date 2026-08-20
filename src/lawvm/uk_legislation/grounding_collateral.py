@@ -7,11 +7,8 @@ replay-vs-oracle fidelity. Current grounding suppresses new unmatched fallback
 eIds; this module remains the compatibility scorer for saved runs and older
 event streams.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
-
 
 def grounding_collateral_eids(
     replayed_eids: set[str],

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 import hashlib
 import json
@@ -12,7 +10,6 @@ from lawvm.tools import cli
 from lawvm.tools import corrigendum as corr_tools
 from lawvm.tools import oracle_check
 from lawvm.tools.classify_result import ClassifyResult
-
 
 def test_cli_parser_accepts_corrigendum_manual_template() -> None:
     parser = cli._build_parser()

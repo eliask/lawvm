@@ -25,8 +25,6 @@ Run:
     uv run pytest tests/test_fi_apply.py -v
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import inspect
 from dataclasses import replace as dc_replace
@@ -35,7 +33,6 @@ from typing import Any, Callable, List, Optional, cast
 
 import pytest
 from lxml import etree
-
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.compile_result import SourcePathology, StrictProfile

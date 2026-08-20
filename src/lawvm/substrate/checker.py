@@ -38,8 +38,6 @@ is incomplete. The wire format carries all three axes; ``top_line_verdict`` is
 derived by the strict precedence in §1.1.
 """
 
-from __future__ import annotations
-
 import enum
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -105,7 +103,6 @@ from lawvm.substrate.totality import (
 # --------------------------------------------------------------------------- #
 # Verdict enums (contract §1) — three orthogonal axes + a derived top line.
 # --------------------------------------------------------------------------- #
-
 
 class IntegrityVerdict(enum.Enum):
     """Integrity axis (``PROTOTYPE_PLAN_V0.md §4``): did the bytes verify.

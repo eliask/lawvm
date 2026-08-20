@@ -5,8 +5,6 @@ rules, the partitive-quality rule, and the fail-loud behaviour of ``classify``
 on the genuine walls (the -Us split, bare -i simplexes).
 """
 
-from __future__ import annotations
-
 from lawvm.finland.morphology import (
     MorphCase,
     MorphEntry,
@@ -15,7 +13,6 @@ from lawvm.finland.morphology import (
     generate_forms,
     head_entry,
 )
-
 
 def _forms(entry: MorphEntry) -> dict[str, str]:
     return {f.case.name: f.surface for f in generate_forms(entry)}

@@ -12,8 +12,6 @@ permit; the authority plane is an inert assessment with an explicit
 ``replay_authorized: false`` value.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -33,7 +31,6 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeQueryProduct,
     CitedScopeQueryProductCodec,
 )
-
 
 CITED_SCOPE_QUERY_STAGE_ID: Final = "fi.cited_scope.query_product"
 CITED_SCOPE_QUERY_STAGE_SCHEMA: Final = "fi.cited_scope.query_product.stage.v1"

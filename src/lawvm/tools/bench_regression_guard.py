@@ -1,7 +1,5 @@
 """lawvm bench-regression-guard — compare saved bench runs and fail on regressions."""
 
-from __future__ import annotations
-
 import csv
 from collections import Counter
 from pathlib import Path
@@ -9,7 +7,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 BENCH_RUNS_DIR = _REPO_ROOT / "data" / "bench_runs"

@@ -69,8 +69,6 @@ Lint 3 + Lint 4 — public-schema registry ratchet (``scan_public_schemas``).
 Each scan returns plain JSON-able state; the committed baseline
 (``tests/data/naming_hygiene_ratchet_baseline.json``) is the monotone ratchet.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -84,7 +82,6 @@ RATCHET_BASELINE_PATH = Path("tests/data/naming_hygiene_ratchet_baseline.json")
 
 # The source roots scanned for every lint. All non-test ``src/lawvm`` python.
 _SRC_SCAN_ROOT = Path("src/lawvm")
-
 
 # ===========================================================================
 # DEFERRED SPEC (Pro §14 lints 3 + 4, full semantic form)

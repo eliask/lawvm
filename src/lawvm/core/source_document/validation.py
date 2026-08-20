@@ -13,8 +13,6 @@ false pdfplumber-vs-model witness comparison lived here and was removed).
 
 Discipline (AGENTS.md §1.9): typed frozen carrier.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.source_document.extraction import ExtractionAssertion
@@ -22,7 +20,6 @@ from lawvm.core.source_document.ir import SourceDocumentNodeKind
 
 CHECK_ANCHORED = "structural.anchored"
 CHECK_GOVERNED_KIND = "structural.governed_kind"
-
 
 @dataclass(frozen=True, slots=True)
 class ValidationResult:

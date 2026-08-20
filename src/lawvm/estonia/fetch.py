@@ -17,8 +17,6 @@ Public API:
   get_oracle_aktviide_for_pit(grupi_id, as_of, archive) → Optional[str]
   open_rt_archive(db_path)                              → Farchive
 """
-from __future__ import annotations
-
 import re
 import subprocess
 import tempfile
@@ -46,7 +44,6 @@ _NS_AMEND = "muutmisseadus_1_10.02.2010"
 _ACT_CACHE_HOURS: float = float("inf")
 # Redactions feed refreshed daily (new redactions get published when RT updates).
 _FEED_CACHE_HOURS: float = 24.0
-
 
 # ---------------------------------------------------------------------------
 # Data types

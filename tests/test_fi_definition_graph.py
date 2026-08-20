@@ -12,8 +12,6 @@ Exercises ``build_definition_graph`` end-to-end over synthetic AKN XML and the
 
 Every lint message is asserted to be SELF-EVIDENCING (embeds the offending term).
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import SourceSpan
 from lawvm.finland.references import definition_graph as dg
 from lawvm.finland.references.defined_terms import (
@@ -38,7 +36,6 @@ from lawvm.finland.references.term_use import (
 )
 
 _NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "".join(f"<p>{p}</p>" for p in paragraphs)

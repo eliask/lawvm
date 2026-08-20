@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from lawvm.estonia.fetch import RTXmlMetadataDiagnostic, RedactionsFeedDiagnostic
-
 
 def test_redactions_feed_diagnostic_detail_uses_standard_envelope() -> None:
     diagnostic = RedactionsFeedDiagnostic(

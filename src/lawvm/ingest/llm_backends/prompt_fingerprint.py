@@ -11,11 +11,8 @@ AND the neutral vision/adjudication ingest lanes share it. Pure — no I/O, no l
 backend; the SAME inputs always yield the SAME digest.
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Iterable
-
 
 def prompt_fingerprint(*prompts: str, vocab: Iterable[str] = ()) -> str:
     """Short SHA-256 fingerprint over one-or-more system prompts + a closed vocabulary.

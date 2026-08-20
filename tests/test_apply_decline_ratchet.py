@@ -1,8 +1,7 @@
 """Monotone apply-decline ratchet gate ("Gate 3").
 
 Permanently closes the silent legal-state / apply divergence class that three
-successive re-audits kept finding fresh tiers of (``notes_internal/EXIT_REAUDIT
-.md``, ``_2.md``, ``_3.md``): an apply-path op-handler that DECLINES an authored
+successive re-audits kept finding fresh tiers of: an apply-path op-handler that DECLINES an authored
 op (returns the unmodified ``state`` ReplayState — a no-op) WITHOUT first
 appending a typed pathology / finding to a production-visible ledger, or a
 registered source-pathology CODE that has no production emit site.
@@ -37,8 +36,6 @@ and the producerless-code set ratchet at zero. The two original debt items were:
 The ratchet still enforces both invariants: the gate fails if either grows, and
 demands the baseline be lowered if it ever shrinks again.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -48,7 +45,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_apply_declines.py"
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(
@@ -114,8 +110,7 @@ class TestApplyDeclineRatchet:
                 "  (3) if the decline is provably a satisfied no-op needing no "
                 "witness, add an inline `# lawvm-apply-decline: <rationale>` "
                 "waiver on or above the return (recorded debt).\n"
-                "See scripts/inventory_apply_declines.py and "
-                "notes_internal/EXIT_REAUDIT.md."
+                "See scripts/inventory_apply_declines.py."
             )
 
     def test_ratchet_only_tightens(self) -> None:

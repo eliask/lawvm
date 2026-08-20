@@ -41,8 +41,6 @@ WHAT THIS DOES **NOT** YET DO (honesty boundary):
   across a corpus (the way ``assumption_register_root`` does).
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -68,7 +66,6 @@ _SE_OVERWRITE_VALID_TRIGGERS = frozenset(
 # prior_bytes_sha256 != new_bytes_sha256 OR is a no-op"). Cataloged in
 # ``_SE_RULE_SPECS`` as ``se_official_artifacts_force_reextract_overwrite``.
 _SE_OVERWRITE_RULE_ID = "se_official_artifacts_force_reextract_overwrite"
-
 
 @dataclass(frozen=True, slots=True)
 class SEOverwriteEvent:

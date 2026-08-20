@@ -18,8 +18,6 @@ marker TABLE behaviour and :func:`test_liite_without_osa_auto_creates_appendix`
 pinning the §1.3 fallback.
 """
 
-from __future__ import annotations
-
 import shutil
 import subprocess
 import textwrap
@@ -48,7 +46,6 @@ from lawvm.finland.attachment_ir import (
     build_attachment_ir_supplements,
     pdf_text_to_ir_node,
 )
-
 
 # ---------------------------------------------------------------------------
 # Synthetic test fixture: exercises every recogniser branch once.

@@ -8,8 +8,6 @@ an execution permit; the caller still has to pass the resulting operation-local
 assessment through the normal lower/replay seams.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -45,7 +43,6 @@ from lawvm.japan.temporal_scope import (
     JPTemporalScopeDecision,
     admit_japan_temporal_scope,
 )
-
 
 JAPAN_ACT70_SUBJECT_CROSSWALK_RULE_ID = (
     "japan.act46.act70.subject_crosswalk.v1"

@@ -1,7 +1,5 @@
 """UK replay target-gap diagnostics and source-backed recovery helpers."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
@@ -52,7 +50,6 @@ from lawvm.uk_legislation.witness_sidecars import _witness_for_op
 from lawvm.uk_legislation.source_parent_payloads import (
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
 )
-
 
 _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID = (
     "uk_replay_source_carried_labeled_child_text_substitution_recovered"

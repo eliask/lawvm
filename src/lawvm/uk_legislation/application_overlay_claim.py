@@ -53,8 +53,6 @@ renders a scope-conditioned reading onto the printed text is out of scope; the
 overlay finding is the typed input such work would consume.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -144,7 +142,6 @@ _RECOGNIZED_SCOPE_KINDS = frozenset(
         SCOPE_UNCONDITIONAL,
     }
 )
-
 
 @dataclass(frozen=True, slots=True)
 class ApplicationOverlayClaim:

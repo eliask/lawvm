@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import textwrap
 
@@ -11,7 +9,6 @@ from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import cli
 from lawvm.tools import eu_reul
-
 
 def test_cli_parser_accepts_eu_reul_subcommands() -> None:
     parser = cli._build_parser()

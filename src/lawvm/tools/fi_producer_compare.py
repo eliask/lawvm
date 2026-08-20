@@ -78,8 +78,6 @@ and concurrent producers would cross-attribute their tokens.
 CI exercises this hermetically with a scripted fake producer + ``--dry-run`` (see
 ``tests/test_fi_producer_compare.py``); the real backend path is operator-run.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import time
@@ -121,7 +119,6 @@ _NON_GOLD_XML_MARKERS: tuple[bytes, ...] = (b".pdf", b"media")
 # report the plan without importing a backend.
 _SINGLE_PRODUCERS: tuple[str, ...] = ("geom", "vision", "docling", "nemotron")
 _COMBOS: tuple[tuple[str, str], ...] = (("geom", "vision"), ("docling", "vision"))
-
 
 # --------------------------------------------------------------------------- #
 # PDF<->XML same-document pairs + the two-stratum enumerator.                    #
@@ -490,7 +487,7 @@ class ProducerScore:
     model_wall_s: float = 0.0
     producer_wall_s: float = 0.0
     detail: str | None = None
-    failure: "ProducerFailure" | None = None
+    failure: ProducerFailure | None = None
 
     @property
     def tokens_per_1k(self) -> float:

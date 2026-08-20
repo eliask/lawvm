@@ -1,7 +1,5 @@
 """Dry-run and receipt seam for Swiss expression-local operations."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -24,7 +22,6 @@ from lawvm.core.tree_ops import (
 )
 from lawvm.substrate.roots import leaf_hash
 from lawvm.switzerland.lowering import CHLoweredExpressionOperation
-
 
 class CHDryRunStatus(StrEnum):
     APPLIED = "applied"

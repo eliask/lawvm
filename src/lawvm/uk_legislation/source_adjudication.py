@@ -20,8 +20,6 @@ Actionables
 - New UK adjudication work should prefer shared finding families first, then
   UK-local wrappers only when the phenomenon is truly jurisdiction-specific.
 """
-from __future__ import annotations
-
 import re
 from collections import Counter
 from enum import StrEnum
@@ -64,7 +62,6 @@ _UK_AFFECTING_NOTE_REFERENCE_RE = compile_classifier_regex(
     flags=re.I,
     classifier_id="uk_affecting_note_reference",
 )
-
 
 _UK_SOURCE_STRUCTURED_NONSTRUCTURAL_RULE_IDS: frozenset[str] = frozenset(
     {

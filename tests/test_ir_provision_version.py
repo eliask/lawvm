@@ -1,7 +1,5 @@
 """Temporal-shape guard at the shared ``ProvisionVersion`` carrier waist."""
 
-from __future__ import annotations
-
 import pytest
 from typing import cast
 
@@ -15,7 +13,6 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_selection import select_active_version_ex
-
 
 def _section() -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label="1", text="text")

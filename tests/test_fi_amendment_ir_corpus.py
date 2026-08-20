@@ -6,8 +6,6 @@ The driver (:func:`run_corpus_diff`) is dependency-injected — it takes a
 persistence and the vision-cap discipline WITHOUT the vision backend or the
 farchive.  No network, no GPU, no pdfium.
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -21,7 +19,6 @@ from lawvm.tools.fi_amendment_ir_corpus import (
     aggregate_rows,
     run_corpus_diff,
 )
-
 
 def _compared(sid: str, divergences=()) -> CompareResult:
     return CompareResult(

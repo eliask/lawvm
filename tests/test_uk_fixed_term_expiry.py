@@ -1,7 +1,5 @@
 """Synthetic and seam tests for the UK explicit whole-law expiry owner."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.fixed_term_expiry import (
     governing_bound,
     governing_unparseable,
 )
-
 
 _ADDRESS = LegalAddress(path=(("section", "7"),))
 

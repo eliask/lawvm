@@ -15,15 +15,12 @@ references needed to make a run reproducible; it does not duplicate either
 owner's semantic object.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.roots import leaf_hash, map_root
-
 
 CORPUS_SOURCE_ENTRY_SCHEMA = "lawvm.corpus_source_entry.v1"
 CORPUS_SOURCE_ENTRY_MANIFEST_SCHEMA = "lawvm.corpus_source_entry_manifest.v1"

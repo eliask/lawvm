@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import io
 import json
 import tarfile
@@ -21,7 +19,6 @@ from lawvm.norway.commencement import (
     validate_no_commencement_overrides,
 )
 from lawvm.norway.index import NOAmendmentIndex, NOAmendmentIndexEntry
-
 
 def test_no_override_state_distinguishes_untracked_blank_and_resolved() -> None:
     assert no_override_state("no/lovtid/2025-02-02-5", None)["override_state"] == "untracked"

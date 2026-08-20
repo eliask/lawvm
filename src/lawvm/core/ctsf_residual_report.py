@@ -20,8 +20,6 @@ byte-identical — it computes over CTSF/STATE_INDEX objects only and touches no
 bench code path.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import cast
 
@@ -52,7 +50,6 @@ RESIDUAL_VERDICT_FAMILIES: tuple[str, ...] = (
     "cnf_unsupported",
     "unknown",
 )
-
 
 @dataclass(frozen=True, slots=True)
 class CTSFResidualReport:

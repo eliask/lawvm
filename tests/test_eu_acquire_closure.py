@@ -6,8 +6,6 @@ recording) is hermetic. One networked smoke test exercises the real SPARQL DAG
 build and tolerates the transient CELLAR 500 honestly.
 """
 
-from __future__ import annotations
-
 import os
 from datetime import datetime, timezone
 
@@ -24,7 +22,6 @@ from lawvm.eu.eu_acquire_closure import acquire_amendment_closure
 
 BASE = "32016R0044"
 FETCHED_AT = datetime(2026, 6, 30, 12, 0, 0, tzinfo=timezone.utc)
-
 
 def _graph() -> AmendmentGraph:
     return AmendmentGraph(

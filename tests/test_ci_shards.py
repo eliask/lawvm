@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import importlib.util
 import json
 import os
@@ -12,7 +10,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-
 
 def _load_test_shard_module():
     script_path = Path(__file__).resolve().parents[1] / "scripts" / "test_shard.py"

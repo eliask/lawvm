@@ -54,11 +54,8 @@ Usage:
     # Returns: {'sections': ['1 §', ...], 'chapters': ['1 luku', ...]}
 """
 
-from __future__ import annotations
-
 import re
 from typing import TypedDict
-
 
 # ---------------------------------------------------------------------------
 # Patterns

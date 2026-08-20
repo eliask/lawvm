@@ -1,7 +1,5 @@
 """Stage 6: U.S. classifier admission and manifestation adjudication."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -35,7 +33,6 @@ from lawvm.us_federal.measurement import (
     MeasurementSummary,
     USMeasurementAccount,
 )
-
 
 def _manifestation(
     source_id: str,

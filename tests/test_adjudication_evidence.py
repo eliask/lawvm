@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from enum import StrEnum
 from typing import Any, cast
@@ -21,7 +19,6 @@ from lawvm.replay_adjudication import (
     OracleCommensurabilityStatus,
     SourceAdjudication,
 )
-
 
 def _oracle_commensurability() -> OracleCommensurability:
     proof = OracleCheckpointProof(

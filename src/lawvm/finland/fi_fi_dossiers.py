@@ -6,8 +6,6 @@ can join the real operation/timeline evidence later.  The candidate is never
 called a first divergent transition until that typed join is present.
 """
 
-from __future__ import annotations
-
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
@@ -18,7 +16,6 @@ from collections.abc import Iterable
 
 from lawvm.finland.fi_fi_attribution import FiFiCause, FiFiCorpusLedger, FiFiEventRow
 from lawvm.substrate.canonical_json import JsonValue
-
 
 FI_FI_DOSSIER_RULE_ID = "fi.fi.first_divergence_candidate.v1"
 FI_FI_DOSSIER_TOTALITY_RULE_ID = "fi.fi.dossier_totality_gate.v1"

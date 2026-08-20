@@ -1,7 +1,5 @@
 """Typed metadata invariants for agreement residual/report surfaces."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 from typing import Any, cast
@@ -14,7 +12,6 @@ from lawvm.core.agreement_residual import (
     agreement_surface_evidence_report,
     agreement_surface_from_residuals,
 )
-
 
 def _residual() -> AgreementResidual:
     return AgreementResidual(

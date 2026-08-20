@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.core.preparatory_reference import (
     PreparatoryReference,
     PreparatoryReferenceConfidence,
@@ -7,7 +5,6 @@ from lawvm.core.preparatory_reference import (
 )
 from lawvm.finland.references.preparatory_reference_extractor import PrepRefExtractionResult
 from lawvm.tools import provenance
-
 
 def _payload(
     *,

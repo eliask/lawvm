@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import csv
 from types import SimpleNamespace
 
@@ -8,7 +6,6 @@ from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import ConsistencyDivergence
 from lawvm.tools import ee_bench
-
 
 def test_score_one_pair_accepts_current_ir_node_kinds(monkeypatch) -> None:
     def _body(section_text: str) -> IRNode:

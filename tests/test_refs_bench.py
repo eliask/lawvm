@@ -10,8 +10,6 @@ Two layers, mirroring how other corpus-dependent tools are tested:
   reason when ``data/finlex.farchive`` is not present in this checkout.
 """
 
-from __future__ import annotations
-
 import collections
 import os
 from types import SimpleNamespace
@@ -21,7 +19,6 @@ import pytest
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.references.ref_mention_extractor import extract_all_reference_mentions
 from lawvm.tools import refs_bench
-
 
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 

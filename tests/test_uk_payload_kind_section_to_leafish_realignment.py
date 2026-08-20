@@ -11,8 +11,6 @@ This was the root cause of the monotone ``all_tree`` failure on
 ``ukpga/1985/66`` s.1 (35/47 amendments bad, introduced by ``ukpga/2000/17``
 Sch. 7 para. 1).
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.ir import IRNodeKind, LegalAddress
@@ -20,7 +18,6 @@ from lawvm.uk_legislation.effect_payload_normalization import (
     _UK_EFFECT_PAYLOAD_KIND_REALIGNED_TO_TARGET_LEAF_RULE_ID,
     prepare_uk_operation_payload_node,
 )
-
 
 def _content_ir_section(label: str = "1", text: str = "") -> dict[str, Any]:
     return {

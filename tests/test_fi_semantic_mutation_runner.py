@@ -1,7 +1,5 @@
 """Contract tests for the saved FI E2 semantic-mutation campaign."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -16,7 +14,6 @@ from scripts.fi_semantic_mutation_runner import (
     semantic_mutants,
     witness_selectors,
 )
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _RUN_PATH = _ROOT / "tests/data/fi_semantic_mutation_run_v1.json"

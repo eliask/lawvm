@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 import json
 
 from lawvm.tools import cli
 from lawvm.tools import switzerland
-
 
 def test_ch_jurisdiction_and_status_command_are_registered() -> None:
     parser = cli._build_parser()

@@ -1,10 +1,7 @@
 """Static catalog of Finland recovery/strictness finding authorization metadata."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 _RECOVERY_AUTHORIZATION_REQUIRED_PROOFS: tuple[str, ...] = (
     "source_identity_proof",

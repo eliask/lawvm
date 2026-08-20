@@ -57,8 +57,6 @@ Known / anticipated glyph confusions (grow this catalog as callers appear):
 * ``l`` ↔ ``1`` / ``O`` ↔ ``0`` / ``rn`` ↔ ``m`` — classic OCR/font confusions,
   each validated by a shape or checksum constraint on the restored token.
 """
-from __future__ import annotations
-
 import difflib
 import re
 from dataclasses import dataclass
@@ -127,7 +125,6 @@ NO_PRIOR = "no_prior"
 #: lineages), so a caller must DECLARE a distinct/absent prior to reach graduation — the
 #: mechanism never assumes prior-independence it was not told about.
 LM_PRIOR_UNKNOWN = "lm_prior:unknown"
-
 
 def ocr_lineage(engine: str) -> str:
     """The producer-lineage class for an OCR engine (``ocr_<engine>`` — e.g. ``ocr_tesseract``).

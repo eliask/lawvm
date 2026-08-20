@@ -93,8 +93,6 @@ Sound prefilter (``build_regex_prefilter`` / ``compile_classifier_regex``):
     standalone package when the corpus grows to other consumers.
 """
 
-from __future__ import annotations
-
 import importlib
 import re
 from dataclasses import dataclass, field
@@ -105,7 +103,6 @@ from typing import Any, NamedTuple, cast, override
 # Private CPython regex AST modules (LawVM floor is Python >= 3.14).
 _sre: Any = importlib.import_module("re._parser")
 _sre_constants: Any = importlib.import_module("re._constants")
-
 
 _MISSING_OPCODE = object()
 try:

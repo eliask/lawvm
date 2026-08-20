@@ -9,8 +9,6 @@ Fetches HTML for every statute in the corpus. Skips already-cached entries
 
 At 3 workers × 1s delay ≈ 3 req/s → ~5.5h for 59K statutes.
 """
-from __future__ import annotations
-
 import argparse
 import sys
 import time
@@ -36,7 +34,6 @@ from lawvm.finland.corpus import get_corpus
 
 _print_lock = Lock()
 _stats: dict[str, float | int] = {"done": 0, "cached": 0, "fetched": 0, "failed": 0, "total": 0, "start": 0.0}
-
 
 def _progress(sid: str, status: str) -> None:
     with _print_lock:

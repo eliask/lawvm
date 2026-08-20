@@ -5,15 +5,12 @@ authority.  Killed rows point at real production-path tests; rows outside this
 kernel remain explicit manual frontiers instead of being guessed complete.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
 from scripts.inventory_test_evidence import collect_test_evidence
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _MATRIX_PATH = _ROOT / "tests/data/fi_semantic_mutation_matrix_v1.json"

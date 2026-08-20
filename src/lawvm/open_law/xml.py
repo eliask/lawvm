@@ -1,7 +1,5 @@
 """Open Law XML to LawVM IR conversion."""
 
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
@@ -15,7 +13,6 @@ OPEN_LAW_CODIFY_NS = "https://open.law/schemas/codify"
 _STRUCTURAL_TAGS = frozenset({"document", "container", "section", "para", "text", "heading", "annotations", "annotation"})
 _SKIPPED_INLINE_TAGS = frozenset({"prefix", "num"})
 _WHITESPACE_RE = re.compile(r"\s+")
-
 
 def parse_open_law_xml(xml_text: str) -> IRNode:
     """Parse Open Law XML into a LawVM ``IRNode`` tree.

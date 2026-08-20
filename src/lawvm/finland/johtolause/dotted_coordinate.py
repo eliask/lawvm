@@ -9,10 +9,7 @@ This small carrier keeps the parser from treating a dotted coordinate as an
 untyped free-text descriptor while deliberately withholding replay authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-
 
 DOTTED_SOURCE_PROOF_RULE_ID = "fi.johtolause.dotted_subprovision_source_proof.v1"
 

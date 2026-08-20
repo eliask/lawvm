@@ -46,8 +46,6 @@ materializer or the seam that perturbs the materialized IR, the adjudications,
 or the ``lo_ops_out`` snapshot stream breaks this gate loudly — the
 grounding-neutral byte-identity contract (AGENTS.md §0).
 """
-from __future__ import annotations
-
 from lawvm.core.apply_seam import (
     AppliedOp,
     ApplyProfile,
@@ -70,7 +68,6 @@ from lawvm.estonia.grafter import (
     apply_ee_ops,
     apply_ee_ops_conserved,
 )
-
 
 # ── op + statute builders (mirror the EE production op shape) ─────────────────
 

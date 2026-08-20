@@ -5,8 +5,6 @@ claim, and did it skip any intervening text that is not owned by the rule?
 They are passive evidence. They do not authorize replay.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict, cast
@@ -16,7 +14,6 @@ from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_typed_rows
-
 
 RegexRecognitionCoverageStatus = Literal[
     "fully_classified",

@@ -1,7 +1,5 @@
 """Replay-fold normalization and diagnostic projection for Finland replay."""
 
-from __future__ import annotations
-
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -30,7 +28,6 @@ from lawvm.finland.tree_invariant_allowances import (
 
 _FI_REPLAY_FOLD_TREE_PROFILE = FI_REPLAY_FOLD_SURFACE.tree_profile
 _FI_REPLAY_FOLD_INVARIANT_PROFILE = FI_REPLAY_FOLD_SURFACE.replay_profile
-
 
 @dataclass(frozen=True, slots=True)
 class ReplayFoldProjectionRequest:

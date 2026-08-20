@@ -48,15 +48,12 @@ Usage:
     lawvm bench-triage --label run_20260619T2232 --top 50 --json out.json
 """
 
-from __future__ import annotations
-
 import csv
 import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
-
 
 # ---------------------------------------------------------------------------
 # Diagnosis -> triage-class mapping

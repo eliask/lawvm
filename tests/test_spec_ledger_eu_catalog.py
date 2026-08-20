@@ -23,8 +23,6 @@ had NO spec_ledger catalog at all — the AST-discovery guard did not cover EU,
 a silent leak per the silent-failure review C1 finding (every other
 jurisdiction's ``"xx_…"`` rule id was anti-drift-guarded except EU's).
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -33,7 +31,6 @@ from lawvm.tools.spec_ledger_eu_catalog import _EU_RULE_SPECS
 
 _EU_DIR = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "eu"
 _SRC_ROOT = Path(__file__).resolve().parents[1] / "src"
-
 
 # --- Dynamic construction prefixes that are NOT believed-spec hypotheses ----------------
 # Currently EU has no dynamic per-op-instance ``op_id`` construction family in the

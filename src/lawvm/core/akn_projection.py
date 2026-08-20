@@ -11,8 +11,6 @@ shape is retained as a typed projection diagnostic and is reflected in the
 ``lawvm`` proprietary metadata block; it is never silently discarded.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass
@@ -23,7 +21,6 @@ import lxml.etree as etree
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
-
 
 AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 LAWVM_AKN_NS = "https://lawvm.org/schema/akn"

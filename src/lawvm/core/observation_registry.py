@@ -37,15 +37,12 @@ Stable governed vocabulary surface.  FINDING_REGISTRY is the single
 authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, get_args
 from collections.abc import Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.phase_result import Finding
-
 
 # ---------------------------------------------------------------------------
 # Error family and enforcement taxonomy (Pro review architecture)

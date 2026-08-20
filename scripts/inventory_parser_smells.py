@@ -16,8 +16,6 @@ inline ``# lawvm-regex:`` waiver or be a baselined leak. The committed baseline
 (``tests/data/regex_ratchet_baseline.json``) is a monotone ratchet: the
 un-waived semantic-plane count may never increase, only fall.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -28,7 +26,6 @@ from pathlib import Path
 from typing import Any
 
 from collections.abc import Iterable
-
 
 DEFAULT_FILES = (
     Path("src/lawvm/finland/grafter.py"),

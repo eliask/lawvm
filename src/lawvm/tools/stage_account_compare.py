@@ -8,8 +8,6 @@ stage-account roots must never be described as complete ``StageResult`` parity,
 currentness, replay authority, or a serving permit.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal
@@ -24,7 +22,6 @@ from lawvm.tools.certificate_bundle import (
     stage_finding_subroot,
     stage_residual_subroot,
 )
-
 
 class StageAccountComparisonErrorCode(StrEnum):
     """Named refusal classes for malformed declared stage-account artifacts."""

@@ -3,8 +3,6 @@
 Uses synthetic in-memory IR trees and a fake ``tree_as_of`` / ``provision_present``
 so the detector is exercised without the heavy replay/materialization engine.
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Optional
 
@@ -31,7 +29,6 @@ from lawvm.finland.references.broken_detection import (
 
 CITED_ON = date(2015, 1, 1)
 NOW = date(2024, 1, 1)
-
 
 # ---------------------------------------------------------------------------
 # Synthetic tree helpers

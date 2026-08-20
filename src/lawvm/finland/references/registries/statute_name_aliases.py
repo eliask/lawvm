@@ -46,10 +46,7 @@ registry lands ``status="multiple"`` (the safe fail-loud outcome) — an alias i
 never a silent override.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-
 
 @dataclass(frozen=True, slots=True)
 class StatuteNameAlias:

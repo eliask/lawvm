@@ -1,7 +1,5 @@
 """Typed invariant detector adapters for debugging tools."""
 
-from __future__ import annotations
-
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -50,7 +48,6 @@ SUPPORTED_INVARIANT_DETECTORS: tuple[InvariantDetectorName, ...] = (
 )
 
 LabelNormalizer = Callable[[str], str]
-
 
 @dataclass(frozen=True, slots=True)
 class LabelNormalizationCollisionDetail:

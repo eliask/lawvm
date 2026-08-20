@@ -26,8 +26,6 @@ output change. A profile that supplies a resolver lights the gate up; this test
 proves the gate fires on a configured bad transition, stays silent on a good one,
 and stays silent (and 0-delta) when no resolver is supplied.
 """
-from __future__ import annotations
-
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     OCCUPANCY_TRANSITION_OBSERVED_FINDING_CODE,
@@ -49,7 +47,6 @@ from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.occupancy import OccupancyAction, OccupancyClass
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ── A small tree materializer + op corpus shared across the cases ─────────────
 

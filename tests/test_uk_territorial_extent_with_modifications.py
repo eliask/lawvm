@@ -24,8 +24,6 @@ extension ("extended (Isle of Man)", no "with modifications") carries no variant
 body and must still lower normally.
 """
 
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -35,7 +33,6 @@ from lawvm.uk_legislation.lowering_actions import (
 from lawvm.uk_legislation.source_action_inference import (
     infer_uk_effect_action_from_source,
 )
-
 
 _EXTENT_SCHEDULE_TEXT = (
     "SCHEDULE Modifications with which Chapter 1 of Part 28 of the Companies "

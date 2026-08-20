@@ -42,8 +42,6 @@ occurrences) is deferred; this module deliberately emits no overlay and mutates
 no base text.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -104,7 +102,6 @@ BASIS_CROSS_REFERENCE = "cross_reference"
 _RECOGNIZED_BASES = frozenset(
     {BASIS_CATEGORY, BASIS_TEMPORAL_WINDOW, BASIS_CROSS_REFERENCE}
 )
-
 
 @dataclass(frozen=True, slots=True)
 class SavingsScopedOmissionClaim:

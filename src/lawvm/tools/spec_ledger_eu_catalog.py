@@ -39,10 +39,6 @@ Honest scope note — what is and is not statically enumerable.
 
 Every other ``"eu_…"`` literal maps to exactly one believed-spec hypothesis here.
 """
-from __future__ import annotations
-
-
-# Believed-spec hypothesis per EU witness_rule_id.  Keys are the literal rule-id
 # strings bound to ``_EU_*_RULE`` constants (or passed inline as ``rule_id=`` /
 # ``kind=`` / ``reason_code=``) across ``src/lawvm/eu/``.  Each value is a
 # falsifiable one-line claim about the law.

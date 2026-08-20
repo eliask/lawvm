@@ -9,8 +9,6 @@ Pins the DESIGN CONTRACT of ``lawvm.certificate.v1``:
     multilingual state root.
 These tests pin the design, not an emitted certificate.
 """
-from __future__ import annotations
-
 from lawvm.core.certificate_subject import (
     CERTIFICATE_SCHEMA_V0,
     CERTIFICATE_SCHEMA_V1,
@@ -24,7 +22,6 @@ from lawvm.finland.language import (
     FinlandExpressionLanguage,
     finland_sid_to_work_ref,
 )
-
 
 def _sv_ref() -> LegalExpressionRef:
     work = finland_sid_to_work_ref("2012/688")

@@ -16,8 +16,6 @@ content address is useful for a dossier/dependency checker, but it is never a
 portable capability and ``authorizes_mutation`` is permanently false.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import ClassVar, Any
 
@@ -30,7 +28,6 @@ from .types import DependencyHead, DependencyStatus, PromotionResidual
 _ADAPTER_DOMAIN = "source_account_to_promotion_dependency.v0"
 _DETAIL_DOMAIN = "source_account_to_promotion_dependency_detail.v0"
 _ADAPTER_VERSION = "v0"
-
 
 def _required_text(value: Any, field_name: str) -> str:
     if type(value) is not str or not value.strip():

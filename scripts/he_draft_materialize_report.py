@@ -33,8 +33,6 @@ Run::
     uv run --extra pdf python scripts/he_draft_materialize_report.py \
         --markdown-out he_draft_materialize_report.md
 """
-from __future__ import annotations
-
 import argparse
 import asyncio
 import hashlib
@@ -65,7 +63,6 @@ from lawvm.finland.source_document.materialize import (
     materialize_conditional_provision,
 )
 from lawvm.finland.source_document.pdf_profiles import ingest_pdf_manifestation
-
 
 # --------------------------------------------------------------------------- #
 # Typed outcome vocabulary                                                     #

@@ -26,8 +26,6 @@ can be faked in hermetic tests via the ``PageElementProducer`` protocol.
 Discipline (AGENTS.md §1.9): typed frozen carriers; a failed image read is a
 typed note, never a silent drop and never a crash.
 """
-from __future__ import annotations
-
 import hashlib
 import io
 import re
@@ -77,7 +75,6 @@ _ALIGN_X_OVERLAP_MIN = 0.30
 # and a ``-`` / ``,`` style delimiter, e.g. ``ABCDEF+TimesNewRoman-BoldItalic``).
 _BOLD_MARKERS = ("bold", "black", "heavy", "semibold", "demibold")
 _ITALIC_MARKERS = ("italic", "oblique")
-
 
 @dataclass(frozen=True, slots=True)
 class PageLine:

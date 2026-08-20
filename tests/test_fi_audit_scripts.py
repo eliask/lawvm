@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from collections import Counter
 from types import SimpleNamespace
 
 from lawvm.core.phase_result import Finding
 from scripts import audit_adjudications, audit_invariants, audit_warnings
-
 
 def test_audit_adjudications_uses_compile_facade_projection(monkeypatch) -> None:
     def fake_compile_fi_facade(

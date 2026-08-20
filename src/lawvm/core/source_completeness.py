@@ -5,8 +5,6 @@ compiler had source artifacts and dates for the amendment chain.  It is not
 source identity proof, commencement proof, or replay authorization.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, cast
 from collections.abc import Mapping
@@ -24,7 +22,6 @@ from lawvm.core.projection_rows import (
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import JsonValue
-
 
 _SOURCE_COMPLETENESS_REQUIRED_PROOFS: tuple[str, ...] = (
     "source_identity_proof",

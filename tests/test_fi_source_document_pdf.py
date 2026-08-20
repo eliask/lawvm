@@ -9,8 +9,6 @@ swallowed exception (§1.10).
 
 See the approved plan at ``.claude/plans/calm-kindling-wand.md`` (D2 + D3).
 """
-from __future__ import annotations
-
 import hashlib
 from datetime import datetime
 from pathlib import Path
@@ -31,7 +29,6 @@ from lawvm.finland.source_document import (
 from lawvm.core.ir import IRNode  # for type check of output
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "data" / "finland" / "oikaisu_fi.pdf"
-
 
 def _manifestation(bytes_: bytes, role: str = "corrigendum") -> SourceManifestation:
     return SourceManifestation(

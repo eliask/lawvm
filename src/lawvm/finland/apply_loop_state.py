@@ -16,8 +16,6 @@ trail. The actual tree mutation (``apply_op``) and snapshot emission stay in the
 caller — they close over the live ``state`` and many sinks — so this object owns
 *only* the group bookkeeping, which is the part that is pure and self-contained.
 """
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
@@ -56,7 +54,6 @@ from lawvm.finland.promotion_apply_occurrence import (
 from lawvm.substrate.canonical_json import canonical_json_bytes
 
 PathHint = tuple[tuple[str, str], ...]
-
 
 @dataclass(frozen=True, slots=True)
 class AmendmentOpIdPopulationAccount:

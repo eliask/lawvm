@@ -6,8 +6,6 @@ and the PartitionResult-vs-FilterResult relationship. See
 .
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -28,7 +26,6 @@ from lawvm.core.stage_result import (
     Residual,
     StageResult,
 )
-
 
 # ---------------------------------------------------------------------------
 # Identity / empty defaults — total-accounting "nothing to report".

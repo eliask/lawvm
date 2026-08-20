@@ -16,8 +16,6 @@ Plus unit-level tests of the builder's construction rules on synthetic inputs
 anchor section → no group).
 """
 
-from __future__ import annotations
-
 from dataclasses import asdict
 from typing import Any
 
@@ -40,7 +38,6 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
     VerbKind,
 )
-
 
 # ---------------------------------------------------------------------------
 # Old-parser parity harness (capture the live jolloin accumulators).

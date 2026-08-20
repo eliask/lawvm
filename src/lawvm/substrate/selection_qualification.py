@@ -7,8 +7,6 @@ the report to selection/replay authority.  Every missing, surplus, or changed
 row remains a typed issue until an owner classifies it.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
@@ -23,7 +21,6 @@ from lawvm.substrate.selection import (
     FiniteSelectionStatus,
     SelectionRow,
 )
-
 
 class SelectionQualificationError(ValueError):
     """Malformed side-by-side selection qualification input."""

@@ -5,8 +5,6 @@ records their presence and asymmetry; it never turns a relation into a legal
 operation or replay authorization.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -16,7 +14,6 @@ from typing import Protocol
 
 from lawvm.poland.sources import PolandActMetadata, PolandMetadataParseError, parse_poland_act_metadata_bytes
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_RELATION_AUDIT_SCHEMA = "lawvm.poland.relation_audit.v1"
 _DETAIL_RE = re.compile(r"^https://api\.sejm\.gov\.pl/eli/acts/[A-Z][A-Z0-9_-]*/[0-9]{4}/[0-9]+$")

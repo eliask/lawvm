@@ -1,7 +1,5 @@
 """Typed ownership of the Finland source expression language."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import TypedDict, cast
@@ -17,7 +15,6 @@ from lawvm.core.phase_result import (
 )
 from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.language import finlex_language_to_tag
-
 
 FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID = (
     "fi.source_expression_language.direct_act_frbr_expression.v1"

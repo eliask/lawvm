@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 from scripts.inventory_uk_legal_addresses import (
@@ -9,7 +7,6 @@ from scripts.inventory_uk_legal_addresses import (
     inventory_violations,
     inventory_paths,
 )
-
 
 def test_inventory_catches_new_dynamic_constructor() -> None:
     baseline = UKLegalAddressSite(

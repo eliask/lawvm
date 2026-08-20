@@ -13,8 +13,6 @@ so SCOPE-01's full disjointness lattice is PART with a named missing carrier; th
 precedence-rail residual checked here is the implementable arm.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Literal
 
@@ -35,7 +33,6 @@ from lawvm.finland.legal_surface.scope_lattice_totality import (
 )
 from lawvm.finland.replay_products import ReplayProducts
 from lawvm.finland.statute import ReplayState
-
 
 _ADDR = LegalAddress(path=(("section", "9"),))
 _SOURCE = OperationSource(statute_id="0001/2024", effective="2024-01-01")

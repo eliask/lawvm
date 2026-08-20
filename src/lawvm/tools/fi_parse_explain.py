@@ -19,8 +19,6 @@ Usage:
     lawvm fi-parse-explain 2002/375 --json
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -28,7 +26,6 @@ from dataclasses import dataclass
 from typing import Any
 
 _WS_RE = re.compile(r"\s+")
-
 
 @dataclass(frozen=True, slots=True)
 class ParseExplainFailure:

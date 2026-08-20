@@ -46,8 +46,6 @@ media PDFs from the finlex farchive and emits a JSONL of structured tables plus 
 per-statute fidelity report. A PDF Docling cannot read is a typed record, never a
 crash.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -100,7 +98,6 @@ _DUAL_MERGE_COL_THRESHOLD = 9
 # so the honest reader is vision/OCR. Shared by the ``text_layer_sparse`` note and the
 # text-block-lane gate so both draw the born-digital / scanned boundary at the same place.
 _MIN_TEXT_LAYER_CHARS = 50.0
-
 
 @dataclass(frozen=True, slots=True)
 class AppendixFailure:

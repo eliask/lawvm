@@ -31,8 +31,6 @@ Two formats:
             header: Ajoneuvo | Perusdirektiivi | ...
             row 1: 70/156/ETY | M, N, O | ...
 """
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 from collections.abc import Callable, Sequence
 
@@ -44,7 +42,6 @@ from lawvm.finland.attachment_ir import AttachmentIRSupplement
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TombstoneRecord
-
 
 # Parent-path → sorted tombstones for the children of that parent.
 _TombstoneGroups = dict[tuple[tuple[str, str], ...], list["TombstoneRecord"]]

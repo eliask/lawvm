@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 from dataclasses import replace
 import json
@@ -14,7 +12,6 @@ from lawvm.uk_legislation import transition_graph_replay
 from lawvm.tools import cli, source_dump, uk_bench, uk_candidates, uk_corpus, uk_effect, uk_effects, uk_eids, uk_live_targets, uk_misses, uk_replay
 from lawvm.tools.replay_payloads import build_uk_replay_payload
 from scripts import fetch_uk_affecting_acts
-
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[1]

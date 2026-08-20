@@ -3,12 +3,9 @@
 This is the first evidence-only slice of the future registry-backed identity
 layer. It is intentionally small and lookup-oriented.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from functools import lru_cache
 import re
-
 
 @dataclass(frozen=True)
 class EEActIdentityRecord:

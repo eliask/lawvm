@@ -18,8 +18,6 @@ Farchive; they SKIP cleanly when it is absent (a corpus-free CI checkout). The
 unit surface (diff logic over the committed baseline, round-trip) is corpus-free.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -47,7 +45,6 @@ requires_ee_corpus = pytest.mark.skipif(
     not ee_anchor_corpus_available(),
     reason="Riigi Teataja Farchive absent; EE #205 anchor corpus cannot be scored",
 )
-
 
 # ---------------------------------------------------------------------------
 # Frozen corpus membership + committed baseline (corpus-free)

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from itertools import permutations
 from typing import Any, cast
@@ -49,7 +47,6 @@ from lawvm.core.timeline_temporal_events import (
     TemporalSourceStampField,
     build_temporal_event_selection_account,
 )
-
 
 def _address() -> LegalAddress:
     return LegalAddress(path=(("section", "1"),))

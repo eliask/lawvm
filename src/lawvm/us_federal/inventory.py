@@ -11,8 +11,6 @@ Runnable without the global CLI::
     python -m lawvm.us_federal.inventory --congress 118 --json
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -27,7 +25,6 @@ from lawvm.us_federal.sources import (
     open_us_federal_farchive,
     resolve_us_federal_farchive_path,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class PlawInventory:

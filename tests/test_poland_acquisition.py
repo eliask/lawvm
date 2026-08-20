@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 from farchive import Farchive
@@ -11,7 +9,6 @@ from lawvm.poland.acquisition import (
 )
 from lawvm.poland.eli_api import build_openapi_request
 from lawvm.poland.source_account_rebuild import rebuild_poland_source_account_farchive
-
 
 _FIXTURE = Path("tests/fixtures/poland/eli_detail_2020_1280.json")
 

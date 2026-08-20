@@ -7,14 +7,11 @@ only validates the address shape and provides the copy-on-write atomic tree
 operation; it does not infer ranges from prose, labels, or rendered text.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import ClassVar, Literal, NamedTuple
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.substrate.canonical_json import JsonValue
-
 
 RANGE_MIGRATION_RULE_ID = "core.range_migration.atomic_sibling_relabel.v1"
 RangeMigrationStatus = Literal["applied", "blocked"]

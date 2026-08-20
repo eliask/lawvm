@@ -17,8 +17,6 @@ one place rather than scattered across guards.
 The verdict carries its own provenance (``reason``) so the recovery's placement
 decisions can be audited without re-deriving them.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -35,7 +33,6 @@ ProvisionPath = tuple[PathStep, ...]
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
-
 
 class TargetVerdict(Enum):
     """The kind of placement a resolved target implies."""

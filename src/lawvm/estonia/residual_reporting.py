@@ -1,6 +1,4 @@
 """Helpers for surfacing adjudicated EE residual inventories in reports."""
-from __future__ import annotations
-
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
@@ -11,7 +9,6 @@ from lawvm.estonia.residual_inventory import (
     EEResidualRecord,
     get_ee_residual_inventory,
 )
-
 
 _PRESENTATION_PUNCTUATION_WHITESPACE_BUCKET = "presentation_punctuation_whitespace"
 _PRESENTATION_PUNCTUATION_WHITESPACE_EVIDENCE = (

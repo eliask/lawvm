@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 from types import SimpleNamespace
 import sys
@@ -10,7 +8,6 @@ import pytest
 
 from lawvm.tools import dump
 from lawvm.tools import source_dump
-
 
 def _install_fake_farchive(
     monkeypatch: pytest.MonkeyPatch,

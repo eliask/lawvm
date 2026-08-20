@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from datetime import date
 from itertools import combinations
 import re
@@ -9,7 +7,6 @@ from collections.abc import Callable, Mapping
 import Levenshtein
 
 from lawvm.finland.oracle_comparison import strip_editorial_annotations
-
 
 def _clean(text: str) -> str:
     return re.sub(r"[^a-z0-9äöå]", "", text.lower())

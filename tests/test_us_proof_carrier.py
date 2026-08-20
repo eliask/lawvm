@@ -26,8 +26,6 @@ signal (``target_resolution:`` is an open target-recovery vocabulary, not a
 derivation-confidence binary), so no provenance resolver is added.
 """
 
-from __future__ import annotations
-
 from lawvm.core.apply_seam import (
     REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE,
     apply_op,
@@ -51,7 +49,6 @@ from lawvm.us_federal.apply_profile import (
     us_public_law_authorization_rule_id,
 )
 from lawvm.us_federal.source_tree import synthetic_usc_section
-
 
 # ── builders ──────────────────────────────────────────────────────────────────
 

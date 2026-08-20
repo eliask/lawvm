@@ -6,8 +6,6 @@ fields, witness rule_ids + spans, source_text, consumed_count), and the diff
 reports field-path-qualified deltas so a divergence is never silent.
 """
 
-from __future__ import annotations
-
 from typing import cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -22,7 +20,6 @@ from lawvm.finland.johtolause.surface_parse import parse as surface_parse
 
 _AMEND = "Muutetaan lain 5 §:n 1 momentti seuraavasti:"
 _REPEAL = "Kumotaan lain 7 §."
-
 
 def _canon(text: str) -> dict:
     return canonicalize_surface_model(parse_text_with(text, surface_parse))

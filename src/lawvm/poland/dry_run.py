@@ -1,13 +1,10 @@
 """Non-mutating Polish operation admission report."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalOperation
-
 
 POLAND_DRY_RUN_SCHEMA = "lawvm.poland.dry_run.v1"
 

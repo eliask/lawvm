@@ -1,7 +1,5 @@
 """Tests for the official e-Gov law_data source lane."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -17,7 +15,6 @@ from lawvm.japan.models import (
     law_data_url,
     parse_law_data,
 )
-
 
 def _payload(revision_id: str, attached_files_info: object) -> dict[str, object]:
     return {

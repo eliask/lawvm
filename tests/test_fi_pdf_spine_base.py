@@ -16,8 +16,6 @@ Layers:
      skips if the corpus / ``pdftotext`` is unavailable.
 """
 
-from __future__ import annotations
-
 import shutil
 import textwrap
 
@@ -33,7 +31,6 @@ from lawvm.finland.pdf_spine_base import (
     build_pdf_spine_base_ir,
     spine_base_ir_from_pdf_text,
 )
-
 
 # A minimal spine-shaped pdftotext extraction (the 2011/38 shape): bare ``N §``
 # marks, per-§ Title-case heading, positional body, and numeric ``N)`` kohta.

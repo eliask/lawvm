@@ -6,8 +6,6 @@ existing EE apply/receipt seams and records the child-selection gap; it does
 not change replay or grant item-range replacement authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -33,7 +31,6 @@ from lawvm.estonia.grafter import apply_ee_ops
 from lawvm.estonia.grafter_parse import parse_ee_statute
 from lawvm.estonia.replay import replay_ee_to_pit
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 _ITEM_SELECTION_RULE = "ee_plural_item_replace_range_omits_inserted_labels"
 

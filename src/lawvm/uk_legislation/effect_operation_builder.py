@@ -1,7 +1,5 @@
 """Shared lowered-operation assembly helpers for UK effects."""
 
-from __future__ import annotations
-
 import json
 from typing import Any, NamedTuple
 
@@ -43,7 +41,6 @@ from lawvm.uk_legislation.text_patch_lowering import UKTextPatchItem
 from lawvm.uk_legislation.whole_act_text_patch import (
     UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID,
 )
-
 
 class UKLoweredOperationProvenance(NamedTuple):
     provenance_tags: tuple[str, ...]

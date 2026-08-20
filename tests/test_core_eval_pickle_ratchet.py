@@ -8,8 +8,6 @@ Bans in ``src/lawvm/core`` only (ladder step 3):
 AST-only scan; no waivers — the core determinism spine must stay free of these
 dynamic/serialization escape hatches.
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -20,7 +18,6 @@ _SCAN_ROOT = "src/lawvm/core"
 
 _BANNED_BUILTINS = frozenset({"eval", "exec", "compile"})
 _PICKLE_TOP_LEVEL = frozenset({"pickle", "cPickle", "dill", "cloudpickle"})
-
 
 def scan_core_eval_pickle_hits(text: str, *, rel_path: str) -> list[str]:
     try:

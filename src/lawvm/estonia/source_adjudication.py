@@ -1,12 +1,9 @@
 """Typed Estonia oracle/source adjudication helpers."""
-from __future__ import annotations
-
 from enum import StrEnum
 from typing import Any
 from collections.abc import Iterable, Sequence
 
 from lawvm.replay_adjudication import SourceAdjudication
-
 
 EE_CORE_COMPARISON_CLASSES = frozenset({"base_is_oracle", "commensurable_delta"})
 

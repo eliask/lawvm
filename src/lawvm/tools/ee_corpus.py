@@ -1,7 +1,5 @@
 """lawvm ee-corpus — Estonia corpus acquisition and curation helpers."""
 
-from __future__ import annotations
-
 import csv
 import json
 import re
@@ -21,7 +19,6 @@ from lawvm.estonia.fetch import open_rt_archive
 
 if TYPE_CHECKING:
     import argparse
-
 
 _BASE_URL = "https://www.riigiteataja.ee"
 _MASTER_FEED = f"{_BASE_URL}/ilmunud_ilmumas.xml"

@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_ir_ops import _relabel_paragraph_ir
 from lawvm.finland.merge import _paragraph_to_subparagraph_ir
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.tools.section_keys import extract_ir_sections
-
 
 def test_relabel_paragraph_ir_preserves_spaced_letter_suffix_display() -> None:
     paragraph = IRNode(

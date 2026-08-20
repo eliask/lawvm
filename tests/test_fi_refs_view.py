@@ -7,8 +7,6 @@ each), and the audit behaviors (``--only`` residue filter, positionless footer,
 sigil mapping, self-ref serialization, ``--as-of`` interval filter).
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 import pytest
@@ -26,7 +24,6 @@ from lawvm.tools.fi_refs_view import (
     render_digest_view,
     render_full_view,
 )
-
 
 # A small synthetic body the char anchors index into.
 BODY = (

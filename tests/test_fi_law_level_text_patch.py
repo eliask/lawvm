@@ -4,8 +4,6 @@ Covers the global "sana X korvataan sanalla Y" amendment pattern where
 text replacements apply across an entire statute, not to specific sections.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -24,7 +22,6 @@ from lawvm.finland.ops import (
     _apply_law_level_text_patches,
     _apply_single_text_patch,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

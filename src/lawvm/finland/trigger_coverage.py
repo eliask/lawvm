@@ -24,8 +24,6 @@ API tier
 Finland-local.  Do not import this from other jurisdictions.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
@@ -37,7 +35,6 @@ from lawvm.core.temporal import (
     PENDING_CONDITION_KIND,
     PENDING_DECREE_KIND,
 )
-
 
 # ---------------------------------------------------------------------------
 # CoverageStatus

@@ -20,8 +20,6 @@ This ratchet locks that in:
     instruction — so a future severance (deleting the production read) is caught,
     and every future un-severing must be committed by ratcheting its floor up.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -39,7 +37,6 @@ _REQUIRED_LIVE_METHODS = (
     "read_amendment_witness",
     "read_oracle_witness",
 )
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(

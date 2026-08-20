@@ -20,8 +20,6 @@ descendant path) are checked. Sub-provision repeals (``omit words in s. 10(2)``)
 are word-level and faithful by construction — the omit instruction names the
 words, not the container — so they are out of scope here.
 """
-from __future__ import annotations
-
 import re
 from typing import Any
 
@@ -31,7 +29,6 @@ from lawvm.core.semantic_types import StructuralAction
 REPEAL_SOURCE_WARRANT_RULE_ID = "uk_repeal_target_not_source_warranted"
 
 _WHOLE_PROVISION_TARGET_RE = re.compile(r"(section|schedule):([0-9]+[A-Za-z]*)\Z")
-
 
 def _whole_provision_repeal_label(op: Any) -> tuple[str, str] | None:
     """Return ``(kind, label)`` for a whole-section/schedule REPEAL op, else None."""

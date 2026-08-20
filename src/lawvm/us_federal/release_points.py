@@ -11,8 +11,6 @@ footing; the straddle result is an admission report consumed by a later,
 phase-local structured-state seam.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.us_federal.sources import UsArchiveReader, UscUslmReleaseIdentity
-
 
 RELEASE_POINT_PARSE_RULE_ID = "us_release_point_coordinate_parse"
 RELEASE_POINT_SOURCE_UNAVAILABLE_RULE_ID = "us_release_point_source_unavailable"

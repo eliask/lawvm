@@ -1,7 +1,5 @@
 """Synthetic and corpus-shaped witnesses for the Korea replay seam."""
 
-from __future__ import annotations
-
 import hashlib
 import time
 from pathlib import Path
@@ -36,7 +34,6 @@ from lawvm.korea.replay import (
     replay_korean_claim_batch,
     replay_korean_quoted_replacement,
 )
-
 
 _KOREA_FARCHIVE = Path("data/korea.farchive")
 _REPLAY_MODULE = Path(__file__).parents[1] / "src" / "lawvm" / "korea" / "replay.py"

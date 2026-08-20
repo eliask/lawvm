@@ -33,8 +33,6 @@ negative-reachability ratchet (``test_authority_containment_reachability``) pins
 that no strict-publication path consumes it.
 """
 
-from __future__ import annotations
-
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -53,7 +51,6 @@ logger = logging.getLogger(__name__)
 CONSISTENCY_STATUS_CONSISTENT = "CONSISTENT"
 CONSISTENCY_STATUS_INCONSISTENT = "INCONSISTENT"
 CONSISTENCY_STATUS_NO_WRITE_OBSERVED = "NO_WRITE_OBSERVED"
-
 
 # The blocking finding code the apply boundary already emits for an undeclared
 # mutation touch / an unexplained container boundary divergence (#3/the undeclared

@@ -23,8 +23,6 @@ decoration. Each test names the SDOC-id it pins.
 Operating contract: AGENTS.md §2.9 (synthetic test per meaningful change)
 + §2.10 (planes stay type-distinct).
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Iterator
@@ -35,7 +33,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.node_kind_registry import NODE_KIND_SPECS, validate_node
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.ir_serialize import load_attachment_ir
-
 
 _D0_FIXTURE = (
     Path(__file__).resolve().parent.parent

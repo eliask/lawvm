@@ -26,12 +26,9 @@ is an UPPERCASE single letter that closes on an OTSIKKO heading noun, whereas a
 section suffix is a LOWERCASE letter bound to a following ``§`` (``4 a §``). The
 negative test pins that a ``N a §`` section is never read as a subheading.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause.api import parse_clause
-
 
 # (name, johtolause text, expected op codes)
 _LABELLED_SUBHEADING_CASES = [

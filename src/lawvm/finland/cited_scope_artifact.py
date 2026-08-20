@@ -13,8 +13,6 @@ The artifact is a query/evidence carrier, not replay authority.  It contains
 no XML root, callback, ``ReplayState``, or executable operation.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Iterable, Mapping
@@ -30,7 +28,6 @@ from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.helpers import _expand_section_range, _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
-
 
 ScopeFactDependence = Literal[
     "source_explicit",

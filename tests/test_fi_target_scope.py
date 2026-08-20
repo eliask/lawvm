@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.finland.ops import (
     runtime_scope_confidence,
     scope_resolution_witness_from_tags,
 )
-
 
 def test_normalize_target_unit_kind_is_strict_neutral() -> None:
     assert normalize_target_unit_kind("SECTION") == "section"

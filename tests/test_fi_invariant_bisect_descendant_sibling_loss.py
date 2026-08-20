@@ -1,6 +1,3 @@
-from __future__ import annotations
-
-
 def test_fi_2017_646_descendant_sibling_loss_detector_stays_clean_after_fix() -> None:
     from lawvm.tools.invariant_bisect import build_invariant_bisect_bundle
 

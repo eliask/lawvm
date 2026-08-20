@@ -26,8 +26,6 @@ types (pure dataclasses, no Finland frontend) and the substrate edge builder,
 nothing heavier.
 """
 
-from __future__ import annotations
-
 from lawvm.core.reference_mention import (
     ProvisionRef,
     ReferenceExpression,
@@ -61,7 +59,6 @@ _SEMANTICS_MAP: dict[ReferenceTargetSetSemantics, TargetSetSemantics] = {
     ReferenceTargetSetSemantics.OPEN: TargetSetSemantics.OPEN,
     ReferenceTargetSetSemantics.NO_ENUMERABLE_EXTENSION: TargetSetSemantics.NO_ENUMERABLE_EXTENSION,
 }
-
 
 def _edge_status_and_verification(
     resolution: ReferenceResolution,

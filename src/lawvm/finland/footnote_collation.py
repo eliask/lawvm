@@ -43,15 +43,12 @@ acquire replay authority; the collation stays on the evidence plane).
 Operating contract: AGENTS.md §1.9 (typed carriers) + §2.9 (synthetic +
 corpus test per meaningful change) + §2.10 (planes type-distinct).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from collections.abc import Iterator
 
 from lawvm.core.ir import IRNode
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ---------------------------------------------------------------------------
 # Marker patterns (routed through compile_classifier_regex per §2.4)

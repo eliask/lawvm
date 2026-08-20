@@ -13,8 +13,6 @@ Architecture (four parts, per spec §6):
 The typed path (build_proof_claims_typed) MUST produce bit-identical
 output to the legacy _build_proof_claims() path via to_legacy_claims().
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Mapping
@@ -35,7 +33,6 @@ from lawvm.tools.evidence_claim_algebra import (
     UnresolvedSink,
 )
 from lawvm.tools.evidence_claims import _is_deterministic_sparse_oracle_stale_support
-
 
 # ---------------------------------------------------------------------------
 # Core typed wrappers (spec §1)

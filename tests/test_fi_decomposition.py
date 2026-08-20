@@ -14,7 +14,6 @@ Run:
     uv run pytest tests/test_fi_decomposition.py -v
 """
 
-from __future__ import annotations
 from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction, TextPatchSpec, TextSelector
 
 import datetime as dt
@@ -66,7 +65,6 @@ from lawvm.finland.payload_normalize import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext, _serialize_text_node
 from lawvm.finland.helpers import _fi_label_postprocessor
-
 
 def _target_section(op: AmendmentOp) -> str:
     return op.target_selector.relative_path[0].label

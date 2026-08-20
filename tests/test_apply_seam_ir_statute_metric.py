@@ -1,7 +1,5 @@
 """Compartment-aware apply-seam accounting for ``IRStatute`` forests."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 
 import pytest
@@ -26,7 +24,6 @@ from lawvm.core.statute_tree_paths import (
 import lawvm.core.statute_tree_paths as statute_tree_paths
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
 from lawvm.uk_legislation.replay_executor import _uk_recovery_allowance_validator
-
 
 def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)

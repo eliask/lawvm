@@ -1,7 +1,5 @@
 """Guard-liveness and tamper tests for the CO7 production observation owner."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -41,7 +39,6 @@ from lawvm.core.operation_observation import (
 from lawvm.core.state_head import StateHeadCache
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
-
 
 def test_observation_carriers_are_keyword_only_and_non_positional() -> None:
     """Observation waists must not regain tuple-like constructor semantics."""

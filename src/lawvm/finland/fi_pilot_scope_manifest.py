@@ -36,8 +36,6 @@ Three disciplines are load-bearing here:
    ``enumeration_status`` sits at its conservative default; nothing is extracted,
    verified, granted, executed, published, or relied-upon yet.
 """
-from __future__ import annotations
-
 from lawvm.core.source_instruction_scope import (
     PilotScopeManifest,
     ScopeUniverse,
@@ -82,7 +80,6 @@ FI_PILOT_MANIFEST_SCOPE_ID = "fi-pilot:1021-2000->283-1995-s2:draft-v0"
 # policy, pinned so combined-vs-split cannot collide.
 _PILOT_SEGMENTATION_POLICY_ID = "lawvm.fi.johtolause.clause_segmentation.draft"
 _PILOT_SEGMENTATION_POLICY_VERSION = "v0"
-
 
 def pilot_source_instruction_units() -> tuple[SourceInstructionUnit, ...]:
     """The DRAFT source-instruction occurrences of ``1021/2000`` targeting

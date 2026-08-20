@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime
 from dataclasses import dataclass, field
 
@@ -11,7 +9,6 @@ from lawvm.tools.divergence_heuristics import (
     parse_oracle_repeal_stub,
     replay_section_has_future_effective_version,
 )
-
 
 @dataclass
 class _FakeVersion:

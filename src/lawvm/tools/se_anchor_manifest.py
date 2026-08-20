@@ -93,8 +93,6 @@ populate ``structural_only_penalized_keys`` (the SE surface is wording/presence 
 three-bucket has no byte-exact structure-only sub-verdict), so the wording-level touch
 relation governs.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -114,7 +112,6 @@ from lawvm.tools.fi_anchor_manifest import (
     TouchObservation,
     attribute_divergences,
 )
-
 
 MANIFEST_SCHEMA = "lawvm.se_anchor_manifest.v1"
 

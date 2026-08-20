@@ -14,8 +14,6 @@ oracle roots are present.  The capture becomes a
 shortfall cannot disappear from the D9 account.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import hashlib
 import json
@@ -29,7 +27,6 @@ from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
 
 if TYPE_CHECKING:
     from lawvm.finland.fi_fi_attribution import FiFiFirstTransitionCapture
-
 
 FI_FI_CHECKPOINT_ROOTS_RULE_ID = "fi.fi.checkpoint_roots.v1"
 FI_FI_CHECKPOINT_CAPTURE_RULE_ID = "fi.fi.checkpoint_capture.v1"

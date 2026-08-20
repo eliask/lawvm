@@ -23,8 +23,6 @@ API tier
 --------
 Step 1 conversion boundary.
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Any, cast
 
@@ -40,7 +38,6 @@ from lawvm.core.provenance_graph import (
     _sha256,
     assertion_canonical_payload,
 )
-
 
 # ---------------------------------------------------------------------------
 # Facade namespace constants

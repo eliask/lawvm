@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import (
@@ -23,7 +21,6 @@ from lawvm.finland import replay_fold_timeline_audit as backfill
 from lawvm.finland.pilot_timeline_pit_inclusion import (
     _pilot_relevant_fold_timeline_authority_residuals,
 )
-
 
 def test_pilot_fold_residual_scope_is_fail_closed_and_target_specific() -> None:
     target = LegalAddress(path=(("section", "2"),))

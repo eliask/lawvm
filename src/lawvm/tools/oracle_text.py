@@ -15,8 +15,6 @@ Usage:
     lawvm oracle-text 2017/530                          # list all section labels
 """
 
-from __future__ import annotations
-
 import datetime
 import importlib
 import json
@@ -33,7 +31,6 @@ _HINT_EMITTED: bool = False
 # Snapshots older than this many years trigger the coverage caveat on stderr.
 # Uses the cutoff date of the last-included amendment in the ingested oracle chain.
 _STALE_SNAPSHOT_YEARS = 2
-
 
 def _amendment_id_to_version_tag(amendment_id: str) -> str:
     """Convert '2020/959' → '20200959' (YYYY + zero-padded 4-digit number)."""

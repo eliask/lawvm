@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 
 from lxml import etree as ET
@@ -9,7 +7,6 @@ from lawvm.uk_legislation.addressing import _addr_container, _addr_field, _addr_
 from lawvm.uk_legislation.source_context import _source_ancestor_chain
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _tag, _text_content
-
 
 UK_SOURCE_CARRIED_DEICTIC_CHILD_TAIL_REPEAL_RULE_ID = (
     "uk_effect_source_carried_deictic_child_tail_repeal_text_patch"

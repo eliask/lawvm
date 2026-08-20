@@ -28,8 +28,6 @@ So: raw CELEX ``32016R0679`` -> canonical ``celex:32016R0679`` -> node id
 the registry stores upper-case sector/type letters and the FI side does no case
 normalization, so neither does this helper.
 """
-from __future__ import annotations
-
 import re
 
 # Imported from the core assembler so the prefix can NEVER drift out of sync
@@ -56,7 +54,6 @@ CELEX_CANONICAL_PREFIX = "celex:"
 # well-formed and still not exist. Marked uncertain points are in the design
 # note; the helper deliberately stays permissive on the tail length.
 _CELEX_RE = re.compile(r"^[1-9]\d{4}[A-Z]\d+$")
-
 
 def is_well_formed_celex(celex: str) -> bool:
     """True iff ``celex`` matches the documented CELEX number structure.

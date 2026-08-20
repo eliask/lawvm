@@ -5,8 +5,6 @@ ingested into a tmp farchive. No zip is involved (archive-first, XML-only) and
 no network is hit.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.us_federal.import_usc_release import (
@@ -35,7 +33,6 @@ _USLM_TITLE = """<?xml version="1.0" encoding="UTF-8"?>
 </main>
 </uscDoc>
 """.encode()
-
 
 def test_validate_release_point_normalizes() -> None:
     assert validate_release_point("119-99") == "119-99"

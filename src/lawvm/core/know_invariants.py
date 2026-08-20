@@ -54,8 +54,6 @@ It is a passive auditor: it reads a source-record model and returns findings;
 it authorizes no replay and asserts no legal meaning.
 """
 
-from __future__ import annotations
-
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -74,7 +72,6 @@ SOURCE_LOCATOR_DIGEST_CONFLICT = "EVID.SOURCE_LOCATOR_DIGEST_CONFLICT"
 SOURCE_WITNESS_UNCHECKABLE_MISSING_DIGEST = (
     "EVID.SOURCE_WITNESS_UNCHECKABLE_MISSING_DIGEST"
 )
-
 
 class CheckabilityStatus(StrEnum):
     """Can a source observation's bytes be checked for monotonicity? (KNOW-03).

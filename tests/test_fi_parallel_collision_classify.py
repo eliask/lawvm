@@ -4,8 +4,6 @@ Exercises the deterministic classification of colliding normalized addresses fro
 their raw ``#eId`` / ``#ordinal`` disambiguators, plus the archive-level inventory
 over a fake farchive (blocking semantics, determinism, main emit, parser wiring).
 """
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -15,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_collision_classify as fcc
-
 
 class _FakeArchive:
     def __init__(self, store: dict[str, bytes]):

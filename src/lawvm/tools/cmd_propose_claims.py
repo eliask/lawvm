@@ -20,8 +20,6 @@ Validation pipeline per proposal:
 
 AGENTS.md §1.10: no broad try/except in non-test code.
 """
-from __future__ import annotations
-
 import hashlib
 import importlib
 import json
@@ -74,7 +72,6 @@ from lawvm.core.provenance_graph_storage import (
 _DEFAULT_GRAPH_ROOT = "data/fi/v1/provenance_graph"
 
 _PLAIN_STATUTE_RE = re.compile(r"\b(\d{1,4})/(\d{4})\b")
-
 
 @dataclass(frozen=True, slots=True)
 class GapDiscoverySourceFailure:

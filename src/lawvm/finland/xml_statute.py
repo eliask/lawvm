@@ -1,7 +1,5 @@
 """XML-backed statute wrapper and operative-text serialization for Finland."""
 
-from __future__ import annotations
-
 from typing import Any
 
 import lxml.etree as etree
@@ -16,7 +14,6 @@ from lawvm.finland.xml_ir import fi_xml_to_ir_node
 _OPERATIVE_TEXT_SKIP_HCONTAINERS = frozenset(
     {"signatures", "attachments", "conclusions", "omission"}
 )
-
 
 def _serialize_oper_body_text(node: IRNode) -> str:
     if (

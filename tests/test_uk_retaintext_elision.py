@@ -18,8 +18,6 @@ These tests pin:
   * determinism;
   * (witness) the real nia/2007/2 divergence count does not regress.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -38,7 +36,6 @@ from lawvm.tools.uk_structural_review import (
 )
 
 _NS = "http://www.legislation.gov.uk/namespaces/legislation"
-
 
 def _oracle_xml(inner: str) -> bytes:
     return (

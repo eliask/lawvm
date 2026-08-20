@@ -21,8 +21,6 @@ Four fixture shapes:
 Plus a regression guard that T4a sub_clause_with_list handling is unchanged.
 """
 
-from __future__ import annotations
-
 import lxml.etree as etree
 
 from lawvm.core.ir import IRNode
@@ -34,7 +32,6 @@ from lawvm.finland.source_normalization_kinds import (
     UNNUMBERED_PEER_REPARENT,
 )
 from lawvm.finland.source_normalize import normalize_source_ir
-
 
 # ---------------------------------------------------------------------------
 # Helpers

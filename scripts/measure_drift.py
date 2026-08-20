@@ -9,8 +9,6 @@ Usage (from LawVM/):
 
 Output: .tmp/content_drift_report.md
 """
-from __future__ import annotations
-
 import io
 import re
 import sys
@@ -38,7 +36,6 @@ from lawvm.xml_ingest import xml_to_ir_node
 CAPTURE_DB = Path(".cache/pipeline_gold.db")
 OUTPUT_REPORT = Path(".tmp/content_drift_report.md")
 DRIFT_THRESHOLD = 0.98  # below this similarity = "drifted"
-
 
 # ---------------------------------------------------------------------------
 # Helpers

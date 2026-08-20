@@ -9,8 +9,6 @@ READS the residual/coverage account and BRANCHES: it fail-louds blocking residue
 to the export console and writes the coverage leaf so a silently-dropped universe
 member becomes a recorded, checkable fact.
 """
-from __future__ import annotations
-
 import ast
 import inspect
 import json
@@ -20,7 +18,6 @@ from lawvm.core.stage_result import (
     CoverageCertificate,
     PartitionResult,
 )
-
 
 class _CleanStore:
     """A store whose statutes all resolve to (empty) XML — no dropped members."""

@@ -10,8 +10,6 @@ the default run needs no Riigi Teataja archive. They assert:
   - operation-family naming, including text-patch replace discrimination;
   - byte-level determinism of the JSON projection.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -28,7 +26,6 @@ from lawvm.estonia.witness_attribution import (
     build_ee_op_witness_attribution,
     build_ee_op_witness_attribution_from_ops,
 )
-
 
 @dataclass
 class _MockReplayResult:

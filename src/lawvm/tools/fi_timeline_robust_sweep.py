@@ -1,7 +1,5 @@
 """Bounded corpus sweep for robust timeline invariant hits."""
 
-from __future__ import annotations
-
 import csv
 import json
 import sys
@@ -19,7 +17,6 @@ from lawvm.core.timeline_invariants import (
 )
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
-
 
 def _load_corpus(
     path: Path,

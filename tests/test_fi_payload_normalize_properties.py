@@ -7,8 +7,6 @@ These properties target the typed sparse slot-assignment layer:
 * every payload slot must be partitioned into assigned or leftover coverage
 """
 
-from __future__ import annotations
-
 import string
 
 from hypothesis import given, settings
@@ -19,7 +17,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.payload_normalize import _build_subsection_slot_assignment
 from lawvm.finland.target_kind import TargetKind
-
 
 SHORT_TEXT = st.text(
     alphabet=string.ascii_letters + string.digits + " .,;-",

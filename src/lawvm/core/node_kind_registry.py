@@ -34,14 +34,11 @@ type-distinct — ``required_attrs`` values are evidence/projection attrs,
 NOT semantic authority — the kind itself owns structure, the attrs are
 footing/witness).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from collections.abc import Iterator, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ---------------------------------------------------------------------------
 # Spec

@@ -6,8 +6,6 @@ from the work/state coordinate, both semantic root digests, and the typed
 event's structural discriminators; it does not use an event ordinal.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import hashlib
 import json
@@ -15,7 +13,6 @@ import re
 from typing import Any
 
 from lawvm.semantic.model import SemanticDiffEvent, SemanticPath, SemanticStructureNode
-
 
 SEMANTIC_EVENT_ID_RULE_ID = "semantic.diff.event_identity.v1"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")

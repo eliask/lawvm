@@ -4,8 +4,6 @@ Uses synthetic XML — no corpus data required.
 
 AKN namespace: http://docs.oasis-open.org/legaldocml/ns/akn/3.0
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -23,7 +21,6 @@ from lawvm.finland.body_coverage import (
 from lawvm.finland.op_provenance import RecognizerId
 from lawvm.finland.ops import AmendmentOp, OpType, TargetKind
 from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
-
 
 # ---------------------------------------------------------------------------
 # Helpers

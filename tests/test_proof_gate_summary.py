@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, Callable, cast
 
@@ -10,7 +8,6 @@ from lawvm.core.proof_gate_summary import (
     ProofGateSummary,
     proof_gate_summary_from_surfaces,
 )
-
 
 def _summary() -> ProofGateSummary:
     return ProofGateSummary(

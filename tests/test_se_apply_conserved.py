@@ -15,8 +15,6 @@ adjudication SE emits IS a genuine skip, so the filter is a no-op on current
 behaviour; this test pins the gate so a future recovery adjudication cannot
 silently mis-bucket an applied op.
 """
-from __future__ import annotations
-
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.ir import (
     IRNode,
@@ -34,7 +32,6 @@ from lawvm.sweden.grafter import (
     apply_se_ops_conserved,
     SEApplyResult,
 )
-
 
 def _statute_with_section(label: str = "5", text: str = "Original text") -> IRStatute:
     return IRStatute(

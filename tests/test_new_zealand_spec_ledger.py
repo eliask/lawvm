@@ -12,8 +12,6 @@ spec-ledger core read-only. These tests pin:
 - ledger arithmetic (firings, corroborated_est, contradicted) end to end;
 - a loud ``legacy_unknown`` for a fired oracle rule_id with no catalog entry.
 """
-from __future__ import annotations
-
 import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
@@ -60,7 +58,6 @@ from lawvm.tools.spec_ledger import (
     register_ledger_adapter,
     run_ledger,
 )
-
 
 # Every oracle rule_id a dry-run kernel can emit (agree + residual). If a new
 # kernel outcome appears, this list must grow and the catalog-coverage test below

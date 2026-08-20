@@ -13,8 +13,6 @@ committed roots.  Keeping that boundary explicit prevents this checker from
 silently becoming a second pack loader or replay kernel.
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -25,7 +23,6 @@ from typing import cast
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.roots import RootError, leaf_hash, seq_root, set_root
-
 
 TRACE_SCHEMA_V0 = "lawvm.certified_tree_transition.v0"
 TRACE_SCHEMA_V1 = "lawvm.certified_tree_transition.v1"

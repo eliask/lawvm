@@ -6,12 +6,9 @@ Scottish statutes) places paragraphs directly inside sections.  These shapes
 are legitimate for the UK frontend and must not be flagged as unexpected
 children by the shared core invariant scanner.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import TreeInvariantKind, iter_tree_invariant_violations
-
 
 def _uk_part_with_crossheading_and_p1group() -> IRNode:
     return IRNode(

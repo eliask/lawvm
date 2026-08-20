@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.proof_surface_graph import graph_from_proof_surface
 from lawvm.core.proof_surfaces import ProofSurface, ProofSurfaceRow
 from lawvm.core.provenance_graph import ArtifactRef
-
 
 def test_proof_surface_rows_project_to_graph_observations_without_authority() -> None:
     surface = ProofSurface(

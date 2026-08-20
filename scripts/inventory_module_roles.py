@@ -88,8 +88,6 @@ is the "live but ingest/analyze-phase" set (``johtolause/**``, ``references/**``
 ``--update-baseline`` (a replay-path module silently falling off = regression
 signal; an ingest module suddenly replay-hit = also worth a look).
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import hashlib
@@ -162,7 +160,6 @@ _FIRE_DRILL_REGISTRY_MODULE = "lawvm.core.fire_drill_registry"
 
 IMPORT_GRAPH_CACHE_SCHEMA = "lawvm.architecture.import_graph_cache.v1"
 IMPORT_GRAPH_CACHE_ENV = "LAWVM_IMPORT_GRAPH_CACHE_DIR"
-
 
 # ---------------------------------------------------------------------------
 # Import-graph construction (AST over src/lawvm/**/*.py).

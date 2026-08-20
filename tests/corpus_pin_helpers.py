@@ -19,8 +19,6 @@ To update a pin after a corpus refresh:
   uv run farchive locators data/finlex.farchive --pattern '%YEAR/NUM%' | grep 'sd-cons' | grep 'fin@'
 Then update the ORACLE_VERSIONS entry and any changed assertions.
 """
-from __future__ import annotations
-
 import os
 from typing import Any
 
@@ -28,7 +26,6 @@ from tests.pinned_replay_dossier import (
     PinnedReplayCacheKey,
     PinnedReplayDossierStore,
 )
-
 
 _PINNED_REPLAY_DOSSIER_STORE = PinnedReplayDossierStore()
 _PINNED_REPLAY_CACHE_MODES = frozenset({"off", "read", "write", "verify"})

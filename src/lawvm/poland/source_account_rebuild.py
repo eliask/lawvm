@@ -6,8 +6,6 @@ expected request graph.  Missing locators become terminal ``SKIPPED``
 observations plus named residuals; they are never treated as empty responses.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from hashlib import sha256
@@ -37,7 +35,6 @@ from lawvm.poland.source_accounts import (
 from lawvm.poland.source_manifestations import PLObservationStatus, PLResponseObservation
 from lawvm.poland.sources import PolandActMetadata, PolandMetadataParseError, parse_poland_act_metadata_bytes
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_SOURCE_ACCOUNT_REBUILD_SCHEMA = "lawvm.poland.source_account_rebuild.v1"
 

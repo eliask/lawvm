@@ -14,8 +14,6 @@ The corpus sweep pins the GREEN population at 0 (the forest/surface producers se
 the text by construction) and proves the production dossier guard
 (``_require_self_evidencing_stage_residuals``) is reachable.
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -39,7 +37,6 @@ _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus bundle sweep",
 )
-
 
 # ---------------------------------------------------------------------------
 # Registry wiring

@@ -4,8 +4,6 @@ These helpers build parser/comparison views over source text. They must not be
 used to mutate stored source witnesses or replay payload text silently.
 """
 
-from __future__ import annotations
-
 from lawvm.core.comparison_normalization import (
     DASH_CANONICAL_EM,
     DASH_VARIANT_CHARS,
@@ -40,7 +38,6 @@ _OUTSIDE_QUOTE_TOKEN_JOIN_PAIRS = (
     ("beomitted", "be omitted"),
     ("berepealed", "be repealed"),
 )
-
 
 def _build_outside_quote_token_join_rules(
     pairs: tuple[tuple[str, str], ...],

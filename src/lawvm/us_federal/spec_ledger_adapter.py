@@ -32,8 +32,6 @@ Run:  python -m lawvm.us_federal.spec_ledger_adapter
       python -m lawvm.us_federal.spec_ledger_adapter --json
       python -m lawvm.us_federal.spec_ledger_adapter --corpus jurisdictions/us/bench/us_bench_corpus.csv
 """
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -97,7 +95,6 @@ _US_DISPOSITION: dict[str, WitnessDisposition] = {
     DISPOSITION_MISSING_SOURCE: "missing_source",
     "sunset_reversion": "oracle_suspect",
 }
-
 
 def _disposition_for(raw: str) -> WitnessDisposition:
     return disposition_for(raw, _US_DISPOSITION)

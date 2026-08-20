@@ -10,8 +10,6 @@ grant-SHAPED-but-not-a-grant instrument mention.
 SHADOW only: this parser is not wired into any lens / producer / replay path, so
 these tests assert the parser directly.
 """
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.delegation_canonical import (
     KIND_AGENCY,
     KIND_ASETUS,
@@ -22,7 +20,6 @@ from lawvm.finland.legal_surface.delegation_canonical import (
     parse_delegation_grants,
     projection_grant_keys,
 )
-
 
 def _grants(text: str):
     scan = parse_delegation_grants(text)

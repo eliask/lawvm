@@ -3,9 +3,6 @@
 Covers:
   10. test_compile_facade_with_metadata_factory
 """
-from __future__ import annotations
-
-
 from lawvm.core.compile_facade import CompileFacade
 from lawvm.core.compile_metadata import compute_strict_profile_fingerprint
 from lawvm.core.compile_result import CanonicalBundle, StrictProfile
@@ -18,7 +15,6 @@ from lawvm.core.provenance_graph import (
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ---------------------------------------------------------------------------
 # Helpers

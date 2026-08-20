@@ -1,6 +1,4 @@
 """Tests for the UK SI commencement-metadata audit (diagnostic, read-only)."""
-from __future__ import annotations
-
 from lawvm.uk_legislation.effect_temporal import (
     UKCommencementMetadata,
     UKCommencementMetadataStatus,
@@ -22,7 +20,6 @@ from lawvm.uk_legislation.si_commencement_audit import (
 )
 
 _UKM = "http://www.legislation.gov.uk/namespaces/metadata"
-
 
 def _si_xml(*, cif_dates: tuple[str, ...] = (), made_dates: tuple[str, ...] = (), cif_textual: bool = False) -> bytes:
     cif = ""

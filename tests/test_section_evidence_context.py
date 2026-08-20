@@ -3,8 +3,6 @@
 Verifies that build_section_contexts() correctly bundles per-section
 facts from the same raw inputs that _build_section_claims() consumes.
 """
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.core.section_evidence_context import (
     SectionEvidenceContext,
     build_section_contexts,
 )
-
 
 class TestSectionEvidenceContextDefaults:
     """SectionEvidenceContext with default field values."""

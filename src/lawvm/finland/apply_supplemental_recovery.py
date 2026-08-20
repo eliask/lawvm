@@ -1,6 +1,4 @@
 """Supplemental recovery tail for Finland resolved-op replay apply."""
-from __future__ import annotations
-
 import datetime as dt
 import logging
 from dataclasses import dataclass, field
@@ -82,7 +80,6 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
-
 
 @dataclass(frozen=True, slots=True)
 class ApplySupplementalRecoveryRequest:

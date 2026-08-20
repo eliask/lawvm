@@ -1,7 +1,5 @@
 """Guard-liveness tests for the public-claim evaluator waist."""
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import cast
@@ -30,7 +28,6 @@ from lawvm.core.public_claim_evaluation import (
     evaluate_source_availability_fact,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _root(domain: str, value: str = "x") -> str:
     return leaf_hash(domain, value)

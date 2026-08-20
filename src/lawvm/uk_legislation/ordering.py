@@ -1,6 +1,4 @@
 """Ordering helpers for UK effect replay and text-patch lowering."""
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from enum import StrEnum
@@ -76,7 +74,6 @@ UK_SAME_MOMENT_CONFLICT_WITHHELD_EFFECT_RULE_ID = (
 UK_SAME_MOMENT_CONFLICT_WITHHELD_RESOLUTION = (
     "withheld_pending_precedence_claim"
 )
-
 
 class UKSameMomentConflictMode(StrEnum):
     """Admission policy for same-moment cross-Act effect collisions.

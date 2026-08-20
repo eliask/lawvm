@@ -1,12 +1,9 @@
 """Tests for the johtolause token-coverage loudness instrument."""
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.coverage_audit import (
     audit_johtolause,
     classify_uncovered_spans,
 )
-
 
 def _tiers(text: str) -> list[tuple[str, str]]:
     return [(c.tier, c.position) for c in classify_uncovered_spans(text)]

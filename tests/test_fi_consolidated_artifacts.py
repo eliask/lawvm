@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime as dt
 from typing import cast
 
@@ -16,7 +14,6 @@ from lawvm.finland.consolidated_artifacts import (
     extract_consolidated_xml_identity,
 )
 from lawvm.finland.transparent_store import TransparentCorpusStore
-
 
 def _xml(*, frbrthis_version: str, frbrversion_number: str, date_consolidated: str) -> bytes:
     return f"""<?xml version="1.0" encoding="UTF-8"?>

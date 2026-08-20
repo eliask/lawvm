@@ -28,7 +28,7 @@ The entries below encode the three data-ceiling facts:
    (fetch.py:1937) can invert only additive structural ops (section/heading/
    appendix INSERT, section RENUMBER). REPLACE / REPEAL / TEXT_REPLACE /
    HEADING_REPLACE lack the pre-amendment text needed to invert and produce NO
-   inverse. `notes_internal/SE_VERSION_AWARE_ORACLE_SCOPING.md` (2026-06-14)
+   inverse.  (2026-06-14)
    proved empirically that 94.8% of version-timing drift rows have ≥1
    non-invertible REPLACE/REPEAL in their later chain — reverse-patch is
    mathematically blocked at scale, not a layout oversight.
@@ -44,10 +44,7 @@ The entries below encode the three data-ceiling facts:
    authorization (touches the shared `sweden.farchive`, ~6 GB).
 """
 
-from __future__ import annotations
-
 from lawvm.core.assumption_register import AssumptionRegister
-
 
 def build_se_assumption_register() -> tuple[AssumptionRegister, ...]:
     """The Sweden declared non-guarantees, hand-curated for v0.
@@ -86,8 +83,6 @@ def build_se_assumption_register() -> tuple[AssumptionRegister, ...]:
             ),
             witness_rule_id="se_replay_base_surface_contains_post_amendment_targets",
             finding_refs=(
-                "notes_internal/SE_CURRENT_SURFACE_DRIFT_RANKING.md",
-                "notes_internal/SE_VERSION_AWARE_ORACLE_SCOPING.md",
                 "notes/SWEDEN_LAWVM_STATUS.md::Limits",
             ),
         ),
@@ -119,7 +114,7 @@ def build_se_assumption_register() -> tuple[AssumptionRegister, ...]:
             ),
             witness_rule_id="se_later_chain_reverse_op_exception",
             finding_refs=(
-                "notes_internal/SE_VERSION_AWARE_ORACLE_SCOPING.md::Q3",
+                '::Q3',
                 "tests/test_sweden_fetch.py::test_analyze_se_official_replay_feasibility_detects_available_later_reverse_chain",
             ),
         ),
@@ -157,7 +152,7 @@ def build_se_assumption_register() -> tuple[AssumptionRegister, ...]:
             finding_refs=(
                 "notes/SWEDEN_LAWVM_STATUS.md::Limits::Stale cached archaeic "
                 "official-act JSON",
-                "notes_internal/SE_CURRENT_SURFACE_DRIFT_RANKING.md::(d) editorial/normalization",
+                '::(d) editorial/normalization',
             ),
         ),
     )

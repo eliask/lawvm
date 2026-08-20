@@ -45,8 +45,6 @@ DISCIPLINE
     overlap span offsets; the lint message embeds the sanction surface so a
     reader sees WHY it exists.
 """
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Mapping
 
@@ -113,7 +111,6 @@ _SANCTION_FORBIDDEN_OVERCLAIMS: tuple[str, ...] = (
     "the statute is legally defective",
     "any legal consequence follows",
 )
-
 
 def _span_gap(a: SourceSpanRef, b: SourceSpanRef) -> int | None:
     """Character gap between two spans in the SAME unit.

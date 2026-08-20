@@ -5,10 +5,7 @@ Per AGENTS.md §2.9: every new guard needs a test that drives a
 known-violating input through the **full production path** and asserts
 the diagnostic fires — not just a unit test of the guard function.
 """
-from __future__ import annotations
-
 from lawvm.finland import corrigendum as corr
-
 
 def test_record_misapplied_rejects_unrecognised_reason() -> None:
     """An unrecognised reason string emits ``FINLAND.MISAPPLY_REASON_NOT_IN_CLOSED_SET``."""

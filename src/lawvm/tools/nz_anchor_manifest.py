@@ -103,8 +103,6 @@ the anchor *enumeration* (the dated archived-version chain), *scoring* (NZ chain
 replay + NZ per-node cleaned-text comparison), and the content-addressing are
 NZ-specific.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -126,7 +124,6 @@ from lawvm.tools.fi_anchor_manifest import (
     TouchObservation,
     attribute_divergences,
 )
-
 
 MANIFEST_SCHEMA = "lawvm.nz_anchor_manifest.v1"
 

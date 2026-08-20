@@ -1,7 +1,5 @@
 """Finland-owned access layer for cached consolidated-oracle artifacts."""
 
-from __future__ import annotations
-
 import hashlib
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -40,7 +38,6 @@ _SEEN_COLLAPSED_DATE_WARNINGS: set[tuple[str, str, dt.date | None, dt.date]] = s
 # (``dt.date.today()``), preserving prior behaviour outside a pinned run.
 # Explicit ``as_of`` arguments always win over this pin.
 _RUN_PINNED_AS_OF: dt.date | None = None
-
 
 def pin_selection_as_of(as_of: dt.date | None) -> dt.date | None:
     """Pin (or clear) the run-wide commencement reference date.

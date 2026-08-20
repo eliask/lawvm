@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from functools import lru_cache
 from typing import Any, NamedTuple
@@ -34,7 +32,6 @@ _UK_BODY_SECTIONLIKE_KINDS = frozenset({"section", "article", "rule", "regulatio
 _UK_BODY_DESCENDANT_KINDS = frozenset(
     {"paragraph", "subsection", "subparagraph", "item", "point", "p2", "p3", "p4"}
 )
-
 
 class UKCanonicalNodeMatch(NamedTuple):
     node: IRNode | None

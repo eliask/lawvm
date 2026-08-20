@@ -28,8 +28,6 @@ Span alignment: the recognizer reports token-aligned CHARACTER offsets into
 each ``SourceSpanRef`` DIRECTLY from those offsets. The whole-frame span anchors
 the node; the target-actor/trigger spans travel in the payload.
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -51,7 +49,6 @@ from lawvm.finland.references.sanction import (
 )
 
 _LENS_ID = "fi.sanction.v0"
-
 
 def _span_ref(unit_source_unit_id: str, unit_source_hash: str, unit_work_id: str,
               unit_address: str | None, raw_text: str, span: SourceSpan) -> SourceSpanRef:

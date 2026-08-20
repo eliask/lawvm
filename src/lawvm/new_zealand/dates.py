@@ -4,13 +4,10 @@ These helpers normalize source date strings for witness lookup only. They do
 not establish commencement, effect, or point-in-time validity.
 """
 
-from __future__ import annotations
-
 import re
 from functools import lru_cache
 
 from lawvm.core.regex_safety import compile_classifier_regex
-
 
 @lru_cache(maxsize=4096)
 def nz_date_text_to_iso(text: str) -> str:

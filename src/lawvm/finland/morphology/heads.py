@@ -9,8 +9,6 @@ The values are flags, not form tables.  ``make_entry`` builds a ready-to-inflect
 :class:`~lawvm.finland.morphology.api.MorphEntry` for any head.
 """
 
-from __future__ import annotations
-
 from .api import MorphEntry
 from .lexical_residue import SINGLE_K
 
@@ -52,7 +50,6 @@ _HEADS: dict[str, tuple[str, bool, str]] = {
     "kohta": ("vowel_final", True, "structural"),  # nt? no: ht->hd: kohdissa
     "luku": ("vowel_final", True, "structural"),  # single-k k->v: luku -> luvun
 }
-
 
 def head_entry(lemma: str, *, lemma_id: str | None = None) -> MorphEntry:
     """Build a :class:`MorphEntry` for a known head ``lemma``.

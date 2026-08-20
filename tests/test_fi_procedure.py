@@ -4,8 +4,6 @@ These exercise each closed process kind, actor-span and deadline-span capture,
 the fail-loud typed residual for an untypeable process-shaped token, and the
 non-negotiable safety boundary: NO legal conclusion vocabulary is ever emitted.
 """
-from __future__ import annotations
-
 import dataclasses
 
 import pytest
@@ -19,7 +17,6 @@ from lawvm.finland.references.procedure import (
     recognize_procedure_frames,
     scan_procedure,
 )
-
 
 def _kinds(text: str) -> set[ProcessKind]:
     return {f.process_kind for f in recognize_procedure_frames(text)}

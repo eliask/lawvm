@@ -1,7 +1,5 @@
 """Text-patch item construction for UK effect lowering."""
 
-from __future__ import annotations
-
 from typing import Any, NamedTuple
 
 from lawvm.core.ir import TextPatchSpec, TextSelector
@@ -17,7 +15,6 @@ from lawvm.uk_legislation.text_rewrite_fragments import (
     _separate_referent_qualified_text_replace_fragments,
     _separate_source_range_definition_entry_insert_fragments,
 )
-
 
 class UKTextPatchItem(NamedTuple):
     text_patch: TextPatchSpec | None

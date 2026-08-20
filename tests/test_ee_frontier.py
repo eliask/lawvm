@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import argparse
 import csv
 from types import SimpleNamespace
 
 from lawvm.tools import cli, ee_frontier
-
 
 def test_cli_parser_accepts_ee_frontier() -> None:
     parser = cli._build_parser()

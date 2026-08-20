@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,7 +6,6 @@ from lxml import etree as ET
 
 from lawvm.uk_legislation.effects import UKEffectRecord
 from scripts import uk_oracle_extra_source_fragments as fragments
-
 
 def _write_json(path: Path, payload) -> Path:
     path.write_text(json.dumps(payload))

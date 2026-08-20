@@ -17,8 +17,6 @@ Design rules
 * Errors are accumulated (not short-circuited) so the caller gets the full picture.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from collections.abc import Mapping
@@ -27,7 +25,6 @@ from lawvm.core.compile_metadata import CompileMetadata
 
 if TYPE_CHECKING:
     from lawvm.core.provenance_graph_storage import GraphStore
-
 
 @dataclass(frozen=True, slots=True)
 class CompileMetadataVerification:

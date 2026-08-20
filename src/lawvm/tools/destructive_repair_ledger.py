@@ -4,14 +4,11 @@ This tool is intentionally small and seeded with already-audited families.
 It exists to make repair ownership explicit before more statute-by-statute
 bug work reopens the same mutation families implicitly.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from lawvm.core.observation_registry import get_finding_spec
-
 
 @dataclass(frozen=True)
 class DestructiveRepairLedgerEntry:

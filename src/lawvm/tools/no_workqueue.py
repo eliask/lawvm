@@ -1,13 +1,10 @@
 """lawvm no-workqueue -- prioritized Norway commencement-resolution work queue."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
-
 
 def _attach_candidate_split(
     work_items: list[dict[str, object]],

@@ -7,8 +7,6 @@ determinism.  A loaded artifact is reusable computation, never replay
 authority or a portable permit.
 """
 
-from __future__ import annotations
-
 import base64
 import fcntl
 import hashlib
@@ -36,7 +34,6 @@ from typing import Any
 
 if TYPE_CHECKING:
     from lawvm.core.stage_artifact_compare import StageArtifactComparison
-
 
 CacheStatus: TypeAlias = Literal["hit", "miss", "rejected"]
 STORE_SCHEMA = "lawvm.stage_artifact_store.v1"
@@ -772,7 +769,7 @@ class StageRunResult:
     identity: StageArtifactIdentity
     artifact: StageArtifact
     cache_explanation: CacheExplanation | None
-    comparison: "StageArtifactComparison" | None
+    comparison: "StageArtifactComparison | None"
     metrics: StageRunMetrics
     served_result: ServedResult = "reference"
 
@@ -1015,7 +1012,7 @@ class StageRuntime(Generic[PayloadT]):
         self._validate_artifact(reference)
         self._authority_check(reference, authority_revalidator)
 
-        comparison: "StageArtifactComparison" | None = None
+        comparison: "StageArtifactComparison | None" = None
         parity_status: ParityStatus = "not_checked"
         if cached is not None:
             comparison = self.spec.comparator(cached, reference)

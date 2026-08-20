@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 import json
 import sys
 from collections import defaultdict
 from typing import Any
 
 from lawvm.tools.oracle_check import _classify_statute
-
 
 def _format_text(result: Any) -> str:
     if result.error:

@@ -18,8 +18,6 @@ Usage:
     lawvm rebuild-indexes --incremental --workers 4
     lawvm rebuild-indexes --data-dir /mnt/lawvm-data --schema-version v2
 """
-from __future__ import annotations
-
 import os
 import sys
 import time
@@ -35,7 +33,6 @@ from lawvm.tools.tier2_state import (
     tier2_dir,
     write_state,
 )
-
 
 # ---------------------------------------------------------------------------
 # Projection registry

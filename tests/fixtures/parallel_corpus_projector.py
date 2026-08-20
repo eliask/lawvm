@@ -8,10 +8,7 @@ must therefore be a real, importable module attribute, not one injected onto a
 module at test runtime. Keeping it in this dedicated fixtures module makes it
 resolvable in a fresh worker process.
 """
-from __future__ import annotations
-
 from typing import Any, Dict, List, Tuple
-
 
 def _fake_projector(
     statute_id: str, store: Any

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Index ELI-linked official consolidated-text checkpoint candidates."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -14,7 +12,6 @@ if str(REPO_ROOT) not in sys.path:
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.checkpoints import PLCheckpointIndexReport, index_poland_checkpoints_farchive
-
 
 def _summary(report: PLCheckpointIndexReport, out_path: Path) -> dict[str, object]:
     # Keep the terminal output bounded; the JSON artifact contains every row.

@@ -14,8 +14,6 @@ Covers:
 Operating contract: AGENTS.md §1.9 (typed carriers) + §2.9 (synthetic test
 per meaningful change).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode
@@ -26,7 +24,6 @@ from lawvm.core.node_kind_registry import (
     validate_node,
 )
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def test_registry_covers_governed_subset() -> None:
     """Every IRNodeKind either has a spec or is fillable without regression.

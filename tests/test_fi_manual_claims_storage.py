@@ -3,8 +3,6 @@
 Covers storage round-trip, event log append-only invariant, state
 materialization, and by-kind convenience views.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import replace
@@ -40,7 +38,6 @@ from lawvm.core.manual_claims.storage import (
     ManualClaimStorageCodec,
 )
 from lawvm.core.manual_claims.state import project_state
-
 
 # Re-use helper from primitive tests
 def _make_producer() -> Producer:

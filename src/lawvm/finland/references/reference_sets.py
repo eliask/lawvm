@@ -19,8 +19,6 @@ mentions' own typed ``cite_confidence`` + surface shape, never guessed. When the
 extension cannot be enumerated, it is classified explicitly (OPEN or
 NO_ENUMERABLE_EXTENSION), never dropped.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from collections.abc import Sequence
@@ -46,7 +44,6 @@ from lawvm.core.reference_mention import (
 # em dash).
 _RANGE_DASH_RE = re.compile(r"[\dA-Za-zÅÄÖåäö]\s*[-‐‑‒–—]\s*\d")
 _COORDINATION_RE = re.compile(r"\bja\b|\bsekä\b|\btai\b|,", re.IGNORECASE)
-
 
 @dataclass(frozen=True, slots=True)
 class ReferenceSet:

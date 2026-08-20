@@ -20,8 +20,6 @@ Both are OBSERVE-only: their witnesses route to ``AppliedOp.observations``, neve
 production ``findings`` — so EE's materialized statute + adjudications stay
 byte-identical. EE is NOT flipped to block on either gate.
 """
-from __future__ import annotations
-
 from lawvm.core.apply_seam import (
     RECOVERED_OP_OBSERVED_FINDING_CODE,
     REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE,
@@ -46,7 +44,6 @@ from lawvm.estonia.grafter import (
     _mint_ee_execution_authorization,
     apply_ee_ops,
 )
-
 
 # ── shared fixtures ───────────────────────────────────────────────────────────
 

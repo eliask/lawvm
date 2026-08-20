@@ -2,8 +2,6 @@
 
 Extracted from evidence.py to reduce file size.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any, Literal
 from collections.abc import Iterable
@@ -19,7 +17,6 @@ from lawvm.tools._evidence_helpers import (
     _section_label_from_key,
     _section_similarity,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class BisectSupportFailure:

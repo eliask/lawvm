@@ -94,15 +94,12 @@ caller property. Hostile in-process CODE (monkey-patching module state,
 ``object.__setattr__`` reaching into a carrier this module already owns) is out
 of scope; that boundary equally defeats every frozen carrier in the codebase.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, map_root
 from typing import Any
 from collections.abc import Mapping
-
 
 class SourceInstructionScopeError(ValueError):
     """A source-instruction-scope object violates a v0 schema invariant."""

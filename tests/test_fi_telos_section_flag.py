@@ -36,8 +36,6 @@ Additional cases:
   C12. §1 label "1 §" (with §-suffix) → normalizes to §1 → flagged.
   C13. §3 "Lain tarkoitus" → NOT §1 → unflagged.
 """
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -48,7 +46,6 @@ from lawvm.finland.telos_section_flag import (
     BorderlineTelosCandidate,
     classify_telos_section,
 )
-
 
 # ---------------------------------------------------------------------------
 # IR node construction helpers (mirrors test_fi_conformance.py)

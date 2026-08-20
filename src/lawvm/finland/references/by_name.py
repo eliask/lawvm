@@ -50,8 +50,6 @@ Design discipline
   mention when there is no tail.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -76,7 +74,6 @@ from lawvm.finland.references.sections import (
     chapter_akn_path,
     parse_body_provision_tail_spanned,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class _HeadForm:

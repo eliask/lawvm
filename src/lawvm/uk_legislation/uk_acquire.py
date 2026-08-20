@@ -17,8 +17,6 @@ Rate limiting and retry are handled by the caller or by the simple internal
 HTTP helpers here.  This module is tuned for single-statute interactive use.
 """
 
-from __future__ import annotations
-
 import hashlib
 import time
 import urllib.error
@@ -48,7 +46,6 @@ _TTL_CURRENT = 300 * 86400  # ~30 days
 _TTL_EFFECTS = 300 * 86400  # ~30 days
 
 _DEFAULT_ARCHIVE_PATH = Path(__file__).resolve().parents[4] / "data" / "uk_legislation.farchive"
-
 
 # ---------------------------------------------------------------------------
 # Data types

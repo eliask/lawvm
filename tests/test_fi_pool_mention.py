@@ -18,8 +18,6 @@ Module coverage:
   - lawvm.finland.canonical_budget_line_registry (REGISTRY, BudgetLine)
   - tests.fi_conformance_corpus.pools.fixtures (conformance fixtures)
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Any, Dict, cast
 
@@ -53,7 +51,6 @@ from tests.fi_conformance_corpus.pools.fixtures import (
     UNRESOLVED_YLEISKATE,
     XML_PARSE_FAILURE,
 )
-
 
 # ===========================================================================
 # Helpers

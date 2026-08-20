@@ -1,7 +1,5 @@
 """Temporal-family Finland rulebook constants."""
 
-from __future__ import annotations
-
 from lawvm.finland.rulebook.atoms import TemporalAtom
 from lawvm.finland.rulebook.common import (
     AuthorityTier,
@@ -15,7 +13,6 @@ from lawvm.finland.rulebook.common import (
 )
 from lawvm.finland.rulebook.families import TemporalRule
 from lawvm.finland.rulebook.registries import EmitId, GuardId
-
 
 TEMPORAL_VALIAIKAISESTI_IMMEDIATE_CLUSTER = TemporalRule(
     header=RuleHeader(

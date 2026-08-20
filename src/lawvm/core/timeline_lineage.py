@@ -1,7 +1,5 @@
 """Lineage and lightweight query helpers for timeline consumers."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
 from typing import Protocol
@@ -21,7 +19,6 @@ from lawvm.core.timeline_results import (
     MaterializationLineageDecision,
     MaterializationLineagePlan,
 )
-
 
 class _SelectionResult(Protocol):
     version: ProvisionVersion | None

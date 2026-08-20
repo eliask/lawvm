@@ -14,8 +14,6 @@ Two layers:
   not linked, but MUST run and pass when it is.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -31,7 +29,6 @@ from lawvm.finland.johtolause.fallback_residue import (
     registered_class_ids,
     registered_reasons,
 )
-
 
 # ---------------------------------------------------------------------------
 # Registry integrity (corpus-free, always run)

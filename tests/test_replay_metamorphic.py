@@ -11,8 +11,6 @@ Keep the worlds tiny.  Use explicit IR builders and the public
 compile_timelines_ex/materialize_pit_ex seam only.
 """
 
-from __future__ import annotations
-
 import string
 
 from hypothesis import given, settings
@@ -22,7 +20,6 @@ from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
-
 
 SHORT_TEXT = st.text(
     alphabet=string.ascii_letters + string.digits + " .,;-",

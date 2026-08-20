@@ -5,8 +5,6 @@ The consumer reads ``CanonicalIntent.Replace`` directly after a matching
 serving legal state.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -21,7 +19,6 @@ from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberEffectPopulation,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 class FinlandMemberApplyDisposition(StrEnum):
     """Outcome of one selected-family apply attempt."""

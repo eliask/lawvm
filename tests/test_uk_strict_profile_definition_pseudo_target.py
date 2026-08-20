@@ -21,8 +21,6 @@ path carrying a ``defn`` pseudo label) is reproduced here as a synthetic
 function pattern as the devolved per-site test). Grounding-neutral by
 construction (test-only).
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 import lawvm.uk_legislation.effect_target_prelude as effect_target_prelude
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -34,7 +32,6 @@ _TARGET_REF = "s. 5 defn"
 # Pseudo-definition path: the second path component's *label* is the ``defn``
 # pseudo marker the guard keys on.
 _PSEUDO_TARGET = LegalAddress(path=(("section", "5"), ("item", "defn")))
-
 
 def _definition_pseudo_effect() -> UKEffectRecord:
     return UKEffectRecord(

@@ -18,8 +18,6 @@ Default-run tests exercise (no archive / no network):
 An opt-in corpus-backed end-to-end (gated by ``LAWVM_SPEC_LEDGER_SE_E2E=1``)
 verifies a real SFS act yields a non-empty ledger.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -33,7 +31,6 @@ from lawvm.sweden.spec_ledger_adapter import (
     se_ledger_inputs,
 )
 from lawvm.tools.spec_ledger import run_ledger
-
 
 # --------------------------------------------------------------------------
 # Disposition map + family-table coverage

@@ -6,8 +6,6 @@ tests, but they are not themselves dispatch logic. Pulling them out of
 surface stable.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 import re
@@ -72,7 +70,6 @@ if TYPE_CHECKING:
     from lawvm.finland.migration_ledger import MigrationLedger
     from lawvm.finland.statute import ReplayState
     from lawvm.finland.payload_normalize import SubsectionSlotMap
-
 
 @dataclass(frozen=True, slots=True)
 class _PendingSubsectionSnapshotPayload:
@@ -2164,7 +2161,7 @@ def _emit_section_snapshot(
     source_effective_date: dt.date | None,
     base_ir: IRNode | None = None,
     path_hint: Path | None = None,
-    migration_ledger: "MigrationLedger" | None = None,
+    migration_ledger: "MigrationLedger | None" = None,
     standalone_section_targets: StandaloneSectionTargetsInput = None,
     source_pathologies_out: list["SourcePathology"] | None = None,
     source_pathologies: tuple["SourcePathology", ...] = (),

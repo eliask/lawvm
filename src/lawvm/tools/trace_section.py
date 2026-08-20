@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import sys
 from typing import Any, Literal
@@ -15,7 +13,6 @@ from lawvm.tools._section_debug import (
     score_text_pair,
 )
 from lawvm.tools.section_keys import extract_ir_sections, extract_oracle_sections
-
 
 def _resolve_side_section_key(section_filter: str, *candidate_sections: dict[str, Any]) -> str:
     last_error: ValueError | None = None

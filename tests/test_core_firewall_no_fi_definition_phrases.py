@@ -13,8 +13,6 @@ re-leak through code review alone — a re-introduced phrase literal in the
 kernel would compile fine and pass every behavior test.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -41,7 +39,6 @@ _FORBIDDEN_KERNEL_IDENTIFIERS: tuple[str, ...] = (
     "_FI_DEFINITION_INTRO_PHRASES",
     "fi_definition_list_introducer_predicate",
 )
-
 
 def _python_files(root: Path) -> list[Path]:
     """Return every ``.py`` file under *root*, sorted for stable diffs."""

@@ -13,8 +13,6 @@ No network. Two layers:
    archive when present (skipped otherwise). This is the end-to-end proof.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 import re
@@ -216,7 +214,6 @@ FIXTURES = Path(__file__).parent / "fixtures" / "us_federal"
 BEFORE_HTM = (FIXTURES / "usc-dryrun-before.htm").read_bytes()
 AFTER_HTM = (FIXTURES / "usc-dryrun-after.htm").read_bytes()
 PLAW_STRIKE_INSERT = (FIXTURES / "plaw-dryrun-strike-insert.xml").read_bytes()
-
 
 def _build(plaw_blobs: dict[str, bytes] | None = None) -> USDryRunReport:
     return build_us_dry_run(

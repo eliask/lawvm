@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -10,7 +8,6 @@ from lawvm.new_zealand.dry_run_north_star import (
     NZWorkNorthStarCensus,
     build_nz_dry_run_north_star_report,
 )
-
 
 def _census(
     work_id: str,

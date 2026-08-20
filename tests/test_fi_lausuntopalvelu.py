@@ -10,8 +10,6 @@ Discipline mirrored: a network/HTTP failure is a typed ``HeFetchError`` (never a
 silent empty manifestation); ``resolve_dossier`` returns ``()`` honestly when
 nothing documented is found rather than faking a URL.
 """
-from __future__ import annotations
-
 import hashlib
 from pathlib import Path
 
@@ -26,7 +24,6 @@ _SAMPLE_URL = (
     "DownloadProposalAttachment?proposalId="
     "4edc99f4-f554-4524-889a-759a99d806ef&attachmentId=16477"
 )
-
 
 def test_fetch_he_draft_builds_content_addressed_manifestation(monkeypatch, tmp_path):
     calls: list[str] = []

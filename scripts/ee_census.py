@@ -23,8 +23,6 @@ Usage (from LawVM/ dir):
     uv run python scripts/ee_census.py --quick      # sample 5K acts
     uv run python scripts/ee_census.py --output DIR
 """
-from __future__ import annotations
-
 import argparse
 import math
 import re
@@ -89,7 +87,6 @@ def _parse_date_year(m: re.Match[bytes] | None) -> int | None:
         return y if 1940 <= y <= 2040 else None
     except (ValueError, IndexError):
         return None
-
 
 def _parse_act(url: str, raw: bytes) -> ActRecord | None:
     """Extract all census-relevant fields from a single act's raw XML bytes.

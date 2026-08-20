@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from functools import lru_cache
 from dataclasses import replace as dc_replace
@@ -17,7 +15,6 @@ from lawvm.uk_legislation.addressing import (
 )
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address, uk_kind_matches
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 class UKInsertionAnchorResult(NamedTuple):
     eid: str | None

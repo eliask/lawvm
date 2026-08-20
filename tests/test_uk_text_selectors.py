@@ -6,8 +6,6 @@ migration (B1) that builds typed fragments and serializes them stays
 behaviorally identical.  No parser code is exercised here yet.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.uk_legislation.text_selectors import (
@@ -33,7 +31,6 @@ from lawvm.uk_legislation.text_selectors import (
     selector_from_legacy_original,
     selector_to_legacy_original,
 )
-
 
 class TestSelectorToLegacyOriginal:
     def test_literal(self) -> None:

@@ -23,8 +23,6 @@ unavailable or a line cannot be aligned — never guessed) so Level 2 continues 
 treat them optional. The ``meta.v=1`` version stamp and every other key are
 UNCHANGED — this only fills the reserved slots.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping
 
@@ -102,7 +100,6 @@ _FREEFORM_REASONS = frozenset(
         "handwritten",
     }
 )
-
 
 class MetadataVocabError(ValueError):
     """A namespaced ``attrs`` key is outside the frozen v1/v2 metadata vocabulary."""

@@ -12,8 +12,6 @@ this scanner supplies the language mechanism.  A feature that is acceptable in
 the deterministic semantic cone.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import io
@@ -100,7 +98,6 @@ _TIME_RANDOM_MODULES = frozenset({"locale", "random", "time"})
 _PROJECTION_TOKENS = frozenset(
     {"contract", "export", "parquet", "projection", "schema", "serialization", "sqlite", "storage", "wire"}
 )
-
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FeatureOccurrence:

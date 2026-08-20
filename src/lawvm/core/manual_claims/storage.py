@@ -19,8 +19,6 @@ Design:
   - No silent drops: storage errors are raised, not logged-and-swallowed.
   - AGENTS.md §1.10: no broad try/except in non-test code.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping
@@ -43,13 +41,14 @@ from lawvm.core.manual_claims.primitive import (
     ClaimStatus,
     ManualCompilationClaim,
     Producer,
-    ProfileTag,
     ReviewStatus,
     SourceLocator,
     SourceWitnessType,
     ValidatorStatus,
 )
-
+from lawvm.core.manual_claims.primitive import (
+    _ProfileTagDeprecated as ProfileTag,
+)
 
 MANUAL_CLAIM_STRING_SEQUENCE_RULE_ID = "manual_claims.string_sequence"
 MANUAL_CLAIM_DATE_SHAPE_RULE_ID = "manual_claims.date_shape"

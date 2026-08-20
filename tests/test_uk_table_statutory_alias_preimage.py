@@ -1,7 +1,5 @@
 """Exact source-witnessed statutory aliases for UK table-cell preimages."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -26,7 +24,6 @@ from lawvm.uk_legislation.table_selectors import (
     bind_uk_table_row_selector_source_witness,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 _RULE_ID = "uk_replay_table_cell_statutory_alias_preimage_resolved"

@@ -1,7 +1,5 @@
 """Evidence-only assessment, dry-run, and adjudication carriers."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 
 from .hashing import (
@@ -30,7 +28,6 @@ from .types import (
     ProofCheckStatus,
     _normalize_dependencies,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class AuthorizationAssessment:

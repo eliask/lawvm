@@ -33,8 +33,6 @@ is owned by the section family and never grabbed by the chapter container
 recognizer; the container family declines bare-section shapes itself.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Literal
@@ -141,7 +139,6 @@ if TYPE_CHECKING:
 # reproduce.
 FamilyKind = Literal["section", "insertion", "container", "heading", "move"]
 
-
 @dataclass(frozen=True, slots=True)
 class VerbGroupContext:
     """The intra-/cross-verb-group discourse state the driver threads.
@@ -218,7 +215,7 @@ def _surface_node_span(nodes: Sequence[SurfaceNode]) -> tuple[int, int] | None:
 
 
 def _record_non_profile_continuation(
-    recorder: SourceExpressionPopulationRecorder | None,
+    recorder: "SourceExpressionPopulationRecorder | None",
     detail: str,
     *,
     action: SourceVerb | None = None,
@@ -1786,7 +1783,7 @@ def _try_recognize_target(
     part: str,
     verb: SourceVerb | None = None,
     started_with_citation_span: bool = False,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Try the structural-target families at the cursor, in old-``_target`` order.
 
@@ -1990,7 +1987,7 @@ def _recognize_one_target(
     verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
 ) -> tuple[list[SurfaceNode], FamilyKind]:
     """Recognize a single target (any wired structural family); emit nodes.
 
@@ -2158,7 +2155,7 @@ def _consume_inline_move_tails(
     nodes: list[SurfaceNode],
     last_batch: list[SurfaceNode],
     *,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
     action: SourceVerb | None = None,
 ) -> None:
     """Consume any inline move tails retagging ``last_batch`` (old-parser order).
@@ -2807,7 +2804,7 @@ def _recognize_first_target_or_empty(
     verb: SourceVerb | None = None,
     *,
     started_with_citation_span: bool = False,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Recognize a verb group's first target, or ``None`` for an empty group.
 
@@ -2877,7 +2874,7 @@ def _parse_verb_group(
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     consumed_jolloin_positions: list[int] | None = None,
     consumed_jolloin_contexts: dict[int, tuple[str, str]] | None = None,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
 ) -> ParsedVerbGroup:
     """Parse one verb group: VERB then a separator-joined structural-target list.
 
@@ -4002,7 +3999,7 @@ def _retry_target_after_word_skip(
     verb: SourceVerb | None,
     prior_nodes: Sequence[SurfaceNode],
     *,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
 ) -> tuple[list[SurfaceNode], FamilyKind] | None:
     """Skip a leading inline statute-name WORD run, then re-attempt the target.
 
@@ -4730,7 +4727,7 @@ def parse(
     tokens: list[Token],
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     *,
-    source_expression_recorder: SourceExpressionPopulationRecorder | None = None,
+    source_expression_recorder: "SourceExpressionPopulationRecorder | None" = None,
 ) -> SurfaceClause:
     """Parse a filtered token stream as a pure structural-target clause.
 

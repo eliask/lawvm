@@ -11,8 +11,6 @@ owners do not prove transactional rollback.  Therefore every group assessment
 explicitly reports ``atomic_commit_proved=False``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Literal
@@ -21,7 +19,6 @@ from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.mutation_boundary import TreePath, paths_related, validate_tree_path
 from lawvm.core.operation_account import DeclaredFootprint
 from lawvm.core.operation_closure import ClosedOperation
-
 
 class DependencyIssueCode(StrEnum):
     """Stable residual vocabulary for dependency/accounting failures."""

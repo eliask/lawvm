@@ -29,8 +29,6 @@ bench's own ``_all_pit_score_one_statute`` scorer and ``_show_all_pit_summary`` 
 is new; scoring/attribution are unchanged, so the aggregate a chunked run
 produces equals the single-shot aggregate over the same corpus.
 """
-from __future__ import annotations
-
 import json
 import time
 from dataclasses import dataclass
@@ -42,7 +40,6 @@ from typing import Any
 ALL_PIT_JOURNAL_SCHEMA = "lawvm.all_pit_journal.v1"
 
 _DEFAULT_CHUNK_SIZE = 64
-
 
 # ---------------------------------------------------------------------------
 # Chunk partition (deterministic)

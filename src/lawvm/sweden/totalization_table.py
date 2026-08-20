@@ -1,6 +1,6 @@
 """Sweden's θ totalization table — the strict/REJECT baseline (§2.3).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3. SE is the
+Design reference:  §2.3. SE is the
 **identity/default** totalization: its off-domain policy is "reject with a typed
 code" for essentially every precondition failure — it NEVER recovers (rewrites)
 an op (``sweden/grafter.py`` SEApplyResult docstring: "Recovery … none today").
@@ -23,8 +23,6 @@ The codes are grounded in ``sweden/grafter.py`` (verified line-by-line):
 ``se_replay_skipped_unspecified`` (used here as the strict default).
 """
 
-from __future__ import annotations
-
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.totalization import (
     FailureClass,
@@ -34,7 +32,6 @@ from lawvm.core.totalization import (
 )
 
 __all__ = ["SE_TOTALIZATION_TABLE", "build_se_totalization_table"]
-
 
 def build_se_totalization_table() -> TotalizationTable:
     """Construct SE's strict θ table (§2.3 default = ``Reject``)."""

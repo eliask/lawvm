@@ -19,8 +19,6 @@ after the frontend's local admission step; residuals are blocking and retain a
 bounded source snippet so a failed candidate is never silently widened.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -28,6 +26,7 @@ import re
 from typing import ClassVar
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.core.tree_ops import Path
@@ -36,15 +35,15 @@ from lawvm.estonia.ee_instruction_waist import (
     read_subsection_text_scope_meta,
 )
 
-
 EE_EXACT_SECTION_REPLACE_RULE_ID = "ee_exact_whole_section_replace_payload_elaboration"
 EE_STRUCTURAL_REPLACE_WITNESS_RULE_ID = "ee_structural_replace_from_amending_act"
 
 # This is a single fixed-shape classifier.  It is deliberately not a grammar:
 # the canonical section parser remains in ``estonia.grafter`` and is injected
 # into the elaborator below.  The bound label keeps the source witness narrow.
-_EE_SECTION_MARKER_RE = re.compile(
-    r"^\s*§\s*(?P<label>\d{1,3}(?:[\s_]\d{1,3})*)\s*\.\s*",
+_EE_SECTION_MARKER_RE = compile_classifier_regex(
+    r"^\s*+§\s*+(?P<label>\d{1,3}+(?:[\s_]\d{1,3}+){0,32})\s*+\.\s*+",
+    classifier_id="ee.exact_replace.section_marker_re",
 )
 _EE_TEXT_REWRITE_ATTR_KEYS = frozenset(
     {

@@ -1,10 +1,7 @@
 """Typed chapter-seed skip ownership records for Finland replay."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Iterable
-
 
 @dataclass(frozen=True, slots=True)
 class ChapterSeedSkip:

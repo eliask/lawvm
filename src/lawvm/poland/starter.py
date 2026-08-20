@@ -6,8 +6,6 @@ not yet been classified: it preserves the unit as evidence and emits no
 canonical effect or replay claim.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 
 from jurisdiction_starter.p5_runtime_scaffold import (
@@ -15,7 +13,6 @@ from jurisdiction_starter.p5_runtime_scaffold import (
     StarterP5SourceUnit,
     build_blocked_p5_runtime_scaffold,
 )
-
 
 FRONTEND_ID = "poland"
 

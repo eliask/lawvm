@@ -20,8 +20,6 @@ This file pins three invariants, mirroring ``test_fi_se_tools_regex_perf``:
      fall-through, subsec+item, subsec-only).
 """
 
-from __future__ import annotations
-
 import time
 
 from lawvm.core.ir import LegalAddress, LegalOperation
@@ -31,7 +29,6 @@ from lawvm.finland.scope import (
     _chapter_chunk_mentions_lo,
     _chapter_chunk_mentions_section_label,
 )
-
 
 _CEILING_MS = 100  # generous per-call ceiling (mirrors test_fi_se_tools_regex_perf)
 

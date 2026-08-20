@@ -44,8 +44,6 @@ ResolvedTextAmend                               -> TextAmend(...)
 ResolvedMetaClause                              -> MetaClause(...)
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from dataclasses import replace as _dc_replace
 
@@ -88,7 +86,6 @@ from lawvm.finland.johtolause.surface_resolve import (
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.finland.helpers import canonical_fi_clause_label
-
 
 FI_TEXT_AMEND_UNLOWERABLE_EMPTY_SELECTOR_RULE_ID = "fi.text_amend.unlowerable_empty_selector.v1"
 FI_TEXT_AMEND_UNLOWERABLE_EMPTY_SELECTOR_KIND = "JOHTOLAUSE.TEXT_AMEND_UNLOWERABLE_EMPTY_SELECTOR"

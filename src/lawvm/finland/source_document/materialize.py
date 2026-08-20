@@ -17,14 +17,11 @@ Discipline (AGENTS.md §1.9, §1.10): the apply + diff are pure and testable on 
 provided IR (no corpus needed); an op the structural apply cannot place is a
 typed finding, never a silent no-op.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.source_document.proposal import CandidateOperation, ConditionalBranch
-
 
 @dataclass(frozen=True, slots=True)
 class MaterializedProvision:

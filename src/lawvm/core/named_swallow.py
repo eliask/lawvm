@@ -42,8 +42,6 @@ ladder) and §2.6 (rule-of-three crystallisation). Findings emitted through
 (role="obligation", blocking=True, strict_fail enforcement); the per-site
 ``rule_id`` distinguishes the (currently 10+) migrated call sites.
 """
-from __future__ import annotations
-
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -83,7 +81,6 @@ _PROGRAMMING_BUG_EXCEPTIONS: tuple[type[BaseException], ...] = (
     TypeError,
     AttributeError,
 )
-
 
 T = TypeVar("T")
 

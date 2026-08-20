@@ -50,8 +50,6 @@ A temporal parse over a sentence span carries:
 clause cue spans, the date spans, and the residual spans partitions the sentence
 char range exactly).
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 
@@ -190,7 +188,6 @@ _ROLE_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (ROLE_COMMENCEMENT, _CUE_COMMENCEMENT),
     (ROLE_DELEGATION, _CUE_DELEGATION),
 )
-
 
 @dataclass(frozen=True)
 class Residual:

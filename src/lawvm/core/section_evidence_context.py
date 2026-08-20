@@ -7,8 +7,6 @@ API tier
 --------
 Internal evidence/compiler helper.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 import math
 from typing import Any, TypedDict, cast
@@ -22,7 +20,6 @@ from lawvm.core.evidence_support import (
     has_negligible_blame_drop_on_preexisting_residue,
     section_similarity,
 )
-
 
 class AlternativeReplayMatch(TypedDict, total=False):
     best_replay_section: str

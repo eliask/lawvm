@@ -40,8 +40,6 @@ A cross-statute case is never emitted from this lane.
 §1.11 hot-path regex discipline: patterns compiled at module scope, bounded
 quantifiers, substring guards before the scan.
 """
-from __future__ import annotations
-
 import dataclasses
 import re
 from functools import lru_cache
@@ -136,7 +134,6 @@ _YEAR_CONTEXT_RE = re.compile(
     r"(?:vuo(?:den|delta|nna|tta|sina|silta)|/)\s*$",
     re.IGNORECASE,
 )
-
 
 def _strip_leading_year(surface: str, before: str) -> str:
     """Drop a leading 4-digit YEAR token (+ separator) glued onto a § run.

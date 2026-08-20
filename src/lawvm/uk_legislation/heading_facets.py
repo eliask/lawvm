@@ -3,8 +3,6 @@
 These helpers classify affected-provision strings and extract explicit text
 patch fragments. They do not resolve targets against live state or mutate IR.
 """
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from typing import Any
@@ -19,7 +17,6 @@ from lawvm.uk_legislation.source_context import (
     _unique_source_ancestor_chain_by_tag_text,
 )
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 _HEADING_FACET_TERMS = ("heading", "title", "sidenote")
 _HEADING_FACET_FULL_REPLACEMENT_ACTION_TERMS = ("becomes", "substitute", "insert")

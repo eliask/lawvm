@@ -11,8 +11,6 @@
   the Phase-2 modules.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ctsf import collect_elisions, ctsf_equal, to_ctsf
@@ -32,7 +30,6 @@ from lawvm.core.ctsf_residual_report import (
     residual_set_report,
 )
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
-
 
 def _wf(text: str) -> tuple[SemanticStructureFacet, ...]:
     return (SemanticStructureFacet(kind="wording", text=text),)

@@ -1,7 +1,5 @@
 """CLI adapters for the Japanese frontend."""
 
-from __future__ import annotations
-
 import cProfile
 import hashlib
 import json
@@ -141,7 +139,6 @@ from lawvm.japan.replay_corpus import (
     iter_japan_replay_manifest_file,
     scan_japan_replay_manifest_file,
 )
-
 
 _ACT_46_EXTERNAL_EVIDENCE_LOCATOR = (
     "jp://source/gazette/20211110/g00254/evidence/503AC0000000046.json"

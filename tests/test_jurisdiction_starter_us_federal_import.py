@@ -4,8 +4,6 @@ No network: a synthetic zip is built in-process from committed XML fixtures and
 imported into a tmp farchive. The canonical corpus is never touched.
 """
 
-from __future__ import annotations
-
 import zipfile
 from pathlib import Path
 
@@ -20,7 +18,6 @@ from lawvm.us_federal.sources import (
 )
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "us_federal"
-
 
 def _build_fixture_zip(zip_path: Path, *, include_private: bool, include_junk: bool) -> None:
     """Build a govinfo-shaped PLAW zip (flat members) from committed fixtures."""

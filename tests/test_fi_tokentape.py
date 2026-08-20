@@ -12,8 +12,6 @@ Two gates (Pro r5 §D4):
       (``recognize_exception_condition_cues``, UNCHANGED, the oracle) would
       produce — on synthetic fixtures AND ≥5 real statutes.
 """
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -64,7 +62,6 @@ _SYNTHETIC_TEXTS: tuple[str, ...] = (
     "ei\nkuitenkaan rivinvaihdolla erotettuna.",
     "ei   kuitenkaan   monella   välilyönnillä.",
 )
-
 
 # ---------------------------------------------------------------------------
 # (a) span exactness + totality

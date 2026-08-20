@@ -30,8 +30,6 @@ path" is the production ``_order_uk_effects_for_replay`` / ``conflicts_from_effe
 that now delegate to the shared kernel. Equality of the two on representative +
 real-corpus effects is the cutover proof.
 """
-from __future__ import annotations
-
 from typing import Any, NamedTuple, Sequence
 
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -42,7 +40,6 @@ from lawvm.uk_legislation.ordering import (
 )
 
 _CONFLICT_RULE_ID = "uk_same_moment_cross_act_incompatible_payload_ambiguous"
-
 
 # ── OLD private detection loop (verbatim reconstruction) ─────────────────────
 

@@ -9,8 +9,6 @@ public ``build_ledger`` core; no corpus is run.  We assert:
 * the grounding column renders when a fake grounding dict is injected and is
   absent when not.
 """
-from __future__ import annotations
-
 import json
 
 from lawvm.tools.spec_ledger import (
@@ -24,7 +22,6 @@ from lawvm.tools.spec_ledger_report import (
     render_blind_spot_frontier,
     render_report_markdown,
 )
-
 
 def _div(sid, section, diagnosis, disposition, rule_id, blame=""):
     return DivergenceRow(

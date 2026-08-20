@@ -40,8 +40,6 @@ This is a pure measurement addition: it imports the corpus + replay lazily and
 changes no replay behaviour.
 """
 
-from __future__ import annotations
-
 import json
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -65,7 +63,6 @@ TITLE_FALLBACK_TAG = "extraction_title_fallback"
 
 #: report order for the heuristic lanes.
 HEURISTIC_TAGS: tuple[str, ...] = (JOHTO_FALLBACK_TAG, TITLE_FALLBACK_TAG)
-
 
 @dataclass(frozen=True)
 class HeuristicCensusResult:

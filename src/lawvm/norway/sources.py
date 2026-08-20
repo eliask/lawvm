@@ -10,8 +10,6 @@ LawVM. The helpers here make that migration boring:
   tar directory or a ``.farchive`` DB
 - hydrate a Norway Farchive from the four public Lovdata tarballs
 """
-from __future__ import annotations
-
 import hashlib
 import os
 import re
@@ -45,7 +43,6 @@ ARCHIVE_SPAN_RE = re.compile(r"^lovtidend-avd1-(\d{4})(?:-(\d{4}))?\.tar\.bz2$")
 _NO_CURRENT_LOCATOR_RE = re.compile(r"^no://lov/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/current\.xml$")
 _NO_ORIGINAL_LOCATOR_RE = re.compile(r"^no://lov/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/original\.lti\.xml$")
 _NO_AMENDMENT_LOCATOR_RE = re.compile(r"^no://lovtid/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/amendment\.xml$")
-
 
 # §1.8 typed-receipt reason_code for archive members that declare more bytes
 # than ``$LAWVM_MAX_ARCHIVE_MEMBER_BYTES``. The receipt carries the rejected

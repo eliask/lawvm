@@ -27,8 +27,6 @@ actually fire. If the registry artifact is absent the sweep runs WITHOUT
 registries and the report notes it.
 """
 
-from __future__ import annotations
-
 import collections
 import json
 import os
@@ -36,7 +34,6 @@ import sys
 import traceback
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-
 
 # ---------------------------------------------------------------------------
 # Per-worker corpus + registry state (loaded once per process).

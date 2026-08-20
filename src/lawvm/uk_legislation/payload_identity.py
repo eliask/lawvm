@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from dataclasses import replace as dc_replace
 from typing import Any
@@ -12,7 +10,6 @@ from lawvm.uk_legislation.addressing import _addr_container, _addr_field, _canon
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.target_anchors import _fallback_target_eid
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 UK_WHOLE_SCHEDULE_PAYLOAD_DESCENDANT_EID_SYNTHESIS_RULE_ID = (
     "uk_whole_schedule_payload_descendant_eid_synthesis"

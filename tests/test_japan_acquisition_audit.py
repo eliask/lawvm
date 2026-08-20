@@ -1,7 +1,5 @@
 """Read-only acquisition report/manifest/retry conservation tests."""
 
-from __future__ import annotations
-
 import fnmatch
 import json
 from argparse import Namespace
@@ -19,7 +17,6 @@ from lawvm.japan.acquisition import (
 )
 from lawvm.japan.acquisition_audit import audit_japan_acquisition_run
 from lawvm.japan.models import JPFetchFailure, content_digest
-
 
 class Archive:
     def __init__(self) -> None:

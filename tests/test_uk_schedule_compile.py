@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from dataclasses import replace as dc_replace
 from pathlib import Path
@@ -163,7 +161,6 @@ from lawvm.uk_legislation.uk_amendment_replay import (
 from lawvm.uk_legislation.uk_grafter import parse_uk_statute_ir_bytes
 
 _AVAILABLE_XML_BYTES = b"<Legislation>" + (b"x" * 128) + b"</Legislation>"
-
 
 def _xml_text(element: ET._Element) -> str:
     return "".join(str(part) for part in element.itertext())

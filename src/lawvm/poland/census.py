@@ -7,8 +7,6 @@ safe to replay.  Unknown ``texts[].type`` values therefore remain opaque
 observations instead of being coerced into a guessed role.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from collections import Counter, defaultdict
@@ -26,7 +24,6 @@ from lawvm.poland.eli_api import (
 )
 from lawvm.poland.identifiers import PLPublicationRef
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_CENSUS_SCHEMA = "lawvm.poland.source_census.v1"
 _DETAIL_RE = re.compile(r"^https://api\.sejm\.gov\.pl/eli/acts/(?P<publisher>[A-Z][A-Z0-9_-]*)/(?P<year>[0-9]{4})/(?P<position>[0-9]+)$")

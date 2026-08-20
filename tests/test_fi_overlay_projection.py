@@ -8,8 +8,6 @@ reference link, reference rows carrying ``status``, deterministic ordering, and
 the interlink-shared rendered-span columns (null without a render context, a
 real ``RenderedTextSpan`` with one).
 """
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -21,7 +19,6 @@ from lawvm.finland.legal_surface.overlay_projection import (
     OverlayRenderedSpanContext,
     graph_to_overlay_rows,
 )
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "".join(f"<p>{p}</p>" for p in paragraphs)

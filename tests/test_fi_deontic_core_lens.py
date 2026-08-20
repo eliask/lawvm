@@ -17,8 +17,6 @@ strangle), never replacing it.
   (e) candidate-not-asserted is preserved (no core in sentence -> no edge);
   (f) the production actor_modal_frame lens still runs alongside (not removed).
 """
-from __future__ import annotations
-
 from typing import cast
 
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
@@ -34,7 +32,6 @@ from lawvm.finland.legal_surface.norm_composition import (
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _NORM_KINDS = {EDGE_CONDITION_ATTACHES, EDGE_EXCEPTION_EXCEPTS}
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "\n".join(f"      <p>{p}</p>" for p in paragraphs)

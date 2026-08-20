@@ -8,8 +8,6 @@ Run:
     uv run pytest tests/test_check_consistency.py -v
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -32,7 +30,6 @@ from lawvm.tools.consistency import (
     _section_versions_from_timelines,
     check_one,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

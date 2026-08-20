@@ -13,8 +13,6 @@ currently empty (no UK citation extractor yet), so a flag-on production replay
 emits nothing — but a known-unclassified mention driven explicitly through the
 probe MUST fire, proving the guard is production-reachable.
 """
-from __future__ import annotations
-
 import inspect
 from pathlib import Path
 
@@ -38,7 +36,6 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 _FINDING_KIND = UK_CITATION_GRAPH_TOTALITY_KIND
 _PROBE_ENV_FLAG = "LAWVM_UK_CITATION_GRAPH_TOTALITY_PROBE"
-
 
 def _unclassified_mention() -> ReferenceMention:
     """A BROKEN mention with no companion resolution → the audit fires."""

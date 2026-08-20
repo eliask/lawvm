@@ -9,8 +9,6 @@ residual, never a silent hole.
 
 See the approved plan at ``.claude/plans/calm-kindling-wand.md`` (D0).
 """
-from __future__ import annotations
-
 from datetime import datetime
 from typing import Any
 
@@ -39,7 +37,6 @@ from lawvm.core.source_document import (
 
 _DIGEST = "a" * 64
 _NATIVE = Producer(producer_id="native_pdf", producer_kind="script")
-
 
 def _manifestation(role: str = "statute") -> SourceManifestation:
     return SourceManifestation(

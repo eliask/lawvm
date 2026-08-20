@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.finland.fi_fi_attribution import (
     FI_ALIGNMENT_ORDINAL_RULE_ID,
     FiFiCause,
@@ -9,7 +7,6 @@ from lawvm.finland.fi_fi_attribution import (
 from lawvm.semantic.diff import semantic_diff
 from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
 from lawvm.tools.structural_review import StructuralSectionComparison
-
 
 def _coordinate() -> FiFiStateCoordinate:
     return FiFiStateCoordinate(

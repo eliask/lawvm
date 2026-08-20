@@ -26,8 +26,6 @@ SQLite size: ~116 kB (export_transition_graph baseline)
 Real ratio: ~15.5% (pack / SQLite; <5% threshold NOT met at v0 identity codec)
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -58,7 +56,6 @@ EXPECTED_PACK_ID = "sha256:ca5025a1d92d0ba58308a1d6ec961b2c4126de608dcd4fa6978af
 
 # The mandatory JSONL layers the checker reads.
 _MANDATORY_LAYERS = ("base", "state", "trace", "proof")
-
 
 def _has_farchive() -> bool:
     return FARCHIVE_PATH.exists()

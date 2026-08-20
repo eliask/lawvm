@@ -9,14 +9,11 @@ Usage:
     lawvm sql                            # show available tables
     lawvm sql --data-dir .tmp/my_proj    # custom projection directory
 """
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import sys
 from pathlib import Path
 from typing import Any
-
 
 class SqlQueryFailure(RuntimeError):
     """Bounded diagnostic for a DuckDB operation at the CLI boundary."""

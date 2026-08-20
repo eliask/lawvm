@@ -7,8 +7,6 @@ PDF is a distinct external source artifact, 636 carrying a real ``sha256``
 digest (AVAILABLE) and 362 referenced-only (UNCHECKABLE under KNOW-03).
 """
 
-from __future__ import annotations
-
 from lawvm.core.know_invariants import (
     SOURCE_LOCATOR_DIGEST_CONFLICT,
     SOURCE_WITNESS_UNCHECKABLE_MISSING_DIGEST,
@@ -19,7 +17,6 @@ from lawvm.core.know_invariants import (
 )
 from lawvm.core.observation_registry import FINDING_REGISTRY
 from lawvm.finland.corrigendum_records import load_source_records
-
 
 # --------------------------------------------------------------------------- #
 # Registry wiring                                                             #

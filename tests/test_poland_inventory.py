@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.poland.inventory import (
@@ -7,7 +5,6 @@ from lawvm.poland.inventory import (
     PolandMetadataArtifact,
     inventory_poland_metadata,
 )
-
 
 _FIXTURE = Path("tests/fixtures/poland/eli_detail_2020_1280.json")
 

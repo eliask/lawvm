@@ -31,8 +31,6 @@ the old (versioned, auditable). Payload is JSON: the canonical LawVM ``IRNode``
 (``to_jsonable_dict``) plus a manifest (pipeline, producers, model ids,
 assurance-tier histogram, source provenance).
 """
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -70,7 +68,6 @@ ADJUDICATED_COMPOSE_VERSION = "compose.v1"
 RASTERIZE_DPI = 200
 
 PARSED_RECORD_JSON_SHAPE_RULE_ID = "ingest.parsed_record_json.shape"
-
 
 def parsed_image_locator(source_digest: str, pipeline_id: str, version: str, blob_name: str) -> str:
     """Content-addressed image-blob key: same per-(source,pipeline,version) prefix as the IR.
@@ -263,7 +260,7 @@ def deserialize_defacsimile_ledger(data: bytes) -> "DeFacsimileLedger":
 
     payload = json.loads(data.decode("utf-8"))
 
-    def _ref(d: dict[str, Any]) -> SpanRef:
+    def _ref(d: dict[str, Any]) -> "SpanRef":
         return SpanRef(
             page_num=d["page_num"],
             node_path=_json_int_sequence(d, "node_path", required=True),
@@ -428,11 +425,11 @@ class _TolerantAdjudicator:
 
     def adjudicate(
         self,
-        region: SourceAnchor,
-        candidates: Sequence[ExtractionAssertion],
+        region: "SourceAnchor",
+        candidates: "Sequence[ExtractionAssertion]",
         *,
-        prior: Adjudication | None = None,
-    ) -> Adjudication:
+        prior: "Adjudication | None" = None,
+    ) -> "Adjudication":
         from lawvm.core.source_document.adjudication import Adjudication, AdjudicationMethod
         from lawvm.core.source_document.ir import (
             AssuranceTier,

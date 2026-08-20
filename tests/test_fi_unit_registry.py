@@ -15,7 +15,6 @@ Run:
     uv run python -m pytest tests/test_fi_unit_registry.py -v --override-ini="addopts="
 """
 
-from __future__ import annotations
 from lawvm.core.ir import LegalAddress
 
 import logging
@@ -25,7 +24,6 @@ import pytest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
-
 
 from lawvm.core.canonical_intent import FacetTarget, NodeTarget, Relabel, TextTarget
 from lawvm.core.unit_registry import (

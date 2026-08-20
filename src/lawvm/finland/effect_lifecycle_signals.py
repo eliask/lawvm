@@ -1,7 +1,5 @@
 """Typed Finland effect-lifecycle signals crossing process/replay phases."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 from collections.abc import Iterable
@@ -38,7 +36,6 @@ CrossActCommencementDispositionReason = Literal[
     "target_effect_absent",
     "target_effect_ambiguous",
 ]
-
 
 def _normalized_signal_string(subject: str, value: object) -> str:
     if not isinstance(value, str):

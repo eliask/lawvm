@@ -46,10 +46,6 @@ Honest scope note — what is and is not statically enumerable.
 
 Every other ``"se_…"`` literal maps to exactly one believed-spec hypothesis here.
 """
-from __future__ import annotations
-
-
-# Believed-spec hypothesis per SE witness_rule_id.  Keys are the literal rule-id strings
 # bound to ``se_*`` constants (or passed inline as ``rule_id=`` / ``reason_code=`` /
 # ``kind=``) across ``src/lawvm/sweden/``.  Each value is a falsifiable one-line claim
 # about the law.

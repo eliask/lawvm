@@ -15,8 +15,6 @@ Architecture:
     No structural parse, no op emission.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.token_model import (
     Annotation as TmAnnotation,
@@ -38,7 +36,6 @@ from lawvm.finland.johtolause.scan import (
     annotate_formal_title_suffix,
     _remap_annotation,
 )
-
 
 # ---------------------------------------------------------------------------
 # Token → Lexeme conversion

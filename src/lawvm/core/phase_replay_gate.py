@@ -7,8 +7,6 @@ that a claim is well-formed and reviewed, but they do not by themselves prove
 that a legal-state mutation is safe to execute.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, cast
 from collections.abc import Mapping
@@ -18,7 +16,6 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
-
 
 _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "manual_claim_as_phase_replay_gate",

@@ -35,10 +35,6 @@ Coverage scope (kept honest; see ``tests/test_spec_ledger_uk_catalog.py``):
   ``_UK_DYNAMIC_RULE_ID_PREFIXES`` so the coverage guard can exclude them
   deliberately rather than silently.
 """
-from __future__ import annotations
-
-
-# Dynamically constructed rule-id families that cannot be statically enumerated
 # (prefix + runtime suffix). The guard excludes any discovered id matching a
 # prefix here from the coverage requirement, and asserts the prefix is real.
 _UK_DYNAMIC_RULE_ID_PREFIXES: tuple[str, ...] = (
@@ -51,7 +47,6 @@ _UK_DYNAMIC_RULE_ID_PREFIXES: tuple[str, ...] = (
 _UK_DYNAMIC_RULE_ID_SUFFIXES: tuple[str, ...] = (
     "_unresolved",
 )
-
 
 _UK_RULE_SPECS: dict[str, str] = {
     "uk_fixed_term_expiry.explicit_date_v1":

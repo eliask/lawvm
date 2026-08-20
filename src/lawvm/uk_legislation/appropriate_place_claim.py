@@ -68,8 +68,6 @@ The owned CONTAINER is one of three shapes (``container_kind``):
   over-applying. The container kind is owned, not inferred from the live IR.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections.abc import Mapping
@@ -205,7 +203,6 @@ _SOURCE_NAMED_ANCHOR_RE = re.compile(
     r"[\"“]?[0-9A-Za-z]",
     re.I,
 )
-
 
 def _looks_like_appropriate_place_source(text: str) -> bool:
     """True when *text* is a real appropriate-place insert in either shape.

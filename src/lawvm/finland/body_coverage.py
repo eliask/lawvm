@@ -17,8 +17,6 @@ to synthesise supplemental ops and ``CoverageReport.obligations`` to surface
 pathologies.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 import lxml.etree as etree
@@ -42,7 +40,6 @@ from lawvm.finland.helpers import (
     canonical_structural_label,
 )
 from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
-
 
 @dataclass(frozen=True)
 class CoverageClaimPartition(PartitionResult[CoverageClaim]):

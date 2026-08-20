@@ -1,7 +1,5 @@
 """D9 first-transition capture proof-boundary tests."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.fi_fi_attribution import (
@@ -9,7 +7,6 @@ from lawvm.finland.fi_fi_attribution import (
     FI_FIRST_DIVERGENT_TRANSITION_RULE_ID,
     FiFiFirstTransitionCapture,
 )
-
 
 def _capture(
     *,

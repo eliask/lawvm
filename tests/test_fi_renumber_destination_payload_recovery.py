@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -21,7 +19,6 @@ from lawvm.finland.source_pathology import (
     FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT_CODE,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
-
 
 def _content(text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.CONTENT, text=text)

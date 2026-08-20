@@ -1,7 +1,5 @@
 """Single-target lowering orchestration for UK effect rows."""
 
-from __future__ import annotations
-
 from lxml import etree as ET
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
@@ -108,7 +106,6 @@ from lawvm.uk_legislation.xml_helpers import _tag, _text_content
 _MIXED_BODY_HEADING_SPLIT_RULE_ID = (
     "uk_effect_mixed_body_heading_substitution_split_text_patch"
 )
-
 
 class _SingleLoweringResult(Protocol):
     handled: bool

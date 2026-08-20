@@ -9,8 +9,6 @@ through the production ``check`` path (guard-liveness, memory
 ``feedback_witness_must_reach_production_consumer``).
 """
 
-from __future__ import annotations
-
 import copy
 import dataclasses
 from collections.abc import Mapping
@@ -67,7 +65,6 @@ _KNOWN_SCHEMAS = frozenset(
         "lawvm.residual.v1",
     }
 )
-
 
 def _content_leaf(text: str) -> dict[str, JsonValue]:
     """A PURE text-only content leaf (body = {schema, text, content_leaf_hash}).

@@ -1,6 +1,4 @@
 """Tests for the Finland SourceSurfaceBundle builder (Pro r5 Phase 1)."""
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -37,7 +35,6 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 def test_decode_body_text_joins_paragraphs() -> None:
     text = decode_body_text(_XML)

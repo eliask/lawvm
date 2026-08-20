@@ -14,8 +14,6 @@ Usage:
     lawvm explain <statute_id> --section "63 §"      # single section
     lawvm explain <statute_id> --threshold 0.95      # only below 95%
 """
-from __future__ import annotations
-
 import contextlib
 import difflib
 import io
@@ -83,7 +81,6 @@ from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 PRE_BLAME_IMPROVEMENT_EPS = 0.01
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
 _SEQUENCE_MATCHER_SNIPPET_CHAR_BUDGET = 20_000
-
 
 def _blame_title_snippet(blame_op: dict[str, Any], limit: int = 50) -> str:
     title = blame_op.get("source_title")
@@ -769,7 +766,7 @@ def _explain_sync(
     mode: Literal["official_consolidation", "legal_pit"],
     oracle_selector: ConsolidatedArtifactSelector | None = None,
     show_compile_summary: bool = False,
-    strict_profile: "StrictProfile" | None = None,
+    strict_profile: StrictProfile | None = None,
     show_facade: bool = False,
 ) -> None:
     compiled_ops: list[dict[str, Any]] = []

@@ -14,8 +14,6 @@ All other (action, state) pairs are INVALID (represented as state -1).
 
 Proves six properties (P5-P10) about the state machine.
 """
-from __future__ import annotations
-
 from z3 import (
     And,
     If,
@@ -40,7 +38,6 @@ REENACT = 3
 # All valid states and actions
 ALL_STATES = [ABSENT, SUBSTANTIVE, TOMBSTONE]
 ALL_ACTIONS = [INSERT, REPLACE, REPEAL, REENACT]
-
 
 def _transition(state: int, action: int) -> int:
     """Python-level transition function matching VALID_TRANSITIONS."""

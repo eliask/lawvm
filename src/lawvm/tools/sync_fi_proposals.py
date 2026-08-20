@@ -17,11 +17,8 @@ Usage:
 
 Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags.
 """
-from __future__ import annotations
-
 import sys
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Core composition function

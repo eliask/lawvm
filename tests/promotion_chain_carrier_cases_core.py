@@ -1,7 +1,5 @@
 """Positive/hash tests for content-addressed promotion-chain carriers."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -51,7 +49,6 @@ from lawvm.substrate.source import (
 
 def _hash(label: str) -> str:
     return canonical_json_hash({"fixture": label})
-
 
 _FIRST_LINK_FINGERPRINT = "sha256:" + "11" * 32
 

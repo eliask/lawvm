@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import os
 import subprocess
@@ -18,7 +16,6 @@ from lawvm.korea.acquisition import (
     _locator,
     sync_korea_corpus,
 )
-
 
 @dataclass
 class _MemoryArchive:

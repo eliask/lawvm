@@ -11,8 +11,6 @@ Proves the opt-in gating through ``UKReplayPipeline.compile_ops_for_statute``:
 The effects/archive surfaces are monkeypatched so the test is deterministic and
 does not depend on a specific corpus statute carrying this rare shape.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -31,7 +29,6 @@ _SNIPPET = (
 )
 _STATUTE = "ukpga/2020/1"
 _EFFECT_ID = "e-77"
-
 
 def _conditional_repeal_effect() -> UKEffectRecord:
     return UKEffectRecord(

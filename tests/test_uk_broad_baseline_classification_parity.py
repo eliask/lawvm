@@ -17,11 +17,8 @@ the ``summarize_results`` production wire are landed here. The audit remains
 evidence/reporting output and never grants replay authority.
 """
 
-from __future__ import annotations
-
 import scripts.uk_broad_baseline as bb
 from lawvm.core.observation_registry import FINDING_REGISTRY
-
 
 # --------------------------------------------------------------------------- #
 # Firing case — the load-bearing §2.9 test (one EID in >=2 classes).          #

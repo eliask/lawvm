@@ -74,9 +74,6 @@ documented exclusions (``NZ_NON_RULE_LITERALS``):
 literals with a ``:`` are excluded by the discovery's ``:``-fragment filter, not
 enumerated here.)
 """
-from __future__ import annotations
-
-# Per AGENTS §2.5 (one source per family, typed residue): the production NZ
 # spec-ledger adapter (`lawvm.new_zealand.spec_ledger_adapter.NZRuleCatalogEntry`)
 # owns its richer ``NZ_RULE_CATALOG`` of 16 dry-oracle rule_ids with a paired
 # *confidence tier*. This catalog imports those beliefs verbatim as the single
@@ -85,7 +82,6 @@ from __future__ import annotations
 # pipeline does not consume. A parity test pins that the two catalogs MUST agree
 # on overlap (prose verbatim) — no second authors' voice may silently drift.
 from lawvm.new_zealand.spec_ledger_adapter import NZ_RULE_SPECS as _ADAPTER_RULE_SPECS
-
 
 # ``nz_*`` literals in the scoping files that are deliberately NOT believed-spec
 # witness rule ids (see the module docstring). The coverage test excludes these from

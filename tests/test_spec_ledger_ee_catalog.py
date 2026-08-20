@@ -13,8 +13,6 @@ Discovery is by AST over the estonia frontend, so it tracks the code rather than
 maintained list. Two ``"ee_…"`` literals are documented non-rule exclusions (an archive
 filename and the dynamic ``ee_snap_`` op-id prefix); see the catalog module docstring.
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -49,7 +47,6 @@ _NON_RULE_LITERALS = frozenset(
         "ee_amending_act:",          # dynamic proof-carrier authorization id prefix
     }
 )
-
 
 def _is_rule_literal(value: str) -> bool:
     """An ``ee_*`` string literal that is a rule id (not a filename / dynamic op-id)."""

@@ -17,8 +17,6 @@ class — once the ``mutable_ir`` shadow was deleted there is no class to detect
 so the leak-detection guard no longer adds coverage. The structural
 ``IRNode``-type and frozen-field assertions below remain load-bearing.
 """
-from __future__ import annotations
-
 import dataclasses
 
 import pytest
@@ -26,7 +24,6 @@ import pytest
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.uk_grafter import parse_uk_statute_ir_bytes
-
 
 _XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"

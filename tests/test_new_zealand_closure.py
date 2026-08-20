@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from lawvm.tools.cli import _build_parser
-
 
 def test_nz_corpus_closure_cli_parse_seed_defaults() -> None:
     parser = _build_parser()

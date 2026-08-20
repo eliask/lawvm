@@ -23,8 +23,6 @@ Design (per the rewrite contract):
     furthest-reach expectation so the caller can report the best error.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import TypeVar, cast
 from collections.abc import Callable, Sequence
@@ -33,7 +31,6 @@ from lawvm.finland.johtolause.lexicon import Token
 
 T = TypeVar("T")
 U = TypeVar("U")
-
 
 # ---------------------------------------------------------------------------
 # Span — a half-open token-index range, the unit of provenance.

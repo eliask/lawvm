@@ -7,13 +7,10 @@ boolean or a payload hash.  It compares the complete six-plane envelope and
 never treats a matching value plane as sufficient.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
 from lawvm.core.stage_artifact_store import StageArtifact
-
 
 ComparisonField = Literal[
     "identity",

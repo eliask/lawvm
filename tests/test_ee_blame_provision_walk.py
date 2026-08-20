@@ -5,12 +5,9 @@
 ``Enum``, so that membership test was always False and the walker returned no
 provisions at all — the EE blame report listed nothing.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.ee_blame import EEBlameFailure, _record_ee_blame_failure, _walk_provisions
-
 
 def test_walk_provisions_collects_labelled_provisions() -> None:
     tree = IRNode(

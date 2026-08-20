@@ -1,6 +1,4 @@
 """Structured provenance-note keys and decoders for UK replay ops."""
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from typing import Any, cast
@@ -10,7 +8,6 @@ from lawvm.core.semantic_types import (
     FacetKind,
     structural_action_from_str,
 )
-
 
 NOTE_FRAGMENT_SUB = "fragment_substitution:"
 NOTE_EFFECT_TYPE = "uk_effect_type:"

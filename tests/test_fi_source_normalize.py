@@ -13,8 +13,6 @@ Verifies that normalize_source_ir:
   7. Handles nested pathologies by returning one fact per corrected node.
 """
 
-from __future__ import annotations
-
 import lxml.etree as etree
 
 from lawvm.core.ir import IRNode
@@ -61,7 +59,6 @@ from lawvm.finland.source_normalization_kinds import (
     FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
     TRAILING_CHAPTER_REPARENT,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

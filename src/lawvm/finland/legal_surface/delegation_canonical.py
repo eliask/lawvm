@@ -69,8 +69,6 @@ is empowered to issue WHAT subordinate instrument, with which binding strength,
 as a syntactic surface relation — never a legal conclusion (no "valid
 delegation", no "power", no "discretion", no "ultra vires").
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 
@@ -185,7 +183,6 @@ _INSTRUMENT_NOUNS: frozenset[str] = frozenset(
         "päätös",
     }
 )
-
 
 def _instrument_kind_for_surface(surface: str) -> str | None:
     low = surface.lower()

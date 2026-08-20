@@ -14,8 +14,6 @@ Those conversions need their own named owner and remain outside this bounded
 qualification lane.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, Literal
@@ -56,7 +54,6 @@ __all__ = [
     "qualify_fi_operation_account_occurrence",
     "qualify_fi_operation_accounts",
 ]
-
 
 FI_OPERATION_ACCOUNT_QUALIFICATION_SCHEMA: Final[str] = (
     "lawvm.finland.operation_account_qualification.internal.v0"

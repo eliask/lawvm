@@ -14,8 +14,6 @@ it never treats a structural IR hash as a legal-state root; and it never
 grants replay or publication authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, Any
@@ -36,7 +34,6 @@ from lawvm.core.cnf_selected_state_qualification import (
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 CNF_REPLAY_DOSSIER_SCHEMA: Final[str] = (
     "lawvm.cnf.replay_dossier.internal.v0"

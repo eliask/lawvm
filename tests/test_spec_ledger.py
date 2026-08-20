@@ -4,8 +4,6 @@ The aggregation/ranking core is exercised with synthetic ``StatuteLedgerInput``s
 (no corpus needed). The Finland adapter's diagnosis->disposition map is checked
 directly. The corpus-backed FI path is intentionally not exercised here.
 """
-from __future__ import annotations
-
 from lawvm.finland.spec_ledger_adapter import _FI_DIAGNOSIS_DISPOSITION
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
@@ -13,7 +11,6 @@ from lawvm.tools.spec_ledger import (
     build_ledger,
     render_markdown,
 )
-
 
 def _div(sid, section, diagnosis, disposition, rule_id, blame=""):
     return DivergenceRow(

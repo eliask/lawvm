@@ -53,8 +53,6 @@ structural segment via the temporal family's OWN construction parse. It
 re-implements no grammar, makes no activation/expiry decision, and authorises no
 replay.
 """
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -125,7 +123,6 @@ FOREST_ONLY_TEMPORAL_ROLES: tuple[str, ...] = (
     "application",  # Tätä lakia sovelletaan … (transition)
     "delegation",  # antaa tarkempia säännöksiä
 )
-
 
 @dataclass(frozen=True, slots=True)
 class ProjectedTemporal:

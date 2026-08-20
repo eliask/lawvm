@@ -28,7 +28,6 @@ Design:
       span sentinel token?"), eliminating ALL skip sites
 """
 
-from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -37,7 +36,6 @@ from lawvm.finland.johtolause.lexicon import Token
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.surface_model import SurfaceTargetVersionBinding
-
 
 # ---------------------------------------------------------------------------
 # Span and Annotation
@@ -453,7 +451,7 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
         return TargetVersionLanguage.UNSPECIFIED
 
     n = len(tokens)
-    results: list[SurfaceTargetVersionBinding] = []
+    results: "list[SurfaceTargetVersionBinding]" = []
     i = 0
     while i < n:
         if tokens[i].cat != "PROV":

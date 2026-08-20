@@ -14,8 +14,6 @@ This module has NO imports from grafter.py.  It depends only on:
 grafter.py re-exports every public symbol from here for backward compatibility.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
@@ -126,7 +124,6 @@ _INSERT_ITEM_FALLBACK_RE = re.compile(
     r"|(?:\blakiin\s+uusi\b)|\bseuraavasti\b|$)",
     flags=re.I,
 )
-
 
 @dataclass(frozen=True)
 class FallbackParseResult:

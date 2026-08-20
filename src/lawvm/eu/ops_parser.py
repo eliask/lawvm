@@ -5,8 +5,6 @@ minimal compatibility parser so the EU replay scaffolding remains importable
 until the EU frontend is rebuilt properly.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 
@@ -71,7 +69,6 @@ _TARGET_RE = compile_classifier_regex(
     re.I,
     classifier_id="eu.ops_parser.target_re",
 )
-
 
 @dataclass
 class EUOpsParserDiagnostic:

@@ -10,8 +10,6 @@ asserts:
   * the authority firewall holds (every node surface_only / not effect_execution_authorization),
   * no cross-lens edges were emitted (Phase 6 = nodes only).
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_assembler import assemble_surface_graph
 from lawvm.core.legal_surface_graph import NODE_STATUSES, SourceUnitRef
 from lawvm.core.legal_surface_lens import SurfaceAnalysisContext
@@ -36,7 +34,6 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 def _build_graph():
     bundle = build_surface_bundle(_XML, "999/2026", surface_time="2026-01-01")

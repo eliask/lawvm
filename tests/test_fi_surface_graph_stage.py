@@ -13,8 +13,6 @@ DERIVED FROM the typed ``unowned_violation`` residual — strip the residual and
 the broken-ref signal disappears (the consumer is NOT re-scanning bare per-node
 status strings).
 """
-from __future__ import annotations
-
 from typing import Any
 
 import pytest
@@ -63,7 +61,6 @@ _CLEAN_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 """.encode("utf-8")
 
 _CLEAN_ID = "200/2025"
-
 
 # ---------------------------------------------------------------------------
 # (a) staged producer shape + value 0-delta + partition holds

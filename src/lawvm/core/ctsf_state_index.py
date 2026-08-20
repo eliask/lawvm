@@ -34,8 +34,6 @@ pair means the two documents index different legal states, not that either is
 wrong.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal, cast
 from collections.abc import Callable
@@ -44,7 +42,6 @@ from lawvm.contracts import WireValue
 from lawvm.core.agreement_residual import AgreementResidual, AgreementResidualFamily
 
 STATE_INDEX_VERSION = "v0"
-
 
 # ---------------------------------------------------------------------------
 # The typed STATE_INDEX residual taxonomy (pro_on_fable_notes §4 "Phase 4").

@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from lawvm.uk_legislation.si_source_semantics import (
     is_uk_si_document_id,
     scan_si_source_semantics_bytes,
 )
 from scripts.uk_si_semantics_scan import _owner_phase_counts
-
 
 def _records(xml: str):
     return scan_si_source_semantics_bytes("uksi/2022/34", xml.encode(), source_path="source.xml")

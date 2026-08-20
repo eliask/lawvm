@@ -30,8 +30,6 @@ as a re-derivable ``"agreement_residuals"`` list, so a projection view is
 re-consiliable from a committed dossier (§2.10 projection-plane rule).
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Mapping
 from typing import Any, cast
@@ -40,7 +38,6 @@ from lawvm.core.agreement_residual import AgreementResidual
 
 _SE_JURISDICTION = "se"
 _SE_AGREEMENT_SURFACE = "se_official_replay"
-
 
 # The closed world of SE replay-row ``classification`` strings emitted by
 # ``check_se_official_replay``. Each maps to exactly one

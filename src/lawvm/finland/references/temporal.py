@@ -32,8 +32,6 @@ bounded quantifiers; the public entry point does a cheap substring pre-guard
 before running any matcher. The Finnish month-name table is a small closed list
 (``tammikuuta`` .. ``joulukuuta``) enumerated explicitly.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -49,7 +47,6 @@ from lawvm.finland.fi_dates import FI_MONTH_PARTITIVE_TO_NUMBER as _MONTHS_PARTI
 # ---------------------------------------------------------------------------
 # Enums
 # ---------------------------------------------------------------------------
-
 
 class TemporalKind(Enum):
     """What temporal surface construct was recognised."""

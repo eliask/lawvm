@@ -28,8 +28,6 @@ Output directory:
     timelines/       (only with --with-timelines)
         YEAR_NUM.json  per-statute provision timelines
 """
-from __future__ import annotations
-
 import asyncio
 import csv
 import dataclasses
@@ -52,7 +50,6 @@ if TYPE_CHECKING:
 
 _SCHEMA_VERSION = "11.0"
 _BATCH_SIZE = 500   # statutes per asyncio.gather() call (replay/timelines path only)
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class BuildWorkerFailure:

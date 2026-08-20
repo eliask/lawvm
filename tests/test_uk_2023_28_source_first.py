@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -10,7 +8,6 @@ from lawvm.tools.uk_replay_regime import UKReplayRegime
 from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 def _walk(node: IRNode):
     yield node

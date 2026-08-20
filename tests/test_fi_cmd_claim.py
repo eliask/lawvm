@@ -5,12 +5,9 @@ Covers:
   - test_cli_self_authorization_impossible
   - test_claim_show_renders_graph_sections
 """
-from __future__ import annotations
-
 import importlib
 import json
 from pathlib import Path
-
 
 importlib.import_module("lawvm.finland.claim_kinds")
 

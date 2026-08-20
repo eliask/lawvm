@@ -27,15 +27,12 @@ the aggregation core (:func:`aggregate_replay_adjudication_report`) is a pure
 function over already-parsed payload dicts so it can be unit-tested
 synthetically without the archive.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import subprocess
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
-
 
 _REPORT_KIND = "uk_replay_adjudication_aggregation"
 _REPORT_SCHEMA = "lawvm.uk_replay_adjudication_aggregation.v1"

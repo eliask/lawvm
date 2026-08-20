@@ -35,8 +35,6 @@ PUBLIC SURFACE (small, deliberate)
 Each probe module instantiates a :class:`ProbeSpec` at module scope once
 + calls the helpers, dropping the per-module boilerplate.
 """
-from __future__ import annotations
-
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -45,7 +43,6 @@ from collections.abc import Mapping
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 # Standard owner phase for env-gated observation-only probes wired at the
 # ``uk_amendment_replay.apply_ops`` fold-exit. Hard-coded so a future

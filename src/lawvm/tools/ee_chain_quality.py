@@ -1,6 +1,4 @@
 """lawvm ee-chain-quality — consecutive Estonia redaction-pair replay quality."""
-from __future__ import annotations
-
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -9,7 +7,6 @@ if TYPE_CHECKING:
 
 from lawvm.estonia.fetch import fetch_redactions_feed, open_rt_archive
 from lawvm.estonia.replay import replay_ee_to_pit
-
 
 def run_chain(grupi_id: str, label: str, archive) -> dict[str, int]:
     """Run replay quality over consecutive redaction pairs in one EE group."""

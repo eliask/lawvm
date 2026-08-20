@@ -4,8 +4,6 @@ Exercises the PURE checks (DUPLICATE_TARGET, TARGET_STATUTE_UNKNOWN) end to end
 and pins the honest-gap contract: the existence / drift checks are reported as
 ``unchecked`` markers, never as a clean pass.
 """
-from __future__ import annotations
-
 from lawvm.core.source_document import (
     AssuranceTier,
     CandidateOperation,
@@ -21,7 +19,6 @@ from lawvm.finland.source_document.branch_conflicts import (
 )
 
 _DIGEST = "sha256:" + "0" * 64
-
 
 def _op(
     statute_id: str,

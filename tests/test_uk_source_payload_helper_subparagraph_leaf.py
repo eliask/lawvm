@@ -15,11 +15,8 @@ the body path actually names a subparagraph-level target.  This matches the
 (``s. 158(a)(vi)`` — i.e. ``section/paragraph/subparagraph``), and stops
 the misclassification of ``paragraph:a`` as a ``subsection:a`` payload.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.source_payload_helpers import infer_source_payload_from_target
-
 
 def _target(path: tuple[tuple[str, str], ...]) -> LegalAddress:
     return LegalAddress(path=path, special=None)

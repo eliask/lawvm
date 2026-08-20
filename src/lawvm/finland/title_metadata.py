@@ -8,8 +8,6 @@ expression and records an explicit fallback status when that source artifact
 is absent or malformed.
 """
 
-from __future__ import annotations
-
 import sqlite3
 from typing import Protocol, runtime_checkable
 
@@ -26,7 +24,6 @@ from lawvm.finland.language import (
 from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.archive_store import statute_url
 from lawvm.tools.transition_graph_profile import ExportTitleMetadata
-
 
 @runtime_checkable
 class _ExpressionSourceReader(Protocol):

@@ -40,8 +40,6 @@ Witness ``rule_id`` emitted here (the closed set for this family):
 ``fi.jolloin_renumber``.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.surface_model import (
     SurfaceNode,
@@ -56,7 +54,6 @@ from lawvm.finland.johtolause.surface_model import (
 
 # Per-consumed-position anchor context: (context_section, context_chapter).
 JolloinContext = tuple[str, str]
-
 
 def _surface_target_kind_for_pair_kind(pair_kind: str) -> TargetKind:
     """Map the pair-kind code from scan annotations to a surface TargetKind.

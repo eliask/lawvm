@@ -10,8 +10,6 @@ replay path.  Failure classes (no PDF url, blob absent, image-only scan) must be
 attributed via ``pdf_status``, never silently proceeding on an empty base.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Optional
 
@@ -22,7 +20,6 @@ from lawvm.uk_legislation.enacted_base_loader import (
     xml_base_is_empty,
 )
 from lawvm.uk_legislation.pdf_layout_uk import BodyLine, MarginalNote, UKPdfLayout
-
 
 # A real Act's enacted CLML: a genuine <Body> with two sections.
 _REAL_XML = b"""<?xml version="1.0"?>

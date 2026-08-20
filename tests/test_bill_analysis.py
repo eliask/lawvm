@@ -5,8 +5,6 @@ NO corpus dependency. The pure build_* / render_* functions are exercised
 directly, plus a golden render + json snapshot of the assembled report.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.legal_surface_graph import (
@@ -22,7 +20,6 @@ from lawvm.finland.legal_surface.graph_build import (
     _surface_graph_stage_account,
 )
 from lawvm.tools import bill_analysis as ba
-
 
 def _stage(graph: LegalSurfaceGraph) -> StageResult[LegalSurfaceGraph]:
     """Wrap a synthetic graph in the real surface StageResult account.

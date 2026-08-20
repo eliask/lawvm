@@ -1,6 +1,4 @@
 """Context extraction for Finnish uncovered-body recovery."""
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Iterable
 
@@ -20,7 +18,6 @@ from lawvm.finland.uncovered_recovery_state import (
     UncoveredSectionKey,
     uncovered_section_key,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class UncoveredRecoveryContext:

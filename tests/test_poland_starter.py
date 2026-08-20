@@ -1,8 +1,5 @@
-from __future__ import annotations
-
 from jurisdiction_starter.p5_runtime_scaffold import StarterP5SourceUnit
 from lawvm.poland.starter import FRONTEND_ID, build_blocked_clause_surface
-
 
 def test_poland_clause_surface_stays_blocked_and_non_claiming() -> None:
     artifact = build_blocked_clause_surface(

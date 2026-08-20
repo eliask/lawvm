@@ -7,8 +7,6 @@ Covers:
     via the text lane when the toggle is ON;
   * the per-family census classification (neutral statuses).
 """
-from __future__ import annotations
-
 import os
 
 from lawvm.finland.references.annotation_independence_census import (
@@ -45,7 +43,6 @@ _WITNESS_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 def _mention_keyset(mentions) -> set[tuple]:
     """A comparable identity per mention (lane-agnostic, order-agnostic)."""

@@ -1,12 +1,9 @@
 """UK replay text normalization and selector checks."""
-from __future__ import annotations
-
 import re
 from typing import Any
 
 from lawvm.core.ir import IRNode
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 def _normalize_text_for_grounding(text: str) -> str:
     """Normalize text for grounding similarity checks."""

@@ -8,8 +8,6 @@ fixture to replay authority: a verified fixture is evidence for a later
 claim/admission profile, not an operation permit.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
@@ -33,7 +31,6 @@ from lawvm.switzerland.sources import (
     CHTransitionBundle,
     CHTransitionKey,
 )
-
 
 class CHFixtureManifestError(ValueError):
     """A tracked fixture or its acquired projection is malformed."""

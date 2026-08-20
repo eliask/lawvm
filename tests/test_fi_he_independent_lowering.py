@@ -6,8 +6,6 @@ promotes a matched op to a two-independent-paths ``ReferenceExact`` ONLY when bo
 dual application agrees. Most cases are hermetic scripted AKN; one corpus-gated regression pins
 the real chapter-nested structure that motivated behaviour version b3.
 """
-from __future__ import annotations
-
 import gzip
 import time
 from dataclasses import replace
@@ -37,7 +35,6 @@ _SEC = "§"
 _SRC_PARSER = "lawvm.finland.he_branch_parser._parse_one_clause@b1"  # a distinct (shared) id
 _HE_ARCHIVE = Path("data/fi_government_proposal.farchive")
 _REAL_RESIDUAL_FIXTURES = Path(__file__).parent / "fixtures" / "he_candidate_frontier_sources"
-
 
 def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:
     """Build a modern HE main.xml (bills/bill/enactingClause[+statuteProvisionsWrapper])."""

@@ -1,7 +1,5 @@
 """Tests for the opt-in carriage of the fixed Finland source account."""
 
-from __future__ import annotations
-
 import copy
 from dataclasses import FrozenInstanceError, fields, replace
 import hashlib
@@ -52,7 +50,6 @@ from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionPopulationRequest,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
-
 
 def _request() -> FinlandSourceFormulaOccurrenceRequest:
     return FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()

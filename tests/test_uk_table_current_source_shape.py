@@ -6,8 +6,6 @@ direct ``P2para`` siblings are admitted only as a complete typed list, while a
 mixed/flat payload remains a residual.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -39,7 +37,6 @@ from lawvm.uk_legislation.provenance_notes import NOTE_TABLE_ROW_INSERT_SELECTOR
 from lawvm.uk_legislation.table_selectors import (
     UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID,
 )
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"

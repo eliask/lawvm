@@ -14,8 +14,6 @@ onto its surface in the SAME ``xml_bytes``), so the resolver's "binding precedes
 use" ordering admits the resolution and the graph carries a ``refers_to`` edge to
 the bound act entity.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_assembler import assemble_surface_graph
 from lawvm.core.legal_surface_graph import SourceUnitRef
 from lawvm.core.legal_surface_lens import SurfaceAnalysisContext
@@ -38,7 +36,6 @@ _XML = (
 ).encode("utf-8")
 
 _STATUTE_ID = "2099/1"
-
 
 class _MissingRegistry:
     """A statute-name registry that resolves NOTHING.

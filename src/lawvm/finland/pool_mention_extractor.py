@@ -33,8 +33,6 @@ Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
 Source: Finlex Akoma Ntoso consolidated XML.
 Registry: lawvm.finland.canonical_budget_line_registry.REGISTRY.
 """
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -168,7 +166,6 @@ _YEAR_REF_RE = re.compile(
     r"\b(?:vuoden|vuonna|vuosina|v\.\s*)\s*\d{4}\b",
     re.IGNORECASE,
 )
-
 
 def _parse_numeric(value_str: str) -> float | None:
     """Parse a Finnish-locale numeric string ('7,5') to float.

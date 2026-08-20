@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from lawvm.finland import finlex_api
-
 
 def test_store_consolidated_xml_uses_embedded_identity_only():
     class DummyArchive:

@@ -29,8 +29,6 @@ Farchive connection — Farchive is SQLite ``check_same_thread`` thread-affine);
 pdfium page iteration stays serial within a document. A PDF that cannot be read
 is a TYPED ``unreadable`` record, never a crash and never a silently dropped doc.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import threading
@@ -76,7 +74,6 @@ STRATUM_UNREADABLE = "unreadable"
 # The vision-fidelity HARD CASE set: strata where §8/§9 re-read / region
 # decomposition actually fire (some or all pages are text-poor).
 HARD_CASE_STRATA = (STRATUM_SCANNED, STRATUM_MIXED)
-
 
 def iter_finlex_pdf_locators(finlex_path: str = _FINLEX_DEFAULT) -> Iterator[str]:
     """Yield the in-scope ``finlex://`` PDF locators (sorted, deterministic).

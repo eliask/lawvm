@@ -1,7 +1,5 @@
 """Diagnostic witnesses for UK prospective-effect commencement resolution."""
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -15,7 +13,6 @@ from lawvm.uk_legislation.affecting_act_commencement import (
 )
 from lawvm.uk_legislation.effects import UKEffectRecord, load_effects_for_statute_from_archive
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
-
 
 class UKProspectiveCommencementStatus(StrEnum):
     """Closed PIT resolution status for a prospective-only structural effect.

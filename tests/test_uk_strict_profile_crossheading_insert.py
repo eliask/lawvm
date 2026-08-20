@@ -18,15 +18,12 @@ tests (``test_uk_effect_savings_references.py`` /
 ``test_uk_devolved_whole_act_repeal_extent.py``). Grounding-neutral by
 construction (test-only; drives the already-wired reject function directly).
 """
-from __future__ import annotations
-
 import lawvm.uk_legislation.effect_target_prelude as effect_target_prelude
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.strict_profile import UK_INGESTION_V1, UkStrictProfile
 
 _LIFT_RULE_ID = "uk_strict_profile_lifted_crossheading_insert"
 _BLOCK_RULE_ID = "uk_effect_crossheading_insert_rejected"
-
 
 def _crossheading_insert_effect() -> UKEffectRecord:
     return UKEffectRecord(

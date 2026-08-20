@@ -6,8 +6,6 @@ span->clause / span->sentence query including the boundary-spanning AMBIGUOUS
 case. Also asserts the shared clause-boundary authority the H6 recognizer now
 consumes is byte-identical to its pre-lift private behaviour.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.legal_surface_tokens import (
@@ -23,7 +21,6 @@ from lawvm.finland.legal_surface.clause_segment import (
     sentence_terminator_between,
 )
 from lawvm.finland.legal_surface.tokenize import build_token_tape
-
 
 def _terminator_between(text: str, lo: int, hi: int) -> bool:
     return sentence_terminator_between(

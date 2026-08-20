@@ -15,8 +15,6 @@ and not an executable operation.  A missing expression is a typed failure;
 there is no implicit language fallback.
 """
 
-from __future__ import annotations
-
 import copy
 import hashlib
 from dataclasses import dataclass
@@ -43,7 +41,6 @@ from lawvm.finland.metadata import get_johtolause_from_tree
 from lawvm.finland.structural_source import normalize_finlex_part_cross_heading_text
 from lawvm.finland.source_language import TargetVersionLanguage
 from lawvm.finland.swedish_source_reference import parse_swedish_source_references
-
 
 # The source pairing seam is Finnish-johtolause + one exact parallel Finlex
 # expression.  Swedish is the currently supported production lane, but the

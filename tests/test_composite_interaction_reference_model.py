@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from pathlib import Path
 import importlib.util
 import sys
 
 import pytest
-
 
 def _load_reference_model():
     repo_root = Path(__file__).resolve().parents[1]

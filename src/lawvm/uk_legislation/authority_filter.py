@@ -1,7 +1,5 @@
 """UK replay authority filtering helpers."""
 
-from __future__ import annotations
-
 from typing import Any, NamedTuple
 from collections.abc import Sequence
 
@@ -10,7 +8,6 @@ from lawvm.core.filter_result import FilterResult, RejectedItem, filter_result_f
 from lawvm.core.ir import LegalOperation
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.witness_sidecars import _witness_for_op
-
 
 class UKAuthorityModeDecision(NamedTuple):
     allowed: bool

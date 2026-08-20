@@ -16,8 +16,6 @@ Usage (from LawVM/ dir):
     uv run python scripts/ee_batch_quality.py 162951           # Courts Act only
     uv run python scripts/ee_batch_quality.py 162951 123456    # multiple
 """
-from __future__ import annotations
-
 import sys
 import os
 from itertools import pairwise
@@ -31,7 +29,6 @@ from lawvm.estonia.replay import replay_ee_to_pit
 KNOWN_STATUTES: dict[str, str] = {
     "162951": "Kohtute seadus (Courts Act)",
 }
-
 
 def run_chain(grupi_id: str, label: str, archive) -> dict:
     redactions = fetch_redactions_feed(grupi_id, archive)

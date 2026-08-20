@@ -1,7 +1,5 @@
 """Stage 3 lowering for Finland compile groups."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -39,7 +37,6 @@ if TYPE_CHECKING:
 _COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID = (
     "fi.coordinated_same_label_section_move"
 )
-
 
 def assert_intent_agrees_with_legacy(rop: ResolvedOp) -> None:
     """DEBUG-only: verify typed intent is consistent with legacy waist fields."""

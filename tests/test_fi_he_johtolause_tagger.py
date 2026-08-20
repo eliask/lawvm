@@ -7,8 +7,6 @@ terminator is far past any mechanical char bound is captured UNBOUNDED, a re-cla
 cache HIT that invokes the model ZERO more times, and any change to the window / model / prompt
 re-keys.
 """
-from __future__ import annotations
-
 from lawvm.finland.he_johtolause_tagger import (
     JohtolauseTag,
     JohtolauseTagStore,
@@ -20,7 +18,6 @@ from lawvm.finland.he_johtolause_tagger import (
     tag_prompt_fingerprint,
 )
 from lawvm.tools.fi_he_ir_compare import extract_enacting_clause_spans_llm
-
 
 class _CountingChat:
     """A scripted chat_fn recording how many times the model was actually invoked."""

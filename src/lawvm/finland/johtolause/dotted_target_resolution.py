@@ -7,8 +7,6 @@ subsection/paragraph/subparagraph chain at exactly that coordinate.  It is not
 a second prose parser and it does not search rendered or oracle text.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Literal
 from collections.abc import Sequence
@@ -31,7 +29,6 @@ from lawvm.finland.johtolause.surface_resolve import (
     ResolvedSurfaceClause,
     ResolvedTargetRef,
 )
-
 
 DOTTED_SOURCE_PROOF_FINDING_KIND = "FI.DOTTED_SUBPROVISION_SOURCE_PROOF"
 DOTTED_SOURCE_PROOF_BLOCKED_FINDING_KIND = "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED"

@@ -6,8 +6,6 @@ partition of the bare :func:`apply_eu_ops` behaviour, and that the returned
 statute IS the bare variant's replayed statute (the conserved wrapper adds the
 receipt; it does not change replay semantics).
 """
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -26,7 +24,6 @@ from lawvm.eu.pipeline import (
     apply_eu_ops_conserved,
 )
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 def _baseline_statute() -> IRStatute:
     return IRStatute(

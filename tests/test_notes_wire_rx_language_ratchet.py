@@ -17,8 +17,6 @@ ALLOWED (it is negated), while a bare "the 44 wire RX certify the full operation
 The census (:file:`notes/SEQUENCE_A_HE_OP_CENSUS.md`) is additionally REQUIRED to carry the explicit
 wire-projection-scope disclaimer, so the honest scope cannot be quietly deleted.
 """
-from __future__ import annotations
-
 import re
 import subprocess
 from pathlib import Path
@@ -59,7 +57,6 @@ _REQUIRED_CENSUS_DISCLAIMER = (
     "independently-lowered XML at the matched locus"
 )
 _CENSUS_REL = "notes/SEQUENCE_A_HE_OP_CENSUS.md"
-
 
 def _tracked_markdown() -> tuple[Path, ...]:
     out = subprocess.check_output(("git", "ls-files", "*.md"), text=True)

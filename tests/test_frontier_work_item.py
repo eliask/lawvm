@@ -1,7 +1,5 @@
 """Typed metadata invariants for non-executable frontier work items."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -16,7 +14,6 @@ from lawvm.core.frontier_work_item import (
     frontier_work_item_with_claim_template,
 )
 from lawvm.core.manual_claims.kind_registry import ClaimKindSpec
-
 
 def _item(
     *,

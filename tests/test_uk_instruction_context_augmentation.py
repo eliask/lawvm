@@ -5,8 +5,6 @@ amendment container, the child text has no action verb.  If the parent
 container supplies a clear instruction, lowering prepends it, emits an
 observation, and parses the combined text into a typed text patch.
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +24,6 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 
 _RULE_ID = "uk_effect_source_payload_instruction_context_augmented"
-
 
 def _effect(
     effect_type: str = "substituted", *, affected_provisions: str = "s. 5"

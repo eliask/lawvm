@@ -12,8 +12,6 @@ The carrier is deliberately not part of the execution-subject/public wire
 schema and cannot authorize replay or claim transactional rollback.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Literal
@@ -39,7 +37,6 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
 from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
 from lawvm.substrate.canonical_json import nfc
-
 
 FI_PROMOTION_DEPENDENCY_RULE_ID = "fi.promotion_dependency.qualification.v1"
 

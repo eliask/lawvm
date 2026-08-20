@@ -19,8 +19,6 @@ strings (``nz_dry_run_repeal``, ``nz_dry_run_structural_insert``, etc.) and the
 whole-tree agreement-surface identity ``nz_dry_run_repeal_whole_tree`` are the
 documented ``NZ_NON_RULE_LITERALS`` exclusions. See the catalog module docstring.
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -62,7 +60,6 @@ _SCOPED_FILES = (
     "agreement.py",
     "chain_replay.py",
 )
-
 
 def _is_rule_literal(value: str) -> bool:
     """An ``nz_*`` string literal that is a rule id (not a surface label / locator)."""

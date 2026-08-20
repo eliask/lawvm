@@ -1,12 +1,9 @@
 """Opt-in ReplayState bridge for the duplicate-aware indexed shadow."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import resolve
 from lawvm.finland.statute import ReplayState
-
 
 def _root() -> IRNode:
     return IRNode(

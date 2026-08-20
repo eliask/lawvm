@@ -1,7 +1,5 @@
 """Tests for the observation-only Japanese comparison-table parser."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.japan.amendment_ast import JPSourceSpan
@@ -11,7 +9,6 @@ from lawvm.japan.comparison_table import (
     parse_japanese_comparison_tables,
 )
 from lawvm.japan.house_text import parse_house_manifestation
-
 
 def test_comparison_table_preserves_header_columns_and_source_spans() -> None:
     raw = (

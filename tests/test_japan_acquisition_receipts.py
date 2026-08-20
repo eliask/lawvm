@@ -1,7 +1,5 @@
 """Catalog response and retry-queue receipt tests."""
 
-from __future__ import annotations
-
 import json
 import fnmatch
 from pathlib import Path
@@ -24,7 +22,6 @@ from lawvm.japan.acquisition import (
 )
 from lawvm.japan.egov_api import JapanHttpResponse
 from lawvm.japan.models import catalog_page_locator, content_digest
-
 
 class Archive:
     def __init__(self) -> None:

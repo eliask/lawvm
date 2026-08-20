@@ -30,15 +30,12 @@ Source: Finlex Akoma Ntoso consolidated XML. The extractor that produces
 the canonical budget-line registry it consults lives in
 ``lawvm.finland.canonical_budget_line_registry``.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 from typing import TypedDict
 
 from lawvm.core.pool_mention import ProvisionMention
-
 
 # ---------------------------------------------------------------------------
 # Enums

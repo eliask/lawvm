@@ -1,7 +1,5 @@
 """Synthetic accounting tests for the generic viewer-corpus export command."""
 
-from __future__ import annotations
-
 import json
 import sqlite3
 import dataclasses
@@ -23,7 +21,6 @@ from tests.api_support import (
     make_synthetic_family_db,
     make_synthetic_transition_db,
 )
-
 
 def _api_viewer_fixture_catalog() -> FixtureCatalog:
     root = Path(__file__).resolve().parents[1]

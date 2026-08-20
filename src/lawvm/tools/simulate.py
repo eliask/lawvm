@@ -43,8 +43,6 @@ AGENTS.md compliance
       at same (target, as_of) flagged in simulation_warnings.
 """
 
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
@@ -62,7 +60,6 @@ from lawvm.finland.he_branch_parser import (
     HEParseStatus,
     parse_he_branch,
 )
-
 
 def _optional_module(module_name: str) -> Any | None:
     """Import an optional runtime dependency without making ty resolve it."""

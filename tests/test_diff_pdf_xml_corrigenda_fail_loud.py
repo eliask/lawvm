@@ -14,8 +14,6 @@ in ``test_corrigendum_fail_loud.py``) and the sweden/grafter.py
 ``se_pdf_bytes_to_text`` named_swallow precedent
 (``test_sweden_grafter_pdf_bytes_to_text_witnesses_unexpected_subprocess_error``).
 """
-from __future__ import annotations
-
 import logging
 import subprocess
 from pathlib import Path
@@ -23,7 +21,6 @@ from pathlib import Path
 import pytest
 
 import scripts.diff_pdf_xml_corrigenda as dpzc  # noqa: F401  (asserts importability)
-
 
 # ---------------------------------------------------------------------------
 # Helpers

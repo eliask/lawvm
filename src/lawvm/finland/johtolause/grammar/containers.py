@@ -46,8 +46,6 @@ Witness ``rule_id``s emitted here (the closed set for this family):
 ``fi.appendix_ref``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 
@@ -87,7 +85,6 @@ _DOC_GEN = cat_case("DOC", "GEN")
 # on the lower-cased token text stem so every inflection (``alaluvun`` GEN,
 # ``alalukujen`` plural GEN, …) is covered without enumerating cases.
 _ALALUKU_STEM = "alalu"
-
 
 def _is_subheading_letter(tok: Token | None) -> bool:
     """True iff ``tok`` is an UPPERCASE single-letter subheading label (``C``/``B``).
@@ -213,7 +210,7 @@ class ParsedContainer:
     explicit_part: str | None = None
     facet: FacetKind | None = None
     renumber_targets: tuple[NumSuffix, ...] = ()
-    inner_chapter: "ParsedContainer" | None = None
+    inner_chapter: ParsedContainer | None = None
     # Appendix sub-edit tail: extra APPENDIX part-selector / coordinated-sibling
     # labels (``maksutaulukon I osan ... ja III osan``, ``1 liitteen ... ja 2
     # liitteen``) the base appendix ref would otherwise drop. Empty when no

@@ -9,8 +9,6 @@ Validates:
   string-not-sequence residuals, unknown fields, corrected/date mismatch),
 * the shipped store file parses and is read-only telemetry (no scoring).
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any
@@ -29,7 +27,6 @@ from lawvm.tools.oracle_defect_confirmation import (
     write_confirmations,
     _store_path,
 )
-
 
 def _rec(**overrides: Any) -> OracleDefectExternalConfirmation:
     base: dict[str, Any] = dict(

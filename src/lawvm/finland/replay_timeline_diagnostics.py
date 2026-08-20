@@ -1,7 +1,5 @@
 """Opt-in timeline invariant diagnostics for Finland replay."""
 
-from __future__ import annotations
-
 import os
 from collections.abc import MutableMapping
 from datetime import date
@@ -19,7 +17,6 @@ PitDateInput = str | date | None
 
 _TIMELINE_INVARIANTS_ON = frozenset({"1", "true", "on"})
 _TIMELINE_INVARIANTS_OFF = frozenset({"0", "false", "off"})
-
 
 def fi_timeline_invariants_opt_in_enabled() -> bool:
     """True when replay should run timeline invariant families on product projection."""
@@ -55,7 +52,7 @@ def _pit_date_iso(pit_date: PitDateInput) -> str:
 def project_timeline_invariant_findings(
     *,
     ir: "IRNode",
-    timelines: "Timelines" | None,
+    timelines: "Timelines | None",
     pit_date: PitDateInput,
     profile: ReplayInvariantProfile,
     replay_findings: list[Finding],

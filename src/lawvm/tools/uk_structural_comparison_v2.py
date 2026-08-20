@@ -12,8 +12,6 @@ nodes claim the same rooted address, the snapshot records a collision and the
 comparison refuses to select one by traversal order.
 """
 
-from __future__ import annotations
-
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
@@ -32,7 +30,6 @@ from lawvm.uk_legislation.state_coordinate import (
     UKLegalStateCoordinate,
     compare_uk_state_coordinates,
 )
-
 
 UK_COMPARISON_RULE_ID = "uk_comparison_v2.rooted_collision_total"
 UK_COMPARISON_EXACT_PROFILE_RULE_ID = "uk_comparison_v2.profile.exact"

@@ -6,12 +6,9 @@ immutable account carrier: it never calls the Finnish/UK extractor, rereads
 source text, or relies on ``source_sequence``/input order.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 import json
-import re
 
 from lawvm.core.statute_validity import (
     VALIDITY_ACCOUNT_CONFLICT,
@@ -24,12 +21,15 @@ from lawvm.core.statute_validity import (
     StatuteValidityRowKey,
     ValidityDisposition,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any, NamedTuple
 from collections.abc import Mapping
 
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_DATE_RE = compile_classifier_regex(
+    r"^\d{4}-\d{2}-\d{2}$",
+    classifier_id="core.statute_validity_checker.iso_date_re",
+)
 _BASE_SENTINEL_DATE = "0000-00-00"
-
 
 def _date_is_valid(value: str, *, allow_sentinel: bool) -> bool:
     if not isinstance(value, str) or not value:

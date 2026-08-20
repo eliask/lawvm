@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 import hashlib
 import json
@@ -11,7 +9,6 @@ import pytest
 from lawvm.tools import uk_semantic_claims
 
 JsonObject = dict[str, Any]
-
 
 def _workqueue_row(*, source_preview: str = "insert the row") -> JsonObject:
     source_hash = hashlib.sha256(source_preview.encode("utf-8")).hexdigest()

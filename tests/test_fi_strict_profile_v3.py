@@ -2,14 +2,11 @@
 
 test_strict_profile_channel_gating_via_PROFILE_GATES (required by spec)
 """
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
 
 from lawvm.core.compile_result import StrictProfile, _profile_allows, _PROFILE_GATES
-
 
 def test_attested_channel_fields_have_defaults():
     p = StrictProfile(name="test")

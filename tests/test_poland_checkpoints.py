@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -13,7 +11,6 @@ from lawvm.poland.checkpoints import (
     load_poland_checkpoint_attachment,
     parse_poland_checkpoint_preamble,
 )
-
 
 _DETAIL = "https://api.sejm.gov.pl/eli/acts/DU/2020/1280"
 _FIXTURE = Path("tests/fixtures/poland/eli_detail_2020_1280.json")

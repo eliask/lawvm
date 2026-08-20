@@ -44,8 +44,6 @@ mismatch cases) was cleared by PR1's kind-alias canonicalization and stays
 at zero here.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import Any, List, cast
 
@@ -74,7 +72,6 @@ from lawvm.finland.target_selector_facades import fi_section_target
 # ---------------------------------------------------------------------------
 # helpers — IR fixtures
 # ---------------------------------------------------------------------------
-
 
 def _content(text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.CONTENT, text=text)

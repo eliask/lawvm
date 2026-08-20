@@ -1,7 +1,5 @@
 """Core IR carriers for legal replay and JSON-safe projections."""
 
-from __future__ import annotations
-
 import datetime as dt
 import re
 from dataclasses import dataclass, field
@@ -28,7 +26,6 @@ if TYPE_CHECKING:
     from lawvm.core.parse_witness import ParseWitness
     from lawvm.core.range_migration import RangeMigrationSpec
 
-
 PROVISION_VERSION_DATE_RULE_ID = "core.provision_version.date_shape_v1"
 PROVISION_TIMELINE_CARRIER_RULE_ID = "core.provision_timeline.carrier_shape_v1"
 TIMELINE_SNAPSHOT_OWNERSHIP_VALUES = frozenset(
@@ -42,7 +39,6 @@ TIMELINE_SNAPSHOT_OWNERSHIP_VALUES = frozenset(
 )
 _PROVISION_VERSION_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BASE_DATE_SENTINEL = "0000-00-00"
-
 
 def _validate_provision_version_date(
     value: str,
@@ -494,7 +490,7 @@ class LegalOperation:
     sequence: int
     action: StructuralAction
     target: LegalAddress
-    payload: "IRNode" | None = None
+    payload: IRNode | None = None
     anchor: LegalAddress | None = None
     destination: LegalAddress | None = None
     source: OperationSource | None = None
@@ -503,7 +499,7 @@ class LegalOperation:
     text_patch: TextPatchSpec | None = None
     group_id: str | None = None
     witness_rule_id: str | None = None
-    parse_witness: "ParseWitness" | None = None
+    parse_witness: "ParseWitness | None" = None
     # Frontend-owned typed riders. Core stores these carriers but does not
     # interpret jurisdiction-local values; ``scope_confidence`` is typed as
     # ``Optional[ScopeConfidence]`` (a marker protocol, see
@@ -559,7 +555,7 @@ class LegalOperation:
     # (``executable``/``effect_execution_authorization`` + ``forbidden_shortcuts``); core
     # never branches on this rider's contents beyond resolving its presence +
     # ``authorization_rule_id`` at the apply seam (§2.10 evidence-is-not-authority).
-    execution_authorization: "ExecutionAuthorization" | None = None
+    execution_authorization: "ExecutionAuthorization | None" = None
     target_version_dependency: TargetVersionDependency | None = None
     # A source-owned structural split carried by a RENUMBER operation.  The
     # core stores and validates the neutral carrier; jurisdiction frontends
@@ -580,7 +576,7 @@ class LegalOperation:
     # proof; core validates/stores the typed carrier and never derives it from
     # raw text.  It follows existing optional riders so positional legacy
     # constructors retain their pre-range field order.
-    range_migration: "RangeMigrationSpec" | None = None
+    range_migration: "RangeMigrationSpec | None" = None
     # Compile-owned snapshot ownership for timeline/PIT.  Frontends set this
     # from a typed completeness witness; core does not reread payload attrs.
     snapshot_ownership: str = "unresolved"
@@ -992,7 +988,7 @@ class ProvisionVersion:
     enacted: str = ""
     expires: str = ""
     variant_kind: Literal["permanent", "temporary"] = "permanent"
-    content: "IRNode" | None = None
+    content: IRNode | None = None
     source: OperationSource | None = None
     operation_sequence: int = 0
     # ``Sequence[ScopePredicate]`` (the read-only covariant protocol) rather

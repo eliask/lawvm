@@ -14,8 +14,6 @@ Design notes:
   by the envelope and the ETag computation.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass, is_dataclass
@@ -58,7 +56,6 @@ DETAIL_LEVELS: frozenset[str] = frozenset({DETAIL_SUMMARY, DETAIL_STANDARD, DETA
 # differently.
 QueryType = Literal["governing", "in_force"]
 PIT_QUERY_TYPES: frozenset[str] = frozenset({"governing", "in_force"})
-
 
 def normalize_query_type(value: object) -> QueryType:
     if not isinstance(value, str) or value not in PIT_QUERY_TYPES:

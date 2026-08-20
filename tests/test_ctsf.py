@@ -11,10 +11,6 @@ Covers:
   whether or not the CTSF module is imported.
 """
 
-from __future__ import annotations
-
-
-
 from lawvm.core.ctsf import (
     CTSF_EQUALITY_DISCLAIMER,
     CTSF_VERSION,
@@ -32,7 +28,6 @@ from lawvm.core.ctsf_admission_gate import (
 )
 from lawvm.core.ctsf_rules import registered_ctsf_rules
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
-
 
 def _wf(text: str) -> tuple[SemanticStructureFacet, ...]:
     return (SemanticStructureFacet(kind="wording", text=text),)

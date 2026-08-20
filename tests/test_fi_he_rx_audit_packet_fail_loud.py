@@ -1,8 +1,5 @@
 """Fail-loud witnesses for RX packet geometry fallbacks."""
-from __future__ import annotations
-
 from lawvm.tools import fi_he_rx_audit_packet as packet
-
 
 def test_band_geometry_failure_is_retained() -> None:
     failures: list[packet.RxAuditPacketFailure] = []

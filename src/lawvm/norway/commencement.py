@@ -1,6 +1,4 @@
 """Norway commencement sidecar support for contingent amendment acts."""
-from __future__ import annotations
-
 import json
 import re
 from collections import Counter
@@ -26,7 +24,6 @@ from lawvm.norway.sources import (
 )
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
 
 def normalize_no_commencement_phrase(raw_text: str) -> str:
     normalized = " ".join(raw_text.replace("\xa0", " ").split()).strip().rstrip(".").lower()

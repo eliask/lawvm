@@ -9,8 +9,6 @@ tree surgery succeeds, and the finished ledger is surfaced through the
 ``CanonicalBundle.migration_events`` slot.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import replace as dc_replace
 from functools import lru_cache
@@ -27,7 +25,6 @@ from lawvm.core.timeline_lineage import prefix_migration_event_signatures
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
-
 
 _NUMERIC_ADDRESS_KINDS = frozenset({"part", "chapter", "section", "subsection"})
 _ITEM_ADDRESS_KINDS = frozenset({"item", "paragraph", "subparagraph"})

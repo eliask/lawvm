@@ -12,8 +12,6 @@ Feature coverage (25 tags):
 Usage:
     Imported as fixture data by `tests/test_fi_peg_curated.py` and related tests.
 """
-from __future__ import annotations
-
 import argparse
 import sys
 
@@ -1764,7 +1762,6 @@ CURATED_CASES = [
         },
     },
 ]
-
 
 def run_curated_tests(nlp=None, verbose: bool = False) -> bool:
     """Run curated test suite. Returns True if all non-xfail cases pass.

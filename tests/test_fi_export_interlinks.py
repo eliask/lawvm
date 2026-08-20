@@ -1,6 +1,4 @@
 """Tests for the neutral interlink projection exporter."""
-from __future__ import annotations
-
 import sys
 import types
 from types import SimpleNamespace
@@ -17,7 +15,6 @@ from lawvm.core.reference_mention import (
     ProvisionRef,
     ReferenceMention,
 )
-
 
 class _Store:
     def read_oracle(self, _statute_id: str) -> bytes:

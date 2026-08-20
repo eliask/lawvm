@@ -24,13 +24,10 @@ replay path and changes no apply/replay behaviour. The entries are *versioned* s
 or precedence change is a visible ``version`` bump with a recorded ``changelog`` line,
 never a silent edit (the anti-immunization discipline).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Literal
 
 GlueKind = Literal["precedence", "lens"]
-
 
 @dataclass(frozen=True)
 class GlueComponent:

@@ -6,8 +6,6 @@ trigger-bearing frame, the typed-residual behaviour for an untypeable
 sanction-shaped token, and explicitly assert that NO legal-conclusion
 vocabulary (culpability / guilt / liability / enforceability) is ever produced.
 """
-from __future__ import annotations
-
 import dataclasses
 from dataclasses import fields
 
@@ -19,7 +17,6 @@ from lawvm.finland.references.sanction import (
     SanctionResidual,
     recognize_sanction_frames,
 )
-
 
 def _frames_of_kind(scan, kind: SanctionKind) -> list[SanctionFrame]:
     return [f for f in scan.frames if f.sanction_kind == kind]

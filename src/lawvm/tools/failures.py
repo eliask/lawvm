@@ -10,8 +10,6 @@ Usage:
     lawvm failures --from-bench v33   # only replay imperfect statutes from bench run
     lawvm failures --parallel 8       # parallel replay workers
 """
-from __future__ import annotations
-
 import csv
 import json
 import re
@@ -30,7 +28,6 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.source_pathology_proof_registry import source_pathology_proof_rule
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.core.tree_ops import normalized_label_key
-
 
 @dataclass(frozen=True, slots=True)
 class FailureReplayDiagnostic:

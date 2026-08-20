@@ -1,7 +1,5 @@
 """Expression-local payload ownership for the Swiss surface waist."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
@@ -12,7 +10,6 @@ from lawvm.core.tree_ops import insert_sorted_required, remove_at_required, repl
 from lawvm.substrate.roots import leaf_hash
 from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnit, CHSourceUnitKind
 from lawvm.switzerland.source_units import CHAddressResolutionStatus, CHSourceUnitIndex
-
 
 class CHPayloadShape(StrEnum):
     WHOLE_ARTICLE = "whole_article"

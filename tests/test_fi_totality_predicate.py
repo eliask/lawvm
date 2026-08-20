@@ -21,12 +21,9 @@ hidden drops). The pinned sids:
     n_ops==0 clauses from candidate DROPs, so this is NOT a silent drop.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause.totality import FlaggedDrop, predicate
-
 
 def _finlex_corpus_available() -> bool:
     # Resolve through the canonical precedence (worktrees may have no local

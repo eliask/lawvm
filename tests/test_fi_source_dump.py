@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 from argparse import Namespace
 
 from lawvm.tools import source_dump
-
 
 class _DummyCorpus:
     def __init__(self, xml_bytes: bytes) -> None:

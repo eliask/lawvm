@@ -24,8 +24,6 @@ Prime Directive (AGENTS.md §0/§1): no silent target hijacking. Unresolved targ
 and unparsable payloads are preserved as typed findings, not guessed away.
 """
 
-from __future__ import annotations
-
 import calendar
 import contextvars
 import hashlib
@@ -69,7 +67,6 @@ from lawvm.core.xml_parse import parse_corpus_xml
 
 USLM_NS = "http://schemas.gpo.gov/xml/uslm"
 _NS = {"u": USLM_NS}
-
 
 def _parse_uslm_xml(data: bytes) -> ET.Element:
     """Parse Public Law USLM through the hardened XML waist.

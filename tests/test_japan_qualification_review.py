@@ -1,7 +1,5 @@
 """Typed review-account tests for the Japan qualification matrix."""
 
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 from pathlib import Path
@@ -18,7 +16,6 @@ from lawvm.japan.transition_census import (
     build_japan_qualification_matrix,
     build_japan_transition_census,
 )
-
 
 class Archive:
     def __init__(self, items: dict[str, bytes]) -> None:

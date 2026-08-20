@@ -32,15 +32,12 @@ flagged. (A full "no field used as two planes anywhere"
 proof needs whole-program dataflow; this default-direction invariant is the
 defensible static core. See ``_XP01_LIMITATION``.)
 """
-from __future__ import annotations
-
 import ast
 import json
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
-
 
 class _CarrierScan(TypedDict):
     counts: dict[str, int]

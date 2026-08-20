@@ -1,7 +1,5 @@
 """CLI helpers for the frozen Finland rulebook scaffold."""
 
-from __future__ import annotations
-
 import sys
 from argparse import Namespace
 from pathlib import Path
@@ -12,7 +10,6 @@ from lawvm.finland.rulebook import (
     validate_rulebook_vocabulary,
 )
 from lawvm.finland.rulebook.export import write_generated_rulebook_assets
-
 
 def main(args: Namespace) -> None:
     if getattr(args, "validate", False):

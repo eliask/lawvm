@@ -6,8 +6,6 @@ These target the two apply-side failure classes from the execution plan:
 * omission markers must not authorize undeclared deletion
 """
 
-from __future__ import annotations
-
 import string
 from typing import cast
 
@@ -18,7 +16,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import check_invariants
-
 
 SHORT_TEXT = st.text(
     alphabet=string.ascii_letters + string.digits + " .,;-",

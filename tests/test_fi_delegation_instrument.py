@@ -26,8 +26,6 @@ CONTAINS — a structural containment attachment, never a proximity mesh.
   (g) the construction DelegatedInstrumentLens runs ALONGSIDE the recognizer
       DelegationLens (both node kinds present, neither removed).
 """
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
 from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
 from lawvm.finland.legal_surface.lenses.delegated_instrument import (
@@ -40,7 +38,6 @@ from lawvm.finland.legal_surface.norm_composition import (
 )
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "\n".join(f"      <p>{p}</p>" for p in paragraphs)

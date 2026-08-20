@@ -90,8 +90,6 @@ shared CTSF gate primitives (``residual_set_diff_gate`` / ``FAIL_FAMILIES`` /
 ``GATE_VERSION``) are reused as-is. Only the anchor *enumeration* (base+current per
 act), *scoring* (NO verify), and the content-addressing are NO-specific.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -112,7 +110,6 @@ from lawvm.tools.fi_anchor_manifest import (
     TouchObservation,
     attribute_divergences,
 )
-
 
 MANIFEST_SCHEMA = "lawvm.no_anchor_manifest.v1"
 

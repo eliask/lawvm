@@ -11,8 +11,6 @@ does not infer precedence, prove atomic commit, or turn a qualified row into
 mutation authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Literal
@@ -36,7 +34,6 @@ __all__ = [
     "OperationFamilyQualificationStatus",
     "build_operation_family_qualification_matrix",
 ]
-
 
 OPERATION_FAMILY_MATRIX_RULE_ID = (
     "core.operation_family_matrix.production_path.v1"

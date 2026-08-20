@@ -8,8 +8,6 @@ does not claim original enactment, arbitrary continuity across snapshots,
 public schema stability, or replay authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 import hashlib
@@ -64,7 +62,6 @@ from lawvm.substrate.source_use import (
     check_source_use_assessment,
     check_source_use_occurrence,
 )
-
 
 class EESnapshotIdentityError(ValueError):
     """A malformed or contradictory snapshot identity account."""

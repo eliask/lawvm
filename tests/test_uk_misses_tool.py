@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.tools.uk_misses import (
@@ -8,7 +6,6 @@ from lawvm.tools.uk_misses import (
     _rejection_rule_histogram,
     uk_misses_report_jsonable,
 )
-
 
 def test_uk_misses_splits_blocking_compile_records() -> None:
     rows = [

@@ -7,8 +7,6 @@ Covers:
   4. Known corpus statute (skipif no corpus)
 """
 
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -22,7 +20,6 @@ from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from typing import Optional
-
 
 def _make_parsed_op(
     verb: str = "M",

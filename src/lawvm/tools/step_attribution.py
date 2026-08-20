@@ -16,8 +16,6 @@ Usage:
     lawvm step-attribution --corpus --top 50 --label attr_v1
     lawvm step-attribution --corpus --parallel 8 --label attr_v2
 """
-from __future__ import annotations
-
 import csv
 import io
 import re
@@ -52,7 +50,6 @@ class SectionResult:
     score: float      # Levenshtein similarity (1.0 for match/missing, -1.0 for extra)
     has_failed_op: bool = False   # a FailedOp targeted this section
     has_recovery_finding: bool = False  # a replay recovery finding targeted this section
-
 
 @dataclass(frozen=True, slots=True)
 class StepAttributionFailure:

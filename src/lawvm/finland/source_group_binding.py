@@ -16,8 +16,6 @@ owner consumes the seam.  If a second heterogeneous case needs materially more
 pilot plumbing before that owner exists, stop for architecture review.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 import json
@@ -51,7 +49,6 @@ FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID = "2026/87"
 
 FI_SOURCE_GROUP_BINDING_QUALIFIED = "EVID.FI_SOURCE_GROUP_BINDING_QUALIFIED"
 FI_SOURCE_GROUP_BINDING_UNQUALIFIED = "EVID.FI_SOURCE_GROUP_BINDING_UNQUALIFIED"
-
 
 class FiSourceGroupExecutionStatus(StrEnum):
     """What this evidence says about execution semantics."""

@@ -13,8 +13,6 @@ Per AGENTS.md §15, covers:
 No synthetic internal markers appear in non-test farchive locators.
 """
 
-from __future__ import annotations
-
 import hashlib
 import io
 import os
@@ -55,7 +53,6 @@ _SKIP_REASON = (
     "real government-proposal archive not available; set LAWVM_GOVPROP_ZIP "
     "to a local archive to enable this regression"
 )
-
 
 def _make_he_xml(
     *,

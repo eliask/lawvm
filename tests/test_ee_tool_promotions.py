@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import csv
 from argparse import Namespace
 from types import SimpleNamespace
@@ -14,7 +12,6 @@ from lawvm.tools import (
     ee_pair_status,
     ops,
 )
-
 
 def test_cli_parser_accepts_promoted_ee_tools() -> None:
     parser = cli._build_parser()

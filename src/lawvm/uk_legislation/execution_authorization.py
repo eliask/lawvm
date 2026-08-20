@@ -1,7 +1,5 @@
 """UK projections into the shared execution authorization contract."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 
@@ -9,7 +7,6 @@ from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import LegalOperation
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
-
 
 _COMPILE_LANE_PROOFS: dict[str, tuple[str, ...]] = {
     "source_parse": ("source_artifact_parse", "source_identity"),

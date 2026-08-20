@@ -13,8 +13,6 @@ every node/edge is surface_only).
 Reuses the store / registry / body-loading helpers from ``surface_lints`` so the
 two tools agree on data sourcing. Archive-only reads; no replay.
 """
-from __future__ import annotations
-
 import json
 import sys
 from collections import Counter
@@ -41,7 +39,6 @@ _INTERLINK_EDGE_KINDS = frozenset(
         "frame_has_colocated_actor",
     }
 )
-
 
 def _resolution_status_census(graph) -> Counter:
     """Count reference_resolution nodes by their resolution_status payload."""

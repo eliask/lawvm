@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any, cast
 
@@ -41,7 +39,6 @@ from lawvm.us_federal.source_account import (
     USSourceRole,
     build_source_account,
 )
-
 
 def _window() -> BenchWindow:
     return BenchWindow(

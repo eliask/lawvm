@@ -1,7 +1,5 @@
 """Direct-call contract for the statute-validity temporal boundary."""
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import replace
 
@@ -20,7 +18,6 @@ from lawvm.core.statute_validity import (
     is_expired_at,
 )
 from lawvm.core.statute_validity_checker import check_statute_validity_account
-
 
 def _bound() -> StatuteValidityBound:
     valid_until = dt.date(2026, 12, 31)

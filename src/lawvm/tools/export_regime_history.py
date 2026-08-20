@@ -8,8 +8,6 @@ older artifact remains a compact linear compatibility projection, while this
 descriptor preserves many-to-many transition endpoints and scoped effects.
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import json
@@ -49,7 +47,6 @@ from lawvm.tools.export_statute_family import (
     _resolve_edge_endpoint,
     read_baseline,
 )
-
 
 REGIME_GRAPH_SCHEMA_VERSION = "lawvm.regime_transition_graph.v1"
 _LEGACY_EFFECT_KINDS = frozenset(

@@ -31,8 +31,6 @@ demonstration statute id (``ukpga/9999/1``) and a monkeypatched effect source so
 the seam is exercised end-to-end deterministically; the authored claim itself
 lives in the real on-disk store and is loaded by the real loader.
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -56,7 +54,6 @@ _EFFECT_ID = "e-exp-77"
 _DEADLINE = "2026-12-31"
 _PIT_BEFORE = "2026-06-30"
 _PIT_AFTER = "2027-06-30"
-
 
 def _conditional_repeal_effect() -> UKEffectRecord:
     # A real-shaped "repealed" effect whose source prose carries the

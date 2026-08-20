@@ -1,7 +1,5 @@
 """Deterministic, non-authorizing Japan review-pack export tests."""
 
-from __future__ import annotations
-
 from argparse import Namespace
 import json
 from pathlib import Path
@@ -19,7 +17,6 @@ from lawvm.japan.transition_census import (
     build_japan_qualification_matrix,
     build_japan_transition_census,
 )
-
 
 class _Archive:
     def __init__(self, items: dict[str, bytes]) -> None:

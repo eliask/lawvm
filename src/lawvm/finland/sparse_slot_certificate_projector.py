@@ -1,7 +1,5 @@
 """Project Finland sparse-slot elaboration rows into candidate-set certificates."""
 
-from __future__ import annotations
-
 import hashlib
 from typing import Any
 from collections.abc import Mapping
@@ -43,7 +41,6 @@ def sparse_slot_candidate_set_coverage_rows(
         seen.add(key)
         certificates.append(payload)
     return certificates
-
 
 def sparse_slot_candidate_certificate(
     row: Mapping[str, Any],

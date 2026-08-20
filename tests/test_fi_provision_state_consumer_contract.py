@@ -24,8 +24,6 @@ unexpected pass (XPASS) loudly.
 If the Finland corpus (data/finlex.farchive) is unavailable, the whole module
 skips rather than fails.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -123,7 +121,6 @@ _KNOWN_DIVERGENT: list[tuple[str, str, str, str, str, str]] = [
         "content b1cba16bb1455fc16228f11ad988f589b213500c3a82b4b55d56a789dd4d47a4",
     ),
 ]
-
 
 @pytest.fixture(scope="module")
 def provision_state_runtime_for_statute():

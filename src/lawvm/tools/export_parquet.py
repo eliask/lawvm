@@ -16,8 +16,6 @@ Usage:
     lawvm export-projections --data-dir .tmp/my_projections
     lawvm export-projections --workers 8
 """
-from __future__ import annotations
-
 import csv
 import json
 import sys
@@ -32,7 +30,6 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 # Suppress chatty projection warnings during bulk export
 warnings.filterwarnings("ignore", message=".*out-of-order.*")
 warnings.filterwarnings("ignore", message=".*duplicate.*label.*")
-
 
 SECTION_DIFF_FAILED_RULE_ID = "tool_export_projection_section_diff_failed"
 PROJECTION_WORKER_FAILED_RULE_ID = "tool_export_projection_worker_failed"

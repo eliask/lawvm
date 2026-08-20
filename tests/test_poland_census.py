@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.poland.census import PLCorrespondenceStatus, census_poland_archive
 from lawvm.poland.eli_api import official_journal_landing_locator
 from lawvm.poland.identifiers import PLPublicationRef
-
 
 _FIXTURE = Path("tests/fixtures/poland/eli_detail_2020_1280.json")
 _DETAIL = "https://api.sejm.gov.pl/eli/acts/DU/2020/1280"

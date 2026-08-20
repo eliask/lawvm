@@ -5,8 +5,6 @@ projection to ReferenceMention, and the differential-census classification — o
 hand-built witness sentences in the coordinate space the SegmentationGraph
 produces (the decoded body text). Does NOT touch the corpus.
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.legal_surface.bundle import decode_body_text
 from lawvm.finland.legal_surface.clause_segment import build_clause_index
@@ -26,7 +24,6 @@ from lawvm.finland.legal_surface.sentence_parse import (
     sentence_parse_to_mentions,
 )
 from lawvm.finland.references.ref_mention_extractor import _PLAIN_TEXT_FI_STATUTE_RE
-
 
 # --------------------------------------------------------------------------
 # Construction parse + total-token-ownership

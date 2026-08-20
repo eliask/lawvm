@@ -5,8 +5,6 @@ They may emit findings describing bounded source transport normalization, but
 they never resolve raw amendment prose or grant replay authority.
 """
 
-from __future__ import annotations
-
 import unicodedata
 from dataclasses import dataclass, replace
 
@@ -38,7 +36,6 @@ from lawvm.korea.replay_transport import (
     _replace_dot_variant_text,
     _replace_whitespace_variant_text,
 )
-
 
 _HEADING_EDITORIAL_AMENDMENT_MARKER_RE = compile_classifier_regex(
     r"<개정[^>]{0,200}>",

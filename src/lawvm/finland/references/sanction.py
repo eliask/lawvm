@@ -61,8 +61,6 @@ used: it covers only structural heads (``laki``/``asetus``/``pykälä``), not
 sanction stems (``rangaist``/``sakko``), so token-stem matching on ``.normalized``
 stays primary.
 """
-from __future__ import annotations
-
 import re
 from bisect import bisect_right
 from dataclasses import dataclass
@@ -74,7 +72,6 @@ from lawvm.core.reference_mention import SourceSpan
 from lawvm.finland.canonical_actor_registry import REGISTRY
 from lawvm.finland.legal_surface.clause_segment import sentence_terminator_between
 from lawvm.finland.legal_surface.tokenize import build_token_tape
-
 
 class SanctionKind(Enum):
     """Closed set of recognised Finnish sanction/consequence kinds.

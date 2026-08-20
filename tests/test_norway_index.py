@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import io
 import tarfile
 from typing import Any, cast
@@ -11,7 +9,6 @@ from lawvm.norway.index import (
     save_no_amendment_index,
 )
 from lawvm.norway.sources import NOLocatedArtifact
-
 
 def _amendment_xml(date_in_force: str) -> bytes:
     return f"""<?xml version="1.0" encoding="utf-8"?>

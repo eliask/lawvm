@@ -19,8 +19,6 @@ only as assured as its weakest link).
 Discipline (AGENTS.md §1.9, §1.10): typed frozen carriers; footnotes and unjoined
 fragments are accounted, never dropped.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Protocol
 from collections.abc import Sequence
@@ -39,7 +37,6 @@ _TIER_ORDER: tuple[AssuranceTier, ...] = (
     AssuranceTier.UNADJUDICATED_PROPOSAL,
 )
 _TERMINAL_PUNCT = (".", "!", "?", ":", ";", "—", "–")
-
 
 def _weakest(tiers: Sequence[AssuranceTier]) -> AssuranceTier:
     """The least-assured tier among ``tiers`` (a composed node is as weak as its parts)."""

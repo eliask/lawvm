@@ -17,8 +17,6 @@ Fixtures:
    - tail_prose fixture → BASE_TAIL_PROSE_ABSORB, not RECOVERED.
 """
 
-from __future__ import annotations
-
 import lxml.etree as etree
 
 from lawvm.core.ir import IRNode
@@ -32,7 +30,6 @@ from lawvm.finland.source_normalization_kinds import (
 )
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.finland.source_normalize import normalize_source_ir
-
 
 # ---------------------------------------------------------------------------
 # Helpers (mirrors test_fi_tail_prose_absorb.py helpers)

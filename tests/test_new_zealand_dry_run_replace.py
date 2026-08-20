@@ -8,8 +8,6 @@ guesses a payload, never flattens a one-to-many expansion, and never counts a
 subtree mismatch as agreement.
 """
 
-from __future__ import annotations
-
 import json
 
 from lxml import etree
@@ -131,7 +129,6 @@ _AMENDING_XML_MULTI = b"""\
   </body>
 </act>
 """
-
 
 class _FakeArchive:
     def __init__(self, rows: dict[str, bytes]) -> None:

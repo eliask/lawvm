@@ -6,12 +6,9 @@ ids (e.g. ``2004/301``, ``1889/39``). The Finnish num/year citation form
 (``FI_STATUTE_ID_NOT_YEAR_MAJOR``) — never silently swapped. Sub-numbered tails
 (``1889/39-001``) are allowed as long as the year is still first.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.statute_id import StatuteIdError, require_year_major
-
 
 @pytest.mark.parametrize(
     "good",

@@ -32,8 +32,6 @@ The committed-bundle build needs the canonical Finlex corpus; the drill skips
 cleanly when it is absent (mirroring the certificate-bundle corpus gate) so a
 corpus-less checkout stays green without faking liveness.
 """
-from __future__ import annotations
-
 import copy
 import json
 import os
@@ -47,7 +45,6 @@ from lawvm.core.projection_rederivation_audit import (
     assert_projection_rows_rederivable,
 )
 from lawvm.tools.certificate_bundle import SEAM_HASH_EXCLUDED_MEMBERS
-
 
 def _canonical_farchive() -> Path:
     """Resolve the canonical Finlex corpus the bundle writer materializes from."""

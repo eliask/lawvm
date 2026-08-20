@@ -22,8 +22,6 @@ Guard tests (no archive required):
   - lawvm -j uk replay-debug exits 2
   - lawvm -j uk replay-inspect exits 2
 """
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path
@@ -43,7 +41,6 @@ _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchi
 # ---------------------------------------------------------------------------
 # Unit: _is_manual_frontier_rule
 # ---------------------------------------------------------------------------
-
 
 def test_is_manual_frontier_rule_prefix_match() -> None:
     assert _is_manual_frontier_rule("uk_manual_frontier_commencement_effect_out_of_scope")

@@ -21,8 +21,6 @@ Usage:
     lawvm faults export --output .tmp/faults.jsonl --min-severity 2
     lawvm faults summary
 """
-from __future__ import annotations
-
 import argparse
 import difflib
 import json
@@ -64,7 +62,6 @@ _FAULT_DIAGNOSES = frozenset({
     "MISSING",
     "EXTRA",
 })
-
 
 def _classify_severity(diagnosis: str, section_score: float) -> int:
     """Return severity 1-3 for a divergence row.

@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
 from lawvm.poland.relations import PLRelationDisposition, audit_poland_relations
-
 
 _DETAIL = "https://api.sejm.gov.pl/eli/acts/DU/2020/1280"
 _FIXTURE = Path("tests/fixtures/poland/eli_detail_2020_1280.json")

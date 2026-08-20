@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from typing import Any
@@ -13,7 +11,6 @@ from lawvm.uk_legislation.provision_extractor import _instruction_text_before_am
 from lawvm.uk_legislation.source_context import _source_ancestor_chain
 from lawvm.uk_legislation.source_fragment_context import _source_lead_text_before_subordinate_rows
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 UK_SOURCE_CARRIED_TABLE_ENTRY_PARAGRAPH_RULE_ID = (
     "uk_effect_source_carried_table_entry_paragraph_substitution_text_patch"

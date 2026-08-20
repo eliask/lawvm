@@ -20,8 +20,6 @@ Runnable without the global CLI::
         --year 2022 --year 2023 --year 2024 --title 11 --title 35 --title 18
 """
 
-from __future__ import annotations
-
 import argparse
 import sys
 import tempfile
@@ -43,7 +41,6 @@ from lawvm.us_federal.sources import (
 )
 
 _HTTP_CHUNK_SIZE = 1024 * 1024
-
 
 @dataclass
 class UscImportReport:

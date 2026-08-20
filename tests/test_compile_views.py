@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.compile_views import (
@@ -9,7 +7,6 @@ from lawvm.core.compile_views import (
     source_pathology_rows_from_findings,
 )
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE, OBLIGATION_ROLE
-
 
 def test_projection_rows_from_findings_sorts_by_role_then_kind() -> None:
     findings = (

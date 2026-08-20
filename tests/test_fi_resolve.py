@@ -10,8 +10,6 @@ single test exercises ``build_default_registries`` only at the level of "it
 returns the right shapes" without asserting a heavy corpus build.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.core.statute_family import (
@@ -39,7 +37,6 @@ from lawvm.finland.references.resolve import (
     resolve_mentions,
     resolve_successor_reference,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

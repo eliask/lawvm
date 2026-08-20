@@ -1,6 +1,4 @@
 """Source-backed temporal recovery for UK effects."""
-from __future__ import annotations
-
 from lxml import etree as ET
 from enum import StrEnum
 from typing import Any, NamedTuple
@@ -20,7 +18,6 @@ from lawvm.uk_legislation.affecting_act_commencement import (
     affecting_provision_start_date_witnesses,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 UK_UNDATED_APPLIED_SI_COMMENCEMENT_DATE_RULE_ID = (
     "uk_effect_undated_applied_si_commencement_date"

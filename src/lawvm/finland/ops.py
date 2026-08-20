@@ -12,7 +12,6 @@ This module has NO imports from grafter.py.  It only depends on:
 grafter.py re-exports every public symbol from here for backward compatibility.
 """
 
-from __future__ import annotations
 from typing import override
 
 import copy
@@ -82,7 +81,6 @@ if TYPE_CHECKING:
         SourceDescendantScopeParse,
         SourceDescendantScopeResult,
     )
-
 
 # A lettered subsection is a distinct structural address (``1a``), while
 # historical Finlex payload XML may transport its changed subsection under a
@@ -1538,7 +1536,7 @@ class AmendmentOp:
     # or when the amending act carries an explicit validity interval.
     is_temporary: bool = False
     has_exact_bound_payload: bool = False
-    temporal_activation: "ActivationRule" | None = None
+    temporal_activation: "ActivationRule | None" = None
     preserve_explicit_heading_facet: bool = False
     # Parse-witness provenance (diagnostic only — zero replay semantics)
     witness_rule_id: str | None = None
@@ -1729,7 +1727,7 @@ class AmendmentOp:
         lo: _LegalOperation | None = None,
         is_temporary: bool = False,
         has_exact_bound_payload: bool = False,
-        temporal_activation: "ActivationRule" | None = None,
+        temporal_activation: "ActivationRule | None" = None,
         preserve_explicit_heading_facet: bool = False,
         witness_rule_id: str | None = None,
         _provenance: "OpProvenance | None | _ProvenanceUnset" = _PROVENANCE_UNSET,
@@ -2454,7 +2452,7 @@ class ResolvedOp:
     scope_provenance_tags: tuple[str, ...] = ()
     scope_confidence: ScopeConfidence | None = None
     is_temporary: bool = False
-    temporal_activation: "ActivationRule" | None = None
+    temporal_activation: "ActivationRule | None" = None
     witness_rule_id: str | None = None
     # Phase B override slots. Runtime code should consume the resolved_*
     # accessors below; these are explicit override hooks, not peer authority.

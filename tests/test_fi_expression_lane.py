@@ -1,7 +1,5 @@
 """Synthetic witnesses for the explicit FI-johto/SV-body expression lane."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
@@ -87,7 +85,6 @@ from lawvm.finland.structural_source import (
 from lawvm.finland.swedish_source_reference import parse_swedish_source_references
 from lawvm.finland.source_language import TargetVersionLanguage
 from lawvm.finland.transparent_store import TransparentCorpusStore
-
 
 _FI_XML = b"""
 <akomaNtoso><act><meta><FRBRname value="Finnish"/></meta><body>

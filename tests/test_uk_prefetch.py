@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import io
 import json
@@ -9,7 +7,6 @@ from urllib.error import HTTPError
 from lawvm.uk_legislation import uk_prefetch
 from lawvm.uk_legislation.uk_amendment_replay import UKEffectRecord
 from lawvm.uk_legislation.uk_prefetch import fetch_affecting_act
-
 
 class _FakeArchive:
     def __init__(self, existing: set[str] | None = None, marker: set[str] | None = None) -> None:

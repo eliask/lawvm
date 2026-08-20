@@ -46,8 +46,6 @@ The temporary provision is modelled with the shared core temporal types
 ``expires`` date, reverting to a ``permanent`` version), not a bespoke model.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -133,7 +131,6 @@ _MONTHS = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7, "aug": 8,
     "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
 }
-
 
 def _norm(text: str) -> str:
     return normalize_inline_comparison_text(text)

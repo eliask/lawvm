@@ -42,14 +42,11 @@ Mapping contract:
   extraction.
 """
 
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Mapping
 
 from lawvm.core.bench_comparator_registry import register_bench_comparator
 from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
-
 
 def se_bench_unit_result(summary: Mapping[str, Any]) -> BenchUnitResult:
     """Map a Sweden ``scan_se_official_replay_act`` summary onto a contract unit.

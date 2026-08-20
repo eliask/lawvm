@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import subprocess
 from typing import Any, Mapping, cast
@@ -114,7 +112,6 @@ _LIST_STATUTE_DOC = {
     "publiceradDateTime": "2025-01-16T15:23:10.1022315",
     "andringsforfattningar": [],
 }
-
 
 def _doc_bytes(doc: Mapping[str, object]) -> bytes:
     return json.dumps(doc, ensure_ascii=False).encode("utf-8")

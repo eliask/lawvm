@@ -57,8 +57,6 @@ the ``lo_ops_out`` / ``mutation_events`` streams breaks this gate loudly — the
 grounding-neutral byte-identity contract (AGENTS.md §0). This completes the
 tree-frontend apply-seam cascade (NO → SE → EE → EU → UK).
 """
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 
 import pytest
@@ -81,7 +79,6 @@ from lawvm.uk_legislation.replay_conserved import (
 )
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
 from lawvm.core.statute_tree_paths import root_statute_tree_path
-
 
 # ── op + statute builders (mirror the UK production op shape) ─────────────────
 

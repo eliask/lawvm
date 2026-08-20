@@ -30,8 +30,6 @@ fires on a not-admitted verdict, stays silent on an admitted one, stays silent
 (and 0-delta) when no resolver is supplied, never leaks into ``findings``, and is
 silent on a skipped op.
 """
-from __future__ import annotations
-
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     RECOVERED_OP_OBSERVED_FINDING_CODE,
@@ -52,7 +50,6 @@ from lawvm.core.ir import (
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ── A small tree materializer + op corpus shared across the cases ─────────────
 

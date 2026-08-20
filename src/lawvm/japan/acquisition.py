@@ -12,8 +12,6 @@ thread.  This keeps the archive connection single-writer and allows a long
 fetch to be interrupted and resumed without rebuilding completed work.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -61,7 +59,6 @@ class _HistoryClient(Protocol):
     base_url: str
 
     def fetch_history_response(self, identifier: str) -> JapanHttpResponse: ...
-
 
 class _CatalogClient(Protocol):
     base_url: str

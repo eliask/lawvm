@@ -8,8 +8,6 @@ Also provides :func:`open_farchive_immutable` — a shared helper for parallel
 bench workers that need a concurrent-safe read-only Farchive handle.  See its
 docstring for the local Linux environment / ``immutable=1`` rationale.
 """
-from __future__ import annotations
-
 import atexit
 import signal
 import types
@@ -23,7 +21,6 @@ from collections.abc import Callable, Iterator
 from lawvm.core.named_swallow import named_swallow
 
 _logger = getLogger(__name__)
-
 
 def open_farchive_immutable(db_path: Path) -> Any:
     """Open a Farchive as an ``immutable`` read-only SQLite snapshot.

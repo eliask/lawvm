@@ -1,7 +1,5 @@
 """Falsifiers for the FI A3a ordinary candidate-population scaffold."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -65,7 +63,6 @@ from lawvm.finland.ordinary_candidate_population import (
     _build_fi_2026_87_ordinary_candidate_dossier_production,
 )
 from lawvm.finland.source_group_binding import bind_fi_source_groups_to_canonical_stage
-
 
 _AMENDMENT_ID = "2026/87"
 _AFFECTED_ID = "2023/127"

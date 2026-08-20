@@ -28,8 +28,6 @@ disambiguator into the determinable portion of QA2's taxonomy:
 Read-only, offline, deterministic; emits typed rows + a blocking summary. No replay
 authority, no legal-state change, no core change (``LegalAddress`` untouched).
 """
-from __future__ import annotations
-
 import argparse
 import json
 from collections import Counter
@@ -84,7 +82,6 @@ _VERSION_TOKEN_RE = compile_classifier_regex(
     r"v\d{8}",
     classifier_id="lawvm.fi.parallel_collision_classify.version_token",
 )
-
 
 @dataclass(frozen=True, slots=True)
 class CollisionRow:

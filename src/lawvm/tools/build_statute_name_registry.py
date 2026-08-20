@@ -46,8 +46,6 @@ repealed titles with a closed valid_to (oracle supersession date), and collision
 cases the registry refuses to silently pick among).
 """
 
-from __future__ import annotations
-
 import sys
 from dataclasses import dataclass
 
@@ -59,7 +57,6 @@ from lawvm.finland.references.registries.statute_name import (
     default_artifact_path,
     serialize_entries,
 )
-
 
 def _archive_path() -> str:
     import os

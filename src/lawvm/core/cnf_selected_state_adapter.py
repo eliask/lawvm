@@ -21,8 +21,6 @@ child links are adapter blockers.  Thus the adapter cannot obtain a positive
 projection by silently dropping a field that the typed IR carries.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -43,7 +41,6 @@ from lawvm.core.cnf_foundation import (
 from lawvm.core.ir import IRNode
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 CNF_SELECTED_STATE_ADAPTER_SCHEMA: Final[str] = (
     "lawvm.cnf.selected_state_adapter.v0"

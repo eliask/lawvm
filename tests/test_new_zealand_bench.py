@@ -12,8 +12,6 @@ Two lanes of coverage:
   separate from the similarity headline.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +25,6 @@ from lawvm.new_zealand.actual_replay import (
     NZActualReplayReport,
 )
 from lawvm.tools import nz_bench
-
 
 # --- synthetic report helpers ----------------------------------------------
 

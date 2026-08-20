@@ -39,8 +39,6 @@ Two bans:
 The spine module set is DEFINED below (``SPINE_MODULES``) with the rationale for
 each entry. Adding a module to the spine can only tighten the gate.
 """
-from __future__ import annotations
-
 import ast
 import json
 from pathlib import Path
@@ -50,7 +48,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/determinism_spine_ratchet_baseline.json"
-
 
 class _SpineScan(TypedDict):
     wallclock: list[dict[str, object]]

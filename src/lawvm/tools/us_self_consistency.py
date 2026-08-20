@@ -57,8 +57,6 @@ Rows use the shared dict schema (``statute_id, amendment_id, signal_type,
 category, description, target_scope, reason``) so the shared report/JSON path in
 ``tools.self_consistency`` renders US identically to FI/UK/EE.
 """
-from __future__ import annotations
-
 import json
 import sys
 import time
@@ -133,7 +131,6 @@ _AMENDATORY_FINDING_SIGNAL: dict[str, str] = {
     TARGET_UNRESOLVED_FINDING_RULE_ID: "target_absent",
     NON_TITLE_TARGET_RULE_ID: "target_absent",
 }
-
 
 def _get_classification_index_for_self_consistency() -> Any:
     """Lazily load the PL-section→USC-section classification index."""

@@ -1,7 +1,5 @@
 """Builders for UK lowering witnesses and temporal replay metadata."""
 
-from __future__ import annotations
-
 from lxml import etree as ET
 from typing import TYPE_CHECKING
 from collections.abc import Sequence
@@ -22,7 +20,6 @@ from lawvm.uk_legislation.xml_helpers import _tag
 if TYPE_CHECKING:
     from lawvm.core.temporal import TemporalEvent
 
-
 def _uk_temporal_group_id(effect: UKEffectRecord) -> str:
     """Return the stable temporal group key for one UK effect."""
     return effect.effect_id
@@ -32,7 +29,7 @@ def _uk_temporal_events_from_ops(
     ops: Sequence[LegalOperation],
     *,
     target_statute: str,
-) -> tuple[TemporalEvent, ...]:
+) -> "tuple[TemporalEvent, ...]":
     """Project replay ops into explicit temporal authority for timeline mode.
 
     The UK replay path still reads source dates when no temporal events are
@@ -43,7 +40,7 @@ def _uk_temporal_events_from_ops(
     from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
     from lawvm.core.temporal import FIXED_DATE_KIND
 
-    events: list[TemporalEvent] = []
+    events: "list[TemporalEvent]" = []
     seen_group_ids: set[str] = set()
     for op in ops:
         group_id = str(getattr(op, "group_id", "") or "")

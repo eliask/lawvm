@@ -7,8 +7,6 @@ phase-local crosswalk between those two typed objects; it never rewrites the
 A3 dossier identity and never grants replay or mutation authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, TypeAlias
@@ -52,7 +50,6 @@ from lawvm.finland.promotion_occupancy import (
     _resolver_legal_path_equivalence,
 )
 from lawvm.substrate.canonical_json import nfc
-
 
 FI_ORDINARY_A5_SUBJECT_CROSSWALK_RULE_ID = (
     "fi.ordinary_candidate.a5.subject_crosswalk.v1"

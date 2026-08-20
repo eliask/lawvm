@@ -6,8 +6,6 @@ forbidden-type guard (§1.4), and **byte-for-byte equality with the verified
 cert-bundle ``canonical_json_bytes``** — the trust-spine drift guard.
 """
 
-from __future__ import annotations
-
 import hashlib
 from typing import cast
 
@@ -22,7 +20,6 @@ from lawvm.substrate.canonical_json import (
     unwrap_and_verify,
     wrap_row,
 )
-
 
 def test_canonical_bytes_deterministic_across_key_orders() -> None:
     a = {"b": 1, "a": 2, "c": [3, 2, 1]}

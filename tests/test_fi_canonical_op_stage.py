@@ -22,8 +22,6 @@ Cases:
       ((c) alone cannot catch this because it tests the adapter in isolation).
 """
 
-from __future__ import annotations
-
 import dataclasses
 from typing import cast
 
@@ -46,7 +44,6 @@ from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.source_model import AmendmentSourceModel
-
 
 def _resolved(n: int) -> list[ResolvedOp]:
     """``n`` opaque resolved-op stand-ins.

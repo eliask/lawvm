@@ -1,7 +1,5 @@
 """Bounded Swiss AKN/schema census over immutable farchive bytes."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections import Counter
@@ -18,7 +16,6 @@ from lawvm.switzerland.sources import (
     CHManifestationRelation,
     CHSourceRole,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class CHCensusSummary:

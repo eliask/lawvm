@@ -32,8 +32,6 @@ carried in the failure message; like the other static ratchets it registers no
 ``observation_registry`` kind — there is no production sink that emits it, the
 gate IS the enforcement.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -43,7 +41,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_architecture_smells.py"
-
 
 def _load_inventory_module() -> Any:
     """Import scripts/inventory_architecture_smells.py (not on sys.path)."""

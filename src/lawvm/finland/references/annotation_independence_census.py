@@ -53,8 +53,6 @@ the replay/apply path. It requires the canonical corpus
 (``LAWVM_CANONICAL_DATA_ROOT`` / ``LAWVM_FARCHIVE_DB``); the corpus is imported
 lazily.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 
@@ -85,7 +83,6 @@ FAMILIES: tuple[str, ...] = (
     "metadata",
     "other",
 )
-
 
 def family_of(mention: ReferenceMention) -> str:
     """Classify a ReferenceMention into a grammar7 reference family.

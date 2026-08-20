@@ -23,8 +23,6 @@ reachable from the fold-exit call site). Strict enforcement stays
 multi-session pending a UK ``strict_profile`` lane; the probe is the
 discipline-disclosing first step.
 """
-from __future__ import annotations
-
 import inspect
 from pathlib import Path
 
@@ -41,7 +39,6 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 _FINDING_KIND = UK_LINEAGE_CYCLE_KIND
 _PROBE_ENV_FLAG = "LAWVM_UK_LINEAGE_ACYCLIC_PROBE"
-
 
 def _mut_event(
     *,

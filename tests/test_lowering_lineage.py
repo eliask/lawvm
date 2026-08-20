@@ -7,8 +7,6 @@ refusal naming the shared class, and the serialization round-trip (the type is e
 wire in task #21, so it must round-trip stably and NEVER launder a dependent record into a passing
 verdict).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.lowering_lineage import (
@@ -20,7 +18,6 @@ from lawvm.core.lowering_lineage import (
     LoweringLineage,
     lineage_independent,
 )
-
 
 def _lineage(label: str, acquisition: str, lowering: str) -> LoweringLineage:
     return LoweringLineage(

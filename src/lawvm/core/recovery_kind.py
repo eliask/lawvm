@@ -18,11 +18,8 @@ exact string previously stored in ``detail`` so serialized/persisted pathology
 detail stays byte-compatible.
 """
 
-from __future__ import annotations
-
 from enum import StrEnum
 from typing import Any
-
 
 class RecoveryKind(StrEnum):
     """Closed set of replay-time recovery/rebound discriminants.

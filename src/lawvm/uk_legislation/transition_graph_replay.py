@@ -10,8 +10,6 @@ compiled amendment operations, so the viewer's self-verification against the
 engine checkpoint stays internally consistent and never silently borrows EIDs
 from the current legislation.gov.uk projection.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -22,7 +20,6 @@ from lawvm.core.ir import IRNode, IRStatute, LegalOperation
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.tools.export_transition_graph import ReplayBundle
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
-
 
 def clear_uk_transition_graph_task_caches() -> None:
     """Release any source-root caches left after one UK export task.

@@ -7,8 +7,6 @@ bound reasoning attachment; a non-HE document (määräys / muistio) yields zero
 plus a finding, never a hallucinated op. One live test runs the real ``vm045``
 draft PDF end to end (skipped if the corpus is absent).
 """
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -35,7 +33,6 @@ from lawvm.finland.source_document.he_draft import _operative_from_text
 _HE_PDF = Path(os.environ.get("LAWVM_HE_SAMPLE_PDF") or "/nonexistent/no-he-sample.pdf")
 
 _DIGEST = "a" * 64
-
 
 def _root(texts: tuple[str, ...]) -> SourceDocumentNode:
     anchor = SourceAnchor(artifact_digest=_DIGEST, locator="manifestation")

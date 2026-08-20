@@ -40,8 +40,6 @@ Determinism: no ``datetime.now()`` in pure logic — the fetch timestamp is
 supplied (UTC now is read ONCE at the CLI boundary, mirroring the sibling lanes).
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -66,7 +64,6 @@ from lawvm.eu.eu_enumerate import (
 # --------------------------------------------------------------------------- #
 # Typed run record
 # --------------------------------------------------------------------------- #
-
 
 @dataclass(frozen=True, slots=True)
 class CorpusGap:

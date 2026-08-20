@@ -1,7 +1,5 @@
 """Corpus replay audit for public Open Law Maryland XML."""
 
-from __future__ import annotations
-
 import json
 import subprocess
 from dataclasses import dataclass, replace
@@ -33,7 +31,6 @@ from lawvm.open_law.local_git import MarylandLocalRepos
 from lawvm.open_law.models import OpenLawAction, OpenLawAnnotationLane, OpenLawFinding, OpenLawOperation
 from lawvm.open_law.planner import OpenLawFilePlan, plan_maryland_comar_operation
 from lawvm.open_law.xml import parse_open_law_xml, wrap_open_law_body_with_prefix
-
 
 @dataclass(frozen=True)
 class OpenLawOperationAuditRow:

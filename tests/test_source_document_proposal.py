@@ -1,6 +1,4 @@
 """Typed-boundary tests for jurisdiction-neutral proposal carriers."""
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -15,7 +13,6 @@ from lawvm.core.source_document import (
     SourceDocumentNode,
     SourceDocumentNodeKind,
 )
-
 
 _DIGEST = "a" * 64
 _ANCHOR = SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1)

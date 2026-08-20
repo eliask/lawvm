@@ -11,8 +11,6 @@ observation, designation, availability fact, extraction revision, or correction
 is a new event; no event carries a mutable ``current`` bit.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import ClassVar, Final, TypeAlias
@@ -36,7 +34,6 @@ from lawvm.substrate.source import (
     SourceRecord,
     SourceUnit,
 )
-
 
 _HASH_PREFIX: Final[str] = "sha256:"
 _HASH_LENGTH: Final[int] = 71

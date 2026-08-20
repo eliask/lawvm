@@ -25,8 +25,6 @@ section; a momentti anaphor never reaches a sibling momentti).
   (h) strict superset: the pre-existing intra-sentence condition/exception edges
       are UNCHANGED by adding the enclosing pass (it only ADDS enclosing edges).
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_assembler import assemble_surface_graph
 from lawvm.core.legal_surface_graph import SourceUnitRef, SurfaceLensRun
 from lawvm.core.legal_surface_lens import SurfaceAnalysisContext
@@ -53,7 +51,6 @@ _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
 _NORM_KINDS = {EDGE_CONDITION_ATTACHES, EDGE_EXCEPTION_EXCEPTS}
 _ENCLOSING_SOURCE = "construction_enclosing_anaphora"
-
 
 def _section(eid: str, num: str, *paragraphs: str) -> str:
     body = "\n".join(f"      <p>{p}</p>" for p in paragraphs)

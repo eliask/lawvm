@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -19,7 +17,6 @@ from lawvm.core.timeline_lineage import (
     rekey_timelines_with_migration_events,
 )
 from lawvm.core.timeline_addresses import _address_prefix_matches
-
 
 def _address(label: str = "1") -> LegalAddress:
     return LegalAddress(path=(("section", label),))

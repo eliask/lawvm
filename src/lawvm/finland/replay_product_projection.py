@@ -1,7 +1,5 @@
 """Product-side validation and diagnostic projection for Finland replay."""
 
-from __future__ import annotations
-
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -33,7 +31,6 @@ from lawvm.finland.tree_invariant_allowances import (
 
 _FI_REPLAY_FOLD_PRODUCT_TREE_PROFILE = structural_product_hierarchical_profile("replay_fold_tree")
 _FI_MATERIALIZED_PRODUCT_TREE_PROFILE = structural_product_hierarchical_profile("materialized_tree")
-
 
 @dataclass(frozen=True, slots=True)
 class ReplayProductProjectionRequest:

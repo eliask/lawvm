@@ -7,8 +7,6 @@ The only grafter dependency is ``replay_xml``, imported lazily to avoid a
 circular import.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
@@ -55,7 +53,6 @@ __all__ = [
     "compile_fi_facade",
     "compile_fi_facade_from_replay",
 ]
-
 
 _FI_JOHTO_GROUP_PREFIX = "finland-johto:"
 
@@ -245,7 +242,7 @@ class _ReplaySparseSlotBinding:
         )
 
 
-def _failed_op_to_compile_failure(f: FailedOp) -> CompileFailure:
+def _failed_op_to_compile_failure(f: "FailedOp") -> CompileFailure:
     return CompileFailure.from_scope(
         source_statute=f.amendment_id,
         description=f.description,
@@ -289,7 +286,7 @@ def _effective_source_adjudication(
     *,
     parent_id: str,
     replay_mode: Literal["official_consolidation", "legal_pit"],
-    replay_result: ReplayResult,
+    replay_result: "ReplayResult",
     replay_meta: FiReplayCompileMetadata,
 ) -> SourceAdjudication | None:
     source_adjudication = replay_result.source_adjudication
@@ -743,14 +740,14 @@ def _collect_fi_temporal_coverage_findings(
 def _compile_artifacts_from_replay(
     *,
     parent_id: str,
-    replay_result: ReplayResult,
+    replay_result: "ReplayResult",
     replay_mode: Literal["official_consolidation", "legal_pit"] = "legal_pit",
     compile_mode: Literal["strict", "quirks"] = "strict",
     strict_profile: StrictProfile | None = None,
     compiled_ops: list[dict[str, object]] | None = None,
     replay_meta: FiReplayCompileMetadata | None = None,
     canonical_ops: Sequence[_LegalOperation] | None = None,
-    failed_ops: Sequence[FailedOp] | None = None,
+    failed_ops: "Sequence[FailedOp] | None" = None,
     extra_findings: Sequence[Finding] | None = None,
 ) -> _ReplayCompileArtifacts:
     """Derive Finland compile dossier artifacts from replay-owned state."""
@@ -866,14 +863,14 @@ def _compile_artifacts_from_replay(
 def compile_fi_facade_from_replay(
     *,
     parent_id: str,
-    replay_result: ReplayResult,
+    replay_result: "ReplayResult",
     replay_mode: Literal["official_consolidation", "legal_pit"],
     compile_mode: Literal["strict", "quirks"] = "strict",
     strict_profile: StrictProfile | None = None,
     compiled_ops: list[dict[str, object]],
     replay_meta: FiReplayCompileMetadata | Mapping[str, object],
     canonical_ops: list[_LegalOperation],
-    failed_ops: list[FailedOp],
+    failed_ops: "list[FailedOp]",
     extra_findings: list[Finding] | None = None,
 ):
     """Build Finland's native CompileFacade from an already-executed replay."""
@@ -978,7 +975,7 @@ def compile_fi_facade(
     compiled_ops: list[dict[str, object]] = []
     replay_meta_sink: dict[str, object] = {}
     canonical_ops: list[_LegalOperation] = []
-    failed_ops_list: list[FailedOp] = []
+    failed_ops_list: "list[FailedOp]" = []
     master = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(

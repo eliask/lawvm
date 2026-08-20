@@ -5,8 +5,6 @@ previously carried as four bare locals. These tests exercise the state machine i
 isolation: group lifecycle (boundary detection, reset), the failed-apply replay
 barrier, the live path-hint slot, and the per-op typed audit trail.
 """
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -43,7 +41,6 @@ from lawvm.finland.target_selector_facades import fi_section_target
 _CLEAR_BOUNDARY = FiMutationBoundaryAccount(
     FiMutationBoundaryDisposition.CLEAR
 )
-
 
 def _rop(label: str) -> ResolvedOp:
     """A real ResolvedOp keyed by section label (op_id carries the label)."""

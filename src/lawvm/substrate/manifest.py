@@ -20,8 +20,6 @@ manifest_without_provenance_and_pack_id)`` (§4.1). ``provenance`` and
 provenance, **not** the legal-state/selection roots.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from collections.abc import Mapping
 
@@ -29,7 +27,6 @@ from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
 _PACK_MANIFEST_DOMAIN = "pack_manifest"
-
 
 @dataclass(frozen=True, slots=True)
 class PackLayer:

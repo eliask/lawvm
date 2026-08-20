@@ -7,8 +7,6 @@ not retain parser nodes, source text, legal operations, identities, roots, or
 authority and it cannot authorize replay.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -19,7 +17,6 @@ from lawvm.finland.source_verb import SourceVerb
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.surface_model import SurfaceClause
-
 
 class SourceExpressionForm(StrEnum):
     """Recognized section-reference production."""
@@ -333,7 +330,7 @@ class SourceExpressionPopulationRecorder:
         *,
         parser_lane: str,
         statute_id: str,
-        surface_clause: SurfaceClause,
+        surface_clause: "SurfaceClause",
         parse_error: str | None = None,
         residual_kinds: tuple[str, ...] = (),
     ) -> SourceExpressionPopulation:
@@ -449,7 +446,7 @@ class SourceExpressionPopulationRecorder:
 
 
 def _surface_profile_conservation_holds(
-    surface_clause: SurfaceClause,
+    surface_clause: "SurfaceClause",
     *,
     request: SourceExpressionPopulationRequest,
     recorded: _RecordedSection,

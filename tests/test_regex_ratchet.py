@@ -26,8 +26,6 @@ The existing baselined leaks (normalize.parse_ops_fallback_heuristic,
 kumotaan_replay, replay_products, effect_lowering, scope, metadata, ...) are
 fenced, not fixed, here. The fixes happen later in the seam-conversion work.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -37,7 +35,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_parser_smells.py"
-
 
 def _load_inventory_module() -> Any:
     """Import scripts/inventory_parser_smells.py (not on sys.path as a package)."""

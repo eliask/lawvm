@@ -1,14 +1,11 @@
 """Typed, non-authorizing Japan amendment-family qualification tests."""
 
-from __future__ import annotations
-
 from lawvm.japan.amendment_ast import JPAmendmentParse
 from lawvm.japan.amendment_parser import parse_japanese_amendments
 from lawvm.japan.family_qualification import (
     build_japan_family_qualification_matrix,
 )
 from lawvm.japan.house_text import parse_house_manifestation
-
 
 def test_family_matrix_conserves_accepted_and_residual_family_candidates() -> None:
     raw = (

@@ -21,8 +21,6 @@ A receipt alone is not a proof: the independent observed before/after diff
 receipts. This module carries only the producer-side record.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -40,7 +38,6 @@ from lawvm.core.projection_rows import require_string_key_mapping
 
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
-
 
 def receipt_address_string(path: TreePath) -> str:
     """Slash-joined ``kind:label`` address grammar for receipt hash keys.

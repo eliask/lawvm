@@ -48,8 +48,6 @@ This module is intentionally dependency-light: it does not import from
 without an import cycle).
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
@@ -58,7 +56,6 @@ from typing import TYPE_CHECKING, cast
 from lawvm.contracts import WireValue
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
-
 
 class RecognizerId(Enum):
     """CLOSED namespace of load-bearing FI recovery recognizers.

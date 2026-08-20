@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from typing import Any
 from collections.abc import Mapping
@@ -11,7 +9,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.xml_ingest import xml_element_to_text
 from lawvm.tools.section_keys import norm_section_label, normalize_address_filter
-
 
 def clean_text(text: str) -> str:
     return re.sub(r"[^a-z0-9äöå]", "", text.lower())

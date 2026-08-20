@@ -1,7 +1,5 @@
 """Shared test support for the LawVM API package (not collected as a test module)."""
 
-from __future__ import annotations
-
 import json
 import sqlite3
 import threading
@@ -12,7 +10,6 @@ from enum import StrEnum
 import hashlib
 from pathlib import Path
 from typing import Any, Iterator
-
 
 FIXTURE_CATALOG_SCHEMA = "lawvm.test_fixture_catalog.v1"
 

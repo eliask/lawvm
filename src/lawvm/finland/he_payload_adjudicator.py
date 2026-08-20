@@ -39,14 +39,11 @@ is hermetically testable with a scripted fake and the determinism firewall stays
 transport/cache layer. The verdict is a pure function of (left, right, model) — cache it by
 the two body digests + adjudicator id (no stale reads).
 """
-from __future__ import annotations
-
 import re
 from enum import StrEnum
 from collections.abc import Callable
 
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
-
 
 class DivergenceVerdict(StrEnum):
     """The closed set of adjudicated outcomes for a surviving payload divergence."""

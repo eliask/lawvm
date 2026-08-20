@@ -1,6 +1,4 @@
 """Inventory helpers for Norway public Lovdata archives."""
-from __future__ import annotations
-
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,7 +19,6 @@ from lawvm.norway.sources import (
     no_base_replay_status_from_statuses,
     resolve_no_source_path,
 )
-
 
 @dataclass
 class NOInventory:

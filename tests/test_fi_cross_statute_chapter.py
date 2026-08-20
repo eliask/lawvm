@@ -11,8 +11,6 @@ dropped.
 N7: the recorded surface preserves the author's original disjunctive ``tai``
 joiner (the body parse rewrites it to ``ja`` only to enumerate the list).
 """
-from __future__ import annotations
-
 import xml.etree.ElementTree as ET
 
 from lawvm.finland.references.sections import (
@@ -26,7 +24,6 @@ from lawvm.finland.references.ref_mention_extractor import (
 )
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _chsec(text: str) -> list[tuple[str | None, str]]:
     return [(t.chapter, t.section_label) for t in parse_body_provision_tail(text)]

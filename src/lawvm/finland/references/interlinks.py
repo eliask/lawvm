@@ -1,6 +1,4 @@
 """Finland adapters from local citation records to neutral interlink rows."""
-from __future__ import annotations
-
 import json
 import re
 
@@ -61,7 +59,6 @@ _EU_NICKNAME_PLACEHOLDER_PREFIX = "eu-nickname:"
 # candidate is a POSSIBILITY, never a resolved fact — the link is stamped
 # AMBIGUOUS + HEURISTIC, never a definite EXACT single-target link.
 _MAX_DISAMBIGUATION_CANDIDATES = 4
-
 
 def _eu_nickname_disambiguation_candidates(target_statute_id: str) -> tuple[str, ...]:
     """Recover the small discrete CELEX candidate set for an ambiguous EU nickname.

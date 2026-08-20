@@ -9,8 +9,6 @@ False). These tests pin the field values + the composition shape so a
 future apply-path consume-site wire can rely on them being the agreed
 strict-default posture.
 """
-from __future__ import annotations
-
 import dataclasses
 
 import pytest
@@ -24,7 +22,6 @@ from lawvm.uk_legislation.strict_profile import (
     default_uk_strict_profile,
     default_uk_strict_profile_with_uk_gates,
 )
-
 
 def test_uk_strict_profile_default_is_uk_ingestion_v1() -> None:
     """The default-strict profile returned by

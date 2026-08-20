@@ -1,7 +1,5 @@
 """Replay-history LegalOperation emitters for Finland replay."""
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING
@@ -114,7 +112,6 @@ if TYPE_CHECKING:
     from lawvm.finland.migration_ledger import MigrationLedger
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
-
 
 def _semantic_ir_equal(left: IRNode | None, right: IRNode | None) -> bool:
     """Compare payloads without treating source-only labels as legal state."""

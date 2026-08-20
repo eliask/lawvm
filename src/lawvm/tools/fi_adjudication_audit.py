@@ -1,9 +1,6 @@
 """Finland corpus adjudication audit worker."""
-from __future__ import annotations
-
 import warnings
 from typing import NamedTuple
-
 
 class AdjRow(NamedTuple):
     statute_id: str

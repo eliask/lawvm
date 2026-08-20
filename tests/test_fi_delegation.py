@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 from lawvm.finland.delegation import (
     DelegationDiagnostic,
     _normalize_year,
     extract_asetus_authority,
     extract_delegations,
 )
-
 
 def test_extract_delegations_records_xml_parse_failure_when_diagnostics_requested() -> None:
     diagnostics: list[DelegationDiagnostic] = []

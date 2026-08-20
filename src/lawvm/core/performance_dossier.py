@@ -7,8 +7,6 @@ bytes by its owning producer, and the comparator reports every differing part.
 It carries no replay authority and cannot be used as a mutation permit.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -17,7 +15,6 @@ from typing import Literal, Any
 from collections.abc import Iterable, Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
-
 
 DOSSIER_SCHEMA = "lawvm.performance_dossier.v1"
 OrderSemantics = Literal["ordered", "multiset"]

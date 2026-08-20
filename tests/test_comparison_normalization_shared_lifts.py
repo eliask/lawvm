@@ -11,8 +11,6 @@ fuzz), so a future edit to a shared rule cannot silently shift an exactness
 verdict in US / UK / FI.
 """
 
-from __future__ import annotations
-
 import random
 import re
 
@@ -27,7 +25,6 @@ from lawvm.finland.provenance_tail import (
     strip_source_provenance_tail,
 )
 from lawvm.uk_legislation.source_text_normalization import normalize_uk_parser_text
-
 
 # --------------------------------------------------------------------------- #
 # Lift 1a: US editorial hyphen-wrap space (was us_federal.dry_run._EDITORIAL_   #

@@ -2,8 +2,6 @@
 
 This script runs the eu-replay command path without any network calls.
 """
-from __future__ import annotations
-
 import argparse
 import io
 import json
@@ -15,7 +13,6 @@ from lawvm.tools.eu_replay import main as eu_replay_main
 
 import lawvm.eu.cellar as eu_cellar
 import lawvm.eu.pipeline as eu_pipeline
-
 
 _BASELINE_XHTML = """\
 <html><body>

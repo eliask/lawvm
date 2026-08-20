@@ -5,9 +5,6 @@ compile artifacts filtered by blame chain, and that they flow into
 evidence section claims to demote from PROVED_REPLAY_BUG.
 """
 
-from __future__ import annotations
-
-
 from lawvm.core.compile_result import (
     CompileFailure,
     SectionStrictVerdict,
@@ -18,7 +15,6 @@ from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, Structu
 from lawvm.tools.evidence_claims import _build_section_claims
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.op_provenance import serialized_provenance_from_bags
-
 
 def _make_op(
     *,

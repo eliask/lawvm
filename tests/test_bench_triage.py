@@ -5,8 +5,6 @@ statute verdict, closeable-fraction aggregation, worst-N CSV selection)
 without invoking replay/oracle-check, so they are fast and hermetic.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.tools.bench_triage import (
@@ -18,7 +16,6 @@ from lawvm.tools.bench_triage import (
     classify_diagnosis,
     load_worst_statutes,
 )
-
 
 def _sec(diagnosis: str, blame: str = "", section: str = "section:1") -> SectionTriage:
     tclass, just = classify_diagnosis(diagnosis, blame)

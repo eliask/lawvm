@@ -1,7 +1,5 @@
 """Lower validated Japanese amendment AST nodes to the core operation waist."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 
@@ -46,7 +44,6 @@ from lawvm.japan.range_expansion import (
     qualify_japan_range_expansion,
 )
 from lawvm.japan.target_resolution import JPQuoteResolution
-
 
 @dataclass(frozen=True, slots=True)
 class JPLoweredClause:

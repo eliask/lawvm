@@ -23,8 +23,6 @@ The residue sites (currently in ``tools/`` + evidence, passing raw rows via the
 ``Mapping`` overload) are fenced, not hidden: a NEW raw-dict authority crossing
 anywhere under ``src/lawvm`` fails CI.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -34,7 +32,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_architecture_smells.py"
-
 
 def _load_inventory_module() -> Any:
     """Import scripts/inventory_architecture_smells.py (not on sys.path)."""
@@ -91,8 +88,7 @@ class TestAuthorityBoundaryRatchet:
                 "the boundary:\n"
                 "  is_blocking_compile_record(CompileRecord.from_mapping(row))\n"
                 "or hold a CompileRecord-typed value. See "
-                "src/lawvm/core/compile_records.py and "
-                "notes_internal/STAGERESULT_ENDGAME.md (Audit B)."
+                "src/lawvm/core/compile_records.py."
             )
 
     def test_ratchet_only_tightens(self) -> None:

@@ -1,7 +1,5 @@
 """Single-effect lowering entry point for UK amendment replay."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from lxml import etree as ET
 import time
@@ -111,7 +109,6 @@ from lawvm.uk_legislation.savings_repeal_lowering import (
     is_source_owned_savings_repeal_candidate,
     validate_source_owned_savings_repeal,
 )
-
 
 _UK_EFFECT_FEE_TARGET_REFINEMENT_FAILED_RULE_ID = "uk_effect_fee_target_refinement_failed"
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -12,7 +10,6 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.tools.section_keys import extract_ir_sections
 from tests.corpus_pin_helpers import replay_xml_for_test
-
 
 def test_patch_table_loads_from_text_corpus(tmp_path: Path, monkeypatch) -> None:
     records_path = tmp_path / "corrigendum_official_fi.jsonl"

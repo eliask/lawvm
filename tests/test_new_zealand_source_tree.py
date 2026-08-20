@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, Callable
 
 import pytest
@@ -8,7 +6,6 @@ from lxml import etree
 from lawvm.new_zealand import source_tree
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.cli import _build_parser
-
 
 def test_parse_nz_source_document_extracts_nodes_and_history() -> None:
     xml = b"""\

@@ -22,12 +22,8 @@ The suffix-colon (``:``) case is left to the kernel because it is a universal
 drafting convention; only the Finnish-language fragment is owned here.
 """
 
-from __future__ import annotations
-
-
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import kind_str
-
 
 # ---------------------------------------------------------------------------
 # Module-scope constants

@@ -14,8 +14,6 @@ Subcommands:
   show-stats  load a saved index JSON and print high-level counts.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -36,7 +34,6 @@ DEFAULT_CONGRESSES: tuple[int, ...] = tuple(range(108, 119))
 DEFAULT_SESSIONS: tuple[int, ...] = (1, 2)
 
 DEFAULT_OUTPUT_PATH = Path("data/us_classification_index.json")
-
 
 # ---------------------------------------------------------------------------
 # fetch

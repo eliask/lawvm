@@ -12,12 +12,9 @@ only for parity tests and compatibility adapters; it never grants replay
 authority or changes legal state.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar, Protocol, cast, final
-
 
 _LINEAGE = "lineage"
 _CUTOFF_DATE = "cutoff_date"
@@ -287,7 +284,7 @@ class FiReplayMetadataSink(MutableMapping[str, object]):
     @classmethod
     def wrap(
         cls,
-        mapping: FiReplayMetadataCompatibilityMap | "FiReplayMetadataSink",
+        mapping: FiReplayMetadataCompatibilityMap | FiReplayMetadataSink,
     ) -> "FiReplayMetadataSink":
         """Wrap a legacy map once, preserving an existing named sink."""
 

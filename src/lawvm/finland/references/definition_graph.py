@@ -39,8 +39,6 @@ the message alone, never an opaque code.  Nothing is silently dropped: every use
 that is ``open``/``ambiguous`` and every unused/duplicate binding produces a
 lint.
 """
-from __future__ import annotations
-
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
@@ -73,7 +71,6 @@ LINT_AMBIGUOUS_TERM_USE = "AMBIGUOUS_TERM_USE"
 #: definition).  No severity implies a legal conclusion.
 SEVERITY_ERROR = "error"
 SEVERITY_WARNING = "warning"
-
 
 # ---------------------------------------------------------------------------
 # Typed output

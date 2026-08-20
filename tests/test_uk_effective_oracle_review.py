@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
 from scripts import uk_effective_oracle_review as review
-
 
 def _write_packets(path: Path, rows: list[dict[str, object]]) -> Path:
     path.write_text(json.dumps({"rows": rows}))

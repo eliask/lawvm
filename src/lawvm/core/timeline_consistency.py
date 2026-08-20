@@ -1,6 +1,5 @@
 """States-first ingestion and consistency comparison helpers."""
 
-from __future__ import annotations
 from dataclasses import dataclass, replace as dc_replace
 from typing import override
 from collections.abc import Callable
@@ -13,7 +12,6 @@ from lawvm.core.timeline_addresses import (
 )
 from lawvm.core.timeline_results import Timelines
 from lawvm.core.timeline_selection import select_active_version_ex
-
 
 def node_text_differs(a: IRNode, b: IRNode) -> bool:
     """True if two IRNodes have different own text or attrs (ignoring children)."""

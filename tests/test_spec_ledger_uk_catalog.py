@@ -14,8 +14,6 @@ This is the cataloged-fraction progress metric turned into a guard. It enforces:
 When a new UK rule id is added, this test fails until its hypothesis is cataloged
 — that is the anti-drift contract.
 """
-from __future__ import annotations
-
 import importlib
 import pkgutil
 import re
@@ -32,7 +30,6 @@ from lawvm.tools.spec_ledger_uk_catalog import (
 _UK_PKG_DIR = Path(uk_pkg.__file__).resolve().parent
 _REPO_ROOT = Path(__file__).resolve().parents[1] / "src"
 _FRONTIER_LITERAL_RE = re.compile(r'"(uk_manual_frontier_[a-z0-9_]+)"')
-
 
 def _module_rule_id_constants() -> set[str]:
     """String values of every module-level ``*_RULE_ID`` constant in the package."""

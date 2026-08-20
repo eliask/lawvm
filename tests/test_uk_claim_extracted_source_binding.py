@@ -14,8 +14,6 @@ proving the validators are no longer inert on real data — and a synthetic effe
 carrying the prose in ``comments`` still binds via the fallback path.
 """
 
-from __future__ import annotations
-
 from lawvm.uk_legislation.savings_omission_claim import (
     BASIS_TEMPORAL_WINDOW,
     SavingsScopedOmissionClaim,
@@ -46,7 +44,6 @@ _N5_EXTRACTED = "a omit  “and” at the end of paragraph (d);"
 _APPROPRIATE_PLACE_EXTRACTED = (
     "b in the appropriate place insert— Registered society Section 275"
 )
-
 
 class _EmptyEffect:
     """A real feed effect's shape: ids + verb populated, prose surfaces EMPTY."""

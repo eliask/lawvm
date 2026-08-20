@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import sys
 from dataclasses import dataclass
@@ -33,7 +31,6 @@ _UK_ACT_TYPES = frozenset(
         "uksi",
     }
 )
-
 
 @dataclass(frozen=True)
 class _AddressPart:

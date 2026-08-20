@@ -41,8 +41,6 @@ that authority, so it reads the already-normalized consolidated body directly.
 Section labels reuse the shared ``helpers._normalize_source_section_num`` so
 ``"5 §"`` and ``"5"`` compare equal exactly as replay compares them.
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from typing import Protocol
@@ -74,7 +72,6 @@ _FORBIDDEN_OVERCLAIMS = (
     "the citation is legally invalid",
     "the target provision was repealed or renumbered",
 )
-
 
 class _StoreLike(Protocol):
     """The archive-store surface this lint reads (same shape corpus_graph uses)."""

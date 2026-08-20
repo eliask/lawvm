@@ -5,8 +5,6 @@ farchive, so these prove the content-addressed cache-through path with NO backen
 adjudication over the same body pair is a cache HIT that invokes the model ZERO more times and
 returns the SAME verdict, and any change to the bodies / model id / prompt re-keys.
 """
-from __future__ import annotations
-
 from lawvm.finland.he_payload_adjudicator import (
     DivergenceVerdict,
     adjudication_prompt_fingerprint,
@@ -17,7 +15,6 @@ from lawvm.finland.he_payload_verdict_store import (
     adjudicate_payload_divergence_cached,
     verdict_cache_key,
 )
-
 
 class _CountingChat:
     """A scripted chat_fn that records how many times the model was actually invoked."""

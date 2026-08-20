@@ -9,12 +9,9 @@ Covers:
   - Curly/straight quote handling
 """
 
-from __future__ import annotations
-
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.johtolause.api import parse_clause, _extract_text_amend_clauses
 from lawvm.finland.johtolause.surface_model import SurfaceTextAmend
-
 
 # ---------------------------------------------------------------------------
 # _extract_text_amend_clauses: basic extraction

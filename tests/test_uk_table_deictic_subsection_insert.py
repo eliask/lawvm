@@ -1,7 +1,5 @@
 """Source-witnessed UK ``this subsection`` table-reference insertion."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any
@@ -17,7 +15,6 @@ from lawvm.uk_legislation.effects import UKEffectRecord, load_effects_for_statut
 from lawvm.uk_legislation.provenance_notes import NOTE_TABLE_ROW_INSERT_SELECTOR
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"

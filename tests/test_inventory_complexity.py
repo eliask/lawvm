@@ -1,7 +1,5 @@
 """Tests for the read-only accidental-complexity ledger."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import cast
 
@@ -9,7 +7,6 @@ from scripts.inventory_complexity import (
     build_report,
     collect_complexity,
 )
-
 
 def _write_module(root: Path, relative: str, text: str) -> None:
     path = root / relative

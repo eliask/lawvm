@@ -1,6 +1,4 @@
 """Shared JSON payload builders for replay-oriented CLI commands."""
-from __future__ import annotations
-
 from typing import Any
 from collections.abc import Iterable, Mapping
 
@@ -19,7 +17,6 @@ from lawvm.core.adjudication_evidence import (
     adjudication_kind_counts,
     text_or_none,
 )
-
 
 def _address_to_str(address: Any) -> str:
     path = getattr(address, "path", None)

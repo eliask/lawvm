@@ -6,8 +6,6 @@ the runtime value/evidence/authority planes, add a wire field, or grant reuse or
 replay authority.
 """
 
-from __future__ import annotations
-
 import copy
 import os
 import subprocess
@@ -28,7 +26,6 @@ from lawvm.tools.certificate_bundle import (
     stage_residual_subroot,
 )
 from tests.corpus_pin_helpers import pinned_replay
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SENTINEL = "IAE_MATERIALIZATION_ACCOUNT_JSON:"

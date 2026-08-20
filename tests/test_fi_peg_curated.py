@@ -9,13 +9,10 @@ Run:
     cd LawVM && uv run pytest tests/test_fi_peg_curated.py -v
     cd LawVM && uv run pytest tests/test_fi_peg_curated.py -v --co   # collect only
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause.api import parse_clause
 from tests.fixtures.fi_curated_cases import CURATED_CASES
-
 
 # ---------------------------------------------------------------------------
 # Parametrized tests

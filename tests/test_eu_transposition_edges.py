@@ -29,8 +29,6 @@ already-extracted :class:`TranspositionClaim` into a typed
    conformance conclusion).
 """
 
-from __future__ import annotations
-
 from lawvm.finland.references.eu_transposition import (
     TranspositionStatus,
     recognize_transposition_claims,
@@ -54,7 +52,6 @@ _YSL_527_2014_TRANSPOSITION_CLAUSE = (
 _YSL_527_2014_ENACTMENT_DATE = "2014-06-27"  # säädöskokoelma issue date
 _IED_CELEX = "32010L0075"
 _IED_DEADLINE = "2013-01-07"  # IED Art. 80(1)
-
 
 def _ysl_claim():
     claims = recognize_transposition_claims(_YSL_527_2014_TRANSPOSITION_CLAUSE, citing_engine_id="2014/527")

@@ -16,8 +16,6 @@ Design constraints (§12 anti-patterns)
 
 AGENTS.md §1.10: no broad try/except.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -46,7 +44,6 @@ from lawvm.core.provenance_graph import (
 # (instead of the old ``Json = object`` escape hatch) keeps ``ty`` checking the
 # shapes that flow through the trusted evaluator.
 Json: TypeAlias = "None | bool | int | float | str | list[Json] | dict[str, Json]"
-
 
 def _producer_field_value(producer: Producer, field_name: str) -> object | None:
     match field_name:

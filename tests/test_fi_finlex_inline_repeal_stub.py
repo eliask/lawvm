@@ -14,8 +14,6 @@ oracle semantic tree so they do not pollute diff scores with spurious
 See notes/FINLAND_PROFILE_ONTOLOGY_GAPS_2026-04-15.md §1.9 for the fix recipe.
 See notes/2013_331_UNNUMBERED_PEER_CASE_STUDY.md §4 for the stub anatomy.
 """
-from __future__ import annotations
-
 import pytest
 from lxml import etree
 
@@ -25,7 +23,6 @@ from lawvm.finland.inline_repeal_stub import (
     extract_paragraph_stub_target_range,
 )
 from lawvm.semantic.projection import semantic_structure_from_oracle
-
 
 # ---------------------------------------------------------------------------
 # Helper: build a minimal <paragraph> XML element for testing

@@ -1,6 +1,4 @@
 """A2 observation-only inventory of rule restatement surfaces."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -31,7 +29,6 @@ from lawvm.tools.certificate_bundle import (
     build_disposition_matrix,
 )
 from scripts.test_shard import SHARD_PATTERNS, TOOLING_SHARD_PATHS
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 

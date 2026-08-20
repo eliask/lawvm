@@ -6,8 +6,6 @@ Covers:
   3. from_metadata_dict({}) raises ValueError (required fields validated)
   4. build_compile_metadata produces a CompileMetadata from graph+profile+policy
 """
-from __future__ import annotations
-
 from dataclasses import fields
 from datetime import datetime, timezone
 
@@ -25,7 +23,6 @@ from lawvm.core.provenance_graph import (
     ProvenanceGraph,
     attestation_kind_registry_hash,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

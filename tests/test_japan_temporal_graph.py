@@ -1,7 +1,5 @@
 """Transitive dependency graph regressions for the Japan temporal rail."""
 
-from __future__ import annotations
-
 from datetime import date
 
 from lawvm.japan.amendment_ast import JPSourceSpan
@@ -16,7 +14,6 @@ from lawvm.japan.temporal_graph import (
     join_japan_temporal_dependency_graph,
 )
 from lawvm.japan.temporal_join import JPTemporalDependencyEdge
-
 
 def _assessment(
     work_id: str,

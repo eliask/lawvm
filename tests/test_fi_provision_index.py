@@ -11,8 +11,6 @@ each adjudicated against the known structure), the fail-loud path (a ``<p>`` wit
 no provision ancestor), the join-drift guard, the span->provision query incl. the
 between-paragraph AMBIGUOUS case, and the carrier invariants.
 """
-from __future__ import annotations
-
 import hashlib
 
 import pytest
@@ -26,7 +24,6 @@ from lawvm.finland.legal_surface.bundle import decode_body_text
 from lawvm.finland.legal_surface.provision_index import build_provision_index
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 # A synthetic AKN body mirroring the Finlex shape the live corpus emits: a
 # chapter, a section with two momentti, a section whose first momentti carries an

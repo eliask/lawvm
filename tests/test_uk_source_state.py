@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
@@ -38,7 +36,6 @@ from lawvm.uk_legislation.source_state import (
     uk_source_state_wire_tuple,
 )
 from lawvm.core.xml_parse import parse_corpus_xml
-
 
 def test_uk_source_state_classifies_absent_too_small_and_available() -> None:
     absent = classify_uk_source_blob(None)

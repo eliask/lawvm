@@ -18,11 +18,8 @@ Usage:
     lawvm snapshot-debug 1995/398 --source 2013/982 --json
 """
 
-from __future__ import annotations
-
 import json
 from typing import Any, Literal
-
 
 # ---------------------------------------------------------------------------
 # Target matching

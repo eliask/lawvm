@@ -19,8 +19,6 @@ How it works:
   - The four comparison files are additionally PINNED at 0: any raw-string
     scope-source compare reappearing there fails CI regardless of the baseline.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -30,7 +28,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_architecture_smells.py"
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(

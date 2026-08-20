@@ -40,8 +40,6 @@ Rendering mirrors the read-only viewer discipline
 returning text / dict, no side effects.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Literal
 from collections.abc import Mapping
@@ -87,7 +85,6 @@ _OWNED_LEAF_KINDS: frozenset[str] = frozenset(
         "delegation_frame",
     }
 )
-
 
 # ---------------------------------------------------------------------------
 # The certificate.

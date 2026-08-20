@@ -5,8 +5,6 @@ bridge remains, while requiring explicit typed comparisons for the enums that
 are already meant to be non-string-comparable.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -35,7 +33,6 @@ from lawvm.finland.johtolause.surface_model import (
 )
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.johtolause.surface_resolve import ResolutionKind
-
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------

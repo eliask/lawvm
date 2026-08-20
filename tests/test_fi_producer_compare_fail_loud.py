@@ -1,6 +1,4 @@
 """Fail-loud witnesses for producer comparison boundaries."""
-from __future__ import annotations
-
 from datetime import datetime
 
 from lawvm.core.source_document import SourceManifestation
@@ -12,7 +10,6 @@ from lawvm.tools.fi_producer_compare import (
 )
 
 _GOLD = "14 § body with 400 euros on 1.1.2026"
-
 
 def _manifestation() -> SourceManifestation:
     return SourceManifestation(

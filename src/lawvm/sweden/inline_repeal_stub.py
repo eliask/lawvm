@@ -18,8 +18,6 @@ owns the Swedish wording and paragraph-slot convention without duplicating
 Finnish replay code.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,7 +28,6 @@ from lawvm.semantic.projection import (
     register_oracle_editorial_ordinal_extractor,
     register_oracle_editorial_text_detector,
 )
-
 
 _SV_CITATION_RE = compile_classifier_regex(
     r"(?:[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{4}/[0-9]+|[0-9]{4}:[0-9]+)",

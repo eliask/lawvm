@@ -34,8 +34,6 @@ AGENTS.md compliance
 
 Phase: Emit evidence (§6 phase 11).
 """
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
@@ -61,7 +59,6 @@ _AKN_PATH_PREFIX = "akn/fi/doc/government-proposal/"
 # ---------------------------------------------------------------------------
 # Run provenance
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True, slots=True)
 class HEBranchProjectionFailure:

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from typing import Any
 
@@ -11,7 +9,6 @@ from lawvm.semantic.event_identity import (
 )
 from lawvm.semantic.model import SemanticDiffEvent
 from lawvm.semantic.normalize_structure import normalize_structure_for_viewer
-
 
 SEMANTIC_CONTRACT_VERSION = "semantic-v1"
 

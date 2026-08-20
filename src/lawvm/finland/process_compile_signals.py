@@ -1,7 +1,5 @@
 """Projection of compile-amendment PhaseResult signals for ``process_muutoslaki``."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from collections.abc import Callable
 
@@ -25,7 +23,6 @@ from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
 from lawvm.finland.statute_id import StatuteIdError, require_year_major
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
-
 
 RecordProcessFinding = Callable[..., Finding]
 FI_TYPED_AMENDMENT_COMMENCEMENT_EVENT_RULE_ID = (

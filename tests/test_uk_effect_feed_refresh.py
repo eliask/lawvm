@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -8,7 +6,6 @@ from lawvm.uk_legislation.effects import (
     load_effects_for_statute_from_archive,
     parse_effects_from_bytes,
 )
-
 
 _FEED_PREFIX = (
     b'<feed xmlns="http://www.w3.org/2005/Atom" '

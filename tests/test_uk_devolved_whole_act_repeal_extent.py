@@ -9,8 +9,6 @@ consolidation retains — the forbidden over-application direction (§2.1). The
 guard rejects exactly that case while leaving genuinely-UK-wide whole-Act
 repeals (and devolved partial/section repeals) untouched.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
 from lawvm.uk_legislation.effect_target_prelude import (
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.effect_target_prelude import (
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.source_adjudication import classify_uk_manual_compile_frontier
-
 
 def _whole_act_repeal_effect(
     *,

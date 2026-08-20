@@ -43,8 +43,6 @@ its text) is the deferred M5 work; M6's typed finding is the input a future M5
 would consume. M6 deliberately emits no overlay and mutates no base text.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -114,7 +112,6 @@ _RECOGNIZED_BASES = frozenset(
 _BRACKETED_LABEL_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
 # An inserting instruction's inserted leaf, e.g. "insert— (2)" / "insert (2)".
 _INSERTED_LEAF_RE = re.compile(r"insert(?:s|ed|ing)?\b[\s—–-]*\(([0-9A-Za-z]+)\)", re.I)
-
 
 @dataclass(frozen=True, slots=True)
 class DeixisInApplicationClaim:

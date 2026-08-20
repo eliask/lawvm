@@ -1,7 +1,5 @@
 """Tests for the Korea observed-source benchmark/accounting seam."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
@@ -15,7 +13,6 @@ from lawvm.korea.source_benchmark import (
     korean_source_bench_manifest_bytes,
 )
 from tests.test_korea_observed_state import CORPUS_WITNESS_XML
-
 
 @dataclass(frozen=True, slots=True)
 class FakeSourceArchive:

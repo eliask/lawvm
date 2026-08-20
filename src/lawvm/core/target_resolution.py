@@ -6,8 +6,6 @@ diagnostic shape for the point where a frontend records how a source target
 was resolved, rejected, or left ambiguous.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 from collections.abc import Mapping
@@ -21,7 +19,6 @@ from lawvm.core.frozen_values import (
 )
 from lawvm.core.projection_rows import require_mapping_string
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 TargetResolutionStatus = Literal[
     "resolved",

@@ -1,6 +1,4 @@
 """Typed EE base/oracle pair planning for PIT replay."""
-from __future__ import annotations
-
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
@@ -50,7 +48,6 @@ _EE_MUUTMISMARGE_PUBLICATION_NUMBER_REPAIR_XML_PARSE_FAILED_RULE = (
 )
 _EE_ORACLE_FETCH_FAILED_RULE = "ee_oracle_fetch_failed"
 _EE_ORACLE_REF_EXTRACTION_FAILED_RULE = "ee_oracle_ref_extraction_failed"
-
 
 class EEOracleRefExtractionCrash(RuntimeError):
     """Unexpected crash while extracting/repairing oracle amendment refs.

@@ -6,8 +6,6 @@ replay work can lower from explicit source facts instead of scraping strings
 from final text.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections import Counter
@@ -27,7 +25,6 @@ from lawvm.new_zealand.dependencies import (
     latest_source_locator_for_work,
     parse_public_act_citation,
 )
-
 
 _STRUCTURAL_TAGS = {"def-para", "label-para", "part", "prov", "schedule", "subprov"}
 # Subtrees that contribute NO legal flow text. ``notes``/``history`` carry

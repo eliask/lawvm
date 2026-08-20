@@ -15,15 +15,12 @@ v0 storage encoding is ``codec_id = "identity"`` (raw JSONL) or ``"zstd"``
 land later without touching semantic identity.
 """
 
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.canonical_json import semantic_hash as _semantic_hash
 
 _LOWER_HEX = frozenset("0123456789abcdef")
-
 
 def is_sha256_identifier(value: object) -> bool:
     """Return whether ``value`` is a bare or prefixed lower-case SHA-256 id.

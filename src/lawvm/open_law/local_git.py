@@ -1,11 +1,8 @@
 """Local git repository reader for Open Law XML corpora."""
 
-from __future__ import annotations
-
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-
 
 @dataclass(frozen=True)
 class GitTreeEntry:

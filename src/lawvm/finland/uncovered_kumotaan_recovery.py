@@ -1,6 +1,4 @@
 """Uncovered ``kumotaan`` repeal recovery for Finland replay."""
-from __future__ import annotations
-
 import datetime as dt
 import re
 from dataclasses import dataclass
@@ -34,7 +32,6 @@ if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState, StatuteContext
 
 FI_RECOVERY_UNCOVERED_KUMOTAAN_RULE_ID = "fi.recovery.uncovered_kumotaan"
-
 
 @dataclass(frozen=True, slots=True)
 class CoveredContainerKey:

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -11,7 +9,6 @@ from lawvm.tools.fi_sv_event_tally import (
     select_fi_sv_event_tally_rows,
     tally_fi_sv_events,
 )
-
 
 def _row(
     *,

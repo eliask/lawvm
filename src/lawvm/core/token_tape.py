@@ -1,7 +1,5 @@
 """Shared immutable token-tape projection contracts."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, field
 from typing import Any, TypedDict, cast
@@ -13,7 +11,6 @@ from lawvm.core.frozen_values import (
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.projection_rows import require_string_key_mapping
-
 
 TOKEN_LEXEME_DETAIL_RULE_ID = "token_tape.lexeme_detail_mapping"
 TOKEN_ANNOTATION_DETAIL_RULE_ID = "token_tape.annotation_detail_mapping"

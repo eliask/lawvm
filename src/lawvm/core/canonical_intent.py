@@ -39,8 +39,6 @@ Stable shared intent algebra for lowering/validation. Temporal execution is
 intentionally outside this module, and a few interop helpers remain.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -53,7 +51,6 @@ from lawvm.core.insert_order import InsertOrder
 from lawvm.core.occupancy import OccupancyClass, OccupancyPolicy  # noqa: F401
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.core.stage_result import Residual, StageResult
-
 
 # ---------------------------------------------------------------------------
 # Axis 3 supporting enums

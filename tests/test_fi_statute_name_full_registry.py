@@ -13,8 +13,6 @@ stays green in a bare checkout while exercising the real enumerator wherever the
 corpus exists.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import os
 import sqlite3
@@ -29,7 +27,6 @@ from lawvm.finland.references.registries.statute_name import (
     build_registry,
     sample_entries_from_farchive,
 )
-
 
 def _archive_path() -> str:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT", ".")

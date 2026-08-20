@@ -20,8 +20,6 @@ Allowed:
   * ``object.__setattr__(...)`` in any form
   * The forbidden tokens appearing only in comments or string literals
 """
-from __future__ import annotations
-
 import ast
 import json
 from pathlib import Path
@@ -37,7 +35,6 @@ _REFLECTION_CALLS = frozenset({"getattr", "hasattr", "setattr", "delattr", "vars
 _DUUNDER_METHODS = frozenset({"__getattr__", "__getattribute__", "__delattr__"})
 _FORBIDDEN_ATTRS = frozenset({"__dict__", "__dataclass_fields__", "__match_args__"})
 _OBJECT_FORBIDDEN_ATTRS = frozenset({"__getattribute__", "__getattr__", "__delattr__"})
-
 
 class ReflectionHit(TypedDict):
     file: str

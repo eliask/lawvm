@@ -5,8 +5,6 @@ the source-provided ``amending-provision`` hrefs. It is evidence extraction, not
 canonical effect lowering or replay.
 """
 
-from __future__ import annotations
-
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ from lawvm.new_zealand.source_tree import (
     NZSourceNode,
     parse_nz_source_document,
 )
-
 
 class NZPayloadStatus(StrEnum):
     """Closed payload-witness extraction status for an NZ operation row.

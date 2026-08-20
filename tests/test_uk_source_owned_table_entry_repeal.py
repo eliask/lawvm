@@ -1,7 +1,5 @@
 """Source-owned repeal-table entry instructions stay typed and bounded."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -25,7 +23,6 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.source_adjudication import classify_uk_manual_compile_frontier
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.tools.uk_effect import uk_effect_report_jsonable
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 

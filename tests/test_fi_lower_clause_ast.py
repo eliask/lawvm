@@ -17,8 +17,6 @@ Covers:
     the Finland ParsedOp -> ClauseAST path for curated cases.
 """
 
-from __future__ import annotations
-
 from typing import List, Tuple
 
 from lawvm.core.clause_ast import (
@@ -57,7 +55,6 @@ from lawvm.finland.johtolause.surface_resolve import (
     ResolvedTextAmend,
     ResolvedVerbGroup,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

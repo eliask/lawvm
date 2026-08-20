@@ -28,8 +28,6 @@ live in ``lawvm/finland/**``, outside this scan. Only ``lawvm/core/**`` is a
 firewall floor at zero.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -44,7 +42,6 @@ _CORE_DIR = _REPO_ROOT / "src" / "lawvm" / "core"
 # member ``HE_DRAFT_OP_SET_UNEXTRACTED``). The neutral role is
 # ``government_proposal_draft``.
 _FORBIDDEN_TOKEN = "he_draft"
-
 
 def _python_files(root: Path) -> list[Path]:
     """Return every ``.py`` file under *root*, sorted for stable diffs."""

@@ -24,8 +24,6 @@ The resulting objects are source/evidence-plane values only.  No operation,
 timeline, or execution authority is emitted here.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime
 import hashlib
@@ -98,7 +96,6 @@ from lawvm.substrate.source_history import (
     select_sources,
     source_change_from_correction,
 )
-
 
 NZ_SOURCE_HISTORY_ADAPTER_RULE_ID = "nz.source_history.archive_account.v1"
 _NZ_SOURCE_HISTORY_EVIDENCE_DOMAIN = "nz_source_history_version_transition"

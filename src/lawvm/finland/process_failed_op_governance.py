@@ -6,8 +6,6 @@ condition, preserving the signal as a non-blocking finding instead of exporting
 it as an unresolved failed operation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Callable
 
@@ -18,7 +16,6 @@ from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import FailedOp
 from lawvm.finland.statute import ReplayState
-
 
 @dataclass(frozen=True, slots=True)
 class _SameWaveMigrationGovernedFailure:

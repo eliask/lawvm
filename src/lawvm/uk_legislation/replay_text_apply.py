@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from dataclasses import replace as dc_replace
 from functools import lru_cache
@@ -33,7 +31,6 @@ from lawvm.uk_legislation.source_definition_fragments import (
     UK_DEFINITION_LIST_ALPHABETICAL_ORDER_RULE_ID,
 )
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 type TextNodePath = tuple[int, ...]
 type DocumentTextNode = tuple[TextNodePath, IRNode]

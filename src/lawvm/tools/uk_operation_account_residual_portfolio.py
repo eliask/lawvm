@@ -8,8 +8,6 @@ set remains attached to the typed row.  A missing or incomplete account stays
 in the report's violations instead of being repaired by a guessed row.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.uk_operation_account import (
     UKOperationAccountRow,
     UKOperationAccountRowStatus,
 )
-
 
 PORTFOLIO_SCHEMA = "lawvm.uk.operation_account_residual_portfolio.v1"
 PORTFOLIO_RULE_ID = "audit.uk.operation_account_residual_portfolio.v1"

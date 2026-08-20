@@ -20,8 +20,6 @@ offsets (Python ``re`` indexes characters, not bytes). We therefore build the
 text and could disagree with the recognizer for a repeated surface). ``locate_span``
 remains the fallback only for recognizers that do not expose offsets; this one does.
 """
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Mapping
 
@@ -51,7 +49,6 @@ _STATUS_MAP: Mapping[TemporalStatus, ResolutionStatus] = {
     TemporalStatus.OPEN: "open",
     TemporalStatus.UNSUPPORTED: "unsupported",
 }
-
 
 def _span_ref(unit_source_unit_id: str, unit_source_hash: str, unit_work_id: str,
               unit_address: str | None, raw_text: str, expr: TemporalExpr,

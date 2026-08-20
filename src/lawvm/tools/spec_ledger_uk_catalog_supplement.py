@@ -29,9 +29,6 @@ The single dynamically-suffixed id —
 cataloged base ``uk_effect_repeal_table_definition_entry_text_repeal``; it does
 not appear as a literal string and is grounded on its emission branch.
 """
-from __future__ import annotations
-
-
 _UK_RULE_SPECS_SUPPLEMENT: dict[str, str] = {
     # -- Source-pathology classification & terminal lowering filters -------------
     "uk_effect_source_pathology_classified":

@@ -1,7 +1,5 @@
 """Corpus pins for robust timeline invariant behavior."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.invariant_profiles import core_replay_strict_profile
@@ -13,7 +11,6 @@ from lawvm.core.timeline_invariants import (
 from lawvm.finland.replay_timeline_diagnostics import project_timeline_invariant_findings
 from lawvm.tools.fi_timeline_robust_sweep import sweep_robust_timeline_invariants
 from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
-
 
 @pytest.fixture(scope="module")
 def replay_2009_953_legal_pit():

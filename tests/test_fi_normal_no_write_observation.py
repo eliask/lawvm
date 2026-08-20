@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
@@ -11,7 +9,6 @@ from lawvm.finland.fi_fi_attribution import (
 )
 from lawvm.finland.johtolause import extract_law_level_text_patch_los
 from lawvm.finland.no_write_observation import FiNormalNoWriteObservation
-
 
 _ROOT = "sha256:" + "a" * 64
 _TARGET = (("section", "3"), ("subsection", "2"))

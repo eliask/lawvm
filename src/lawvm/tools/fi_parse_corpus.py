@@ -37,8 +37,6 @@ The vision + de-facsimile backends are probed ONCE up front (``resolve_pipeline`
 raises ``ParseBackendUnavailable`` if the vision server is down); a single bad PDF
 is a TYPED per-row failure, never a crash that sinks the pool.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -66,7 +64,6 @@ _DEFAULT_WORKERS = 6
 # prefix + ``/main.xml``. Corrigenda live under ``.../media/corrigenda/...`` and
 # are excluded by the ``[^/]+`` media-leaf constraint.
 _MEDIA_PDF_RE = re.compile(r"^(?P<prefix>.+)/media/[^/]+\.pdf$")
-
 
 @dataclass(frozen=True, slots=True)
 class CorpusMember:

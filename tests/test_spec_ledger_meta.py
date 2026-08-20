@@ -6,8 +6,6 @@ All additive / read-only: no replay-path exercise. The neutral core is tested wi
 synthetic ``StatuteLedgerInput``s; the UK/EU coverage guards read the adapters' merged
 catalogs; the glue catalog is checked for the versioning discipline.
 """
-from __future__ import annotations
-
 from typing import Dict
 
 from lawvm.tools.spec_ledger import (
@@ -22,7 +20,6 @@ from lawvm.tools.spec_ledger_glue import (
     glue_to_dict,
     render_glue_markdown,
 )
-
 
 # ---------------------------------------------------------------------------
 # Neutral-core schema: rule_role + falsifier + role_counts + p_rule_density

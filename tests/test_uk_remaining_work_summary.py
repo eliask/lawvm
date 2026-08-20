@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import json
 
 import pytest
 
 from scripts import uk_remaining_work_summary as remaining
-
 
 def _write_report(tmp_path, rows, summary=None):
     path = tmp_path / "uk_broad.report.json"

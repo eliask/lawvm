@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 from functools import lru_cache
 from types import SimpleNamespace
@@ -33,7 +31,6 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.tools.classify_result import ClassifyResult
 from tests.corpus_pin_helpers import pinned_replay
-
 
 def _replay_sink(kwargs: dict[str, Any], name: str) -> Any:
     sinks = kwargs.get("sinks")

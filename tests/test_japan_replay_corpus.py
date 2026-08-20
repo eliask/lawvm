@@ -1,7 +1,5 @@
 """Production-path accounting tests for the Japan replay corpus seam."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from argparse import Namespace
@@ -29,7 +27,6 @@ from lawvm.japan.replay_corpus import (
 from lawvm.japan.source_bundle import JPSourceBundle, JPSourceManifestation
 from lawvm.japan.models import JPRevisionId, revision_xml_locator
 from lawvm.japan.sources import open_japan_farchive
-
 
 class _ClosedArchive:
     def close(self) -> None:

@@ -10,8 +10,6 @@ Covers:
 Fixtures skip when the Finlex corpus archive is missing (per AGENTS.md §3.6
 network/slow boundary — local corpus is the live-fixture precondition).
 """
-from __future__ import annotations
-
 import io
 import json
 import sys
@@ -20,7 +18,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools.show import _hyperlink_statute_tokens, _parse_address
-
 
 _FINLEX_ARCHIVE = Path(__file__).resolve().parent.parent / "data" / "finlex.farchive"
 _HAS_CORPUS = _FINLEX_ARCHIVE.exists() and _FINLEX_ARCHIVE.stat().st_size > 1_000_000

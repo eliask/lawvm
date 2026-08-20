@@ -16,8 +16,6 @@ each cache owner names the state it releases, and the ``finally`` guarantee
 also covers rejected/missing-source and exception paths.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import wraps
@@ -31,7 +29,6 @@ from lawvm.finland.scope import clear_scope_caches
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
-
 
 def clear_fi_replay_local_caches() -> None:
     """Clear caches whose validity ends with one amendment snapshot.

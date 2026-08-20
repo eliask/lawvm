@@ -5,8 +5,6 @@ that would receive a same-slot Replace.  It does not admit, apply, choose a
 candidate, or write serving legal state.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -25,7 +23,6 @@ _PRESTATE_DOMAIN = "fi.amendment_member_prestate.v1"
 _OCCUPANCY_DOMAIN = "fi.amendment_member_occupancy.v1"
 _BINDING_DOMAIN = "fi.amendment_member_selected_binding.v1"
 _ZERO_HASH = "sha256:" + ("00" * 32)
-
 
 class FinlandMemberPrestateDisposition(StrEnum):
     """One exact-prestate terminal for one seeded member."""

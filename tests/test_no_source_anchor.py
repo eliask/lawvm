@@ -21,8 +21,6 @@ What is asserted (the three EE shapes):
   (fail-loud), and the no-anchor count is bounded (the pilot drives the measured
   ``no_typed_anchor_rate`` far below the pre-pilot 100%).
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -38,7 +36,6 @@ from lawvm.norway.sources import load_no_amendment_bytes, resolve_no_source_path
 # The same pinned amendment ids the provenance-totality NO sampler measures, so
 # the delta these tests guard is exactly the one the audit reports.
 _SAMPLE_IDS = ["no/lovtid/2001-01-19-6", "no/lovtid/2001-03-02-7", "no/lovtid/2001-04-06-12"]
-
 
 def _no_source_path() -> Path | None:
     """Resolve the Norway amendment archive, preferring the canonical data root.

@@ -10,8 +10,6 @@ transaction, preserving an explicit conflict instead of silently widening a
 policy.
 """
 
-from __future__ import annotations
-
 import argparse
 import collections
 import fcntl
@@ -35,7 +33,6 @@ if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from lawvm.poland.storage import classify_poland_payload
-
 
 DEFAULT_ARCHIVE: Final[Path] = Path("data/poland.farchive")
 DEFAULT_REPORT: Final[Path] = Path(".tmp/poland_storage_classification_20260813.json")

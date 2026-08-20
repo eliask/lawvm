@@ -14,8 +14,6 @@ address, label, eId/id, traversal position, or text value is ever promoted to
 identity or occupancy.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, TypeGuard, Any
@@ -28,7 +26,6 @@ from lawvm.core.cnf_selected_state_qualification import (
 from lawvm.core.ir import IRNode
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 CNF_REPLAY_OWNER_FRONTIER_SCHEMA: Final[str] = (
     "lawvm.cnf.replay_owner_frontier.internal.v0"

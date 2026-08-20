@@ -5,8 +5,6 @@ version date. They deliberately do not interpret commencement, legal effect, or
 oracle authority.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
@@ -23,7 +21,6 @@ SOURCE_VERSION_CHANGE_WINDOW_RULE_ID = "source_version_change_window_source_only
 SOURCE_VERSION_DATE_WINDOW_TRUTH_CLAIM = "source_version_date_window_not_effective_date"
 SOURCE_VERSION_CHANGE_WINDOW_TRUTH_CLAIM = "source_change_window_not_effective_date"
 SOURCE_VERSION_WINDOW_FAMILY = "source_version_window"
-
 
 @dataclass(frozen=True)
 class SourceVersionDateWindow[T]:

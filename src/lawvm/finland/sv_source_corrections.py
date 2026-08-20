@@ -7,8 +7,6 @@ correction event (when the source witness identifies one) so the comparison
 floor is measurable without mutating source bytes.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
@@ -25,7 +23,6 @@ from lawvm.substrate.source import (
     SourceDeltaClassification,
     SourceUnitDelta,
 )
-
 
 SV_SOURCE_CORRECTION_RULE_ID = "fi.sv.source_correction_census.v1"
 

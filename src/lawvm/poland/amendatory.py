@@ -5,8 +5,6 @@ live state and does not invent a missing payload; those remain explicit
 residuals for the replay phase.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -39,7 +37,6 @@ from lawvm.poland.target_resolution import (
     PLTargetResolutionError,
     poland_target_address,
 )
-
 
 POLAND_AMENDATORY_SCHEMA = "lawvm.poland.amendatory.v1"
 

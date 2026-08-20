@@ -1,7 +1,5 @@
 """FS6 side-by-side selection crosswalk and residual accounting tests."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.substrate.selection import (
@@ -23,7 +21,6 @@ from lawvm.substrate.selection_qualification import (
     SelectionParityStatus,
     qualify_selection_parity,
 )
-
 
 def _dataset() -> FiniteSelectionDataset:
     fact = FiniteApplicabilityFact(

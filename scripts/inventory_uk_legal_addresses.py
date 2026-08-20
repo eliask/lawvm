@@ -7,8 +7,6 @@ rebuilds or newly introduced dynamic constructors for review before they can
 reach the executable UK waist.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 from dataclasses import asdict, dataclass
@@ -16,7 +14,6 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Iterable
-
 
 SCHEMA = "lawvm.uk_legal_address_inventory.v3"
 DEFAULT_CATALOG = Path("notes/UK_LEGAL_ADDRESS_INVENTORY.json")

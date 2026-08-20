@@ -8,8 +8,6 @@ retained row receives exactly one decision; omitted corpus rows remain
 accounted for by the matrix itself.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import hashlib
 import json
@@ -19,7 +17,6 @@ from collections.abc import Mapping
 
 from lawvm.japan.models import content_digest
 from lawvm.japan.transition_census import JPQualificationMatrix
-
 
 JAPAN_QUALIFICATION_REVIEW_RULE_ID = "japan.qualification.review.v1"
 JPQualificationDisposition = Literal[

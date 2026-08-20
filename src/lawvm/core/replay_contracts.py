@@ -5,8 +5,6 @@ API tier
 Stable cross-jurisdiction reporting/transport contract for replay summaries and
 step records.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Protocol, TypedDict, Any
 from collections.abc import Callable, Mapping
@@ -18,7 +16,6 @@ from lawvm.core.frozen_values import (
 )
 from lawvm.core.ir import IRNode
 from lawvm.core.projection_rows import require_string_key_mapping
-
 
 REPLAY_AMENDMENT_STEP_DETAIL_RULE_ID = "replay_contracts.amendment_step_detail_mapping"
 REPLAY_SUMMARY_DETAIL_RULE_ID = "replay_contracts.summary_detail_mapping"

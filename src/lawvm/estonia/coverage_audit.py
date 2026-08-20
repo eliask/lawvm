@@ -45,8 +45,6 @@ long as the reported SHAPES are a useful grammar worklist.  It performs ZERO
 parser changes and imports only read-only helpers from ``peg``.
 """
 
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
@@ -129,7 +127,6 @@ _CITATION_CONTEXT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="ee.coverage_audit.citation_context_re",
 )
-
 
 def _is_citation_context(preamble: str) -> bool:
     """True when the instruction preamble names provisions only as references."""

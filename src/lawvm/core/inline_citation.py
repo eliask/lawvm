@@ -29,13 +29,10 @@ This module has no Finland-specific imports. Finland extraction lives in
 ``lawvm.finland.references.inline_citation_extractor``.
 This module only holds the shared typed primitive and observation types.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 
 from lawvm.contracts import WireValue
-
 
 # ---------------------------------------------------------------------------
 # Enums

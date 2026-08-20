@@ -6,8 +6,6 @@ source types remain represented as neutral ``BLOCK`` nodes with a typed finding;
 they are never silently dropped or upgraded into a legal operation.
 """
 
-from __future__ import annotations
-
 import json
 import re
 from collections.abc import Mapping
@@ -21,7 +19,6 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_STRUCT_SOURCE_SCHEMA: Final[str] = "lawvm.poland.structural_source.v1"
 POLAND_STRUCT_IR_SCHEMA: Final[str] = "lawvm.poland.structural_ir.v1"

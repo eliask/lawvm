@@ -45,8 +45,6 @@ the citation-construction spans, the declaration-marker span, and the residual
 spans partitions ``[seg_start, seg_end)`` exactly. :func:`assert_total_ownership`
 is the checkable postcondition the unit tests and the census raw-tape mode use.
 """
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -156,7 +154,6 @@ _FRACTION_RIGHT_RE = re.compile(
 #: fraction-noun adjacency. A fraction noun is glued to its paren in practice, so a
 #: short window suffices and keeps the guard from reaching across intervening words.
 _FRACTION_WINDOW = 24
-
 
 def _is_fraction_paren(text: str, paren_start: int, paren_end: int) -> bool:
     """Whether a ``(N/Y)`` paren spells a Finnish fraction, not a statute id.

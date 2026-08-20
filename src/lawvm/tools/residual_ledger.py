@@ -1,11 +1,8 @@
 """Residual ledger helper for Tranche 0 Finland review flow."""
-from __future__ import annotations
-
 import csv
 import json
 from pathlib import Path
 from typing import Any
-
 
 RESIDUAL_LEDGER_COLUMNS: tuple[str, ...] = (
     "statute_id",

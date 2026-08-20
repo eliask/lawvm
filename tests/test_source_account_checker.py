@@ -1,7 +1,5 @@
 """Independent expected-universe checks for the source-account waist."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.substrate.roots import leaf_hash
@@ -26,7 +24,6 @@ from lawvm.substrate.source_history import (
     UnitDeltaRelation,
     UnitRevisionDesignationEvent,
 )
-
 
 def _hash(label: str) -> str:
     return leaf_hash("source-account-checker-test", {"label": label})

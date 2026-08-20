@@ -1,7 +1,5 @@
 """Pins for the passive GB5 corpus/verification identity carriers."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -15,7 +13,6 @@ from lawvm.substrate.verification_identity import (
     VerificationIdentityError,
     VerificationRunIdentity,
 )
-
 
 def _hash(letter: str) -> str:
     return "sha256:" + letter * 64

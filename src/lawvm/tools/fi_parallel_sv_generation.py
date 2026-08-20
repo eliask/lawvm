@@ -28,8 +28,6 @@ oracle / derived text, never an official Finlex publication and never a
 legal-status claim (A4). Offline, archive-only, deterministic; no replay
 authority, no legal-state change.
 """
-from __future__ import annotations
-
 import argparse
 import json
 from collections import Counter
@@ -50,7 +48,6 @@ SUMMARY_NAME = "fi_parallel_sv_generation_summary_v0.json"
 
 #: Amendment-parents index (source lane for the amendment chain).
 AMENDMENT_PARENTS_CSV = Path("data/finland/amendment_parents.csv")
-
 
 @dataclass(frozen=True, slots=True)
 class GenerationTargetRow:

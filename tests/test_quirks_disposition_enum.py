@@ -17,8 +17,6 @@ The AST scan recurses across the cross-jurisdiction producer set
 is shared across frontends.
 """
 
-from __future__ import annotations
-
 import ast
 import re
 from pathlib import Path
@@ -52,7 +50,6 @@ _VOCAB_DIRS = (
     "src/lawvm/open_law",
     "src/lawvm/tools",
 )
-
 
 def _vocab_files() -> list[Path]:
     """Yield every ``.py`` file under one of the vocabulary directories.

@@ -5,15 +5,12 @@ provision, the replay must not place the new provision inside that sibling.
 For example, inserting subsection 6B anchored after subsection 6 paragraph (a)
 must produce a sibling of subsection 6, not a child of subsection 6.
 """
-from __future__ import annotations
-
 from collections.abc import Callable
 from typing import Any, Optional
 
 from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress
 from lawvm.uk_legislation.canonicalize import uk_resolve_insertion_parent
 from lawvm.uk_legislation.ordering import _label_sort_key
-
 
 def _node(
     kind: str,

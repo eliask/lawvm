@@ -1,7 +1,5 @@
 """Grouping helpers for Finnish amendment compile planning."""
 
-from __future__ import annotations
-
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -22,7 +20,6 @@ from lawvm.finland.ops import (
 from lawvm.finland.helpers import _norm_num_token
 
 _GROUP_KEY_NON_WORD_RE = re.compile(r"[^\d\w]")
-
 
 @dataclass(frozen=True, slots=True)
 class _GroupOpMergeSignature:

@@ -5,8 +5,6 @@ Covers valid and invalid occupancy transitions as defined in the replay
 constitution (LAWVM_CONSTITUTION.md §4).
 """
 
-from __future__ import annotations
-
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -22,7 +20,6 @@ from lawvm.core.occupancy import (
     VALID_TRANSITIONS,
     validate_transition,
 )
-
 
 def test_canonical_intent_reexports_the_single_occupancy_policy_owner() -> None:
     """The intent contract and replay table use one policy class identity."""

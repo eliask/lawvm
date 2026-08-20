@@ -9,8 +9,6 @@ content-addressing (``struct_document_ingest`` / ``parse_struct_and_cache``), an
 the shared-grammar span-vs-full leaf-content distinction — all without a network,
 a PDF lib, or a model. One env+network test runs the real comparison harness.
 """
-from __future__ import annotations
-
 from datetime import datetime
 from typing import List, Tuple, cast
 
@@ -47,7 +45,6 @@ _LINES = (
     "1) Sovelletaan verovuodesta 2025.",
     "12",
 )
-
 
 def _manifestation() -> SourceManifestation:
     return SourceManifestation(

@@ -34,8 +34,6 @@ classifies every yielded unit. It changes NO production behaviour and is off the
 replay/apply path. Each family wires its four plug-points and gets the same
 self-documenting scoreboard for free.
 """
-from __future__ import annotations
-
 import os
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -44,7 +42,6 @@ from dataclasses import dataclass, field
 #: The four census buckets, in report order. Every in-scope unit of any family
 #: lands in exactly one.
 CENSUS_BUCKETS: tuple[str, ...] = ("match", "superset", "miss", "decline")
-
 
 @dataclass(frozen=True)
 class CensusUnit:

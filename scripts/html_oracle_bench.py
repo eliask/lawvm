@@ -11,8 +11,6 @@ Usage:
     uv run python scripts/html_oracle_bench.py --worst 50   # worst ZIP-bench performers
     uv run python scripts/html_oracle_bench.py --sids 2018/1121 2019/906
 """
-from __future__ import annotations
-
 import argparse
 import csv
 import re
@@ -23,7 +21,6 @@ from typing import TypedDict
 
 LAWVM_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(LAWVM_DIR / "src"))
-
 
 class BenchResult(TypedDict):
     statute_id: str

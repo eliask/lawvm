@@ -1,9 +1,6 @@
 """Typed carriers for Finnish ``jolloin`` consequence-renumber pairs."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-
 
 @dataclass(frozen=True, slots=True)
 class JolloinRenumberPair:

@@ -8,8 +8,6 @@ Callers should use the embedded identity to derive canonical versioned aliases,
 while retaining the original locator when it is useful as an observation claim.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import datetime as dt
 import re
@@ -22,7 +20,6 @@ from lxml import etree
 from lawvm.core.named_swallow import build_named_swallow_finding, log_emitter
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.helpers import _parse_iso_date
-
 
 _CONSOLIDATED_LOCATOR_RE = re.compile(
     r"^finlex://(?P<namespace>sd-cons|sd-cons-old)/(?P<sid>\d{4}/[^/]+)/(?P<lang>[^@/]+)"

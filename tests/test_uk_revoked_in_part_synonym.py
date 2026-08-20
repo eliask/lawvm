@@ -3,10 +3,7 @@ describe a partial repeal of a structural unit; the verb alone differs.
 Per AGENTS.md §1.11 (no surface predicate authorizes legal state) we add the
 synonym to the closed `_UK_EFFECT_TYPE_ACTIONS` dictionary, not to a free-text
 predicate lane."""
-from __future__ import annotations
-
 from lawvm.uk_legislation.lowering_actions import _uk_effect_type_action
-
 
 class TestRevokedInPartSynonym:
     def test_revoked_in_part_lowers_to_replace(self) -> None:

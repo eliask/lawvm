@@ -25,8 +25,6 @@ advertised root and ``is_mintable``; and only the closed declared coverage field
 enter the coverage leaf (open ``detail`` cannot change the commitment).
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -61,7 +59,6 @@ from .types import EffectiveTimeScope, PayloadMaterialityKind, PromotionResidual
 
 _DOMAIN_COVERAGE_DETAIL = "promotion_candidate_set_coverage_detail"
 _DOMAIN_CANDIDATE_MULTIPLICITY_DETAIL = "promotion_candidate_set_multiplicity_detail"
-
 
 @dataclass(frozen=True, slots=True)
 class CandidateRecord:

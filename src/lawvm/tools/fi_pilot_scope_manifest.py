@@ -8,13 +8,10 @@ non-stable-until-owner-ratified — not a frozen wire format). It makes NO outwa
 "1 of N" / coverage claim: the output is explicitly a DRAFT, NON-DENOMINATOR
 scoped accounting relative to a single curated act, never "% of law".
 """
-from __future__ import annotations
-
 import argparse
 import json
 
 from lawvm.finland.fi_pilot_scope_manifest import build_fi_pilot_scope_manifest
-
 
 def main(args: argparse.Namespace) -> None:
     manifest = build_fi_pilot_scope_manifest()

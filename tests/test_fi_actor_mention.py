@@ -16,8 +16,6 @@ Module coverage:
   - lawvm.finland.canonical_actor_registry (REGISTRY, CanonicalActor, LifecyclePeriod)
   - tests.fi_conformance_corpus.actors.fixtures (conformance fixtures)
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Any, cast, Dict
 
@@ -51,7 +49,6 @@ from tests.fi_conformance_corpus.actors.fixtures import (
     UNRESOLVED_GENERIC_MINISTERIO,
     XML_PARSE_FAILURE,
 )
-
 
 # ===========================================================================
 # Helpers

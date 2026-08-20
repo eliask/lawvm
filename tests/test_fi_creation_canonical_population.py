@@ -1,7 +1,5 @@
 """FI-C0B canonical INSERT population and conditional FI-C1 tests."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import fields, replace
 
@@ -39,7 +37,6 @@ from lawvm.finland.relabel_identity import (
     AtomicSubsectionWaveBlock,
     AtomicSubsectionWaveFailureCode,
 )
-
 
 def _synthetic_context(state: ReplayState) -> StatuteContext:
     return StatuteContext(

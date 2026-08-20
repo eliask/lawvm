@@ -6,8 +6,6 @@ runtime executor and grafter-facing compatibility surfaces, so they live
 outside ``apply.py`` once the executor starts splitting structurally.
 """
 
-from __future__ import annotations
-
 import re
 from itertools import pairwise
 
@@ -36,7 +34,6 @@ _LEADING_NUMERIC_ITEM_RE = re.compile(r"^(\d+[a-z]?)\s*\)")
 # treated as item-owned payload unless a dedicated parser rule proves another
 # ownership; this also bounds the sibling-witness work on large legal lists.
 _MAX_SHARED_TAIL_RECOVERY_FRAGMENTS = 4
-
 
 def _has_consecutive_numeric_labels(labels: list[str]) -> bool:
     """Return True when labels contain at least two consecutive numeric items."""

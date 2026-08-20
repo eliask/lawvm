@@ -14,8 +14,6 @@ AGENTS.md obligations covered:
   §15.4 negative test
   §15.5 strict-mode test
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
@@ -24,7 +22,6 @@ from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_RESOLVED_BY_RECURSIVE_DESCENT_RULE_ID,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor, replay_uk_ops
-
 
 def _source() -> OperationSource:
     return OperationSource(statute_id="ukpga/2026/99", title="Amending Act")

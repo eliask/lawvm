@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,7 +11,6 @@ from lawvm.core.ir import IRNode, IRStatute
 
 UK_ORACLE_ALIGNMENT_RULE_ID = "uk_oracle_eid_alignment_adapter"
 _TRANSPARENT_WRAPPER_KINDS = frozenset({"p1group", "pblock", "crossheading"})
-
 
 @dataclass(frozen=True)
 class UKOracleAlignmentChange:

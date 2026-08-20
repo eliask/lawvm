@@ -24,8 +24,6 @@ Usage
     assert profile.identity_policy("section").preserves_identity_on_renumber
     assert profile.is_well_formed_amendment_target("section", "5")
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.temporal import ActivationRule
@@ -57,7 +55,6 @@ from lawvm.finland.ontology import (
     is_legal_unit,
     parent_kinds,
 )
-
 
 # ---------------------------------------------------------------------------
 # Identity policy: which unit types preserve identity across renumber

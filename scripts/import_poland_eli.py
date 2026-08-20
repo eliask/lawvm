@@ -13,8 +13,6 @@ for each deliberate run; Farchive retains new observations behind an existing
 locator instead of overwriting prior bytes.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -40,7 +38,6 @@ from lawvm.poland.acquisition import (
     PLPolandAcquirer,
 )
 from lawvm.poland.identifiers import PLPublicationRef
-
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(

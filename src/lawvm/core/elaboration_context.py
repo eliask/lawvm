@@ -32,8 +32,6 @@ Internal elaboration environment contract. Shared inside the compiler, but not
 the preferred public/reporting API surface.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 from collections.abc import Callable, Mapping, Sequence
@@ -45,7 +43,6 @@ from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, PathStep
 
 _REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE: dict[int, tuple[object, "ReplayLookups"]] = {}
-
 
 def clear_replay_lookup_caches() -> None:
     """Release indexes derived from one amendment's live replay state.

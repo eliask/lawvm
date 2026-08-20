@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 import argparse
 import json
 
 import pytest
 
 from lawvm.tools import bench_report
-
 
 def _args(path, *, json_output: bool = False) -> argparse.Namespace:
     return argparse.Namespace(

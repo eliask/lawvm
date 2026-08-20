@@ -1,6 +1,4 @@
 """Provision reference parsing and XML extraction for UK legislation sources."""
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from functools import lru_cache
@@ -11,7 +9,6 @@ from typing import Any, NamedTuple, cast
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.xml_helpers import _RootScopedCache, _tag, _text_content
-
 
 # lxml _Element objects do not support weak references; use _RootScopedCache
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).

@@ -60,8 +60,6 @@ that operation equality (``DERIVED_OPERATION_PROJECTION_CONSISTENT``), NOT as in
 state evidence — review B1a proved the sentinel state/receipt match vacuous once the operation
 tuple is equal (determinism makes the projection agree by construction).
 """
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass, replace
@@ -141,7 +139,6 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 # lane remains frozen on b3 until the measured authority expansion receives a separate ruling.
 LOWERING_ID = "lawvm.finland.he_independent_lowering.akn_structural@b3"
 CANDIDATE_LOWERING_ID = "lawvm.finland.he_independent_lowering.akn_structural@b5"
-
 
 # --------------------------------------------------------------------------- #
 # The TYPED, PROVEN engine lineages of the two HE paths (Sol §4.2).             #

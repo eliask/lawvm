@@ -1,12 +1,9 @@
 """Evidence work graph built from Polish ELI metadata relations."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Iterable
 
 from lawvm.poland.sources import PolandActMetadata
-
 
 POLAND_WORK_GRAPH_SCHEMA = "lawvm.poland.work_graph.v1"
 

@@ -8,8 +8,6 @@ ambiguous, deferred, and failed lanes remain typed source/evidence rows.  No
 carrier in this module can authorize replay.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -30,7 +28,6 @@ from lawvm.poland.source_manifestations import PLObservationStatus, PLResponseOb
 from lawvm.poland.sources import PolandMetadataParseError, parse_poland_act_metadata_bytes
 from lawvm.poland.storage import poland_storage_class
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
-
 
 POLAND_CHECKPOINT_ACQUISITION_SCHEMA = "lawvm.poland.checkpoint_acquisition.v1"
 POLAND_CHECKPOINT_ACQUISITION_PREFIX = "pl://checkpoint-acquisition/"

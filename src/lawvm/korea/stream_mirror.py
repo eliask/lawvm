@@ -12,8 +12,6 @@ fields, ``Retry-After``, or a bounded exponential fallback.  Every terminal
 unit and every skipped or malformed member is retained as a typed receipt.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -36,7 +34,6 @@ from farchive import BatchItem
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.korea.acquisition import KoreanArchive, KoreanHttpResponse
-
 
 _GITHUB_RELEASES = "https://api.github.com/repos/legalize-kr/legalize-pipeline/releases"
 _KSKILL_PROXY = "https://k-skill-proxy.nomadamas.org"

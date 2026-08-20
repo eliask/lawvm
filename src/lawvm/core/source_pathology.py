@@ -1,7 +1,5 @@
 """Shared source-pathology proof-surface projections."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -21,7 +19,6 @@ from lawvm.core.projection_rows import (
     require_string_tuple,
     require_typed_rows,
 )
-
 
 _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_pathology_as_source_truth",

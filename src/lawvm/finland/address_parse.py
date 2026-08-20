@@ -12,14 +12,11 @@ a verified place-level superset. New consumers must call that recognizer; this
 module is now only the value type.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 # ---------------------------------------------------------------------------
 # Data type
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True, slots=True)
 class ParsedLegalAddress:

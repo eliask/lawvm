@@ -93,15 +93,12 @@ observation, never resolved by silently picking a winning bucket (§0). Fail-lou
 unknown classifier-input shapes raise a distinct named error rather than guessing.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 
 from lawvm.core.compare_eid_parity_audit import assert_compare_eid_parity
 from lawvm.core.phase_result import Observation
-
 
 class DivergenceKind(Enum):
     """The UK kernel's oracle-comparison divergence vocabulary.

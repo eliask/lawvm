@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from lawvm.new_zealand.text_comparison import (
     normalize_nz_inline_comparison_text,
     normalized_nz_inline_contains,
     normalized_nz_inline_occurrence_count,
 )
-
 
 def test_nz_inline_comparison_normalizes_whitespace_and_inline_punctuation() -> None:
     # Display spaces are removed both after an opening paren and before a closing

@@ -1,7 +1,5 @@
 """Public provision-state seam API."""
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, TextIO
@@ -22,7 +20,6 @@ from lawvm.tools.provision_state import (
     unsupported_jurisdiction_payload,
 )
 from lawvm.tools.timeline_integrity import TimelineBreak
-
 
 @dataclass(frozen=True, slots=True)
 class ProvisionStateRuntime:

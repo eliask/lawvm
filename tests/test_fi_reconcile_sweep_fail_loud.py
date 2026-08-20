@@ -1,8 +1,5 @@
 """Fail-loud witnesses for reconcile-sweep replay and section seams."""
-from __future__ import annotations
-
 from lawvm.tools import reconcile_sweep as sweep
-
 
 def test_replay_failure_retains_typed_witness(monkeypatch) -> None:
     import lawvm.finland.replay_entrypoint as replay_entrypoint

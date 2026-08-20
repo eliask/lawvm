@@ -9,8 +9,6 @@ The fix (Option Z): self-comparability is determined from the amendment's own
 effective/issue date, not from date_consolidated.  When date_consolidated is
 the same for every artifact, the latest embedded version must still be selected.
 """
-from __future__ import annotations
-
 import datetime as dt
 from typing import Any
 
@@ -29,7 +27,6 @@ from lawvm.finland.consolidated_store import (
 # ---------------------------------------------------------------------------
 
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _amendment_xml(
     *,

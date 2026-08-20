@@ -1,7 +1,5 @@
 """End-to-end AKN source and point-in-time projection tests."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any, Callable, cast
 
@@ -38,8 +36,6 @@ def _akn_find(root: etree._Element, xpath: str) -> etree._Element:
     found = root.find(xpath)
     assert found is not None
     return found
-
-
 
 def _body(text: str, *, eid: str = "sec_1") -> IRNode:
     return IRNode(

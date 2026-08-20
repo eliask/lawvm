@@ -10,8 +10,6 @@ conflicting operation until a validated precedence claim proves the winner.
 Guard-liveness (AGENTS.md §2.9): drives synthesized conflicting ops through the
 FULL ``apply_se_ops`` production lane, not just the detector unit.
 """
-from __future__ import annotations
-
 from lawvm.core.cross_act_same_moment import (
     SameMomentPrecedenceClaim,
     SAME_MOMENT_PRECEDENCE_CLAIM_KIND,
@@ -32,7 +30,6 @@ from lawvm.sweden.grafter import apply_se_ops, apply_se_ops_conserved
 SE_SAME_MOMENT_AMBIGUITY_RULE_ID = (
     "se_same_moment_cross_act_incompatible_payload_ambiguous"
 )
-
 
 def _statute_with_section(label: str = "5", text: str = "Ursprunglig text") -> IRStatute:
     return IRStatute(

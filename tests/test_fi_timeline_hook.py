@@ -1,6 +1,4 @@
 """Tests for opt-in timeline invariant replay hook."""
-from __future__ import annotations
-
 from datetime import date
 from typing import Any, cast
 
@@ -23,7 +21,6 @@ from lawvm.finland.replay_timeline_diagnostics import (
     project_timeline_invariant_findings,
 )
 from tests.corpus_pin_helpers import pinned_replay
-
 
 def test_timeline_hook_noop_without_timelines() -> None:
     findings: list[Finding] = []

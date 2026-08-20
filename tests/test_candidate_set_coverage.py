@@ -1,7 +1,5 @@
 """Totality and ownership invariants for the shared candidate-set carrier."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 from typing import Any, cast
@@ -12,7 +10,6 @@ from lawvm.core.candidate_set_coverage import (
     CandidateSetCoverage,
     candidate_set_evidence_report,
 )
-
 
 def test_candidate_set_coverage_is_keyword_only_and_non_positional() -> None:
     coverage = _coverage()

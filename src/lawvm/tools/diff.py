@@ -10,8 +10,6 @@ Usage:
     lawvm diff <statute_id> --threshold 0.95        # only show sections below 95%
     lawvm diff <statute_id> --all                   # include perfect sections too
 """
-from __future__ import annotations
-
 import re
 import sys
 from typing import Any, Literal
@@ -48,7 +46,6 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
-
 
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
 
@@ -528,7 +525,7 @@ def _diff_sync(
     show_all: bool,
     mode: Literal["official_consolidation", "legal_pit"],
     show_compile_summary: bool = False,
-    strict_profile: "StrictProfile" | None = None,
+    strict_profile: StrictProfile | None = None,
     show_text: bool = False,
 ) -> None:
     if show_compile_summary:

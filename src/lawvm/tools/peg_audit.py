@@ -14,8 +14,6 @@ Usage:
     lawvm peg-audit <statute_id>                         # all amendments
     lawvm peg-audit <statute_id> --source <amendment_id> # one amendment
 """
-from __future__ import annotations
-
 import re
 import sys
 from dataclasses import dataclass, field
@@ -34,7 +32,6 @@ from lawvm.finland.johtolause.scan import (
     annotate_punct,
     _remap_annotation,
 )
-
 
 # ---------------------------------------------------------------------------
 # Structural token categories

@@ -6,14 +6,11 @@ witness, never a legal operation or a replay permit.  In particular, the
 March 2026 regime is not applied retrospectively to earlier instruments.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_DRAFTING_RULES_SCHEMA = "lawvm.poland.drafting_rules.v1"
 _ZTP_2026_EFFECTIVE_FROM = date(2026, 3, 1)

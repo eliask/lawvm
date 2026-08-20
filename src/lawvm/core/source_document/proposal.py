@@ -14,15 +14,12 @@ mutate the enacted timeline. Only enactment flips that, via a different lane.
 Discipline (AGENTS.md §1.9, §1.10): typed frozen carriers; the non-authorization
 invariant is enforced in ``__post_init__``, not merely documented.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import cast, override, Any
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
-
 
 def _required_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):

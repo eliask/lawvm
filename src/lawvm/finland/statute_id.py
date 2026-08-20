@@ -18,8 +18,6 @@ diagnostic when an id is malformed. Resolution against a real corpus (and the
 loud failure when an id reads no base) lives at the replay entry point that has
 a corpus in hand.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
@@ -28,7 +26,6 @@ from typing import ClassVar
 # 1734 lawbook era; the upper bound is a generous guard against typos.
 _MIN_PLAUSIBLE_YEAR = 1734
 _MAX_PLAUSIBLE_YEAR = 2200
-
 
 class StatuteIdError(ValueError):
     """A säädös id could not be parsed into a (year, num) pair.

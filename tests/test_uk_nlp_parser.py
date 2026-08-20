@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.uk_legislation.nlp_parser import (
     US,
     UK_IS_REPLACED_WITH_SUBSTITUTION_RULE_ID,
@@ -9,7 +7,6 @@ from lawvm.uk_legislation.nlp_parser import (
     parse_fragment_substitution,
 )
 from lawvm.uk_legislation.source_text_normalization import normalize_uk_parser_text
-
 
 def test_normalize_uk_parser_text_preserves_quoted_dash_payloads() -> None:
     text = 'at the end insert\u2013 "A\u2013B"'

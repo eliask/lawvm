@@ -7,13 +7,10 @@ coverage lane.  This module carries only the validated, unique section-level
 selector evidence needed to rebind that recovered operation; it is not a
 surface parser and it is not replay authority on its own.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import LegalAddress, TargetVersionDependency
 from lawvm.finland.helpers import _norm_num_token
-
 
 FI_TARGET_VERSION_RECOVERY_REBIND_RULE_ID = (
     "fi.target_version_selector.recovery_rebind.v1"

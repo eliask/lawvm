@@ -96,8 +96,6 @@ Substrate-adequacy is a cheap DIAGNOSTIC only (did the PDF text even yield an
 extractable operative clause) — it is never the headline; the headline is the
 exact op-set diff.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -190,7 +188,6 @@ _ANNEX_HEADING_RE = compile_classifier_regex(
 #: amendment verb in body prose but NOT the co-located verb+citation+§+seuraavasti
 #: enacting SIGNATURE, so it must type as annex, not suspect.
 _PDF_CITE_RE = re.compile(r"\(\d{1,5}/\d{4}\)")
-
 
 def classify_no_operative_johtolause(reading_text: str) -> "tuple[str, str]":
     """Discriminate the CAUSE of a PDF that yielded no operative johtolause.

@@ -13,14 +13,11 @@ Usage:
                           --output .tmp/oracle_quality.csv
     lawvm oracle-classify --output .tmp/oracle_quality.csv   # full 59K corpus
 """
-from __future__ import annotations
-
 import csv
 from pathlib import Path
 
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.oracle_comparison import count_kumottu_bytes
-
 
 _CONTENT_ABSENT_BYTES = b"contentAbsent"
 _GIF_BYTES = b'src="media/'

@@ -23,8 +23,6 @@ No atoms / law_refs / signatures are extracted from PDF_WRAPPER HEs.
 
 Schema version: v1 (per NEXT_FEATURES_ROADMAP.md S10 convention).
 """
-from __future__ import annotations
-
 import copy
 import sys
 import time
@@ -56,7 +54,6 @@ SCHEMA_VERSION = "v1"
 
 # Atom text content cap per row (brief spec: ~10KB per row)
 _TEXT_CONTENT_CAP = 10 * 1024  # 10KB
-
 
 # ---------------------------------------------------------------------------
 # Typed observation and failure primitives (AGENTS.md S1.8)

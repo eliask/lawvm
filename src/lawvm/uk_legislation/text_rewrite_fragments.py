@@ -1,7 +1,5 @@
 """UK text-rewrite fragment provenance helpers."""
 
-from __future__ import annotations
-
 import json
 import re
 from lxml import etree as ET
@@ -245,7 +243,6 @@ _SCOPE_NOTE_QUOTED_SUBSTITUTION_RX = re.compile(
     r"[“\"'‘](?P<replacement>[^\"'\u201c\u201d\u2018\u2019]{1,500})[”\"'’]",
     re.I,
 )
-
 
 @dataclass(frozen=True)
 class UKLabeledChildEndRangeLowering:

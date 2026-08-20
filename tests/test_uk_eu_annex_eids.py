@@ -1,12 +1,9 @@
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.uk_legislation.uk_grafter import (
     extract_eid_map_bytes,
     parse_uk_statute_ir_bytes,
 )
-
 
 _EU_ANNEX_XML = b"""\
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">

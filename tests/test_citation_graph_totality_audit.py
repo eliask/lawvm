@@ -18,8 +18,6 @@ matches :data:`FINDING_REGISTRY`, so the anti-drift check at
 ``tests/test_finding_registry.py`` covers the wire-to-registry binding here.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -39,7 +37,6 @@ from lawvm.core.reference_mention import (
     SourceSpan,
     compute_surface_expr_id,
 )
-
 
 _SRC = ProvisionRef(statute_id="ukpga/2020/1", section_label="3")
 _TGT = ProvisionRef(statute_id="ukpga/1999/9", section_label="5")

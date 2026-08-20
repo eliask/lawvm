@@ -36,8 +36,6 @@ artifact's own content root (else certificate_root <-> graph cycle).  The
 artifact may list admitted assertions internally; the taint edge is an
 emission sidecar.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -60,7 +58,6 @@ from lawvm.core.provenance_graph import (
 
 if TYPE_CHECKING:
     from lawvm.core.provenance_graph_storage import GraphStore
-
 
 BUILD_CONSUMPTION_EDGE_SCHEMA = "lawvm.consumed_by_build.v0"
 BUILD_CONSUMPTION_MANIFEST_SUBJECT_IDS_RULE_ID = (

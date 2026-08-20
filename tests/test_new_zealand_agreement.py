@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 from lawvm.new_zealand.agreement import compare_source_documents
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.cli import _build_parser
-
 
 def test_compare_source_documents_reports_candidate_oracle_agreement_partitions() -> None:
     candidate_xml = b"""\

@@ -12,8 +12,6 @@ instructions per law and across the window; the dry-run stage proves the
 candidates against the USC oracle.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
@@ -39,7 +37,6 @@ DEFAULT_TITLE_11_CONGRESS_WINDOW = (114, 115, 116, 117, 118)
 
 NO_TITLE_TARGET_RULE_ID = "us_effect_scan_law_does_not_target_title"
 SOURCE_UNAVAILABLE_RULE_ID = "us_effect_scan_source_unavailable"
-
 
 class USCandidateSourceStatus(StrEnum):
     """Acquisition status for one enumerated Public Law candidate row."""

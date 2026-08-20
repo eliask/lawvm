@@ -1,14 +1,11 @@
 """Typed outer-shape witnesses for Finland finding projection rows."""
 
-from __future__ import annotations
-
 from lawvm.core.phase_result import Finding
 from lawvm.finland.projection_rows import (
     FindingProjectionRow,
     projection_row_from_finding,
     projection_rows,
 )
-
 
 def test_projection_row_has_named_outer_carrier_and_preserves_detail() -> None:
     finding = Finding(

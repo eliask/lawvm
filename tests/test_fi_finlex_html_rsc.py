@@ -9,8 +9,6 @@ Tests the new JSON-based parsing path in finlex_html.py, including:
 - Ghost entry elimination (the root cause this rewrite was designed to fix)
 """
 
-from __future__ import annotations
-
 import json
 
 from lawvm.finland.finlex_html import (
@@ -23,7 +21,6 @@ from lawvm.finland.finlex_html import (
     _parse_rsc_json_headings,
     _unescape_rsc_json_string,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers for constructing synthetic RSC HTML pages

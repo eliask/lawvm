@@ -1,14 +1,11 @@
 """Section collectors must consume the typed IR kind vocabulary."""
 
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.consistency import _sections_from_ir
 from lawvm.tools.verify_chain import _extract_sections_from_ir
-
 
 def _tree() -> IRNode:
     return IRNode(

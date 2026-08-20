@@ -11,8 +11,6 @@ That means Norway should be compiler-first but not NLP-first. The main task is
 to normalize Lovdata structure into IR trees and LegalOperation objects.
 """
 
-from __future__ import annotations
-
 import contextvars
 import copy
 import re
@@ -97,7 +95,6 @@ NO_PARSE_REPLACE_PROMOTED_TO_INSERT_FOR_RENUMBER = "no_parse_replace_promoted_to
 NO_PARSE_STRUCTURED_TARGET_REBOUND_FROM_LEAD = "no_parse_structured_target_rebound_from_lead"
 NO_PARSE_ACTION_RECOVERED_FROM_STRUCTURED_LEAD = "no_parse_action_recovered_from_structured_lead"
 NO_FALLBACK_PAYLOAD_UNMAPPED_TARGET_KIND = "no_fallback_payload_unmapped_target_kind"
-
 
 def _no_action_value(action: StructuralAction | str) -> str:
     """Normalize action to string value for comparisons and serialization.

@@ -4,15 +4,12 @@ This module is the common substrate for citation-like facts.  Jurisdiction
 frontends own recognition and resolution.  Consumers, including viewers, receive
 typed mention/link rows and must not parse legal prose themselves.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 
 from lawvm.contracts import WireValue
 from lawvm.core.locator import HierarchicalLocator
-
 
 class InterlinkSurfaceKind(Enum):
     XML_REF = "xml_ref"

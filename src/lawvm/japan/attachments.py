@@ -6,8 +6,6 @@ their own source locators; it never folds an attachment into the XML source
 tree or grants it replay authority by itself.
 """
 
-from __future__ import annotations
-
 import json
 import io
 import zipfile
@@ -53,7 +51,6 @@ class AttachmentArchiveWriter(Protocol):
     ) -> str: ...
 
     def locators(self, pattern: str = "%") -> list[str]: ...
-
 
 class JapanAttachmentReferenceError(ValueError):
     """XML attachment references could not be parsed without guessing."""

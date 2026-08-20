@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.evidence_contracts import (
@@ -24,7 +22,6 @@ from lawvm.new_zealand.payload_surface import build_payload_surface
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.cli import _build_parser
 from lawvm.tools.report_query import load_report_query_records
-
 
 def test_effect_candidate_preflight_accepts_complete_candidate_set_without_replay() -> None:
     candidate_report = _candidate_report(

@@ -7,8 +7,6 @@ A small ``_REAL_DB``-gated integration block proves the parallel runner
 aggregates real multi-work output deterministically and discloses its slice.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -27,7 +25,6 @@ from lawvm.new_zealand.chain_replay_corpus import (
     summarize_distribution,
     tally_skip_caps,
 )
-
 
 def _result(
     work_id: str,

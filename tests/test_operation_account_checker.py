@@ -1,7 +1,5 @@
 """CO7 independent reconstruction checks for neutral operation accounts."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import cast
 
@@ -50,7 +48,6 @@ from lawvm.core.operation_account_checker import (
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
-
 
 def _operation(
     action: StructuralAction = StructuralAction.REPLACE,

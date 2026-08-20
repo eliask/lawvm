@@ -1,7 +1,5 @@
 """Bounded tests for Finland source-coordinate provenance."""
 
-from __future__ import annotations
-
 import dataclasses
 import hashlib
 import os
@@ -41,7 +39,6 @@ from lawvm.substrate.source import (
     SourceRole,
     SourceUnit,
 )
-
 
 _STATUTE_ID = "2026/87"
 _CLAUSE = "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:"

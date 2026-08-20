@@ -10,8 +10,6 @@ extra, or near-miss text always stays penalized. These tests pin that contract
 at the predicate level and verify the bench reconciliation invariant holds on
 the resulting unit result.
 """
-from __future__ import annotations
-
 from lawvm.core.bench_contract import (
     BenchStatus,
     BenchUnitResult,
@@ -21,7 +19,6 @@ from lawvm.finland.oracle_comparison import (
     is_segmentation_displacement_neutralized,
     segmentation_displacement_pairs,
 )
-
 
 def _left_only(text: str, *, unit_kind: str = "item", label: str = "") -> dict:
     """A ``unit_missing_right`` event — a unit present in LawVM, absent in oracle."""

@@ -7,8 +7,6 @@ tapes, surface clauses, ClauseAST, compatibility operation projections, and
 residual collection.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 from collections.abc import Mapping
@@ -34,7 +32,6 @@ from lawvm.core.quirks_disposition import (
     QuirksDisposition,
     coerce_quirks_disposition,
 )
-
 
 _FRONTEND_PHASE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "frontend_phase_surface_as_replay_authorization",

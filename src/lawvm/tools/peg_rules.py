@@ -8,8 +8,6 @@ Usage:
     lawvm peg-rules --json
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -17,7 +15,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.rule_registry import ParseRule
-
 
 def main(args: argparse.Namespace) -> None:
     from lawvm.finland.johtolause.rule_registry import FINLAND_RULE_REGISTRY
@@ -38,13 +35,13 @@ def main(args: argparse.Namespace) -> None:
         _emit_text(rules, show_examples=show_examples)
 
 
-def _emit_text(rules: list[ParseRule], *, show_examples: bool) -> None:
+def _emit_text(rules: "list[ParseRule]", *, show_examples: bool) -> None:
     if not rules:
         print("No rules matched the filter.", file=sys.stderr)
         return
 
     # Group by category for readability
-    categories: dict[str, list[ParseRule]] = {}
+    categories: "dict[str, list[ParseRule]]" = {}
     for rule in rules:
         categories.setdefault(rule.category or "uncategorized", []).append(rule)
 
@@ -70,7 +67,7 @@ def _emit_text(rules: list[ParseRule], *, show_examples: bool) -> None:
         print()
 
 
-def _emit_json(rules: list[ParseRule], *, show_examples: bool) -> None:
+def _emit_json(rules: "list[ParseRule]", *, show_examples: bool) -> None:
     output = []
     for rule in rules:
         entry: dict[str, object] = {

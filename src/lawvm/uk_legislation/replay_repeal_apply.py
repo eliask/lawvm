@@ -1,7 +1,5 @@
 """UK replay structural repeal action branch."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import Any, Protocol, cast
 
@@ -16,7 +14,6 @@ from lawvm.uk_legislation.replay_records import (
 )
 from lawvm.uk_legislation.replay_state import NodeLookupResult, UKCoWAncestorChainLocateFailed
 from lawvm.uk_legislation.replay_target_gaps import uk_missing_source_target_gap
-
 
 class _RepealReplaySelf(Protocol):
     statute: IRStatute

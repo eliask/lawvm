@@ -29,8 +29,6 @@ match / superset / miss / decline. Honors ``LAWVM_PARSE_TOTALITY`` via the
 
 Pure measure-only. Changes no production behavior; off the replay/apply path.
 """
-from __future__ import annotations
-
 from collections.abc import Iterator
 
 from lawvm.finland.legal_surface.definition_parse import (
@@ -59,7 +57,6 @@ _BLOCK_WINDOW = 12000
 #: The binding cues that put a segment IN SCOPE for the single-sentence sub-family
 #: (a prose/heading segment carrying one of these, NOT under a definition header).
 _CUES = ("tarkoitetaan", "tarkoittaa")
-
 
 def _definition_oracle_keys_for_span(text: str) -> set[str]:
     """Run the PRODUCTION definition extractor over a span → census key set.

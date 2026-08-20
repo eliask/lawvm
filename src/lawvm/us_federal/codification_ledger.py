@@ -20,8 +20,6 @@ Every carrier is evidence-only.  In particular, ``replay_authorized`` is a
 constant false report, not a portable capability.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 from dataclasses import dataclass
@@ -36,7 +34,6 @@ from lawvm.us_federal.nonpositive import (
     NonPositiveTargetWitness,
 )
 from lawvm.us_federal.table3 import Table3Resolution, Table3ResolveStatus
-
 
 # Stable rule vocabulary.  These are cataloged in the U.S. believed-spec ledger.
 US_ORIGINATING_WORK_ID_RULE_ID = "us_originating_work_identity"

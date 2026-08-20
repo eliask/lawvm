@@ -14,8 +14,6 @@ Covers (per AGENTS.md §15):
   - absent claim ⇒ no emission (replay-neutral integration via compile)
   - registry registration (proof semantic + candidate template + cataloged rules)
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -58,7 +56,6 @@ _LIVE_MEMBERS = (
     "ukpga/2005/5/section:536/subsection:1/paragraph:a/subparagraph:i",
     "ukpga/2005/5/section:536/subsection:1/paragraph:a/subparagraph:ii",
 )
-
 
 def _claim(**overrides: Any) -> SourceFeedReconciliationClaim:
     base = SourceFeedReconciliationClaim(

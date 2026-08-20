@@ -14,8 +14,6 @@ Cases:
   (d) firewall: every emitted edge surface_only / not effect_execution_authorization / candidate;
   (e) determinism: build + run twice -> identical edge sets and graph_id.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_assembler import run_edge_passes
 from lawvm.finland.legal_surface.cross_lens_passes import (
     FrameReferenceColocationPass,
@@ -55,7 +53,6 @@ _FRAME_KINDS = {
     "sanction_frame",
     "sanction_cue",
 }
-
 
 def _enriched():
     graph = build_legal_surface_graph(_XML, "999/2025")

@@ -1,7 +1,5 @@
 """Typed boundary for applying one Finland amendment's resolved operations."""
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -64,7 +62,6 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.fi_creation_population import FiCreationApplyObservation
 
-
 @dataclass(frozen=True, slots=True)
 class ApplyOpsRequest:
     """Semantic inputs for the resolved-op apply fold.
@@ -95,19 +92,19 @@ class ApplyOpsRequest:
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
     pilot_prewrite_required: bool = False
-    pilot_candidate_population_qualification: "FiPilotCandidatePopulationQualificationResult" | None = None
-    pilot_authorization_assessment: "FiPilotAuthorizationAssessmentResult" | None = None
-    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy" | None = None
-    pilot_transition_context: "TransitionContextDescriptorV2" | None = None
-    pilot_transition_selection: "TransitionSelectionCoordinates" | None = None
-    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner" | None = None
+    pilot_candidate_population_qualification: "FiPilotCandidatePopulationQualificationResult | None" = None
+    pilot_authorization_assessment: "FiPilotAuthorizationAssessmentResult | None" = None
+    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy | None" = None
+    pilot_transition_context: "TransitionContextDescriptorV2 | None" = None
+    pilot_transition_selection: "TransitionSelectionCoordinates | None" = None
+    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner | None" = None
     # Private process-owned A3 evidence used only to reconstruct an apply-local
     # A5 subject crosswalk. Callers cannot supply this carrier directly.
-    ordinary_candidate_dossier: "FiOrdinaryCandidateDossier" | None = None
+    ordinary_candidate_dossier: "FiOrdinaryCandidateDossier | None" = None
     # Private process-owned S2 denominator used only to reconstruct an
     # apply-local singleton evidence subject. It never selects or authorizes a
     # mutation; the live apply resolver still owns the binding.
-    fi_s2_member_account: "FiS2MemberSlotScopeAccount" | None = None
+    fi_s2_member_account: "FiS2MemberSlotScopeAccount | None" = None
     target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
         default_factory=TargetVersionRecoveryBindingSet,
     )

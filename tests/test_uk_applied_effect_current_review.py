@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from datetime import date
 from types import SimpleNamespace
@@ -9,7 +7,6 @@ from lxml import etree as ET
 
 from lawvm.uk_legislation.effects import UKEffectRecord
 from scripts import uk_applied_effect_current_review as review
-
 
 def _effect(*, effect_id: str = "eff-1", effect_type: str = "inserted") -> UKEffectRecord:
     return UKEffectRecord(

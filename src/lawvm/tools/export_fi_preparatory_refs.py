@@ -14,13 +14,10 @@ Usage (standalone):
 Called from export_parquet:
     export_fi_preparatory_refs(corpus, data_dir=..., use_parquet=True)
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
 from lawvm.core.preparatory_reference import preparatory_reference_to_row
-
 
 def _load_corpus_store() -> Any:
     """Load the Finland consolidated corpus store for XML acquisition."""

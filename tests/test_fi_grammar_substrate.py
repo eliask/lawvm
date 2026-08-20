@@ -5,8 +5,6 @@ plan: recoverable failure rewinds, committed failure does not, spans are exact,
 diagnostics survive backtracking, the ledger accounts every token.
 """
 
-from __future__ import annotations
-
 from typing import cast
 
 import pytest
@@ -25,7 +23,6 @@ from lawvm.finland.johtolause.grammar.combinators import (
 )
 from lawvm.finland.johtolause.grammar.evidence import Disposition, EvidenceLedger
 from lawvm.finland.johtolause.lexicon import Token
-
 
 def _tok(cat: str, text: str = "", case: str = "") -> Token:
     return Token(text=text or cat, lemma=text or cat, cat=cat, case=case, verb_code=None)

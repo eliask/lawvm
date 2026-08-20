@@ -13,8 +13,6 @@ clone, preserves every source node unless a bounded transport witness proves a
 relabelling, and emits a named projection defect for each recovery family.
 """
 
-from __future__ import annotations
-
 from copy import deepcopy
 from dataclasses import replace
 import re
@@ -27,7 +25,6 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 from lawvm.semantic.projection import semantic_structure_from_oracle
 from lawvm.finland.labels import roman_to_arabic
-
 
 # These are deliberately Finlex-neutral transport recognizers.  They are
 # predicates over one already-projected wording/intro facet and have no replay

@@ -1,7 +1,5 @@
 """Payload-gate rejection helpers for UK effect lowering."""
 
-from __future__ import annotations
-
 from lxml import etree as ET
 from typing import Any
 
@@ -17,7 +15,6 @@ from lawvm.uk_legislation.source_payload_elaboration import (
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _tag
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 def reject_mixed_heading_structural_insert_missing_payload(
     *,

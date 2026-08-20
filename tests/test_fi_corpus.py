@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import override
 
 import datetime as dt
@@ -13,7 +12,6 @@ from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland import corpus
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.corpus import _oracle_pending_amendment_suspect
-
 
 class _FakeArchive:
     def __init__(self, mapping: dict[str, bytes]) -> None:

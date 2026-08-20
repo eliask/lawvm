@@ -42,8 +42,6 @@ Source: Finlex Akoma Ntoso consolidated XML (statutes) or
         fi_government_proposal.farchive (HEs).
 Core primitive: lawvm.core.inline_citation.InlineCitation.
 """
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -196,7 +194,6 @@ _STATUTE_HEAD_FORMS: tuple[str, ...] = tuple(
         key=lambda s: (-len(s), s),  # longest-first for suffix-alternation safety
     )
 )
-
 
 def _invert_statute_id(statute_id: str) -> str:
     """Convert a YEAR/NUMBER statute id to the inline lane's NUMBER/YEAR contract.

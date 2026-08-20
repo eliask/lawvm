@@ -13,8 +13,6 @@ Exercises the SourceSyntaxGraph "ruler" on synthetic provisions — no corpus:
 These run entirely in-memory via :func:`classify_body` / :func:`union_over_sentence`
 (both corpus-free); the corpus driver is exercised separately on the sample.
 """
-from __future__ import annotations
-
 from lawvm.finland.legal_surface.union_ownership_census import (
     BodyUnionAnalysis,
     FAMILY_PARSERS,
@@ -26,7 +24,6 @@ from lawvm.finland.legal_surface.union_ownership_census import (
     reference_owned_spans,
     union_over_sentence,
 )
-
 
 def _buckets(text: str) -> dict[str, int]:
     return dict(classify_body("test/1", text).bucket_counts)

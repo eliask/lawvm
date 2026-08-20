@@ -18,8 +18,6 @@ substrate, all surface_only / candidate-not-asserted:
     delegation_frame span (the delegating verb that mints the core is PART of the
     frame) is a PRINCIPLED attachment → status "asserted", not mere co-occurrence.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import EDGE_KINDS
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
 from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
@@ -37,7 +35,6 @@ from lawvm.finland.legal_surface.norm_composition import (
 )
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "\n".join(f"      <p>{p}</p>" for p in paragraphs)

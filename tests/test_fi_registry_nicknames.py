@@ -10,8 +10,6 @@ The reverse-morphology step is bounded and verified: it must NOT guess an
 irregular/gradating reverse-inflection (a wrong nickname is worse than a miss).
 """
 
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.finland.references.registries import eu_nickname
@@ -20,7 +18,6 @@ from lawvm.finland.references.registries.statute_name import (
     build_registry,
     derive_nicknames,
 )
-
 
 # ---------------------------------------------------------------------------
 # derive_nicknames — the bounded, verified reverse-morphology helper.

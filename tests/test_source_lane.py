@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -11,7 +9,6 @@ from lawvm.core.source_lane import (
     SourceLaneSelectionEvidence,
     source_lane_attempt_from_mapping,
 )
-
 
 def test_source_lane_selection_projects_diagnostic_detail() -> None:
     evidence = SourceLaneSelectionEvidence(

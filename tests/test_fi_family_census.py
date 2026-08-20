@@ -4,8 +4,6 @@ Exercises the generalized 4-bucket machinery (match/superset/miss/decline,
 partition, miss-shape ranking, totality counting) extracted from the Pilot-A
 citation census, on synthetic in-memory plug-points — no corpus.
 """
-from __future__ import annotations
-
 from collections.abc import Iterable
 from typing import Any, cast
 
@@ -14,7 +12,6 @@ from lawvm.finland.legal_surface.family_census import (
     CensusUnit,
     classify,
 )
-
 
 def test_classify_buckets() -> None:
     assert classify({"a"}, {"a"}, False) == "match"

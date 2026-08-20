@@ -1,7 +1,5 @@
 """Shared ownership-closure certificate for bounded corpus slices."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, cast
 from collections.abc import Mapping
@@ -21,7 +19,6 @@ _OWNERSHIP_CLOSURE_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "ownership_closure_coverage_as_full_corpus_omniscience",
     "open_ownership_closure_as_compile_failure",
 )
-
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OwnershipClosureCoverage:

@@ -11,8 +11,6 @@ Covers two units:
   committed golden JSON artifact.
 """
 
-from __future__ import annotations
-
 import contextlib
 from dataclasses import replace as dc_replace
 import io
@@ -70,7 +68,6 @@ from lawvm.tools.fi_scope_confidence_gap_census import (
     main,
     producer_map_for_statutes,
 )
-
 
 def test_scope_census_uses_runnable_posix_worker_context() -> None:
     """The bounded corpus census avoids forkserver socket setup when possible."""

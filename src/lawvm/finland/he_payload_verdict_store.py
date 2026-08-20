@@ -20,8 +20,6 @@ The transport (``chat_fn``) stays injected at the boundary so the whole cache-th
 hermetically testable with a scripted fake and a tmp-path store: a second call over the same pair
 is a HIT that runs the model ZERO more times.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import asdict, dataclass
@@ -41,7 +39,6 @@ FI_HE_PAYLOAD_VERDICT_STORE = "data/fi_he_payload_verdicts.farchive"
 #: fingerprint, which the adjudicator module owns) so a superseded row layout never shadows a
 #: fresh evaluation.
 _CACHE_SCHEMA_VERSION = "verdict.v1"
-
 
 def adjudicator_fingerprint(adjudicator_id: str) -> str:
     """Fold the model id + adjudication-prompt fingerprint into one cache-key component."""

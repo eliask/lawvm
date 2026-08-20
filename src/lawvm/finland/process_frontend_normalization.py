@@ -5,8 +5,6 @@ orchestrator: normalized AmendmentOps, non-commence temporal events, observation
 rows, and blocking findings are split once in a named phase object.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable
@@ -30,7 +28,6 @@ from lawvm.finland.johtolause import (
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
-
 
 @dataclass(frozen=True, slots=True)
 class FrontendNormalizationResult:

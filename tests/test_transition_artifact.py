@@ -1,7 +1,5 @@
 """Strict identity and complete-account tests for transition artifacts."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import replace
 
@@ -14,7 +12,6 @@ from lawvm.core.transition_artifact import (
     ReplayTransitionJournalResidual,
 )
 from lawvm.core.replay_contracts import ReplayCheckpointSignalOffsets, ReplaySignalRange
-
 
 def _root(label: str) -> str:
     return f"sha256:{hashlib.sha256(label.encode()).hexdigest()}"

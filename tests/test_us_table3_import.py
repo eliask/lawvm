@@ -6,8 +6,6 @@ enclosing document element) is written to a loose file and ingested into a tmp
 farchive. No zip, no network.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.core.ir import LegalAddress
@@ -47,7 +45,6 @@ _TABLE3_FRAGMENT = (
     b" </record>\n"
     b"</act>\n"
 )
-
 
 def test_iter_records_parses_rootless_fragment() -> None:
     records = list(iter_table3_records(_TABLE3_FRAGMENT))

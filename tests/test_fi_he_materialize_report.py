@@ -7,8 +7,6 @@ section-label extraction, and the typed materialize-status skip decisions — so
 the trustworthy-milestone contract cannot silently drift. No PDF, no network, no
 data root: everything runs on constructed carriers.
 """
-from __future__ import annotations
-
 import asyncio
 import importlib.util
 import sys
@@ -34,7 +32,6 @@ sys.modules["he_draft_materialize_report"] = rep
 _spec.loader.exec_module(rep)
 
 _ANCHOR = SourceAnchor(artifact_digest="a" * 64, locator="//johtolause", page_num=1)
-
 
 def _op(
     statute_id: str,

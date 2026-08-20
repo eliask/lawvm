@@ -6,8 +6,6 @@ authority_kinds are valid, that the loader round-trips the JSON, and that the
 honesty invariant holds: an ``internal_spec`` row never claims an external
 source.  See ``src/lawvm/estonia/ee_authority_grounding.py``.
 """
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path
@@ -25,7 +23,6 @@ from lawvm.estonia.ee_authority_grounding import (
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _GROUNDING_JSON = _REPO_ROOT / "data" / "ee" / "spec_authority_grounding.json"
 _EE_PKG = _REPO_ROOT / "src" / "lawvm" / "estonia"
-
 
 def _ee_rule_constants() -> set[str]:
     """Every ``ee_*`` string assigned to an ``_EE_*_RULE`` constant in EE code."""

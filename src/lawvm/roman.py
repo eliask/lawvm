@@ -29,11 +29,7 @@ match where it shouldn't, which is exactly the failure mode a
 high-assurance compiler must avoid.
 """
 
-from __future__ import annotations
-
-
 __all__ = ["roman_to_arabic", "arabic_to_roman"]
-
 
 _ROMAN_VALUES: dict[str, int] = {
     "I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000,

@@ -6,13 +6,10 @@ checks the exact preimage and constructs a copy-on-write IR subtree.  It never
 interprets raw amendment prose.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping
 
 from lawvm.core.ir import IRNode, IRNodeKind, TextSelector, TextSplitSpec
-
 
 @dataclass(frozen=True, slots=True)
 class TextSplitResult:

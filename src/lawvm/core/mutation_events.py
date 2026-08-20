@@ -5,8 +5,6 @@ are not themselves legal operations; they describe what a frontend helper
 touched so boundary checks and evidence code can reason about target ownership.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.mutation_boundary import (
@@ -19,7 +17,6 @@ from lawvm.core.mutation_boundary import (
     validate_tree_path,
 )
 from lawvm.core.parse_witness import ParseWitness
-
 
 MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID = "mutation_events.rule_id"
 

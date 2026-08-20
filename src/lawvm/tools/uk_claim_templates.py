@@ -1,6 +1,4 @@
 """Non-executable UK semantic-claim templates for manual frontier review."""
-from __future__ import annotations
-
 import hashlib
 import re
 from typing import Any, NamedTuple
@@ -10,7 +8,6 @@ from lawvm.uk_legislation.manual_claim_templates import (
 )
 
 UK_CLAIM_TEMPLATE_RULE_IDS = UK_MANUAL_CLAIM_TEMPLATE_RULE_IDS
-
 
 class _QuotedSubstitutionPair(NamedTuple):
     text_match: str

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import argparse
 from typing import Any, cast
 
@@ -19,7 +17,6 @@ from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.new_zealand.version_diff import NZArchivedVersion, NZArchivedVersionDateWindow
 from lawvm.tools.report_query import load_report_query_records
 from lawvm.tools.cli import _build_parser
-
 
 def test_build_effect_candidate_surface_emits_repeal_legal_operation_candidate_only() -> None:
     target_xml = b"""\

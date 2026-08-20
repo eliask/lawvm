@@ -1,7 +1,5 @@
 """Shared coercion and witness helpers for Finland proof-surface projections."""
 
-from __future__ import annotations
-
 import hashlib
 import importlib
 from typing import Any
@@ -10,7 +8,6 @@ from collections.abc import Mapping
 from lawvm.core.frontier_work_item import FrontierWorkItem, frontier_work_item_with_claim_template
 from lawvm.core.projection_rows import require_mapping_rows
 from lawvm.core.source_witness import DigestWitness
-
 
 def with_finland_claim_template(item: FrontierWorkItem) -> FrontierWorkItem:
     importlib.import_module("lawvm.finland.claim_kinds")

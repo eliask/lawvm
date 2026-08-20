@@ -2,8 +2,6 @@
 
 See module docstring for full usage.
 """
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 from typing import Any
@@ -16,7 +14,6 @@ from lawvm.tools._cli_duckdb import (
 from lawvm.tools._cli_output import emit_rows
 
 _DEFAULT_DATA_DIR = "data/fi/v1"
-
 
 def _find_corpus_source(data_dir: str) -> Path | None:
     return find_source_file(data_dir, "fi_he_corpus")

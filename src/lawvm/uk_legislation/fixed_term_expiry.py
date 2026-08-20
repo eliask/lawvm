@@ -18,8 +18,6 @@ diagnostic frontiers.  A future grammar extension must add a typed production
 and a source witness instead of widening this recognizer with a fallback.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 import datetime as dt
@@ -36,7 +34,6 @@ from lawvm.core.statute_validity import (
     governing_bound as _governing_bound,
     is_expired_at,
 )
-
 
 UK_FIXED_TERM_EXPIRY_RULE_ID = "uk_fixed_term_expiry.explicit_date_v1"
 UK_FIXED_TERM_EXPIRY_UNPARSEABLE = "uk_fixed_term_expiry_unparseable"

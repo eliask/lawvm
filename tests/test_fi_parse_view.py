@@ -5,13 +5,10 @@ need no corpus. One forest test is corpus-gated and skips when the archive is
 unavailable.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools import fi_parse_view
 from lawvm.corpus_store import get_corpus_store
-
 
 def _corpus_available() -> bool:
     try:

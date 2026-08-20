@@ -5,8 +5,6 @@ parity test drives the real LocalService both directly and over HTTP and
 requires identical wire data.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +71,6 @@ TEST_RELEASE = ReleaseIdentity(
     immutable=False,
     note="",
 )
-
 
 class _FakeService:
     """Canned protocol implementation; no replay, no corpus."""

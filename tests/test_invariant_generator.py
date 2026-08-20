@@ -17,8 +17,6 @@ deferred battery questions (CONSERVATION/DETERMINISM/PROVENANCE/GUARD_LIVENESS)
 are declared, not silently skipped.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.claim_surface_manifest import (
@@ -40,7 +38,6 @@ from lawvm.core.invariant_spec import (
     InvariantSpec,
     v0_invariant_set,
 )
-
 
 # --------------------------------------------------------------------------- #
 # THE GENERATIVE GATE — the live v0 surface owes nothing undischarged.         #

@@ -35,8 +35,6 @@ re-establishes the witnesses. The guard FAILS if either stripper becomes inert
 evidence, not a smoke test.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 from typing import Literal
@@ -74,7 +72,6 @@ ROMAN_WITNESS_SECTION_KEYS = (
     "part:2/chapter:2/section:13",
     "part:2/chapter:2/section:18",
 )
-
 
 # ---------------------------------------------------------------------------
 # De-deprecation (corpus-free, always runs): the strippers must NOT carry the

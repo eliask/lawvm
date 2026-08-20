@@ -14,13 +14,10 @@ The two non-negotiable walls (spec): the ``-Us`` adjective-vs-verb split
 (``tuoli``/``pankki``/``vesi``).  Both -> typed status, never a ranked guess.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Literal
 
 ClassificationStatus = Literal["resolved", "ambiguous", "needs_flag", "unsupported"]
-
 
 @dataclass(frozen=True, slots=True)
 class Classification:

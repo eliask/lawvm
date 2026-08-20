@@ -15,8 +15,6 @@ Per AGENTS.md §15, covers all required test categories:
 10. Performance gate: incremental rebuild of a single-projection stub corpus
     is >=10x faster than a simulated full rebuild (AGENTS.md §19.1).
 """
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
@@ -40,7 +38,6 @@ from lawvm.tools.tier2_state import (
 
 _HAS_DUCKDB = importlib.util.find_spec("duckdb") is not None
 _needs_duckdb = pytest.mark.skipif(not _HAS_DUCKDB, reason="duckdb not installed")
-
 
 def _duckdb_module() -> Any:
     return importlib.import_module("duckdb")

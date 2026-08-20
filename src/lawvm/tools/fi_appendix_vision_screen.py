@@ -48,8 +48,6 @@ this exact") is inert — there is simply no exact/graduate code path for it to 
 Recall-safe by construction: an empty or unparseable model answer parses to
 ``abstain`` (escalate), never to ``clean``.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -61,7 +59,6 @@ from lawvm.ingest.suspect_region import scan_char_class_garble
 # ``fi_appendix_structure.make_vision_region_reader`` — ``(page_num, bbox) -> str``,
 # returning the model's TINY gestalt answer for that rendered region.
 GestaltRegionReader = Callable[[int, tuple[float, float, float, float]], str]
-
 
 # --------------------------------------------------------------------------- #
 # PART 1 — DETERMINISTIC GARBLE-SIGNATURE SCAN (free, no vision).               #

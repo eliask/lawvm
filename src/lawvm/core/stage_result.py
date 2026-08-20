@@ -41,8 +41,6 @@ no authorization at all). This is the authority firewall in the type defaults
 :class:`ExecutionAuthorization` is explicitly attached.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -67,7 +65,6 @@ __all__ = [
 # of the existing witness types rather than a new base class, so witnesses keep
 # their own validation. New witness kinds extend this alias as they land.
 TypedWitness = SourceWitness | DigestWitness
-
 
 def _require_non_empty_string(field_name: str, value: Any) -> None:
     if not isinstance(value, str):

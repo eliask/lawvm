@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 import hashlib
 import json
@@ -12,7 +10,6 @@ from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools import evidence, evidence_render
-
 
 def _simple_uk_ir(statute_id: str, *, e_id: str = "section-1") -> IRStatute:
     return IRStatute(

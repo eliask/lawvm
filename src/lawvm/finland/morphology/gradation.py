@@ -17,9 +17,6 @@ clusters (nt->nn, lt->ll, rt->rr, mp->mm, nk->ng, t->d, p->v) --- is a pure rule
 keyed on the final consonant cluster of the stem.
 """
 
-from __future__ import annotations
-
-# Quantitative + assimilative clusters: strong-grade ending -> weak-grade ending.
 # Ordered longest-first so two-consonant clusters win over the bare single stop.
 _CLUSTER_RULES: tuple[tuple[str, str], ...] = (
     ("kk", "k"),
@@ -33,7 +30,6 @@ _CLUSTER_RULES: tuple[tuple[str, str], ...] = (
     ("t", "d"),
     ("p", "v"),
 )
-
 
 def weaken_stem(stem: str, *, gradation: bool, single_k: str | None) -> str:
     """Return the weak-grade form of ``stem`` (the part before the vowel).

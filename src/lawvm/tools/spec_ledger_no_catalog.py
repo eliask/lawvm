@@ -52,10 +52,6 @@ Honest scope note — what is and is not statically enumerable.
 Every ``"no_*"`` / ``"no_verify.*"`` literal maps to exactly one believed-spec
 hypothesis here.
 """
-from __future__ import annotations
-
-
-# Believed-spec hypothesis per NO witness_rule_id / detail rule_id / projection
 # rule_id. Keys are the literal rule-id strings bound to ``NO_*_RULE_ID`` constants
 # (or passed inline as ``rule_id=`` / ``kind=`` / ``name=``) across
 # ``src/lawvm/norway/``.  Each value is a falsifiable one-line claim about the law.

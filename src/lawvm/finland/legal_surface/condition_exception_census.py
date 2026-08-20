@@ -49,8 +49,6 @@ match / superset / miss / decline. Honors ``LAWVM_PARSE_TOTALITY`` via the
 
 Pure measure-only. Changes no production behavior; off the replay/apply path.
 """
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 from collections.abc import Iterator
@@ -75,7 +73,6 @@ from lawvm.finland.legal_surface.family_census import (
 
 #: Family id passed to the generalized engine.
 CONDEXC_FAMILY = "exception_condition"
-
 
 def _condexc_oracle_keys_for_span(text: str) -> set[str]:
     """Run the PRODUCTION H6 exception/condition lens over a span → census key set.

@@ -18,8 +18,6 @@ State machine (§7 of design memo):
   accepted/rejected/retracted/superseded/orphaned = terminal (no further transitions)
   orphaned = terminal
 """
-from __future__ import annotations
-
 from datetime import datetime
 from collections.abc import Sequence
 
@@ -31,7 +29,6 @@ from lawvm.core.manual_claims.primitive import (
     ReviewStatus,
     ValidatorStatus,
 )
-
 
 # ---------------------------------------------------------------------------
 # Allowed transitions (source → set of allowed targets)

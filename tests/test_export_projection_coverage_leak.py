@@ -16,8 +16,6 @@ Four coupled fixes, one per projection-plane leak the ledger named or exposed:
 
 These exercise the writers directly on synthetic rows — no corpus.
 """
-from __future__ import annotations
-
 import json
 import sys
 import types
@@ -28,7 +26,6 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
-
 
 def _minimal_compile_metadata():
     from lawvm.core.compile_metadata import CompileMetadata

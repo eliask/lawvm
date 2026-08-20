@@ -14,8 +14,6 @@ No findings sink is available at the CompileMetadata-construction stage, so
 both failures are *raised* directly (the loader refuses to fabricate state
 it cannot prove valid — AGENTS.md §0).
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -29,7 +27,6 @@ from lawvm.core.compile_metadata_default import (
     _default_evidence_policy,
     _snippet_from_bytes,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

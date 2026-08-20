@@ -30,8 +30,6 @@ target, not a phantom edge. Heuristic harmonization granularity (title vs body)
 is reported explicitly, never collapsed into one misleading number.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -73,7 +71,6 @@ _REF_CFR = re.compile(r"\b(\d+)\s+C\.?\s?F\.?\s?R\.?(?:\s*§+\s*([\w.\-]+))?", r
 _REF_STATE_LAW = re.compile(
     r"\b([A-Z][a-z]+\.?\s+(?:Rev\.?\s+)?(?:Gen\.?\s+)?Stat(?:utes|\.)?(?:\s+§+\s*[\w.\-]+)?)",
 )
-
 
 @dataclass(frozen=True, slots=True)
 class ReferenceExpr:

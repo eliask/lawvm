@@ -3,8 +3,6 @@
 Run:
     uv run pytest tests/test_finding_registry.py -v
 """
-from __future__ import annotations
-
 from typing import Any, cast, get_args
 
 import pytest
@@ -27,7 +25,6 @@ from lawvm.core.phase_result import (
     PhaseResult,
     Violation,
 )
-
 
 # ---------------------------------------------------------------------------
 # Phase 1: FindingSpec registry coverage

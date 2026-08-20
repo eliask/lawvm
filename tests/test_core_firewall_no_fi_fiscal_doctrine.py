@@ -17,8 +17,6 @@ alone -- a re-introduced phrase literal or concrete-class import in the kernel
 would compile fine and pass every behavior test.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -72,7 +70,6 @@ _FORBIDDEN_KERNEL_IDENTIFIERS: tuple[str, ...] = (
     "pool_canonical_id",
     "pool_mention_to_row",
 )
-
 
 def _python_files(root: Path) -> list[Path]:
     """Return every ``.py`` file under *root*, sorted for stable diffs."""

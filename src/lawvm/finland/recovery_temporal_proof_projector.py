@@ -1,7 +1,5 @@
 """Project Finland temporal/recovery strict-report rows into proof surfaces."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from typing import Any
@@ -27,7 +25,6 @@ def source_completeness_status_row(payload: Mapping[str, Any]) -> dict[str, Wire
     if status is None:
         return {}
     return status.to_dict()
-
 
 def temporal_resolution_evidence_rows_from_projection_rows(
     projection_rows: tuple[Mapping[str, Any], ...],

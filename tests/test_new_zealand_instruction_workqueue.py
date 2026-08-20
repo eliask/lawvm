@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import argparse
 import json
 from typing import Any, cast
@@ -27,7 +25,6 @@ from lawvm.new_zealand.payload_surface import (
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.cli import _build_parser
 from lawvm.tools.report_query import load_report_query_records
-
 
 def test_build_instruction_workqueue_lists_candidate_direct_rows_without_replay_claim() -> None:
     target_xml = b"""\

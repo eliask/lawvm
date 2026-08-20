@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from typing import Any
@@ -16,7 +14,6 @@ _LEADING_STRUCTURAL_LABEL_RE = re.compile(
     r"^\s*\(?(?:\d+[A-Z]?|[A-Za-z]|i{1,3}|iv|v|vi{0,3}|ix|x)\)?\.?\s+",
     flags=re.I,
 )
-
 
 def _crossheading_and_structural_replacement_heading_text(
     *,

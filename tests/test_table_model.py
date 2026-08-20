@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
 
 from lawvm.core.table_model import RowKey, TableBody, TableCell, TableRow
-
 
 def test_row_key_rejects_empty_value() -> None:
     with pytest.raises(ValueError, match="RowKey.value must be non-empty"):

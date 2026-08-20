@@ -10,8 +10,6 @@ domain-object reconstruction and the ergonomic ``open_local``/``connect`` SDK
 are deferred to a later iteration.
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Mapping
 from typing import Any, Literal, cast
@@ -53,7 +51,6 @@ from lawvm.core.akn_projection import (
     AknProjectionResult,
 )
 from lawvm.core.xml_parse import parse_corpus_xml
-
 
 def _path_statute_id(statute_id: str) -> str:
     """Map a canonical ``num/year`` statute id to the URL-path dash form ``num-year``."""

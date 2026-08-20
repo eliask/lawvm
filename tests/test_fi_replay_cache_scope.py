@@ -1,7 +1,5 @@
 """Lifecycle tests for caches owned by one FI amendment snapshot."""
 
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -10,7 +8,6 @@ import pytest
 from lawvm.core import elaboration_context
 from lawvm.finland import frontend_compile, process_pipeline, scope
 from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
-
 
 def _seed_amendment_local_caches() -> None:
     cited_key = frontend_compile._CitedScopeCacheKey(

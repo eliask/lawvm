@@ -1,7 +1,5 @@
 """Amendment-level temporal authority derivation for ``process_muutoslaki``."""
 
-from __future__ import annotations
-
 import datetime as dt
 import logging
 from dataclasses import dataclass
@@ -30,7 +28,6 @@ from lawvm.finland.temporal_lowering import (
     classify_contingent,
     default_activation_rule,
 )
-
 
 RecordProcessFinding = Callable[..., Finding]
 

@@ -12,12 +12,9 @@ later text edit.
 This test pins the exact-index alias that lets lowercase anchors resolve to the
 uppercase node.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
-
 
 def _make_executor_with_uppercase_inserted_node() -> UKReplayExecutor:
     """Return an executor whose section 1 contains paragraphs a/b and a newly

@@ -13,8 +13,6 @@ produced a typed cache-read failure, so higher concurrency must be an explicit
 operator choice after a dedicated archive integrity check.
 """
 
-from __future__ import annotations
-
 import argparse
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -60,7 +58,6 @@ from lawvm.poland.sources import (
 from lawvm.substrate.canonical_json import JsonValue
 
 from scripts.benchmark_poland_replay import select_replay_benchmark_candidates
-
 
 POLAND_OFFICIAL_PDF_BATCH_SCHEMA: Final = "lawvm.poland.official_pdf_batch.v1"
 _DETAIL_BASE: Final = "https://api.sejm.gov.pl/eli/acts/"

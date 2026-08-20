@@ -1,7 +1,5 @@
 """Bounded observed-corpus census for the Japanese Law XML role matrix."""
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from io import BytesIO
@@ -15,7 +13,6 @@ from lawvm.japan.law_xml import (
 )
 from lawvm.japan.models import JPRevisionId, revision_xml_locator
 from lawvm.japan.sources import JapanArchiveReader
-
 
 @dataclass(frozen=True, slots=True)
 class JPXmlRoleCensus:

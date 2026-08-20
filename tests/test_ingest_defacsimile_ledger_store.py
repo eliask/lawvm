@@ -5,8 +5,6 @@ sibling content-addressed blob; ``defacsimile_manifest_summary`` yields the
 op/tier histograms + SINGLE_WITNESS-drop count the manifest carries. Temp farchive,
 no network.
 """
-from __future__ import annotations
-
 import json
 import tempfile
 from pathlib import Path
@@ -31,7 +29,6 @@ from lawvm.ingest.parsed_store import (
 from lawvm.ingest.simulacrum import SpanRef
 
 _DIGEST = "b" * 64
-
 
 def _ledger() -> DeFacsimileLedger:
     return DeFacsimileLedger(

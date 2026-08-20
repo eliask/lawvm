@@ -8,8 +8,6 @@ stable serialized identifier for existing dossiers; the carrier itself is
 language-neutral and validates the open expression language tag.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -18,7 +16,6 @@ from lawvm.core.ir import LegalAddress
 from lawvm.core.source_witness import DigestWitness
 from lawvm.contracts import WireValue
 from lawvm.finland.helpers import canonical_structural_address
-
 
 # The generic rule owns the shared FI→parallel-expression waist.  Keep the
 # former FI–SV identifier accepted for dossier compatibility, but do not make

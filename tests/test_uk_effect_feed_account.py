@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 import hashlib
 from typing import Any, cast
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.effect_feed_account import (
 )
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 from lawvm.uk_legislation.effects import UKEffectDuplicateIdGroup
-
 
 def _feed(
     *,

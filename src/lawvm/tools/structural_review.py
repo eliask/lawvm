@@ -23,8 +23,6 @@ Usage:
     uv run lawvm structural-review [STATUTE_ID] --dump [--section SECTION]
     uv run lawvm structural-review --corpus-scan FILE --dump
 """
-from __future__ import annotations
-
 import json
 import warnings
 from collections import Counter
@@ -33,7 +31,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
-
 
 # Suppress projection warnings during bulk review
 warnings.filterwarnings("ignore", message=".*out-of-order.*")

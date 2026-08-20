@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 import hashlib
 import json
@@ -14,7 +12,6 @@ from lawvm.tools.uk_eids import (
     _source_state,
     uk_eids_report_jsonable,
 )
-
 
 def test_iter_prefixed_rows_filters_and_deduplicates() -> None:
     eid_map = {

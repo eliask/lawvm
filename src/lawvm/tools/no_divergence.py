@@ -1,6 +1,4 @@
 """lawvm no-divergence -- explain Norway replay-vs-current divergences."""
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +8,6 @@ from lawvm.tools.report_models import NorwayDivergenceItem, NorwayDivergencePayl
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_consistency import ConsistencyDivergence
-
 
 def _format_address(path: list[tuple[str, str]]) -> str:
     return "/".join(f"{kind}:{label}" for kind, label in path)

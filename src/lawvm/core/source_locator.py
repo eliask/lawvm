@@ -6,8 +6,6 @@ the same facts into a richer locator with document, structural, byte-span, and
 quote-hash fields.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, final
 from collections.abc import Mapping
@@ -22,7 +20,6 @@ from lawvm.core.projection_rows import (
     require_string_key_mapping,
 )
 from lawvm.contracts import WireValue, to_wire_jsonable
-
 
 SOURCE_LOCATOR_DETAIL_RULE_ID = "source_locator.typed_detail_mapping"
 SOURCE_LOCATOR_LEGACY_MAPPING_RULE_ID = "source_locator.legacy_mapping"

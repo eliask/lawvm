@@ -22,8 +22,6 @@ Coverage status per statute:
     ABSENT     — contentAbsent (repealed, expired, or not digitized)
     ABSENT+    — contentAbsent with corrigendum PDFs attached (interesting edge case)
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -46,7 +44,6 @@ _HERE = Path(__file__).resolve()
 _LAWVM_DIR = _HERE.parent.parent.parent.parent  # src/lawvm/tools/ → LawVM/
 _TMP_DIR = _LAWVM_DIR / ".tmp"
 _CACHE_PATH = _TMP_DIR / "coverage_cache.json"
-
 
 def _make_corpus_store() -> CorpusStore:
     return get_corpus_store()

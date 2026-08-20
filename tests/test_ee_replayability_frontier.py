@@ -6,8 +6,6 @@ NOT require the live Riigi Teataja archive — the replay/source signal is mocke
 through ``SimpleNamespace`` objects shaped like ``EEPitResult`` and a fixture
 ``replay_pair`` callable.
 """
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 import pytest
@@ -29,7 +27,6 @@ from lawvm.estonia.replayability_frontier import (
     ee_replayability_states_to_report,
     read_ee_corpus_pairs,
 )
-
 
 def _result(**kwargs):
     """Build an EEPitResult-shaped fixture with sensible replayable defaults."""

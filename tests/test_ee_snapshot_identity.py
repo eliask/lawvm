@@ -1,7 +1,5 @@
 """Bounded snapshot-genesis identity and checker witnesses for Estonia."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -43,7 +41,6 @@ from lawvm.estonia.snapshot_identity import (
     verify_ee_snapshot_identity_release,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _manual_row() -> EESnapshotIdentityRow:
     manifestation = leaf_hash("test.ee.manifestation", {"id": "base"})

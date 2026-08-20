@@ -1,7 +1,5 @@
 """Synthetic controls for the read-only CNF foundation seam."""
 
-from __future__ import annotations
-
 import ast
 from dataclasses import replace
 import json
@@ -37,7 +35,6 @@ from lawvm.core.cnf_foundation import (
     project_selected_state,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _context(*, as_of: str = "2024-01-01") -> CNFSelectedStateContext:
     return CNFSelectedStateContext(

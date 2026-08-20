@@ -4,8 +4,6 @@ Anchor-manifest glue for FI/EE/UK/EU/NZ/SE/NO/US corpora. Pure diff logic lives 
 ``lawvm.core.ctsf_gate``; this module wires real corpora and exposes :func:`main`.
 """
 
-from __future__ import annotations
-
 import json
 import logging
 from collections.abc import Iterable
@@ -47,7 +45,6 @@ _LOG = logging.getLogger(__name__)
 # genuine, landed replay-direction defect. Any residual carrying such a rule id
 # but typed into a NON-failing family is a mis-typing and is surfaced.
 # ---------------------------------------------------------------------------
-
 
 def canonical_billable_replay_defect_rule_ids() -> frozenset[str]:
     """Rule ids whose EVIDENCE is a genuine, materialized replay-direction defect.

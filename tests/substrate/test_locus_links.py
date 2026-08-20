@@ -11,14 +11,11 @@ duckdb / no parquet), asserting:
   target (counted, never a phantom edge) — the honesty backstop.
 """
 
-from __future__ import annotations
-
 from lawvm.substrate.locus import LocusRow
 from lawvm.substrate.locus_links import (
     extract_references,
     resolve_work_citations,
 )
-
 
 def _scores() -> dict[str, float | None]:
     return {k: None for k in ("enforcement_discretion", "opacity", "paternalism", "problem_salience")}

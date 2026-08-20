@@ -1,12 +1,9 @@
 """Source-manifestation and search-ledger carriers for Japanese edges."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
 from lawvm.japan.house_text import JPSourcePartitionAccount, JPSourceSpanLedger
-
 
 SourceAttemptDisposition = Literal[
     "not_queried",

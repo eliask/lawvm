@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -18,7 +16,6 @@ from lxml import etree as LET
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.xml_parse import parse_corpus_xml
-
 
 USER_AGENT = "LawVM UK bootstrap/0.1 (+https://www.legislation.gov.uk/)"
 

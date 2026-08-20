@@ -44,9 +44,6 @@ Notes
   3.12+.  Earlier CPython versions may have a smaller ``Cf`` count (e.g.
   CPython 3.11 has 170 Cf codepoints; 3.12 may differ slightly).
 """
-from __future__ import annotations
-
-# ---------------------------------------------------------------------------
 # Zs — Space Separator (non-ASCII only; U+0020 excluded)
 # ---------------------------------------------------------------------------
 ZS_NON_ASCII_SPACE_CPS: frozenset[int] = frozenset({

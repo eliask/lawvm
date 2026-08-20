@@ -18,8 +18,6 @@ AGENTS.md obligations covered:
   §15.5 strict-mode behavior (proceed — descendant renumber is a legitimate
         lineage operation, not a heuristic recovery)
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.statute_tree_paths import root_statute_tree_path
@@ -27,7 +25,6 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.replay_renumber_apply import UK_REPLAY_DESCENDANT_RENUMBER_RULE_ID
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor, replay_uk_ops
-
 
 # ---------------------------------------------------------------------------
 # Shared helpers

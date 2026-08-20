@@ -63,8 +63,6 @@ It does NOT, and must not be read to:
     honest :attr:`UNKNOWN_ENACTMENT`, never assumed.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 
@@ -78,7 +76,6 @@ from lawvm.finland.references.eu_transposition import (
 # "the FI act DECLARES it transposes this directive"; it is NOT a conformance
 # claim (see the module honesty boundary).
 TRANSPOSES_EDGE_KIND = "transposes"
-
 
 class Timeliness(Enum):
     """Four-way typed timeliness verdict for a transposition edge.

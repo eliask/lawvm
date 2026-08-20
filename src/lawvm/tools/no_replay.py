@@ -1,6 +1,4 @@
 """lawvm replay -j no -- Norway point-in-time replay from local Lovdata archives."""
-from __future__ import annotations
-
 import json
 import sys
 from pathlib import Path
@@ -8,7 +6,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
-
 
 def main(args: "argparse.Namespace") -> None:
     from lawvm.norway.replay import replay_no_to_pit

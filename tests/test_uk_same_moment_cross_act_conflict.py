@@ -12,8 +12,6 @@ reg. 11(3) is substituted at 2005-07-16 by BOTH uksi/2005/894 and wsi/2005/1806;
 the order-based pick is uksi/2005/894 and was previously unrecorded.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -26,7 +24,6 @@ from lawvm.uk_legislation.ordering import (
 )
 
 _CONFLICT_RULE_ID = "uk_same_moment_cross_act_incompatible_payload_ambiguous"
-
 
 def _effect(
     *,

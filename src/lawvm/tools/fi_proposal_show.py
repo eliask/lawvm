@@ -15,15 +15,12 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   -o {table|json|jsonl}  output format (default: table)
   --data-dir PATH   override default data directory (default: data/fi/v1)
 """
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
 import sys
 from pathlib import Path
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Default data-dir

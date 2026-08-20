@@ -16,8 +16,6 @@ to *rank* enums by how many non-exhaustive dispatch sites they have so a
 human can target the highest-EV `match`+`assert_never` conversions.
 """
 
-from __future__ import annotations
-
 import ast
 import sys
 from collections import defaultdict
@@ -28,7 +26,6 @@ ROOTS = [
     Path("src/lawvm/core"),
     Path("src/lawvm/finland"),
 ]
-
 
 @dataclass
 class EnumInfo:

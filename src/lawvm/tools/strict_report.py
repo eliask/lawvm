@@ -15,8 +15,6 @@ Corpus-wide (new):
 Corpus results are saved to LawVM/data/strict_runs/<timestamp>_<label>.csv.
 """
 
-from __future__ import annotations
-
 import csv
 import json
 import sys
@@ -74,7 +72,6 @@ _SOURCE_COMPLETENESS_ISSUE_KINDS: frozenset[str] = frozenset({
     "APPLY.SOURCE_INCOMPLETE",
     "APPLY.SOURCE_PATHOLOGY_DETECTED",
 })
-
 
 # ---------------------------------------------------------------------------
 # Single-statute formatting (original)

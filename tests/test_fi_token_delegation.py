@@ -6,8 +6,6 @@ spans. These tests assert: token-aligned spans, correct frame PAYLOAD fields
 case-sensitive token-actor matcher, residual typing, determinism, and lens ==
 recognizer pass-through.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import SourceSpanRef, SurfaceGraphSubject
 from lawvm.core.legal_surface_lens import (
     SourceSurfaceBundle,
@@ -17,7 +15,6 @@ from lawvm.core.legal_surface_lens import (
 from lawvm.finland.legal_surface.lenses.delegation import DelegationLens
 from lawvm.finland.legal_surface.tokenize import build_token_tape
 from lawvm.finland.references.delegation import recognize_delegation_frames
-
 
 def _tape(text: str):
     return build_token_tape("u#body", text)

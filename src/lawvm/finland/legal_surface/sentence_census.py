@@ -39,8 +39,6 @@ and classify the segment into EXACTLY ONE of four buckets:
 Pure measure-only. Imports the corpus + extractor lazily; changes no production
 behavior; is off the replay/apply path.
 """
-from __future__ import annotations
-
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import cast
@@ -69,7 +67,6 @@ SENTENCE_CENSUS_BUCKETS: tuple[str, ...] = ("match", "superset", "miss", "declin
 
 #: Family id passed to the generalized engine.
 SENTENCE_FAMILY = "citation_sentence"
-
 
 # Backward-compatible row alias (the engine row is structurally identical; the
 # field formerly named ``declaration_marker`` is carried as ``declared_marker``).

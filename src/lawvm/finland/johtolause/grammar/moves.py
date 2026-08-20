@@ -48,8 +48,6 @@ context-level, not a context-free move recognizer's job):
     prior section) — the resolver's job.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -77,7 +75,6 @@ from lawvm.finland.source_verb import SourceVerb
 # ---------------------------------------------------------------------------
 # Recognized move intermediates (the structures the emitters consume).
 # ---------------------------------------------------------------------------
-
 
 class MoveForm(Enum):
     """Which move-family production matched."""

@@ -1,6 +1,4 @@
 """Shared projection from replay adjudications to corpus evidence rows."""
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
 )
-
 
 ADJUDICATION_DETAIL_RULE_ID = "adjudication_evidence.typed_detail_mapping"
 ADJUDICATION_FINDING_ID_RULE_ID = "adjudication_evidence.finding_identity"

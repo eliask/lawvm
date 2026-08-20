@@ -7,8 +7,6 @@ source.  An ADMITTED row authorizes the selected-family apply consumer to
 read ``CanonicalIntent.Replace``; it does not authorize serving mutation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -30,7 +28,6 @@ from lawvm.finland.amendment_member_prestate import (
     selected_binding_root_from_fields,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 class FinlandMemberAdmissionDisposition(StrEnum):
     """One admission terminal for one already-closed member effect."""

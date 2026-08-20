@@ -11,8 +11,6 @@ Usage:
     lawvm uk-misses ukpga/1998/42 --json
     lawvm uk-misses ukpga/1998/42 --db /path/to/uk_legislation.farchive
 """
-from __future__ import annotations
-
 import json
 import sys
 from collections import Counter
@@ -36,7 +34,6 @@ if TYPE_CHECKING:
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
-
 
 def _bucket_eid(eid: str) -> str:
     """Group an EID into its structural container bucket.

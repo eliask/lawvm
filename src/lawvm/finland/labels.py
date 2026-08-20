@@ -20,15 +20,12 @@ Usage
     lbl = parse_label("10 a luku.", "chapter")
     assert render_label(lbl, "chapter") == "10 a luku"
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import cast
 from collections.abc import Iterator
 
 from lawvm.roman import roman_to_arabic as _roman_to_arabic_shared
-
 
 # ---------------------------------------------------------------------------
 # Roman numeral helper

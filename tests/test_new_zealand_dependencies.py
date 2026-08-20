@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 
@@ -10,7 +8,6 @@ from lawvm.new_zealand.dependencies import (
     latest_xml_locator_selection_for_work,
     parse_public_act_citation,
 )
-
 
 class _MemoryArchive:
     def __init__(self, rows: dict[str, bytes]):

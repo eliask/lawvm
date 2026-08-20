@@ -49,8 +49,6 @@ WHAT THIS DOES **NOT** YET DO (honesty boundary — do not overclaim):
   work (the analogue of the reserved ``signatures/`` layer for attestations).
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
@@ -67,7 +65,6 @@ _DOMAIN_ASSUMPTION_REGISTER_ROOT = "assumption_register"
 # omission is itself committed to (empty root). NOT wired into the manifest in
 # v0 (see module docstring honesty boundary).
 ASSUMPTIONS_LAYER = "assumptions"
-
 
 class AssumptionRegisterError(ValueError):
     """An assumption-register object violates a v0 schema invariant."""

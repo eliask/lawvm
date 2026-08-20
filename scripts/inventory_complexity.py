@@ -20,8 +20,6 @@ itself.  Parse failures are returned as explicit records and make the CLI fail
 loudly rather than silently dropping a file.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import hashlib
@@ -40,7 +38,6 @@ _SCHEMA_ID = "lawvm.complexity_ledger"
 _SCHEMA_VERSION = 1
 
 Scope = Literal["source", "test"]
-
 
 @dataclass(frozen=True, slots=True)
 class FunctionComplexity:

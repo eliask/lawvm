@@ -9,8 +9,6 @@ equality only). These tests pin that contract at the pure-function level; the
 end-to-end bench wiring is exercised by the corpus bench + the reconciliation
 invariant below.
 """
-from __future__ import annotations
-
 import re
 
 import pytest
@@ -30,7 +28,6 @@ from lawvm.tools.section_keys import (
 )
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _clean(text: str) -> str:
     """Stand-in for the bench cleaner: strip to alphanumerics, lowercased."""

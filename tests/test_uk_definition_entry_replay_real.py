@@ -1,7 +1,5 @@
 """Archive-backed witnesses for UK definition-entry replay ownership."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -11,7 +9,6 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline, replay_uk_ops
-
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 _STATUTE_ID = "ukpga/1970/9"

@@ -21,8 +21,6 @@ The differential compares the CANONICAL ``definiendum | scope | target`` identit
 (the production binder's own ``definition_key``), robust to surface/byte-coordinate
 differences. EU-act targets agree by construction (shared ``_act_id_in_expansion``).
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import SurfaceGraphSubject
 from lawvm.finland.legal_surface.definition_projection import (
     DEFINITION_FAMILY_ID,
@@ -45,7 +43,6 @@ _SUBJECT = SurfaceGraphSubject(
     source_bundle_hash="",
     language="fi",
 )
-
 
 def _forest_for(body: str, statute_id: str):
     return assemble_source_syntax_graph(

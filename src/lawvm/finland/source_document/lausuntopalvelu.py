@@ -56,8 +56,6 @@ listing, it returns ``()`` and the caller must supply the URL directly to
 Discipline (AGENTS.md §1.9, §1.10): a network / HTTP failure is a typed raise
 (:class:`HeFetchError`), never a swallowed exception or silent empty result.
 """
-from __future__ import annotations
-
 import hashlib
 import os
 import re
@@ -88,7 +86,6 @@ _HTTP_TIMEOUT_S = 60
 _GUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
-
 
 class HeFetchError(RuntimeError):
     """A draft-HE acquisition failed (network, HTTP status, empty body).

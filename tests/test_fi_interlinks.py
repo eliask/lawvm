@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 from lawvm.core.inline_citation import InlineCitation, InlineCitationContext, InlineCitationKind
@@ -21,7 +19,6 @@ from lawvm.finland.interlinks import (
     fi_interlink_from_preparatory_reference,
     fi_interlink_from_reference_mention,
 )
-
 
 def test_fi_reference_mention_adapter_preserves_role_status_and_locator() -> None:
     mention = ReferenceMention(

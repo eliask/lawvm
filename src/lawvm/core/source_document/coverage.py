@@ -14,8 +14,6 @@ and still produces typed residuals instead of silent holes
 Discipline (AGENTS.md §1.9, §1.10): typed frozen carrier; a residual carries
 the offending snippet so triaging never requires re-running extraction.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import override
@@ -24,7 +22,6 @@ from collections.abc import Mapping
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
 from lawvm.core.projection_rows import require_typed_sequence
-
 
 class RegionOwnership(Enum):
     """Ownership state of one source region under total accounting."""

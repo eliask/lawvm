@@ -9,8 +9,6 @@ interval (SCHED-02); a window neither materialized nor carried as a typed
 residual is ``SCHED.WINDOW_UNMATERIALIZED`` (SCHED-03). It mutates nothing.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.observation_registry import FINDING_REGISTRY
 from lawvm.core.semantic_types import IRNodeKind
@@ -29,7 +27,6 @@ from lawvm.finland.legal_surface.schedule_window_totality import (
 )
 from lawvm.finland.replay_products import ReplayProducts
 from lawvm.finland.statute import ReplayState
-
 
 _ADDR = LegalAddress(path=(("section", "5"),))
 

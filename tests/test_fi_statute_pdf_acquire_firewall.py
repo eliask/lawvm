@@ -10,14 +10,11 @@ tests assert:
   2. Importing the acquisition module does NOT drag in a heavy replay/reading engine — it depends only
      on the pure slice manifest + the shared HTTP identity.
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
 _SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "lawvm"
 _TOOL_MODULE_TOKEN = "fi_statute_pdf_acquire"
-
 
 def _top_level_import_targets(tree: ast.Module) -> set[str]:
     """Module-level (non-nested) import target dotted names for one parsed module."""

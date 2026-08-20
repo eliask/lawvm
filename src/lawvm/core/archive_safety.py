@@ -18,15 +18,12 @@ frontend/core boundary so every acquisition lane (FI HE ZIP ingest, EU
 CELLAR FMX4, US PLAW zip, Norway tar.bz2 corpus) imports the same helper.
 """
 
-from __future__ import annotations
-
 import os
 import sys
 import tarfile
 import zipfile
 from dataclasses import dataclass
 from typing import IO
-
 
 _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES = 1024 * 1024 * 1024  # 1 GB uncompressed
 

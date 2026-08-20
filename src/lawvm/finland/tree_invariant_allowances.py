@@ -1,13 +1,10 @@
 """Finland-specific tree-invariant allowances."""
 
-from __future__ import annotations
-
 from lawvm.core.invariant_profiles import TreeInvariantViolation
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import normalized_label_key
-
 
 def _kind_value(node: IRNode) -> str:
     return node.kind.value if isinstance(node.kind, IRNodeKind) else str(node.kind)

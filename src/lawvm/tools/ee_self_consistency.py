@@ -39,8 +39,6 @@ EE has no oracle-free coverage notion (coverage is defined against the RT
 consolidated text), so the ``coverage_gap`` / ``elaboration_finding`` FI signals
 are intentionally absent here rather than fabricated.
 """
-from __future__ import annotations
-
 import csv
 import json
 import sys
@@ -115,7 +113,6 @@ _RECOVERY_FAMILIES = frozenset(
         "ref_slice_filter",
     }
 )
-
 
 @dataclass(frozen=True, slots=True)
 class EESelfConsistencyFailure:

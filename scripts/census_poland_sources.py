@@ -6,8 +6,6 @@ parses every exact ELI detail locator for total accounting, then reads detailed
 manifestation bytes only for the deterministic selected sample.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -20,7 +18,6 @@ if str(REPO_ROOT) not in sys.path:
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.census import PLSourceCensusReport, census_poland_farchive
-
 
 def _write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)

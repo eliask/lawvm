@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
@@ -9,7 +7,6 @@ from lawvm.finland.temporal_rewrites import (
     _rewrite_lo_op_source_effective_for_chapters,
     _rewrite_lo_op_source_effective_for_address_suffixes,
 )
-
 
 def _op(*, target: LegalAddress) -> LegalOperation:
     return LegalOperation(

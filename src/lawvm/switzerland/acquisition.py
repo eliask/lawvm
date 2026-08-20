@@ -5,8 +5,6 @@ exact bytes with a typed artifact witness or retained as a typed diagnostic;
 the module never parses source text and never emits a legal operation.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -31,7 +29,6 @@ from lawvm.switzerland.sources import (
 
 if TYPE_CHECKING:
     from farchive import Farchive
-
 
 CH_FARCHIVE_NAME = "switzerland.farchive"
 CH_FARCHIVE_ENV = "LAWVM_SWITZERLAND_FARCHIVE_DB"

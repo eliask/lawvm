@@ -14,8 +14,6 @@ No network. Two layers, mirroring the dry-run test's discipline:
    without asserting brittle exact numbers (the kernel is actively improving).
 """
 
-from __future__ import annotations
-
 import json
 import os
 from dataclasses import replace
@@ -45,7 +43,6 @@ AFTER_HTM = (FIXTURES / "usc-dryrun-after.htm").read_bytes()
 PLAW_STRIKE_INSERT = (FIXTURES / "plaw-dryrun-strike-insert.xml").read_bytes()
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
 
 class _FakeArchive:
     """In-memory archive serving the committed Title 99 synthetic window."""

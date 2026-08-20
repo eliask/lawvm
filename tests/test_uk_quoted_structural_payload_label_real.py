@@ -1,7 +1,5 @@
 """Source-owned quoted structural-label payload regressions."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.source_adjudication import classify_uk_effect_source_p
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.uk_legislation.uk_amendment_replay import _classify_compiled_effect_source_pathology
 from lawvm.uk_legislation.uk_grafter import _LEG_NS
-
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 

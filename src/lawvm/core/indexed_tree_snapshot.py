@@ -11,8 +11,6 @@ typed ``missing``/``unique``/``ambiguous`` result; an ordinal-bearing
 ``LegalAddress`` identifies one candidate only when that ordinal exists.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, TypeAlias
@@ -25,7 +23,6 @@ from lawvm.core.ir_helpers import (
     structural_subtree_hash_cache_scope,
 )
 from lawvm.core.tree_ops import normalized_label_key
-
 
 SnapshotPath: TypeAlias = tuple[tuple[str, str], ...]
 SnapshotLabelKey: TypeAlias = tuple[str, str]

@@ -28,8 +28,6 @@ boundary status + out-of-boundary paths as the core ``audit_op_mutation_boundary
 the deleted in-fold probes projected — because both call the one core producer
 (§2.5 one-proof-per-family). This is the apples-to-apples cutover proof.
 """
-from __future__ import annotations
-
 import lawvm.core.apply_seam as apply_seam_module
 from typing import Any, cast
 
@@ -58,7 +56,6 @@ from lawvm.core.mutation_boundary_proof import (
 from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.operation_calculus import OperationOutcomeDisposition
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ── fixtures ──────────────────────────────────────────────────────────────────
 

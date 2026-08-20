@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.uk_legislation.effect_temporal import (
@@ -17,7 +15,6 @@ from lawvm.uk_legislation.effect_temporal import (
     resolve_uk_effective_date_overrides_for_replay,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 def _undated_applied_si_effect(*, effect_id: str = "uk_test_effect") -> UKEffectRecord:
     return UKEffectRecord(

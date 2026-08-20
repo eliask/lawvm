@@ -1,7 +1,5 @@
 """Canonical JSON and content-address helpers for promotion-chain carriers."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -80,7 +78,6 @@ _DOMAIN_EXECUTION_SUBJECT = "promotion_execution_subject"
 # producer MUST mint the claim's payload/extent commitments with these same domains.
 _DOMAIN_ELABORATED_PAYLOAD = "promotion_execution_subject_elaborated_payload"
 _DOMAIN_APPLICABILITY_EXTENT = "promotion_execution_subject_applicability_extent"
-
 
 class CanonicalJsonError(ValueError):
     """A value cannot be encoded by the promotion-chain canonical JSON profile."""

@@ -7,14 +7,11 @@ aggregate line, the ``scanned`` hard-case subset filter, and the JSON mirror. No
 farchive, no PDF lib: the per-page char counts are injected through a fake
 ``page_text_char_counts`` seam and enumeration through ``locators=``.
 """
-from __future__ import annotations
-
 import json
 
 import pytest
 
 from lawvm.tools import fi_scan_stratum as fss
-
 
 # --- pure classifier at the threshold boundaries ---------------------------
 

@@ -18,8 +18,6 @@ the writer-logic level here; a real-corpus end-to-end build is in
 ``tests/test_certificate_bundle.py``-adjacent coverage.
 """
 
-from __future__ import annotations
-
 import copy
 import hashlib
 from pathlib import Path
@@ -57,7 +55,6 @@ from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 # ---------------------------------------------------------------------------
 # 1. primitive: capture + fail-loud

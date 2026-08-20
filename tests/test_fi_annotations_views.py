@@ -8,8 +8,6 @@ These tests verify:
    ops to the existing pipeline (tokenize → apply_annotations → parse)
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause.lexer import tokenize
@@ -27,7 +25,6 @@ from lawvm.finland.johtolause.token_model import (
     AnnotationSet,
     TokenTape,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

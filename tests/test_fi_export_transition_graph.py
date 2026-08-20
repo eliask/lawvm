@@ -9,7 +9,6 @@ A separate corpus-backed smoke test runs the real exporter on a small Finnish
 statute when the corpus is available (skipped otherwise).
 """
 
-from __future__ import annotations
 from typing import override
 
 import copy
@@ -42,7 +41,6 @@ from lawvm.tools.transition_graph_interlinks import (
     place_surface_text_spans_many,
 )
 from lawvm.tools.transition_graph_jurisdictions import transition_graph_adapter_for_jurisdiction
-
 
 # ---------------------------------------------------------------------------
 # Synthetic engine fixtures

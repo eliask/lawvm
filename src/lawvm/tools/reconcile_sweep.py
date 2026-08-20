@@ -26,8 +26,6 @@ Outputs (committed under reports/):
                                  error rows), ranked
   reconcile_sweep_<label>.md   — short ranked summary + worst-N statutes
 """
-from __future__ import annotations
-
 import contextlib
 import csv
 import datetime
@@ -38,7 +36,6 @@ from pathlib import Path
 from typing import Any, cast
 
 from lawvm.tools.reconcile import reconcile_provision
-
 
 # ---------------------------------------------------------------------------
 # Per-statute result

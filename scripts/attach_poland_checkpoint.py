@@ -6,8 +6,6 @@ does not choose between the official T/U attachment lanes unless
 ``--text-type`` is supplied explicitly.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -23,7 +21,6 @@ from lawvm.poland.checkpoints import (
     index_poland_checkpoints_farchive,
     load_poland_checkpoint_attachment_farchive,
 )
-
 
 def _summary(report: PLCheckpointAttachmentReport, out_path: Path) -> dict[str, object]:
     return {

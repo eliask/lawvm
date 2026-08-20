@@ -39,15 +39,12 @@ MATCHING DISCIPLINE
   aligned). Spans are therefore RE-BASELINED relative to the old char-regex spans
   (token-aligned), which is expected and accepted.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Sequence
 
 from lawvm.core.legal_surface_tokens import Token
 
 _NONSPACE = "nonspace"
-
 
 @dataclass(frozen=True, slots=True)
 class ActorMatch:

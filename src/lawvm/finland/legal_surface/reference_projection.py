@@ -42,8 +42,6 @@ project) and reconstructs each via the family's OWN construction parse over the
 leaf's verbatim body substring. It re-implements no grammar, makes no attachment
 decision, and authorises no replay.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -86,7 +84,6 @@ FOREST_UNOWNED_REFERENCE_FAMILIES: tuple[str, ...] = (
 #: from the SHARED lifter so the forest projection and the lens citation lane agree
 #: on the lane key by construction (ONE lifter, no rival parser).
 FOREST_OWNED_PHRASE_LEMMA = CITATION_CONSTRUCTION_PHRASE_LEMMA
-
 
 @dataclass(frozen=True, slots=True)
 class ProjectedReference:

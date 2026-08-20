@@ -5,11 +5,8 @@ Covers:
   - entailment validator accepting canonicalized legacy form (Piece 2)
   - stored claim has canonical resolved_statute_id after normalization (Piece 2)
 """
-from __future__ import annotations
-
 import hashlib
 import importlib
-
 
 importlib.import_module("lawvm.finland.claim_kinds")
 

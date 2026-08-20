@@ -31,8 +31,6 @@ Strategy: these tests use in-memory DuckDB with synthetic Parquet tables
 assembled from the existing conformance fixtures (he_projection/fixtures.py),
 so they do not depend on the filesystem farchive or external downloads.
 """
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
@@ -58,7 +56,6 @@ from lawvm.tools.fi_proposal_bundle import (
     _str_or_none,
     assemble_bundle,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers: build in-memory Parquet files from projection results

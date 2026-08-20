@@ -4,14 +4,11 @@ For each work in the smoke corpus, run actual replay over all four promotable
 families and classify the outcome by transition count + refusal rule counts.
 Pure measurement: never mutates the archive.
 """
-from __future__ import annotations
-
 import csv
 import json
 from pathlib import Path
 
 from lawvm.new_zealand.actual_replay import NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES, build_archived_work_actual_replay
-
 
 def main() -> None:
     smoke = Path("data/nz/bench_corpus_smoke.csv")

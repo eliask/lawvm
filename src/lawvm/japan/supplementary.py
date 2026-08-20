@@ -7,8 +7,6 @@ claims and residuals. It deliberately never lowers a supplementary sentence
 to a replay operation or treats the keeper projection as legal authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import hashlib
 from typing import ClassVar, Literal
@@ -17,7 +15,6 @@ from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.japan.amendment_ast import JPSourceSpan
 from lawvm.japan.house_text import JPHouseManifestation, JPHouseSourceUnit
 from lawvm.japan.law_xml import JPLawDocument
-
 
 _SUPPLEMENTARY_SENTENCE_BOUNDARY_RULE_ID = (
     "japan.supplementary.sentence_boundary.nested_punctuation.v1"

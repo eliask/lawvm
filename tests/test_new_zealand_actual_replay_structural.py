@@ -13,8 +13,6 @@ dry-run from a fake operation surface (mirroring the dry-run kernel tests) and
 pass it straight into ``build_actual_replay``.
 """
 
-from __future__ import annotations
-
 import json
 
 from lawvm.new_zealand.actual_replay import (
@@ -36,7 +34,6 @@ _AMENDING_VERSION = "act_public_2019_5_en_2019-10-24"
 _REPLACE_HREF = "DLM9000010"
 _INSERT_HREF = "DLM9000020"
 _AMENDMENT_DATE = "2019-10-24"
-
 
 # Principal act before the amendment: section 41 (replace target, OLD body),
 # section 18 (insert anchor) present, 18A absent, section 42 untouched neighbour.

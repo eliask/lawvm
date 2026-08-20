@@ -7,8 +7,6 @@ blocking ``SourceDeltaClassification`` rather than being treated as Finlex
 truth.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
@@ -32,7 +30,6 @@ from lawvm.substrate.source import (
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 from lawvm.substrate.source_history import ManifestationObservationEvent, SourceAccount
-
 
 FI_SOURCE_CORRECTION_RULE_ID = "fi.fi.source_correction_census.v1"
 

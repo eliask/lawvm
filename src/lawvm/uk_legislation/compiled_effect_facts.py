@@ -1,13 +1,10 @@
 """Shared UK compiled-operation evidence facts."""
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import legacy_text_action_value
-
 
 @dataclass(frozen=True)
 class UKCompiledEffectFacts:

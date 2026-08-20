@@ -16,8 +16,6 @@ a hand-maintained list. Non-rule ``se_*`` literals (function names exported in
 ``op_id`` construction prefixes) are documented as exclusions — see the catalog
 module docstring and ``_NON_RULE_PATTERNS`` below.
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -26,7 +24,6 @@ from lawvm.tools.spec_ledger_se_catalog import _SE_RULE_SPECS
 
 _SWEDEN_DIR = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "sweden"
 _SRC_ROOT = Path(__file__).resolve().parents[1] / "src"
-
 
 # --- Dynamic construction prefixes that are NOT believed-spec hypotheses ----------------
 # These are f-string op_id identifiers constructed at compile time per-op instance

@@ -7,8 +7,6 @@ independence have actually been inspected; every other discovered test stays
 in the report as an explicit ``unclassified`` residual.  No category grants
 replay authority and no category is inferred from a test name alone.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import hashlib
@@ -17,7 +15,6 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 from typing import Literal, cast
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_MANIFEST = Path("tests/data/test_epistemic_manifest_v1.json")

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -26,7 +24,6 @@ from lawvm.uk_legislation.state_coordinate import (
 from lawvm.uk_legislation.temporal_extent_totality_probe import (
     derive_uk_temporal_extent_dispositions,
 )
-
 
 def _dimension(
     name: UKCoordinateDimensionName,

@@ -34,8 +34,6 @@ bounded quantifiers (years exactly 4 digits, numbers 1-6 digits, CELEX numbers
 exactly 4 digits) and a leading substring guard performed by the caller before
 invoking the finditer/search helpers.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -215,7 +213,6 @@ _OJ_RE = re.compile(
 # ---------------------------------------------------------------------------
 # Output dataclasses
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class EuActRef:

@@ -28,8 +28,6 @@ disposition) is the deferred follow-up. This test is the guardrail that keeps
 the declared table honest until that routing lands.
 """
 
-from __future__ import annotations
-
 from typing import Any, MutableMapping, cast
 
 import pytest
@@ -62,7 +60,6 @@ from lawvm.sweden.grafter import apply_se_ops_conserved
 from lawvm.sweden.totalization_table import SE_TOTALIZATION_TABLE
 from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
-
 
 # ---------------------------------------------------------------------------
 # Statute + op builders (minimal, hitting one off-domain cell each)

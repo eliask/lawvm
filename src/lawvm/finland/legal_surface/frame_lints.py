@@ -21,8 +21,6 @@ CONSERVATIVE / tag-don't-guess: it fires ONLY when the instrument is clearly
 absent from the surface payload (missing or empty ``instrument_kind``). It never
 guesses an instrument and never fires on a frame that already names one.
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import (
@@ -48,7 +46,6 @@ _FORBIDDEN_OVERCLAIMS: tuple[str, ...] = (
     "the statute is legally defective",
     "any legal consequence follows",
 )
-
 
 def _mint_lint_id(*parts: str) -> str:
     """Deterministic lint id over the lint kind + its subject node id."""

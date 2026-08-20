@@ -3,8 +3,6 @@
 Mandatory acceptance criterion:
   test_validate_claims_command_emits_validator_attestations
 """
-from __future__ import annotations
-
 import importlib
 import json
 from pathlib import Path
@@ -13,7 +11,6 @@ importlib.import_module("lawvm.finland.claim_kinds")
 
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.provenance_graph_storage import GraphStore
-
 
 def _make_store(tmp_path: Path) -> GraphStore:
     store = GraphStore(tmp_path / "provenance_graph")

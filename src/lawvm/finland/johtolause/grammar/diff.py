@@ -23,8 +23,6 @@ See ``notes/FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md`` for the contract this
 harness enforces.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from enum import Enum
@@ -37,7 +35,6 @@ from lawvm.finland.johtolause.surface_model import SurfaceClause
 # A surface parser conforms to the contract entry point:
 #   parse(tokens, jolloin_renumber_pairs=...) -> SurfaceClause
 SurfaceParser = Callable[..., SurfaceClause]
-
 
 # ---------------------------------------------------------------------------
 # Canonicalization.

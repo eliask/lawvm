@@ -15,8 +15,6 @@ needles, and equal-length ordering (the stable-sort tiebreak the per-op selector
 relies on).
 """
 
-from __future__ import annotations
-
 import random
 
 from lawvm.core.provenance import (
@@ -24,7 +22,6 @@ from lawvm.core.provenance import (
     unique_byte_run_text_positions,
     unique_byte_run_texts,
 )
-
 
 def _reference(raw_bytes: bytes, candidate_texts: list[str]) -> list[str]:
     """The old per-frontend loop, verbatim: two ``find`` scans + LONGEST-first sort."""

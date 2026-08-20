@@ -22,11 +22,9 @@ document is jurisdiction-specific:
 Each jurisdiction registers a SectionResolver implementation. Callers
 look it up by jurisdiction code.
 """
-from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Any, Protocol, override
-
 
 @dataclass(frozen=True, slots=True)
 class LocatorSegment:

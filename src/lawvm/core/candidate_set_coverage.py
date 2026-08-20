@@ -1,7 +1,5 @@
 """Shared evidence contract for bounded candidate sets."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 from collections.abc import Mapping
@@ -18,7 +16,6 @@ from lawvm.core.projection_rows import (
     require_string_tuple,
     require_typed_rows,
 )
-
 
 CandidateSetCompletenessStatus = Literal[
     "complete",

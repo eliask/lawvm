@@ -20,8 +20,6 @@ wire lands, this audit lives off the production lane (its
 ``module-role baseline`` entry acknowledges it as ``test_only_live``).
 """
 
-from __future__ import annotations
-
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRNodeKind, IRStatute
 from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
@@ -31,7 +29,6 @@ from lawvm.core.overlay_default_effect_execution_authorization_false_audit impor
     iter_overlay_default_effect_execution_authorization_false_violations,
 )
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
-
 
 def _statute_with_body(*children: IRNode) -> IRStatute:
     body = IRNode(kind=IRNodeKind.BODY, label="root", children=tuple(children))

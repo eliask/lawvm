@@ -22,8 +22,6 @@ Such a clause incorporates host provisions into the Order's *own* scheme; it
 does not amend the host Act. It must be blocked as out-of-scope, not lowered.
 """
 
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -33,7 +31,6 @@ from lawvm.uk_legislation.source_action_inference import (
 from lawvm.uk_legislation.source_text_reclassifications import (
     _empty_effect_type_incorporation_of_enactments_source,
 )
-
 
 _INCORPORATION_TEXT = (
     "The following provisions of the Railways Clauses Consolidation Act 1845 "

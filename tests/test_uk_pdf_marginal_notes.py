@@ -20,8 +20,6 @@ replay-normative statute shape.  A real-corpus smoke (env-gated on a local PDF
 sample dir) proves the segmenter on the actual Bills of Exchange Act 1882.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -43,7 +41,6 @@ from lawvm.uk_legislation.pdf_replay_base import (
     pdf_ir_to_replay_base,
     uk_pdf_layout_to_replay_base,
 )
-
 
 # ---------------------------------------------------------------------------
 # Word-geometry helpers

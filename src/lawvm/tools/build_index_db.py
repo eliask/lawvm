@@ -10,8 +10,6 @@ Usage:
     lawvm build-index-db --fts
     lawvm build-index-db --data-dir /mnt/lawvm-data --schema-version v2
 """
-from __future__ import annotations
-
 import importlib
 import sys
 import time
@@ -24,7 +22,6 @@ from lawvm.tools.tier2_state import (
 )
 from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
 from datetime import UTC
-
 
 # ---------------------------------------------------------------------------
 # DuckDB helpers

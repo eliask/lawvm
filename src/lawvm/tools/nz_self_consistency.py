@@ -64,14 +64,11 @@ NZ identically to the other jurisdictions.  The ``statute_id`` column carries th
 NZ work id; ``amendment_id`` carries the amendment date (NZ refusals are dated,
 not id-keyed).
 """
-from __future__ import annotations
-
 import csv
 from pathlib import Path
 from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/
-
 
 # ---------------------------------------------------------------------------
 # Signal classification: NZActualReplayRefusal.rule_id -> shared signal type

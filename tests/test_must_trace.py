@@ -33,8 +33,6 @@ makes each of that file's MUSTs individually accountable — the compounding
 payoff of the ledger.
 """
 
-from __future__ import annotations
-
 import importlib
 import re
 from pathlib import Path
@@ -86,7 +84,6 @@ _NON_NORMATIVE_WAIVERS: dict[tuple[str, str], str] = {
 }
 
 _MUST_TOKEN = re.compile(r"\bMUST\b")
-
 
 def _strip_code_fences(text: str) -> str:
     """Drop fenced code blocks so a literal ``MUST`` in a fence never counts."""

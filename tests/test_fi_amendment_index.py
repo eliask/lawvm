@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import override
 
 from contextlib import contextmanager
@@ -11,7 +10,6 @@ import pytest
 from lawvm.corpus_store import CorpusStore
 import lawvm.finland.amendment_index as amendment_index
 from lawvm.finland.amendment_index import build_amendment_index, ensure_amendment_index
-
 
 class _FakeArchive:
     def __init__(self, db_path: Path) -> None:

@@ -60,8 +60,6 @@ authorizes the flip. The ``boundary_mode`` block path is wired and ready; the
 flip is one profile field per frontend once its corpus is proven clean, as EE
 demonstrated.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Literal, cast
 
@@ -82,7 +80,6 @@ from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, TreePaths
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.substrate.canonical_json import semantic_hash
-
 
 # ── shared helpers ────────────────────────────────────────────────────────────
 

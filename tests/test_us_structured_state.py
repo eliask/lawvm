@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 import hashlib
 import os
@@ -52,7 +50,6 @@ from lawvm.us_federal.structured_state import (
     project_clause_ast_dependencies,
     uslm_bytes_to_structured_state,
 )
-
 
 def _source_document() -> UscSourceDocument:
     section = synthetic_usc_section(

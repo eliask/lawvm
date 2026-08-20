@@ -7,8 +7,6 @@ insert.  Previously the replay-applicability filter rejected these rows because
 the head operation was an insert, not a replace.  The fix admits the whole series
 and emits an owned lowering observation.
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.replay_applicability import (
     UK_EFFECT_NONSTRUCTURAL_SUBSTITUTED_SERIES_ALL_INSERTS_ADMITTED_RULE_ID,
     should_replay_nonstructural_ops,
 )
-
 
 _RULE_ID = UK_EFFECT_NONSTRUCTURAL_SUBSTITUTED_SERIES_ALL_INSERTS_ADMITTED_RULE_ID
 

@@ -5,8 +5,6 @@ commencement and validity clauses are parsed. They mutate the caller-provided
 operation/report lists, but do not apply legal tree mutations themselves.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace as dc_replace
@@ -27,7 +25,6 @@ from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
 from lawvm.finland.metadata import _expiry_date_precedes_effective_date
-
 
 _FI_SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION_RULE_ID = (
     "fi.temporal_event.scoped_operation_group_migration_v1"

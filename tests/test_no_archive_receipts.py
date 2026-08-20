@@ -22,8 +22,6 @@ thread a sink) the structured stderr receipt via
 stays greppable — that fallback is exercised by the negative tests below.
 """
 
-from __future__ import annotations
-
 import io
 import tarfile
 from pathlib import Path
@@ -44,7 +42,6 @@ from lawvm.norway.sources import (
     iter_no_unmapped_current_xml_members,
     load_no_amendment_artifact_bytes,
 )
-
 
 # Small base statute XML used for the e2e replay fire-drill. Fits under the
 # 4 KB cap set in the test so the base-XML load succeeds while the oversized

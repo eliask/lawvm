@@ -4,8 +4,6 @@ ParsedOp is the flat internal compatibility representation emitted by the PEG
 frontend and related lowering helpers.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -21,7 +19,6 @@ _VERB_TO_ACTION = {"M": "replace", "K": "repeal", "L": "insert", "S": "renumber"
 @dataclass
 class ParsedOp:
     """Flat internal representation of one amendment operation.
-
 
     Used by the PEG grammar and compatibility extraction helpers.
 
@@ -71,7 +68,7 @@ class ParsedOp:
     renumber_dest_part: str = ""
     # Parse witness: records which construction rule produced this op and which
     # source spans were consumed. None = legacy (not yet instrumented).
-    witness: ParseWitness | None = None
+    witness: "ParseWitness | None" = None
     move_clause_target_unit_kind: TargetUnitKind | None = None
 
     @property

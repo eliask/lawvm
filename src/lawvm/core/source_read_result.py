@@ -12,8 +12,6 @@ terminal disposition and carries source footing/admission only; no field here
 can authorize legal-state mutation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -35,7 +33,6 @@ __all__ = [
     "SourceReadAccount",
     "SourceReadResult",
 ]
-
 
 class SourceReadDisposition(StrEnum):
     """Closed terminal dispositions for one source-read request."""

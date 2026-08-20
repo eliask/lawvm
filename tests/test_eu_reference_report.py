@@ -10,8 +10,6 @@ the report's bound+unbound totality guard holds.
 One CORPUS-GATED witness test runs the scan over a small real slice and asserts
 the surfaced counts are internally consistent. It skips when the corpus is absent.
 """
-from __future__ import annotations
-
 from typing import cast
 
 from pathlib import Path
@@ -23,7 +21,6 @@ from lawvm.tools import eu_reference_report as er
 _FINLEX_CORPUS_AVAILABLE = (
     Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
 ).exists()
-
 
 class _FakeStore:
     def __init__(self, bodies: dict[str, bytes]):

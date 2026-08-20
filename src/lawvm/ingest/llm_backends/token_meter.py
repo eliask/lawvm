@@ -40,8 +40,6 @@ or not the meter is present. ``observe`` is defensive (a malformed response yiel
 a typed PARTIAL row, never a raise), and the ``_post_chat`` call site additionally
 guards it, so a meter fault can never perturb a parse.
 """
-from __future__ import annotations
-
 import json
 import threading
 from contextlib import contextmanager
@@ -54,7 +52,6 @@ UnitTags = tuple[tuple[str, str], ...]
 
 # The tag a call with no unit on the stack gets — attributed, never dropped.
 UNATTRIBUTED: UnitTags = (("unit", "unattributed"),)
-
 
 # --------------------------------------------------------------------------- #
 # Thread-local unit stack (crosses a ThreadPool ONLY because it is set on the   #

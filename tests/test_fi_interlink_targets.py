@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 import json
 
 from lawvm.finland.interlink_targets import build_fi_interlink_target_row
 from lawvm.tools.transition_graph_interlinks import LawvmInterlinkTargetRef
-
 
 class _Corpus:
     def read_oracle(self, statute_id: str) -> bytes | None:

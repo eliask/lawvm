@@ -1,6 +1,6 @@
 """Conformance + unit test for U.K. legislation's ``LabelAlgebra`` (#186, §4.2 item 4).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4 +
+Design reference:  §4.2 item 4 +
 §7 delta #4. Mirrors ``tests/test_label_algebra.py`` (the EE conformance test) and
 ``tests/test_label_algebra_fi.py``.
 
@@ -28,8 +28,6 @@ PARALLEL-FIRST. The grafter is NOT routed through the algebra; this test is the
 guardrail that keeps the declared algebra honest until any routing lands.
 """
 
-from __future__ import annotations
-
 import functools
 
 import pytest
@@ -39,7 +37,6 @@ from lawvm.uk_legislation.canonicalize import _clean_num
 from lawvm.uk_legislation.label_algebra import UK_LABEL_ALGEBRA, uk_parse_label
 from lawvm.uk_legislation.ordering import _label_sort_key
 from lawvm.uk_legislation.source_parent_payloads import _next_same_stem_alnum_label
-
 
 # ---------------------------------------------------------------------------
 # UK conformance: the declared algebra mirrors UK's ACTUAL label code

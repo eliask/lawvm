@@ -8,8 +8,6 @@ that each keyed id still
 appears in the UK lowering / tools source — flagging any that do not as
 possibly-renamed.
 """
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 
@@ -111,7 +109,6 @@ _SEARCH_ROOTS = (
     _REPO_ROOT / "src" / "lawvm" / "uk_legislation",
     _REPO_ROOT / "src" / "lawvm" / "tools",
 )
-
 
 def test_gap_list_has_exactly_76_ids() -> None:
     assert len(_GAP_RULE_IDS) == 76

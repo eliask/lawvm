@@ -6,8 +6,6 @@ only the typed attachment declarations needed by the reconciliation stage;
 neither the declarations nor a successful HTTP response authorize replay.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from dataclasses import dataclass, field
@@ -32,7 +30,6 @@ from lawvm.japan.sources import (
     open_japan_farchive,
     resolve_japan_farchive_path,
 )
-
 
 class _LawDataArchive(Protocol):
     def get(self, locator: str) -> bytes | None: ...

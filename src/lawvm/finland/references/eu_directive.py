@@ -60,8 +60,6 @@ as DELIBERATE bounded typed residue: every quantifier is explicitly bounded
 gate cleanly (no allowlist entry needed). The grammar does not yet model
 EU-internal article structure; that is the documented residue, not a leak.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -304,7 +302,6 @@ _NICKNAME_LOOKBEHIND = 80
 # group, so it only reads the number-first order; this fills the year-first gap.
 # A 2-digit year is normalised to its full 19xx form by ``_normalize_eu_year``.
 
-
 def _normalize_eu_year(year: int) -> int:
     """Normalise an EU-act year, expanding a legacy 2-digit year to 19xx.
 
@@ -497,7 +494,7 @@ def _parse_kohta_tail(remainder: str) -> _KohtaTail | None:
 def _find_nickname(
     text: str,
     before_idx: int,
-    local_aliases: "StatuteLocalNicknames" | None = None,
+    local_aliases: "StatuteLocalNicknames | None" = None,
 ) -> tuple[str, eu_nickname.RegistryResult] | None:
     """Find the nickname head governing an article phrase ending before ``before_idx``.
 
@@ -617,7 +614,7 @@ def recognize_eu_directive_refs(
     *,
     source_statute_id: str = "",
     source_provision_path: str = "",
-    local_aliases: "StatuteLocalNicknames" | None = None,
+    local_aliases: "StatuteLocalNicknames | None" = None,
 ) -> list[EuDirectiveRef]:
     """Recognise EU directive/regulation article references in ``text``.
 

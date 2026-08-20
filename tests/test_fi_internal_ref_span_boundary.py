@@ -13,12 +13,9 @@ The fix is a left-boundary check in the byte relocation: a surface whose first
 character is a digit must not match at a position whose preceding byte is also a
 digit (it would be embedded in a longer section number).
 """
-from __future__ import annotations
-
 from lawvm.finland.references.ref_mention_extractor import (
     extract_surface_grammar_mentions,
 )
-
 
 # Synthetic statute reproducing the 3-mom / 4-mom collision shape:
 #   - an EARLIER paragraph cites "155 ja 156 §:ssä"  (contains substring "56 §:ssä")

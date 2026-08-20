@@ -8,8 +8,6 @@ adapter FAILS CLOSED with EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT when a requ
 runner read is absent — an incomplete op yields no subject, never a degraded one.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import replace as dc_replace
 from typing import Any, cast
@@ -73,7 +71,6 @@ from lawvm.finland.payload_normalize import (
 )
 
 _UNPROJECTED = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
-
 
 def _replace_rop(*, with_intent=True, with_lo=True, with_source=True, with_provenance=True):
     address = LegalAddress(path=(("section", "1"),))

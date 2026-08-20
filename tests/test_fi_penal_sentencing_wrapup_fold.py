@@ -22,8 +22,6 @@ Both directions are covered:
   NOT folded.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.tree_ops import check_invariants
 from lawvm.core.semantic_types import IRNodeKind
@@ -31,7 +29,6 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_PENAL_SENTENCING_WRAPUP_FOLD,
 )
 from lawvm.finland.source_normalize import normalize_source_ir
-
 
 # ---------------------------------------------------------------------------
 # Helpers

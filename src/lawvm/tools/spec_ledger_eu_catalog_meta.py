@@ -9,8 +9,6 @@ uncatalogued "·" rows). The two catalogued entries that ARE law-hypotheses are 
 
 See  §3.5.
 """
-from __future__ import annotations
-
 from typing import Literal
 
 RuleRole = Literal["S", "P"]
@@ -23,7 +21,6 @@ _EU_S_RULES = frozenset(
         "eu_renumber_relabel",               # RENUMBER = named source->dest migration
     }
 )
-
 
 def build_eu_rule_roles(
     catalog_ids: "dict[str, str] | frozenset[str] | set[str]",

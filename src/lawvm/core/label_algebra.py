@@ -54,8 +54,6 @@ shape-invalid input (an algebra with no ``parse`` supplied raises at
 construction).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Callable, Sequence
@@ -65,7 +63,6 @@ __all__ = [
     "ParsedLabel",
     "LabelAlgebra",
 ]
-
 
 #: A single suffix component of a parsed label, past the stem. The ``kind`` is a
 #: free-form tag the frontend chooses (``"super"`` for a superscript ``10¹``,

@@ -1,7 +1,5 @@
 """Contract tests for the FI receipt/coverage mutation account."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +12,6 @@ from scripts.fi_receipt_coverage_mutation_runner import (
     _WITNESS_SELECTORS,
     MutationSpecificationError,
 )
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _RUN_PATH = _ROOT / "tests/data/fi_receipt_coverage_mutation_run_v1.json"

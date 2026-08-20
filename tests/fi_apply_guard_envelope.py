@@ -5,8 +5,6 @@ registry blocking polarity, stable drill identity, and production-entrypoint
 receipt.  The existing drill functions remain the semantic witnesses and keep
 their bespoke state factories and negative assertions.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +13,6 @@ from typing import Callable, Literal, cast
 import tests.test_fi_guard_liveness as fire_drills
 
 from scripts.inventory_rule_restatements import GeneratedRuleViewRow, build_generated_view
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _MANIFEST_PATH = _REPO_ROOT / "tests/data/fi_apply_guard_envelopes_v2.json"

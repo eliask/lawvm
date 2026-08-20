@@ -40,8 +40,6 @@ payload-realization audit, receipt-construction, and the future PR2
 prefix-equivalence helper all want the same alias fact).
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 
 from lawvm.core.ir import IRNode
@@ -56,7 +54,6 @@ from lawvm.core.tree_ops import normalized_label_key, resolve
 # host keeps its own copy so the receipt-boundary arm stays decoupled from
 # the undeclared-touch cross-check module (both must agree on the wrapper shape).
 _FI_RECEIPT_WRAPPER_ROOT_STEP: TreePath = (("hcontainer", ""),)
-
 
 # Finland-local legal-address-vocabulary → IR-kind-vocabulary equivalence map.
 # A kohta (legal-address ``item``) is stored in the FI IR as EITHER

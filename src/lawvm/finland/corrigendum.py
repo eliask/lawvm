@@ -71,8 +71,6 @@ FORMAT (empirically confirmed, fully regular)
 Multiple correction blocks per PDF are supported.
 sk* = Finnish (relevant to LawVM), fs* = Swedish (skipped).
 """
-from __future__ import annotations
-
 import difflib
 import hashlib
 import json
@@ -135,7 +133,6 @@ from lawvm.finland.metadata import _normalize_fi_parse_text as _normalize_ws_bas
 # stripping all authorialNotes is safe and equivalent.
 
 _CORR_YEAR_RE = re.compile(r"oikaistu.*?v\.\s*(\d{4})", re.IGNORECASE)
-
 
 def _exact_element_text(element: etree._Element) -> str:
     parts = tuple(element.itertext())

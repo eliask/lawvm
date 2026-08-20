@@ -87,8 +87,6 @@ It does NOT yet compute, and MUST NOT be read as asserting:
    this membership-totality lens.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.ir import IRNode
@@ -126,7 +124,6 @@ __all__ = [
 # so FI universe roots are jurisdiction-self-describing and never collide with
 # another jurisdiction's section universe.
 _FI_UNIVERSE_DOMAIN = "fi.materialization_universe.section.v0"
-
 
 def universe_from_tree(
     base_tree: IRNode,

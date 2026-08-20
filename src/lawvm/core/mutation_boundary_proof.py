@@ -5,8 +5,6 @@ object. It does not authorize replay; callers decide what proof status is
 required before promoting evidence to execution.
 """
 
-from __future__ import annotations
-
 import os
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
@@ -84,7 +82,6 @@ _MUTATION_BOUNDARY_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "proved_boundary_as_target_resolution_proof",
     "unresolved_boundary_as_successful_apply",
 )
-
 
 @dataclass(frozen=True, slots=True)
 class MutationBoundaryProof:

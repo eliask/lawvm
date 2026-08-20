@@ -41,8 +41,6 @@ Site passes (mirroring the legacy ``parse_legal_addresses`` passes, grammar-back
   2. standalone momentti sites (``N momentti``, no §) → ``recognize_sub_refs``.
   3. chapter sites (``N luku``) → chapter labels.
 """
-from __future__ import annotations
-
 import functools
 import re
 
@@ -108,7 +106,6 @@ _CHAPTER_SITE_RE = re.compile(rf"(?P<surf>{_CH_RUN})\s+luku\b", re.IGNORECASE)
 _CH_RANGE_RE = re.compile(r"^(\d{1,4})\s*[–—―-]\s*(\d{1,4})$")
 _CH_SPLIT_RE = re.compile(r"\s*(?:,|\bja\b|\bsek\xe4\b|\btai\b)\s*", re.IGNORECASE)
 _CH_SPACED_SUFFIX_RE = re.compile(r"^(\d{1,4})\s+([a-z])$", re.IGNORECASE)
-
 
 def _expand_chapter_run(run: str) -> list[str]:
     """Expand a chapter number run into individual chapter labels.

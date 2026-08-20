@@ -7,8 +7,6 @@ Covers:
   4. Resolver-level integration: incomplete chain → UNRESOLVED not PROVED
   5. Evidence bundle wiring: chain_completeness key in build_evidence_bundle output
 """
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import Any, Optional, cast
 
@@ -42,7 +40,6 @@ from lawvm.tools.evidence_section_rules import (
     rule_no_blame_no_timeline,
     rule_no_blame_no_timeline_chain_incomplete,
 )
-
 
 def _test_compile_metadata():
     """A default CompileMetadata for v3 substrate-locked persistence.

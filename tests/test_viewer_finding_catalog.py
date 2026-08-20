@@ -1,7 +1,5 @@
 """Ratchet: viewer finding catalog stays synced with FINDING_REGISTRY."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.tools.viewer_finding_catalog import (
@@ -12,7 +10,6 @@ from lawvm.tools.viewer_finding_catalog import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = REPO_ROOT / "viewer" / "finding-catalog.js"
-
 
 def test_viewer_finding_catalog_path_matches_default() -> None:
     assert CATALOG_PATH.resolve() == DEFAULT_CATALOG_JS_PATH.resolve()

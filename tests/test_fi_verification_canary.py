@@ -17,12 +17,9 @@ The three load-bearing findings this file locks:
   * the MinerU verify gate is BLIND to an omitted cell (it graduates self-verified) while
     correctly typing a wrong cell.
 """
-from __future__ import annotations
-
 import json
 
 from lawvm.tools import fi_verification_canary as vc
-
 
 def _class(report: vc.CanaryReport, name: str) -> vc.ErrorClassReport:
     matches = [c for c in report.classes if c.error_class == name]

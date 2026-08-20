@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.payload_realization import (
@@ -16,7 +14,6 @@ from lawvm.core.payload_realization import (
     payload_realization_gap_findings,
 )
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
-
 
 def test_audit_payload_realization_reports_missing_substantive_chunk() -> None:
     units = (

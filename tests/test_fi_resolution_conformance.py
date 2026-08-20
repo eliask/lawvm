@@ -44,8 +44,6 @@ corpus framework) because the resolution layer's natural input is a typed
 mention, not source XML — see the module docstring of the extraction corpus for
 the contrast.
 """
-from __future__ import annotations
-
 import datetime as dt
 from typing import cast
 
@@ -88,7 +86,6 @@ from lawvm.finland.references.resolve import (
 
 _SOURCE = ProvisionRef(statute_id="2099/1", section_label="1")
 _SOURCE_FILE = "synthetic://resolution_conformance"
-
 
 def _mention(
     *,

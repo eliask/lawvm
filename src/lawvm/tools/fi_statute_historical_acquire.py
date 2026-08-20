@@ -48,8 +48,6 @@ The HTTP + rate-limit + store-if-new semantics mirror :mod:`lawvm.tools.fi_statu
 :mod:`lawvm.uk_legislation.pdf_acquire` (same ``LAWVM_USER_AGENT``, monotonic-timer delay, digest-dedup
 ``store``). Determinism rule: ``fetched_at`` is CALLER-SUPPLIED (never ``datetime.now()`` in logic).
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -119,7 +117,6 @@ KIND_TEXT = "text"
 LOCATOR_SCHEME_DOC = (
     "digi://binding/{id}/info | .../mets | .../page/{n}/image | .../page/{n}/alto | .../page/{n}/text"
 )
-
 
 # --------------------------------------------------------------------------- #
 # Locator scheme (stable, self-describing, one blob per artifact).             #

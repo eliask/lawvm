@@ -9,8 +9,6 @@ Covers (per AGENTS.md §15):
     and withholds (no finding, no text op) when unvalidated
   - registry registration (proof semantic + candidate template + cataloged rules)
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -43,7 +41,6 @@ _N4_SOURCE = "applied by SSI 2005/467 reg. 33(2) (as inserted)"
 _INSERTING_SNIPPET = (
     "after paragraph (1) as inserted by S.S.I. 2003/176, insert— (2) the body"
 )
-
 
 def _claim(**overrides: Any) -> DeixisInApplicationClaim:
     base = DeixisInApplicationClaim(

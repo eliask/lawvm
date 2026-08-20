@@ -6,8 +6,6 @@ requests and parses local response bytes.  Network acquisition belongs to
 silently substituting an online response for an archived artifact.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,7 +18,6 @@ from urllib.parse import quote, urljoin, urlparse
 from lawvm.poland.identifiers import PLPublicationRef, PLSourceManifestationKind
 from lawvm.poland.sources import PolandActMetadata
 from lawvm.substrate.canonical_json import JsonValue
-
 
 SEJM_ELI_BASE: Final[str] = "https://api.sejm.gov.pl/eli"
 SEJM_ELI_ACTS_BASE: Final[str] = f"{SEJM_ELI_BASE}/acts"

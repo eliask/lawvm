@@ -1,7 +1,5 @@
 """Tests for the typed source-first UK causal baseline manifest."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -20,7 +18,6 @@ from lawvm.tools.uk_divergence_account import (
     build_uk_divergence_account_for_snapshots,
 )
 from lawvm.tools.uk_replay_regime import UKReplayLane, UKReplayRegime
-
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 

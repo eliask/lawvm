@@ -18,9 +18,6 @@ is ever needed, build a corpus-derived municipality registry (the
 ``build_statute_name_registry`` pattern) rather than re-introducing a hand list.
 """
 
-from __future__ import annotations
-
-# Single-k realization: lemma -> "zero" | "v" | "j".
 SINGLE_K: dict[str, str] = {
     "laki": "zero",  # lain
     "luku": "v",  # luvun (chapter head: single-k realizes as v)
@@ -31,7 +28,6 @@ SINGLE_K: dict[str, str] = {
 }
 # Helsinki's -nk- is rule-handled; drop it to avoid double-application.
 del SINGLE_K["Helsinki"]
-
 
 __all__ = [
     "SINGLE_K",

@@ -6,15 +6,12 @@ array whose rows have ``kind``, ``owner_phase`` and a nested
 ``agreement_residual.detail.bucket``). No archive/replay is invoked, so the
 tests are deterministic and parallel-safe.
 """
-from __future__ import annotations
-
 import json
 
 from scripts import uk_replay_adjudication_report as report_mod
 from scripts.uk_replay_adjudication_report import (
     aggregate_replay_adjudication_report,
 )
-
 
 def _row(kind: str, bucket: str, owner_phase: str) -> dict:
     return {

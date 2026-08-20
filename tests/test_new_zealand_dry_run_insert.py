@@ -11,8 +11,6 @@ absent/different new node as agreement, and proves the anchor + pre-existing
 siblings unchanged (insertion is additive).
 """
 
-from __future__ import annotations
-
 import json
 
 from lxml import etree
@@ -130,7 +128,6 @@ _AMENDING_XML = b"""\
   </body>
 </act>
 """
-
 
 class _FakeArchive:
     def __init__(self, rows: dict[str, bytes]) -> None:

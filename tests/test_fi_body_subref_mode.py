@@ -11,9 +11,6 @@ These tests pin the body-mode behavior at the recognizer level and assert the
 amendment default is untouched.
 """
 
-from __future__ import annotations
-
-# Importing grammar.sections first establishes the module import order the
 # subref/sections circular relocation requires.
 import lawvm.finland.johtolause.grammar.sections  # noqa: F401
 from lawvm.core.reference_mention import ProvisionRef
@@ -24,7 +21,6 @@ from lawvm.finland.references.sections import (
     parse_body_provision_tail,
     parse_body_provision_tail_spanned,
 )
-
 
 def _after_pykala(text: str) -> int:
     toks = tokenize(text)

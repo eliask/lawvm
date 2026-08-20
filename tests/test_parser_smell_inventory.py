@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import json
@@ -7,7 +5,6 @@ import pytest
 
 from scripts.inventory_parser_smells import _to_markdown, build_inventory
 from scripts.inventory_parser_smells import build_parser as build_smells_parser
-
 
 def _write_sample_parser_file(path: Path) -> None:
     path.write_text(

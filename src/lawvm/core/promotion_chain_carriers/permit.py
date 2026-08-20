@@ -23,8 +23,6 @@ for a real write is minted only at an explicit permit-acceptance boundary that d
 exist yet; a landed write never mints authority.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import cast, Any
@@ -234,7 +232,6 @@ class LegacyExecutionPermitV1:
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._identity_body(), "permit_id": self.permit_id}
-
 
 @dataclass(frozen=True, slots=True)
 class PermitMintRejection:

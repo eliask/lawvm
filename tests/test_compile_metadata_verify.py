@@ -4,9 +4,7 @@ Covers:
   7. test_consumer_verifies_graph_snapshot_exists
   8. test_consumer_rejects_tampered_strict_profile_fingerprint
 """
-from __future__ import annotations
 from typing import override
-
 
 from lawvm.core.compile_metadata_verify import (
     verify_artifact_metadata,

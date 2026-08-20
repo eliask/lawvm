@@ -1,6 +1,4 @@
 """Tests for broad-container repeal-table feed-descendant lowering."""
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.effect_table_lowering import (
     UK_EFFECT_BROAD_CONTAINER_REPEAL_TABLE_FEED_DESCENDANT_REPEAL,
@@ -9,7 +7,6 @@ from lawvm.uk_legislation.effect_table_lowering import (
 from lawvm.uk_legislation.table_sources import (
     _uk_table_cell_extent_restricts_container_descendants,
 )
-
 
 def test_broad_container_rule_id_is_stable() -> None:
     assert UK_EFFECT_BROAD_CONTAINER_REPEAL_TABLE_FEED_DESCENDANT_REPEAL == (

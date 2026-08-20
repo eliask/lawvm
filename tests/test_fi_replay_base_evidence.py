@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import cast
 
@@ -8,7 +6,6 @@ from lawvm.finland.replay_base_evidence import (
     seed_replay_base_evidence_signals,
 )
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
-
 
 def test_seed_replay_base_evidence_signals_projects_base_observations_and_facts() -> None:
     signals = ReplaySignalBuffers.empty()

@@ -15,8 +15,6 @@ calibration + risk bound (an OWNER-STOP, out of scope). These tests pin:
   * GUARD-LIVENESS: the census run over the states the REAL verify gate
     (:func:`mineru_tables_for_page`) emits — wired, not just hand-fed strings.
 """
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -89,7 +87,6 @@ _EXPECTED_KEY = {
     CELL_TEXT_ABSENT: "unresolved:content_difference",
     CELL_NO_WITNESS: "unresolved:independent_path_unavailable",
 }
-
 
 # --------------------------------------------------------------------------- #
 # helpers (mirrors of test_mineru_producer's constructors)                     #

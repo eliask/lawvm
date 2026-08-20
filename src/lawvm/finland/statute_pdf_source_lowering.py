@@ -18,8 +18,6 @@ firewall is an AST-level test (``tests/test_seqA_statute_ir_census.py``), mirror
 ``he_independent_lowering`` ⟂ ``he_branch_parser`` firewall. The source body serializer here is a
 LOCAL, XML-free IRNode text walk written for this purpose, never a borrow from ``xml_statute``.
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 
@@ -42,7 +40,6 @@ LOWERING_ID = "lawvm.finland.statute_pdf_source_lowering@a1"
 #: The single op-verb every statute SECTION unit carries. A statute is a tree of sections (not a set
 #: of amendment ops), so the comparison unit is a section-body reading; the "action" axis is constant.
 SECTION_ACTION = "section"
-
 
 def serialize_section_body_text(node: IRNode) -> str:
     """Concatenate the operative text of a SECTION subtree — a LOCAL, XML-free IRNode walk.

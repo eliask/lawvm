@@ -8,8 +8,6 @@ instruction.  This module therefore emits typed candidates and residuals with
 an enacted manifestation and a temporal proof before lowering.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 import hashlib
@@ -23,7 +21,6 @@ from lawvm.core.stage_result import (
     StageResult,
 )
 from lawvm.japan.law_xml import JPLawDocument, JPXmlNode
-
 
 @dataclass(frozen=True, slots=True)
 class JPXmlAmendmentCandidate:

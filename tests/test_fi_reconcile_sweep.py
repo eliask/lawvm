@@ -4,11 +4,8 @@ These exercise selection ranking, per-statute aggregation, worst-first ranking
 and report emission WITHOUT running the (slow) real replay — the replay/oracle
 seam is monkeypatched so the test stays fast and deterministic.
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any, cast
-
 
 from lawvm.tools import reconcile_sweep as rs
 

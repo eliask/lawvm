@@ -4,13 +4,10 @@ Covers the recall-gap shapes the ``[SECTION]`` bench reports as misses, plus the
 lane-boundary exclusions (cross-statute by-id and by-name cases owned by other
 lanes must emit NOTHING here).
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.references.internal_refs import recognize_internal_refs
 
 _SID = "999/2020"
-
 
 def _targets(text: str) -> list[tuple[str, int | None, str | None]]:
     """(section_label, subsection_num, item_label) for each emitted mention."""

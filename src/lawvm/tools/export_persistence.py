@@ -1,13 +1,10 @@
 """H5 — shared export persistence tail for export_fi_* projections."""
-from __future__ import annotations
-
 import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable
-
 
 @dataclass(frozen=True, slots=True)
 class ProjectionExportResult:

@@ -1,6 +1,4 @@
 """AnaphoraLens — discourse anaphora references as Legal Surface Graph seeds."""
-from __future__ import annotations
-
 from typing import cast
 
 from lawvm.core.legal_surface_lens import SurfaceAnalysisContext
@@ -9,7 +7,6 @@ from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
 from lawvm.finland.legal_surface.lenses.anaphora import LENS_ID, AnaphoraLens
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "\n".join(f"<p>{p}</p>" for p in paragraphs)

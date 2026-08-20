@@ -17,8 +17,6 @@ Semantic/replay-adjacent kinds are registered as semantic compilation claims so
 the existing composer keeps replay authorization blocked until a separate
 phase-local replay gate exists.
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 
@@ -28,7 +26,6 @@ from lawvm.core.manual_claims.kind_registry import (
     register_claim_kind,
 )
 from lawvm.core.manual_claims.primitive import ManualCompilationClaim
-
 
 @dataclass(frozen=True, slots=True)
 class _XmlClaimSpec:

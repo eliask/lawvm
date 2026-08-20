@@ -4,8 +4,6 @@ Backward-compatible re-export facade. Implementations live in named projector
 modules; this module preserves existing import paths for tools and tests.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.bench_bundle_proof_projector import (
     finland_bench_run_evidence_surface,
     finland_evidence_bundle_evidence_surface,

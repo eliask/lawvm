@@ -6,8 +6,6 @@ payload blob, same-date target duplication, checkpoint drift, and the
 anchor-or-residual rule.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import replace
 from typing import cast
@@ -29,7 +27,6 @@ from lawvm.substrate.trace_checker import (
     TraceViolationCode,
     check_certified_trace,
 )
-
 
 def _structural_hash(node: dict[str, JsonValue]) -> str:
     digest = hashlib.sha256()

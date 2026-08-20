@@ -3,8 +3,6 @@
 Tests the filter matching logic using mock section data — does NOT require
 a live corpus or farchive.
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.tools.structural_grep import (
@@ -23,7 +21,6 @@ from lawvm.tools.structural_grep import (
 MockNode = dict[str, Any]
 MockSection = dict[str, Any]
 MockEvent = dict[str, Any]
-
 
 # ---------------------------------------------------------------------------
 # Fixtures: mock section data

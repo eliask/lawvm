@@ -24,8 +24,6 @@ non-amending articles) — correctly 0 amendment ops, each article a typed
 ``uncovered_instruction`` (it is not an amending act).
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -48,7 +46,6 @@ REAL_AMENDERS = [
     ("32016R0466", "amending_annex_root_excerpt.fmx4.xml", "2016-04-01"),
     ("32016R0690", "amending_doc_envelope_excerpt.fmx4.xml", "2016-05-04"),
 ]
-
 
 def _lower_all() -> dict[str, LoweringResult]:
     out: dict[str, LoweringResult] = {}

@@ -5,8 +5,6 @@ assembled Markdown carries the headline counts, the cause split with repeal
 evidence, and the EU category — with no corpus dependency. The assembler is a
 pure function of the three reports.
 """
-from __future__ import annotations
-
 from lawvm.tools.dangling_references import (
     REASON_DANGLING_ABSENT,
     STATUS_DANGLING,
@@ -22,7 +20,6 @@ from lawvm.tools.eu_reference_report import EuReferenceReport
 from lawvm.tools.reference_integrity_demo_report import (
     render_reference_integrity_demo_report,
 )
-
 
 def _dangling_report() -> DanglingReferenceReport:
     rows = (

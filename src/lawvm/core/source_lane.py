@@ -5,8 +5,6 @@ candidate lanes were considered. They do not decide jurisdiction-specific
 authority or fallback policy.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Mapping
@@ -19,7 +17,6 @@ from lawvm.core.frozen_values import (
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 # Only these statuses prove that an attempted lane supplied the selected
 # payload.  Other statuses deliberately remain open-ended for jurisdictional

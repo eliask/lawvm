@@ -6,8 +6,6 @@ EE apply/receipt seams and records the superscript endpoint gap; it does not
 change replay or grant subsection-repeal authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -31,7 +29,6 @@ from lawvm.estonia.repeal_state_pilot import _make_occurrence
 from lawvm.estonia.replay import replay_ee_to_pit
 from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 def _archive_path() -> Path | None:
     candidates: list[Path] = []

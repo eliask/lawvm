@@ -1,7 +1,5 @@
 """Shared Finland rule-family dataclasses."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -13,7 +11,6 @@ from lawvm.finland.rulebook.common import (
     RuleHeader,
     RulebookValidationError,
 )
-
 
 class _HeaderedRule(Protocol):
     header: RuleHeader

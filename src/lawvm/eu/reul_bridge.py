@@ -1,6 +1,4 @@
 """REUL Bridge for mapping EU CELEX/ELI to UK Retained EU Law identifiers."""
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 from typing import Any
@@ -8,7 +6,6 @@ from typing import Any
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import IRStatute, IRNode
 from lawvm.core import tree_ops
-
 
 @dataclass(frozen=True)
 class _CelexParsed:

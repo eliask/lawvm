@@ -14,8 +14,6 @@ before the next statute is parsed, so a large archive does not become a cache
 of all parsed source roots.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from itertools import combinations
 from typing import Literal
@@ -42,7 +40,6 @@ InvariantPlane = Literal[
 # intentionally a local projection rule, mirroring the document API's tree
 # projection, not a semantic change to IR replay.
 _NON_COORDINATE_KINDS = DOCUMENT_NON_COORDINATE_KINDS
-
 
 @dataclass(frozen=True, slots=True)
 class DocumentInvariantFinding:

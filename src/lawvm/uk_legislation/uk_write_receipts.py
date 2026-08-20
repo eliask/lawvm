@@ -23,8 +23,6 @@ NO's ``no_section_renumber_relabel``. Without that named rule the RENUMBER
 receipt is a §1.6 unstated-migration violation strict mode must reject.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import (
@@ -62,7 +60,6 @@ UK_SECTION_RENUMBER_RELABEL_RULE_ID = "uk_section_renumber_relabel"
 UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID = (
     "uk_write_receipt.insert_copy_on_write_parent"
 )
-
 
 def _uk_legal_path_to_tree_path(addr: LegalAddress) -> TreePath:
     """Project a UK address into the full-statute evidence coordinate frame.

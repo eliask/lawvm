@@ -23,8 +23,6 @@ permit v2 are separate later commits; the permit-as-authority commit gets a
 mandatory sol adversarial pass before landing.
 """
 
-from __future__ import annotations
-
 from datetime import date
 from dataclasses import dataclass, field
 from collections.abc import Callable
@@ -59,7 +57,6 @@ from .state_snapshot import SCHEMA_IR_STATE_SNAPSHOT, ImmutableIRStateSnapshot
 from .types import DependencyHead, DependencyStatus, _normalize_dependencies
 
 _CaptureValue = TypeVar("_CaptureValue")
-
 
 class StableCaptureGenerationChanged(ValueError):
     """A compliant mutation advanced a capture boundary during a read."""

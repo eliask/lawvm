@@ -1,6 +1,4 @@
 """lawvm uk-candidates -- candidate-aware UK frontier triage from a saved bench run."""
-from __future__ import annotations
-
 import contextlib
 import hashlib
 import inspect
@@ -60,7 +58,6 @@ _REPLAY_ADJUDICATION_KIND_ALIASES: dict[str, tuple[str, ...]] = {
         "uk_replay_text_match_already_rewritten",
     ),
 }
-
 
 class _BenchResultLike(Protocol):
     statute_id: str

@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 from lawvm.poland.amendment_census import (
     PLFormulaFamily,
     census_poland_amendment_html,
 )
-
 
 def test_amendment_census_accounts_for_parsed_and_residual_units() -> None:
     html = """

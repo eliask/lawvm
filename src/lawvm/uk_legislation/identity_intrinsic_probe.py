@@ -13,9 +13,6 @@ audit's report.
 This shape reference will be reused if any future audit emits multiple
 finding-kind codes from a single walk.
 """
-from __future__ import annotations
-
-
 from lawvm.core.ir import IRStatute
 from lawvm.core.identity_intrinsic_audit import (
     IdentityAuditReport,
@@ -61,7 +58,6 @@ _FINDING_KIND_TO_SPEC: dict[str, ProbeSpec] = {
     "APPLY.POSITIONAL_ID_LEAK": _PRIMARY_SPEC,
     "APPLY.SYNTHETIC_LABEL_LEAK": _SYNTHETIC_SPEC,
 }
-
 
 def probe_uk_identity_intrinsic(
     replayed: IRStatute | None,

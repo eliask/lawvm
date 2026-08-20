@@ -40,8 +40,6 @@ enumeration/date derivation, ``compute_statute_section_diffs`` +
 verdict, and ``get_consolidated_oracle_suspect`` for per-anchor
 commensurability gating.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -53,7 +51,6 @@ from lawvm.core.agreement_residual import (
     AgreementResidualStatus,
     freeze_agreement_residual_detail,
 )
-
 
 MANIFEST_SCHEMA = "lawvm.fi_anchor_manifest.v1"
 _CNF_PROJECTION_ERROR_RULE = "fi_anchor_manifest_cnf_projection_error"

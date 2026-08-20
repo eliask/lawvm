@@ -1,7 +1,5 @@
 """Typed Constitutional Tribunal effect candidates for a later timeline lane."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -13,7 +11,6 @@ from lawvm.poland.amendment_ast import PLSourceSpan
 from lawvm.poland.amendment_ast import PLTargetRef
 from lawvm.poland.sources import PolandActMetadata
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_CONSTITUTIONAL_EFFECTS_SCHEMA = "lawvm.poland.constitutional_effects.v1"
 _TK_RELATION_CATEGORIES = frozenset({"Orzeczenie TK", "Orzeczenia TK"})

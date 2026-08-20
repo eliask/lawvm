@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -14,7 +12,6 @@ from lawvm.core.phase_result import (
     Violation,
     phase_detail_nested_mapping,
 )
-
 
 def test_phase_result_findings_collect_runtime_roles_and_blocking_state() -> None:
     """PhaseResult should carry only runtime-facing finding rows: observation/obligation/violation."""

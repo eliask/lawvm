@@ -6,8 +6,6 @@ stub and fall back to the enacted source XML so the statute's references survive
 an active statute (oracle has real content) must be returned unchanged.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.legal_surface.body_source import (
@@ -17,7 +15,6 @@ from lawvm.finland.legal_surface.body_source import (
 )
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _content_absent_oracle() -> bytes:
     return (

@@ -1,7 +1,5 @@
 """Tests for source-pinned historical whole-section substitutions."""
 
-from __future__ import annotations
-
 import hashlib
 from pathlib import Path
 
@@ -13,7 +11,6 @@ from lawvm.uk_legislation.historical_source_chain_substitution_claim import (
     validate_historical_source_chain_substitution_claim,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 _SOURCE = b"""<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
     DocumentURI="http://www.legislation.gov.uk/ukpga/2000/1/enacted"

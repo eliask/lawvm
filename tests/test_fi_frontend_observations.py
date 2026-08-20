@@ -10,10 +10,6 @@ Run:
     uv run pytest tests/test_fi_frontend_observations.py -v
 """
 
-from __future__ import annotations
-
-
-
 from lawvm.core.phase_result import Finding
 from lawvm.core.observation_registry import finding_codes_by_role
 from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction
@@ -32,7 +28,6 @@ from lawvm.finland.ops import (
 )
 from lawvm.finland.target_kind import TargetKind
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
-
 
 OBSERVATION_CODES = set(finding_codes_by_role("observation"))
 

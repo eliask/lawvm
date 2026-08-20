@@ -25,8 +25,6 @@ a diffable JSON file under ``data/`` with a ``_meta`` block and a deterministic,
 sorted list of records; the loader raises on malformed input rather than silently
 dropping a record, so a confirmation can never vanish unnoticed.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +46,6 @@ CONFIRMING_RESPONSES: frozenset[str] = frozenset({"acknowledged", "corrected"})
 
 # Schema tag carried in the store's ``_meta`` block.
 SCHEMA: str = "lawvm.oracle_defect_external_confirmation.v1"
-
 
 @dataclass(frozen=True, slots=True)
 class OracleDefectExternalConfirmation:

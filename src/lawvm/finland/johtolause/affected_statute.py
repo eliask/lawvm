@@ -6,8 +6,6 @@ separate from ``citation_routing`` so routing decisions consume a typed surface
 object instead of reimplementing johtolause grammar fragments inline.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
@@ -50,7 +48,6 @@ class AffectedStatuteHead:
     issue_date: date | None
     cited_num: str
     cited_year: str
-
 
 @dataclass(frozen=True, slots=True)
 class DelegatedAuthorityLeadIn:

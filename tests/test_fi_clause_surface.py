@@ -4,8 +4,6 @@ Validates that the resolver can reproduce the parser's backref/valio
 resolution from surface nodes.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.semantic_types import FacetKind, StructuralAction
@@ -32,7 +30,6 @@ from lawvm.finland.johtolause.surface_model import TargetKind
 from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
 from lawvm.finland.johtolause.types import ParsedOp
 from typing import Optional
-
 
 def _op(
     verb: str,

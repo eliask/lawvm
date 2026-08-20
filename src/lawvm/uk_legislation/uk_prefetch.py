@@ -6,8 +6,6 @@ Shared library used by:
   - lawvm uk-replay --fetch-missing      (inline pre-fetch before replay)
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Iterator
@@ -37,7 +35,6 @@ _USER_AGENT = LAWVM_USER_AGENT
 
 # Minimum inter-request delay (seconds).
 _MIN_DELAY = 0.5
-
 
 def fetch_affecting_act(act_id: str, out_path: Path, dry_run: bool = False) -> bool:
     """Fetch one affecting act XML to the legacy filesystem cache."""

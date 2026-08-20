@@ -7,15 +7,12 @@ class the ``UKReplayStateMixin`` docstring warns about).  The sibling caches
 attachment on every hit; this exercises the same per-match re-validation for
 the all-matches cache.
 """
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.canonicalize import UKCanonicalNodeMatch
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
-
 
 def _statute() -> IRStatute:
     """Section 1 → part A → two subsections labelled 2A and 2B."""

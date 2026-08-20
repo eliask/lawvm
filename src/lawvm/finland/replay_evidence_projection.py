@@ -1,7 +1,5 @@
 """Replay-level evidence/report projection for the Finnish frontend."""
 
-from __future__ import annotations
-
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -39,7 +37,6 @@ from lawvm.finland.replay_findings import (
     _strict_rejected_source_pathology_finding,
 )
 from lawvm.finland.restructure_plan import StructuralTransformPlan
-
 
 @dataclass(frozen=True, slots=True)
 class ReplayEvidenceProjectionRequest:

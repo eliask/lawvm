@@ -67,8 +67,6 @@ asserts (a) zero false graduations / kill-rate at ceiling, (b) MUST_ABSORB still
 (c) the escalation rate stays inside a frozen band. This is the defense that catches
 model-version drift, prompt rot, or a silently-loosened quotient between baselines.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -100,7 +98,6 @@ _CANARY_BBOX: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0)
 
 #: Committed frozen canary fixture (content-addressed by ``fingerprint``).
 CANARY_FIXTURE_PATH = "tests/data/fi_appendix_vision_canary.json"
-
 
 # --------------------------------------------------------------------------- #
 # Typed vocabulary (FW-09: public symbols typed; VOCAB-02: no bare status).     #

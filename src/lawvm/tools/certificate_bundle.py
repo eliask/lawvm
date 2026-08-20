@@ -28,8 +28,6 @@ limits are marked with ``SPEC-NOTE:`` comments referencing the exact spec
 section.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import hashlib
 import json
@@ -249,7 +247,6 @@ _RESIDUAL_KINDS = (
     "unsupported_scoped_expiry",
     "source_anchor_unavailable",
 )
-
 
 # CERT-13 (emit-side registry-disposition gate). A local, engine-side WRITER
 # guard identity — NOT a substrate-checker verdict code and NOT a runtime

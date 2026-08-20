@@ -73,8 +73,6 @@ deleted or replaced when heterogeneous qualification ratifies a final
 grammar. It deliberately does not reuse the legacy draft's hash domains.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
@@ -255,7 +253,6 @@ _DOMAIN_OBSERVED_WRITE_AUDIT_ACCOUNT_RECORD = "promotion_observed_write_audit_ac
 _DOMAIN_MUTATION_BOUNDARY_PROOF_ACCOUNT_RECORD = (
     "promotion_mutation_boundary_proof_account_record"
 )
-
 
 # ---------------------------------------------------------------------------
 # The closed 15-leaf vocabulary (sol §3 lines 300-317, verbatim names/values)

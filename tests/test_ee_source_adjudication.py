@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 from lawvm.estonia.source_adjudication import (
     classify_ee_oracle_pair,
     is_core_ee_comparison,
 )
-
 
 def test_classify_ee_commensurable_delta_as_core() -> None:
     comparison = classify_ee_oracle_pair(

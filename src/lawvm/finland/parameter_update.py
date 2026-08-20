@@ -9,14 +9,11 @@ carrier.  Everything else remains an ordinary text patch or an unproved
 salience residual.
 """
 
-from __future__ import annotations
-
 import hashlib
 from typing import Final, Literal, cast
 
 from lawvm.core.ir import ParameterUpdateSpec, TextPatchSpec
 from lawvm.finland.fi_dates import FiDateForm, match_fi_date
-
 
 FI_PARAMETER_UPDATE_PARSER_RULE_ID: Final[str] = (
     "fi.fi.parameter_source_parser.v1"

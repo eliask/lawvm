@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 import json
 
 from scripts import uk_oracle_suspect_candidates as candidates
-
 
 def _write_report(tmp_path, rows):
     path = tmp_path / "uk_broad.report.json"

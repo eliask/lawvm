@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from typing import Any
 
@@ -15,7 +13,6 @@ from lawvm.semantic.model import (
     _node_wording_facet,
     semantic_structural_children,
 )
-
 
 def _aligned_semantic_facets_to_dict(
     left: SemanticStructureNode | None,

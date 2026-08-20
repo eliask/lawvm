@@ -1,7 +1,5 @@
 """UK legislation effect-feed records and acquisition helpers."""
 
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, field
@@ -86,7 +84,6 @@ UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID = (
 UK_EFFECT_FEED_DUPLICATE_ID_APPLIED_REFRESH_RULE_ID = (
     "uk_effect_feed_duplicate_effect_id_applied_refresh_recorded"
 )
-
 
 # Affecting-class slug derivation lives in ``lawvm.uk_legislation.affecting_class``
 # (single source of truth under AGENTS.md §2.6 — duplicated ``cls.lower()`` shapes

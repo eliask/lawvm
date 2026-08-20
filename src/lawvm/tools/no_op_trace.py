@@ -1,6 +1,4 @@
 """lawvm no-op-trace -- inspect Norway amendment ops touching given paths."""
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +8,6 @@ from lawvm.core.mutation_boundary import TreePath
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation
-
 
 def _parse_path_filter(raw: str) -> TreePath:
     parts: list[tuple[str, str]] = []

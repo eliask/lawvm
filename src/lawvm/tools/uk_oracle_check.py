@@ -15,8 +15,6 @@ Usage (via CLI):
     lawvm -j uk oracle-check ukpga/1978/30
     lawvm -j uk oracle-check nia/2000/1
 """
-from __future__ import annotations
-
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -78,7 +76,6 @@ _REPEAL_NOT_WARRANTED_RULE_ID = "uk_repeal_target_not_source_warranted"
 # would hide an unclassified-but-covered divergence from the later ledger
 # adapter.
 _UNCLASSIFIED_SOURCE_PATHOLOGY_LABEL = "unclassified"
-
 
 def _is_manual_frontier_rule(rule_id: str) -> bool:
     return rule_id.startswith(_MANUAL_FRONTIER_RULE_PREFIX)

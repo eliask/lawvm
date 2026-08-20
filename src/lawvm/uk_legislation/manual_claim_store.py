@@ -49,8 +49,6 @@ gate remains the sole authority on whether an authored claim takes effect — an
 invalid stored claim is rejected at the gate, never silently applied.
 """
 
-from __future__ import annotations
-
 import json
 import os
 from dataclasses import dataclass, field
@@ -142,7 +140,6 @@ MANUAL_CLAIM_STORE_UNKNOWN_CLAIM_KIND = "uk_manual_claim_store_unknown_claim_kin
 MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR = (
     "uk_manual_claim_store_deserialization_error"
 )
-
 
 def uk_manual_claims_enabled() -> bool:
     """True when authored-claim loading is opted in via the feature-flag env var.

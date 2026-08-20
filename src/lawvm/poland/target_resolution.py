@@ -1,7 +1,5 @@
 """Polish target references and exact core-address resolution."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from collections.abc import Iterable
@@ -10,7 +8,6 @@ from lawvm.core import tree_ops
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.poland.amendment_ast import PLTargetKind, PLTargetRef
 from lawvm.core.semantic_types import StructuralAction
-
 
 POLAND_TARGET_RESOLUTION_SCHEMA = "lawvm.poland.target_resolution.v1"
 _POSITION_INSERT_RULE_ID = "POLAND.AST.INSERT_POSITION"

@@ -15,8 +15,6 @@ Covers:
   * the typed benign/deferred strata (wrapper / not-applicable / new-statute / pdf-no-clause);
   * ``result_to_json`` shape.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.ingest.text_layer_repair import NO_PRIOR, TEXT_LAYER
@@ -53,7 +51,6 @@ from lawvm.tools.fi_he_ir_compare import (
 )
 
 _SEC = "§"  # §
-
 
 def _he_xml(
     enacting_clause: str,

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -19,7 +17,6 @@ from lawvm.core.canonical_intent import (
 )
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind, StructureKind
-
 
 def _contract() -> ExecutionContract:
     return ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace())

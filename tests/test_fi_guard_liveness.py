@@ -31,8 +31,6 @@ job is to keep the debt visible and to flip to a hard failure (xpass) the day
 the underlying structural cause is fixed.
 """
 
-from __future__ import annotations
-
 from types import SimpleNamespace
 from typing import Any, cast, Callable, Dict, NoReturn
 
@@ -110,7 +108,6 @@ from lawvm.finland.sparse_tail_claims import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_kind import TargetKind
-
 
 # ---------------------------------------------------------------------------
 # Shared production-lane harness helpers

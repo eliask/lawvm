@@ -13,8 +13,6 @@ branch view, never replay-authorized. A PDF absent from the farchive, an
 unresolved target statute, or a section not in the corpus is a TYPED finding,
 never a crash and never a fabricated op (AGENTS.md §1.8).
 """
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -37,7 +35,6 @@ from lawvm.finland.source_document import (
 )
 
 _DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
-
 
 @dataclass(frozen=True, slots=True)
 class HeBranchResult:

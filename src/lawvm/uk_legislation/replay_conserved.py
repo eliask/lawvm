@@ -39,8 +39,6 @@ adjudication's witness). The outcome list is aligned to preparation provenance
 positions, never reconstructed from ``op_id``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Mapping, Sequence
@@ -71,7 +69,6 @@ from lawvm.uk_legislation.uk_operation_account import (
     UKOperationAccountEvidence,
     build_uk_operation_account_evidence,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class UKApplyResult:

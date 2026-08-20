@@ -1,6 +1,4 @@
 """Tests for lawvm uk-misses command."""
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 from pathlib import Path
@@ -9,7 +7,6 @@ from typing import cast
 import pytest
 
 from lawvm.tools.uk_misses import _bucket_eid, _bucket_eids, _rejection_rule_histogram
-
 
 # ── Unit tests for _bucket_eid ───────────────────────────────────────────────
 

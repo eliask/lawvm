@@ -14,8 +14,6 @@ Covers all 12 mandatory acceptance criteria from the Slice 3 spec:
   11. test_cross_profile_join_warning
   12. test_real_corpus_regression  (marked slow; run with --run-slow)
 """
-from __future__ import annotations
-
 import json
 import importlib
 from datetime import date, datetime, timezone
@@ -56,7 +54,6 @@ from lawvm.core.manual_claims.primitive import (
     SourceWitnessType,
     ValidatorStatus,
 )
-
 
 # ---------------------------------------------------------------------------
 # Shared fixture helpers

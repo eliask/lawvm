@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from enum import StrEnum
 import pickle
 from operator import setitem
@@ -14,7 +12,6 @@ from lawvm.core.ir_helpers import ir_statute_from_dict
 from lawvm.contracts import WireEncodingError, to_wire_jsonable
 from lawvm.xml_ingest import xml_body_to_ir
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def test_irnode_to_jsonable_dict_accepts_nested_jsonable_values() -> None:
     node = IRNode(

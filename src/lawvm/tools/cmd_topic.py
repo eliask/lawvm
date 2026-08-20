@@ -34,8 +34,6 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   --limit N         limit rows
   --data-dir PATH   override default data directory
 """
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 from typing import Any
@@ -46,7 +44,6 @@ from lawvm.tools._cli_duckdb import (
     source_expr_for_path,
 )
 from lawvm.tools._cli_output import emit_rows, format_table
-
 
 # ---------------------------------------------------------------------------
 # Default data-dir

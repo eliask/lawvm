@@ -1,6 +1,4 @@
 """lawvm no-debug -- compact Norway combined replay/source/op debug report."""
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -17,7 +15,6 @@ from lawvm.tools.report_models import (
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_consistency import ConsistencyDivergence
-
 
 def _format_address(path: list[tuple[str, str]]) -> str:
     return "/".join(f"{kind}:{label}" for kind, label in path)

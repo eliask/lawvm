@@ -1,9 +1,6 @@
 """Governed atom enums for the Finland rulebook scaffold."""
 
-from __future__ import annotations
-
 from enum import StrEnum
-
 
 class ClauseAtom(StrEnum):
     SECTION_REF = "SECTION_REF"

@@ -5,8 +5,6 @@ manifestations, response headers, rate-limit state, and diagnostics without
 claiming that any acquired surface is replay truth.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import sys
@@ -32,7 +30,6 @@ _RATE_LIMIT_HEADERS = (
     "X-RateLimit-Remaining",
     "X-RateLimit-Reset",
 )
-
 
 class ArchiveWriter(Protocol):
     def get(self, locator: str, *, at: object | None = None) -> bytes | None: ...

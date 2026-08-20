@@ -1,7 +1,5 @@
 """Closed vocabularies and support records for promotion-chain carriers."""
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -24,7 +22,6 @@ class PayloadMaterialityKind(StrEnum):
     PAYLOAD = "payload"
     NO_PAYLOAD = "no_payload"
     TOMBSTONE = "tombstone"
-
 
 class AssessmentStatus(StrEnum):
     ELIGIBLE_FOR_DRY_RUN = "eligible_for_dry_run"

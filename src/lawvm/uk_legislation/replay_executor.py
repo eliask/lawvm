@@ -1,6 +1,5 @@
 """UK replay executor and public replay API."""
 
-from __future__ import annotations
 import os
 from typing import override
 
@@ -131,7 +130,6 @@ from lawvm.uk_legislation.uk_operation_account import (
     uk_statute_root_hash,
 )
 from lawvm.tools.spec_ledger_uk_catalog import _UK_RULE_SPECS
-
 
 _UK_REPLAY_MALFORMED_SELECTOR_NOTE_RULE_ID = (
     "uk_replay_malformed_provenance_selector"
@@ -2249,7 +2247,7 @@ def replay_uk_ops(
     write_audits_out: list[ObservedWriteAudit] | None = None,
     replay_phase_timings_out: dict[str, float] | None = None,
     applied_op_ids_out: set[str] | None = None,
-    applied_op_id_counts_out: "Counter[str]" | None = None,
+    applied_op_id_counts_out: Counter[str] | None = None,
     applied_op_outcomes_out: list[bool] | None = None,
     apply_terminals_out: list[UKApplyTerminal] | None = None,
     seam_observations_out: list[Finding] | None = None,

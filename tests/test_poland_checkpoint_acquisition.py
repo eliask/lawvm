@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -19,7 +17,6 @@ from lawvm.poland.checkpoints import (
 )
 from lawvm.poland.source_accounts import PLSourceAccountResidual
 from lawvm.poland.source_manifestations import PLObservationStatus, PLResponseObservation
-
 
 _FIXTURE = Path("tests/fixtures/poland/eli_detail_2020_1280.json")
 _NOTICE = "DU/2020/1280"

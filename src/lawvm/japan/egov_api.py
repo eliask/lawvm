@@ -4,8 +4,6 @@ The client owns HTTP acquisition only.  It returns bytes and typed response
 carriers; it never interprets amendment prose or chooses replay operations.
 """
 
-from __future__ import annotations
-
 import subprocess
 import tempfile
 import threading
@@ -33,7 +31,6 @@ from lawvm.japan.models import (
 
 _DEFAULT_USER_AGENT: Final[str] = "LawVM-Japan/0.1 (+https://laws.e-gov.go.jp/)"
 _DEFAULT_TIMEOUT_SECONDS: Final[int] = 120
-
 
 @dataclass(frozen=True, slots=True)
 class JapanHttpResponse:

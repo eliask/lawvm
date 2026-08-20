@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -157,7 +155,6 @@ _SOURCE_FIELDS = [
 ]
 
 JsonRow = dict[str, Any]
-
 
 @dataclass(frozen=True, slots=True)
 class OracleOverrideLoadRejection:

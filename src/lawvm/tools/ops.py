@@ -10,8 +10,6 @@ Usage:
     lawvm ops <statute_id> --target "section:9a"   # ops targeting one provision
     lawvm ops <statute_id> --source 2017/794 --target "section:9"
 """
-from __future__ import annotations
-
 import json
 import sys
 from typing import Any, Literal
@@ -19,7 +17,6 @@ from typing import Any, Literal
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.core.ir import LegalOperation
-
 
 # ---------------------------------------------------------------------------
 # Address formatting

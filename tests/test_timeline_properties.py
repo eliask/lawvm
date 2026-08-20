@@ -18,8 +18,6 @@ Properties tested:
     8. Monotonic PIT — materialize_pit at later date never has fewer provisions than earlier
 """
 
-from __future__ import annotations
-
 import copy
 import warnings
 import string
@@ -107,7 +105,6 @@ from lawvm.core.temporal import (
     TemporalScope,
 )
 from lawvm.finland.replay_products import _rekey_timelines_with_migration_events
-
 
 # Small test-local helper for current IR traversal expectations.
 def _find_node_by_label(node: IRNode, kind: IRNodeKind, label: str) -> IRNode | None:

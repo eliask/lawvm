@@ -1,6 +1,4 @@
 """Generate a bounded replay-debt inventory from oracle check results."""
-from __future__ import annotations
-
 import argparse
 import csv
 import json
@@ -17,7 +15,6 @@ DIAGNOSES = {
     "MISSING",
     "EXTRA",
 }
-
 
 def family_label(section: str) -> str:
     """Return a compact family label for a section identifier."""

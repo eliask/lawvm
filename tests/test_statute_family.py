@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import sqlite3
 from datetime import date
@@ -34,7 +32,6 @@ from lawvm.tools.export_transition_graph import (
     DerivationEdgeSet,
     build_derivation_residual_rows,
 )
-
 
 def _segment(work_id: str, artifact: str) -> StatuteFamilySegment:
     return StatuteFamilySegment(work_id, work_id, "fi", artifact)

@@ -8,8 +8,6 @@ branch/date disagreement as a residual.  The graph is evidence only:
 ``replay_authorized`` is permanently false.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -26,7 +24,6 @@ from lawvm.japan.temporal_selection import (
     JPTemporalPrecedenceWitness,
     select_japan_temporal_branch,
 )
-
 
 JAPAN_TEMPORAL_DEPENDENCY_GRAPH_RULE_ID = "japan.temporal.dependency_graph.v1"
 JPTemporalDependencyGraphStatus = Literal["joined", "blocked"]

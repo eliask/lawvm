@@ -1,6 +1,4 @@
 'Durable LawVM-owned full-operation claims for independently promoted HE cells.\n\nThe wire certifies declared-PDF-mapping payload codepoints; this record preserves\nthe stronger operation-tuple equality LawVM already proved internally. It has\nno replay-authority field that can be set true and stores no source payload text.\n'
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -15,7 +13,6 @@ from lawvm.finland.he_independent_lowering import (
 WIRE_PROJECTION = "declared_pdf_unicode_mapping"
 VISIBLE_PDF_CAVEAT = "K-22A: declared /ToUnicode mapping, not visible glyph"
 SCHEMA_ID = "lawvm.fi_he_operation_claim_overlay.v1"
-
 
 class OperationClaimOverlayInvariantError(ValueError):
     """An internally exact unit cannot be serialized without changing its claim."""

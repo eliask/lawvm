@@ -1,7 +1,5 @@
 """Deterministic Swiss evidence/projection packet."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping
 from typing import ClassVar
@@ -21,7 +19,6 @@ from lawvm.switzerland.dry_run import CHDryRunResult
 from lawvm.switzerland.effect_terminal_account import CHEffectTerminalRow
 from lawvm.switzerland.replay import CHReplayResult
 from lawvm.switzerland.source_dossier import CHSourceDossier
-
 
 @dataclass(frozen=True, slots=True)
 class CHEvidencePacket:

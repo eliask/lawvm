@@ -1,7 +1,5 @@
 """Point-in-time projection helpers for CLI comparison/read surfaces."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import Any, Literal
 from collections.abc import Mapping
@@ -9,7 +7,6 @@ from collections.abc import Mapping
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_selection import content_is_repeal_placeholder, select_active_version_ex
-
 
 def _node_path_key(node: IRNode) -> tuple[str, str] | None:
     if not node.label:

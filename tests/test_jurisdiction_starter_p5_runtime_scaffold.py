@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from jurisdiction_starter.p5_runtime_scaffold import (
@@ -12,7 +10,6 @@ from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
 )
-
 
 def test_blocked_p5_runtime_scaffold_emits_non_claim_rows_for_every_source_unit() -> None:
     artifact = build_blocked_p5_runtime_scaffold(

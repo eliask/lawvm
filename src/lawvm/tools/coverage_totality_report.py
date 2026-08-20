@@ -36,8 +36,6 @@ Run::
         uv run python -m lawvm.tools.coverage_totality_report
 """
 
-from __future__ import annotations
-
 import json
 import os
 from collections.abc import Sequence
@@ -52,7 +50,6 @@ from lawvm.core.coverage_totality import (
     target_touch_partition,
 )
 from lawvm.core.ir import LegalOperation
-
 
 def _data_root() -> Path:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")

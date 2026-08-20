@@ -6,8 +6,6 @@ turn an accepted inventory row into a legal operation; source publication
 parsing and a later phase-local dry-run gate still have to prove the payload.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -19,7 +17,6 @@ from lawvm.switzerland.sources import (
     CH_PUBLICATION_BOUNDARY,
     FEDLEX_LEGICONSO_INFORMATION_SOURCE,
 )
-
 
 # Explicit disposition precedence keeps mixed evidence deterministic.  A
 # blocking unresolved/source-sparse fact outranks a non-blocking scope or lane

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from types import SimpleNamespace
 import sys
 import types
@@ -13,7 +11,6 @@ from lawvm.uk_legislation import transition_graph_replay
 from lawvm.uk_legislation.transition_graph_profile import (
     uk_transition_graph_export_profile,
 )
-
 
 _XML_NS = (
     b'<Legislation xmlns:dc="http://purl.org/dc/elements/1.1/" '

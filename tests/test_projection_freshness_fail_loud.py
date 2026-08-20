@@ -1,8 +1,5 @@
 """Fail-loud witnesses for advisory projection freshness boundaries."""
-from __future__ import annotations
-
 from lawvm.tools import projection_freshness as freshness
-
 
 def test_source_age_warning_failure_is_retained(monkeypatch, capsys) -> None:
     monkeypatch.delenv("LAWVM_SUPPRESS_FRESHNESS", raising=False)

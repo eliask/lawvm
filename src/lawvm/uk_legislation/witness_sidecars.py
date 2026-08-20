@@ -1,7 +1,5 @@
 """Serialization helpers for UK lowered-operation witnesses."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import replace as dc_replace
 from typing import Any, cast
@@ -33,7 +31,6 @@ from lawvm.uk_legislation.witnesses import (
     UKTargetExpansionWitness,
     UKTextRewriteSpec,
 )
-
 
 def _lowered_witness_to_payload_data(witness: UKLoweredOperationWitness) -> dict[str, Any]:
     """Project a lowered witness into a JSON-safe payload sidecar."""

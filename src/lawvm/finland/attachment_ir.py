@@ -30,8 +30,6 @@ inert tree; downstream phases (corrigendum application, lower) decide
 mutations against it.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterator
@@ -42,7 +40,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.xml_parse import parse_corpus_xml
-
 
 # ---------------------------------------------------------------------------
 # Module-scope compiled patterns (§2.4: compile-at-module-scope via

@@ -17,8 +17,6 @@ Usage:
     lawvm freshness --corpus --label fresh_full
     lawvm freshness --sample 20 --no-html --no-api --label zip_only
 """
-from __future__ import annotations
-
 import csv
 import importlib
 import importlib.util
@@ -50,7 +48,6 @@ _UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
-
 
 class _FetchLatestPitXML(Protocol):
     def __call__(self, year: str, num: str) -> tuple[bytes | None, str]: ...

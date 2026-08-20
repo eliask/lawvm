@@ -1,7 +1,5 @@
 """Stable provision-state seam surface for point-in-time consumers."""
 
-from __future__ import annotations
-
 import asyncio
 import datetime as dt
 import functools
@@ -76,7 +74,6 @@ _QUERY_TYPES = frozenset({"governing", "in_force"})
 # diagnostics are always available; only the selection/seam SEMANTICS are
 # gated.
 FIXED_TERM_BOUNDS_FLAG = "LAWVM_ENABLE_FIXED_TERM_STATUTE_BOUNDS"
-
 
 def _fixed_term_bounds_enabled() -> bool:
     return os.environ.get(FIXED_TERM_BOUNDS_FLAG, "1") not in ("0", "false", "False")

@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import override
 
 from types import SimpleNamespace
@@ -6,7 +5,6 @@ from types import SimpleNamespace
 import lawvm.tools.ee_inspect_source as ee_inspect_source
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.tools.ee_inspect_source import _build_ee_inspect_source_payload
-
 
 class _Target:
     def __init__(self, text: str) -> None:

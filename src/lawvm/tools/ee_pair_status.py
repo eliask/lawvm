@@ -1,6 +1,4 @@
 """lawvm ee-pair-status — deterministic EE pair spot-check summary."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -15,7 +13,6 @@ from lawvm.tools.ee_reporting import (
 
 if TYPE_CHECKING:
     import argparse
-
 
 def build_pair_status_payload(base_id: str, oracle_id: str, title: str = "") -> dict[str, Any]:
     """Build one EE pair-status payload using the same scoring path as ee-bench."""

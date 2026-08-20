@@ -11,10 +11,7 @@ Taxonomy:
     token — the synthetic Token produced for this sentinel
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-
 
 @dataclass(frozen=True, slots=True)
 class SentinelSpec:

@@ -14,12 +14,10 @@ Enum design:
       substitute for these core enums.
 """
 
-from __future__ import annotations
 from typing import Protocol, override
 
 from dataclasses import dataclass
 from enum import Enum
-
 
 class _TextPatchKindCarrier(Protocol):
     """Structural view of a ``TextPatchSpec`` for the text-patch predicates."""

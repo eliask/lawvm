@@ -44,8 +44,6 @@ The owned determination is one of two witnessed resolutions:
   deadline. The conditional repeal therefore fires from the deadline date.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -103,7 +101,6 @@ _REPEAL_FIRES_ON_VALUES = frozenset(
 )
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
 
 @dataclass(frozen=True, slots=True)
 class ContingentCommencementClaim:

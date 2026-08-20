@@ -4,8 +4,6 @@ Pure data-access functions.  No grafter replay logic, no XMLStatute dependency.
 Depends on CorpusStore/Farchive and metadata helpers only.
 """
 
-from __future__ import annotations
-
 import importlib
 import hashlib
 import re
@@ -53,7 +51,6 @@ from lawvm.finland.metadata import (
 _SELECTED_CONSOLIDATED_LOCATOR_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str], tuple[str, SelectionProvenance]]]" = weakref.WeakKeyDictionary()
 _CONSOLIDATED_ORACLE_CONTEXT_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str], ConsolidatedOracleContext]]" = weakref.WeakKeyDictionary()
 _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str], dict[str, str]]]" = weakref.WeakKeyDictionary()
-
 
 def _clear_selected_consolidated_locator_cache_for_tests() -> None:
     _SELECTED_CONSOLIDATED_LOCATOR_CACHE.clear()
@@ -1510,7 +1507,7 @@ def get_ground_truth_tree(
     corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
     lang: str = "fin",
-) -> "etree._Element" | None:
+) -> etree._Element | None:
     """Return the oracle body element for *statute_id*, or None if absent.
 
     Uses the explicit consolidated selector (or the current default latest-

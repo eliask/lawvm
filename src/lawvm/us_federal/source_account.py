@@ -11,8 +11,6 @@ The account is evidence, not replay authority.  It does not choose a fallback
 manifestation and it does not assert that two roles are semantically equivalent.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from dataclasses import replace as dataclass_replace
@@ -20,7 +18,6 @@ from enum import StrEnum
 from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
-
 
 SOURCE_ACCOUNT_UNAVAILABLE_RULE_ID = "us_source_account_manifestation_unavailable"
 SOURCE_ACCOUNT_PARTIAL_RULE_ID = "us_source_account_partial_window"

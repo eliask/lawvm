@@ -1,7 +1,5 @@
 """UK effect text-fragment lowering."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import re
@@ -145,7 +143,6 @@ from lawvm.uk_legislation.lowering_records import (
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag, _text_content
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 _UK_EFFECT_WORD_SUBSTITUTION_ESCALATED_TO_STRUCTURAL_REPLACE_RULE_ID = (
     "uk_effect_word_substitution_escalated_to_structural_replace"

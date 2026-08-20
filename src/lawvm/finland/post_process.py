@@ -3,15 +3,12 @@
 Extracted from grafter.py as a pure module with no grafter import cycle.
 The only dependencies are tree_ops and IRNode — no lxml, no corpus access.
 """
-from __future__ import annotations
-
 import re
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
 from lawvm.finland.helpers import _norm_num_token
-
 
 def _is_repeal_placeholder(node: IRNode) -> bool:
     return node.attrs.get("lawvm_repeal_placeholder") == "1"

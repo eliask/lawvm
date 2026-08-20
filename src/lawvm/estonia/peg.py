@@ -41,8 +41,6 @@ Actionables
 - When adding new op families, check whether the data belongs in shared fields
   first and only then in EE-specific payload attrs.
 """
-from __future__ import annotations
-
 import contextvars
 import html
 import re
@@ -70,7 +68,6 @@ from lawvm.estonia.text_morphology import (
     _EE_ARUANDED_HEADING_AGREEMENT_RULE,
     case_inflected_phrase_source_family,
 )
-
 
 _EE_OPTIONAL_TARGET_LABEL_SPACE_RULE = "ee_optional_target_label_space"
 _EE_SECTION_INTRO_REPLACE_TO_FIRST_SUBSECTION_RULE = "ee_section_intro_replace_to_first_subsection"

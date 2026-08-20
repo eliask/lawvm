@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -14,7 +12,6 @@ from lawvm.uk_legislation.table_sources import (
 )
 from lawvm.uk_legislation.xml_helpers import _text_content
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 

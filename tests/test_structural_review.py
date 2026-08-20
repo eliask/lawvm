@@ -1,12 +1,9 @@
 """Tests for structural review dump rendering."""
-from __future__ import annotations
-
 import pytest
 
 import lawvm.tools.structural_review as structural_review
 from lawvm.tools.structural_review import _render_aligned_node
 from lawvm.tools.structural_review import _selector_from_mode
-
 
 def test_aligned_dump_uses_side_markers_recursively() -> None:
     aligned = {

@@ -1,7 +1,5 @@
 """Regression coverage for chapter-level Finnish temporary provisions."""
 
-from __future__ import annotations
-
 import datetime as dt
 
 from lxml import etree
@@ -24,7 +22,6 @@ from lawvm.finland.timeline_export_plan import (
     partition_exact_descendant_and_renumber_members,
 )
 from tests.corpus_pin_helpers import replay_xml_for_test
-
 
 def _entry_into_force_tree(text: str) -> etree._Element:
     return parse_corpus_xml(

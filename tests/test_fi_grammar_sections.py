@@ -7,8 +7,6 @@ examples from the slice-1 briefing are the checklist; the corpus validation
 script proves coverage at scale.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause import surface_parse
@@ -24,7 +22,6 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceScopeBlock,
     SurfaceTargetRef,
 )
-
 
 def _as_target(node: SurfaceNode) -> SurfaceTargetRef:
     assert isinstance(node, SurfaceTargetRef)

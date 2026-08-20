@@ -14,8 +14,6 @@ The migration keeps the probe's external behaviour identical — same
 UK_LINEAGE_CYCLE_KIND constant, same probe_uk_lineage_acyclic signature,
 same env flag, same adjudication detail payload shape.
 """
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.ir import LegalAddress
@@ -48,7 +46,6 @@ _PROBE_SPEC = ProbeSpec(
     witness_prior_art="ls_11_lineage_cycle_fi_migration_ledger_assert",
     core_registry_finding_kind="LINEAGE.CYCLE",
 )
-
 
 def probe_uk_lineage_acyclic(
     mutation_events: Sequence[MutationEvent] | None,

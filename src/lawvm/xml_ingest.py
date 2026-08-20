@@ -1,7 +1,5 @@
 """Shared XML/AKN ingress helpers for LawVM IR construction."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,7 +16,6 @@ from lawvm.core.ir_helpers import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.ir import IRNode, IRStatute
-
 
 # ---------------------------------------------------------------------------
 # Ingest observation + coverage carriers (token_structure plane)
@@ -327,7 +324,7 @@ def _paragraph_first_text(node: IRNode) -> str:
 
 def _merge_split_numbered_paragraph_continuations(
     children: list[IRNode],
-    sink: "_IngestSink" | None = None,
+    sink: _IngestSink | None = None,
 ) -> list[IRNode]:
     merged: list[IRNode] = []
     for child in children:
@@ -367,7 +364,7 @@ def _merge_split_numbered_paragraph_continuations(
 
 def _rehome_orphaned_letter_paragraphs(
     children: list[IRNode],
-    sink: "_IngestSink" | None = None,
+    sink: _IngestSink | None = None,
 ) -> list[IRNode]:
     """Heal Finlex source encoding errors where lettered subparagraph items are
     mis-encoded as paragraph siblings of the containing numbered paragraph.
@@ -428,7 +425,7 @@ def _rehome_orphaned_letter_paragraphs(
 
 def _absorb_orphaned_subsections_into_preceding_section(
     children: list[IRNode],
-    sink: "_IngestSink" | None = None,
+    sink: _IngestSink | None = None,
 ) -> list[IRNode]:
     """Absorb orphaned subsection nodes into their preceding sibling section.
 
@@ -564,7 +561,7 @@ def _xml_table_to_ir(el: etree._Element) -> IRNode:
 def xml_to_ir_node(
     el: etree._Element,
     label_postprocessor: Callable[[str, str], str] | None = None,
-    sink: "_IngestSink" | None = None,
+    sink: _IngestSink | None = None,
 ) -> IRNode:
     tag_str = _tag(el)
     tag = IRNodeKind(tag_str)

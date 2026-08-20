@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import hashlib
 from dataclasses import dataclass
@@ -10,7 +8,6 @@ from lawvm.korea.legalize_snapshot_adapter import (
     acquire_legalize_snapshot,
     legalize_path,
 )
-
 
 @dataclass
 class _Archive:

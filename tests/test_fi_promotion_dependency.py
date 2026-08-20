@@ -1,7 +1,5 @@
 """Real FI promotion-path qualification tests for CO5 dependency evidence."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 
 from tests.test_fi_promotion_occupancy import _single_batch_inputs, _replace_rop
@@ -15,7 +13,6 @@ from lawvm.finland.promotion_apply_batch import (
 from lawvm.finland.promotion_dependency import (
     FiPromotionDependencyBlockerCode,
 )
-
 
 def _closed_dependency_rop():
     rop = _replace_rop(op_id="op:fi:dependency:1")

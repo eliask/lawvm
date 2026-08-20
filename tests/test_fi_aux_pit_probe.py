@@ -6,17 +6,14 @@ hand-crafted fixture archive (reusing the shape from
 detection, and the CLI/API import surface.
 
 The full end-to-end scorer (:func:`score_pit_vs_oracle_tree`) is validated on
-real statutes in ``notes_internal/FI_AUX_PIT_TARGET_2026_07_01.md``; it needs
+real statutes; it needs
 the corpus and a live replay, so it is intentionally not exercised here.
 """
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.tools import fi_aux_pit_probe as probe
 
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _amendment_xml(*, effective_date: str) -> bytes:
     return (

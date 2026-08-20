@@ -1,7 +1,5 @@
 """Version-selection helpers and carriers for timeline queries."""
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import re
@@ -52,7 +50,6 @@ VERSION_SELECTION_COVERAGE_RULE_ID = "core.version_selection_coverage.carrier_sh
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = (
     "lawvm_materialize_as_absent_under_detached_horizon"
 )
-
 
 def _validate_query_type(query_type: str) -> None:
     if not isinstance(query_type, str) or query_type not in _QUERY_TYPES:

@@ -1,7 +1,5 @@
 """Shared report envelope for evidence surfaces."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Mapping
@@ -16,7 +14,6 @@ from lawvm.core.projection_rows import (
     require_string_key_mapping,
     require_string_sequence,
 )
-
 
 EVIDENCE_SURFACE_SUMMARY_RULE_ID = "evidence_surface_report.summary_mapping"
 EVIDENCE_SURFACE_FILTERS_RULE_ID = "evidence_surface_report.filters_mapping"

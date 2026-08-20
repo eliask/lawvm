@@ -10,14 +10,11 @@ import graph — otherwise a pure replay could acquire a live network dependency
   2. Importing the acquisition module does NOT drag in a heavy replay/reading engine — it depends only
      on the pure path-guard + the shared HTTP identity + farchive.
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
 _SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "lawvm"
 _TOOL_MODULE_TOKEN = "fi_statute_historical_acquire"
-
 
 def _top_level_import_targets(tree: ast.Module) -> set[str]:
     """Module-level (non-nested) import target dotted names for one parsed module."""

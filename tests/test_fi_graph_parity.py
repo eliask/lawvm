@@ -33,8 +33,6 @@ These run on synthetic statutes plus, when the canonical corpus is available
 (``LAWVM_CANONICAL_DATA_ROOT``), real Finlex statutes (>=4 statutes, >=3 mentions
 each).
 """
-from __future__ import annotations
-
 import os
 import datetime as dt
 from collections.abc import Mapping
@@ -74,7 +72,6 @@ from lawvm.finland.references.elliptical_resolve import resolve_elliptical_menti
 from lawvm.finland.references.ref_mention_extractor import (
     extract_all_reference_mentions,
 )
-
 
 def _pipeline_mentions(xml_bytes: bytes, statute_id: str) -> list[ReferenceMention]:
     """The mention set that actually FEEDS the graph's ReferenceLens.

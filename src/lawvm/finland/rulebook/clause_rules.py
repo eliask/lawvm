@@ -1,7 +1,5 @@
 """Clause-family Finland rulebook constants."""
 
-from __future__ import annotations
-
 from lawvm.finland.rulebook.atoms import ClauseAtom
 from lawvm.finland.rulebook.common import (
     AuthorityTier,
@@ -14,7 +12,6 @@ from lawvm.finland.rulebook.common import (
 )
 from lawvm.finland.rulebook.families import ClauseRule
 from lawvm.finland.rulebook.registries import EmitId
-
 
 CLAUSE_SHARED_INTRO_OVER_CONJUNCTED_MOMENTTI = ClauseRule(
     header=RuleHeader(

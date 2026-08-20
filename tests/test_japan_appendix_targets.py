@@ -1,7 +1,5 @@
 """Typed Japanese appendix/table targets remain scoped and conservative."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.japan.amendment_parser import parse_japanese_amendments
@@ -11,7 +9,6 @@ from lawvm.japan.lowering import lower_japanese_clause
 from lawvm.japan.models import JPRevisionRecord
 from lawvm.japan.replay import replay_japanese_operation
 from lawvm.japan.target_resolution import resolve_japanese_structural_target
-
 
 def _revision() -> JPRevisionRecord:
     return JPRevisionRecord.from_payload(

@@ -5,8 +5,6 @@ archive: target-subtree intersection, payload-binding equality, intervening-even
 accounting, the ``main`` emit path, and the tracked fixture-manifest update.
 A corpus-gated test covers the real 2012/688 <- 2013/1179 Silver fixture.
 """
-from __future__ import annotations
-
 import json
 import re
 from argparse import Namespace
@@ -15,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_p4_select as fp4
-
 
 class _FakeArchive:
     def __init__(self, store: dict[str, bytes]):

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 from types import SimpleNamespace
@@ -7,7 +5,6 @@ from types import SimpleNamespace
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.norway.index import NOAmendmentIndex, NOAmendmentIndexEntry
 from lawvm.tools.no_coverage import build_no_coverage_report, main as no_coverage_main
-
 
 def _op(target_path: list[tuple[str, str]]) -> LegalOperation:
     return LegalOperation(

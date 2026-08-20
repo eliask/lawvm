@@ -1,7 +1,5 @@
 """Payload-family Finland rulebook constants."""
 
-from __future__ import annotations
-
 from lawvm.finland.rulebook.atoms import PayloadAtom
 from lawvm.finland.rulebook.common import (
     AuthorityTier,
@@ -15,7 +13,6 @@ from lawvm.finland.rulebook.common import (
 )
 from lawvm.finland.rulebook.families import PayloadRule
 from lawvm.finland.rulebook.registries import EmitId, GuardId
-
 
 PAYLOAD_OMISSION_SIBLING_CONTEXT = PayloadRule(
     header=RuleHeader(

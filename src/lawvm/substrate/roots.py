@@ -16,13 +16,10 @@ pair-array. The map form exists so a checker can detect a **missing** or
 **surplus** key, not just verify present rows (§2.1, open-reconciliation §8.4).
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
-
 
 class RootError(ValueError):
     """A root-construction invariant was violated (duplicate leaf / key)."""

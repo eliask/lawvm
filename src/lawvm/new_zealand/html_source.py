@@ -50,8 +50,6 @@ Residual lossiness (documented, never faked):
   HTML-sourced Acts are replay *targets*, not amending sources.
 """
 
-from __future__ import annotations
-
 import re
 from typing import cast
 
@@ -63,7 +61,6 @@ from lawvm.new_zealand.source_tree import (
     NZSourceDocument,
     _parse_nz_source_document_uncached,
 )
-
 
 def _html_elements(nodes: object) -> list[HtmlElement]:
     """Cast an ``xpath`` result to the ``HtmlElement`` list it always is here.

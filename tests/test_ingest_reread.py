@@ -11,8 +11,6 @@ content-addressed locator + typed-raise contract. Covers:
 * a fully-clean page does ZERO re-reads (d);
 * determinism — same inputs → identical simulacrum, byte-identical JSON (e).
 """
-from __future__ import annotations
-
 from datetime import datetime, timezone
 
 from lawvm.core.source_document.anchors import BBox
@@ -54,7 +52,6 @@ _CLEAN = "sopimuksen ehtojen mukaisesti saatavien vakuutusten"
 # A degenerate OCR sludge blob that the CHEAP lexical secondary signal catches on
 # its own (implausible bigrams / vowel-degenerate) — no second reader needed.
 _SLUDGE = "xqkwzptbvmnfghjklqwrtypmnbvcxzqwrtplkjhgfdsazxcv"
-
 
 def _manifestation() -> SourceManifestation:
     return SourceManifestation(

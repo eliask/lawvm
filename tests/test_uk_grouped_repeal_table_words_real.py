@@ -1,7 +1,5 @@
 """Source-proved grouped repeal-table word lists."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -16,7 +14,6 @@ from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.uk_legislation.table_sources import (
     _uk_repeal_table_column_entry_groups,
 )
-
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 

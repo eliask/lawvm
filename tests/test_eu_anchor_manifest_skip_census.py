@@ -6,8 +6,6 @@ the manifest evidence must preserve the apply adjudication's typed reason rather
 than collapsing every skip to a generic reason string.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -32,7 +30,6 @@ from lawvm.tools.eu_anchor_manifest import (
     _eu_typed_op_skip_evidence_record,
     summarize_eu_typed_op_skip_buckets,
 )
-
 
 def _baseline_statute() -> IRStatute:
     return IRStatute(

@@ -9,12 +9,9 @@ deterministic stub):
   computes the missing chunks; the aggregate is unchanged),
 * aggregation equals the single-shot path over the same fixture corpus.
 """
-from __future__ import annotations
-
 import json
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Deterministic stub scorer — one snapshot per statute, sim derived from sid.

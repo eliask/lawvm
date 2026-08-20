@@ -12,8 +12,6 @@ No parser behavior is changed in this packet. The module is read-mostly and
 designed to be migrated into the main lowering boundary without semantic
 changes.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -23,7 +21,6 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.mutation_boundary import TreePath, TreePaths, TreePathStep
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.estonia.peg import extract_ee_ops
-
 
 class EEInstructionFamily(StrEnum):
     structural = "structural"

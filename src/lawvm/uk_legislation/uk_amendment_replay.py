@@ -21,8 +21,6 @@ Current status:
   - Replayer: applies IR ops to base enacted IR
 """
 
-from __future__ import annotations
-
 import contextvars
 import hashlib
 import inspect
@@ -353,7 +351,6 @@ _UK_AMENDMENT_REPLAY_COMPAT_EXPORTS = (
 # ---------------------------------------------------------------------------
 # Replay Pipeline
 # ---------------------------------------------------------------------------
-
 
 class UKDiagnosticReplayFilterMode(Enum):
     """How compile diagnostics interact with replay op filtering."""
@@ -769,22 +766,22 @@ class UKReplayPipeline:
         diagnostic_replay_filter_mode: UKDiagnosticReplayFilterMode = (
             UKDiagnosticReplayFilterMode.ENFORCE
         ),
-        contingent_commencement_claims: "Sequence[ContingentCommencementClaim]" | None = None,
-        same_moment_precedence_claims: "Sequence[SameMomentPrecedenceClaim]" | None = None,
+        contingent_commencement_claims: Sequence[ContingentCommencementClaim] | None = None,
+        same_moment_precedence_claims: Sequence[SameMomentPrecedenceClaim] | None = None,
         same_moment_conflict_mode: UKSameMomentConflictMode = (
             UKSameMomentConflictMode.WITHHOLD_UNRESOLVED
         ),
-        appropriate_place_claims: "Sequence[AppropriatePlaceInsertClaim]" | None = None,
-        deixis_application_claims: "Sequence[DeixisInApplicationClaim]" | None = None,
-        savings_omission_claims: "Sequence[SavingsScopedOmissionClaim]" | None = None,
-        range_to_container_claims: "Sequence[RangeToContainerClaim]" | None = None,
-        application_overlay_claims: "Sequence[ApplicationOverlayClaim]" | None = None,
-        source_feed_reconciliation_claims: "Sequence[SourceFeedReconciliationClaim]" | None = None,
-        historical_source_chain_claims: "Sequence[HistoricalSourceChainInsertionClaim]" | None = None,
-        historical_source_chain_substitution_claims: "Sequence[HistoricalSourceChainSubstitutionClaim]" | None = None,
-        historical_text_effect_claims: "Sequence[HistoricalTextEffectClaim]" | None = None,
-        historical_table_chain_substitution_claims: "Sequence[HistoricalTableChainSubstitutionClaim]" | None = None,
-        historical_table_effect_claims: "Sequence[HistoricalTableEffectClaim]" | None = None,
+        appropriate_place_claims: Sequence[AppropriatePlaceInsertClaim] | None = None,
+        deixis_application_claims: Sequence[DeixisInApplicationClaim] | None = None,
+        savings_omission_claims: Sequence[SavingsScopedOmissionClaim] | None = None,
+        range_to_container_claims: Sequence[RangeToContainerClaim] | None = None,
+        application_overlay_claims: Sequence[ApplicationOverlayClaim] | None = None,
+        source_feed_reconciliation_claims: Sequence[SourceFeedReconciliationClaim] | None = None,
+        historical_source_chain_claims: Sequence[HistoricalSourceChainInsertionClaim] | None = None,
+        historical_source_chain_substitution_claims: Sequence[HistoricalSourceChainSubstitutionClaim] | None = None,
+        historical_text_effect_claims: Sequence[HistoricalTextEffectClaim] | None = None,
+        historical_table_chain_substitution_claims: Sequence[HistoricalTableChainSubstitutionClaim] | None = None,
+        historical_table_effect_claims: Sequence[HistoricalTableEffectClaim] | None = None,
         preloaded_effects: Sequence[UKEffectRecord] | None = None,
         effect_account_out: list["UKEffectFeedAccountHead"] | None = None,
         amendment_program_out: list[UKAmendmentProgram] | None = None,

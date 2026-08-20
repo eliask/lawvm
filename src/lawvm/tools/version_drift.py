@@ -18,8 +18,6 @@ Algorithm:
 This replaces the old re-replay approach that was limited to ≤20
 amendment chains and ≤3 backward steps.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -27,7 +25,6 @@ from typing import Any
 import Levenshtein
 
 from lawvm.core.replay_contracts import ReplayCheckpoint
-
 
 def _clean(text: str) -> str:
     """Strip non-alphanumeric for scoring (mirrors oracle_check._clean)."""

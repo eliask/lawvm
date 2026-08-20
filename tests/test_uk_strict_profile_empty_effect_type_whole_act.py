@@ -17,8 +17,6 @@ readily-available real corpus witness exists; a synthetic effect with an
 empty effect type and incidental (non-repeal) source text reproduces the
 trigger. Grounding-neutral by construction (test-only).
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
 import lawvm.uk_legislation.effect_target_prelude as effect_target_prelude
@@ -30,7 +28,6 @@ _BLOCK_RULE_ID = "uk_effect_empty_type_whole_act_action_rejected"
 # Source text that does NOT match the explicit "whole Act ... is repealed"
 # guard, so the empty-type whole-Act rejection branch is entered.
 _INCIDENTAL_TEXT = "These provisions relate to the operation of the whole Act in practice."
-
 
 def _empty_type_whole_act_effect() -> UKEffectRecord:
     return UKEffectRecord(

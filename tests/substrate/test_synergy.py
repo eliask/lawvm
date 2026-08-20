@@ -19,8 +19,6 @@ gate runs fast and offline; the real-statute end-to-end equivalents live in
 ``test_exporter.py`` (slow) and the session artifacts under ``.tmp/``.
 """
 
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -53,7 +51,6 @@ CV = "fi:test:corpus:2000-01-01"
 # A leaf SHARED by both synthetic works (identical text → identical hash) plus
 # per-work distinct leaves. This is the positive control for cross-work dedup.
 _SHARED_TEXT = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2000."
-
 
 def _leaf_body(text: str) -> dict[str, JsonValue]:
     from lawvm.substrate.roots import leaf_hash

@@ -1,7 +1,5 @@
 """Strict JSON-boundary tests for UK legal-state coordinate manifests."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -32,7 +30,6 @@ from lawvm.tools.uk_coordinate_manifest import (
     UKCoordinateManifestError,
     load_uk_coordinate_manifest,
 )
-
 
 def _coordinate(statute_id: str = "ukpga/test/1") -> UKLegalStateCoordinate:
     def resolved(name: UKCoordinateDimensionName, value: str) -> UKCoordinateDimension:

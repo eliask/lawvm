@@ -5,8 +5,6 @@ summary, and the miss→hit cache logic with a fake store + monkeypatched parser
 (no farchive, no PDF lib). The real finlex-attachment path is exercised by
 ``lawvm fi-parse-attachments`` against the corpus.
 """
-from __future__ import annotations
-
 import json
 from datetime import datetime
 from types import SimpleNamespace
@@ -41,7 +39,6 @@ _SPEC = PipelineSpec(
     pipeline_id="test", version="v0", vision=None, adjudicator=None,
     transcription_modality="struct_span",
 )
-
 
 def _manifestation() -> SourceManifestation:
     return SourceManifestation(

@@ -6,8 +6,6 @@ being archived as if it were a PDF artifact — the bug where a fetch of a Finle
 in place of the PDF.  These tests are hermetic (a temp Farchive; no network).
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -28,7 +26,6 @@ _REAL_PDF = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<< >>\nendobj\n"
 # The exact junk the buggy fetcher archived.
 _HTTP_404 = b"HTTP 404 Not Found"
 _HTML_404 = b"<!DOCTYPE html><html><body>404 Not Found</body></html>"
-
 
 # ---------------------------------------------------------------------------
 # Pure predicate: is_real_pdf_blob / classify_pdf_blob

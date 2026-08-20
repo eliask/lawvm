@@ -6,8 +6,6 @@ stop evidence plus the two semantic falsifiers that a future facet owner must
 reject: body-widening and payload substitution.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -42,7 +40,6 @@ from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.state_head import canonical_state_head
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
 from lawvm.uk_legislation.source_context import evict_source_root_caches
-
 
 def _heading_operation(*, replacement: str = "Administrative reduction in rank or rate") -> LegalOperation:
     return LegalOperation(

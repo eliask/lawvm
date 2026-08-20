@@ -4,8 +4,6 @@ Pure lxml-read-only functions that extract dates, version identifiers, and
 the ``johtolause`` text from amendment XML trees.  No grafter state, no
 XMLStatute dependency.
 """
-from __future__ import annotations
-
 import calendar
 import copy
 import contextvars
@@ -49,7 +47,6 @@ from lawvm.finland.temporal_lowering import _extract_expiry_date_from_text
 
 if TYPE_CHECKING:
     from lawvm.corpus_store import CorpusStore
-
 
 # ---------------------------------------------------------------------------
 # Structural-parse text normalisation
@@ -1961,7 +1958,7 @@ def _separate_commencement_witness_index_for_targets(
     target_statute_ids: tuple[str, ...],
     *,
     list_only_target_statute_ids: tuple[str, ...] = (),
-    corpus: CorpusStore | None = None,
+    corpus: "CorpusStore | None" = None,
 ) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
     """Build a typed commencement index only for the requested target IDs.
 

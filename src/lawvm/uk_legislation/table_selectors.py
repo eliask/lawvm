@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import functools
 import re
 from lxml import etree as ET
@@ -45,7 +43,6 @@ from lawvm.uk_legislation.xml_helpers import (
     _tag,
     _text_content,
 )
-
 
 UK_TABLE_ENTRY_INLINE_TEXT_RULE_ID = "uk_effect_table_entry_inline_text_insertion"
 UK_TABLE_ENTRY_RELATING_TEXT_RULE_ID = "uk_effect_table_entry_relating_text_patch"

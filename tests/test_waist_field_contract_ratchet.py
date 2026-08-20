@@ -44,8 +44,6 @@ Both are PART-with-named-gap, not clean-at-0:
     contract's own typed-carrier migration (XP-02/StageResult endgame) is landing
     incrementally; this gate fences the documented backlog so it cannot grow.
 """
-from __future__ import annotations
-
 import ast
 import importlib.util
 import json
@@ -62,7 +60,6 @@ _C2_BASELINE_PATH = "tests/data/contract02_type_conformance_baseline.json"
 
 _SIX_FIELDS = ("value", "evidence", "residuals", "findings", "coverage", "authority")
 _STAGE_CTORS = frozenset({"StageResult", "PartitionResult", "FiProjectionResult"})
-
 
 # Reuse the canonical waist registry from the XP-02 ratchet rather than
 # re-declaring it (single source of truth; if it rots, that test fails first).

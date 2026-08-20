@@ -5,14 +5,11 @@ shadow run can compare an incumbent and a candidate transition without turning
 matching post-state bytes into permission to serve the candidate.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import final
 from typing import Literal
 
 from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
-
 
 TransitionComparisonField = Literal[
     "schema",

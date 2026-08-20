@@ -111,8 +111,6 @@ Usage:
     lawvm verify 2006/1299 --stage parse
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib
 import os
@@ -148,7 +146,6 @@ _INVARIANT_DETECTOR_CHOICES: tuple[str, ...] = (
     "descendant_sibling_loss",
     "same_source_descendant_snapshot_shadow",
 )
-
 
 def _oracle_version_amendment_id(value: str) -> str:
     if re.fullmatch(r"\d{4}/\d{1,4}", value) is None:

@@ -8,8 +8,6 @@ This module owns:
 Imports vocabulary and regex patterns from lexicon.py.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from functools import lru_cache
 import re
@@ -46,7 +44,6 @@ _MISSING_PYKALA_RE = re.compile(
 )
 _GLUED_NUMERIC_CONJ_RE = re.compile(r"^(\d+[a-z]?)(ja|sekä)$", re.I)
 _PLAIN_NUMERIC_LABEL_RE = re.compile(r"^\d+[a-z]?$", re.I)
-
 
 def tokenize(text: str) -> list[Token]:
     """Tokenize Finnish amendment clause text into classified tokens."""

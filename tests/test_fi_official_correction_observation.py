@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 import json
 
@@ -12,7 +10,6 @@ from lawvm.finland.fi_source_corrections import (
     check_fi_sm2_official_correction_observation,
     fi_sm2_sdk_100_2013_observation,
 )
-
 
 def test_sm2_fixed_official_vertical_is_qualified_and_non_authorizing() -> None:
     observation = fi_sm2_sdk_100_2013_observation()

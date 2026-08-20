@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Rebuild a durable Poland source-account head from an existing archive."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -16,7 +14,6 @@ if str(REPOSITORY_ROOT) not in sys.path:
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.source_account_rebuild import rebuild_poland_source_account_farchive
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)

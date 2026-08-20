@@ -10,8 +10,6 @@ selection join first; later account-local checks extend the same fail-closed
 result.
 """
 
-from __future__ import annotations
-
 from copy import deepcopy
 from datetime import date
 from collections import Counter
@@ -127,7 +125,6 @@ TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0 = (
 TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0 = (
     "lawvm.transition_account_validation.ordered_multi_member_one_authorized_noop.rc0"
 )
-
 
 def occupancy_slot_identity_for_resolver_path(target_path: TreePath) -> SlotIdentity:
     """Project one exact resolver path into the account's occupancy slot identity."""

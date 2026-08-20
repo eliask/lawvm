@@ -57,8 +57,6 @@ those, the recognizer declines so the driver treats the clause as out of scope
 rather than miscompiling it.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Sequence
 
@@ -92,7 +90,6 @@ class OutOfScopeInsertion(Exception):
     fall through to the section-reference reading and mis-compile the insertion's
     authority / reinstated-slot list as operative section targets).
     """
-
 
 # ---------------------------------------------------------------------------
 # The recognized insertion (the intermediate the emitter consumes).

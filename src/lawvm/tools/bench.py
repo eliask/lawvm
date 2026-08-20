@@ -17,8 +17,6 @@ History is appended to LawVM/data/benchmark_history.csv.
 Per-run per-statute results saved to LawVM/data/bench_runs/.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
@@ -121,7 +119,6 @@ from lawvm.tools.replay_mode_arg import replay_mode_argument
 # ---------------------------------------------------------------------------
 
 _CONTENT_ABSENT_BYTES = b"contentAbsent"
-
 
 _REPEALED_THRESHOLD = 0.5  # fraction of <section> elements that are kumottu → skip
 _EMPTY_MAX_SECTIONS = 3  # ≤N sections AND 0 kumottu AND small body → EMPTY
@@ -6204,7 +6201,7 @@ def _fi_unit_results_from_rows(
             for status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES
         }
     )
-    out: list[BenchUnitResult] = []
+    out: "list[BenchUnitResult]" = []
     for sid, sim, status in flat:
         if sim < 0:
             mapped = _status_map.get(status)

@@ -3,8 +3,6 @@
 Report/read-model adapters only; no replay authorization semantics.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from typing import Any, cast
@@ -141,7 +139,6 @@ def finland_corrigendum_review_evidence_surface(
             ),
         },
     ).to_dict()
-
 
 def finland_corrigendum_provenance_evidence_surface(
     payload: Mapping[str, Any],

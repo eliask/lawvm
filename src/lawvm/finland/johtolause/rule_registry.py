@@ -25,12 +25,10 @@ Rule categories:
     text_amend   — textual amendment patterns (sanan X tilalle Y)
 """
 
-from __future__ import annotations
 from typing import Literal
 from typing import override
 
 from dataclasses import dataclass, field, replace
-
 
 # ---------------------------------------------------------------------------
 # Register tier — best-practice drafting classification (DATA, not logic)

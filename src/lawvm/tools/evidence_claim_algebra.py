@@ -7,8 +7,6 @@ the resolver here assembles them into a ResolvedSectionClaims per section.
 The typed path MUST produce bit-identical output to the legacy
 _build_section_claims() path via to_legacy_row().
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, TYPE_CHECKING
@@ -18,7 +16,6 @@ if TYPE_CHECKING:
     from lawvm.core.section_evidence_context import SectionEvidenceContext
 
 type SupportPayload = Mapping[str, Any]
-
 
 # ---------------------------------------------------------------------------
 # Proof tier hierarchy
@@ -170,7 +167,7 @@ class RuleSpec:
     rule_id: str
     phase: RulePhase
     order: int
-    emit: Callable[[SectionEvidenceContext], tuple[Any, ...]]
+    emit: "Callable[[SectionEvidenceContext], tuple[Any, ...]]"
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +184,7 @@ class SuppressedCandidate:
 
 @dataclass(frozen=True)
 class ResolvedSectionClaims:
-    ctx: SectionEvidenceContext
+    ctx: "SectionEvidenceContext"
     selected: SelectableCandidate | None
     candidates: tuple[SelectableCandidate, ...]
     defeated_candidates: tuple[SelectableCandidate, ...]
@@ -246,7 +243,7 @@ class ResolvedSectionClaims:
 # ---------------------------------------------------------------------------
 
 def _emit_all(
-    ctx: SectionEvidenceContext,
+    ctx: "SectionEvidenceContext",
     rules: tuple[RuleSpec, ...],
 ) -> list[tuple[int, Any]]:
     """Run all rules and collect (order, item) pairs."""
@@ -258,7 +255,7 @@ def _emit_all(
 
 
 def _emit_first(
-    ctx: SectionEvidenceContext,
+    ctx: "SectionEvidenceContext",
     rules: tuple[RuleSpec, ...],
 ) -> tuple[int, Any] | None:
     """Run rules in order, return the first emitted item or None."""
@@ -274,7 +271,7 @@ def _emit_first(
 # ---------------------------------------------------------------------------
 
 def _finalize(
-    ctx: SectionEvidenceContext,
+    ctx: "SectionEvidenceContext",
     selectable: list[tuple[int, SelectableCandidate]],
     suppressed: list[SuppressedCandidate],
     applied_defeaters: list[Defeater],
@@ -311,7 +308,7 @@ def _finalize(
 
 
 def resolve(
-    ctx: SectionEvidenceContext,
+    ctx: "SectionEvidenceContext",
     *,
     preemptive_positive_rules: tuple[RuleSpec, ...],
     primary_positive_rules: tuple[RuleSpec, ...],

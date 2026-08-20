@@ -12,8 +12,6 @@ owner.  It does not call the selector or replay, parse source text, derive an
 identity from labels/position/text, or grant an execution permit.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -22,7 +20,6 @@ from typing import ClassVar, Final
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 UK_SECOND_FRONTEND_QUALIFICATION_SCHEMA: Final[str] = (
     "lawvm.uk_legislation.second_frontend_qualification.internal.v0"

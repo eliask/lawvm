@@ -7,8 +7,6 @@ live legal target.  A failed or ambiguous recognition is deliberately typed;
 there is no ordinal or text-similarity fallback.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
@@ -23,7 +21,6 @@ from lawvm.finland.source_coordinate_lexer import (
     lex_finlex_source_coordinates,
 )
 from lawvm.finland.source_language import TargetVersionLanguage
-
 
 SWEDISH_SOURCE_REFERENCE_RULE_ID = "fi.sv.source_reference.recognizer.v1"
 SWEDISH_SOURCE_REFERENCE_LANGUAGE_SCOPE_RULE_ID = (

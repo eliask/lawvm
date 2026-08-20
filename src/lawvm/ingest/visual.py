@@ -20,8 +20,6 @@ height (the same convention as ``page_elements._rasterize_region``). Both libs
 are optional deps: their absence is a TYPED raise (``RegionRenderFailure``),
 never a silent empty.
 """
-from __future__ import annotations
-
 import hashlib
 import importlib
 import io
@@ -63,7 +61,6 @@ _SEGMENT_ANALYSIS_SCALE = 2.0
 # pdfium interaction (open → use → close), not just a single call, because the
 # ``PdfDocument`` handle and its pages/textpages share the same C state.
 PDFIUM_LOCK = threading.RLock()
-
 
 class RegionRenderFailure(Exception):
     """A render / crop / missing-backend failure (typed, never a silent empty)."""

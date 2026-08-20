@@ -32,8 +32,6 @@ editorially-folded row is corroboration, not a divergence.
 Run:  uv run python -m lawvm.tools.spec_ledger -j se 1999:280
       uv run python -m lawvm.tools.spec_ledger -j se --corpus-bench --json ledger.json
 """
-from __future__ import annotations
-
 from collections import defaultdict
 from typing import Any
 from collections.abc import Iterator, Mapping
@@ -68,7 +66,6 @@ _SE_FAMILY_DISPOSITION: dict[str, WitnessDisposition] = {
     "replay_bug": "lawvm_wrong",
     "unknown": "unknown",
 }
-
 
 def _load_se_rule_specs() -> dict[str, str]:
     """Believed-spec catalog authored by a sibling agent; {} if absent."""

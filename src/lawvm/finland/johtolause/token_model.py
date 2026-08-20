@@ -40,8 +40,6 @@ Grammatical cases in the current peg3 lexicon:
     (empty string when case is not applicable)
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from types import MappingProxyType as _MappingProxyType
 from typing import Any
@@ -52,7 +50,6 @@ from lawvm.finland.source_verb import SourceVerb
 # Singleton empty mapping used as default for Annotation.detail to avoid
 # mutable default argument pitfalls.
 _EMPTY_DETAIL: Mapping[str, Any] = _MappingProxyType({})
-
 
 # ---------------------------------------------------------------------------
 # TokenTape -- immutable lexical fact surface

@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools import explain
-
 
 def test_find_divergence_snippet_uses_linear_path_for_large_text(
     monkeypatch: pytest.MonkeyPatch,

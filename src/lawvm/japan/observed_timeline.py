@@ -1,7 +1,5 @@
 """Observed e-Gov checkpoint sequence and point-in-time selection."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 import hashlib
@@ -18,7 +16,6 @@ from lawvm.japan.models import (
     revision_xml_locator,
 )
 from lawvm.japan.observed_lowering import lower_japanese_law_document
-
 
 class ObservedArchive(Protocol):
     def get(self, locator: str) -> bytes | None: ...

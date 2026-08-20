@@ -6,8 +6,6 @@ sits alongside the chapters at the product surface must NOT be flagged as a
 mixed_hierarchy self-consistency signal, while a genuine replay INSERT-hoist
 (label absent from the base final-provisions block) must stay flagged.
 """
-from __future__ import annotations
-
 from lawvm.core.invariant_profiles import (
     structural_product_hierarchical_profile,
 )
@@ -20,7 +18,6 @@ from lawvm.finland.tree_invariant_allowances import (
 )
 
 _PROFILE = structural_product_hierarchical_profile("replay_fold_tree")
-
 
 def _section(label: str, text: str = "x") -> IRNode:
     return IRNode(

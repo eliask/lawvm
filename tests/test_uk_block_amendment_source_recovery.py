@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 
 from farchive import Farchive
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.source_context import (
     evict_source_root_caches,
 )
 from lawvm.uk_legislation.uk_grafter import _LEG_NS
-
 
 def _effect(
     *,

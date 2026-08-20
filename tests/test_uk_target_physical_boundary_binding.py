@@ -1,7 +1,5 @@
 """Production-path tests for UK physical target-boundary accounting."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 
@@ -25,7 +23,6 @@ from lawvm.uk_legislation.provenance_notes import (
     NOTE_TABLE_CELL_SELECTOR,
     NOTE_TABLE_ROW_INSERT_SELECTOR,
 )
-
 
 _BOUNDARY_KIND = "uk_replay_mutation_boundary_per_op_violation_observed"
 _BINDING_KIND = "uk_replay_target_physical_path_bound"

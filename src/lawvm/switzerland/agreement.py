@@ -1,13 +1,10 @@
 """Observed-checkpoint versus replayed-state comparison for Swiss expressions."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.substrate.roots import leaf_hash
 from lawvm.switzerland.dry_run import CHExpressionState
-
 
 class CHAgreementRelation(StrEnum):
     EXACT = "exact"

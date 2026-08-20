@@ -19,8 +19,6 @@ identity (the production ``SurfaceModality`` key), robust to the construction
 ``kind`` enrichment and the actor/object surface the two sides represent
 differently.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import SurfaceGraphSubject
 from lawvm.finland.legal_surface.modal_projection import (
     FOREST_OWNED_DENSE_LENS,
@@ -43,7 +41,6 @@ _SUBJECT = SurfaceGraphSubject(
     source_bundle_hash="",
     language="fi",
 )
-
 
 def _forest_for(body: str, statute_id: str):
     return assemble_source_syntax_graph(

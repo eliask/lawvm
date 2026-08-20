@@ -13,8 +13,6 @@ to an ``adjudications_out`` list). The "new path" is the production
 ``order_ops(ops, se_ordering_profile())`` the grafter now uses. Equality of the
 two on representative op sets is the cutover proof.
 """
-from __future__ import annotations
-
 from lawvm.core.cross_act_same_moment import (
     detect_cross_act_same_moment_conflicts,
 )
@@ -31,7 +29,6 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.sweden.grafter import apply_se_ops, order_ops, se_ordering_profile
 
 SE_SAME_MOMENT_KIND = "se_same_moment_cross_act_incompatible_payload_ambiguous"
-
 
 # ── op / statute builders (mirror the SE production op shape) ────────────────
 

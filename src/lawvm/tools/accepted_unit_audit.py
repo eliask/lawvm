@@ -32,8 +32,6 @@ The exact one-sided Clopper–Pearson upper bound is REUSED from
 :func:`lawvm.tools.fi_appendix_vision_eval.clopper_pearson_upper` (the stdlib Beta-quantile
 solver already in the tree) — not reinvented.
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from enum import StrEnum
@@ -60,7 +58,6 @@ __all__ = [
     "compute_stratum_bounds",
     "aggregate_bound",
 ]
-
 
 # --------------------------------------------------------------------------- #
 # Closed, typed stratum vocabulary.                                            #

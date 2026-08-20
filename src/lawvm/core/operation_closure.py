@@ -13,8 +13,6 @@ to proceed to an existing replay owner.  It is not a portable execution
 permit.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Literal
@@ -25,7 +23,6 @@ from lawvm.core.operation_calculus import (
     project_operation_identity,
 )
 from lawvm.core.semantic_types import FacetKind, StructuralAction
-
 
 class OperationFamily(StrEnum):
     """Closed family labels used by the closure checker.

@@ -38,8 +38,6 @@ surface (diff logic over the committed baseline, round-trip, closure-table shape
 is corpus-free.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -81,7 +79,6 @@ requires_eu_corpus = pytest.mark.skipif(
     not eu_anchor_corpus_available(),
     reason="EU Cellar Farchive absent; EU #204 anchor corpus cannot be scored",
 )
-
 
 # ---------------------------------------------------------------------------
 # Frozen corpus membership + committed baseline (corpus-free)

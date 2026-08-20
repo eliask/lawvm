@@ -9,8 +9,6 @@ API tier
 Finland-local parsing/lowering surface. Use this for johto/meta-clause
 extraction and lowering; do not treat it as shared core authority.
 """
-from __future__ import annotations
-
 import datetime as dt
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -52,7 +50,6 @@ COMMENCEMENT_SHAPE_NO_EFFECT_RULE_ID = "PARSE.COMMENCEMENT_SHAPE_NO_EFFECT"
 TARGET_STATE_COMMENCEMENT_EXCLUDED_RULE_ID = (
     "PARSE.TARGET_STATE_COMMENCEMENT_EXCLUDED"
 )
-
 
 @dataclass(frozen=True)
 class UnsupportedMetaClause:

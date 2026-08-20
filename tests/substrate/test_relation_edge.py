@@ -13,8 +13,6 @@ Covers three things:
    cross-work resolution profile still checks VALID.
 """
 
-from __future__ import annotations
-
 import copy
 from collections.abc import Mapping
 from pathlib import Path
@@ -55,7 +53,6 @@ from lawvm.substrate.model_code_derivation import Provision, derive_model_code_e
 from lawvm.substrate.roots import leaf_hash, set_root
 
 CV = "fi:corpus:2026-06-22"
-
 
 def _checked_result() -> tuple[DeltaVerificationAssessment, DerivationEvidenceRelation]:
     baseline = Provision(address="1.1", header="## 1.1", body="same")

@@ -36,8 +36,6 @@ Ratchet C (filter conservation) is NOT a count scan — a count cannot express t
 contract — so it is enforced directly as a structural contract test in
 ``tests/test_filter_conservation_ratchet.py``.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -48,7 +46,6 @@ from pathlib import Path
 from typing import Any
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[1]
-
 
 def _rel_posix(path: Path, repo_root: Path) -> str:
     try:

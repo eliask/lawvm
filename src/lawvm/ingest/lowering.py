@@ -7,8 +7,6 @@ FI-specific idiom classification. The mapping is deliberately simple and
 structural; sophisticated heading/paragraph recognition belongs in elaboration
 or a dedicated classifier.
 """
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from lawvm.core.source_document.ir import (
@@ -18,7 +16,6 @@ from lawvm.core.source_document.ir import (
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode
-
 
 SOURCE_DOCUMENT_LOWERING_KIND_RULE_ID = "ingest.lowering.source_document_kind"
 
@@ -65,7 +62,7 @@ def source_document_to_ir_node(root: SourceDocumentNode) -> "IRNode":
         SourceDocumentNodeKind.BILL_TEXT: IRNodeKind.HCONTAINER,
     }
 
-    def _to_ir(n: SourceDocumentNode) -> IRNode:
+    def _to_ir(n: SourceDocumentNode) -> "IRNode":
         try:
             ir_kind = kind_map[n.kind]
         except KeyError as exc:

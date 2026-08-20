@@ -7,8 +7,6 @@ Covers:
   4. test_entailment_skips_corpus_check_when_parquet_unavailable (soft failure)
   5. test_number_year_to_year_number_conversion
 """
-from __future__ import annotations
-
 import hashlib
 from pathlib import Path
 
@@ -19,7 +17,6 @@ from lawvm.finland.claim_kinds.inline_statute_resolution import (
     _number_year_to_year_number,
     _validate_entailment,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

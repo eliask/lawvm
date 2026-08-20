@@ -1,6 +1,4 @@
 """Tests for parse witness coverage and rule catalog (rule_registry)."""
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -13,7 +11,6 @@ from lawvm.core.parse_witness import (
     parse_witness_to_dict,
 )
 from lawvm.finland.johtolause.rule_registry import ALL_RULES, all_rule_ids, get_rule
-
 
 class TestRuleCatalogInventory:
     """Test the rule catalog is well-formed."""

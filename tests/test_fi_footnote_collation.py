@@ -15,8 +15,6 @@ Covers the SDOC-08 contract scoped-collation algorithm:
 Operating contract: AGENTS.md §2.9 (synthetic + corpus test per
 meaningful change).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode
@@ -25,7 +23,6 @@ from lawvm.finland.footnote_collation import (
     FootnoteLinkage,
     collate_footnotes_by_scope,
 )
-
 
 # ---------------------------------------------------------------------------
 # Tree builders

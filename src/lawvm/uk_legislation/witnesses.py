@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource, StructuralAction
-
 
 @dataclass(frozen=True)
 class UKApplicabilityWitness:

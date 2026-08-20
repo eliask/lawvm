@@ -6,8 +6,6 @@ vires, extent/application, revocation/lapse, correction-slip, and structure
 surfaces without changing replay.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections import Counter
 import json
@@ -20,7 +18,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = REPO_ROOT / "data" / "uk_legislation.farchive"
 LEG_BASE = "https://www.legislation.gov.uk"
 SI_CLASSES = ("uksi", "ssi", "wsi", "nisr", "ukci", "ukmo")
-
 
 def statute_ids_from_archive(db_path: Path, *, classes: list[str] | None = None) -> list[str]:
     from farchive import Farchive

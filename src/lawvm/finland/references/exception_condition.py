@@ -56,8 +56,6 @@ Closed-list discipline (mirrors ``vague.py`` §1.11 / ``actor_modal.py``):
   - One alternation pattern is compiled at module scope over the fixed phrase
     set; the caller may do a cheap substring pre-guard before invoking.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from typing import Literal
@@ -149,7 +147,6 @@ _WC = r"[\wäöåÄÖÅ]"
 _MAX_SCOPE_HINT = 200
 
 _RULE_ID = "fi.surface.exception_condition.v1"
-
 
 def _build_re(markers: tuple[str, ...]) -> re.Pattern[str]:
     """Compile a longest-first, word-bounded alternation over ``markers``."""

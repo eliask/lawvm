@@ -3,8 +3,6 @@
 Pure string functions — no corpus access, no side effects.
 Extracted from grafter.py (Phase H, lines 1799--1973).
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 
@@ -47,7 +45,6 @@ _LEGACY_GENITIVE_BY_HEAD: dict[str, str] = {
     "asetus": "asetuksen",
     "päätös": "päätöksen",
 }
-
 
 FI_EXPRESSION_PAIR_CITATION_RULE_ID = "fi.expression_pair.citation_witness.v1"
 

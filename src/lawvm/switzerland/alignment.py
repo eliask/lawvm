@@ -5,8 +5,6 @@ it does not authorize replay.  A clean group requires exact subject alignment;
 blocked members and unaligned source units remain in the account.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
@@ -22,7 +20,6 @@ from lawvm.switzerland.amendment_surface import (
     CHLanguageSurfaceAccount,
 )
 from lawvm.switzerland.sources import CHLanguage, CH_SUPPORTED_LANGUAGES
-
 
 class CHAlignmentRelation(StrEnum):
     EXACT = "exact"

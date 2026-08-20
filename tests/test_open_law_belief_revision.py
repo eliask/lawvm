@@ -10,8 +10,6 @@ finding, the exact thing a self-attesting compiled lane cannot catch about
 itself.
 """
 
-from __future__ import annotations
-
 from argparse import Namespace
 import json
 import os
@@ -27,7 +25,6 @@ from lawvm.open_law.belief_revision import (
 )
 from lawvm.open_law.local_git import make_maryland_repos
 from lawvm.tools.open_law import _print_belief_revision
-
 
 # Real Maryland Open Law clones are supplied via environment variables so no
 # developer-local path is baked into a tracked file (release-hygiene gate). The

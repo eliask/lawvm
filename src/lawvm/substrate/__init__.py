@@ -34,8 +34,6 @@ Phase-3 layers built on those primitives:
   checker that composes the L3 fold without granting mutation authority.
 """
 
-from __future__ import annotations
-
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError,
     JsonValue,

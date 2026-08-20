@@ -10,8 +10,6 @@ Lanes covered:
 - frontend fallback heuristic op mint (witnessed mint)
 - effect-lowering unrecognized commencement shape (non-optional typed residual)
 """
-from __future__ import annotations
-
 import datetime as dt
 
 import lxml.etree as etree
@@ -50,7 +48,6 @@ from lawvm.finland.replay_products import (
     _drop_cited_version_item_ancestor_snapshots,
 )
 from lawvm.finland.statute import ReplayState
-
 
 # ---------------------------------------------------------------------------
 # Rank 1 — pure-kumotaan whole-section repeal injection mints a witnessed op

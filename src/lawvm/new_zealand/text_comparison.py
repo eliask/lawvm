@@ -10,8 +10,6 @@ shared core so there is a single source of truth; they keep their existing
 signatures and outputs.
 """
 
-from __future__ import annotations
-
 from lawvm.core.comparison_normalization import (
     normalize_inline_comparison_text,
     normalized_inline_contains,
@@ -23,7 +21,6 @@ __all__ = [
     "normalized_nz_inline_occurrence_count",
     "normalized_nz_inline_contains",
 ]
-
 
 def normalize_nz_inline_comparison_text(text: str) -> str:
     return normalize_inline_comparison_text(text)

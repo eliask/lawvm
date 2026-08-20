@@ -6,8 +6,6 @@ jurisdiction dispatch (structured-jurisdiction guard).  None of these touch the
 corpus or any parser hot path.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -24,7 +22,6 @@ from lawvm.tools.parse_bench import (
     _AMENDMENT_VERB_PREFIXES,
     _parse_bench_worker_context,
 )
-
 
 def test_parse_bench_uses_runnable_posix_worker_context() -> None:
     """The bounded parse pool avoids forkserver socket setup when possible."""

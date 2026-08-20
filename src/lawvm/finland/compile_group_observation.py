@@ -7,23 +7,23 @@ identity, or an execution decision.  A later source-effect owner may consume
 these terminals, but this observer cannot authorize replay.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
-import re
 from typing import Protocol
 from collections.abc import Iterable
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.phase_result import Finding
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.target_scope import TargetUnitKind
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType
 
-
-_GROUP_LABEL_NON_WORD_RE = re.compile(r"[^\d\w]")
+_GROUP_LABEL_NON_WORD_RE = compile_classifier_regex(
+    r"[^\d\w]",
+    classifier_id="fi.compile_group_observation.group_label_non_word_re",
+)
 
 
 class FinlandCompileGroupObservationProfile(StrEnum):

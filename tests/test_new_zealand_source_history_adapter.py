@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -27,7 +25,6 @@ from lawvm.substrate.source_history import (
     SourceCurrentnessStatus,
     SourceCorrectionEvent,
 )
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _ARCHIVE = _ROOT / "data" / "nz_legislation.farchive"

@@ -35,8 +35,6 @@ DISCIPLINE
   * SELF-EVIDENCING payload. Each edge carries the two node kinds and the overlap
     span offsets so a reader sees WHY the edge exists.
 """
-from __future__ import annotations
-
 from collections.abc import Mapping
 
 from lawvm.core.legal_surface_graph import (
@@ -85,7 +83,6 @@ RULE_FRAME_REFERENCE = "fi.frame_reference_colocation.frame_contains_reference"
 
 PASS_ID_TEMPORAL = "fi.frame_temporal_colocation.v0"
 RULE_FRAME_TEMPORAL = "fi.frame_temporal_colocation.frame_qualified_by_temporal"
-
 
 def _span_gap(frame: SourceSpanRef, child: SourceSpanRef) -> int | None:
     """Character gap between a frame span and a child span in the SAME unit.

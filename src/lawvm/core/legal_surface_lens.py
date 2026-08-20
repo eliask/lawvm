@@ -17,8 +17,6 @@ Substrate rule (§D4):
 ``SourceSurfaceUnit`` (Phase 7). v0 lenses may tokenize internally from
 ``raw_text``; the substrate shape does not change when they migrate.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 from collections.abc import Mapping
@@ -31,7 +29,6 @@ from lawvm.core.legal_surface_graph import (
     SurfaceGraphSubject,
 )
 from lawvm.core.projection_rows import require_string_key_mapping
-
 
 SOURCE_SURFACE_UNIT_METADATA_RULE_ID = "legal_surface_lens.source_unit_metadata_mapping"
 SURFACE_ANALYSIS_CONTEXT_OPTIONS_RULE_ID = "legal_surface_lens.analysis_options_mapping"

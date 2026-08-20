@@ -1,6 +1,4 @@
 """Tests for ParserFacade and curated shadow gate."""
-from __future__ import annotations
-
 from lawvm.finland.parser_facade import (
     GrammarDeclineEvidence,
     ParserFacade,
@@ -11,7 +9,6 @@ from lawvm.finland.parser_facade import (
 )
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
-
 
 def test_parser_facade_surface_lane_matches_authority() -> None:
     text = "Muutetaan lain 5 §:n 1 momentti seuraavasti:"

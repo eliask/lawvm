@@ -6,8 +6,6 @@ directly. The end-to-end projector is exercised against a known statute
 (ukpga/1961/33) when the UK Farchive is reachable, and skipped otherwise so the
 suite stays runnable in a bare worktree.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -24,7 +22,6 @@ _ROW_KEYS = {
     "target_scope",
     "reason",
 }
-
 
 # ---------------------------------------------------------------------------
 # Adjudication-kind -> signal-type classification

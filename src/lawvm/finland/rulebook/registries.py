@@ -1,12 +1,9 @@
 """Governed guard and emit registries for the Finland rulebook scaffold."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 from collections.abc import Callable, Mapping
-
 
 class GuardId(StrEnum):
     MARKER_ATTACHES_TO_IMMEDIATE_CLUSTER = "marker_attaches_to_immediate_cluster"

@@ -45,8 +45,6 @@ perturbs the materialized IR, the adjudications, the counts, or the receipt
 contract breaks this gate loudly — the grounding-neutral byte-identity contract
 (AGENTS.md §0).
 """
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -59,7 +57,6 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.eu.pipeline import apply_eu_ops, apply_eu_ops_conserved
-
 
 # ── op + statute builders (mirror the EU production op shape) ─────────────────
 

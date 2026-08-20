@@ -7,8 +7,6 @@ account root.  The account is evidence only; ``complete`` is derived from the
 generation certificate and parse outcomes and never grants replay authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import hashlib
 import json
@@ -32,7 +30,6 @@ from lawvm.uk_legislation.effects import (
     _deduplicate_effect_records,
     parse_effects_from_bytes,
 )
-
 
 UK_EFFECT_ACCOUNT_RULE_ID = "uk_effect_feed_account.immutable_head_v1"
 UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID = (

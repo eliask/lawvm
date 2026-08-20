@@ -34,8 +34,6 @@ the *accounting record* for one source effect — what disposition it received.
 unaccounted (untyped), and no op may be unwarranted (phantom).
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -43,7 +41,6 @@ from enum import StrEnum
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.frozen_values import freeze_mapping
-
 
 class EffectDisposition(StrEnum):
     """The disposition a single source effect received during replay.

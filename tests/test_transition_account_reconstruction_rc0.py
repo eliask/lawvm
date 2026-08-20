@@ -1,7 +1,5 @@
 """Hostile pins for the private, non-authorizing RC0 reconstruction algebra."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import replace
 from typing import cast
@@ -22,7 +20,6 @@ from lawvm.core.promotion_chain_carriers.transition_account_reconstruction impor
     TransitionAccountReconstructionStatusRC0,
     compare_transition_account_reconstruction_rc0,
 )
-
 
 def _hash(value: str) -> str:
     return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()

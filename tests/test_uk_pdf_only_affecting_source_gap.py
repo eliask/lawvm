@@ -15,8 +15,6 @@ build) into the lowering gate, so the PDF-only case emits the distinct typed pat
 ``uk_effect_pdf_only_affecting_source_missing_payload_rejected`` naming the missing
 input, while every real-body case is byte-identical (the flag is False).
 """
-from __future__ import annotations
-
 from typing import Any, Optional
 
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
@@ -32,7 +30,6 @@ _PDF_ONLY_STUB = (
     b'</ukm:Metadata>'
     b'</Legislation>'
 )
-
 
 class _Archive:
     def __init__(self, mapping: dict[str, bytes]) -> None:

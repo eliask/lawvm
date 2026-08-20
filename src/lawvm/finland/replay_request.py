@@ -1,7 +1,5 @@
 """Typed request/sink boundary for Finland single-statute replay."""
 
-from __future__ import annotations
-
 import contextlib
 import io
 from collections.abc import MutableMapping
@@ -78,7 +76,6 @@ from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.expression_lane import FinlandExpressionLane
 from lawvm.finland.replay_metadata import FiReplayMetadataSink
 
-
 @dataclass(frozen=True, slots=True)
 class FiPilotReplayEvidenceInputs:
     """Caller-owned inputs for the temporary FI production-entrypoint proof.
@@ -149,7 +146,7 @@ class ReplayXmlSinks:
     compiled_ops_out: list[dict[str, object]] | None = None
     replay_meta_out: MutableMapping[str, object] | FiReplayMetadataSink | None = None
     lo_ops_out: list[LegalOperation] | None = None
-    failed_ops_out: list[FailedOp] | None = None
+    failed_ops_out: "list[FailedOp] | None" = None
     temporal_events_out: list[Any] | None = None
     source_pathologies_out: list[SourcePathology] | None = None
     mutation_events_out: list[Any] | None = None
@@ -227,7 +224,7 @@ class ResolvedReplayXmlCall:
     compiled_ops_out: list[dict[str, object]] | None
     replay_meta_out: FiReplayMetadataSink | None
     lo_ops_out: list[LegalOperation] | None
-    failed_ops_out: list[FailedOp] | None
+    failed_ops_out: "list[FailedOp] | None"
     temporal_events_out: list[Any] | None
     source_pathologies_out: list[SourcePathology] | None
     mutation_events_out: list[Any] | None

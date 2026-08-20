@@ -15,8 +15,6 @@ category set is the shared closed vocabulary; the actual segmentation is done by
 a jurisdiction tokenizer (e.g. ``lawvm.finland.legal_surface.tokenize``) that
 emits these types.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Mapping
 
@@ -33,7 +31,6 @@ TOKEN_CATEGORIES: frozenset[str] = frozenset(
         "whitespace",  # a run of whitespace characters
     }
 )
-
 
 @dataclass(frozen=True, slots=True)
 class Token:

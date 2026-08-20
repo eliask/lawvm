@@ -7,8 +7,6 @@ repacked in bounded batches; a WAL checkpoint follows every batch so a large
 PDF lane cannot create an unbounded SQLite WAL.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import time
@@ -17,7 +15,6 @@ from pathlib import Path
 from farchive import CompressionPolicy, Farchive
 
 from lawvm.poland.storage import PLStorageClass
-
 
 DEFAULT_ARCHIVE = Path("data/poland.farchive")
 DEFAULT_CLASSES = (

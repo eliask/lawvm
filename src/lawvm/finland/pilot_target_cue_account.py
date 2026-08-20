@@ -13,8 +13,6 @@ the canonical lexer emits original-coordinate traces, replace this adapter and
 retain only its fixture and full-path regressions.
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections import Counter
 from dataclasses import dataclass, field
@@ -51,7 +49,6 @@ FI_PILOT_HUMAN_ATTESTATION_MISSING = (
 FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED = (
     "fi_candidate_population_completeness_unproved"
 )
-
 
 class FiPilotCueAccountError(ValueError):
     """The pinned cue account is malformed or internally inconsistent."""

@@ -15,8 +15,6 @@ Usage:
     lawvm timeline 2009/953 --as-of 2015-06-01
     lawvm timeline 2009/953 --export timelines.json
 """
-from __future__ import annotations
-
 import asyncio
 import json
 import sys
@@ -24,7 +22,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalAddress
-
 
 def main(args) -> None:
     asyncio.run(_main(args))
@@ -75,7 +72,7 @@ def _addr_str(path: tuple[tuple[str, str], ...]) -> str:
     return "/".join(f"{k}:{v}" for k, v in path)
 
 
-def _parse_addr(addr_str: str) -> "LegalAddress" | None:
+def _parse_addr(addr_str: str) -> "LegalAddress | None":
     from lawvm.core.ir import LegalAddress
     pairs: list[tuple[str, str]] = []
     for part in addr_str.split("/"):

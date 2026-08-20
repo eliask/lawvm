@@ -6,8 +6,6 @@ the Riigi Teataja archive or `replay_ee_to_pit`. This exercises strong-vs-triage
 tiering, evidence-snippet shape, ranking, determinism, and the invariant that an
 unadjudicated divergence is never placed in the strong tier.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Optional, cast
 
@@ -22,7 +20,6 @@ from lawvm.estonia.consolidation_error_candidates import (
 )
 from lawvm.estonia.residual_inventory import EEResidualBucket, EEResidualRecord
 from lawvm.estonia.residual_reporting import EEResidualSummary
-
 
 # ---------------------------------------------------------------------------
 # Lightweight fakes (no archive, no replay)

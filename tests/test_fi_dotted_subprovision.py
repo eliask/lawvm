@@ -1,7 +1,5 @@
 """Dotted Finnish sub-provision parsing, proof, and replay regressions."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lxml import etree
@@ -28,7 +26,6 @@ from lawvm.finland.statute import ReplayState
 from lawvm.finland.source_model import AmendmentSourceModel
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 def _dotted_source_ir(*, include_target: bool = True) -> IRNode:
     subparagraphs = (

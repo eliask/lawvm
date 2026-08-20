@@ -7,8 +7,6 @@ plural stem builder handles; an unsupported (case, number) pair is returned as a
 ``certainty="unsupported"`` form rather than a silent guess.
 """
 
-from __future__ import annotations
-
 from .api import (
     REFERENCE_V1_PL,
     REFERENCE_V1_SG,
@@ -24,7 +22,6 @@ from .stems import build_stems
 _PROFILES = {
     "reference_v1": (REFERENCE_V1_SG, REFERENCE_V1_PL),
 }
-
 
 def generate_forms(
     entry: MorphEntry,

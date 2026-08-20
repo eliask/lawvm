@@ -54,8 +54,6 @@ Analysis/view surface. Imports from ``core/apply_seam`` read-only; does not
 import ``finland/`` or any frontend module (the AST scan reads source text).
 """
 
-from __future__ import annotations
-
 import ast
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -119,7 +117,6 @@ INVARIANT_LABEL: dict[str, str] = {
     "write_receipt": "per-op WriteReceipt emission",
     "same_moment_detector": "shared cross-act same-moment detector",
 }
-
 
 # ── Source locations (read-only; for the AST scan) ────────────────────────────
 

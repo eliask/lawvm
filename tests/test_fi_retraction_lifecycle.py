@@ -17,8 +17,6 @@ variants). They were deleted rather than ported to avoid duplicating the v3
 suite. The build_id/affected_builds/invalidated_PIT_intervals taint-report
 data shape they asserted no longer exists in the GraphStore taint model.
 """
-from __future__ import annotations
-
 import hashlib
 import importlib
 import json
@@ -46,7 +44,6 @@ from lawvm.core.manual_claims.primitive import (
     ValidatorStatus,
 )
 from lawvm.core.manual_claims.storage import ClaimStore
-
 
 def _make_producer() -> Producer:
     return Producer(

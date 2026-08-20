@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from types import SimpleNamespace
 from typing import Any, cast
@@ -10,7 +8,6 @@ from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, Structu
 from lawvm.core.semantic_types import TextPatchKindEnum
 from lawvm.tools.capture import build_capture
 from lawvm.tools.capture_models import CaptureAmendmentView, CapturePayload, CaptureReplayMetaView, CaptureSourcePathologyView
-
 
 def test_capture_source_pathology_view_freezes_detail_recursively() -> None:
     detail: dict[str, Any] = {"nested": {"paths": ["section:1"]}}

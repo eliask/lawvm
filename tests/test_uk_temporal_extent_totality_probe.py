@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -20,7 +18,6 @@ from lawvm.uk_legislation.effect_temporal import (
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
-
 
 def _effect(effect_id: str = "key-test", **kwargs: object) -> UKEffectRecord:
     values: dict[str, object] = {

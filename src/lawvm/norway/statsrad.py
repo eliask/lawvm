@@ -7,8 +7,6 @@ Artifacts are stored in the Norway Farchive under both:
 - the real regjeringen.no URL
 - canonical `no://statsrad/...` locators
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import datetime, UTC
 import json
@@ -71,7 +69,6 @@ _MONTHS = {
     "november": "11",
     "desember": "12",
 }
-
 
 class _ArchiveLike(Protocol):
     def store(

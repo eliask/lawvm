@@ -6,8 +6,6 @@ copy first on PYTHONPATH. No mutation result can authorize replay or change a
 repository baseline. The two downstream matrix rows remain manual frontiers.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -20,7 +18,6 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 KERNEL = Path("src/lawvm/finland/he_independent_lowering.py")

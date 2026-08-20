@@ -17,8 +17,6 @@ Mirrors ``tests/test_fi_recovery_kind_enum.py`` (precedent):
   is unreachable from production is false confidence).
 """
 
-from __future__ import annotations
-
 import ast
 import re
 from pathlib import Path
@@ -49,7 +47,6 @@ _VOCAB_DIRS = (
     "src/lawvm/open_law",
     "src/lawvm/tools",
 )
-
 
 def _vocab_files() -> list[Path]:
     """Yield every ``.py`` file under one of the vocabulary directories.

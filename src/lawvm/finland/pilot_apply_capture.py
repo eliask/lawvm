@@ -10,8 +10,6 @@ maintained generic fold-output seam has another real consumer; delete it when
 the real promotion runner owns detached executable inputs.
 """
 
-from __future__ import annotations
-
 import json
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -36,7 +34,6 @@ from lawvm.finland.ops import ResolvedOp, SectionPathResolution
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
-
 
 class FiPilotSectionApplyCaptureRejectionCode(StrEnum):
     """Closed reasons why the exact pilot apply evidence could not be captured."""

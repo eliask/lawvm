@@ -3,12 +3,9 @@
 ``_consolidate_kumottu_range`` merges contiguous ``lawvm_repeal_placeholder``
 shells.  It must not scan or write editorial ``on kumottu`` sentences.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.post_process import _consolidate_kumottu_range
-
 
 def _subsection_placeholder(label: str) -> IRNode:
     return IRNode(

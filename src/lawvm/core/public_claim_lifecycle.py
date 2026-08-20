@@ -13,8 +13,6 @@ Malformed transitions and broken references are retained as typed residuals
 instead of being collapsed into a generic ``valid``/``invalid`` top line.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -59,7 +57,6 @@ __all__ = [
     "register_lifecycle_event",
     "validate_lifecycle",
 ]
-
 
 _EVENT_DOMAIN: Final[str] = "public_claim_lifecycle_event"
 _STATUS_DOMAIN: Final[str] = "public_claim_lifecycle_status"

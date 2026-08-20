@@ -15,8 +15,6 @@ Usage:
     lawvm dump <statute_id> --address "section:12"       # filter to one provision
     lawvm dump <statute_id> --after extract --source 2017/794 --address "section:9a"
 """
-from __future__ import annotations
-
 import re
 import sys
 from typing import cast
@@ -41,7 +39,6 @@ from lawvm.finland.statute import ReplayState
 from lawvm.core.clause_ast import (
     ClauseAST, VerbGroup, ScopedBlock, RefAmend, TextAmend, LabelAmend, MetaClause,
 )
-
 
 # ---------------------------------------------------------------------------
 # ClauseAST formatter

@@ -30,8 +30,6 @@ Core owns the generic carriers only; jurisdiction seed rules live in frontend
 registries (``fi.frontend.expected_expression_registry``).
 """
 
-from __future__ import annotations
-
 import datetime as _dt
 from dataclasses import dataclass
 from enum import StrEnum
@@ -39,7 +37,6 @@ from typing import Protocol, runtime_checkable
 from collections.abc import Sequence
 
 from lawvm.core.expression_account import LanguageTag
-
 
 class ExpressionRole(StrEnum):
     """The five+ distinct expectations the packet distinguishes (§2.2)."""

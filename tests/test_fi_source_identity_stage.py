@@ -14,8 +14,6 @@ The fire-drill proves the witness DIGEST reaches the certificate
 i.e. the witness is no longer severed.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -36,7 +34,6 @@ _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus source-identity tests",
 )
-
 
 def _present_source_id(corpus: CorpusStore) -> str:
     ids = corpus.list_statute_ids()

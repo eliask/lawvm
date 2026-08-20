@@ -11,8 +11,6 @@ Two layers:
   a ``ReferenceExact`` on byte identity and escalates a whitespace-differing body to
   ``EQUIVALENCE_MASKING_RISK`` — never a false ReferenceExact.
 """
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -52,7 +50,6 @@ from lawvm.finland.he_independent_lowering import (
 from lawvm.tools.fi_he_ir_compare import operation_locus_key
 
 _SEC = "§"
-
 
 # --------------------------------------------------------------------------- #
 # Helpers.                                                                     #

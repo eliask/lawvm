@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import os
 from pathlib import Path
@@ -23,7 +21,6 @@ from lawvm.new_zealand.effect_candidates import (
     build_effect_candidate_preflight,
 )
 from lawvm.new_zealand.source_tree import parse_nz_source_document
-
 
 _WORK_ID = "act_public_2005_87"
 _BEFORE_VERSION = "act_public_2005_87_en_2017-04-19"

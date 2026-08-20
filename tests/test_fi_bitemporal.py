@@ -8,8 +8,6 @@ must distinguish:
   * a ref to a repealed provision          -> repealed_since finding
   * a target whose tree won't materialize  -> BrokenCheckUnavailable (NOT broken)
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Optional, cast
 
@@ -44,7 +42,6 @@ from lawvm.finland.references.broken_detection import (
     BrokenReferenceFinding,
     detect_broken,
 )
-
 
 # ---------------------------------------------------------------------------
 # Synthetic tree builders + injected adapters

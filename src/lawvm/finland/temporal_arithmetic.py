@@ -44,8 +44,6 @@ Duration forms outside the implemented year/month input domain stay typed
 residue (TEMPORAL.DURATION_ARITHMETIC_AUTHORITY_MISSING).
 """
 
-from __future__ import annotations
-
 import calendar
 import datetime as dt
 from dataclasses import dataclass
@@ -67,7 +65,6 @@ RULE_FI_DURATION_CORRESPONDING_DAY = "fi_duration_year_month_corresponding_day"
 # the elided year is the commencement year (doctrine brief, Class 1). Always
 # marked high_confidence_inference, never a grammar fact.
 RULE_FI_ELIDED_YEAR_END = "fi_elided_year_end_from_same_sentence_commencement_year"
-
 
 @dataclass(frozen=True)
 class TemporalArithmeticRule:

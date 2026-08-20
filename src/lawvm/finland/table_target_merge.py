@@ -7,8 +7,6 @@ projection is to rebuild a section payload from the live section and replace
 only the uniquely identified table-bearing direct child.
 """
 
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
@@ -24,7 +22,6 @@ _TABLE_MARKER_RE = compile_classifier_regex(r"\btaulukko\s+(?P<label>\d{1,4}+\s{
 _TABLE_TARGET_PAYLOAD_RULE = "ELAB.NUMBERED_TABLE_TARGET_MERGE"
 _DUPLICATE_TABLE_NOTE_BLOCK_RULE = "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED"
 _PAYLOAD_NORMALIZATION_RULE_ATTR = "lawvm_payload_normalization_rule"
-
 
 @dataclass(frozen=True, slots=True)
 class NumberedTableMergeResult:

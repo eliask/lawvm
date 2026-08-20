@@ -1,6 +1,4 @@
 """H3 — shared audit channel runner for corpus-wide Finland compiles."""
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -15,7 +13,6 @@ from lawvm.tools.corpus_io import (
     resolve_line_list_source,
 )
 from lawvm.tools.corpus_sweep import SweepResult, sweep_corpus_ordered
-
 
 class AuditChannel(StrEnum):
     ADJUDICATIONS = "adjudications"

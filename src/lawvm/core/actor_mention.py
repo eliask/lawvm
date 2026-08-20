@@ -18,14 +18,11 @@ This module has no Finland-specific imports. Finland extraction lives in
 ``lawvm.finland.actor_mention_extractor``.
 This module only holds the shared typed primitive and observation types.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 
 from lawvm.contracts import WireValue
-
 
 # ---------------------------------------------------------------------------
 # Enums

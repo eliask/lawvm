@@ -68,8 +68,6 @@ dense ``deontic_core`` substrate the ``candidate`` (no backing node) case is now
 rare. The construction edge set is still far smaller and more precise than the
 proximity mesh: it attaches each qualifier to its OWN sentence's core(s).
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from collections.abc import Mapping
@@ -219,7 +217,6 @@ FOREST_ASSEMBLY_FAILURE = "forest_assembly_failure"
 #: names no provision at all — the cross-sentence target is not in THIS graph, so
 #: the qualifier stays candidate (never resolved cross-statute / never invented).
 NO_INTERNAL_PROVISION_REF = "no_internal_provision_reference_for_backref"
-
 
 @dataclass(frozen=True)
 class UnattachedQualifier:

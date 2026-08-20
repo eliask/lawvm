@@ -1,6 +1,4 @@
 """Tests for the language-neutral replay-artifact invariant lint."""
-from __future__ import annotations
-
 import json
 import sqlite3
 from io import StringIO
@@ -21,7 +19,6 @@ from lawvm.tools.parallel_lint import (
     scan_pair,
 )
 from lawvm.tools.parallel_lint import _node_projection_text
-
 
 def _meta(conn: sqlite3.Connection, values: dict[str, object]) -> None:
     conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")

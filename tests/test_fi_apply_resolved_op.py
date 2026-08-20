@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import replace as dc_replace
 from typing import Any, cast
@@ -68,7 +66,6 @@ from lawvm.core.temporal import (
 )
 from lawvm.core.semantic_types import StructuralAction
 
-
 def _state() -> ReplayState:
     return ReplayState(IRNode(kind=IRNodeKind.BODY))
 
@@ -128,6 +125,27 @@ def _request(state: ReplayState, rop: ResolvedOp) -> ApplyResolvedOpRequest:
         amendment_id="12/2015",
         replay_mode="official_consolidation",
     )
+
+
+def test_apply_request_rejects_unbound_direct_resolved_op() -> None:
+    op = AmendmentOp(
+        op_id="direct-unbound",
+        op_type=OpType.REPLACE,
+        **fi_section_target("1"),
+    )
+    rop = ResolvedOp(
+        op=op,
+        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm="1",
+        target_unit_kind="section",
+        op_id=op.op_id,
+        _op_type_seed=OpType.REPLACE,
+    )
+
+    with pytest.raises(ValueError, match="FI_APPLY_REQUEST_TARGET_UNBOUND"):
+        _request(_state(), rop)
 
 
 def _empty_slot_assignment() -> SubsectionSlotAssignmentResult:

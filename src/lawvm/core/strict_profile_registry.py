@@ -27,8 +27,6 @@ module-scope call. Importing any ``lawvm.<frontend>.<submodule>`` triggers
 ``<frontend>/__init__.py`` evaluation and thus the registration; the core does
 not import any frontend package.
 """
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 from collections.abc import Callable
 
@@ -37,7 +35,6 @@ if TYPE_CHECKING:
     # TYPE_CHECKING only to avoid importing that module at registry-import time
     # (callers like ``compile_metadata_default`` already import it).
     from lawvm.core.compile_result import StrictProfile
-
 
 # Module-level jurisdiction → factory table. Populated by each frontend at
 # package import time via ``register_default_strict_profile``. Registering
@@ -80,7 +77,7 @@ def register_default_strict_profile(
 
 def get_default_strict_profile(
     jurisdiction: str,
-) -> "StrictProfile" | None:
+) -> "StrictProfile | None":
     """Return the canonical ``StrictProfile`` for *jurisdiction*, or ``None``.
 
     Looks up the registered factory and invokes it (per-call construction

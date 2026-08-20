@@ -15,8 +15,6 @@ Design rules
 * to_metadata_dict / from_metadata_dict round-trip exactly.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -30,7 +28,6 @@ if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
     from lawvm.core.evidence_policy import EvidencePolicyRegistry
     from lawvm.core.provenance_graph import ProvenanceGraph
-
 
 # ---------------------------------------------------------------------------
 # Canonical JSON helper (shared pattern with provenance_graph.py)

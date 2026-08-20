@@ -47,8 +47,6 @@ Stable JSON shape, schema ``lawvm.provenance.v1``::
       "notes": []
     }
 """
-from __future__ import annotations
-
 import datetime
 import json
 import sys
@@ -72,7 +70,6 @@ from lawvm.tools.hyperlinks import (
 
 _SCHEMA = "lawvm.provenance.v1"
 _DEFAULT_DATA_DIR = "data/fi/v1"
-
 
 def _today_iso() -> str:
     return datetime.date.today().isoformat()

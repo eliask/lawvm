@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -10,7 +8,6 @@ from lawvm.finland.corrigendum_records import (
     load_oracle_override_report,
 )
 from lawvm.semantic.projection import semantic_structure_from_oracle
-
 
 def test_fi_structural_projector_nests_lettered_roman_peer_tail() -> None:
     """A printed letter marker owns a contiguous flattened Roman tail."""

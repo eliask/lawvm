@@ -37,8 +37,6 @@ SE materializer or the seam that perturbs the materialized IR, the adjudications
 or the receipt shape breaks this gate loudly — the grounding-neutral contract
 (AGENTS.md §0).
 """
-from __future__ import annotations
-
 from lawvm.core.apply_seam import (
     AppliedOp,
     ApplyProfile,
@@ -63,7 +61,6 @@ from lawvm.sweden.grafter import (
     apply_se_ops_conserved,
     se_replay_write_receipts,
 )
-
 
 # ── op + statute builders (mirror the SE production op shape) ─────────────────
 

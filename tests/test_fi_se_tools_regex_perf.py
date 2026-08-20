@@ -18,12 +18,9 @@ Each fixture tests:
      backtracking on the old unbounded pattern returns False/empty AND
      completes in < 100 ms.
 """
-from __future__ import annotations
-
 import time
 
 _CEILING_MS = 100  # generous per-call ceiling (old code: >1 s on adversarial)
-
 
 # ---------------------------------------------------------------------------
 # Site #12 — FI citation_routing._looks_like_fi_meta_repeal

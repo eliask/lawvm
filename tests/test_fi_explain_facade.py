@@ -7,8 +7,6 @@ Run:
     uv run pytest tests/test_fi_explain_facade.py -v
 """
 
-from __future__ import annotations
-
 import io
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -33,7 +31,6 @@ from lawvm.tools.explain import (
     _source_pathology_diagnosis_for_blame,
     main as explain_main,
 )
-
 
 # ---------------------------------------------------------------------------
 # Minimal stub types to avoid importing heavy grafter internals

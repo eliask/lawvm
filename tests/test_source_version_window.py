@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -17,7 +15,6 @@ from lawvm.core.source_version_window import (
     source_version_change_window_diagnostic_detail,
     source_version_date_window_diagnostic_detail,
 )
-
 
 @dataclass(frozen=True)
 class _Witness:

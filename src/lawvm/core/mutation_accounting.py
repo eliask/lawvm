@@ -6,8 +6,6 @@ recorded tree touches are missing, unresolved, target-covered, allowance-
 covered, or outside declared mutation regions.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, replace
 from collections.abc import Iterable
@@ -87,7 +85,6 @@ APPLIED_MUTATION_OUTCOMES = frozenset(
 FAILED_MUTATION_OUTCOMES = frozenset({"failed"})
 FAILED_AFTER_WRITE_MUTATION_OUTCOMES = frozenset({"failed_after_write"})
 SKIPPED_MUTATION_OUTCOMES = frozenset({"skipped"})
-
 
 def mutation_event_outcome_family(outcome: str) -> str:
     """Classify frontend-specific mutation outcomes for shared accounting.

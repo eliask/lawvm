@@ -16,8 +16,6 @@ the checker proves only the exact fact-bearing candidate population admitted by
 ``selection_certification_rc``.
 """
 
-from __future__ import annotations
-
 from collections.abc import Hashable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -42,7 +40,6 @@ from lawvm.substrate.selection import (
     FiniteSelectionRow,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 class SelectionCandidateUniverseCheckCodeRC0(StrEnum):
     """Typed failures owned by the independent RC0 checker."""

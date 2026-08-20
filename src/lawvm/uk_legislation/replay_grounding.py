@@ -1,7 +1,5 @@
 """UK replay oracle EID grounding helpers."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import replace as dc_replace
 from typing import Any, NamedTuple
@@ -14,7 +12,6 @@ from lawvm.uk_legislation.canonicalize import uk_is_transparent_wrapper_kind, uk
 from lawvm.uk_legislation.grounding_classification import classify_suppression_mechanism
 from lawvm.uk_legislation.replay_text import _normalize_text_for_grounding
 from lawvm.uk_legislation.uk_grafter import _clean_num, _semantic_hash
-
 
 class _GroundingTextCandidate(NamedTuple):
     order: int

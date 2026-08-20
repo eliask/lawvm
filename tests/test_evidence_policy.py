@@ -6,8 +6,6 @@ Required by spec:
   test_negative_evidence_admissible_as_positive_attestation (kernel side — see test_evidence_kernel.py)
   test_no_arbitrary_python_in_policy
 """
-from __future__ import annotations
-
 import json
 from typing import Any, cast
 
@@ -30,7 +28,6 @@ from lawvm.core.evidence_policy import (
     registry_to_dict,
 )
 from lawvm.core.provenance_graph import Producer, ProvenanceAttestation, ArtifactRef
-
 
 # ---------------------------------------------------------------------------
 # PolicyExpr basics

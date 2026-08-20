@@ -1,7 +1,5 @@
 """Promotion and core-PIT integration tests for Japan commencement events."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from datetime import date
 from typing import cast
@@ -30,7 +28,6 @@ from lawvm.japan.temporal_join import (
     JPTemporalDependencyEdge,
     join_japan_temporal_dependency,
 )
-
 
 def _assessment(
     *,

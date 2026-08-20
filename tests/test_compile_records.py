@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from lawvm.core.compile_records import is_blocking_compile_record
-
 
 def test_is_blocking_compile_record_defaults_legacy_records_to_blocking() -> None:
     assert is_blocking_compile_record({"rule_id": "legacy_rejection"}) is True

@@ -4,8 +4,6 @@ The live sweep (``scripts/he_corpus_sweep.py``) reads real corpus PDFs; this
 test pins only the deterministic status-classification logic — the clean /
 partial / failed verdict — so the honest-accuracy buckets cannot silently drift.
 """
-from __future__ import annotations
-
 import importlib.util
 import sys
 from pathlib import Path
@@ -20,7 +18,6 @@ sweep = importlib.util.module_from_spec(_spec)
 # (dataclasses looks the owning module up in sys.modules during processing).
 sys.modules["he_corpus_sweep"] = sweep
 _spec.loader.exec_module(sweep)
-
 
 def _classify(kind: HeDocKind, ops: int, findings: tuple[str, ...], errored: bool = False) -> str:
     return sweep.classify_status(

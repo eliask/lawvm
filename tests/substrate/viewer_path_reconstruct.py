@@ -28,8 +28,6 @@ two paths agree byte-for-byte before stripping at the dates tested; the strip is
 defensive, not a divergence cover).
 """
 
-from __future__ import annotations
-
 import json
 import sqlite3
 from collections import defaultdict
@@ -40,7 +38,6 @@ from lawvm.core.ir_helpers import irnode_from_dict, irnode_to_text
 # --------------------------------------------------------------------------- #
 # OLD path — dense transition-graph.v1 SQLite                                  #
 # --------------------------------------------------------------------------- #
-
 
 def old_change_dates(db_path: str | Path) -> list[str]:
     """The engine change-date axis the dense export committed to (``meta``)."""

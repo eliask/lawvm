@@ -12,8 +12,6 @@ sequence bugs that matter for replay:
 * preserve section-level structure across arbitrary short op sequences
 """
 
-from __future__ import annotations
-
 import string
 from dataclasses import dataclass
 
@@ -32,7 +30,6 @@ from lawvm.finland.apply_subsection_ops import (
 from lawvm.finland.ops import AmendmentOp, OpType, get_replay_profile
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 SHORT_TEXT = st.text(
     alphabet=string.ascii_letters + string.digits + " .,;-",

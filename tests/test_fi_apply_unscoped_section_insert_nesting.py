@@ -11,8 +11,6 @@ it. When the neighbours straddle a chapter boundary the placement is genuinely
 ambiguous and the rule declines, preserving the prior fallback.
 """
 
-from __future__ import annotations
-
 import os
 from typing import TYPE_CHECKING, cast
 
@@ -26,7 +24,6 @@ from lawvm.finland.apply_structure_ops import (
 
 if TYPE_CHECKING:
     from lawvm.finland.apply_structure_ops import ReplayState
-
 
 def _section(label: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label)

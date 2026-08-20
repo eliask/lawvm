@@ -7,8 +7,6 @@ taxonomy, edge construction/orientation, deterministic canonical ordering
 corpus, the N4 deixis unresolved-target flag, delegation-depth aggregation,
 and the diffable JSON report envelope.
 """
-from __future__ import annotations
-
 import json
 
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -27,7 +25,6 @@ from lawvm.tools.uk_cross_statute_graph import (
     cross_statute_graph_summary,
     edge_from_effect,
 )
-
 
 def _record(
     *,

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 import sys
@@ -11,7 +9,6 @@ import pytest
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
 from lawvm.tools import cli
 from lawvm.tools import eu_replay
-
 
 def test_cli_parser_accepts_eu_replay_command() -> None:
     parser = cli._build_parser()

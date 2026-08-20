@@ -1,7 +1,5 @@
 """One-way comparison against official consolidated checkpoints."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -18,7 +16,6 @@ from lawvm.poland.structural_source import (
     parse_poland_structure_bytes,
 )
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_COMPARE_SCHEMA = "lawvm.poland.compare.v1"
 

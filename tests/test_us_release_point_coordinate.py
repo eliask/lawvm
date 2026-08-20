@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.us_federal.release_points import (
     resolve_straddle,
 )
 from lawvm.us_federal.sources import UscUslmReleaseIdentity
-
 
 class _Archive:
     def __init__(self, values: dict[str, bytes]) -> None:

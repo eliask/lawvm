@@ -6,8 +6,6 @@ candidate set, or an execution subject: its output is a total evidence account
 and never an input to replay or apply.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
@@ -43,7 +41,6 @@ from lawvm.finland.promotion_apply_occurrence import (
 from lawvm.finland.promotion_occupancy import FiPreApplyOccupancyUnresolvedReason
 from lawvm.finland.statute import ReplayState
 from lawvm.substrate.canonical_json import nfc
-
 
 def _occurrence_intrinsic_id(occurrence: FiPromotionApplyOccurrence) -> str:
     return intrinsic_operation_id_v1(

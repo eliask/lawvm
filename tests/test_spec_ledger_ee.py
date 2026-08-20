@@ -14,8 +14,6 @@ The default-run tests exercise:
 An opt-in corpus-backed end-to-end (gated by ``LAWVM_SPEC_LEDGER_EE_E2E=1``,
 mirroring the UK e2e's stance) verifies a real EE pair yields a non-empty ledger.
 """
-from __future__ import annotations
-
 import os
 import types
 
@@ -29,7 +27,6 @@ from lawvm.estonia.spec_ledger_adapter import (
     ee_ledger_inputs,
 )
 from lawvm.tools.spec_ledger import run_ledger
-
 
 # --------------------------------------------------------------------------
 # Disposition map

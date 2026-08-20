@@ -2,8 +2,8 @@
 ``_reconcile_materialized_fold_hcontainer_sections`` — the 2002/1248 §39
 mutation-boundary violation.
 
-Background (diagnosis at ``notes_internal/sec39_misparenting_bisect.md``
-+ subagent report at ``notes_internal/reconcile_spurious_split_run_
+Background (diagnosis
++ subagent report at ``
 diagnosis.md``):
 
 When the FI replay fold raw source XML has §N (e.g. §39
@@ -33,12 +33,9 @@ sections), keep the original helper so the assembly-time split +
 Operating contract: AGENTS.md §1.0 + §1.6 (mutation boundary + unstated
 migration), §2.9 (synthetic test per meaningful change).
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.replay_products import _reconcile_materialized_fold_hcontainer_sections
-
 
 # ---------------------------------------------------------------------------
 # Helpers — build a 2002/1248-shaped materialized tree.
@@ -213,8 +210,7 @@ def test_misplaced_section_39_does_not_end_up_under_attachments() -> None:
         for c in attachments.children
     )
     assert not sec39_in_attachments, (
-        "§39 was railed INTO attachments hcontainer; the §39 misparenting "
-        "regression has recurred — see notes_internal/sec39_misparenting_bisect.md"
+        '§39 was railed INTO attachments hcontainer; the §39 misparenting regression has recurred —'
     )
 
 

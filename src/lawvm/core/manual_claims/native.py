@@ -18,8 +18,6 @@ Design
   - Retraction taint propagates via graph query, not stored taint (§9).
   - Producer identity is metadata, never a precedence input (§12.4).
 """
-from __future__ import annotations
-
 from datetime import datetime, UTC
 from typing import TYPE_CHECKING, Any, cast
 from collections.abc import Iterable, Mapping
@@ -65,7 +63,6 @@ if TYPE_CHECKING:
     # Imported under ``TYPE_CHECKING`` to avoid a runtime cycle through
     # ``typed_carrier_protocols`` and resolved as a string annotation below.
     from lawvm.core.typed_carrier_protocols import ClaimAssertion
-
 
 _MANUAL_CLAIM_AUTHORIZATION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "manual_claim_authorization_as_replay_authority",

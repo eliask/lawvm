@@ -25,8 +25,6 @@ materialized text. The materializer delegates VERBATIM to ``_materialize_one`` �
 the text US produces is byte-identical.
 """
 
-from __future__ import annotations
-
 from lawvm.core.char_span_metric import (
     CHAR_SPAN_METRIC,
     CharSpanState,
@@ -53,7 +51,6 @@ from lawvm.us_federal.apply_profile import (
     us_coverage_claim_for_op,
 )
 from lawvm.us_federal.source_tree import synthetic_usc_section
-
 
 # ── builders ──────────────────────────────────────────────────────────────────
 

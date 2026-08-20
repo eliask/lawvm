@@ -5,8 +5,6 @@ This is a diagnostic inventory for roadmap item 6. It reports candidate rows for
 no-revive / no-double-entry follow-up and does not mutate replay behavior.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections import Counter
 import json
@@ -18,7 +16,6 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = REPO_ROOT / "data" / "uk_legislation.farchive"
 LEG_BASE = "https://www.legislation.gov.uk"
-
 
 def statute_ids_from_archive(db_path: Path, *, classes: list[str] | None = None) -> list[str]:
     from farchive import Farchive

@@ -13,8 +13,6 @@ Usage:
     uv run python scripts/diff_pdf_xml_corrigenda.py --limit 50
     uv run lawvm corrigendum diff-pdf
 """
-from __future__ import annotations
-
 import argparse
 import concurrent.futures
 import json
@@ -66,7 +64,6 @@ _JOHTOLAUSE_ANCHORS = [
 
 _WS_RE = re.compile(r"\s+")
 _TAG_RE = re.compile(rb"<[^>]+>")
-
 
 def _normalize(text: str) -> str:
     """Collapse whitespace and strip."""

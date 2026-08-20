@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +12,6 @@ from lawvm.uk_legislation.bootstrap import (
     fetch_effects_pages,
     fetch_manifest,
 )
-
 
 def test_openapi_server_urls_extracts_server_url_metadata() -> None:
     urls = _openapi_server_urls(

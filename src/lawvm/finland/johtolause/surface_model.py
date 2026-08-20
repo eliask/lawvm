@@ -29,8 +29,6 @@ Migration path:
 All types are frozen dataclasses using tuples for immutable sequences.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, assert_never
@@ -43,7 +41,6 @@ from lawvm.finland.source_language import (
 )
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
-
 
 # ---------------------------------------------------------------------------
 # VerbKind — the four Finnish amendment verbs

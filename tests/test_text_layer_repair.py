@@ -7,8 +7,6 @@ plugging in a SECOND, unrelated confusion (``O``↔``0``) with its own validator
 not a one-off rename of the FI cite helper. The REPAIR sibling of
 :mod:`lawvm.ingest.suspect_region` (detection).
 """
-from __future__ import annotations
-
 import re
 
 from lawvm.ingest.text_layer_repair import (
@@ -25,7 +23,6 @@ from lawvm.ingest.text_layer_repair import (
 # --------------------------------------------------------------------------- #
 # The general mechanic: restore + independent validator.                       #
 # --------------------------------------------------------------------------- #
-
 
 def test_repair_adopts_only_when_validator_confirms() -> None:
     # A trivial confusion: a "#N" token whose "#" the layer dropped, leaving "xN"; restore the

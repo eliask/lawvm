@@ -6,8 +6,6 @@ file is only the coordinator that wires acquisition, frontend normalization,
 compile projection, apply, temporal postprocessing, and failed-op governance.
 """
 
-from __future__ import annotations
-
 import hashlib
 import logging
 from collections.abc import Callable
@@ -187,7 +185,6 @@ from lawvm.finland.vts import extract_vts_repeals_fallback
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
-
 
 def _payload_free_operation_for_expression_gap(rop: ResolvedOp) -> bool:
     """Return whether a typed FI operation needs no missing body payload.
@@ -717,7 +714,7 @@ def process_muutoslaki_resolved(
         process_call.fi_creation_canonical_members_out
     )
     pilot_repeated_shadows_out: (
-        list[FiPilotDryRunTransitionVerificationResult] | None
+        "list[FiPilotDryRunTransitionVerificationResult] | None"
     ) = (
         []
         if (
@@ -780,7 +777,7 @@ def process_muutoslaki_resolved(
     pilot_publication_terminal_emitted = False
 
     def append_pilot_admission_terminal(
-        result: FiPilotLocalAdmissionResult,
+        result: "FiPilotLocalAdmissionResult",
     ) -> None:
         nonlocal pilot_admission_terminal_emitted
         if pilot_admitted_attempts_out is None:
@@ -789,7 +786,7 @@ def process_muutoslaki_resolved(
         pilot_admission_terminal_emitted = True
 
     def append_pilot_local_commit_terminal(
-        result: FiPilotLocalCommitResult,
+        result: "FiPilotLocalCommitResult",
     ) -> None:
         nonlocal pilot_local_commit_terminal_emitted
         if pilot_local_transition_commits_out is None:
@@ -798,7 +795,7 @@ def process_muutoslaki_resolved(
         pilot_local_commit_terminal_emitted = True
 
     def append_pilot_main_fold_publication_terminal(
-        result: FiPilotMainFoldPublicationResult,
+        result: "FiPilotMainFoldPublicationResult",
     ) -> None:
         nonlocal pilot_publication_terminal_emitted
         if pilot_main_fold_publications_out is None:
@@ -844,7 +841,7 @@ def process_muutoslaki_resolved(
             )
 
     def append_pilot_repeated_shadow(
-        result: FiPilotDryRunTransitionVerificationResult,
+        result: "FiPilotDryRunTransitionVerificationResult",
     ) -> None:
         nonlocal pilot_repeated_shadow_terminal_emitted
         if pilot_repeated_shadows_out is None:
@@ -1129,8 +1126,8 @@ def process_muutoslaki_resolved(
                         assessment_rejection
                     )
                 pilot_authorization_assessment_emitted = True
-        pilot_occurrence_result: FiPilotOccurrenceResult | None = None
-        pilot_parse_result: ClauseParseResult | None = None
+        pilot_occurrence_result: "FiPilotOccurrenceResult | None" = None
+        pilot_parse_result: "ClauseParseResult | None" = None
         pilot_closed_label_result = None
         pilot_label_verification_result = None
         pilot_candidate_result = None
@@ -1851,7 +1848,7 @@ def process_muutoslaki_resolved(
             and pilot_sink_requested
             else PARSE_TOTALITY_SAMPLED
         )
-        def _parse_operative_formula() -> ClauseParseResult:
+        def _parse_operative_formula() -> "ClauseParseResult":
             if source_formula_request_for_route is None:
                 return parse_clause(
                     johto,
@@ -2470,7 +2467,7 @@ def process_muutoslaki_resolved(
         migration_ledger_apply_start = len(migration_ledger)
         before_apply_ir = state.ir
         pilot_section_apply_observations: (
-            list[FiPilotSectionApplyObservation] | None
+            "list[FiPilotSectionApplyObservation] | None"
         ) = None
         pilot_section_attempt_recorder = None
         pilot_prewrite_commit_results = (
@@ -2482,7 +2479,7 @@ def process_muutoslaki_resolved(
             else None
         )
         pilot_main_fold_publications: (
-            list[FiPilotMainFoldPublicationResult] | None
+            "list[FiPilotMainFoldPublicationResult] | None"
         ) = (
             []
             if pilot_prewrite_commit_results is not None

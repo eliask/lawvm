@@ -51,8 +51,6 @@ locally: the gate output is compared against the seeded truth, never against
 another gate. The report is a per-error-class table of
 ``n_false_graduated / n_seeds`` plus the per-seed detail, emitted as text or JSON.
 """
-from __future__ import annotations
-
 import argparse
 import json
 from dataclasses import dataclass
@@ -77,7 +75,6 @@ from lawvm.ingest.text_layer_repair import (
 CLASS_FOLD_QUOTIENT = "op_equivalence_fold_quotient"
 CLASS_VISION_CONSENSUS = "vision_consensus_gate"
 CLASS_MINERU_TABLE = "mineru_table_verify_gate"
-
 
 @dataclass(frozen=True, slots=True)
 class SeedOutcome:

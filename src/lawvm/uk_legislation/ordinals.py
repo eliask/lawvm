@@ -1,8 +1,5 @@
 """UK ordinal parsing helpers."""
-from __future__ import annotations
-
 import re
-
 
 _ORDINAL_WORDS = {
     "first": 1,

@@ -65,8 +65,6 @@ overlaps the EU-transposition family above, and its citation kind overlaps the
 reference backbone. Folding it would require fabricating candidate comparisons, so
 it stays in the declared residual (see ``CLAIM_LEGAL_SURFACE_GRAPH``).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Protocol
 from collections.abc import Mapping
@@ -122,7 +120,6 @@ _ENTITY_KINDS = frozenset(
         "term_symbol_entity",
     }
 )
-
 
 class _StoreLike(Protocol):
     def read_oracle(self, sid: str) -> bytes | None: ...

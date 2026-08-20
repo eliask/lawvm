@@ -4,8 +4,6 @@ The records here are evidence surfaces for SI-specific semantics. They do not
 lower effects or mutate replay state.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass, field
 import re
@@ -111,7 +109,6 @@ _SI_SOURCE_EXTRACTION_FAMILIES = frozenset(
         "si_vires_recital_surface",
     }
 )
-
 
 @dataclass(frozen=True)
 class UKSISourceSemanticsRecord:

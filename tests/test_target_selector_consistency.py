@@ -24,8 +24,6 @@ sites (``AmendmentOp.from_lo`` and the direct ``AmendmentOp(...)`` builders in
 production population — not a curated subset.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 import pytest
@@ -54,7 +52,6 @@ _CONSISTENCY_CORPUS: tuple[str, ...] = (
     "1947/625",
     "1948/404",
 )
-
 
 def _harvest_ops(monkeypatch: pytest.MonkeyPatch) -> list[AmendmentOp]:
     """Replay the corpus slice, capturing every op passed to compile_amendment_ops."""

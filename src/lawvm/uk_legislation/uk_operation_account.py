@@ -16,8 +16,6 @@ The carriers are observation/evidence only.  They never authorize replay and
 the physical ``WriteReceipt`` remains owned by the existing apply seam.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -38,7 +36,6 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 class UKEffectBindingStatus(StrEnum):
     """Closed result set for an independently checked effect/op relation."""

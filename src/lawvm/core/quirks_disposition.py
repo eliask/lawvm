@@ -18,11 +18,8 @@ string previously stored/serialized, so persisted evidence and replay output sta
 byte-compatible (``StrEnum`` members serialize and compare as their bare string).
 """
 
-from __future__ import annotations
-
 from enum import StrEnum
 from typing import Any
-
 
 class QuirksDisposition(StrEnum):
     """Closed set of quirk-handling dispositions.

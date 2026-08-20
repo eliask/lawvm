@@ -1,13 +1,10 @@
 """lawvm no-verify -- compare Norway replay against current consolidated law."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any, TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     import argparse
-
 
 def main(args: "argparse.Namespace") -> None:
     from lawvm.core.adjudication_evidence import (

@@ -38,8 +38,6 @@ emitted into the EXISTING typed-residual channel
 (``lawvm.core.source_document.coverage.Residual`` / ``ResidualFamily``), never a
 bespoke stream.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from collections.abc import Iterable, Mapping, Sequence
@@ -81,7 +79,6 @@ _MAX_GAP_SPAN = 4
 # top-down segmentation, so where the two DISAGREE the shared-segmentation
 # common-cause is broken and the locus is escalated (typed), never silently trusted.
 _BOTTOM_UP_GAP_RATIO = 1.8
-
 
 # --------------------------------------------------------------------------- #
 # Producer-neutral ink-region interface.                                        #

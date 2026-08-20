@@ -25,8 +25,6 @@ measure commencement-source or target-source availability for each parsed
 with the P4 vertical itself. The census is offline, read-only, deterministic, and
 emits typed verdicts only — no replay authority, no legal-state change.
 """
-from __future__ import annotations
-
 import argparse
 import json
 from collections import Counter
@@ -56,7 +54,6 @@ TERMINAL_STATUSES: tuple[str, ...] = (
     "unreadable",
     "amender_no_sv_original",
 )
-
 
 @dataclass(frozen=True, slots=True)
 class AmendmentChainRow:

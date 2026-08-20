@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections import Counter
 from typing import Any, cast
 
@@ -41,7 +39,6 @@ TREE_PATHS = st.lists(
 ).map(tuple)
 
 TREE_PATH_SETS = st.lists(TREE_PATHS, max_size=8).map(tuple)
-
 
 def test_mutation_event_touched_paths_dedupes_all_path_channels() -> None:
     event = MutationEvent(

@@ -6,8 +6,6 @@ remain in ``timeline.py``; callers provide selection and issue-recording
 callbacks so this module stays cycle-free.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import StrEnum
 from typing import Any
@@ -37,7 +35,6 @@ from lawvm.core.temporal import (
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.timeline_results import TimelineIssue
 from lawvm.core.timeline_selection import VersionSelectionResult
-
 
 @dataclass(frozen=True, slots=True)
 class TemporalOpOverrides:

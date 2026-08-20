@@ -1,7 +1,5 @@
 """Production-apply family matrix for the bounded CO6/CO7 tranche."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.core.apply_seam import ApplyFailure, ApplyProfile, MaterializeResult, apply_op
@@ -25,7 +23,6 @@ from tests.test_operation_observation_capture import (
     _materialize,
     _operation,
 )
-
 
 def _reject(
     before: IRNode, operation: LegalOperation

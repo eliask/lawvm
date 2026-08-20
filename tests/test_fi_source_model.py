@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 import json
@@ -47,7 +45,6 @@ from lawvm.finland.source_language import (
     source_expression_language_witness,
 )
 from lawvm.finland.statute import ReplayState
-
 
 def _tree() -> etree._Element:
     return etree.fromstring(

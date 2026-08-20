@@ -1,7 +1,5 @@
 """UK replay text action branch."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Any
@@ -90,7 +88,6 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 if TYPE_CHECKING:
     from lawvm.uk_legislation.replay_state import ParentIndexEntry
-
 
 _UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID = "uk_replay_table_entry_inline_text_insertion_unresolved"
 _UK_REPLAY_TABLE_ENTRY_INLINE_PREIMAGE_GAP_RULE_ID = "uk_replay_table_entry_inline_text_preimage_gap"

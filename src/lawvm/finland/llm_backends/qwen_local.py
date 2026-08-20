@@ -18,8 +18,6 @@ Structured output:
 
 AGENTS.md §1.10: no broad try/except in non-test code.
 """
-from __future__ import annotations
-
 import json
 import re
 from dataclasses import dataclass
@@ -52,7 +50,6 @@ _SYSTEM_PROMPT = (
 
 # Module-scope compiled pattern for statute ID validation (AGENTS.md §1.11)
 _STATUTE_ID_RE = re.compile(r"^\d{1,4}/\d{4}$")
-
 
 def _check_server_reachable(*, findings_out: list[Finding] | None = None) -> bool:
     """Return True if the local server responds to a probe request.

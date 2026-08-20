@@ -47,8 +47,6 @@ do NOT magically pick rules. When EE grows a validated same-moment
 precedence-claim family, the ``resolution`` field will follow the UK's
 ``resolved_by_claim`` shape; today only ``sequence_order_unproven`` is emitted.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalOperation
 from lawvm.core.op_ordering import OrderingProfile, default_temporal_key
 
@@ -61,7 +59,6 @@ from lawvm.core.op_ordering import OrderingProfile, default_temporal_key
 # the shared module emits for ``finder_kind_prefix="ee"``; the parity test in
 # ``tests/test_ee_cross_act_same_moment_parity.py`` pins the equivalence.
 EE_SAME_MOMENT_AMBIGUITY_RULE_ID = "ee_same_moment_cross_act_incompatible_payload_ambiguous"
-
 
 # Whole-target action families classified conservatively for incompatibility.
 # These mirror the UK ``_UK_WHOLE_TARGET_*_EFFECT_TYPES`` sets, translated from

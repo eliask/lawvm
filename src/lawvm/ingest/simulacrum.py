@@ -10,13 +10,10 @@ index of freeform escape-hatch regions, per-page convergence metadata, and the
 page-level assurance tier. ``SpanRef`` addresses back into the frozen tree so a
 Level-2 ledger claim is reversible against the persisted evidence.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.source_document.anchors import BBox
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
-
 
 _FREEFORM_KINDS = frozenset({"math", "verbatim"})
 _FREEFORM_REASONS = frozenset(

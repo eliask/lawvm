@@ -37,8 +37,6 @@ NO in-place mutation sites — every payload is built via direct
 ``IRNode(...)`` constructor calls or ``dataclasses.replace``. A defensive
 guard below pins that invariant against future regressions.
 """
-from __future__ import annotations
-
 import dataclasses
 from typing import Any
 
@@ -54,7 +52,6 @@ from lawvm.uk_legislation.replay_executor import UKReplayExecutor
 from lawvm.uk_legislation.effect_payload_normalization import (
     prepare_uk_operation_payload_node,
 )
-
 
 # ---------------------------------------------------------------------------
 # Shared fixtures

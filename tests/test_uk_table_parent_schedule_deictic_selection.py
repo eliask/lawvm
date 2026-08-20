@@ -1,7 +1,5 @@
 """Source-parent table selectors choose the antecedent matching ``that Schedule``."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from lxml import etree as ET
@@ -9,7 +7,6 @@ from lxml import etree as ET
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 

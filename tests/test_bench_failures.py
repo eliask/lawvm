@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools import bench
-
 
 def test_levenshtein_metric_failure_emits_bounded_warning(monkeypatch) -> None:
     monkeypatch.setattr(

@@ -49,8 +49,6 @@ reference parsing.
 entry spans, the chapeau-cue span, and the residual spans partitions the block
 char range exactly).
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 
@@ -87,7 +85,6 @@ _BINDING_CUES: tuple[str, ...] = ("tarkoitetaan", "tarkoittaa")
 #: the decoded ``<p>`` coordinate space (mirrors the SegmentationGraph's
 #: ``definition_entry_marker_not_in_tape`` role).
 ENTRY_MARKER_NOT_IN_TAPE = "definition_entry_marker_not_in_tape"
-
 
 @dataclass(frozen=True)
 class Residual:

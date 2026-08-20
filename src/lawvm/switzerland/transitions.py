@@ -5,8 +5,6 @@ records missing before/after/source expressions, but it never infers an
 amendment operation from a consolidation diff.
 """
 
-from __future__ import annotations
-
 from datetime import timedelta
 
 from lawvm.switzerland.sources import (
@@ -21,7 +19,6 @@ from lawvm.switzerland.sources import (
     CHTransitionKey,
     CH_SUPPORTED_LANGUAGES,
 )
-
 
 def _language_set(
     rows: tuple[CHLanguageArtifactSet, ...],

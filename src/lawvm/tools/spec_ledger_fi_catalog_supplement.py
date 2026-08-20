@@ -19,9 +19,6 @@ parse-witness rule-id surface by AST and asserts ``_FI_RULE_SPECS`` ∪
 ``_FI_RULE_SPECS_SUPPLEMENT`` covers it with no dead supplement entries.
 """
 
-from __future__ import annotations
-
-
 _FI_RULE_SPECS_SUPPLEMENT: dict[str, str] = {
     # --- fallback-extraction lane (frontend_compile.py) ---
     "fi.fallback_extraction_recovery": (

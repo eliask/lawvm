@@ -37,8 +37,6 @@ Importable without circular deps: depends only on
 :mod:`lawvm.finland.morphology` (no ``references`` siblings).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
@@ -48,7 +46,6 @@ from lawvm.finland.morphology.api import MorphCase, MorphNumber
 from lawvm.finland.morphology.harmony import harmonize
 from lawvm.finland.morphology.heads import _HEADS
 from lawvm.finland.morphology.negative import negative_paradigms
-
 
 class GateVerdict(Enum):
     """The three sound outcomes of the morphology gate."""

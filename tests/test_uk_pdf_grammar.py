@@ -13,8 +13,6 @@ paragraphs, ``CHAPTER`` banner. A synthetic fixture act exercises every arm and
 asserts the expected spine + legislation.gov.uk-style eIds.
 """
 
-from __future__ import annotations
-
 import textwrap
 from dataclasses import replace
 
@@ -22,7 +20,6 @@ import pytest
 
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation import pdf_acquire, pdf_grammar
-
 
 # ---------------------------------------------------------------------------
 # Grammar: per-arm recognition

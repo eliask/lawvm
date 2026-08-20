@@ -1,7 +1,5 @@
 """Source-binding observations for Estonia amendment operations."""
 
-from __future__ import annotations
-
 import hashlib
 import os
 from dataclasses import replace
@@ -23,7 +21,6 @@ from lawvm.estonia.source_binding_observation import (
     EERepealSourceBindingInput,
     build_ee_source_binding_observation,
 )
-
 
 def _fixture_input(*, with_anchor: bool = True, target_bound: bool = True) -> EERepealSourceBindingInput:
     clause = b"paragrahv 7 tunnistatakse kehtetuks"

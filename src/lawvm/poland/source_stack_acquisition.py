@@ -12,8 +12,6 @@ relation locators have different source roles and must not be smuggled into
 the ELI resource-kind enum or replay source lane.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -41,7 +39,6 @@ from lawvm.poland.source_stack import (
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash, set_root
 from lawvm.poland.storage import poland_storage_class
-
 
 POLAND_SOURCE_STACK_ACQUISITION_SCHEMA = "lawvm.poland.source_stack_acquisition.v1"
 POLAND_SOURCE_STACK_ACCOUNT_LOCATOR_PREFIX = "pl://source-stack-account/"

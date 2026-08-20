@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime as dt
 import csv
 import hashlib
@@ -13,7 +11,6 @@ from urllib.error import HTTPError
 import pytest
 
 from lawvm.tools import uk_corpus as acquire_uk_corpus
-
 
 class _FakeArchive:
     def __init__(self) -> None:

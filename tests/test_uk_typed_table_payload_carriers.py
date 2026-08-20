@@ -1,7 +1,5 @@
 """Post-waist UK table payload carriers remain exact integer types."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode
@@ -12,7 +10,6 @@ from lawvm.uk_legislation.effect_table_lowering import (
 )
 from lawvm.uk_legislation.replay_table_geometry import resolve_uk_table_entry_row_insert_index
 from lawvm.uk_legislation.table_selectors import _uk_column_entry_list_row_payload
-
 
 def test_coordinated_payload_rejects_legacy_string_after_normalization() -> None:
     selector = {

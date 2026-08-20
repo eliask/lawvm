@@ -13,8 +13,6 @@ the real-corpus join and fail-closed tests; replace the pinned coordinator when
 a qualified general candidate producer owns the same population.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, TypeAlias, cast
@@ -131,7 +129,6 @@ _CANDIDATE_IDENTITY_CROSSWALK_DOMAIN = (
     "lawvm.fi.pilot_candidate_identity.crosswalk.v3_to_v4"
 )
 _ACCOUNT_MIGRATION_DOMAIN = "lawvm.fi.pilot_candidate_account.migration.v5"
-
 
 def _source_semantic_operation(operation: LegalOperation) -> LegalOperation:
     """Project source-order metadata out of one semantic operation carrier.

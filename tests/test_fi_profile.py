@@ -12,8 +12,6 @@ Covers:
 Run:
     uv run python -m pytest tests/test_fi_profile.py -v --override-ini="addopts="
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.profile import (
@@ -38,7 +36,6 @@ from lawvm.finland.ontology import (
     HIERARCHY_ORDER,
     UNIT_ONTOLOGY,
 )
-
 
 def _set_runtime_attr(obj: object, name: str, value: object) -> None:
     setattr(obj, name, value)

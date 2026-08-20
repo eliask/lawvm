@@ -19,8 +19,6 @@ This module has no Finland-specific imports. Finland extraction lives in
 ``lawvm.finland.cross_refs`` and ``lawvm.finland.references.ref_mention_extractor``.
 This module only holds the shared typed primitive and observation types.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -32,7 +30,6 @@ from lawvm.contracts import WireValue
 # ---------------------------------------------------------------------------
 # Enums
 # ---------------------------------------------------------------------------
-
 
 class CiteKind(Enum):
     """What kind of statute/instrument is cited."""

@@ -1,13 +1,10 @@
 """Swiss expression-local timeline events and state roots."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 
 from lawvm.core.expression_account import LegalExpressionRef
 from lawvm.switzerland.dry_run import CHDryRunResult, CHDryRunStatus
-
 
 @dataclass(frozen=True, slots=True)
 class CHTimelineEvent:

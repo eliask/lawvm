@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from pathlib import Path
 from types import SimpleNamespace
 import importlib.util
 import sys
 import pytest
-
 
 def _load_smoke_module():
     module_path = Path(__file__).resolve().parents[1] / "scripts" / "eu_replay_smoke_check.py"

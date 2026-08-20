@@ -12,8 +12,6 @@ frontend's source-role taxonomy is retained as acquisition evidence but is not
 silently mapped into the substrate's logical-kind vocabulary.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from enum import StrEnum
@@ -26,7 +24,6 @@ from lawvm.core.source_document.extraction import (
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 from lawvm.substrate.source import SourceManifestation, SourceRecord
-
 
 _SHA256_LENGTH: Final[int] = 64
 _SHA256_PREFIX: Final[str] = "sha256:"

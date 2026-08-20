@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -22,7 +20,6 @@ from lawvm.finland.replay_evidence_projection import (
     ReplayEvidenceProjectionResult,
     project_replay_evidence,
 )
-
 
 def test_replay_evidence_projection_result_is_keyword_only_and_slotted() -> None:
     result = ReplayEvidenceProjectionResult(

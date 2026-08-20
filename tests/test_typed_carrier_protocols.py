@@ -30,8 +30,6 @@ Mirrors ``tests/test_scope_confidence_protocol.py``:
     input and assert the typed diagnostic fires through the full path.
 """
 
-from __future__ import annotations
-
 import ast
 from datetime import date
 from pathlib import Path
@@ -66,7 +64,6 @@ from lawvm.core.typed_carrier_protocols import (
 from lawvm.replay_adjudication import CompileAdjudication
 
 import lawvm.core.frontier_work_item as _frontier_module
-
 
 _REPO_ROOT = Path(_frontier_module.__file__).resolve().parents[3]
 _SRC_ROOT = _REPO_ROOT / "src" / "lawvm"

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 from types import SimpleNamespace
@@ -7,7 +5,6 @@ from types import SimpleNamespace
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import verify_chain
-
 
 def test_verify_chain_main_suppresses_raw_replay_chatter_for_1978_38(
     monkeypatch,

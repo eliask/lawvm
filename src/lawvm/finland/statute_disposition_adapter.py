@@ -1,6 +1,4 @@
 'The FI STATUTE assessment adapter — enumerate the complete PDF↔XML section universe, emit the bundle.\n\nThe statute analogue of :mod:`lawvm.finland.he_disposition_adapter` (task #48). It re-implements no equivalence:\n\n  * SOURCE (candidate) — the PDF reading lowered through the INDEPENDENT statute-spine lowerer\n    (:func:`lawvm.finland.statute_pdf_source_lowering.lower_pdf_statute_sections`): pdfium text layer\n    → Phase-0 spine recogniser → per-section occurrences. NEVER touches XML.\n  * REFERENCE — the official statute XML lowered through :func:`lawvm.finland.xml_ir.fi_xml_to_ir_node`\n    (libxml2/lxml) → per-section occurrences.\n  * MATCHED-cell resolution — a STRICT byte-identity comparison of the two independently-serialized\n    section bodies: ``ReferenceExact`` ONLY when the pdfium-read body is byte-identical to the\n    lxml-read body (the sole reliance-grade case, an EMPTY fired receipt), else a typed\n    ``Unresolved(CONTENT_DIFFERENCE)``. No substitution toward the reference — the source reading is\n    bound as the candidate claim and the reference reading as the (disjoint-lineage) reference claim.\n\nRegistering the spine-lowerer class is deferred future work, surfaced in the note.)\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI statute lowering + the\nmatched-cell resolver.\n'
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -77,7 +75,6 @@ EQUIVALENCE_IMPL_DIGEST = f"strict_byte_identity:{SOURCE_LOWERING_ID}:{REFERENCE
 
 _SOURCE_SIGNATURE_REF = "sig:source_pdf_spine"
 _REFERENCE_SIGNATURE_REF = "sig:reference_xml_akn"
-
 
 @dataclass(frozen=True, slots=True)
 class StatuteAssessmentInputs:

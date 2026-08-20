@@ -8,8 +8,6 @@ represented by a content-addressed manifest rather than being treated as
 replay authority.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import subprocess
@@ -45,7 +43,6 @@ class BulkArchiveWriter(Protocol):
         storage_class: str | None = None,
         metadata: dict[str, object] | None = None,
     ) -> str: ...
-
 
 @dataclass(frozen=True, slots=True)
 class JapanBulkOptions:

@@ -24,8 +24,6 @@ older call sites, but the copy-on-write operation model is the shared-core
 contract.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
@@ -61,7 +59,6 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
-
 
 # ---------------------------------------------------------------------------
 # Label matching and sort keys

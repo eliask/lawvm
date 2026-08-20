@@ -13,8 +13,6 @@ timeline seams.  An unresolved record is therefore preserved in the account
 instead of being silently converted into an immediate operation.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -38,7 +36,6 @@ from lawvm.us_federal.sunset import (
     DISPOSITION_SUNSET_REVERSION,
     SunsetClassification,
 )
-
 
 # Stable rule vocabulary.  Each literal is cataloged in
 # ``spec_ledger_us_catalog._US_RULE_SPECS`` so a new temporal residual cannot

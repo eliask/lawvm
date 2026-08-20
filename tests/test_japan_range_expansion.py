@@ -1,7 +1,5 @@
 """Observation and lowerer gates for Japanese four-bound range shifts."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import cast
 
@@ -23,7 +21,6 @@ from lawvm.japan.models import JPRevisionId, JPRevisionRecord
 from lawvm.japan.range_expansion import qualify_japan_range_expansion
 from lawvm.japan.replay import replay_japanese_operation
 from lawvm.japan.target_resolution import resolve_japanese_structural_target
-
 
 def _statute(labels: tuple[str, ...]) -> IRStatute:
     chapter = IRNode(

@@ -30,8 +30,6 @@ GROUNDING-NEUTRAL: ``source.raw_text`` and ``source.source_anchor`` are both
 additive provenance, EXCLUDED from the apply-input digest, so SE replay output is
 byte-identical. Every absence is justified (fail-loud, never a fabricated offset).
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -51,7 +49,6 @@ from lawvm.sweden.grafter import (
 
 # The same pinned SFS ids the provenance-totality SE sampler measures.
 _SAMPLE_IDS = ["1999:1001", "1999:1003", "1999:1004"]
-
 
 def _se_archive_path() -> Path | None:
     """Resolve the Sweden act archive, preferring the canonical data root."""

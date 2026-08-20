@@ -1,6 +1,4 @@
 """Ratchets for the LawVM-owned HE full-operation claim sidecar."""
-from __future__ import annotations
-
 import dataclasses
 import json
 import sys
@@ -13,7 +11,6 @@ from lawvm.tools.cli import main as cli_main
 
 _SEC = "§"
 _BODY = "Viidennen pykalan uusi teksti riittavan pitkana vertailua varten."
-
 
 def _inputs(tmp_path: Path) -> tuple[Path, Path]:
     clause = f"Eduskunnan paatoksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:"

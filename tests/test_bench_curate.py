@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 import pytest
 
 from lawvm.tools import bench_curate
-
 
 def test_oracle_suspect_cache_only_flags_future_effective(monkeypatch):
     monkeypatch.setattr(

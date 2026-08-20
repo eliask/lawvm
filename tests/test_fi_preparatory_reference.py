@@ -16,8 +16,6 @@ Module coverage:
   - lawvm.finland.references.preparatory_reference_extractor (extraction entry point)
   - tests.fi_conformance_corpus.preparatory.fixtures (conformance fixtures)
 """
-from __future__ import annotations
-
 from datetime import date
 from typing import Any, Dict, List
 
@@ -49,7 +47,6 @@ from tests.fi_conformance_corpus.preparatory.fixtures import (
     NEGATIVE_OUTSIDE_PRELIM,
     UNRESOLVED_P_TEXT,
 )
-
 
 # ===========================================================================
 # Helpers

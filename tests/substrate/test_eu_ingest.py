@@ -23,8 +23,6 @@ The e2e test (``-m slow``) uses the real ``.tmp/eulex`` Formex + the FI corpus t
 prove the "effective Finnish law in one set" payoff on GDPR end to end.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import cast
@@ -56,7 +54,6 @@ _CELEX = "32016R0679"
 _REAL_FORMEX = (
     Path(__file__).resolve().parents[2] / ".tmp" / "eulex" / "gdpr_fi_formex_plain.xml"
 )
-
 
 # --------------------------------------------------------------------------- #
 # Synthetic node fixtures (a tiny 1-division / 2-article / 3-parag work)       #

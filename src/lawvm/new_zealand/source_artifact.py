@@ -14,8 +14,6 @@ Unknown fields, duplicate JSON keys, non-canonical encoding, summary drift, or
 digest mismatches are rejected rather than repaired.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping
@@ -35,7 +33,6 @@ from lawvm.substrate.canonical_json import (
     JsonValue,
     canonical_json_bytes,
 )
-
 
 NZ_SOURCE_DOCUMENT_SCHEMA = "lawvm.nz.source_document.v1"
 NZ_SOURCE_ARTIFACT_SCHEMA = "lawvm.nz.source_artifact.v0"

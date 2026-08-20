@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.elaboration_context import (
@@ -13,7 +11,6 @@ from lawvm.core.elaboration_context import (
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import Path
-
 
 class _StaleSectionPathMaster:
     def __init__(self) -> None:

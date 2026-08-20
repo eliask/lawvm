@@ -24,8 +24,6 @@ Run:
 Honesty boundary: see notes/reach/EU_TRANSPOSITION_TIMELINESS_REACH.md.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.references.eu_transposition import recognize_transposition_claims
 from lawvm.finland.references.eu_transposition_edges import build_transposition_edges
 
@@ -38,7 +36,6 @@ _YSL_527_2014_TRANSPOSITION_CLAUSE = (
 )
 # Verified real dates for the witness act (independently checkable).
 _YSL_527_2014_ENACTMENT_DATE = "2014-06-27"  # säädöskokoelma issue date
-
 
 def main() -> None:
     claims = recognize_transposition_claims(

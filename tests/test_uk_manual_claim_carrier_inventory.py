@@ -6,8 +6,6 @@ effect-building input, ordering input, or a typed replay target.  This keeps a
 new claim carrier from becoming an invisible replay escape hatch.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,7 +19,6 @@ from scripts.inventory_uk_manual_claim_carriers import (
     inventory_paths,
     inventory_violations,
 )
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _CLAIM_ROOT = _REPO_ROOT / "src" / "lawvm" / "uk_legislation"

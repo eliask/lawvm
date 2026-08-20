@@ -7,8 +7,6 @@ them a Polish replay source.  Fetching and policy selection remain separate
 acquisition/adjudication work.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256
@@ -20,7 +18,6 @@ from urllib.parse import quote, urlencode
 
 from lawvm.poland.sources import PolandActMetadata
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_SOURCE_STACK_SCHEMA = "lawvm.poland.source_stack.v1"
 PL_EU_RELATION_CATEGORIES = frozenset(

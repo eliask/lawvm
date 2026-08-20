@@ -14,8 +14,6 @@ Wired onto a profile, the EV-05 observe gate goes QUIET for an op carrying a pro
 with a non-empty ``authorization_rule_id`` and FIRES on an op carrying none — the
 firewall hole becomes the real unauthorized residue, not ~100% by construction.
 """
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -38,7 +36,6 @@ from lawvm.core.execution_authorization import (
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-
 
 def _addr(label: str) -> LegalAddress:
     return LegalAddress(path=(("section", label),))

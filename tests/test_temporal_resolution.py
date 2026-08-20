@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -14,7 +12,6 @@ from lawvm.core.temporal_resolution import (
     TemporalResolutionStatus,
     TemporalResolutionEvidence,
 )
-
 
 def test_temporal_resolution_evidence_projects_diagnostic_detail() -> None:
     detail = TemporalResolutionEvidence(

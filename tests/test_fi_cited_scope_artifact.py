@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from collections.abc import Iterable, Mapping
 from types import SimpleNamespace
@@ -32,7 +30,6 @@ from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 def _master(*, chapter: str = "2", section: str = "9") -> ReplayState:
     return ReplayState(

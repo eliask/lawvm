@@ -13,8 +13,6 @@ Two halves:
 Both sweeps are observation-role and non-blocking; see
 ``lawvm.finland.references.surface_totality`` for the contract.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -44,7 +42,6 @@ from lawvm.finland.references.surface_totality import (
     sweep_definition_totality,
     sweep_definition_totality_from_bindings,
 )
-
 
 # ---------------------------------------------------------------------------
 # Registry wiring

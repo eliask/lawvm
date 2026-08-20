@@ -52,8 +52,6 @@ with a bounded source witness. Run via
 ``python -m lawvm.finland.references.annotation_witness_census --limit N``.
 Requires the canonical corpus (``LAWVM_CANONICAL_DATA_ROOT`` / ``LAWVM_FARCHIVE_DB``).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 
 from lawvm.core.reference_mention import ReferenceMention
@@ -73,7 +71,6 @@ from lawvm.finland.references.ref_mention_extractor import (
 
 # Report order: the grammar7 reference families, plus the noncomparable bucket.
 CENSUS_FAMILIES: tuple[str, ...] = FAMILIES
-
 
 @dataclass(frozen=True, slots=True)
 class WitnessCensusResidual:

@@ -1,6 +1,6 @@
 """Conformance + unit test for Finland's ``LabelAlgebra`` (#186, §4.2 item 4).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4 +
+Design reference:  §4.2 item 4 +
 §7 delta #4. Mirrors ``tests/test_label_algebra.py`` (the EE conformance test).
 
 WHAT THIS GUARDS. ``finland/label_algebra.FI_LABEL_ALGEBRA`` is a DECLARED SPEC
@@ -26,8 +26,6 @@ load-bearing routing is the deferred follow-up. This test is the guardrail that
 keeps the declared algebra honest until that routing lands.
 """
 
-from __future__ import annotations
-
 import functools
 
 import pytest
@@ -36,7 +34,6 @@ from lawvm.core.label_algebra import LabelAlgebra, ParsedLabel
 from lawvm.finland.helpers import _norm_num_token, _section_sort_key
 from lawvm.finland.label_algebra import FI_LABEL_ALGEBRA, fi_parse_label
 from lawvm.finland.uncovered_recovery_support import next_letter_label
-
 
 # ---------------------------------------------------------------------------
 # FI conformance: the declared algebra mirrors FI's ACTUAL label code

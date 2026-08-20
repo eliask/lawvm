@@ -1,14 +1,11 @@
 """`words added` is a synonym for `words inserted` (OPC Part 6.3.8: "say insert
 rather than add"). The effect-feed verb must lower to a word-level insert, not be
 dropped as an unsupported action."""
-from __future__ import annotations
-
 from lawvm.uk_legislation.effects import STRUCTURAL_EFFECT_TYPES
 from lawvm.uk_legislation.lowering_actions import (
     _is_uk_word_level_effect_type,
     _uk_effect_type_action,
 )
-
 
 class TestWordsAddedLowering:
     def test_words_added_lowers_to_insert(self) -> None:

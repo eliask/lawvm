@@ -6,13 +6,10 @@ phase cycle.  The recognizer returns evidence only; it never authorizes an
 overlay claim or replay mutation.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 
 from lawvm.core.regex_safety import compile_classifier_regex
-
 
 @dataclass(frozen=True, slots=True)
 class UKApplicationFormulaEvidence:

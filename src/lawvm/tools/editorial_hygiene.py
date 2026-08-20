@@ -8,9 +8,6 @@ This module re-exports the public names for backward compatibility with
 existing callers in tools/, semantic/, etc.
 """
 
-from __future__ import annotations
-
-# Importing the finland module triggers registration of its normalizer and
 # detector into the shared registries in semantic/projection.py.
 # This way, even code that only knows about "editorial_hygiene" gets the
 # jurisdiction behavior without direct "finland" calls in tools.

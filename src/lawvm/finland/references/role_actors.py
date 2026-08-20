@@ -30,10 +30,6 @@ also gates the "treat a registry-ambiguous bare surface as the generic role"
 decision in ``_resolve_actor``. That narrowing is expressed explicitly via
 :data:`DELEGATION_ROLE_ACTORS` rather than by keeping a separate literal copy.
 """
-from __future__ import annotations
-
-
-#: The canonical CLOSED set of generic role-actor surfaces (nominative + the
 #: common genitive variants), as the UNION of the three lens copies, deduped and
 #: ordered longest-first. Sentence-initial capitalized variants are added by the
 #: lenses via :func:`expand_role_actor_phrases` (the lenses also union in the
@@ -94,7 +90,6 @@ DELEGATION_ROLE_ACTORS: tuple[str, ...] = tuple(
         "viranomaisen",
     }
 )
-
 
 def _capitalize_first(word: str) -> str:
     """Capitalize only the first character (str.capitalize lowercases the rest)."""

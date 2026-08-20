@@ -4,8 +4,6 @@ The graph data and query surface live in ``lawvm.core.graph``. This module owns
 the jurisdiction dispatch, async orchestration, partial-failure policy, and
 reproducibility metadata gathering needed to build those graph objects.
 """
-from __future__ import annotations
-
 import asyncio
 import subprocess
 import sys
@@ -14,7 +12,6 @@ from dataclasses import dataclass
 
 from lawvm.contracts import ProcessingStatus
 from lawvm.core.graph import BuildMeta, CorpusGraph, StatuteGraph
-
 
 @dataclass(frozen=True, slots=True)
 class GraphBuildFailure:

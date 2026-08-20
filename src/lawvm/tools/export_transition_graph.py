@@ -24,8 +24,6 @@ statements below. All cross-referenceable entities use canonical GLOBAL ids
 content subtrees are de-duplicated by sha256.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import hashlib
 import json
@@ -130,7 +128,6 @@ class TransitionRow:
             self.source_ref,
             self.flags,
         )
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SourceArtifactRow:

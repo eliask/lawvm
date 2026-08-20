@@ -35,8 +35,6 @@ boundary differing by one char is NOT caught (verbatim-repeat only), and the
 span/dedup sensor is a co-occurrence heuristic, not a dataflow proof. The lock
 is "no NEW frozen-residue shape without a conscious baseline bump".
 """
-from __future__ import annotations
-
 import ast
 import importlib.util
 import json
@@ -54,7 +52,6 @@ _CATEGORIES = (
     "span_overlap_dedup",
     "clause_boundary_dup",
 )
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(

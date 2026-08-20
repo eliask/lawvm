@@ -7,8 +7,6 @@ witness_rule_id), and HONEST coverage (the out-of-scope point edit + the
 entry-into-force boilerplate are diagnosed, not silently dropped).
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.core.ir_helpers import irnode_to_text
@@ -17,7 +15,6 @@ from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
 
 FIXTURES = Path(__file__).parent / "eu" / "fixtures"
 AMENDING_CELEX = "32017R0488"
-
 
 def _load() -> bytes:
     return (FIXTURES / "amending_act_excerpt.fmx4.xml").read_bytes()

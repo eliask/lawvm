@@ -43,8 +43,6 @@ Locator namespaces
 Content identity is the SHA-256 of the stored bytes (see :func:`content_digest`).
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass
@@ -55,7 +53,6 @@ from lawvm.corpus_store import resolve_farchive_path, validate_farchive_create_p
 
 if TYPE_CHECKING:
     from farchive import Farchive
-
 
 class UsArchiveReader(Protocol):
     """Minimal archive surface the U.S. federal resolvers depend on.
@@ -214,7 +211,7 @@ def open_us_federal_farchive(
     *,
     readonly: bool = True,
     allow_create: bool = False,
-) -> Farchive:
+) -> "Farchive":
     """Open the U.S. federal farchive.
 
     Resolution precedence (when ``db_path`` is None):
@@ -263,7 +260,7 @@ def open_us_federal_import_farchive(
     db_path: Path | None = None,
     *,
     dry_run: bool = False,
-) -> Farchive | _MissingDryRunFarchive:
+) -> "Farchive | _MissingDryRunFarchive":
     """Open the U.S. import archive without creating DBs during dry-runs."""
     if db_path is None:
         path, _rule = resolve_us_federal_farchive_path()

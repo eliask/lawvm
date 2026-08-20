@@ -22,15 +22,12 @@ continue to coerce UK source kind strings (e.g. ``"point"``→``ITEM``,
 ``"article"``→``SECTION``) to core ``IRNodeKind`` at construction sites.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import Any
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import with_children
-
 
 def uk_ir_node_kind(kind: Any) -> IRNodeKind:
     """Coerce UK-local source/address kind aliases to core IR node kinds.

@@ -11,8 +11,6 @@ text and it deliberately treats omitted clauses as ``not_attempted`` rather
 than treating one successful witness as corpus-wide family qualification.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from typing import ClassVar, Literal
@@ -31,7 +29,6 @@ __all__ = [
     "build_japan_execution_qualification_matrix",
     "observe_japan_clause_execution",
 ]
-
 
 JAPAN_EXECUTION_QUALIFICATION_RULE_ID = (
     "japan.parser.execution_qualification.v1"

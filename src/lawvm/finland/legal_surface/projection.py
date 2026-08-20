@@ -47,8 +47,6 @@ full-row multiset equality.
 See :func:`ROUND_TRIPPABLE_ROW_FIELDS` for the canonical field set used by the
 parity gate.
 """
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -101,7 +99,6 @@ ROUND_TRIPPABLE_ROW_FIELDS: tuple[str, ...] = (
 #: (empty) so the disjoint/cover test still has a stable symbol to assert
 #: against (its presence pins that no field silently slips out of the schema).
 PAYLOAD_GAP_ROW_FIELDS: tuple[str, ...] = ()
-
 
 @dataclass(frozen=True, slots=True)
 class ReferenceSuccessorChainWitness:

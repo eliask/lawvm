@@ -81,8 +81,6 @@ missing statute or a johtolause parse error raises ``SystemExit`` with the
 offending id, never a silent empty report.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -94,7 +92,6 @@ if TYPE_CHECKING:
     from lawvm.finland.johtolause.types import ParsedOp
     from lawvm.finland.references.definition_graph import DefinitionGraph
     from lawvm.tools.transition_graph_interlinks import LawvmInterlinkRow
-
 
 # ---------------------------------------------------------------------------
 # Provenance / vocabulary constants (read-only; mirror the producers' labels)

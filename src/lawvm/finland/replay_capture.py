@@ -1,13 +1,10 @@
 """Replay output-capture policy for the Finland replay entrypoint."""
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Sequence
 from typing import Any, SupportsIndex
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def _section_snapshot_index_key(item: Any) -> tuple[str, tuple[tuple[str, str], ...]] | None:
     if not isinstance(item, LegalOperation):

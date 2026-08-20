@@ -5,8 +5,6 @@ totality of the classifier, the base-metadata-only promotion gate, and the
 determinism of the report builder, without relying on fragile corpus literals.
 """
 
-from __future__ import annotations
-
 import dataclasses
 
 import pytest
@@ -52,7 +50,6 @@ _UNPARSEABLE_FEED = b"<feed xmlns='http://www.w3.org/2005/Atom'><entry>"
 _WRAPPED_ATOM_ENTRY = b"""<html xmlns:atom="http://www.w3.org/2005/Atom">
   <body><atom:entry><atom:id>effect-1</atom:id></atom:entry></body>
 </html>"""
-
 
 def test_blob_classifier_present_nonempty() -> None:
     page = classify_uk_effect_feed_blob(_NONEMPTY_FEED)

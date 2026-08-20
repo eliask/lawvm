@@ -17,8 +17,6 @@ Coverage:
   - end-to-end: ``build_flattened_sublist_findings`` forwards the predicate.
 """
 
-from __future__ import annotations
-
 from typing import List
 
 from lawvm.core.ir import IRNode
@@ -31,7 +29,6 @@ from lawvm.finland.definition_introducer import (
     _FI_DEFINITION_INTRO_PHRASES,
     fi_definition_list_introducer_predicate,
 )
-
 
 # ---------------------------------------------------------------------------
 # Test fixtures

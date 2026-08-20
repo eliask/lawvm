@@ -23,8 +23,6 @@ The EV-05 gate is OBSERVE-only: its witness routes to ``AppliedOp.observations``
 never production ``findings`` — so EU's materialized statute + adjudications stay
 byte-identical. EU is NOT flipped to block on the gate.
 """
-from __future__ import annotations
-
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE,
@@ -50,7 +48,6 @@ from lawvm.eu.pipeline import (
     _mint_eu_execution_authorization,
     apply_eu_ops,
 )
-
 
 # ── shared fixtures ───────────────────────────────────────────────────────────
 

@@ -32,8 +32,6 @@ singleton, plus a top-level ``manifest.json``. The overlay-family directories
 reserve-created empty so omission of a whole family is itself committed to.
 """
 
-from __future__ import annotations
-
 import datetime as _dt
 import hashlib
 import json
@@ -141,7 +139,6 @@ _RAIL_TEMPORARY = "temporary"
 
 # The genesis transition anchor (original_enactment has no snapshot creation id).
 _OPEN_END: str | None = None
-
 
 class ExporterOracleReadError(RuntimeError):
     """Typed failure while reading FI oracle bytes for an optional edge layer."""

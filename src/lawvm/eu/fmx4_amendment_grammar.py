@@ -112,8 +112,6 @@ Each op carries ``witness_rule_id`` naming the grammar rule that produced it
 (the falsifiable-hypothesis footing the other frontends carry).
 """
 
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -137,7 +135,6 @@ from lawvm.core.semantic_types import (
 # ---------------------------------------------------------------------------
 # Typed diagnostic + result carriers
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True, slots=True)
 class AmendmentGrammarDiagnostic:

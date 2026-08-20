@@ -15,8 +15,6 @@ member has the same explicit group id, source statute, effective moment, and a
 dense zero-based ordinal supplied by the owning frontend.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Generic, TypeVar
@@ -30,7 +28,6 @@ from lawvm.core.apply_seam import (
 )
 from lawvm.core.ir import LegalOperation
 from lawvm.core.operation_calculus import StateHeadCache
-
 
 State = TypeVar("State")
 

@@ -38,8 +38,6 @@ build the spec from its own ``PARSER_ID`` / ``FOLD_SET_FINGERPRINT`` with no imp
 # GATED on the masking measurement this spec enables. Do NOT apply it here; this slice only
 # describes + fingerprints the CURRENT behaviour so the masking rate can be measured first.
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -63,7 +61,6 @@ _LAYER_MATCHING_KEY = "matching_key"
 #: The one matching-layer rule id (the capital-``I``/digit-``1`` glyph homograph fold the op-diff
 #: applies to a target ref before pairing — ``fi_he_ir_compare._canon_ordinal_homograph_key``).
 _ORDINAL_HOMOGRAPH_RULE_ID = "ordinal_glyph_homograph"
-
 
 @dataclass(frozen=True, slots=True)
 class EquivalenceRule:

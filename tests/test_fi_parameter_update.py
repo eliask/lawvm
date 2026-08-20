@@ -1,7 +1,5 @@
 """Parser-owned FI parameter evidence tests."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
@@ -26,7 +24,6 @@ from lawvm.substrate.source import (
     SourceRole,
     SourceUnit,
 )
-
 
 def _patch(before: str, after: str) -> TextPatchSpec:
     return TextPatchSpec(

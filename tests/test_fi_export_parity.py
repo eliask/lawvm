@@ -20,8 +20,6 @@ FAIL-LOUD: the comparison is the FULL augmented row (every field both projectors
 emit), so any divergence — a dropped mention, a wrong field, a missing provenance
 column — is caught. The comparison is NOT narrowed to force green.
 """
-from __future__ import annotations
-
 import json
 import os
 from collections import Counter
@@ -80,7 +78,6 @@ _PROFILE = ProfileTag.DETERMINISTIC_ONLY
 _CORPUS_SUCCESSOR_PROMOTION_CLAIMS = Path(
     "data/finland/reference_successor_promotion_claims_fi.jsonl"
 )
-
 
 def _reference_successor_edge(
     *,

@@ -14,8 +14,6 @@ findings are matched by exact effect_id and can refine the disposition when the
 lowering owner already proved a manual extent frontier.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
@@ -40,7 +38,6 @@ from lawvm.uk_legislation.probe_base import (
     make_probe_observed_adjudication,
     probe_env_enabled,
 )
-
 
 UK_TEMPORAL_EXTENT_TOTALITY_KIND = (
     "uk_replay_temporal_extent_totality_observed"

@@ -1,7 +1,5 @@
 """Production-dossier qualification tests for the CNF selected-state seam."""
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -52,7 +50,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.cnf_replay_dossier import replay_result_to_cnf_dossier
 from lawvm.substrate.roots import leaf_hash
 from tests.corpus_pin_helpers import replay_xml_for_test
-
 
 def _hash(seed: str) -> str:
     return leaf_hash("test.cnf.replay_dossier", {"seed": seed})

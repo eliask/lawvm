@@ -9,15 +9,12 @@ must consume the tokens and emit a typed residual when its grammar cannot
 prove a coordinate.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal, cast
 import re
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.helpers import FINLEX_SECTION_RANGE_DASHES
-
 
 FinlexSourceTokenKind = Literal[
     "number",

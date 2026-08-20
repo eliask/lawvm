@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import csv
 from pathlib import Path
 
@@ -13,7 +11,6 @@ from lawvm.new_zealand.source_history_qualification import (
 )
 from lawvm.new_zealand.source_tree import NZSourceDocument, parse_nz_source_document
 from lawvm.new_zealand.version_diff import diff_source_documents
-
 
 _ROOT = Path(__file__).resolve().parents[1]
 _NZ_BENCH = _ROOT / "data" / "nz" / "bench_corpus.csv"

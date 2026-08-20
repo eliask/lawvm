@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 from types import SimpleNamespace
 
 import lawvm.tools.no_debug as no_debug
-
 
 def _fake_index(data_dir: str | None = None) -> SimpleNamespace:
     return SimpleNamespace(data_dir=data_dir, entries=[])

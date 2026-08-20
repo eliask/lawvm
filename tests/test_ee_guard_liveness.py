@@ -16,8 +16,6 @@ blocking adjudications through ``replay_adjudication.CompileAdjudication``
 with ``blocking=True`` and a ``kind=rule_id`` string identifier. This test
 suite is the EE analog of ``tests/test_fi_guard_liveness.py``.
 """
-from __future__ import annotations
-
 import ast
 import re
 from pathlib import Path
@@ -39,7 +37,6 @@ from lawvm.estonia.grafter import apply_ee_ops
 from lawvm.replay_adjudication import CompileAdjudication
 
 EE_SRC = Path(__file__).resolve().parent.parent / "src" / "lawvm" / "estonia"
-
 
 def _body_with_section(section_label: str, subsection_label: str, text: str) -> IRNode:
     """Minimal IRNode body for synthetic fire-drills: a single chapter →

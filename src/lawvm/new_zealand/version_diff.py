@@ -6,8 +6,6 @@ removed, or changed. Later replay work can use this to approximate effect
 frontiers before lowering amendment Acts.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,7 +21,6 @@ from lawvm.core.source_version_window import (
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.dependencies import latest_xml_locator_for_work
 from lawvm.new_zealand.source_tree import NZSourceDocument, parse_nz_source_document
-
 
 @dataclass(frozen=True)
 class NZNodeChange:

@@ -9,8 +9,6 @@ findings, not authority).
 
 See the approved plan at ``.claude/plans/calm-kindling-wand.md`` (D1).
 """
-from __future__ import annotations
-
 import hashlib
 from datetime import datetime
 from pathlib import Path
@@ -36,7 +34,6 @@ from lawvm.finland.source_document import ingest_pdf_manifestation
 
 _DIGEST = "a" * 64
 _FIXTURE = Path(__file__).resolve().parents[1] / "data" / "finland" / "oikaisu_fi.pdf"
-
 
 def _para(text: str, page: int = 1) -> SourceDocumentNode:
     return SourceDocumentNode(

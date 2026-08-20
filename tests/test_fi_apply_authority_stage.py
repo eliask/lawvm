@@ -25,8 +25,6 @@ The real-corpus dossier tests are skipped when ``data/finlex.farchive`` is absen
 (like the rest of the cert suite).
 """
 
-from __future__ import annotations
-
 import ast
 import json
 from pathlib import Path
@@ -58,7 +56,6 @@ _corpus_skip = pytest.mark.skipif(
     not _CORPUS.exists(),
     reason="data/finlex.farchive not present; skipping real-corpus bundle tests",
 )
-
 
 # ---------------------------------------------------------------------------
 # Receipt fixtures (no corpus required)

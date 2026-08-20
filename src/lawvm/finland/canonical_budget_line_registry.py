@@ -25,8 +25,6 @@ Design discipline (AGENTS.md §1.1, §1.6, §1.9):
   - Only a SINGLE lookup table is built per year at module load; no dynamic
     construction in loops.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,7 +32,6 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Registry types
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True, slots=True)
 class BudgetLine:

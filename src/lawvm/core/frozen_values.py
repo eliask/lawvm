@@ -1,6 +1,5 @@
 """Frozen mapping and JSON-safe value helpers used by core IR types."""
 
-from __future__ import annotations
 from copy import deepcopy
 from enum import Enum, StrEnum
 import json
@@ -10,7 +9,6 @@ from collections.abc import Mapping
 
 _SCALAR_VALUE_TYPES = (str, int, float, bool, type(None))
 FROZEN_JSON_PROJECTION_RULE_ID = "frozen_values.json_projection_v1"
-
 
 class FrozenDict(dict[str, Any]):
     """A deepcopy-friendly immutable dict for kernel IR attrs/metadata."""

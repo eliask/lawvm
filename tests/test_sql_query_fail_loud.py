@@ -1,13 +1,10 @@
 """Production-path ownership tests for the SQL CLI failure boundaries."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
 
 from lawvm.tools import sql_query
-
 
 class _FakeConnection:
     def __init__(self, *, fail_query: bool = False, fail_describe: bool = False) -> None:

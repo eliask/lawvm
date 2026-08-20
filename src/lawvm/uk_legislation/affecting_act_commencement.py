@@ -13,8 +13,6 @@ the affecting provisions it cites, look up their start dates in the affecting ac
 and report whether they are in force as of a point in time. The resolver
 (apply-gating) is built on top of this.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -102,7 +100,6 @@ _SCHEDULE_ID_RE = compile_classifier_regex(
     classifier_id="uk.affecting_act_commencement.schedule_id",
     enable_prefilter=False,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class AffectingProvisionStartDateWitness:

@@ -12,8 +12,6 @@ Usage:
     lawvm oracle-check --corpus-full --db divergences.db  # write SQLite
     lawvm oracle-check --corpus-full --parallel 16        # concurrency
 """
-from __future__ import annotations
-
 import concurrent.futures
 import contextlib
 import csv
@@ -88,7 +86,6 @@ from lawvm.finland.statute import StatuteContext, ReplayState
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.tools.classify_result import ClassifyResult
 from lawvm.tools._worker_pool import managed_executor
-
 
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
 get_consolidated_meta = _get_consolidated_meta
@@ -540,13 +537,13 @@ def _extract_attachment_info_ir(body: "IRNode") -> tuple[int, list[str]]:
     ``LIITE_DIFF`` whenever the oracle carried a materialized annex (Liite / fee
     table) that replay had in fact materialized correctly.
     """
-    def _node_text(n: IRNode) -> str:
+    def _node_text(n: "IRNode") -> str:
         parts = [n.text] if n.text else []
         for c in n.children:
             parts.append(_node_text(c))
         return "".join(parts)
 
-    def _collect(node: IRNode, results: list[str]) -> None:
+    def _collect(node: "IRNode", results: list[str]) -> None:
         if node.kind == IRNodeKind.HCONTAINER and node.attrs.get("name") == "attachment":
             title = ""
             for child in node.children:
@@ -599,7 +596,7 @@ def _attachment_body_text_ir(body: "IRNode") -> str:
     ``attachment`` inside an outer ``attachments`` container is counted once.
     """
 
-    def _node_text(n: IRNode) -> str:
+    def _node_text(n: "IRNode") -> str:
         parts = [n.text] if n.text else []
         for c in n.children:
             parts.append(_node_text(c))
@@ -607,7 +604,7 @@ def _attachment_body_text_ir(body: "IRNode") -> str:
 
     fragments: list[str] = []
 
-    def _collect(node: IRNode) -> None:
+    def _collect(node: "IRNode") -> None:
         if node.kind == IRNodeKind.HCONTAINER and node.attrs.get("name") in (
             "attachments",
             "attachment",

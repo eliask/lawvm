@@ -7,8 +7,6 @@ not select targets or authorize replay; it records what the apply boundary
 proved (or failed to prove) for every source-backed operation.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -38,7 +36,6 @@ from lawvm.finland.uncovered_recovery_state import (
     FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
 )
 from lawvm.finland.effect_lifecycle_projection import TEMPORAL_EFFECT_RULE_ID
-
 
 FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
 FI_SV_EFFECT_TERMINAL_RULE_ID = "fi.sv.effect_terminal_account.v1"

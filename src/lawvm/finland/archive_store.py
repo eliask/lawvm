@@ -10,7 +10,6 @@ Backward-compat re-exports at the bottom of :mod:`lawvm.corpus_store` keep the
 frontends own their locality, generic core owns the shared waist).
 """
 
-from __future__ import annotations
 from typing import TYPE_CHECKING, Unpack
 
 from typing import override
@@ -33,7 +32,6 @@ from lawvm.finland.consolidated_artifacts import (
 
 if TYPE_CHECKING:
     from lawvm.core.expression_account import LegalExpressionRef
-
 
 # ---------------------------------------------------------------------------
 # Finlex URL helpers

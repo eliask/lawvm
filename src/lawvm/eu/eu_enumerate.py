@@ -46,8 +46,6 @@ sample and records that the acquisition was sampled
 silent truncation.
 """
 
-from __future__ import annotations
-
 import json
 import urllib.parse
 import urllib.request
@@ -97,7 +95,6 @@ _SCHEMA_ENUMERATION_SNAPSHOT = "lawvm.eu_enumeration_snapshot.v0"
 
 #: Enumeration policy id recorded on the universe (manifest/registry mode).
 ENUMERATION_POLICY_ID = "lawvm.enumeration.eu_cellar.regulations_in_force.v0"
-
 
 class EnumerationError(RuntimeError):
     """The SPARQL enumeration response is not real SPARQL JSON results."""

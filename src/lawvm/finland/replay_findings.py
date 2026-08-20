@@ -5,8 +5,6 @@ diagnostics into LawVM ``Finding`` rows and JSON-compatible report payloads. It
 does not decide replay semantics.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
@@ -18,7 +16,6 @@ from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.parse_witness import parse_witness_to_dict
 from lawvm.core.phase_result import Finding
-
 
 def _replay_product_invariant_finding(
     *,

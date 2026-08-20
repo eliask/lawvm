@@ -5,8 +5,6 @@ The driver (:func:`run_he_corpus`) is dependency-injected — it takes a ``compa
 JSONL persistence and the clean-gold status folding WITHOUT the farchive or the geom lane.
 No network, no pdfium.
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -16,7 +14,6 @@ from lawvm.tools.fi_he_ir_corpus import (
     aggregate_rows,
     run_he_corpus,
 )
-
 
 def _compared(he_id: str, divergences=()) -> HECompareResult:
     return HECompareResult(

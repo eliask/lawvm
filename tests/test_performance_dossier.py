@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import cast
 
 import pytest
@@ -12,7 +10,6 @@ from lawvm.core.performance_dossier import (
     canonical_multiset_json_bytes,
     compare_performance_dossiers,
 )
-
 
 def _dossier(*, findings: bytes = b"findings") -> PerformanceDossier:
     ordered: OrderSemantics = "ordered"

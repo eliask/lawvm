@@ -1,7 +1,5 @@
 """Production-path guards for the finite selection partition seam."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.substrate.selection import (
     finite_v1_profiles,
     FiniteScopeQuery,
 )
-
 
 def _empty_dataset(
     *,

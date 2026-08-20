@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 from lxml import etree
 
@@ -10,7 +8,6 @@ from lawvm.finland.effective_date_authority import (
     qualify_fixed_entry_into_force_authority,
 )
 from tests.corpus_pin_helpers import replay_xml_for_test
-
 
 def test_1987_320_2000_722_qualified_commencement_is_typed_in_real_replay() -> None:
     """A historical qualified law-wide subject supplies the typed PIT date."""

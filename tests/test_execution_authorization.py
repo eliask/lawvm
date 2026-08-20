@@ -1,7 +1,5 @@
 """Typed metadata invariants for the non-granting authorization carrier."""
 
-from __future__ import annotations
-
 import re
 from typing import Any, cast
 
@@ -16,7 +14,6 @@ from lawvm.core.execution_authorization import (
 )
 from lawvm.core.evidence_kernel import AuthorizationResult
 from lawvm.core.provenance_graph import ArtifactRef
-
 
 def _authorization(
     *,

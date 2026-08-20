@@ -95,8 +95,6 @@ The REVERSE authority-basis recognizer :func:`extract_authority_bases` is
 UNTOUCHED — it is the clean construction-owned reverse direction and is OUT OF
 SCOPE for the forward unification.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 
@@ -239,7 +237,6 @@ _INTERJECTION_RE = re.compile(
     r"[^(,]*(?:\([^)]*\)|\d{1,5}/\d{2,4})",
     re.IGNORECASE,
 )
-
 
 def _strip_amendment_interjections(window: str) -> str:
     """Blank every ``, sellaisena kuin … ,`` amendment-version interjection.

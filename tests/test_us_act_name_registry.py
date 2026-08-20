@@ -14,8 +14,6 @@ Two layers:
   lane to its codified USC address, and a known-ambiguous name is refused.
 """
 
-from __future__ import annotations
-
 import time
 
 import pytest
@@ -36,7 +34,6 @@ from lawvm.us_federal.nonpositive import (
     resolve_nonpositive_target,
 )
 from lawvm.us_federal.table3 import Table3Resolver
-
 
 def _entries() -> list[dict]:
     """A tiny grounded registry: one clean name, one ambiguous name."""

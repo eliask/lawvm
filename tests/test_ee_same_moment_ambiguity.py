@@ -11,8 +11,6 @@ claim proves the winner.
 Guard-liveness (AGENTS.md §2.9): drives synthesized conflicting ops through the
 FULL ``apply_ee_ops`` path (the production lane), not just the detector unit.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -25,7 +23,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.estonia.grafter import apply_ee_ops, apply_ee_ops_conserved
 from lawvm.estonia.ordering import EE_SAME_MOMENT_AMBIGUITY_RULE_ID
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 def _statute_with_section(label: str = "5", text: str = "Original text") -> IRStatute:
     return IRStatute(

@@ -6,7 +6,6 @@ defined in lawvm.core.compile_facade.
 Run:
     uv run pytest tests/test_fi_compile_facade.py -v
 """
-from __future__ import annotations
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, OperationSource, ProvisionTimeline, ProvisionVersion, ScopePredicate, StructuralAction, TextPatchSpec, TextSelector
 
 from typing import Any, cast
@@ -47,7 +46,6 @@ from lawvm.core.phase_result import Finding, Observation, Obligation, PhaseResul
 from lawvm.core.timeline import select_active_version
 from lawvm.core.provenance import MigrationEvent
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
-
 
 # ---------------------------------------------------------------------------
 # Helpers

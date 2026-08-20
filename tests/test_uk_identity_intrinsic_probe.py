@@ -25,8 +25,6 @@ observed`` / ``uk_replay_synthetic_label_leak_observed`` adjudication fires
 multi-session pending a UK ``strict_profile`` lane; the probe is the
 discipline-disclosing first step.
 """
-from __future__ import annotations
-
 import inspect
 from pathlib import Path
 
@@ -45,7 +43,6 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 _POSITIONAL_KIND = UK_POSITIONAL_ID_LEAK_KIND
 _SYNTHETIC_KIND = UK_SYNTHETIC_LABEL_LEAK_KIND
 _PROBE_ENV_FLAG = "LAWVM_UK_IDENTITY_INTRINSIC_PROBE"
-
 
 def _section(label: str) -> IRNode:
     return IRNode(

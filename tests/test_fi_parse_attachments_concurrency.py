@@ -7,11 +7,8 @@ thread-affine — one connection per thread), typed failure of a bad attachment
 (never a crash that sinks the pool), and the struct build-script routing. No
 server, no farchive, no PDF lib.
 """
-from __future__ import annotations
-
 from lawvm.ingest.parsed_store import ParsedRecord
 from lawvm.tools import fi_parse_attachments as fpa
-
 
 class _Spec:
     pipeline_id = "adjudicated_vision"

@@ -76,8 +76,6 @@ This module therefore provides two entry points:
     the higher-level convenience entry that tools can call with a section root
     without having to manage ``_observations_out`` plumbing.
 """
-from __future__ import annotations
-
 import importlib
 import re
 from typing import Any, TYPE_CHECKING
@@ -87,7 +85,6 @@ from lawvm.core.mutation_boundary import TreePath, TreePathStep
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode
-
 
 # ---------------------------------------------------------------------------
 # eId parsing helpers

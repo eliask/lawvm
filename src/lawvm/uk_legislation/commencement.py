@@ -1,6 +1,4 @@
 """Commencement-aware matching helpers for UK replay."""
-from __future__ import annotations
-
 import re
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
@@ -34,7 +32,6 @@ from lawvm.uk_legislation.target_parser import (
 
 if TYPE_CHECKING:
     from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 _UK_COMMENCEMENT_UNDATED_EFFECTS_RULE_ID = (
     "uk_commencement_undated_effects_block_self_commencement"
@@ -160,7 +157,7 @@ def _nodes_matching_address(
     depth: int = 0,
     *,
     observations_out: list[dict[str, Any]] | None = None,
-    effect: "UKEffectRecord" | None = None,
+    effect: "UKEffectRecord | None" = None,
     source_ref: str = "",
 ) -> list[IRNode]:
     """Walk an IR node list and return nodes that match the LegalAddress path.

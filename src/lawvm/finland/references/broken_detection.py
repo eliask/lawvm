@@ -66,8 +66,6 @@ integration step can re-tag a mention's ``cite_confidence`` to ``BROKEN`` from a
 finding. It also does not own ``ref_mention_extractor`` or any other references
 lane.
 """
-from __future__ import annotations
-
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -102,7 +100,6 @@ __all__ = [
     "detect_statute_lifecycle_broken",
     "scan_dangling_citations",
 ]
-
 
 # ---------------------------------------------------------------------------
 # Finding types

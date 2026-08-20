@@ -35,8 +35,6 @@ Workers build their own process-local corpus store (it cannot be pickled);
 ``get_corpus_store`` is ``lru_cache``d per process, so the store is constructed
 once per worker, not once per statute.
 """
-from __future__ import annotations
-
 import os
 from typing import Any
 from collections.abc import Callable, Sequence
@@ -49,7 +47,6 @@ StatuteProjector = Callable[[str, Any], tuple[list[dict[str, Any]], list[dict[st
 # resident memory under the local Linux environment ceiling regardless of host core count or an
 # over-large explicit --workers. Matches the core export path's cap.
 MAX_WORKERS = 8
-
 
 # ---------------------------------------------------------------------------
 # Worker-side state (one corpus store per worker process)

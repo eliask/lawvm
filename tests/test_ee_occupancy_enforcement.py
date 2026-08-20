@@ -22,8 +22,6 @@ This test proves:
    strict ``APPLY.OCCUPANCY_TRANSITION_BLOCKED`` violation on the production
    ``findings`` lane (role=violation, blocking) — the first ENFORCING seam gate.
 """
-from __future__ import annotations
-
 from lawvm.core.apply_seam import (
     OCCUPANCY_TRANSITION_BLOCKED_FINDING_CODE,
     AppliedOp,
@@ -43,7 +41,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.estonia import grafter as ee_grafter
 from lawvm.estonia.ee_instruction_waist import EESentenceTargetMeta
 from lawvm.estonia.grafter import _ee_section_occupancy, apply_ee_ops
-
 
 # ── shared fixtures ───────────────────────────────────────────────────────────
 

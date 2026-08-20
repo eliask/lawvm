@@ -6,8 +6,6 @@ canonical ``LegalOperation`` INSERT denominator through the intrinsic
 operation-identity projection.  Nothing in this module is replay authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, cast
@@ -31,7 +29,6 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiLandedWriteEvidence,
     FiMutationBoundaryDisposition,
 )
-
 
 FI_CREATION_C0B_RULE_ID = "fi.creation.c0b.canonical_apply_population.v1"
 

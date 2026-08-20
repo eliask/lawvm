@@ -36,8 +36,6 @@ its existing status styling. Frame→reference / term_use→definition links are
 the graph's own CANDIDATE affordances; they make no legal claim. Ordering is
 deterministic (by node_id).
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass
@@ -110,7 +108,6 @@ OVERLAY_ROW_COLUMNS: tuple[str, ...] = (
     "overlay_status",
     *_SHARED_SPAN_COLUMNS,
 )
-
 
 @dataclass(frozen=True)
 class OverlayRenderedSpanContext:

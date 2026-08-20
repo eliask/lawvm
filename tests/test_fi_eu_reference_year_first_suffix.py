@@ -20,14 +20,11 @@ No-collision invariants proved here:
   - a parenthesized ``(FORM) YEAR/NUMBER`` / ``(FORM) N:o NUMBER/YEAR`` cite
     still wins when present in the same text.
 """
-from __future__ import annotations
-
 from lawvm.finland.references.eu_reference import (
     DIALECT_CROSS_REF,
     DIALECT_PREPARATORY,
     recognize_eu_acts,
 )
-
 
 class TestYearFirstSuffixRecovery:
     """The year-first form-suffix shape resolves under DIALECT_PREPARATORY."""

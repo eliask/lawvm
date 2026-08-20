@@ -9,8 +9,6 @@ existing headline numbers.
 See ``notes/UNIFIED_BENCH_CONTRACT.md``.
 """
 
-from __future__ import annotations
-
 import csv
 from collections import Counter
 from dataclasses import dataclass
@@ -23,7 +21,6 @@ from lawvm.core.bench_contract import (
     BenchUnitResult,
     NON_SCORED_STATUSES,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class BenchDistribution:

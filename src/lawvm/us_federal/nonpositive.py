@@ -39,8 +39,6 @@ Resolution policy (Prime Directive: no guessed mappings):
   a guessed address; the classification table (geo-blocked) is the residual gap.
 """
 
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -70,7 +68,6 @@ from lawvm.us_federal.table3 import (
 )
 
 _USLM_NS = {"u": "http://schemas.gpo.gov/xml/uslm"}
-
 
 class NonPositiveResolveStatus(StrEnum):
     """Closed set of act-section -> USC-address resolution outcomes.

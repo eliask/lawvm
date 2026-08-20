@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import json
 from argparse import Namespace
@@ -15,7 +13,6 @@ from lawvm.core.timeline import ConsistencyDivergence
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools import cli, ee_replay, no_replay, uk_replay
 from lawvm.tools.replay_payloads import build_uk_replay_payload
-
 
 def test_cli_parser_accepts_generic_replay_json() -> None:
     parser = cli._build_parser()

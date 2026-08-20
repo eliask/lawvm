@@ -8,8 +8,6 @@ Run:
     uv run pytest tests/test_mutation_gaps.py -v
 """
 
-from __future__ import annotations
-
 from typing import Literal
 
 from lawvm.core.ir import (
@@ -36,7 +34,6 @@ from lawvm.core.timeline import (
     select_active_version_ex,
     select_temporary_version,
 )
-
 
 # ============================================================================
 # TREE_OPS: _with_children preserves text and attrs

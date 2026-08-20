@@ -8,8 +8,6 @@ Phase 0:
   (4) no effect_execution_authorization surface nodes (assembler refuses)
   (5) deterministic graph_id under permuted lens output
 """
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -42,7 +40,6 @@ from lawvm.core.legal_surface_lens import (
 )
 
 # ── Fixtures / builders ──────────────────────────────────────────────────────
-
 
 def _subject() -> SurfaceGraphSubject:
     return SurfaceGraphSubject(

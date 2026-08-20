@@ -1,7 +1,5 @@
 """Shared apply-seam replay gates for the Poland frontend."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.poland.amendatory import PLLoweringContext, lower_poland_instruction
@@ -12,7 +10,6 @@ from lawvm.poland.pipeline import compile_poland_program
 from lawvm.poland.amendment_ast import PLSourceClause
 from lawvm.poland.target_resolution import bind_poland_operation_targets
 from lawvm.core.semantic_types import StructuralAction
-
 
 def _body() -> IRNode:
     return IRNode(

@@ -1,7 +1,5 @@
 """CLI status and rebuildable evidence surfaces for Switzerland."""
 
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 from dataclasses import dataclass
@@ -25,7 +23,6 @@ from lawvm.switzerland.sources import (
 )
 from lawvm.switzerland.source_tree import parse_source_document
 from lawvm.switzerland.source_units import CHSourceUnitIndex
-
 
 def _read_jsonl(path: Path) -> tuple[dict[str, object], ...]:
     if not path.exists():

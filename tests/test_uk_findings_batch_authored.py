@@ -22,8 +22,6 @@ affecting source is read to bind each claim). When the archive is absent the
 file-level schema/round-trip assertions still run; the validate+emit assertions
 are skipped.
 """
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any
@@ -115,7 +113,6 @@ _BATCH_STATUTES = (
 
 # The provenance tag this batch stamps on every claim it authored.
 _BATCH_CLAIMANT_PREFIX = "stream-uk-author-findings-batch"
-
 
 def _authored_findings_rows() -> list[tuple[str, dict]]:
     """(statute_id, claim_row) pairs for every findings-only claim this batch owns."""

@@ -1,9 +1,6 @@
 """Jurisdiction profile hooks for transition-graph viewer exports."""
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
-
 
 SourceReferenceExtractor = Callable[[object, str], str]
 StatuteIdCodec = Callable[[str], str]

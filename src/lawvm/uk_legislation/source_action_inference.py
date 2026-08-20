@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from lxml import etree as ET
 from dataclasses import dataclass
@@ -49,7 +47,6 @@ from lawvm.uk_legislation.table_sources import (
 )
 from lawvm.uk_legislation.target_parser import _split_metadata_provisions
 from lawvm.uk_legislation.xml_helpers import _tag, _text_content
-
 
 _SOURCE_ACTION_INSTRUCTION_RE = re.compile(
     r"(?ix)"

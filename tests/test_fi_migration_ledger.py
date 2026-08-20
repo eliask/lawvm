@@ -8,8 +8,6 @@ Covers:
 Run:
     uv run pytest tests/test_fi_migration_ledger.py -v
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
@@ -35,7 +33,6 @@ from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -11,8 +11,6 @@ edges/lints deferred). Resolution of by-name / EU-nickname placeholders is
 OPT-IN: pass registries and they flow to the reference lens via the analysis
 context.
 """
-from __future__ import annotations
-
 import os
 from collections.abc import Iterable, Sequence
 
@@ -199,7 +197,6 @@ DEFAULT_LINT_PASSES: tuple[SurfaceLintPass, ...] = (
     DelegationWithoutInstrumentLintPass(),
     SanctionConditionLintPass(),
 )
-
 
 def _source_unit_refs(bundle: SourceSurfaceBundle) -> tuple[SourceUnitRef, ...]:
     return tuple(

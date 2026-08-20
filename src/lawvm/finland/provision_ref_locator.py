@@ -30,12 +30,9 @@ AGENTS.md discipline:
   §1.11: module-scope regex compile.
   §1.13: simple deterministic parsing, no regex over legal text bodies.
 """
-from __future__ import annotations
-
 import re
 
 from lawvm.core.locator import HierarchicalLocator, LocatorSegment
-
 
 _YEAR_RE = re.compile(r"^\d{4}$")
 

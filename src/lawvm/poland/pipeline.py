@@ -7,8 +7,6 @@ intermediate account so callers can inspect residuals before publishing a
 projection.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRNode
@@ -21,7 +19,6 @@ from lawvm.poland.target_resolution import (
     PLTargetBindingResult,
     bind_poland_operation_targets,
 )
-
 
 POLAND_PIPELINE_SCHEMA = "lawvm.poland.pipeline.v1"
 

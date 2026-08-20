@@ -10,8 +10,6 @@ per-(stratum, kind) aggregate + winner, the SKIP list for unavailable producers,
 the two-stratum enumerator's substantial-XML filter, ``--dry-run`` planning, and
 byte-for-byte determinism (two renders diff empty).
 """
-from __future__ import annotations
-
 from datetime import datetime
 from typing import Any, List, Sequence
 
@@ -43,7 +41,6 @@ _GOLD = "\n".join(
         "Muutos tulee voimaan 1.1.2026 lukien",
     ]
 )
-
 
 def _fake_manifestation(
     locator: str = "finlex://sd/2020/1/fin/media/0001.pdf",

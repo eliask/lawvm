@@ -7,8 +7,6 @@ operation or grants replay authority; it only makes the acquired source
 inspectable at the core IR waist.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 
@@ -24,7 +22,6 @@ from lawvm.core.stage_result import (
 )
 from lawvm.japan.amendment_ast import _parse_japanese_number
 from lawvm.japan.law_xml import JPLawDocument, JPXmlNode
-
 
 class JapanObservedLoweringError(ValueError):
     """Observed XML could not be lowered without dropping source structure."""

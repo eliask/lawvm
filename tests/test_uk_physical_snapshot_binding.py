@@ -1,7 +1,5 @@
 """Production-path tests for UK physical timeline snapshot binding."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -50,7 +48,6 @@ from lawvm.uk_legislation.timeline_invariants_probe import (
     probe_uk_timeline_invariants,
 )
 from lawvm.uk_legislation.witness_builders import _uk_temporal_events_from_ops
-
 
 def _section(label: str, text: str) -> IRNode:
     return IRNode(

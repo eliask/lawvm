@@ -1,7 +1,5 @@
 """Export helpers for the frozen Finland rulebook scaffold."""
 
-from __future__ import annotations
-
 import json
 from enum import Enum
 from pathlib import Path
@@ -11,7 +9,6 @@ from lawvm.contracts import WireValue
 from lawvm.finland.rulebook.rulebook import FinlandRulebook
 from lawvm.finland.rulebook.common import PatternAtom
 from lawvm.finland.rulebook.render import render_rulebook_markdown
-
 
 def _enum_value(value: PatternAtom) -> str:
     if isinstance(value, Enum):

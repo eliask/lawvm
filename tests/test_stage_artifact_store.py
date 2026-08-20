@@ -1,7 +1,5 @@
 """Integrity, determinism, and publication witnesses for the local stage CAS."""
 
-from __future__ import annotations
-
 import json
 from multiprocessing import get_context
 from pathlib import Path
@@ -21,7 +19,6 @@ from lawvm.core.stage_artifact_compare import (
     StageArtifactMismatch,
     compare_stage_artifacts,
 )
-
 
 class _ProcessEvent(Protocol):
     def set(self) -> None: ...

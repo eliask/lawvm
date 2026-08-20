@@ -1,7 +1,5 @@
 """Container and whole-section execution helpers for Finland replay/apply."""
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass
 import logging
@@ -111,7 +109,6 @@ from lawvm.finland.merge import (
 logger = logging.getLogger(__name__)
 
 _RESTRUCTURE_RELABEL_DESTINATION_SCAFFOLD_ATTR = "lawvm_restructure_relabel_destination_scaffold"
-
 
 class _IRStateLike(Protocol):
     ir: IRNode

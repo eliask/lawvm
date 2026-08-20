@@ -1,7 +1,5 @@
 """Project Finland strict-report payloads into the shared evidence envelope."""
 
-from __future__ import annotations
-
 from typing import Any, cast
 from collections.abc import Mapping
 
@@ -34,7 +32,6 @@ from lawvm.finland.recovery_temporal_proof_projector import (
     source_completeness_status_row,
     temporal_resolution_evidence_rows_from_projection_rows,
 )
-
 
 def _wire_summary(value: object) -> dict[str, Any]:
     """Narrow a nested wire summary for local read-model arithmetic.

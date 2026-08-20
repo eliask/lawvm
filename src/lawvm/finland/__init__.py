@@ -11,9 +11,6 @@ evaluation and thus the registration side-effect; the registration is
 idempotent (a dict-key assignment), so multiple imports do not duplicate.
 """
 
-from __future__ import annotations
-
-
 def _register_default_strict_profile() -> None:
     """Register Finland's canonical strict profile with the core registry.
 
@@ -27,6 +24,5 @@ def _register_default_strict_profile() -> None:
     from lawvm.finland.strict_profile import default_finland_strict_profile
 
     register_default_strict_profile("fi", default_finland_strict_profile)
-
 
 _register_default_strict_profile()

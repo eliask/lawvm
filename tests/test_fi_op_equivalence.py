@@ -6,13 +6,10 @@ collapse (soft-hyphen joins, Cf format chars, whitespace), and — deliberately 
 VISIBLE glyph differences (dashes) do NOT collapse but fall through as residuals, so a
 genuine numeric/citation difference can never hide inside a fold.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
-
 
 def test_identical_text_is_equal_with_no_folds():
     v = text_equivalence("3 § muutetaan", "3 § muutetaan")

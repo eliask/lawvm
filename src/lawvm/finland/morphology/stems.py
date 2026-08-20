@@ -21,14 +21,11 @@ The selection is computed from the *partitive stem* the class supplies, so each
 class declares the stem the partitive attaches to.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from .gradation import strengthen_final_stop, weaken_stem
 
 _VOWELS = frozenset("aeiouyäö")
-
 
 @dataclass(frozen=True, slots=True)
 class Stems:

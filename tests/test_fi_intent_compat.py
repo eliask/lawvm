@@ -13,8 +13,6 @@ Run:
     uv run python -m pytest tests/test_fi_intent_compat.py -v --override-ini="addopts="
 """
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -52,7 +50,6 @@ from lawvm.finland.apply_policy import (
     _check_occupancy_policy,
     evaluate_fi_occupancy_policy,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

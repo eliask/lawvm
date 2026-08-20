@@ -20,8 +20,6 @@ is the registered FindingSpec code (registry anti-drift checks in
 ``tests/test_finding_registry.py`` cover the wire-to-registry binding).
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.provenance_totality_audit import (
@@ -37,7 +35,6 @@ _ANCHOR = SourceAnchor(
     byte_len=3,
     quote_hash="sha256:" + "0" * 64,
 )
-
 
 def _op(op_id: str, *, source=None, raw_text: str = "", sequence: int = 1) -> LegalOperation:
     return LegalOperation(

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 
@@ -12,7 +10,6 @@ from lawvm.tools.fi_timeline_adjudication_dossiers import (
     fi_timeline_adjudication_dossiers_root,
     load_fi_timeline_adjudication_dossiers,
 )
-
 
 _FIXTURE = Path(__file__).with_name("data") / "fi_timeline_adjudications_2026-08-12.json"
 

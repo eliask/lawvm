@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import io
 import json
 import tarfile
@@ -8,7 +6,6 @@ from pathlib import Path
 
 from lawvm.norway.index import NOAmendmentIndex, NOAmendmentIndexEntry
 from lawvm.tools.no_op_trace import main as no_op_trace_main
-
 
 def _write_archive(archive_path: Path, members: list[tuple[str, bytes]]) -> None:
     with tarfile.open(archive_path, "w:bz2") as tf:

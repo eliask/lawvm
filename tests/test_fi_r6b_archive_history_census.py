@@ -1,12 +1,9 @@
 """Bounded read-only census for the real FI archive-history owner boundary."""
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
 import pytest
-
 
 def _canonical_farchive() -> Path:
     configured_root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")

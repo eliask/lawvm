@@ -5,11 +5,8 @@ Covers:
   - test_inline_statute_resolution_entailment_validator (3 citation styles + adversarial)
   - Registration in core registry
 """
-from __future__ import annotations
-
 import hashlib
 import importlib
-
 
 # Activate Finland claim kinds
 importlib.import_module("lawvm.finland.claim_kinds")

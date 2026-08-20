@@ -9,8 +9,6 @@ Each of the five Lane-C filters must:
 These tests pin the conservation contract directly on the carriers and the
 in-process consumers (no replay/corpus fixtures needed).
 """
-from __future__ import annotations
-
 from typing import cast
 
 import lawvm.finland.amendment_selection as sel
@@ -30,7 +28,6 @@ from lawvm.finland.vts import (
     extract_voimaantulo_repeals,
     extract_voimaantulo_repeals_partition,
 )
-
 
 # ---------------------------------------------------------------------------
 # #2 body_coverage.collect_coverage_claims -> CoverageClaimPartition

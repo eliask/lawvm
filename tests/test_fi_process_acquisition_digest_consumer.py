@@ -6,8 +6,6 @@ content-hash pair (not just an ``op_id`` name), and a name-vs-content drift
 cross-check fires when bytes changed under correction with no owning patch op.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import lxml.etree as etree
@@ -45,7 +43,6 @@ _PRE_XML = (
     b"<akomaNtoso><act><preamble>muutetaan 2 ss seuraavasti:</preamble>"
     b"<body><section><num>3 ss</num></section></body></act></akomaNtoso>"
 )
-
 
 def _context(amendment_id: str = "2020/100") -> ProcessAcquisitionContext:
     return ProcessAcquisitionContext(

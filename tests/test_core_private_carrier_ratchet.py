@@ -12,8 +12,6 @@ every ``FunctionDef`` / ``AsyncFunctionDef`` in ``src/lawvm/core`` — including
 Committed baseline: ``tests/data/core_private_carrier_ratchet_baseline.json``.
 Counts may only fall.
 """
-from __future__ import annotations
-
 import ast
 import json
 from pathlib import Path
@@ -24,7 +22,6 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/core_private_carrier_ratchet_baseline.json"
 _SCAN_ROOT = "src/lawvm/core"
-
 
 class _CarrierScan(TypedDict):
     counts: dict[str, int]

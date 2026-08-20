@@ -30,8 +30,6 @@ The registered semantics `RENUMBER -> Relabel` and the facet `INSERT -> Replace`
 `ops.typed_intent_action_mismatch` (which lets unknown intent kinds pass during the migration).
 """
 
-from __future__ import annotations
-
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -61,7 +59,6 @@ from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.core.promotion_chain_carriers.hashing import JsonValue
-
 
 class FiClaimActionFamily(StrEnum):
     """The CLOSED FI claim-action-family vocabulary for the accepted v0 MEMBER domain.
@@ -161,7 +158,7 @@ _RECOGNIZED_MEMBER_UNREPRESENTABLE: frozenset[tuple[str, str, str]] = frozenset(
 )
 
 
-def _intent_target_family_and_facet(intent: CanonicalIntent) -> tuple[str, str | None]:
+def _intent_target_family_and_facet(intent: "CanonicalIntent") -> tuple[str, str | None]:
     """Mirror `execution_subject_adapter._project_routing_intent` family/facet derivation."""
 
     if isinstance(intent, (Replace, Insert, Repeal)):
@@ -197,7 +194,7 @@ def _intent_target_family_and_facet(intent: CanonicalIntent) -> tuple[str, str |
     )
 
 
-def _check_contract_placement(intent: CanonicalIntent) -> None:
+def _check_contract_placement(intent: "CanonicalIntent") -> None:
     """Type-guard + re-prove the contract/placement profile against FI-v0 (sol pass-1/2 HIGH).
 
     Annotations are not runtime validation, so this validates exact carrier/enum/address types
@@ -352,7 +349,7 @@ def _require_typed_action_owners(rop: ResolvedOp) -> None:
             )
 
 
-def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
+def _reconcile_addresses(rop: ResolvedOp, intent: "CanonicalIntent") -> None:
     """Reconcile the typed intent target/endpoint addresses against the resolved op (HIGH 2).
 
     The fresh projection makes routing (intent-derived) and resolved_target/relocation
@@ -403,7 +400,7 @@ def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
 def reconcile_action_family(
     rop: ResolvedOp,
     *,
-    presented_projection: JsonValue | None = None,
+    presented_projection: "JsonValue | None" = None,
     presented_action_family: str | None = None,
 ) -> FiClaimActionFamily:
     """Prove effective FI action ↔ canonical intent ↔ claim action-family; return the family.

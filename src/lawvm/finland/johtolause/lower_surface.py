@@ -22,8 +22,6 @@ Once the full pipeline migrates to SurfaceClause -> ClauseAST, this
 bridge becomes unnecessary and can be deleted.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.parse_witness import ParseWitness
@@ -49,7 +47,6 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceWitness,
 )
 from lawvm.finland.johtolause.types import ParsedOp
-
 
 # ---------------------------------------------------------------------------
 # Unsupported-node residual (rank-17 silent-drop closure)

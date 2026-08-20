@@ -16,8 +16,6 @@ their finding role (the governing-bound unparseable/ambiguous cases are
 blocking obligations, scoped/weak cases are observations).
 """
 
-from __future__ import annotations
-
 import calendar
 import datetime as dt
 import hashlib
@@ -98,7 +96,6 @@ BLOCKING_UNRESOLVED_EXPIRY_CODES = frozenset(
 # Diagnostic clause texts are evidence, not logs; keep enough to re-find the
 # clause in the source without ballooning the record.
 _CLAUSE_TEXT_LIMIT = 400
-
 
 @dataclass(frozen=True, slots=True)
 class FixedTermDiagnostic:

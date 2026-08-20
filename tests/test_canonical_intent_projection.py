@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -21,7 +19,6 @@ from lawvm.core.ir import (
     ScopePredicate,
     StructuralAction,
 )
-
 
 def _address() -> LegalAddress:
     return LegalAddress(path=(("section", "4"),))

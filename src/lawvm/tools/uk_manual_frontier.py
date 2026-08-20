@@ -1,6 +1,4 @@
 """Validate exported UK manual-frontier rows against the current compiler."""
-from __future__ import annotations
-
 import json
 import sys
 from collections import Counter
@@ -35,7 +33,6 @@ _STALE_VALIDATOR_STATUSES = frozenset(
     }
 )
 _VALIDATION_ERROR_STATUSES = frozenset({"effect_not_found", "input_error"})
-
 
 class _ValidationStatus(NamedTuple):
     validation_status: str

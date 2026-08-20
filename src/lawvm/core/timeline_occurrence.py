@@ -15,8 +15,6 @@ and names each indexed version's snapshot ownership.  Authorizing
 mutation remains forbidden.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
@@ -39,7 +37,6 @@ from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_plan import TimelineCompilationPlan
-
 
 class TimelineInputPopulationKind(StrEnum):
     """Which input-account population an occurrence belongs to."""

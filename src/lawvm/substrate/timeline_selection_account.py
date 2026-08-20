@@ -9,8 +9,6 @@ population* while retaining honest currentness and portable-identity
 nonclaims.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
@@ -35,7 +33,6 @@ TIMELINE_SELECTION_ACCOUNT_SCHEMA = "lawvm.timeline_selection.account.r4.v1"
 _SUPPORTED_SCOPE_DIMENSIONS = frozenset(
     {"territory", "extent", "sector", "person_class", "contingency"}
 )
-
 
 class TimelineSelectionQualificationError(ValueError):
     """Malformed typed input at the population-relative selection waist."""

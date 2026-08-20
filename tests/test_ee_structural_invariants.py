@@ -25,8 +25,6 @@ Pinned corpus: 130042020016 → 120092023003 (Sekretäri- ja kontoritöö
 erialade riiklikppekava) at 2023-09-23. Verified zero open divergences
 against the RT consolidated oracle.
 """
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest
@@ -37,7 +35,6 @@ from lawvm.estonia.replay import replay_ee_to_pit, EEPitResult
 
 if TYPE_CHECKING:
     pass
-
 
 # All structural-tree detectors in the shared core/invariant_detectors
 # bundle. As of 2026-06-26 every one of these produces zero violations

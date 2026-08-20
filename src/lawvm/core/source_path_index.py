@@ -1,14 +1,11 @@
 """Duplicate-preserving indexes for source-tree paths."""
 
-from __future__ import annotations
-
 from collections import Counter
 from typing import TypeVar
 from collections.abc import Callable, Iterable
 
 T = TypeVar("T")
 SourcePath = tuple[str, ...]
-
 
 def duplicate_preserving_source_path_index(
     items: Iterable[T],

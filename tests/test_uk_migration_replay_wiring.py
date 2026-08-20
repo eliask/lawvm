@@ -6,8 +6,6 @@ consumers.  These tests drive the real direct, conserved, and pipeline replay
 entry points so the projection cannot regress to an observation-only helper.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from lawvm.core.ir import (
@@ -25,7 +23,6 @@ from lawvm.uk_legislation.timeline_invariants_probe import (
     probe_uk_timeline_invariants,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
-
 
 def _base_statute() -> IRStatute:
     return IRStatute(

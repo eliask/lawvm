@@ -20,8 +20,6 @@ projections without touching the printer surface.
 Operating contract: AGENTS.md §2.10 projection plane (a projection is never
 the source of truth; it must be re-derivable from a committed dossier).
 """
-from __future__ import annotations
-
 import re
 import sys
 from collections.abc import Sequence
@@ -41,7 +39,6 @@ from lawvm.tools.hyperlinks import (
     hyperlink,
     should_hyperlink,
 )
-
 
 # ``Y/N`` statute-id tokens, e.g. ``578/1995`` — four-digit year minimum
 # to avoid catching bare fractions. Routed through ``compile_classifier_regex``

@@ -6,8 +6,6 @@ flags positional ids. These exercise the script's own ``_combined_sweep`` /
 ``main`` so the CLI gate, not just the core API, is covered.
 """
 
-from __future__ import annotations
-
 import importlib.util
 from pathlib import Path
 from typing import Any
@@ -16,7 +14,6 @@ from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVers
 from lawvm.core.semantic_types import IRNodeKind
 
 _SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "audit_synthetic_label_leak.py"
-
 
 def _load_script() -> Any:
     spec = importlib.util.spec_from_file_location("audit_synthetic_label_leak", _SCRIPT_PATH)

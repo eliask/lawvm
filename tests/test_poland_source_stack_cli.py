@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
 
 import pytest
-
 
 _SCRIPT = Path(__file__).parents[1] / "scripts" / "acquire_poland_source_stack.py"
 _SPEC = importlib.util.spec_from_file_location("acquire_poland_source_stack", _SCRIPT)

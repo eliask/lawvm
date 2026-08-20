@@ -8,8 +8,6 @@ discovered PIT XML version in the farchive database.
 Existing exact PIT XML locators are skipped, so reruns are cheap.
 """
 
-from __future__ import annotations
-
 import csv
 import json
 import re
@@ -19,7 +17,6 @@ from farchive import Farchive
 
 from lawvm.corpus_store import validate_farchive_create_path
 from lawvm.finland.finlex_api import sync_latest_pits
-
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]

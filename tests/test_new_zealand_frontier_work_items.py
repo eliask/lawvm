@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import argparse
 import dataclasses
 import json
@@ -33,7 +31,6 @@ from lawvm.new_zealand.payload_surface import (
 )
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.cli import _build_parser
-
 
 def _blocked_schedule_indirection_row() -> NZInstructionWorkQueueRow:
     return NZInstructionWorkQueueRow(

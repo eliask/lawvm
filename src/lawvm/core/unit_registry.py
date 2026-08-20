@@ -24,8 +24,6 @@ API tier
 --------
 Stable shared validation/registry surface for intent-target typing.
 """
-from __future__ import annotations
-
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -38,7 +36,6 @@ if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalTarget
 
 _log = logging.getLogger("lawvm.core.unit_registry")
-
 
 class IntentTargetValidationError(ValueError):
     """Raised when a CanonicalTarget does not satisfy a registry contract."""

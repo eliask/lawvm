@@ -1,7 +1,5 @@
 """Non-mutating audit for Finland source XML label normalization policies."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import cast
 from collections.abc import Iterable
@@ -16,7 +14,6 @@ from lawvm.finland.helpers import (
     _normalize_source_section_num,
     _norm_num_token,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class LabelPolicyValue:

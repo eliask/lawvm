@@ -16,8 +16,6 @@ Example tiny validation run (keep the memory cap for large archives)::
       --max-requests-per-round 6
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from collections.abc import Sequence
@@ -44,7 +42,6 @@ from lawvm.poland.history import (
     execute_poland_history_closure_farchive,
     persist_poland_history_closure_report,
 )
-
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(

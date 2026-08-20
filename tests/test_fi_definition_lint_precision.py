@@ -17,8 +17,6 @@ tests pin the conservative fix:
   * a genuine ALIAS used before its parenthetical binding STILL fires the lint
     (the canonical true positive is preserved).
 """
-from __future__ import annotations
-
 from lawvm.finland.references.defined_terms import (
     BINDING_TARKOITETAAN,
     recognize_defined_term_bindings,
@@ -29,7 +27,6 @@ from lawvm.finland.references.definition_graph import (
 )
 
 _NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "".join(f"<p>{p}</p>" for p in paragraphs)

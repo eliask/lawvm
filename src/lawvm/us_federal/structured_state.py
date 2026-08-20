@@ -11,8 +11,6 @@ The annual/string dry-run remains available as an observation-only comparator;
 this structured seam is the only owner of the structured pilot state.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, field, replace as dataclass_replace
 from enum import StrEnum
@@ -70,7 +68,6 @@ from lawvm.us_federal.source_tree import (
     split_uslm_subsections,
 )
 from lawvm.us_federal.sources import UsArchiveReader
-
 
 STRUCTURED_IR_CONVERSION_RULE_ID = "us_structured_state_ir_conversion"
 STRUCTURED_SOURCE_DIGEST_RULE_ID = "us_structured_state_source_digest_mismatch"

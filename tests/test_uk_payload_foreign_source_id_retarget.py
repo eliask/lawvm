@@ -8,8 +8,6 @@ its descendants land in a foreign id namespace (``p02828-1`` …) that never
 matches the affected act's structural eIds.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.payload_identity import (
     _is_foreign_physical_source_id,
     _synthesize_payload_descendant_eids,
 )
-
 
 def _effect() -> UKEffectRecord:
     return UKEffectRecord(

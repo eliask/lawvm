@@ -23,11 +23,8 @@ Design discipline (AGENTS.md §1.1, §1.6, §1.9):
   - Only a SINGLE lookup table is built at module load; no dynamic
     construction in loops.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
-
 
 # ---------------------------------------------------------------------------
 # Registry types

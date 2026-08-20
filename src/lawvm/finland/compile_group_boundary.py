@@ -1,7 +1,5 @@
 """Typed boundary for compiling one Finland amendment target group."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -29,7 +27,6 @@ if TYPE_CHECKING:
         FinlandMemberEffectCompileInputs,
     )
     from lawvm.finland.scope import SourceDescendantScopeParse
-
 
 @dataclass(frozen=True, slots=True)
 class CompileGroupRequest:

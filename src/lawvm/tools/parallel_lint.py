@@ -17,8 +17,6 @@ before the task ends.  The parent keeps at most ``2 * workers`` futures and
 streams JSONL records instead of retaining the corpus findings.  Worker
 recycling is configurable for deployments that also carry source-root caches.
 """
-from __future__ import annotations
-
 import argparse
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Sequence
@@ -41,7 +39,6 @@ from lawvm.ingest.parallel_text_witness import (
     ParallelTextDisagreement,
     cross_check_parallel_text,
 )
-
 
 TRANSITION_GRAPH_SCHEMA = "transition-graph.v2"
 SUPPORTED_TRANSITION_GRAPH_SCHEMAS = frozenset(

@@ -35,8 +35,6 @@ See also
 - ``notes/PRO_ON_CONDITIONAL_ENACTMENT_ETC.md`` — the architecture spec
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -64,7 +62,6 @@ PENDING_DECREE_KIND: ActivationKind = "pending_decree"
 PENDING_CONDITION_KIND: ActivationKind = "pending_condition"
 
 TEMPORAL_CARRIER_DATE_RULE_ID = "core.temporal.carrier_date_shape_v1"
-
 
 def _validate_optional_iso_date(value: str, *, field: str) -> None:
     """Validate a carrier date without turning an absent date into a guess."""
@@ -498,7 +495,7 @@ class TemporalEvent:
     scope: TemporalScope
     effective: str = ""
     expires: str = ""
-    source: "OperationSource" | None = None
+    source: OperationSource | None = None
     activation_rule: ActivationRule | None = None
     group_id: str | None = None
     derived_from_effect_intent: str | None = None

@@ -22,8 +22,6 @@ var that ``get_corpus_store`` honours; the farchive is expected at
 ``$LAWVM_CANONICAL_DATA_ROOT/data/finlex.farchive``). When the corpus is not
 available the sweep skips cleanly.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -64,7 +62,6 @@ _MINIMAL_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </content></section></body></act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 def _colocated_span() -> SourceSpan:
     """A single fixed span shared by two synthetic co-located observations."""

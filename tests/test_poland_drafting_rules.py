@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.poland.amendment_ast import PLSourceClause
@@ -9,7 +7,6 @@ from lawvm.poland.drafting_rules import (
     PLDraftingPolicySelectionError,
     select_poland_drafting_policy,
 )
-
 
 def test_drafting_policy_boundary_is_versioned_without_retrospective_use() -> None:
     assert select_poland_drafting_policy("2026-02-28").policy_id is PLDraftingPolicyId.PRE_2026

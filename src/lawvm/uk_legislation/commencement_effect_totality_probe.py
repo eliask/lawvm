@@ -7,8 +7,6 @@ observed_adjudication`` from the harness; the per-finding tail
 (audit_finding_kind, audit_stage, observation_detail) flows through
 ``extra_detail``.
 """
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.commencement_totality_audit import (
@@ -45,7 +43,6 @@ _PROBE_SPEC = ProbeSpec(
     ),
     core_registry_finding_kind=COMMENCEMENT_OP_WITHOUT_TEMPORAL_AUTHORIZATION,
 )
-
 
 def probe_uk_commencement_effect_totality(
     ops: Sequence[LegalOperation] | None,

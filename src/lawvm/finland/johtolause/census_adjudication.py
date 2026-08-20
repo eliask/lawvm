@@ -60,8 +60,6 @@ resolves. They fail P2 (the OLD node is not preserved) and remain on a
 human-judged sid-list in :mod:`census_accounting`.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import asdict
 from enum import Enum
@@ -97,7 +95,6 @@ ADJUDICATION_SUB_REASONS: tuple[str, ...] = (
     LEGACY_ADJUDICATED,
     OLD_EXACT_DUPLICATE_ONLY,
 )
-
 
 # ---------------------------------------------------------------------------
 # Allowed recovery-rule set for P2 additions.

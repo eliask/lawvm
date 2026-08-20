@@ -1,7 +1,5 @@
 """Occurrence-coordinate identity for timeline input populations."""
 
-from __future__ import annotations
-
 import copy
 import os
 from typing import Literal
@@ -39,7 +37,6 @@ from lawvm.core.timeline_occurrence import (
     seed_timeline_target_binding_account,
     unique_timeline_input_occurrence_ref,
 )
-
 
 _ROOT_A = "sha256:" + ("ab" * 32)
 _ROOT_B = "sha256:" + ("cd" * 32)

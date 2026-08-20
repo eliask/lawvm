@@ -1,6 +1,4 @@
 """Norway replay-vs-current consistency checks."""
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -141,7 +139,6 @@ NO_VERIFY_COMPARE_DEFINITION_SUBSECTION_PAIRS_COLLAPSED = (
     "no_verify.compare_definition_subsection_pairs_collapsed"
 )
 NO_VERIFY_COMPARE_OTHER_LAWS_CONTEXT_SUPPRESSED = "no_verify.compare_other_laws_context_suppressed"
-
 
 @dataclass(frozen=True)
 class NOCompareProjection:

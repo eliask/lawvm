@@ -7,8 +7,6 @@ Covers:
   - test_event_log_is_append_only
   - test_self_authorization_impossible
 """
-from __future__ import annotations
-
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -33,7 +31,6 @@ from lawvm.core.manual_claims.primitive import (
     ValidatorStatus,
 )
 from lawvm.core.manual_claims.state import project_state
-
 
 # ---------------------------------------------------------------------------
 # Helpers

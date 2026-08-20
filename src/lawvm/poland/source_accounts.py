@@ -7,8 +7,6 @@ Manifest and head rows are stored under content-addressed locators in the
 Poland ``Farchive`` so a later run cannot overwrite an earlier account head.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -20,7 +18,6 @@ from lawvm.poland.source_manifestations import PLObservationStatus, PLResponseOb
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash, set_root
 from lawvm.poland.storage import poland_storage_class
-
 
 POLAND_ACCOUNT_SCHEMA = "lawvm.poland.source_account.v1"
 POLAND_ACCOUNT_LOCATOR_PREFIX = "pl://source-account/"

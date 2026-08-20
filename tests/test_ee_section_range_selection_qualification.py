@@ -6,8 +6,6 @@ existing parser/apply/receipt seams and records the current selection-binding
 gap; it does not change replay or grant range-repeal authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -29,7 +27,6 @@ from lawvm.estonia.grafter_parse import parse_ee_statute
 from lawvm.estonia.repeal_state_pilot import _make_occurrence
 from lawvm.estonia.replay import replay_ee_to_pit
 from lawvm.core.write_receipt import WriteReceipt
-
 
 def _archive_path() -> Path | None:
     candidates: list[Path] = []

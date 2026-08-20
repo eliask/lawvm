@@ -8,8 +8,6 @@ behaviour on an absent artifact, determinism, parser wiring and the ``main``
 emit path. A corpus-gated test verifies the real 2012/688 <- 2013/1179 §38
 Silver fixture replays EXACT.
 """
-from __future__ import annotations
-
 import json
 import re
 from argparse import Namespace
@@ -18,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from lawvm.tools import cli, fi_parallel_p4_replay as fpr
-
 
 class _FakeArchive:
     def __init__(self, store: dict[str, bytes]):

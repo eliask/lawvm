@@ -9,8 +9,6 @@ Each claim carries its own assurance tier (Decision 4) and ``SpanRef``
 provenance back into the immutable simulacra, so nothing disappears silently
 (AGENTS §1.8): every DROP / DEDUP / REJOIN / REORDER is auditable and reversible.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -26,7 +24,6 @@ from lawvm.core.source_document.ir import (
 )
 from lawvm.ingest.metadata import decode_metadata
 from lawvm.ingest.simulacrum import PageSimulacrum, SpanRef
-
 
 DE_FACSIMILE_JSON_SEQUENCE_RULE_ID = "ingest.defacsimile_json.sequence_shape"
 DE_FACSIMILE_JSON_MAPPING_RULE_ID = "ingest.defacsimile_json.mapping_shape"

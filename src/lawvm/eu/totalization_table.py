@@ -1,6 +1,6 @@
 """The EU's θ totalization table — reject-skip off-domain dispositions (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3. This table
+Design reference:  §2.3. This table
 extends the θ ``TotalizationTable`` to the EU, mirroring the NO/SE/EE/UK work
 already merged. It encodes the EU's CURRENT off-domain dispositions as data
 (``EU_TOTALIZATION_TABLE``), and ``eu/pipeline.py`` routes its off-domain sites
@@ -51,8 +51,6 @@ adjudication with no recognized reason (``apply_eu_ops_conserved`` fallback,
 pipeline.py ~:981).
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import StructuralAction
 from lawvm.core.totalization import (
     FailureClass,
@@ -61,7 +59,6 @@ from lawvm.core.totalization import (
 )
 
 __all__ = ["EU_TOTALIZATION_TABLE", "build_eu_totalization_table"]
-
 
 def build_eu_totalization_table() -> TotalizationTable:
     """Construct the EU's strict θ table (§2.3 default = ``Reject``; no recoveries)."""

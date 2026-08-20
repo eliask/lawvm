@@ -1,7 +1,5 @@
 """Negative permit-minting tests for promotion-chain carriers."""
 
-from __future__ import annotations
-
 from dataclasses import fields, replace
 from enum import StrEnum
 
@@ -41,7 +39,6 @@ from tests.promotion_chain_carrier_cases_core import (
     _promotion_fixture,
     _witness_record,
 )
-
 
 def _replace_first_link(
     dossier,

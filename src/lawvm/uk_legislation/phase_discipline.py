@@ -1,10 +1,7 @@
 """UK frontend phase-owner classification for diagnostics and work queues."""
-from __future__ import annotations
-
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
-
 
 UK_PHASE_EFFECT_METADATA_FRONTEND = "effect_metadata_frontend"
 UK_PHASE_AFFECTING_SOURCE_EXTRACTION = "affecting_source_extraction"

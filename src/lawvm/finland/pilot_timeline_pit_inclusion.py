@@ -10,8 +10,6 @@ Delete this FI-local composition when a shared replay-product inclusion receipt
 has survived heterogeneous migration, collision, repeal/no-op, and branch cases.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, TypeAlias
@@ -62,7 +60,6 @@ FI_PILOT_TIMELINE_PIT_INCLUSION_RULE_ID = (
 )
 _PILOT_TIMELINE_PIT_SEAL = object()
 _PILOT_TARGET = LegalAddress(path=(("section", "2"),))
-
 
 class FiPilotReplayEntrypointInclusionRejectionCode(StrEnum):
     INPUTS_MISSING = "inputs_missing"

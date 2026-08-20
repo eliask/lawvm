@@ -4,15 +4,12 @@ Covers the residual ARTIKLA recall tail: article references whose governing
 instrument is a treaty (explicit ``SopS NNN/YY`` or a ``sopimus``-word cue),
 and the disjointness with the EU-by-nickname directive lane.
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.references.eu_directive import recognize_eu_directive_refs
 from lawvm.finland.references.treaty_article import (
     _SOPIMUS_HEAD_FORMS,
     recognize_treaty_article_refs,
 )
-
 
 # ---------------------------------------------------------------------------
 # Morphology-driven treaty-head detection (the retired suffix enumeration)

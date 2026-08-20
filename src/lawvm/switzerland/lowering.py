@@ -1,7 +1,5 @@
 """Lower an admitted Swiss occurrence to closed expression-local operations."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -9,7 +7,6 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.substrate.roots import leaf_hash
 from lawvm.switzerland.cross_language_admission import CHAdmittedEffectOccurrence, CHCrossLanguageOperationAdmission, CHAdmissionDisposition
-
 
 @dataclass(frozen=True, slots=True)
 class CHLoweredExpressionOperation:

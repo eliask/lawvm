@@ -8,8 +8,6 @@ promotion batch finalizer.  It does not publish replay state or grant mutation,
 transition, occupancy, atomicity, timeline, or PIT authority.
 """
 
-from __future__ import annotations
-
 import hashlib
 from copy import deepcopy
 from dataclasses import dataclass, replace as dc_replace
@@ -101,7 +99,6 @@ from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.substrate.canonical_json import nfc
 
 _MAX_SHADOW_MEMBERS = 100_000
-
 
 def _atomic_boundaries_overlap(boundaries: list[TreePath]) -> bool:
     """Detect equal/prefix-aliasing boundaries in bounded O(n log n) time."""

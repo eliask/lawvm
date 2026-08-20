@@ -6,8 +6,6 @@ are benign-whitespace, and whose evidence is a typed source witness — plus the
 production-consumer fire-drill proving ``graph_build`` actually READS the coverage
 account (a severed/never-read account is a FAIL).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.legal_surface_lens import SourceSurfaceBundle
@@ -41,7 +39,6 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 """.encode("utf-8")
 
 _STATUTE_ID = "123/2020"
-
 
 def test_staged_returns_stage_result_of_bundle() -> None:
     stage = build_surface_bundle_staged(_XML, _STATUTE_ID, surface_time="2020-06-01")

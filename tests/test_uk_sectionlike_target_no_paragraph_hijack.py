@@ -18,13 +18,10 @@ compatible with the named parent leaf kind (``section`` here), the bind is
 refused so the op fails loud with a ``uk_replay_missing_..._parent_shape_gap``
 adjudication instead of being silently absorbed.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
-
 
 def _statute_section75_with_paragraph_b() -> IRStatute:
     """Section 75 with paragraphs a and b — but NO section 75B in the tree."""

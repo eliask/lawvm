@@ -1,7 +1,5 @@
 """Thin Japan adapter over the shared core apply seam."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from collections.abc import Callable
 
@@ -33,7 +31,6 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.stage_result import Residual
 from lawvm.core import tree_ops
-
 
 @dataclass(frozen=True, slots=True)
 class JPReplayResult:

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import csv
 import json
 from pathlib import Path
@@ -9,7 +7,6 @@ from lawvm.tools.residual_ledger import (
     build_row_from_phase_witness,
     validate_residual_ledger,
 )
-
 
 def test_validate_residual_ledger_accepts_valid_rows(tmp_path) -> None:
     path = tmp_path / "residual.csv"

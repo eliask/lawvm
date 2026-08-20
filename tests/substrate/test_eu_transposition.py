@@ -20,8 +20,6 @@ tests prove:
    (INVALID_EDGE_AUTHORITY) — the firewall reaches a real consumer.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from typing import cast
 
@@ -57,7 +55,6 @@ from lawvm.substrate.relation_edge import (
 )
 
 CV = "fi:corpus:sha256:testcorpus"
-
 
 def _effective_scope(edge: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     scope = edge["effective_scope"]

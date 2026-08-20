@@ -99,8 +99,6 @@ All corrections are applied in a single recursive tree walk so that a
 statute with multiple pathological nodes produces one fact per corrected node.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
@@ -237,7 +235,6 @@ _FORMULA_CONTINUATION_LEADERS = frozenset(
         "mitä",
     }
 )
-
 
 def source_normalization_fact_finding_kind(kind_value: str) -> str | None:
     """Resolve a source-normalization fact kind to its registered BASE finding kind."""

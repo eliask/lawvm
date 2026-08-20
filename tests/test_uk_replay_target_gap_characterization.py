@@ -14,8 +14,6 @@ The embedded ``GOLDEN`` dict is the byte-identity guard for the table-driven
 refactor: any change to a recorded boolean is a behavior change and fails here.
 Generated/curated, then frozen.
 """
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import cast
 
@@ -26,7 +24,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
 
 _KIND_MAP: dict[str, IRNodeKind] = {k.value.lower(): k for k in IRNodeKind}
-
 
 def _kind(k: str) -> IRNodeKind:
     # Real frontend kinds include strings without enum members ("point",

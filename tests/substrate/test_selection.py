@@ -8,8 +8,6 @@ conflated, and the spec's pure-data hard cases (temporary twin window, scope
 ambiguity without/with territory, retroactivity account-axis, same-day blocked).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import (
@@ -50,7 +48,6 @@ from lawvm.substrate.selection import (
     build_state_selection_roots,
     v0_profiles,
 )
-
 
 # --------------------------------------------------------------------------- #
 # Factories                                                                   #

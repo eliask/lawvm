@@ -38,8 +38,6 @@ Inputs are JSON (local plumbing shape; parsed into the typed carriers of
          "state_loss_adjudications": [{"sid","source_witness"}]}
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -56,7 +54,6 @@ from lawvm.core.bench_anchor_set import (
 
 if TYPE_CHECKING:
     import argparse
-
 
 class ResidualGateInputError(ValueError):
     """A residual-gate JSON input was malformed."""

@@ -28,8 +28,6 @@ frontend-specific field names. Persisted rows with an unknown field or
 malformed JSON shape are rejected at this boundary instead of being silently
 filtered into a partial capture.
 """
-from __future__ import annotations
-
 import json
 import os
 import sqlite3
@@ -76,7 +74,6 @@ class AmendmentCapture:
     # Metadata
     effective_date: str = ""
     source_title: str = ""
-
 
 class CaptureStats(TypedDict):
     """Fixed observation counters returned by :meth:`CaptureStore.stats`.

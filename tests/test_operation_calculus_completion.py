@@ -1,7 +1,5 @@
 """Focused CO2--CO7 tests for the passive canonical-operation carriers."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -48,7 +46,6 @@ from lawvm.core.operation_dependencies import (
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
-
 
 def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)

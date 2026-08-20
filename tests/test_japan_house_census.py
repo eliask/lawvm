@@ -1,7 +1,5 @@
 """Production-path tests for the House source-partition census."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from argparse import Namespace
@@ -10,7 +8,6 @@ import pytest
 
 from lawvm.japan import cli as japan_cli
 from lawvm.japan.house_census import build_japan_house_partition_census
-
 
 @dataclass
 class _Archive:

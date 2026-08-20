@@ -1,7 +1,5 @@
 """Read-only amendment-formula, target-shape and temporal census."""
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -16,7 +14,6 @@ from lawvm.poland.amendment_ast import PLAmendmentParseResult, PLParserDispositi
 from lawvm.poland.commencement import parse_poland_commencement_clause
 from lawvm.poland.temporal_effects import parse_poland_temporal_effect
 from lawvm.poland.sources import PolandActMetadata, PolandMetadataParseError, parse_poland_act_metadata_bytes
-
 
 POLAND_AMENDMENT_CENSUS_SCHEMA = "lawvm.poland.amendment_census.v1"
 _DETAIL_RE = re.compile(r"^https://api\.sejm\.gov\.pl/eli/acts/[A-Z][A-Z0-9_-]*/[0-9]{4}/[0-9]+$")

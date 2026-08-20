@@ -16,8 +16,6 @@ Discipline asserted here (fail-loud / tag-don't-guess):
 * the parameter is OPTIONAL (default ``None``) — existing behavior is unchanged.
 """
 
-from __future__ import annotations
-
 from lawvm.core.reference_mention import (
     CiteConfidence,
     CiteKind,
@@ -42,7 +40,6 @@ from lawvm.finland.references.resolve import (
     build_defined_term_table,
     resolve_mentions,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

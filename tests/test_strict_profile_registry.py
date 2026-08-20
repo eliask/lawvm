@@ -21,8 +21,6 @@ Covers:
      returned profile is the same ``finland_ingestion_v1`` profile as before
      the inversion.
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -39,7 +37,6 @@ from lawvm.core.strict_profile_registry import (
 
 if TYPE_CHECKING:
     from lawvm.core.compile_metadata_default import _default_strict_profile  # noqa: F401
-
 
 # ---------------------------------------------------------------------------
 # Helpers

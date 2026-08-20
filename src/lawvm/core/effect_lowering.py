@@ -15,8 +15,6 @@ material into executable temporal carriers; it is not a top-level public
 dossier or transport API.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections.abc import Iterable
 
@@ -38,7 +36,6 @@ from lawvm.core.effect_intent import (
     Revival,
     Suspension,
 )
-
 
 def _temporal_event_source(
     *,

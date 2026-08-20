@@ -31,8 +31,6 @@ Span alignment: the token spans are character offsets into ``unit.raw_text``;
 each ``SourceSpanRef`` is built directly from those offsets. The cue-marker span
 anchors the node; the coarse scope-hint span travels in the payload.
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -83,7 +81,6 @@ _CLAUSE_INITIAL_CUES: frozenset[str] = frozenset({"jos", "kun"})
 # (imported above) via the delegating _is_clause_initial_ish / _bound_scope_hint
 # helpers below. This lens keeps no private copy of the clause-boundary logic.
 _MAX_SCOPE_HINT = 200
-
 
 def _phrase_words(markers: tuple[str, ...]) -> list[list[str]]:
     """Pre-split markers into casefolded word lists, longest (word count) first.

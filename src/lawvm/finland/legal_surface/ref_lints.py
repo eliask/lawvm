@@ -35,8 +35,6 @@ Each pass and the graph query it runs:
                                         ``ambiguous`` (multiple candidates;
                                         never silently picked, §D5).
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 
@@ -77,7 +75,6 @@ _FORBIDDEN_OVERCLAIMS: tuple[str, ...] = (
     "any legal consequence follows",
     "the provision is unenforceable",
 )
-
 
 def _mint_lint_id(*parts: str) -> str:
     """Deterministic lint id over the lint kind + its subject/support node ids."""

@@ -5,14 +5,11 @@ element names and amendment containers are preserved until a later, witnessed
 lowering step proves an unambiguous mapping to the portable IR.
 """
 
-from __future__ import annotations
-
 import hashlib
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 from lawvm.japan.models import JPRevisionId
-
 
 JP_XML_SCHEMA_URL = (
     "https://laws.e-gov.go.jp/file/XMLSchemaForJapaneseLaw_v3.xsd"

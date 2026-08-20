@@ -18,8 +18,6 @@ the replay toward it, so a per-article divergence is a first-class, typed bench
 residue, not a silent correction.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -49,7 +47,6 @@ FIXTURES = Path(__file__).parent / "eu" / "fixtures"
 BASE_CELEX = "32016R0044"
 AS_OF = "2016-04-01"
 _ANNEX_KIND = IRNodeKind.ANNEX
-
 
 def _comparison(base_celex: str, kinds: list[DivergenceKind]) -> OracleComparison:
     """Build an ``OracleComparison`` carrying one article per requested kind."""

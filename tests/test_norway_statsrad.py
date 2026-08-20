@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import subprocess
 from typing import Any, cast
@@ -23,7 +21,6 @@ from lawvm.norway.statsrad import (
     no_statsrad_manifest_locator,
     parse_no_statsrad_listing,
 )
-
 
 _LISTING_HTML = b"""
 <html>

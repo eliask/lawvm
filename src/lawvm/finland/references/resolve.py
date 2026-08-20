@@ -39,8 +39,6 @@ This is a PURE downstream projection: it does not edit any recognizer or
 registry module.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import datetime as dt
 import re
@@ -83,7 +81,6 @@ _EU_NICKNAME_PREFIX = "eu-nickname:"
 # cross_ref_extraction finding conventions in core.reference_mention).
 _AMBIGUOUS_RULE_ID = "fi_ref_resolve_ambiguous_name"
 _RESOLVE_PHASE = "reference_resolution"
-
 
 # ---------------------------------------------------------------------------
 # Resolution status + output record

@@ -7,8 +7,6 @@ order on an unresolved collision), validated-claim resolution, the lex-posterior
 tiebreak when enabled, and the empty -> empty identity. The same-moment step is
 asserted to DELEGATE to the shared detector (it is not reimplemented here).
 """
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -40,7 +38,6 @@ from lawvm.core.op_ordering import (
 from lawvm.core.semantic_types import IRNodeKind
 
 SAME_MOMENT_KIND = "se_same_moment_cross_act_incompatible_payload_ambiguous"
-
 
 def _replace_op(
     *,

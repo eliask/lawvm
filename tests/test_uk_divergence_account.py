@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 from typing import Any, cast
@@ -49,7 +47,6 @@ from lawvm.uk_legislation.uk_operation_account import (
     UKApplyTerminalStatus,
 )
 from lawvm.uk_legislation.uk_assumptions import build_uk_assumption_register
-
 
 def _statute(*children: IRNode) -> IRStatute:
     return IRStatute(

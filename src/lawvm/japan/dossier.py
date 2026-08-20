@@ -1,7 +1,5 @@
 """Re-projectable evidence dossier for one Japanese transition edge."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -29,7 +27,6 @@ from lawvm.japan.source_bundle import (
 from lawvm.japan.target_resolution import JPQuoteResolution
 from lawvm.japan.temporal_crosswalk import JPAct70TemporalAdmission
 from lawvm.japan.temporal_scope import JPTemporalScopeDecision
-
 
 @dataclass(frozen=True, slots=True)
 class JPDossierCertificateLeaf:

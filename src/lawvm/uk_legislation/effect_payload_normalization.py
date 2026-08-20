@@ -1,7 +1,5 @@
 """Payload normalization observations for UK effect lowering."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
 import re
@@ -61,7 +59,6 @@ from lawvm.uk_legislation.uk_grafter import (
 )
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 _UK_EFFECT_PAYLOAD_LABEL_REALIGNED_TO_TARGET_LEAF_RULE_ID = (
     "uk_effect_payload_label_realigned_to_target_leaf"

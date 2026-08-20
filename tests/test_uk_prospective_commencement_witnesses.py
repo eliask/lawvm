@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.prospective_commencement_witnesses import (
     UKProspectiveCommencementStatus,
@@ -11,7 +9,6 @@ from scripts.uk_prospective_commencement_scan import (
     _limited_rows_and_owner_phase_counts,
     _owner_phase_counts,
 )
-
 
 _NS = "http://www.legislation.gov.uk/namespaces/legislation"
 

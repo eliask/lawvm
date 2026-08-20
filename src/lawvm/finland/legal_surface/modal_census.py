@@ -46,8 +46,6 @@ match / superset / miss / decline. Honors ``LAWVM_PARSE_TOTALITY`` via the
 
 Pure measure-only. Changes no production behavior; off the replay/apply path.
 """
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 from collections.abc import Iterator
@@ -73,7 +71,6 @@ MODAL_FAMILY = "actor_modal"
 #: (``affirmative``); ``negative`` and voice (``active`` / ``passive``) are
 #: shared verbatim. (Mirrors ``modal_parse._PROD_POLARITY``.)
 _PROD_POLARITY = {"positive": "affirmative", "negative": "negative"}
-
 
 def _modal_oracle_keys_for_span(text: str) -> set[str]:
     """Run the PRODUCTION actor/modal primitive over a span → census key set.

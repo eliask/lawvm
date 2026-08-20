@@ -5,8 +5,6 @@ end-to-end projector is exercised against a known RT pair when the populated
 Riigi Teataja Farchive is reachable, and skipped otherwise so the suite stays
 runnable in a bare worktree.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -16,7 +14,6 @@ from lawvm.tools.ee_self_consistency import (
     EE_SIGNAL_TYPES,
     _classify_adjudication_kind,
 )
-
 
 # ---------------------------------------------------------------------------
 # Adjudication-kind classification

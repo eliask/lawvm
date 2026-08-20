@@ -20,8 +20,6 @@ The composer-derived NULL-slot-fill path (``_apply_null_slot_fills``) MAY raise
 these — that is legitimately authority derived from a ClaimCompositionDecision,
 not author-set at projection time — and is out of scope for this gate.
 """
-from __future__ import annotations
-
 from typing import Any, Dict
 
 from lawvm.core.manual_claims.primitive import (
@@ -50,7 +48,6 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </content></section></body></act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 class _DictStore:
     def __init__(self, mapping: Dict[str, bytes]) -> None:

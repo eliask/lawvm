@@ -6,8 +6,6 @@ partitioning behaviour; a ``passed`` result is a telemetry signal, never a
 benign-change certification or merge/replay authority.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -27,7 +25,6 @@ from lawvm.tools.bench_residual_gate import (
     render_report,
     run_gate,
 )
-
 
 def _anchor(**overrides: object) -> BenchAnchorSet:
     base: dict[str, object] = dict(

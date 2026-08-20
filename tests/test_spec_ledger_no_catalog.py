@@ -14,8 +14,6 @@ excluded in ``_NON_RULE_LITERALS`` (the bare replay-status enum, the statsrad
 stopped-reason enum, and the ``no_replay_`` family-stratification prefix); see
 ``spec_ledger_no_catalog.py``'s docstring for the rationale.
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -39,7 +37,6 @@ _NON_RULE_LITERALS = frozenset(
         #                       FAMILY no_affecting_act_authorizes_apply IS cataloged.
     }
 )
-
 
 def _is_rule_literal(value: str) -> bool:
     """A ``no_*`` / ``no_verify.*`` string literal that is a rule id (not an enum/prefix)."""

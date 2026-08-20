@@ -1,7 +1,5 @@
 """Amendment-level compilation for Finland replay."""
 
-from __future__ import annotations
-
 import dataclasses
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -67,7 +65,6 @@ if TYPE_CHECKING:
     from lawvm.finland.johtolause.api import ClauseParseResult
 
 _NUMBERED_TABLE_CHILD_GROUP_SPLIT_RULE = "ELAB.NUMBERED_TABLE_CHILD_GROUP_SPLIT"
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _NumberedTableTargetView:

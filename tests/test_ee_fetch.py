@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.estonia.fetch import (
@@ -15,7 +13,6 @@ from lawvm.estonia.fetch import (
     find_algtekst_aktviide,
     get_oracle_aktviide_for_pit,
 )
-
 
 def test_extract_amendment_refs_preserves_partial_commencement_slices_from_note_text() -> None:
     xml = b"""

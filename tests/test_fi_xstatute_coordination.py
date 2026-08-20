@@ -8,14 +8,11 @@ recognizer and emits a section-level CITES edge for each coordinated sibling the
 href dropped. These tests pin that behaviour (``1967/543``-shaped fixtures) plus
 the underlying expander helper.
 """
-from __future__ import annotations
-
 from lawvm.finland.references.cross_refs import extract_cross_refs
 from lawvm.finland.references.sections import (
     coordinated_member_paths_from_ref_surface,
     parse_body_provision_tail,
 )
-
 
 def _xml_with_ref(href: str, surface: str) -> bytes:
     return (

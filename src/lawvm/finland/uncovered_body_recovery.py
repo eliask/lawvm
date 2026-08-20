@@ -1,7 +1,5 @@
 """Typed uncovered-body recovery coordinator for Finland amendment replay."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -38,7 +36,6 @@ from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSe
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState, StatuteContext
-
 
 @dataclass(frozen=True, slots=True)
 class UncoveredBodyRecoveryRequest:

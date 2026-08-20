@@ -8,8 +8,6 @@ legal effect graph. It fetches useful source surfaces in this order:
 3. latest XML for amendment-work candidates named by the target XML.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,7 +25,6 @@ from lawvm.new_zealand.dependencies import (
     extract_dependency_report,
     latest_xml_locator_for_work,
 )
-
 
 @dataclass
 class NZClosureState:

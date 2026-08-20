@@ -44,8 +44,6 @@ an opaque count. Honors ``LAWVM_PARSE_TOTALITY`` only insofar as the family
 parsers do; the union partition is computed directly from the parse residuals so
 it does not depend on that env toggle.
 """
-from __future__ import annotations
-
 import os
 import re
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
@@ -124,7 +122,6 @@ FAMILY_PARSERS: tuple[tuple[str, FamilyParseFn], ...] = (
 # design.)
 #: A body-text reference family id → the char spans it owns in a sentence.
 ReferenceSpanFn = Callable[[str], list[tuple[int, int]]]
-
 
 def _internal_ref_spans(text: str) -> list[tuple[int, int]]:
     """Char spans owned by the internal (same-statute) bare-§ recognizer.

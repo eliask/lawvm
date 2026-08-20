@@ -16,8 +16,6 @@ the SAME ``projection_payload_hash`` the dossier writer commits, so the audit's
 "re-derivable" verdict is grounded in the real §3.4 hash, not a stand-in.
 """
 
-from __future__ import annotations
-
 from typing import Any, Mapping, Sequence, cast
 
 import pytest
@@ -30,7 +28,6 @@ from lawvm.core.projection_rederivation_audit import (
 from lawvm.tools.certificate_bundle import projection_payload_hash
 
 _EXCLUDED = ("engine",)
-
 
 def _payload(provision_status: str, address: str) -> dict[str, Any]:
     return {

@@ -6,8 +6,6 @@ decoded text, and stable character/byte coordinates.  This module owns that
 seam and deliberately does not decide what any Japanese sentence means.
 """
 
-from __future__ import annotations
-
 import codecs
 import html as html_lib
 import hashlib
@@ -18,7 +16,6 @@ from html.parser import HTMLParser
 from typing import Literal
 
 from lawvm.core.stage_result import CoverageCertificate, Residual
-
 
 @dataclass(frozen=True, slots=True)
 class JPByteCharMap:

@@ -4,13 +4,10 @@ Asserts: inert unless ``LAWVM_MODEL_IO_LOG`` is set; append-only JSONL; images a
 stored as {sha256, len} METADATA never the base64 blob; empty completions are still
 recorded (the flaky-decoder signal); the calling thread's meter_unit tags ride along;
 a malformed response never raises (pure guarded side channel)."""
-from __future__ import annotations
-
 import importlib
 import json
 
 from lawvm.ingest.llm_backends.token_meter import meter_unit
-
 
 def _reload_with_path(monkeypatch, path):
     import lawvm.ingest.llm_backends.model_io_log as mio

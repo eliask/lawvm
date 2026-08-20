@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import logging
 
 import pytest
@@ -7,7 +5,6 @@ import pytest
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import freshness
-
 
 def test_replay_section_count_replays_quietly(monkeypatch) -> None:
     seen: dict[str, object] = {}

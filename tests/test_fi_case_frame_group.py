@@ -13,8 +13,6 @@ ZERO roles and carries the typed residue reason; the multi-payload/anaphora/
 coordination limits stay typed residue, never guessed.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.legal_surface.case_frame import (
     FrameRole,
@@ -24,7 +22,6 @@ from lawvm.finland.legal_surface.case_frame import (
     bind_roles_for_clause,
 )
 from lawvm.finland.morphology.api import MorphCase
-
 
 # ---------------------------------------------------------------------------
 # helpers

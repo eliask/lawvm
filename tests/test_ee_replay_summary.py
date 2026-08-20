@@ -1,11 +1,8 @@
 """Unit tests for ``EEPitResult.to_replay_summary()`` — the cross-jurisdiction
 output contract that projects EE-specific replay results onto the shared
 ``core/replay_contracts.py`` ``ReplaySummary`` shape."""
-from __future__ import annotations
-
 from lawvm.core.replay_contracts import ReplaySummary
 from lawvm.estonia.replay import EEPitResult
-
 
 def test_to_replay_summary_projects_jurisdiction_ee() -> None:
     """``to_replay_summary()`` returns a ``ReplaySummary`` with

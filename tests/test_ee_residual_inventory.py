@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from argparse import Namespace
 
 from lawvm.estonia.residual_inventory import (
@@ -14,7 +12,6 @@ from lawvm.estonia.residual_evidence import (
     build_shortened_section_family,
 )
 from lawvm.tools import cli, ee_residual_inventory
-
 
 def test_get_ee_residual_inventory_liiklusseadus() -> None:
     inventory = get_ee_residual_inventory("193936", "13336397")

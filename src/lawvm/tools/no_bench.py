@@ -59,8 +59,6 @@ The contract test pins the invariant: each registered mapping must produce a
 :class:`BenchUnitResult` that passes
 :func:`lawvm.core.bench_contract.check_residue_reconciliation`.
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import TYPE_CHECKING
 from collections.abc import Mapping
@@ -70,7 +68,6 @@ from lawvm.tools.section_keys import extract_ir_sections
 
 if TYPE_CHECKING:
     from lawvm.norway.verify import NOVerifyResult
-
 
 # Replay statuses that block replay for data-ceiling reasons (per
 # notes/NORWAY_LAWVM_STATUS.md §"Limits"). These are *not* replay failures: the

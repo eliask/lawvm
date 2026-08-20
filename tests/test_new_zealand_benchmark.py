@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +9,6 @@ from lawvm.new_zealand.dependencies import extract_dependency_report
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.new_zealand.version_diff import diff_source_documents
 from lawvm.tools.cli import _build_parser
-
 
 class _FakeArchive:
     def __init__(self, rows: dict[str, bytes]) -> None:

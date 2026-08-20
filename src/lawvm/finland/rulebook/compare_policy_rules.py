@@ -1,7 +1,5 @@
 """Compare-policy Finland rulebook family."""
 
-from __future__ import annotations
-
 from lawvm.finland.rulebook.atoms import CompareAtom
 from lawvm.finland.rulebook.common import (
     AuthorityTier,
@@ -14,7 +12,6 @@ from lawvm.finland.rulebook.common import (
 )
 from lawvm.finland.rulebook.compare_policy_types import CompareRule
 from lawvm.finland.rulebook.registries import EmitId
-
 
 COMPARE_REPEAL_NOTICE_EDITORIAL = CompareRule(
     header=RuleHeader(

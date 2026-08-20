@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 from lawvm.poland.eli_api import official_journal_landing_locator
@@ -13,7 +11,6 @@ from lawvm.poland.archive_pilot import (
     extract_poland_amendment_clauses_from_archive,
 )
 from lawvm.poland.structural_source import parse_poland_structure_bytes
-
 
 class _Archive:
     def __init__(self, payloads: dict[str, bytes]) -> None:

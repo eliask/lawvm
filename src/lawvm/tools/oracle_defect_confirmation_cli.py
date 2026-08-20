@@ -11,8 +11,6 @@ Run as ``python -m lawvm.tools.oracle_defect_confirmation_cli <cmd>`` (or via
 This is read-only telemetry.  ``record`` only writes the confirmation store; no
 subcommand touches replay, scoring, or gating.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -25,7 +23,6 @@ from lawvm.tools.oracle_defect_confirmation import (
     compute_coverage,
     load_confirmations,
 )
-
 
 def _store_path_arg(args: argparse.Namespace) -> Path | None:
     store = getattr(args, "store", None)

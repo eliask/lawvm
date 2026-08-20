@@ -1,6 +1,4 @@
 """lawvm uk-eids -- inspect nearby UK EIDs/text by prefix."""
-from __future__ import annotations
-
 import hashlib
 import json
 import sys
@@ -24,7 +22,6 @@ if TYPE_CHECKING:
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
-
 
 class _LimitedEIDRows(NamedTuple):
     rows: list[tuple[str, str]]

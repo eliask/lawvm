@@ -38,8 +38,6 @@ removed:
     edges for nojalla bases absent from the finlex:issuedUnderActs metadata —
     that enrichment is untouched by the construction flip.
 """
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 import xml.etree.ElementTree as ET
@@ -82,7 +80,6 @@ class DelegationEdge:
     delegation_type: str   # see above
     match_text: str        # the matched delegation clause text
     quote: str             # surrounding text (up to 500 chars)
-
 
 @dataclass
 class AuthorityEdge:

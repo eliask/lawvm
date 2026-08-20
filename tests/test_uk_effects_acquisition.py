@@ -1,7 +1,5 @@
 """Production-path tests for the legacy on-disk UK effects pager."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,7 +16,6 @@ from lawvm.uk_legislation.effects import (
     load_effects_for_statute,
     parse_effects_from_bytes,
 )
-
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 

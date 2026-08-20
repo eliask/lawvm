@@ -1,7 +1,5 @@
 """Japanese Law XML source parser witnesses and negative guards."""
 
-from __future__ import annotations
-
 import json
 from argparse import Namespace
 
@@ -25,7 +23,6 @@ from lawvm.japan.amendment_xml import (
 )
 from lawvm.japan.models import JPRevisionId
 from lawvm.japan.xml_role_census import build_japan_xml_role_census
-
 
 _LAW_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <Law Era="Reiwa" Lang="ja" LawType="Act" Num="001" Year="06" PromulgateMonth="1" PromulgateDay="1">

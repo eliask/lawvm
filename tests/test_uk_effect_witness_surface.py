@@ -10,8 +10,6 @@ owning phase, adjudication bucket). It is observation-only and must:
 - join each op back to its effect row via ``group_id`` (== effect_id).
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.effect_witness_attribution import (
     uk_effect_witness_attribution_summary,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
-
 
 def _effect(
     effect_id: str,

@@ -34,8 +34,6 @@ and plain ``@dataclass`` carriers; collecting them in one sweep requires
 coordinated per-file cleanup that exceeds this task's strict scope.
 """
 
-from __future__ import annotations
-
 import ast
 import dataclasses
 import pathlib
@@ -51,7 +49,6 @@ from lawvm.core.ir import (
     ProvisionVersion,
 )
 from lawvm.core.semantic_types import IRNodeKind
-
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -70,6 +67,25 @@ def test_repo_uses_stdlib_override_on_the_python314_floor() -> None:
             if not isinstance(node, ast.ImportFrom) or node.module != "typing_extensions":
                 continue
             if any(alias.name == "override" for alias in node.names):
+                offenders.append(str(rel))
+
+    assert offenders == []
+
+
+def test_repo_does_not_use_pep563_future_annotations_on_the_python314_floor() -> None:
+    """Tracked Python uses PEP 649 deferred annotations, not PEP 563 stringification."""
+
+    offenders: list[str] = []
+    skip_roots = {"subprojects", ".venv", "data", "notes_internal", "__pycache__"}
+    for path in sorted(_REPO_ROOT.rglob("*.py")):
+        rel = path.relative_to(_REPO_ROOT)
+        if any(part in skip_roots or part.startswith(".") for part in rel.parts):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in tree.body:
+            if not isinstance(node, ast.ImportFrom) or node.module != "__future__":
+                continue
+            if any(alias.name == "annotations" for alias in node.names):
                 offenders.append(str(rel))
 
     assert offenders == []

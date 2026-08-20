@@ -18,8 +18,6 @@ Pipeline stages executed here:
 7. Frontend observation emission (deduplication signals, scope-anchor analysis)
 """
 
-from __future__ import annotations
-
 from collections import OrderedDict
 import contextvars
 import copy
@@ -75,7 +73,6 @@ FI_PARSE_WITNESS_CONTEXT_ANCHOR_RULE_ID = (
 # retaining the bounded result across amendment boundaries is therefore safe.
 _SOURCE_ANCHOR_CACHE_MAX = 16_384
 
-
 @dataclass(frozen=True, slots=True)
 class _SourceAnchorCacheKey:
     source_artifact_id: str
@@ -84,10 +81,7 @@ class _SourceAnchorCacheKey:
     source_span: tuple[int, int]
 
 
-_source_anchor_cache: OrderedDict[
-    _SourceAnchorCacheKey,
-    SourceAnchor | None,
-] = OrderedDict()
+_source_anchor_cache: "OrderedDict[_SourceAnchorCacheKey, SourceAnchor | None]" = OrderedDict()
 
 # A cited-version sidecar can mention both language manifestations of one
 # section while the operative source expression owns one exact descendant.
@@ -7599,7 +7593,7 @@ def _source_anchor_from_parse_witness_uncached(
     source_bytes: bytes | None,
     parse_witness: ParseWitness | None,
     parser_evidence: ClauseParserEvidenceTape | None,
-) -> SourceAnchor | None:
+) -> "SourceAnchor | None":
     """Project one typed parser span onto a unique raw-source byte span.
 
     ``ParseWitness.source_span`` is already owned by the canonical clause
@@ -7711,7 +7705,7 @@ def _source_anchor_from_parse_witness(
     parser_evidence: ClauseParserEvidenceTape | None,
     source_sha256: str | None = None,
     parser_text_sha256: str | None = None,
-) -> SourceAnchor | None:
+) -> "SourceAnchor | None":
     """Reuse one exact typed-span→raw-byte evidence projection.
 
     The cache is entered only when both content digests are supplied by the

@@ -10,7 +10,6 @@ API tier
 Shared evidence contract header. Stable enough for report/query consumers, but
 still deliberately small; frontends own their local semantics.
 """
-from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, override
@@ -27,7 +26,6 @@ from lawvm.core.projection_rows import (
     require_string_sequence,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 EVIDENCE_SUMMARY_DETAIL_RULE_ID = "evidence_contracts.summary_detail_mapping"
 CORPUS_OPERATION_EVIDENCE_DETAIL_RULE_ID = "evidence_contracts.operation_detail_mapping"

@@ -1,7 +1,5 @@
 """Independent checker for the bounded temporary-expiry presence account."""
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace as dc_replace
 from typing import NamedTuple
@@ -29,7 +27,6 @@ from lawvm.core.temporary_expiry_presence import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TemporaryExpiryPresenceCheckResult:

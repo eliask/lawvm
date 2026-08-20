@@ -21,8 +21,6 @@ Assertions (the design's "highest-ROI first build", §7):
   (c) TRAP FIXTURES — ``qwen_local`` is NOT dead (optional backend), and
       synthetic registry-edge cases exercise the production scan helpers.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 from datetime import date
@@ -186,7 +184,6 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "ratified."
     ),
 }
-
 
 @dataclass(frozen=True, slots=True)
 class FrontierOwnership:

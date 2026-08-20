@@ -7,8 +7,6 @@ started before entry into force).  The carrier is evidence only: procedural
 applicability dimensions are not silently converted into a core replay event.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -17,7 +15,6 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.poland.amendment_ast import PLSourceSpan
 from lawvm.poland.temporal_effects import PLTemporalEffect, PLTemporalEffectKind
 from lawvm.substrate.canonical_json import JsonValue
-
 
 POLAND_SAVINGS_SCHEMA = "lawvm.poland.savings.v1"
 

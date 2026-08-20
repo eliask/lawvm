@@ -1,7 +1,5 @@
 """lawvm ee-inspect-source — inspect one Estonia source act for replay diagnosis."""
 
-from __future__ import annotations
-
 import json
 import sys
 import xml.etree.ElementTree as ET
@@ -9,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import argparse
-
 
 def _extract_rt_title(xml_bytes: bytes) -> str:
     try:
@@ -242,7 +239,7 @@ def _print_ee_inspect_source(payload: dict[str, Any]) -> None:
         print(f"    ... and {payload['truncated_ops']} more")
 
 
-def main(args: argparse.Namespace) -> None:
+def main(args: "argparse.Namespace") -> None:
     payload = _build_ee_inspect_source_payload(
         source_id=args.source_id,
         base_id=getattr(args, "base_id", "") or "",

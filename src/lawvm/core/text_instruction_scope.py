@@ -12,8 +12,6 @@ does not prove a candidate population complete, establish a reliance denominator
 grant a permit, authorize mutation, or publish state.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, field
 from enum import Enum
@@ -51,7 +49,6 @@ _MAX_TEXT_FIELD = 1_024
 _MAX_JSON_DEPTH = 64
 _MAX_JSON_CONTAINER_ITEMS = 100_000
 _MAX_JSON_TRAVERSAL_NODES = 200_000
-
 
 class TextInstructionScopeError(ValueError):
     """A text-instruction scope carrier is malformed."""

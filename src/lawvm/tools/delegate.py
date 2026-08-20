@@ -1,12 +1,9 @@
 """lawvm delegate — show delegation clauses in a Finnish statute."""
-from __future__ import annotations
-
 import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
-
 
 def _parse_type_filter(raw: str | None) -> set[str]:
     if not raw:

@@ -17,13 +17,10 @@ a ``temporal_key`` callable (NO/UK use the same seam). EU keeps its ordering
 policy frontend-local, mirroring ``estonia/ordering.py`` and the NO profile.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import LegalOperation
 from lawvm.core.op_ordering import OrderingProfile, OrderedOps, order_ops
 
 __all__ = ["eu_temporal_key", "eu_ordering_profile", "order_eu_ops"]
-
 
 def eu_temporal_key(op: LegalOperation) -> tuple[str, str, int]:
     """EU temporal sort key: ``(date_of_application, amending_celex, sequence)``.

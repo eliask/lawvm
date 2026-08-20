@@ -1,7 +1,5 @@
 """CLI for non-mutating Finland source XML label policy audit."""
 
-from __future__ import annotations
-
 import json
 from typing import Any, cast
 from collections.abc import Mapping
@@ -12,7 +10,6 @@ from lawvm.finland.source_xml_label_policy_audit import (
     audit_source_xml_label_policies,
     summarize_label_policy_rows,
 )
-
 
 def main(args: Any) -> None:
     corpus = get_corpus_store(readonly=True)

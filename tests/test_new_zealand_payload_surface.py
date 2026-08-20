@@ -1,10 +1,7 @@
-from __future__ import annotations
-
 from lawvm.new_zealand.operation_surface import build_operation_surface
 from lawvm.new_zealand.payload_surface import build_payload_surface
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.cli import _build_parser
-
 
 def test_build_payload_surface_links_ready_operation_to_amending_node() -> None:
     target_xml = b"""\

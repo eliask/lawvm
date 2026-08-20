@@ -29,8 +29,6 @@ Run:
     uv run pytest tests/test_tree_ops_stage.py -v
 """
 
-from __future__ import annotations
-
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
 from lawvm.core.phase_result import Finding
@@ -45,7 +43,6 @@ from lawvm.core.tree_ops import (
     structural_stage_result,
 )
 from lawvm.core.write_receipt import WriteReceipt
-
 
 # ---------------------------------------------------------------------------
 # fixtures

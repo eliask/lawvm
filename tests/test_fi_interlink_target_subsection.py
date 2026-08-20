@@ -9,13 +9,10 @@ the momentti. The emitted Finlex fragment must now nest ``subsec_N`` (and
 cited momentti/kohta when it is locally resolvable — while section-only cites
 stay byte-for-byte identical.
 """
-from __future__ import annotations
-
 import json
 
 from lawvm.finland.interlink_targets import build_fi_interlink_target_row
 from lawvm.tools.transition_graph_interlinks import LawvmInterlinkTargetRef
-
 
 _MULTI_SUBSEC_XML = """<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
   <act>

@@ -1,14 +1,11 @@
 """Tests for the read verb: selector routing, render, JSON passthrough."""
 
-from __future__ import annotations
-
 import json
 from typing import Any
 
 import pytest
 
 from lawvm.tools import read_provision as rp
-
 
 class _Args:
     def __init__(self, **kwargs: Any) -> None:

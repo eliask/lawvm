@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -33,7 +31,6 @@ from lawvm.uk_legislation.timeline_invariants_probe import (
     _uk_normative_table_geometry_observations,
     _uk_normative_table_geometry_target_table,
 )
-
 
 def _cell(text: str, **attrs: str) -> IRNode:
     return IRNode(kind=IRNodeKind.CELL, text=text, attrs=attrs)

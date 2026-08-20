@@ -20,8 +20,6 @@ pattern shipped 9 times before this extraction landed). The migration
 IS the precedent for the other 8 probes — reverse-applied in cohesive
 later commits per §2.6 incremental migration discipline.
 """
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.evidence_policy import (
@@ -60,7 +58,6 @@ _PROBE_SPEC = ProbeSpec(
     ),
     core_registry_finding_kind=EVID_UNKNOWN_ATTESTATION_POLICY_FINDING_CODE,
 )
-
 
 def _empty_registry() -> EvidencePolicyRegistry:
     """A v0 sentinel registry with zero predicates.

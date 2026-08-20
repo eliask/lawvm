@@ -5,14 +5,11 @@ both remain inspectable. These records standardize that shape without deciding
 frontend-local rejection policy.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass
 from typing import Literal
 from collections.abc import Callable, Iterable, Sequence
-
 
 #: Witness reason-code stamped on a member that is flipped accepted→rejected by
 #: the group-atomicity rule (Fable UNIVERSAL_ALGEBRA §5.5, §7 delta #7). This is a

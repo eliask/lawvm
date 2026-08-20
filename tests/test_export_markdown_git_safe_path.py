@@ -19,8 +19,6 @@ These tests pin:
       filename with no `/` after the regex tightening.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools.export_markdown_git import (
@@ -28,7 +26,6 @@ from lawvm.tools.export_markdown_git import (
     _safe_path_component,
     _statute_markdown_path,
 )
-
 
 class TestSafePathComponentAllowedChars:
     """Positive tests — allowed chars pass through unchanged."""

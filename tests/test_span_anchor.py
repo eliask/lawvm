@@ -3,8 +3,6 @@
 Verifies SpanAnchor/SectionAnchors creation, content-addressing
 stability, and extract_span_anchors / extract_all_anchors logic.
 """
-from __future__ import annotations
-
 import pytest
 from typing import Any, Sequence, cast
 
@@ -20,7 +18,6 @@ from lawvm.core.span_anchor import (
     extract_all_anchors,
     extract_span_anchors,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures

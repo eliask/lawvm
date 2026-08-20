@@ -4,8 +4,6 @@ These tests stay on the source/evidence plane: no replay operation is built and
 no source-history object is treated as mutation authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import cast
 
@@ -74,7 +72,6 @@ from lawvm.substrate.source_history import (
     select_sources,
     source_change_from_delta,
 )
-
 
 def _event(sequence: int, *, subject: str = "record-1", payload: str = "v1", predecessor: str | None = None) -> EventEnvelope:
     return EventEnvelope.create(

@@ -22,8 +22,6 @@ Property test (requires data/uk_legislation.farchive):
   - over a small real UK statute, every suppression event is classified and the
     bucket counts sum to the suppression total with zero unclassified
 """
-from __future__ import annotations
-
 from pathlib import Path
 from dataclasses import replace
 
@@ -51,7 +49,6 @@ from lawvm.uk_legislation.oracle_align import (
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
 
 # ---------------------------------------------------------------------------
 # Unit: the four classification values

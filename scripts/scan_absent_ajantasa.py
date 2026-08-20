@@ -14,8 +14,6 @@ Run from LawVM/ dir:
     uv run python scripts/scan_absent_ajantasa.py --output-csv .tmp/absent_ajantasa.csv
     uv run python scripts/scan_absent_ajantasa.py --publication-db .tmp/finlex_errors_publication.db
 """
-from __future__ import annotations
-
 import argparse
 import csv
 import re
@@ -35,7 +33,6 @@ except ImportError:
 AbsentRow = dict[str, Any]
 CorrectionRow = dict[str, Any]
 CorrectionsByStatute = dict[str, CorrectionRow]
-
 
 _PUB_SCHEMA = """
 CREATE TABLE IF NOT EXISTS absent_ajantasa (

@@ -6,8 +6,6 @@ shape for the point where a frontend has resolved, deferred, or rejected a
 temporal fact.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 from collections.abc import Mapping
@@ -16,7 +14,6 @@ from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDiagnosticValue, FrozenDict, require_frozen_diagnostic_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 TemporalResolutionStatus = Literal[
     "fixed_date",

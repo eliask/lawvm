@@ -68,8 +68,6 @@ structural segment via the definition family's OWN construction parse. It
 re-implements no grammar, makes no binding/attachment decision, and authorises no
 replay.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.finland.legal_surface.definition_parse import (
@@ -121,7 +119,6 @@ _ENUM_BLOCK_WINDOW = 12000
 #: such multi-family definition span; gating on family membership is the faithful
 #: gate (the L0 union the lens oracle effectively uses) — L5's key lesson.
 DEFINITION_FAMILY_ID = "definition"
-
 
 def _canonical_entry_key(entry: DefinitionEntry) -> str:
     """Canonical ``definiendum | scope | target`` identity for one forest entry.

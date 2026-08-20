@@ -34,15 +34,12 @@ behind the non-substantial predicate so the common substantial-XML path pays
 nothing.
 """
 
-from __future__ import annotations
-
 from typing import Protocol, cast
 
 import lxml.etree as etree
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-
 
 class _AttachmentMediaReader(Protocol):
     """Structural type for the one store capability the hook needs.

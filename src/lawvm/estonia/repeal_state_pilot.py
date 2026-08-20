@@ -15,8 +15,6 @@ consumer; these carriers are an independent accounting/checking surface for a
 structural-repeal wave.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -44,7 +42,6 @@ from lawvm.estonia.snapshot_identity import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, seq_root
-
 
 EE_REPEAL_PILOT_RULE_ID = "ee.structural_repeal_state_pilot.v1"
 EE_REPEAL_POLICY_ID = "ee.repeal_to_tombstone.v1"

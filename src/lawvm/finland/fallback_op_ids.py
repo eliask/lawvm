@@ -6,8 +6,6 @@ algorithm.  Intrinsic v1 is not replay authority or a corpus-wide canonical
 join key: it has no explicit source-artifact digest.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import replace as dc_replace
@@ -19,7 +17,6 @@ from lawvm.finland.ops import AmendmentOp
 FI_INTRINSIC_OPERATION_ID_SCHEMA_V1 = (
     "lawvm.fi.legal_operation_intrinsic_id.v1"
 )
-
 
 def _address_identity(address: LegalAddress | None) -> object:
     if address is None:

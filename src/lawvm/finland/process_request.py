@@ -1,7 +1,5 @@
 """Typed request boundary for one Finland amendment processing step."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -39,7 +37,6 @@ from lawvm.finland.expression_lane import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 
-
 @dataclass(frozen=True, slots=True)
 class ProcessAmendmentRequest:
     """Semantic inputs for processing one amendment statute.
@@ -72,19 +69,19 @@ class ProcessAmendmentRequest:
     # Detached manual evidence inputs for the one pinned FI reliance pilot.
     # They are evidence-plane inputs only; the process path verifies and reports
     # them but never feeds them into replay mutation.
-    pilot_label_trust_policy: "FiPilotLabelTrustPolicy" | None = None
-    pilot_closed_label_attestation: "FiPilotClosedLabelAttestation" | None = None
-    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy" | None = None
+    pilot_label_trust_policy: "FiPilotLabelTrustPolicy | None" = None
+    pilot_closed_label_attestation: "FiPilotClosedLabelAttestation | None" = None
+    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy | None" = None
     # Caller-owned, non-authorizing invocation context for the pinned FI dry-run
     # verifier.  Both are required when the repeated-shadow output is requested;
     # the process pipeline never synthesizes a checkpoint or selection.
-    pilot_transition_context: "TransitionContextDescriptorV2" | None = None
-    pilot_transition_selection: "TransitionSelectionCoordinates" | None = None
+    pilot_transition_context: "TransitionContextDescriptorV2 | None" = None
+    pilot_transition_selection: "TransitionSelectionCoordinates | None" = None
     # Externally created owner for the disposable FI pilot namespace head.
     # It is required only when an admitted isolated-attempt sink is requested;
     # the process path never synthesizes current-head authority from a checkpoint.
-    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner" | None = None
+    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner | None" = None
     # Explicit evidence-only opt-in for the existing source-formula account.
     # The request is fixed to one producer-owned route and does not authorize
     # replay or create a second source/effect owner.
-    source_formula_occurrence_request: "FinlandSourceFormulaOccurrenceRequest" | None = None
+    source_formula_occurrence_request: "FinlandSourceFormulaOccurrenceRequest | None" = None

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Write the exact Poland checkpoint-preamble/ELI graph account."""
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
@@ -17,7 +15,6 @@ from lawvm.poland.relation_completeness import (
     PLCheckpointPreambleReport,
     build_poland_checkpoint_preamble_farchive,
 )
-
 
 def _summary(report: PLCheckpointPreambleReport, out_path: Path) -> dict[str, object]:
     return {

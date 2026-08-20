@@ -7,8 +7,6 @@ semantic id), availability / genesis / role enum faithfulness, the §5
 and a couple of golden hash vectors that lock the canonical bytes.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.substrate.canonical_json import semantic_hash, unwrap_and_verify, wrap_row
@@ -38,7 +36,6 @@ from lawvm.substrate.source import (
 # ---------------------------------------------------------------------------
 # Builders
 # ---------------------------------------------------------------------------
-
 
 def _record(keeper: str = "keeper_a") -> SourceRecord:
     return SourceRecord(

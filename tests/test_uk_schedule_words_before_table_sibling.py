@@ -7,8 +7,6 @@ inserts). A separate per-target call for one of those siblings must not lower it
 again, but it must NOT be dropped silently either: it records a typed deferral
 observation so the consumed sibling effect is visible in the lowering census.
 """
-from __future__ import annotations
-
 import json
 from typing import Any, Iterable, cast
 
@@ -28,7 +26,6 @@ from lawvm.uk_legislation.witness_builders import (
 _DEFERRAL_RULE_ID = (
     "uk_effect_schedule_words_before_table_substitution_sibling_deferred_to_base"
 )
-
 
 def _block(*labels: str) -> ET._Element:
     paragraphs = "\n".join(

@@ -1,10 +1,7 @@
 """Fail-loud witnesses for replay-all per-statute accounting."""
-from __future__ import annotations
-
 from argparse import Namespace
 
 from lawvm.tools import replay_all
-
 
 def test_main_retains_typed_replay_failure(monkeypatch, capsys) -> None:
     monkeypatch.setattr(replay_all, "_enumerate_statute_ids", lambda: ["2020/1"])

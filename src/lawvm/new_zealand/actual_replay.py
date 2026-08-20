@@ -38,8 +38,6 @@ refused-fail-closed count, so the number of transitions that were ACTUALLY
 replayed is always separable from the candidate-only rows that were blocked.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -89,7 +87,6 @@ from lawvm.new_zealand.effect_candidates import (
 )
 from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode
 from lawvm.new_zealand.version_diff import archived_xml_version_change_window
-
 
 # --- Family scope. ------------------------------------------------------------
 # The promotable families. Only these may be promoted to actual replay; any other

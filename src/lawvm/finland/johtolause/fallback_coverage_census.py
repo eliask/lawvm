@@ -52,8 +52,6 @@ is amendment-level impact attribution, not a claim that every downstream op came
 only from the fallback candidate list.  It changes no parsing or replay behaviour.
 """
 
-from __future__ import annotations
-
 import json
 import multiprocessing
 from collections import Counter
@@ -77,10 +75,9 @@ _PoolOutput = TypeVar("_PoolOutput")
 # retained avoidable SQLite/Farchive state. The worker process is recycled by
 # ``_map_in_recycling_pool``; its handle therefore has the same bounded
 # lifetime as the source-read batch.
-_FALLBACK_SCAN_STORE: TransparentCorpusStore | None = None
+_FALLBACK_SCAN_STORE: "TransparentCorpusStore | None" = None
 
-
-def _fallback_scan_store() -> TransparentCorpusStore:
+def _fallback_scan_store() -> "TransparentCorpusStore":
     """Return the process-local read-only corpus store used by scan workers."""
 
     global _FALLBACK_SCAN_STORE

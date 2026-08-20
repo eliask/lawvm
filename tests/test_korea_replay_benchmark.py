@@ -1,7 +1,5 @@
 """Corpus-account tests for the Korean adjacent-snapshot replay benchmark."""
 
-from __future__ import annotations
-
 from datetime import datetime
 import json
 from typing import Any
@@ -9,7 +7,6 @@ from typing import Any
 import lawvm.korea.replay_benchmark as replay_benchmark_module
 from lawvm.korea.history_witness import history_locator_for_title
 from lawvm.korea.replay_benchmark import build_korean_replay_bench
-
 
 class _Archive:
     def __init__(self, values: dict[str, bytes]) -> None:

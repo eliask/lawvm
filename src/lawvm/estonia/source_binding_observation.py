@@ -7,8 +7,6 @@ rows deliberately share one instruction/locator witness and are recorded as a
 fan-out, not as span ambiguity.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -24,7 +22,6 @@ from lawvm.core.provision_identity import (
 from lawvm.core.source_locator import SourceLocator
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 class EESourceBindingObservationError(ValueError):
     """A malformed source-binding observation."""

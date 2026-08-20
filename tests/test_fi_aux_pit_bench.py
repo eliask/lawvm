@@ -10,14 +10,11 @@ The end-to-end scorer is validated on real statutes (1969/10, 1978/38) in
 ; it needs the corpus and a
 live replay, so it is intentionally not exercised here.
 """
-from __future__ import annotations
-
 import argparse
 
 import pytest
 
 from lawvm.tools import bench
-
 
 # ---------------------------------------------------------------------------
 # Seam: compute_statute_section_diffs default path is byte-identical

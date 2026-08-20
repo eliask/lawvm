@@ -17,8 +17,6 @@ is real witnesses from at least two frontends plus an equivalence check before
 any existing ``ProvisionVersion`` or stored projection key is replaced.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -29,7 +27,6 @@ from lawvm.core.ir import LegalAddress
 from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.provenance import MigrationEvent
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
-
 
 _MAX_TOKEN_LENGTH = 400
 _IDENTITY_SCHEMA = "lawvm.provision_identity.observation.v1"

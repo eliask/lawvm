@@ -9,8 +9,6 @@ payload or an inline quoted-text substitution).  The claim emits the ordinary
 owners of operation semantics.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from collections.abc import Mapping
@@ -39,7 +37,6 @@ from lawvm.uk_legislation.table_selectors import (
     _uk_table_entry_row_insert_selector,
 )
 from lawvm.uk_legislation.xml_helpers import _tag, _text_content
-
 
 HISTORICAL_TABLE_EFFECT_CLAIM_KIND = "historical_table_effect"
 HISTORICAL_TABLE_EFFECT_PROOF_SEMANTIC = "historical_table_effect_claim"

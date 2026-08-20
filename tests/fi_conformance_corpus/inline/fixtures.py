@@ -23,11 +23,8 @@ Each fixture is an InlineCorpusFixture with:
 
 Assertions are partial: only the keys listed must match.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
-
 
 # ---------------------------------------------------------------------------
 # Fixture type

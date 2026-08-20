@@ -47,8 +47,6 @@ the (low) yield. Every quantifier is explicitly bounded, so each pattern is
 provably linear and passes the §1.11 regex perf gate (no allowlist entry).
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -80,7 +78,6 @@ TRANSPOSITION_DEADLINE_SEED: dict[str, str] = {
     # Environmental Liability Directive 2004/35/EC. Art. 19(1): by 30 Apr 2007.
     "32004L0035": "2007-04-30",
 }
-
 
 def transposition_deadline(celex: str) -> str | None:
     """Return the seeded transposition deadline (ISO date) for ``celex`` or None.

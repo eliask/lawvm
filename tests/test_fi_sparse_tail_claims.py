@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lxml import etree
 
 from lawvm.core.ir_helpers import irnode_to_text
@@ -21,7 +19,6 @@ from lawvm.finland.sparse_tail_claims import (
     build_sparse_omission_tail_claims,
     prune_sparse_tail_claims_from_carrier,
 )
-
 
 def test_sparse_omission_tail_claim_synthesizes_missing_descendant_payload(monkeypatch) -> None:
     def _forbidden(_selector):

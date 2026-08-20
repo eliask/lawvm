@@ -22,8 +22,6 @@ and is intentionally a local JSON boundary; every row is rebuilt as a
 ``PLSourceStackRequest`` before transport starts.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -60,7 +58,6 @@ from lawvm.poland.source_stack_acquisition import (
     PLPolandSourceStackAcquirer,
     PLSourceStackAcquisitionConfig,
 )
-
 
 def _required_text(value: object, *, option: str) -> str:
     if not isinstance(value, str) or not value.strip():

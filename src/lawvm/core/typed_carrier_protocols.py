@@ -49,8 +49,6 @@ still flow through ``isinstance(.., Mapping)`` unchanged, and the
 type exactly as it does for ``ClaimAssertion`` / ``CompileAdjudicationProtocol``.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, Protocol
 from collections.abc import Mapping
 
@@ -63,7 +61,6 @@ if TYPE_CHECKING:
     # side-effect-free and forward-references the carrier the same way
     # ``AuthorizationResult.subject`` is typed at its definition site.
     from lawvm.core.provenance_graph import ArtifactRef
-
 
 # Common smuggle types rejected at the boundary. ``bool`` is intentionally
 # absent: a typed carrier never has ``bool`` as its top-level shape, but the

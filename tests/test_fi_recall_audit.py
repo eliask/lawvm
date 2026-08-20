@@ -3,8 +3,6 @@
 The gold-set tests run in a plain environment (no corpus). The corpus-proxy
 smoke test is guarded to skip when the farchive archive is absent.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -25,7 +23,6 @@ from lawvm.tools.recall_audit import (
 )
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _body(text: str) -> bytes:
     xml = (

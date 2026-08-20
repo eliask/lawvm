@@ -24,8 +24,6 @@ sentence and is registered in the #181 spec-ledger glue catalog
 here.  The admission gate IS the ledger's admission test.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -36,7 +34,6 @@ from lawvm.core.ctsf import (
     to_ctsf,
 )
 from lawvm.semantic.model import SemanticStructureNode
-
 
 @dataclass(frozen=True, slots=True)
 class ControlPair:

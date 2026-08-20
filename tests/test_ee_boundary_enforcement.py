@@ -22,8 +22,6 @@ This test proves (mirroring `tests/test_ee_occupancy_enforcement.py`):
    write) emits exactly one strict `APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP`,
    surfaced as a blocking `ee_replay_apply_seam_block_violation` adjudication.
 """
-from __future__ import annotations
-
 import dataclasses
 
 from lawvm.core.apply_seam import AppliedOp, MaterializeResult, apply_op
@@ -46,7 +44,6 @@ from lawvm.estonia.grafter import (
     apply_ee_ops,
 )
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 # ── fixtures: a chapter-NESTED EE statute (sections live under chapters) ──────
 

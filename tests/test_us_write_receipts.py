@@ -12,8 +12,6 @@ granularity. These tests exercise:
 * corpus-cheap assertion: the rule id resolves through ``us_confidence`` (so the
   catalog wiring is provably live, not just present).
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.tools.spec_ledger_us_catalog import (
@@ -26,7 +24,6 @@ from lawvm.us_federal.us_write_receipts import (
     US_SECTION_TEXT_KIND,
     emit_us_op_receipt,
 )
-
 
 def _section_op(op_id: str, action: StructuralAction, section: str) -> LegalOperation:
     return LegalOperation(

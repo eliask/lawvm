@@ -38,10 +38,6 @@ BORN-DIGITAL is an ASSESSED STRATUM of the slice, NOT a filter (task #38).
 Compute is bounded: the whole slice assesses in well under a minute, so no objective prefix cap is
 needed (the ``K``-prefix escape hatch below is documented but unused: ``SLICE_PREFIX_CAP is None``).
 """
-from __future__ import annotations
-
-
-# --------------------------------------------------------------------------- #
 # The frozen criterion parameters.                                            #
 # --------------------------------------------------------------------------- #
 
@@ -65,7 +61,6 @@ BORN_DIGITAL_MIN_NONSPACE: int = 400
 STRATUM_BORN_DIGITAL: str = "born_digital"
 STRATUM_SPARSE_OCR_REQUIRED: str = "sparse_text_layer_ocr_required"
 STRATUM_NO_TEXT_LAYER: str = "no_text_layer"
-
 
 def classify_source_stratum(nonspace: int) -> str:
     """Classify a member's PDF source stratum from its text-layer non-space char count.

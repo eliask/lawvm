@@ -8,8 +8,6 @@ unsupported drafting families, and non-exact results remain counted; no metric
 promotes a candidate to legal authority.
 """
 
-from __future__ import annotations
-
 import json
 import hashlib
 import re
@@ -40,7 +38,6 @@ from lawvm.korea.replay import (
     replay_korean_claim_batch,
     replay_korean_quoted_replacement,
 )
-
 
 class KoreanReplayBenchArchive(KoreanArchive, Protocol):
     """Read-only archive surface required by the replay benchmark."""

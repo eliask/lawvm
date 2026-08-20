@@ -17,8 +17,6 @@ Both pre-existing sites used the identical ``_UK_AFFECTING_CLASS_SLUG_MAP.get(
 cls, cls.lower())`` shape — the missing abstraction called out in AGENTS.md
 §2.6 (rule of three) — crystallised here into the shared helper.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.uk_legislation.affecting_class import (
@@ -32,7 +30,6 @@ from lawvm.tools.uk_cross_statute_graph import (
     _affected_statute_id,
     edge_from_effect,
 )
-
 
 #─ Helper unit tests──────────────────────────────────────────────────────────
 

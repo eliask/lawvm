@@ -15,8 +15,6 @@ Covers:
 Run:
     uv run python -m pytest tests/test_fi_ontology.py -v --override-ini="addopts="
 """
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -50,7 +48,6 @@ from lawvm.finland.labels import (
     roman_to_arabic,
 )
 from lawvm.finland.unit_registry import FINLAND_REGISTRY
-
 
 # ===========================================================================
 # Ontology: entry validity

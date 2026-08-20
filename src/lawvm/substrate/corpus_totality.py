@@ -32,8 +32,6 @@ SEPARATE axis, :mod:`lawvm.substrate.signature_attestation`) sign this root; PKI
 is deferred.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -53,7 +51,6 @@ _DOMAIN_CORPUS_TOTALITY = "corpus_totality"
 _DOMAIN_WORK_INVENTORY_ROW = "work_inventory_row"
 # The spec's domain separation: ``lawvm.corpus_totality.v0.work_inventory``.
 _DOMAIN_WORK_INVENTORY = "lawvm.corpus_totality.v0.work_inventory"
-
 
 class CorpusTotalityError(ValueError):
     """A corpus-totality object violates a v0 schema invariant."""

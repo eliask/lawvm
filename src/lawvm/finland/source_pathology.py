@@ -1,14 +1,11 @@
 """Typed Finland replay-time source-pathology helpers."""
 
-from __future__ import annotations
-
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
 from lawvm.core.ir import LegalAddress
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT_CODE = (
     "FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT"

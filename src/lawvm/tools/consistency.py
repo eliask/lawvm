@@ -19,8 +19,6 @@ Usage:
     lawvm check-consistency --corpus --top 100 --label consist_v1
     lawvm check-consistency --corpus --top 100 --label consist_v1 --parallel 4
 """
-from __future__ import annotations
-
 import sys
 import time
 from dataclasses import dataclass, field
@@ -32,7 +30,6 @@ from lawvm.core.semantic_types import IRNodeKind
 if TYPE_CHECKING:
     import argparse
     from lawvm.core.phase_result import PhaseResult
-
 
 # ---------------------------------------------------------------------------
 # Data structures

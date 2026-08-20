@@ -1,7 +1,5 @@
 """Pre-compile operation selection for ``process_muutoslaki``."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 from collections.abc import Callable, Sequence
@@ -21,7 +19,6 @@ if TYPE_CHECKING:
 
 ReplayPrint = Callable[[str], None]
 OpsEnricher = Callable[..., list[AmendmentOp]]
-
 
 class VtsExtractor(Protocol):
     def __call__(

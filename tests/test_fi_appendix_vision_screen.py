@@ -6,8 +6,6 @@ ROUTE it, while NEVER graduating anything to exact. These tests drive the pure g
 scan, the vision gestalt parse over a SCRIPTED fake reader (no model, no PDF), the
 routing helper, injection-safety, and the never-graduate invariant.
 """
-from __future__ import annotations
-
 from typing import Tuple
 
 import pytest
@@ -26,7 +24,6 @@ from lawvm.tools.fi_appendix_vision_screen import (
 )
 
 _BBOX: Tuple[float, float, float, float] = (10.0, 20.0, 110.0, 40.0)
-
 
 def _reader(reply: str):
     """A scripted gestalt reader (SAME (page_num, bbox) -> str signature as production)."""

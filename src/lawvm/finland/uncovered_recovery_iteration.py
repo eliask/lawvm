@@ -1,6 +1,4 @@
 """Candidate iteration policy for Finnish uncovered-body recovery."""
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Protocol
 from collections.abc import Iterable
@@ -9,7 +7,6 @@ from lawvm.core.coverage import CoverageGap
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType
-
 
 FI_PAYLOAD_FREE_CHAPTER_REPLACE_CHILD_RULE_ID = (
     "fi.recovery.payload_free_chapter_replace_child.v1"

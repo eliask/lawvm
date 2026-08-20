@@ -41,8 +41,6 @@ Cases
       population, surfaced here rather than silently swallowed.
 """
 
-from __future__ import annotations
-
 from typing import cast
 
 import pytest
@@ -58,7 +56,6 @@ from lawvm.finland.compile_amendment import (
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest
-
 
 def _resolved(n: int) -> list[ResolvedOp]:
     """``n`` opaque resolved-op stand-ins (the stage uses only ``len``)."""

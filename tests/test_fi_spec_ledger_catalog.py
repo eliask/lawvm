@@ -34,8 +34,6 @@ The ``.farchive`` literal (an archive filename, not a rule id) is the sole docum
 non-rule ``fi_*`` exclusion; it never reaches a witness context, so it is excluded by
 construction and asserted absent from the catalog below.
 """
-from __future__ import annotations
-
 import ast
 from functools import lru_cache
 from pathlib import Path
@@ -60,7 +58,6 @@ _NON_RULE_LITERALS = frozenset({"fi_government_proposal.farchive"})
 # registry registrations and ``witness_rule_id=`` keywords are captured separately via
 # their call/keyword shape, so dropping the bare ``rule_id`` local loses no real witness.
 _WITNESS_RULE_VARS = frozenset({"rid", "_rid", "inferred_rule_id"})
-
 
 def _is_fi_rule_literal(value: str) -> bool:
     """A ``fi.`` / ``fi_`` string literal that may be a parse-witness rule id."""

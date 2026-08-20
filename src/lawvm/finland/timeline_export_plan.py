@@ -1,7 +1,5 @@
 """Proof-directed Finland timeline-export authorization."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
@@ -13,7 +11,6 @@ from lawvm.core.semantic_types import FacetKind
 
 if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
-
 
 class TimelineExportMode(StrEnum):
     """How a group of resolved Finland ops should be exported to timelines."""
@@ -87,8 +84,8 @@ def partition_timeline_export_members(
 ) -> TimelineExportMemberPartition:
     """Account every member as supported or address-identity unsupported."""
 
-    supported: list[ResolvedOp] = []
-    unsupported: list[ResolvedOp] = []
+    supported: "list[ResolvedOp]" = []
+    unsupported: "list[ResolvedOp]" = []
     for rop in group_rops:
         (
             unsupported
@@ -142,9 +139,9 @@ def partition_exact_descendant_and_renumber_members(
     resulting subset must still pass its own receipt/audit/exact-state proof.
     """
 
-    exact: list[ResolvedOp] = []
-    renumber: list[ResolvedOp] = []
-    other: list[ResolvedOp] = []
+    exact: "list[ResolvedOp]" = []
+    renumber: "list[ResolvedOp]" = []
+    other: "list[ResolvedOp]" = []
     for rop in group_rops:
         if rop.is_renumber_action:
             renumber.append(rop)

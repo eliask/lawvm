@@ -13,8 +13,6 @@ records the complete plane roots exposed by the existing ``StageArtifact``
 envelope, and checks dependency order before a caller can load a layer.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Iterable, Mapping
@@ -25,7 +23,6 @@ from lawvm.contracts import WireValue
 
 if TYPE_CHECKING:
     from lawvm.core.stage_artifact_store import StageArtifact
-
 
 COMPILED_SOURCE_ARTIFACT_SCHEMA = "lawvm.compiled_source_artifact.v0"
 COMPILED_SOURCE_LAYER_SCHEMA = "lawvm.compiled_source_layer.v0"

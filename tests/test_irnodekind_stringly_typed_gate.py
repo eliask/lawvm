@@ -22,8 +22,6 @@ with one of these tokens, add the precise ``file:line`` to ``_ALLOWLIST`` with a
 reason — but the correct fix for an IRNode comparison is to compare against the
 ``IRNodeKind`` member (e.g. ``node.kind is IRNodeKind.SUBSECTION``).
 """
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -74,7 +72,6 @@ _ALLOWLIST: frozenset[str] = frozenset(
         "src/lawvm/tools/oracle_check.py:323",
     }
 )
-
 
 def _string_literals(node: ast.expr) -> list[str]:
     """Return string-constant values reachable as direct comparison operands.

@@ -12,8 +12,6 @@ Usage examples:
     lawvm uk-acquire ukpga/2020/17 --force-refresh --db /path/to/uk.farchive
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -21,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-
 
 _DEFAULT_ARCHIVE_PATH = Path(__file__).resolve().parents[3] / "data" / "uk_legislation.farchive"
 

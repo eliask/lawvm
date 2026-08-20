@@ -9,8 +9,6 @@ This path is intentionally narrower than EE/UK:
 The core goal is to make the Norway archive stack executable without pretending
 that authenticated structuredRules/timeline services are already available.
 """
-from __future__ import annotations
-
 import re
 import sys
 from dataclasses import dataclass, field, replace as dc_replace
@@ -56,7 +54,6 @@ NO_REPLAY_CONTINGENT_COMMENCEMENT_SKIPPED = "no_replay_contingent_commencement_s
 NO_REPLAY_UNKNOWN_EFFECTIVE_SKIPPED = "no_replay_unknown_effective_skipped"
 NO_REPLAY_FUTURE_EFFECTIVE_SKIPPED = "no_replay_future_effective_skipped"
 NO_REPLAY_NO_MATCHING_CHANGE_GROUP = "no_replay_no_matching_change_group"
-
 
 # Back-compat for tests and call sites that imported the helper from replay.py.
 _effective_date_from_amendment = effective_date_from_amendment

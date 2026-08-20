@@ -14,8 +14,6 @@ leaves. RC0 is not a self-contained proof and must be deleted or replaced when
 heterogeneous qualification ratifies a final grammar.
 """
 
-from __future__ import annotations
-
 import sys
 from copy import deepcopy
 from dataclasses import replace as dc_replace
@@ -141,7 +139,6 @@ _ROOT = "sha256:" + "aa" * 32
 _ROOT_B = "sha256:" + "dd" * 32
 _FINGERPRINT = "sha256:" + "bb" * 32
 _MEMBER_LEAF = "sha256:" + "cc" * 32
-
 
 def _hash(label: str) -> str:
     return canonical_json_hash({"fixture": label})

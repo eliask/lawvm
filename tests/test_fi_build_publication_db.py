@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import sqlite3
 import json
 from pathlib import Path
@@ -35,7 +33,6 @@ from scripts.build_publication_db import (
     _structure_support_projection,
     finlex_lainsaadanto_url,
 )
-
 
 def test_oracle_bool_flag_reads_explicit_finlex_boolean() -> None:
     oracle = b'<meta><proprietary><isInForce value="false"/></proprietary></meta>'

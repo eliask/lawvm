@@ -43,8 +43,6 @@ one materialized row and asserts the per-row content-hash multiset no longer
 matches the fresh re-derivation — proving the gate would CATCH a hand-edited /
 stale projection row, not pass vacuously.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from typing import Any, Dict, List, Tuple
@@ -60,7 +58,6 @@ _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 # function of the committed source bytes (no composer / cross-statute NULL-slot
 # fill, which only runs for the non-deterministic profiles).
 _PROFILE = ProfileTag.DETERMINISTIC_ONLY
-
 
 def _akn(statute_id: str, *paragraphs: str) -> bytes:
     body = "\n".join(f"    <p>{p}</p>" for p in paragraphs)

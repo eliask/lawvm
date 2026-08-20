@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.johtolause.surface_model import (
@@ -9,7 +7,6 @@ from lawvm.finland.johtolause.surface_model import (
     VerbKind,
 )
 from lawvm.tools.inspect_amendment import build_amendment_bundle
-
 
 def test_parse_clause_handles_qualified_jolloin_chapter_renumber() -> None:
     text = (

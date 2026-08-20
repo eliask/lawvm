@@ -13,8 +13,6 @@ Run:
     uv run pytest tests/test_exhaustive_enumeration.py -v
 """
 
-from __future__ import annotations
-
 import itertools
 from typing import Any, List, Literal, Sequence, cast
 
@@ -45,7 +43,6 @@ from lawvm.core.timeline import (
     select_background_version,
     select_temporary_version,
 )
-
 
 # ============================================================================
 # Test 1: select_active_version exhaustive over small timelines

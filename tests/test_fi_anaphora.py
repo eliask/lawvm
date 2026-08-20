@@ -7,8 +7,6 @@ antecedent), AMBIGUOUS (several equally-recent — listed, none picked), OPEN (n
 antecedent in scope — tagged, never fabricated). ``tämän lain`` ("this act") is
 the self-referential variant, always bound to the citing statute (INTERNAL).
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.references.anaphora import (
     AnaphorStatus,
@@ -16,7 +14,6 @@ from lawvm.finland.references.anaphora import (
     _locate_offset,
     recognize_anaphoric_refs,
 )
-
 
 # --- RESOLVED: anaphor binds to the most-recent NAMED act -------------------
 

@@ -1,7 +1,5 @@
 """Tests for the source-pinned historical table substitution seam."""
 
-from __future__ import annotations
-
 import hashlib
 from pathlib import Path
 
@@ -22,7 +20,6 @@ from lawvm.uk_legislation.manual_claim_store import (
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
-
 
 _SOURCE = b"""<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
     DocumentURI="http://www.legislation.gov.uk/ukpga/2000/1/enacted"

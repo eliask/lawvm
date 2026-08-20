@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 
@@ -12,7 +10,6 @@ from lawvm.core.regex_recognition_coverage import (
 from lawvm.finland.helpers import _norm_row_anchor_text
 from lawvm.finland.johtolause.lexer import normalize_tokenizer_text, tokenize
 from lawvm.finland.johtolause.lexicon import Token
-
 
 @dataclass(frozen=True)
 class ClauseModifier:

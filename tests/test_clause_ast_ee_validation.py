@@ -4,8 +4,6 @@ Tests that Estonian LegalOperations round-trip through ClauseAST nodes,
 validating that the common type system works across jurisdictions.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.clause_ast import (
@@ -28,7 +26,6 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.semantic_types import FacetKind, TextPatchKindEnum
-
 
 def _ee_source() -> OperationSource:
     return OperationSource(

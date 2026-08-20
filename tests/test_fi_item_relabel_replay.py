@@ -12,12 +12,9 @@ and assert the items now carry their new labels. Skipped when the corpus
 archive is absent.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-
 
 def _corpus_available() -> bool:
     """True when the finlex corpus archive resolves and is non-empty.

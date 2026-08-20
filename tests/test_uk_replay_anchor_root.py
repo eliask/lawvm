@@ -1,7 +1,5 @@
 """Production insertion-anchor root scoping regressions."""
 
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
@@ -14,7 +12,6 @@ from lawvm.uk_legislation.witnesses import (
     UKProvisionExtractionWitness,
     UKTargetExpansionWitness,
 )
-
 
 def _section(label: str, text: str, eid: str) -> IRNode:
     return IRNode(

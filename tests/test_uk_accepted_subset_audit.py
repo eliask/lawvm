@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, Literal, cast
 
@@ -28,7 +26,6 @@ from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
 )
-
 
 _SID = "ukpga/test/accepted"
 _PAGE = "https://example.test/effects.feed"

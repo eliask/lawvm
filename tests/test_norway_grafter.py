@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 from dataclasses import replace
 import io
@@ -9,7 +7,6 @@ from typing import cast
 
 from lxml import etree
 import pytest
-
 
 from lawvm.core.ir import (
     IRNode,

@@ -3,8 +3,6 @@
 Report/read-model adapters only; no replay authorization semantics.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 from collections.abc import Mapping
 
@@ -23,7 +21,6 @@ from lawvm.finland.proof_surface_row_helpers import (
     mapping_sequence as _mapping_sequence,
     string_sequence as _string_sequence,
 )
-
 
 def finland_bench_run_evidence_surface(
     payload: Mapping[str, Any],

@@ -30,8 +30,6 @@ Determinism: the index is a pure function of (lemma set, M1 generation).  No
 ``Date``, no randomness; all outputs are sorted and stable.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from functools import lru_cache
@@ -45,7 +43,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from .api import MorphEntry
-
 
 def _normalize(surface: str) -> str:
     """Normalize a surface for indexing/lookup: casefold + strip.
@@ -64,7 +61,7 @@ class LemmaIndex:
     M1 actually generates for the supplied lemmas; everything else is unknown.
     """
 
-    _map: Mapping[str, tuple[str, ...]]
+    _map: "Mapping[str, tuple[str, ...]]"
     lemmas: tuple[str, ...]
 
     def analyze(self, surface: str) -> tuple[str, ...]:
@@ -114,7 +111,7 @@ class LemmaIndex:
         return None
 
 
-def _entries_for(lemmas: Iterable[str] | None) -> tuple[MorphEntry, ...]:
+def _entries_for(lemmas: "Iterable[str] | None") -> "tuple[MorphEntry, ...]":
     """Build the :class:`MorphEntry` list for ``lemmas``.
 
     ``lemmas=None`` defaults to the closed known-head inventory.  Caller-supplied
@@ -150,7 +147,7 @@ def _build_default() -> LemmaIndex:
     return _build(None)
 
 
-def build_lemma_index(lemmas: Iterable[str] | None = None) -> LemmaIndex:
+def build_lemma_index(lemmas: "Iterable[str] | None" = None) -> LemmaIndex:
     """Build a :class:`LemmaIndex` over ``lemmas`` (default: known-head inventory).
 
     For each lemma, every inflected form M1 generates (full ``reference_v1``

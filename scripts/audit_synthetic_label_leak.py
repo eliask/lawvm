@@ -23,8 +23,6 @@ Usage::
     uv run python scripts/audit_synthetic_label_leak.py --statute 2002/738 --positional-only
 """
 
-from __future__ import annotations
-
 import argparse
 import sys
 from pathlib import Path
@@ -38,7 +36,6 @@ from lawvm.core.identity_intrinsic_audit import (  # noqa: E402
     sweep_positional_id_leaks,
     sweep_synthetic_label_leaks,
 )
-
 
 def _combined_sweep(surfaces: object, *, root_name: str, positional_only: bool, synthetic_only: bool) -> IdentityAuditReport:
     findings: list[IdentityLeakFinding] = []

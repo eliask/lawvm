@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import io
 import json
 import tarfile
@@ -9,7 +7,6 @@ from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
 from lawvm.norway.index import NOAmendmentIndex, NOAmendmentIndexEntry, build_no_amendment_index, save_no_amendment_index
 from lawvm.norway.replay import _effective_date_from_amendment, _no_ref_kind_and_date, replay_no_to_pit
 from lawvm.tools.replay_payloads import build_no_replay_payload
-
 
 _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">

@@ -40,8 +40,6 @@ and never enters any semantic object's hash. Its only hash is
 :attr:`ClaimSurfaceManifest.manifest_root` (a ``MapRoot`` over claim bodies).
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -63,7 +61,6 @@ CLAIM_SURFACE_VERSION = "v0"
 # re-derivation. The level a claim is checkable AT — NOT a quality grade.
 CheckerLevel = Literal["L0", "L1", "L2"]
 CHECKER_LEVELS: frozenset[str] = frozenset({"L0", "L1", "L2"})
-
 
 class ClaimSurfaceError(ValueError):
     """A claim-surface object violates a v0 schema invariant."""

@@ -17,8 +17,6 @@ seam observer (the same core audit ``apply_se_ops`` runs), asserts the drained
 adjudication fires, and proves byte-identity with the seam observation it drains.
 Strict enforcement stays multi-session pending a SE ``strict_profile`` lane.
 """
-from __future__ import annotations
-
 import inspect
 
 from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
@@ -42,7 +40,6 @@ from lawvm.sweden.grafter import apply_se_ops
 
 _FINDING_KIND = SE_MUTATION_BOUNDARY_PER_OP_VIOLATION_KIND
 _PROBE_ENV_FLAG = "LAWVM_SE_MUTATION_BOUNDARY_PER_OP"
-
 
 def _section(label: str, *, text: str = "") -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text, children=())

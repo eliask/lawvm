@@ -16,8 +16,6 @@ explicit work list (or its registered benchmark census); it is never guessed
 from a foreign corpus.
 """
 
-from __future__ import annotations
-
 import argparse
 import csv
 import dataclasses
@@ -92,7 +90,6 @@ _LANGUAGE_ALIASES = {
     "fi-se": "sv",
     "swe": "sv",
 }
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ViewerExportJob:

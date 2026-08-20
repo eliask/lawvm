@@ -1,12 +1,9 @@
 """Production-path ownership for FI--FI precedence conflicts."""
 
-from __future__ import annotations
-
 from lawvm.finland.fi_fi_attribution import (
     FI_VERSION_SELECTION_RESIDUAL_RULE_ID,
     build_fi_fi_ledger,
 )
-
 
 def test_cross_source_selection_conflict_is_a_typed_statute_residual() -> None:
     """2018/53 must retain the live precedence refusal, not become ERROR."""

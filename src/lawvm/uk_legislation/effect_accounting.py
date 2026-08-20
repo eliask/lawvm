@@ -11,8 +11,6 @@ turns a residual into replay authority.  A missing witness is reported as a
 violation rather than guessed from source prose.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -32,7 +30,6 @@ from lawvm.uk_legislation.uk_operation_account import (
     UKEffectOperationBinding,
     build_uk_effect_operation_bindings,
 )
-
 
 @dataclass(frozen=True, slots=True)
 class UKEffectAccounting:

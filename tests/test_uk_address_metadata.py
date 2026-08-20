@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any
 
 import pytest
@@ -39,7 +37,6 @@ from lawvm.uk_legislation.table_sources import (
     _uk_table_cell_mentions_target_ancestor_container_address,
 )
 from lawvm.uk_legislation.table_selectors import _uk_parent_target_before_table_marker
-
 
 def test_serialized_address_identity_token_round_trips_root_and_ordinals() -> None:
     address = LegalAddress(

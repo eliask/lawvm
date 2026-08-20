@@ -22,8 +22,6 @@ until the response is an empty array [].
 Rate limiting: no documented limit; we use 1 req/sec (conservative).
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import json
 import re
@@ -63,7 +61,6 @@ _AKN_URI_RE = re.compile(
 _HTTP_MIN_DELAY_SECS = 1.0
 _HTTP_LOCK = threading.Lock()
 _LAST_HTTP_GET_AT = 0.0
-
 
 @dataclass(frozen=True)
 class ConsolidatedStoreWrite:

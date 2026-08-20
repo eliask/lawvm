@@ -47,8 +47,6 @@ it never selects a winner. No core algebra change is needed for this admission
 policy, and other frontends remain byte-identical.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -79,7 +77,6 @@ US_SAME_MOMENT_CONFLICT_KIND = (
 US_SAME_MOMENT_WITHHELD_RULE_ID = (
     "us_same_moment_cross_act_incompatible_payload_withheld"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class _USSameMomentFindingParticipants:

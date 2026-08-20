@@ -8,7 +8,6 @@ Correctness story under test:
   - the JSON / non-tty provenance path contains NO OSC 8 bytes.
   - default-off human output is byte-identical to the pre-feature renderer.
 """
-from __future__ import annotations
 from typing import override
 
 import io
@@ -18,7 +17,6 @@ from types import SimpleNamespace
 from lawvm.tools import hyperlinks, provenance
 
 OSC8 = "\033]8"
-
 
 class _FakeTTY(io.StringIO):
     @override

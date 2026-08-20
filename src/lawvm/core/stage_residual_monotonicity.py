@@ -58,8 +58,6 @@ The synthetic stage-account bite is the guard-liveness fire-drill.
 The sweep is PURE: it reads the already-committed ``stage_account_rows`` and
 returns typed finding records; no production behavior changes.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Mapping, Sequence
@@ -72,7 +70,6 @@ from lawvm.core.projection_rows import require_string_key_mapping
 
 RESIDUAL_LEDGER_NONMONOTONE = "EVID.RESIDUAL_LEDGER_NONMONOTONE"
 STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID = "stage_residual_ledger.row_shape"
-
 
 @dataclass(frozen=True, slots=True)
 class ResidualLedgerMonotonicityFinding:

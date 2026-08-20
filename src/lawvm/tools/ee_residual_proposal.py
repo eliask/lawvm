@@ -10,8 +10,6 @@ Usage:
     lawvm ee-residual-proposal --label ee_20260329_clean --format python
 """
 
-from __future__ import annotations
-
 import csv
 import json
 import sys
@@ -24,7 +22,6 @@ if TYPE_CHECKING:
 _BENCH_DIR = Path(__file__).parent.parent.parent.parent / "data" / "ee_bench_runs"
 
 ResidualProposalRow = dict[str, Any]
-
 
 def _find_latest_bench_csv() -> Path:
     matches = sorted(_BENCH_DIR.glob("ee_*.csv"))
@@ -217,7 +214,7 @@ def _format_text(results: list[ResidualProposalRow]) -> str:
     return "\n".join(lines)
 
 
-def main(args: argparse.Namespace) -> None:
+def main(args: "argparse.Namespace") -> None:
     fmt = getattr(args, "format", "text")
 
     if getattr(args, "base_id", None) and getattr(args, "oracle_id", None):

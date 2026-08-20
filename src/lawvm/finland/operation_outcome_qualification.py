@@ -13,8 +13,6 @@ enough to close the *outcome* axis, not the operation account or replay
 authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, Literal
@@ -41,7 +39,6 @@ __all__ = [
     "qualify_fi_operation_outcome_occurrence",
     "qualify_fi_operation_outcomes",
 ]
-
 
 FI_OPERATION_OUTCOME_QUALIFICATION_SCHEMA: Final[str] = (
     "lawvm.finland.operation_outcome_qualification.internal.v0"

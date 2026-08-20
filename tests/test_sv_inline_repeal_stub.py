@@ -1,7 +1,5 @@
 """Synthetic and corpus witnesses for Swedish Finlex editorial projection."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -9,7 +7,6 @@ from lxml import etree
 
 import lawvm.sweden.inline_repeal_stub as sv_stubs
 from lawvm.semantic.projection import semantic_structure_from_oracle
-
 
 def _paragraph_stub(
     text: str = "6-punkten har upphävts genom L 16.6.2004/516 .",

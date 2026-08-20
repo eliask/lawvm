@@ -12,8 +12,6 @@ input, preserving test fixtures and ad-hoc ingests while still rejecting
 untrusted path-shaped input.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -23,7 +21,6 @@ from lawvm.corpus_store import (
     FarchivePathOutsideDataRoot,
     validate_farchive_create_path,
 )
-
 
 def _resolve_root(path: Path) -> Path:
     """Resolve `path` even if the file does not exist (degrades to str(Path))."""

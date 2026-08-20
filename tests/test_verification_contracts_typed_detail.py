@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -17,7 +15,6 @@ from lawvm.core.verification_contracts import (
     VerifySummary,
     current_text_verification_matrix_from_mapping,
 )
-
 
 def _current_text_matrix(*, detail: object) -> CurrentTextVerificationMatrix:
     return CurrentTextVerificationMatrix(

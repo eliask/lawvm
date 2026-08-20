@@ -12,8 +12,6 @@ for accounting, validates them explicitly, and preserves multiplicity and
 identity collisions instead of treating a row ordinal as identity.
 """
 
-from __future__ import annotations
-
 import argparse
 from dataclasses import dataclass
 import json
@@ -23,7 +21,6 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.contracts import WireValue
-
 
 FI_SV_EVENT_TALLY_SCHEMA = "fi_sv.external_diff_tally.v1"
 FI_SV_EVENT_TALLY_RULE_ID = "fi.sv.external_diff_tally.v1"

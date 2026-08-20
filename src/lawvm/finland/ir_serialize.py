@@ -31,8 +31,6 @@ Used by:
     Finlex attachment PDFs, keyed by (statute_id, pdf_name).
   - Future: OCR'd statutes, scanned-source frontends.
 """
-from __future__ import annotations
-
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -43,7 +41,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 
 IR_FORMAT_VERSION = 1
-
 
 def ir_to_json(node: IRNode) -> dict[str, WireValue]:
     """Serialize an IRNode tree to a JSON-compatible dict.

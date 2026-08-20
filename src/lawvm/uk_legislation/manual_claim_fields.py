@@ -1,9 +1,6 @@
 """Typed scalar decoders shared by UK manual-claim deserializers."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
-
 
 def uk_claim_string_field(
     row: Mapping[str, object],

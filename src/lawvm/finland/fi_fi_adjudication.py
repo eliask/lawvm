@@ -8,8 +8,6 @@ the descriptive cause on an event. The operation, timeline, and source bytes
 are never rewritten here.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from enum import StrEnum
 import hashlib
@@ -30,7 +28,6 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiEventRow,
     _CAUSE_TO_FAMILY,
 )
-
 
 FI_FI_ORACLE_ADJUDICATION_RULE_ID = "fi.fi.oracle_adjudication.v1"
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -7,7 +5,6 @@ from typing import Any, cast
 
 from lawvm.core.semantic_event_account import account_semantic_event
 from lawvm.semantic.model import SemanticDiffEvent, SemanticPath
-
 
 def _event(**overrides: object) -> SemanticDiffEvent:
     fields: dict[str, Any] = {

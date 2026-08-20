@@ -4,7 +4,6 @@ The semantic comparison producer owns the event.  This module only provides a
 small projection carrier and a JSONL writer for persisted benchmark evidence;
 rows never authorize replay or alter a benchmark score.
 """
-from __future__ import annotations
 from dataclasses import dataclass, replace
 import hashlib
 import json

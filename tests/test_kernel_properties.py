@@ -11,8 +11,6 @@ Run:
     uv run pytest tests/test_kernel_properties.py -v
 """
 
-from __future__ import annotations
-
 import string
 from typing import List, cast
 
@@ -50,7 +48,6 @@ from lawvm.core.timeline_invariants import (
 )
 from lawvm.tools.evidence_claims import _primary_proof_tier
 from lawvm.tools._evidence_helpers import _PRIMARY_TIER_ORDER
-
 
 # ============================================================================
 # Strategies

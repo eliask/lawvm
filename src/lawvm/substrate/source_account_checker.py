@@ -14,8 +14,6 @@ mutation authority.  Unsupported/missing expected rows remain typed residuals;
 they are not silently treated as an empty universe.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, TypeAlias, TypeVar
@@ -43,7 +41,6 @@ from lawvm.substrate.source_history import (
     UnitCorrespondence,
     UnitRevisionDesignationEvent,
 )
-
 
 class SourceAccountCheckerError(ValueError):
     """Malformed checker input."""

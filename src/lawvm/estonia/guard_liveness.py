@@ -41,8 +41,6 @@ What lives here vs what does NOT:
   blocking code that lands in source can't slip past this module without
   also being admitted to (or drilled out of) the debt list.
 """
-from __future__ import annotations
-
 from typing import Final
 
 # ---------------------------------------------------------------------------
@@ -143,7 +141,6 @@ EE_BLOCKING_RULE_IDS: Final[frozenset[str]] = frozenset(
         "ee_temporal_source_scan_failed",
     }
 )
-
 
 # ---------------------------------------------------------------------------
 # Fire-drill coverage

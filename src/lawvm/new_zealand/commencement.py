@@ -32,8 +32,6 @@ distinct by family and by the attached record payload. There is no text
 similarity claim and no tree is materialized.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -47,7 +45,6 @@ from lawvm.new_zealand.operation_surface import (
     NZOperationWitnessRow,
     build_archived_work_operation_surface,
 )
-
 
 # The operation family the operation surface assigns to commencement witnesses.
 NZ_COMMENCEMENT_OPERATION_FAMILY = "brought into force"

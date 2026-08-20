@@ -17,8 +17,6 @@ separate broken-detector / registry pass that does not flow into the lens's node
 status, so we mint them directly (§D6: a lint is a pure query over the assembled
 graph regardless of how the nodes were minted).
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_assembler import assemble_surface_graph
 from lawvm.core.legal_surface_graph import SourceSpanRef, SourceUnitRef
 from lawvm.core.legal_surface_lens import (
@@ -54,7 +52,6 @@ _REF_LINT_KINDS = frozenset(
         LINT_AMBIGUOUS_REFERENCE,
     }
 )
-
 
 def _mk(body: str) -> bytes:
     return (

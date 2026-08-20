@@ -5,13 +5,10 @@ categorized diffs for the baseline (mechanical stitch) and the de-facsimiled
 reconstruction; acceptance (spec §2) is EXTRA + STRUCTURE strictly DOWN, MISSING
 not up, NUMERIC unchanged. No network / no model.
 """
-from __future__ import annotations
-
 from lawvm.tools.fi_parse_compare import (
     XmlPdfDiffAdjudicator,
     evaluate_defacsimile_ab,
 )
-
 
 class _ScriptedAdjudicator(XmlPdfDiffAdjudicator):
     """Returns a canned reply keyed by a substring of the PDF (TEXT B) content."""

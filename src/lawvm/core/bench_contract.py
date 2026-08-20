@@ -20,14 +20,11 @@ Key properties:
   unexplained error, no phantom residue.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
-
 
 class BenchStatus(StrEnum):
     """Uniform per-unit benchmark status.

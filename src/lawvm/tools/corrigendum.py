@@ -55,8 +55,6 @@ Usage:
     lawvm corrigendum report --verified           # source-verified only
     lawvm corrigendum sources --refresh           # rebuild PDF-level source manifest
 """
-from __future__ import annotations
-
 import asyncio
 import hashlib
 import json
@@ -124,7 +122,6 @@ _LLAMA_URL = os.environ.get("LLAMA_API_BASE", "http://localhost:8080") + "/v1/ch
 # If a PDF produces more text than this, something is wrong (merged PDF, wrong file, etc.).
 # ~100K chars ≈ 25K tokens, well within any reasonable LLM context window.
 _CLASSIFY_MAX_INPUT_CHARS = 100_000
-
 
 def _make_corpus_store():
     return get_corpus_store(readonly=True)

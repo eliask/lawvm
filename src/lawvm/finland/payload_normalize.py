@@ -15,7 +15,6 @@ All live-state reads go through PayloadElaborationContext.
 See notes/LAWVM_CONSTITUTION.md §3 (Phase Ownership Rules).
 """
 
-from __future__ import annotations
 from typing import override
 
 from collections.abc import Iterator, MutableMapping, Sequence
@@ -78,7 +77,6 @@ from lawvm.contracts import WireValue
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
     from lawvm.finland.ops import ReplayProfile
-
 
 _NUMBERED_TABLE_XML_SUBSECTION_OFFSET_RULE = "ELAB.NUMBERED_TABLE_XML_SUBSECTION_OFFSET"
 _INTERNAL_ORDERED_LIST_INSERT_RULE = "ELAB.INTERNAL_ORDERED_LIST_INSERT_REWRITE"
@@ -3299,7 +3297,7 @@ def prepare_payload_surface(
     group_ops: list[AmendmentOp],
     muutos_ir: IRNode | None,
     profile: "ReplayProfile",
-    strict_profile: "StrictProfile" | None,
+    strict_profile: "StrictProfile | None",
 ) -> IRNode | None:
     """Expand live-state-dependent omission payloads before group filtering.
 

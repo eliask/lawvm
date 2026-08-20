@@ -7,8 +7,6 @@ surfaced as evidence for the downstream tombstone projection.  The account is
 not a replay permit, a lifecycle store, or an original-enactment claim.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -21,7 +19,6 @@ from lawvm.core.timeline_addresses import legal_address_identity_token, legal_ad
 from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, seq_root
-
 
 TEMPORARY_EXPIRY_PRESENCE_SCHEMA = "lawvm.temporary_expiry_presence_account.v1"
 TEMPORARY_EXPIRY_PRESENCE_RULE_ID = "core.temporary_expiry_presence.v1"

@@ -1,7 +1,5 @@
 """Read-only role census for revision-specific attachment members."""
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -9,7 +7,6 @@ from urllib.parse import unquote
 
 from lawvm.core.stage_result import Residual
 from lawvm.japan.sources import JapanArchiveReader
-
 
 @dataclass(frozen=True, slots=True)
 class JPAttachmentRoleCensus:

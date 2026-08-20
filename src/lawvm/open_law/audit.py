@@ -1,7 +1,5 @@
 """Replay and audit helpers for Open Law XML operations."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Sequence
 
@@ -17,7 +15,6 @@ from lawvm.open_law.models import (
     OpenLawLifecycleTombstone,
     OpenLawOperation,
 )
-
 
 @dataclass(frozen=True)
 class OpenLawAppliedMutation:

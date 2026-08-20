@@ -35,8 +35,6 @@ Witness ``rule_id``s emitted here (the closed set for this family):
 ``fi.lukuun_ottamatta_exception``, ``fi.insertion_section_postfix_chapter``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 
 from lawvm.finland.johtolause.grammar.combinators import Span, cat
@@ -64,7 +62,6 @@ from lawvm.finland.johtolause.surface_model import (
 
 # Combinator leaf matchers reused across this module's recognizers.
 _UUSI = cat("UUSI")
-
 
 # ===========================================================================
 # Rule: fi.lukuun_ottamatta_exception

@@ -6,13 +6,10 @@ its result cannot grant replay authority or turn policy ``UNKNOWN`` into a
 requirement.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from lawvm.switzerland.sources import CHLanguage, CH_SUPPORTED_LANGUAGES
-
 
 class CHExpressionRole(StrEnum):
     AUTHENTIC_ENACTED_TEXT = "authentic_enacted_text"

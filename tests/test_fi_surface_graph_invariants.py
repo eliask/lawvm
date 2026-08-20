@@ -33,8 +33,6 @@ It only CONSUMES the public build API (``build_legal_surface_graph`` /
 ``lint_surface_graph``); it does not import or touch lenses, registries, the
 assembler internals, or the corpus builders.
 """
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -55,7 +53,6 @@ _SLICE_N = 30
 # first 30 statutes carry far more than this; the bound is deliberately loose so
 # that adding recognizers can only ever increase it.
 _MIN_REFERENCE_MENTIONS = 5
-
 
 # ── real-corpus fixtures (mirror test_fi_corpus_graph's guard exactly) ────────
 

@@ -1,7 +1,5 @@
 """Stage 7 temporal-account, overlay, and keeper-coordinate witnesses."""
 
-from __future__ import annotations
-
 from lawvm.core.branch_authority import LegalStatus, PENDING_CONDITION_STATUS, UNCOMMENCED_STATUS
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ProvisionVersion, ScopePredicate
 from lawvm.core.provenance import OperationSource
@@ -30,7 +28,6 @@ from lawvm.us_federal.temporal_overlays import (
     derive_us_temporal_disposition,
     materialize_us_temporary_overlay,
 )
-
 
 def _address(label: str = "101") -> LegalAddress:
     return LegalAddress(path=(("section", label),))

@@ -43,8 +43,6 @@ conclusion. Reuses the store / registry / body-loading helpers from
 ``surface_lints`` so all the surface tools agree on data sourcing. Archive-only
 reads; no replay.
 """
-from __future__ import annotations
-
 import json
 import sys
 from collections import Counter
@@ -70,7 +68,6 @@ _DEFINITION_USE_EDGE_KINDS = frozenset({"defines_term", "uses_term"})
 
 # The v2 EU-TRANSPOSITION edge family.
 _TRANSPOSITION_EDGE_KIND = "transposes"
-
 
 # ── typed export rows ────────────────────────────────────────────────────────
 

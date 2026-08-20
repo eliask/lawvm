@@ -17,8 +17,6 @@ emits a blocking violation under strict; (d) the env gate is observation-by-
 default (off unless the flag == "1"); (e) the shared detail shape names the
 concrete out-of-boundary path (never an opaque "boundary violated").
 """
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -38,7 +36,6 @@ from lawvm.core.mutation_boundary import (
     diff_ir_paths_identity_pruned,
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-
 
 def _section(label: str, *, text: str = "") -> IRNode:
     return IRNode(

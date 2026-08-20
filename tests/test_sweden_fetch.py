@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import override
 import sqlite3
 
@@ -128,7 +127,6 @@ from lawvm.sweden.grafter import (
     se_statute_invariant_violation_records,
     se_statute_invariant_violations,
 )
-
 
 def test_se_compare_text_normalization_uses_named_presentation_projection() -> None:
     assert (

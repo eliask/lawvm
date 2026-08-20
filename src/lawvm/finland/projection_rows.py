@@ -1,14 +1,11 @@
 """Finland compatibility projection from findings to row read models."""
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import TypedDict
 
 from lawvm.core.phase_result import Finding
 from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.observation_registry import FindingRole
-
 
 class FindingProjectionRow(TypedDict):
     """Compatibility row emitted by the Finland finding projection.

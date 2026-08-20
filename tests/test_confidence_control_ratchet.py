@@ -15,8 +15,6 @@ audited sites use typed enums / discrete labels) that may only FALL; a NEW raw
 confidence threshold deciding flow trips the gate. Waive with
 ``# lawvm-confidence-control: <reason>``.
 """
-from __future__ import annotations
-
 import importlib.util
 import json
 from pathlib import Path
@@ -26,7 +24,6 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_control_flow_smells.py"
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(

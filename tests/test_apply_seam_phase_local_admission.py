@@ -1,7 +1,5 @@
 """Production-path tests for the exact-subject/exact-state apply admission seam."""
 
-from __future__ import annotations
-
 from typing import Literal
 
 from lawvm.core import tree_ops
@@ -27,7 +25,6 @@ from lawvm.core.ir import (
 )
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def _body() -> IRNode:
     return IRNode(

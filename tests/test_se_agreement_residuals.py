@@ -12,8 +12,6 @@ See `src/lawvm/sweden/se_agreement_residuals.py`. Two responsibilities:
    vocabularies; replay-derivation round-trips through the projection row.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
 
@@ -37,7 +35,6 @@ from lawvm.sweden.se_agreement_residuals import (
 # discovery pattern.
 _SWEDEN_FETCH = Path(__file__).resolve().parents[1] / "src" / "lawvm" / "sweden" / "fetch.py"
 _REPLAY_CLASSIFICATION_RE = re.compile(r'"((?:exact|table_rows_match|editorial_attribution_only|inline_numbering_only|official_oracle_version_mismatch|official_oracle_match_current_surface_drift|official_oracle_match_missing_current_post|official_oracle_match_version_unknown|repeal_stub_oracle_only|repeal_then_later_replaced_oracle_only|genuine_mismatch))"')
-
 
 def _live_classification_strings() -> set[str]:
     """Static set of classification literals emitted by ``check_se_official_replay``

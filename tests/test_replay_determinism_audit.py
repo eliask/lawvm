@@ -19,8 +19,6 @@ the harness's "deterministic" verdict is grounded in its real ``leaf_hash``
 content hash, not a stand-in.
 """
 
-from __future__ import annotations
-
 import itertools
 
 import pytest
@@ -32,7 +30,6 @@ from lawvm.core.replay_determinism_audit import (
     assert_replay_deterministic,
     scan_source_for_nondeterminism_sources,
 )
-
 
 # --- the harness: deterministic vs nondeterministic materialize_fn ----------
 

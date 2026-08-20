@@ -25,8 +25,6 @@ Two layers:
         the per-reason witness samples being well-formed.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -43,7 +41,6 @@ from lawvm.finland.johtolause.fallback_coverage_census import (
     rank_load_bearing_replay_impact,
     result_to_json,
 )
-
 
 # ---------------------------------------------------------------------------
 # Pinned baselines. A human bumps these deliberately when the census

@@ -7,18 +7,15 @@ independent checker prove that the resulting rectangle is complete.  Nothing
 in this module authorizes replay or publishes a table schema.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-import re
 from typing import Literal
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import nfc
-
 
 UK_NORMATIVE_TABLE_GEOMETRY_RULE_ID = "uk_normative_table_geometry.v1"
 UK_NORMATIVE_TABLE_GEOMETRY_UNAVAILABLE_RULE_ID = (
@@ -511,7 +508,10 @@ def build_uk_normative_table_geometry(
     )
 
 
-_SPACE_RE = re.compile(r"\s+")
+_SPACE_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="uk.normative_table_geometry.space_re",
+)
 
 
 def _normalized_table_text(node: IRNode) -> str:

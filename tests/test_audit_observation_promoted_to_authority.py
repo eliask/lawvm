@@ -19,8 +19,6 @@ Honest scope: the wire into ``assess_apply_outcome_consistency`` +
 runs only via the unit/helper lane. Hole closes when the wire lands.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -35,7 +33,6 @@ from lawvm.core.execution_authorization import (
 )
 from lawvm.core.observation_registry import FINDING_REGISTRY
 from lawvm.core.phase_result import Finding, VIOLATION_ROLE
-
 
 # --------------------------------------------------------------------------- #
 # Firing case — the load-bearing guard-liveness test.                          #

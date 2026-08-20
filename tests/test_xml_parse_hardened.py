@@ -26,8 +26,6 @@ Group C — positive / regressions:
 Reference: AGENTS.md §1.10 (fail loud, never silent-fallback); §2.6 (rule of
 three — 30 sites shared the same hardened-config shape before this helper).
 """
-from __future__ import annotations
-
 import tracemalloc
 from typing import Any
 
@@ -35,7 +33,6 @@ import pytest
 from lxml import etree
 
 from lawvm.core.xml_parse import parse_corpus_xml
-
 
 # ---------------------------------------------------------------------------
 # Group A — billion-laughs / quadratic entity expansion rejection

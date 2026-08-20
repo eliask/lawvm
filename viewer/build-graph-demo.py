@@ -51,8 +51,6 @@ the cap)::
         viewer/build-graph-demo.py
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys
@@ -75,7 +73,6 @@ FI_TIME_WORK_ENGINE_ID = "2004/301"
 FI_TIME_PACK = DATA / "fi-301-2004"
 GDPR_CELEX = "32016R0679"
 GDPR_FORMEX = REPO / ".tmp" / "eulex" / "gdpr_fi_formex_plain.xml"
-
 
 def _log(msg: str) -> None:
     print(f"[build-graph-demo] {msg}", flush=True)

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -27,7 +25,6 @@ from lawvm.poland.source_stack import (
     parse_poland_sejm_response_bytes,
 )
 from lawvm.poland.sources import parse_poland_act_metadata_bytes
-
 
 _FIXTURE = Path("tests/fixtures/poland/eli_detail_2020_1280.json")
 

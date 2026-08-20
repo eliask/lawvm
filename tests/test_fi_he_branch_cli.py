@@ -5,15 +5,12 @@ no PDF lib, no replay, no network). The live farchive → materialize path is pr
 by running ``lawvm fi-he-branch <year> <number> --dest <farchive>`` against a real
 gov-proposal farchive imported with ``acquire-fi-proposals --include-pdfs``.
 """
-from __future__ import annotations
-
 from lawvm.tools.fi_he_branch import (
     HeBranchResult,
     _render_text,
     _section_label,
     run_he_branch,
 )
-
 
 def test_section_label_extracts_from_provision_ref() -> None:
     assert _section_label("chapter:3/section:22/subsection:3") == "22"

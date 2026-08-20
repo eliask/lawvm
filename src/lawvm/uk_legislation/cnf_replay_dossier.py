@@ -8,8 +8,6 @@ replaying, selecting, hashing a guessed state root, or reading labels/text as
 identity.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.cnf_owner_frontier import (
@@ -23,7 +21,6 @@ from lawvm.core.cnf_selected_state_qualification import (
 from lawvm.core.identity_ledger import IdentityLedger
 from lawvm.core.ir import IRNode, IRStatute, ProvisionTimeline
 from lawvm.core.provenance import MigrationEvent
-
 
 def replay_state_to_cnf_owner_frontier(
     replayed: IRStatute,

@@ -24,8 +24,6 @@ Run:
     cd LawVM && uv run pytest tests/test_fi_clause_ast_curated.py -v
 """
 
-from __future__ import annotations
-
 from typing import List
 
 from lawvm.core.clause_ast import (
@@ -48,7 +46,6 @@ _ACTION_TO_STRUCTURAL_ACTION = {
     "insert": StructuralAction.INSERT,
     "renumber": StructuralAction.RENUMBER,
 }
-
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -12,8 +12,6 @@ Design (§4 + adversary finding #17):
 AGENTS.md §1.9: no getattr / stringly-typed field access.
 All fields are accessed by name; the encoding is explicit.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from datetime import date, datetime
@@ -36,7 +34,6 @@ type LegacyCanonicalValue = (
     | list["LegacyCanonicalValue"]
     | dict[str, "LegacyCanonicalValue"]
 )
-
 
 def _json_default(obj: Any) -> Any:
     """JSON serializer for types not natively supported."""

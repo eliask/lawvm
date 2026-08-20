@@ -1,11 +1,8 @@
 """Planning from Open Law locators to corpus XML files."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.open_law.models import OpenLawFinding, OpenLawOperation
-
 
 @dataclass(frozen=True)
 class OpenLawFilePlan:

@@ -6,13 +6,10 @@ Purpose:
 
 This is intentionally serial and conservative.
 """
-from __future__ import annotations
-
 import csv
 from pathlib import Path
 
 from lawvm.tools.bench import _warm_oracle, _warm_sources
-
 
 def _lawvm_dir() -> Path:
     here = Path(__file__).resolve()

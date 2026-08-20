@@ -6,8 +6,6 @@ encoded with a reused positional eId. This module owns the comparison-only
 dedup policy shared by whole-oracle text extraction and section comparison.
 """
 
-from __future__ import annotations
-
 from difflib import SequenceMatcher
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -20,7 +18,6 @@ from lawvm.finland.helpers import _norm_num_token
 _ORACLE_VERSION_SUFFIX_RE = re.compile(r"v(?P<version>\d{8})$")
 # lawvm-regex: diagnostic Finlex editorial prior-wording note classifier
 _PRIOR_WORDING_RE = compile_classifier_regex(r"\bAiempi sanamuoto kuuluu\b", re.IGNORECASE, classifier_id="fi.oracle_versioned_children.prior_wording_re")
-
 
 def _tag(el: etree._Element) -> str:
     return el.tag.split("}")[-1] if "}" in el.tag else el.tag

@@ -10,12 +10,9 @@ parse_ee_amendment_ops → apply_ee_ops) and runs the shared
 mirroring ``build_invariant_bisect_bundle`` for FI /
 ``build_uk_invariant_bisect_bundle`` for UK.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools.invariant_bisect import build_ee_invariant_bisect_bundle
-
 
 _CURRICULUM_BASE = "130042020016"
 _CURRICULUM_ORACLE = "120092023003"

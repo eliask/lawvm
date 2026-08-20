@@ -1,5 +1,4 @@
 """Typed in-process payloads for capture/disagreement reporting."""
-from __future__ import annotations
 from typing import override
 
 from dataclasses import dataclass, field
@@ -8,7 +7,6 @@ from collections.abc import Iterator, Mapping
 import warnings
 
 from lawvm.core.frozen_values import freeze_mapping
-
 
 class _DictCompatMixin:
     """Read-only dict-style compatibility over typed payload views."""

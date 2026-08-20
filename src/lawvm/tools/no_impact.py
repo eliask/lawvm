@@ -1,13 +1,10 @@
 """lawvm no-impact -- quantify the effect of a Norway commencement override file."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import argparse
-
 
 def main(args: "argparse.Namespace") -> None:
     from lawvm.norway.commencement import build_no_override_impact_report

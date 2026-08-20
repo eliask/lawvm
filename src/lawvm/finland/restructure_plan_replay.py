@@ -1,7 +1,5 @@
 """Replay boundary for executing Finland structural-transform plans."""
 
-from __future__ import annotations
-
 import copy
 import datetime as dt
 import logging
@@ -60,7 +58,6 @@ FI_RESTRUCTURE_CHAPTER_PART_MOVE_LABEL_REUSE_GUARD_RULE_ID = (
 CHAPTER_PART_MOVE_LABEL_REUSE_SKIP_REASON = (
     "chapter_label_reuse_old_part_still_hosts_chapter"
 )
-
 
 def _mark_restructure_relabel_section_snapshot(payload: IRNode) -> IRNode:
     """Mark section snapshots emitted only to bridge restructure relabel lineage."""

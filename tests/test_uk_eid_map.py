@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 from lxml import etree as ET
@@ -9,7 +7,6 @@ from lawvm.uk_legislation.uk_grafter import (
     extract_eid_map,
     extract_eid_map_bytes,
 )
-
 
 def _xml_elem(xml: str) -> ET._Element:
     return ET.fromstring(xml)

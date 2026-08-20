@@ -13,15 +13,12 @@ Each fixture is a CorpusFixture with:
 Assertions are partial: only the keys listed must match. Extra keys in the
 actual record are allowed (backward-compatible schema growth).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 # ---------------------------------------------------------------------------
 # Fixture type
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class CorpusFixture:

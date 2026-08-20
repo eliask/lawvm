@@ -24,8 +24,6 @@ corpus surface; it does not change its semantics.
 Run:  lawvm nz-corpus spec-ledger --corpus data/nz/bench_corpus_smoke.csv
       lawvm spec-ledger -j nz --corpus-bench
 """
-from __future__ import annotations
-
 import json
 import sys
 from collections import defaultdict
@@ -87,7 +85,6 @@ DEFAULT_SMOKE_CORPUS_PATH = Path("data/nz/bench_corpus_smoke.csv")
 # structural fact (e.g. a tombstone is a tombstone); "heuristic" = the rule
 # encodes a believed editorial convention that the oracle could legitimately
 # render differently.
-
 
 class NZRuleCatalogEntry:
     """One NZ dry-run rule: a named, falsifiable hypothesis about NZ amendment law."""

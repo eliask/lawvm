@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.uk_legislation.uk_amendment_replay import _anchor_pass_text_content
@@ -10,7 +8,6 @@ from lawvm.uk_legislation.xml_helpers import (
     _text_content,
     evict_xml_helper_caches,
 )
-
 
 def test_tag_ignores_lxml_comment_nodes_from_iter() -> None:
     root = ET.fromstring("<Root><!-- publisher comment --><Schedule /></Root>")

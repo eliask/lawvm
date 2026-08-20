@@ -30,8 +30,6 @@ not read time" refactor) — so a masked generator is REPORTED, never hidden.
 Hermetic: builds synthetic XML + reading text and calls ``compare_he`` directly (no farchive, no
 geom, no vision — the same discipline as ``tests/test_fi_he_ir_compare.py``).
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -61,7 +59,6 @@ _BODY5 = (
     "tosiasiallisesti työtön ja 2) hakija asuu vakinaisesti Suomessa."
 )
 _BODY7 = "Uusi seitsemännen pykälän teksti joka on riittävän pitkä vertailua varten."
-
 
 def _he_xml(clause: str, bodies: dict[str, str]) -> bytes:
     """Build a synthetic modern HE main.xml (bills/bill/enactingClause + provisions wrapper).

@@ -1,7 +1,5 @@
 """Synthetic controls for the explicit CNF selected-state owner crosswalk."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.cnf_foundation import (
@@ -28,7 +26,6 @@ from lawvm.core.provision_identity import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.roots import leaf_hash
-
 
 def _context() -> CNFSelectedStateContext:
     return CNFSelectedStateContext(

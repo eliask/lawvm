@@ -41,8 +41,6 @@ binding type and morphology engine READ-ONLY and edits neither.
 Per AGENTS.md §1.11: the term-token scanner is a single bounded pattern; the
 generated-form set is built once per binding.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 
@@ -73,7 +71,6 @@ STATUS_AMBIGUOUS = "ambiguous"
 RULE_MORPH = "term_use.morph"          # matched a morphology-generated case form
 RULE_EXACT_SURFACE = "term_use.exact_surface"  # exact written-term fallback match
 RULE_BEFORE_BINDING = "term_use.before_binding"  # matched but used before binding
-
 
 # ---------------------------------------------------------------------------
 # Typed output

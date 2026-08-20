@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import replace
@@ -36,7 +34,6 @@ from lawvm.uk_legislation.provenance_notes import NOTE_TABLE_CELL_SELECTOR
 from lawvm.uk_legislation.uk_grafter import parse_uk_statute_ir_bytes
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
 from lawvm.tools.uk_replay import _archive_url_for_statute
-
 
 _SOURCE = '''<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
     DocumentURI="http://www.legislation.gov.uk/ukpga/2000/1/enacted"

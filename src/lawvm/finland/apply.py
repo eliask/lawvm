@@ -12,8 +12,6 @@ XMLStatute is referenced only under TYPE_CHECKING to avoid circular imports.
 grafter.py re-exports every public symbol from here for backward compatibility.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Literal
 
 from lawvm.core.compile_result import SourcePathology
@@ -44,11 +42,10 @@ __all__ = [
     "apply_op",
 ]
 
-
 def apply_op(
-    state: ReplayState,
+    state: "ReplayState",
     op: AmendmentOp | None,
-    ctx: StatuteContext,
+    ctx: "StatuteContext",
     muutos_ir: IRNode | None,
     cross_ir: IRNode | None = None,
     amend_sub_ir: IRNode | None = None,
@@ -65,7 +62,7 @@ def apply_op(
     replay_history_ops: list[_LegalOperation] | None = None,
     strict_profile: StrictProfile | None = None,
     write_audits_out: list[ObservedWriteAudit] | None = None,
-) -> ReplayState:
+) -> "ReplayState":
     """Apply one amendment operation. Pure: state in → state out, no mutation.
 
     Routes through :func:`lawvm.finland.apply_intent_facade.dispatch_apply_intent`.
@@ -95,9 +92,9 @@ def apply_op(
 
 
 def _apply_op_with_attempt_recorder(
-    state: ReplayState,
+    state: "ReplayState",
     op: AmendmentOp | None,
-    ctx: StatuteContext,
+    ctx: "StatuteContext",
     muutos_ir: IRNode | None,
     *,
     recorder: FiSectionResolverAttemptRecorder | None,
@@ -120,7 +117,7 @@ def _apply_op_with_attempt_recorder(
     strict_profile: StrictProfile | None = None,
     write_audits_out: list[ObservedWriteAudit] | None = None,
     _section_attempt_prepared: FiSectionResolverAttempt | None = None,
-) -> ReplayState:
+) -> "ReplayState":
     """Run the canonical apply path with an output-only evidence recorder."""
 
     if _section_attempt_prepared is not None:

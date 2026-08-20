@@ -20,8 +20,6 @@ Production replace records carry ``operation=None`` until payload extraction, so
 the adapter reads the typed chain family/date/work/path fields instead of relying
 on a later ``LegalOperation``. The tests pin both carrier shapes.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
@@ -39,7 +37,6 @@ from lawvm.replay_adjudication import CompileAdjudication
 NZ_SAME_MOMENT_AMBIGUITY_RULE_ID = (
     "nz_same_moment_cross_act_incompatible_payload_ambiguous"
 )
-
 
 def _replace_op(
     *,

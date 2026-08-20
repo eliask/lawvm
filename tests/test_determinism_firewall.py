@@ -38,8 +38,6 @@ a firewall breach introduced by an edit outside the firewall's own files. Run it
 explicitly after any merge that adds/moves a module in the replay cone or under
 either fenced LLM-backend prefix. Registered in ``notes/DISCIPLINE_GATES.md`` §F.
 """
-from __future__ import annotations
-
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -60,7 +58,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 # epistemic stance and must be paid down (route the adjudication result through a
 # content-addressed record instead). Keys are ``"importer -> llm_client"``.
 FIREWALL_ALLOWLIST: dict[str, str] = {}
-
 
 # One firewall scan reused across assertions (the scan is pure).  Keep it lazy:
 # pytest imports this module during collection, and an eager whole-tree AST scan

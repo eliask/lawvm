@@ -24,8 +24,6 @@ object is transported as a two-field JSONL row ``{"object_hash": …,
 recomputes and checks it (L0 integrity).
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import unicodedata
@@ -37,7 +35,6 @@ from collections.abc import Mapping, Sequence
 # absent: emit a sorted array. ``dict`` is fine — ``sort_keys=True`` orders it.
 JsonScalar = str | int | bool | None
 JsonValue = JsonScalar | Sequence['JsonValue'] | Mapping[str, 'JsonValue']
-
 
 class CanonicalJsonError(ValueError):
     """A value cannot be encoded under ``lawvm.canonical_json.v1`` (§1.4)."""

@@ -7,8 +7,6 @@ field-validation + the skip/observed adjudication envelope shape + the
 JSON-safe detail converter. They are abstract over the per-probe tail;
 each per-probe test file owns its own shape tests.
 """
-from __future__ import annotations
-
 import dataclasses
 
 import pytest
@@ -20,7 +18,6 @@ from lawvm.uk_legislation.probe_base import (
     make_probe_skip_adjudication,
     probe_env_enabled,
 )
-
 
 def _sample_spec(
     *,

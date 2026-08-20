@@ -6,8 +6,6 @@ universe, empty ``.txt`` as a VALID ``empty_ok`` outcome, the STOP-and-surface p
 self-describing locator scheme round-trip, magic validation, and retry-only-on-transient. The live
 network path is exercised out-of-band (it is not a CI dependency).
 """
-from __future__ import annotations
-
 import json
 from datetime import datetime, timezone
 
@@ -24,7 +22,6 @@ _TXT = "Asetus N:o 1.\nAnnettu Helsingissa.".encode("utf-8")
 _HOST = "https://digi.example.test"
 _BID = "999"
 _BASE = f"/aikakausi/binding/{_BID}"
-
 
 def _info_bytes(*, n_pages: int = 2, available: bool = True, base: str = _BASE) -> bytes:
     return json.dumps(

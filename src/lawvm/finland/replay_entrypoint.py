@@ -6,8 +6,6 @@ The lower-level stages live in ``replay_pipeline``, ``replay_capture``,
 ``replay_fold_projection``, and ``replay_product_assembly``.
 """
 
-from __future__ import annotations
-
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
@@ -116,7 +114,6 @@ from lawvm.finland.statute import (
 )
 
 logger = logging.getLogger(__name__)
-
 
 def _record_replay_projection(
     failures: list[ReplayProjectionFailure],

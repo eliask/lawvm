@@ -1,7 +1,5 @@
 """Named HTML/structure ingestion seam for the Poland blueprint."""
 
-from __future__ import annotations
-
 from lawvm.poland.structural_source import (
     PLStructureDocument,
     PLStructureFinding,
@@ -11,7 +9,6 @@ from lawvm.poland.structural_source import (
     build_poland_structural_ir,
     parse_poland_structure_bytes,
 )
-
 
 def parse_poland_html_structural_ir(
     *,

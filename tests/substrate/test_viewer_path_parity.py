@@ -56,8 +56,6 @@ drop-out) is what THIS test certifies byte-for-byte; the smoke certifies that th
 viewer paints that substrate with every former affordance.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -67,7 +65,6 @@ from tests.substrate.viewer_path_reconstruct import (
     reconstruct_new,
     reconstruct_old,
 )
-
 
 def _export_both(statute_id: str, tmp_path: Path) -> tuple[Path, Path]:
     """Export the dense db (OLD) and the sparse pack (NEW) from one engine replay each."""

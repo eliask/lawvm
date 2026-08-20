@@ -7,8 +7,6 @@ exercised against a known archived work (``act_public_1981_23``) when the NZ
 Farchive is reachable, and skipped otherwise so the suite stays runnable in a
 bare worktree.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -38,7 +36,6 @@ _ROW_KEYS = {
     "target_scope",
     "reason",
 }
-
 
 # ---------------------------------------------------------------------------
 # Refusal rule_id -> signal-type classification

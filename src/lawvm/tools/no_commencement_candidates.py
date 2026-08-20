@@ -1,6 +1,4 @@
 """lawvm no-commencement-candidates -- find likely Norway force-setting source candidates."""
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path
@@ -8,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import argparse
-
 
 _SOURCE_ID_RE = re.compile(r"^no/lovtid/(?P<date>\d{4}-\d{2}-\d{2})-(?P<num>\d+)$")
 _WS_RE = re.compile(r"\s+")

@@ -24,8 +24,6 @@ closed substrate vocabularies; jurisdiction strings (``"fi"``) are data, not
 code paths.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 
@@ -43,7 +41,6 @@ _SOURCE_BUNDLE_VERSION_DOMAIN = "source_bundle_version"
 _SOURCE_CORRECTION_DOMAIN = "source_correction"
 _SOURCE_DELTA_DOMAIN = "source_delta"
 _INITIAL_STATE_EVENT_DOMAIN = "initial_state_event"
-
 
 # ===========================================================================
 # Closed enums (frozen substrate vocabularies)

@@ -53,8 +53,6 @@ guarded away; suppressing a real drop is forbidden), not a residual FP class.
 Hard-raise becomes GO only once that drop tail is driven to ~0.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from dataclasses import dataclass
@@ -98,7 +96,6 @@ _WS_RE = re.compile(r"\s+")
 _ANAPHORIC_DESCENDANT_RULES: frozenset[str] = frozenset(
     {"fi.anaphoric_pykala_ill", "fi.anaphoric_momentti_ill"}
 )
-
 
 # ── Typed parse-totality policy and accounting rows ───────────────────────────
 #

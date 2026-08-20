@@ -6,8 +6,6 @@ section text must contain one exact quoted range preimage.  A missing preimage
 is a retained source-chain residual, never permission to synthesize a parent.
 """
 
-from __future__ import annotations
-
 from farchive import Farchive
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
@@ -25,7 +23,6 @@ from lawvm.uk_legislation.source_fragment_context import (
     UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
 )
 from lawvm.uk_legislation.uk_grafter import parse_uk_statute_ir_bytes
-
 
 def _marker(*, start: str = "twenty years") -> dict[str, str]:
     return {

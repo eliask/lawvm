@@ -7,8 +7,6 @@ be committed, copied, and re-derived without turning serialization into replay
 authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import hashlib
 import json
@@ -23,7 +21,6 @@ from lawvm.japan.dossier import (
 )
 from lawvm.japan.models import content_digest
 from lawvm.japan.transition_census import JPQualificationMatrix
-
 
 def _canonical_bytes(payload: dict[str, object]) -> bytes:
     return json.dumps(

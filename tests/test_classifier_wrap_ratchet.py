@@ -36,8 +36,6 @@ baselined site is a prose classifier". The complementary ``test_regex_perf_gate`
 already bounds backtracking risk for the patterns it sees; FW-07 is the
 WRAP-adoption ratchet that pushes new classifiers onto the safe primitive.
 """
-from __future__ import annotations
-
 import ast
 import importlib.util
 import json
@@ -49,7 +47,6 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_parser_smells.py"
 _BASELINE_PATH = "tests/data/classifier_wrap_ratchet_baseline.json"
-
 
 def _load_inventory_module() -> Any:
     spec = importlib.util.spec_from_file_location(

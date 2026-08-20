@@ -19,8 +19,6 @@ retained as a typed rejection rather than widened into a guessed parent or a
 current/oracle projection.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from collections.abc import Mapping
@@ -39,7 +37,6 @@ from lawvm.uk_legislation.target_parser import (
     _split_metadata_provisions,
 )
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag, _text_content
-
 
 HISTORICAL_SOURCE_CHAIN_INSERTION_CLAIM_KIND = (
     "historical_source_chain_insertion"

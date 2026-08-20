@@ -1,7 +1,5 @@
 """Scope recovery helpers for Finland group lowering."""
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 
 from lawvm.core.elaboration_context import TargetUnitKind
@@ -11,7 +9,6 @@ from lawvm.finland.ops import (
     projection_scope_confidence,
 )
 from lawvm.finland.source_model import AmendmentSourceModel
-
 
 def _selector_scope_chapter_label(op: AmendmentOp) -> str | None:
     """Return the typed chapter scope carried by one amendment operation.

@@ -19,8 +19,6 @@ drills (§13 step 4) and the MUST-trace linter (step 5) are future. The gate
 asserts completeness RELATIVE TO the declared surface, never absolute.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.claim_surface_manifest import (
@@ -41,7 +39,6 @@ from lawvm.core.invariant_spec import (
     V0_INVARIANTS,
     v0_invariant_set,
 )
-
 
 # --------------------------------------------------------------------------- #
 # THE COVERAGE GATE                                                           #

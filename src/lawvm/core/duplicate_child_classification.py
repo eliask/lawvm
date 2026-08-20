@@ -1,7 +1,5 @@
 """Classify duplicate same-kind/same-label child families without mutating them."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 from collections.abc import Sequence
@@ -27,7 +25,6 @@ _VALID_DUPLICATE_CHILD_CLASSIFICATIONS: frozenset[str] = frozenset(
         "unresolved_duplicate",
     }
 )
-
 
 @dataclass(frozen=True, slots=True)
 class DuplicateChildFinding:

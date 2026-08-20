@@ -43,8 +43,6 @@ Consumes ONLY public API:
     * ``lawvm.finland.legal_surface.bundle.decode_body_text``
     * ``lawvm.tools.surface_lints._get_store`` / ``_read_body`` / ``_statute_ids``
 """
-from __future__ import annotations
-
 import argparse
 import collections
 import json
@@ -138,7 +136,6 @@ _WS_RE = re.compile(r"\s+")
 # is "NUMBER/YEAR". This recovers the surface form so EU detections (whose
 # surface_text the EU lane leaves empty) are still matchable against the sweep.
 _EU_TARGET_RE = re.compile(r"^eu/[a-z]+/(\d{4})/(\d{1,6})$", re.IGNORECASE)
-
 
 def _norm(s: str) -> str:
     """Whitespace-collapsed, lowercased surface for robust containment match."""

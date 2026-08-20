@@ -28,8 +28,6 @@ Like parse-bench this dispatches off ``-j/--jurisdiction``; only ``fi`` has a
 free-text reference recognizer today.  Other jurisdictions print a pointer.
 """
 
-from __future__ import annotations
-
 import collections
 import json
 import re
@@ -51,7 +49,6 @@ _STATUS_ORDER = (
 
 # Statuses that count as the resolved residue head (EXACT) vs. everything else.
 _RESOLVED_STATUS = "exact"
-
 
 @dataclass(frozen=True, slots=True)
 class _ScanFailure:

@@ -5,8 +5,6 @@ They do not inspect replay state or mutate payloads; callers still own lowering,
 operation emission, and adjudication records.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace as dc_replace
 from collections.abc import Sequence
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.addressing import (
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.target_parser import _parse_affected_target, _split_metadata_provisions
 from lawvm.uk_legislation.uk_grafter import _clean_num
-
 
 UK_SOURCE_LABEL_CHANGING_SUBSTITUTION_RULE_ID = (
     "uk_effect_substituted_for_label_changing_target_rebound"

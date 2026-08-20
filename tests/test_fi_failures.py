@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from types import SimpleNamespace
 from typing import Any, cast
@@ -11,7 +9,6 @@ from lawvm.finland.source_pathology import (
 )
 from lawvm.finland.ops import FailedOp
 from lawvm.tools import failures
-
 
 def test_categorize_failure_prefers_typed_source_pathology_over_legacy_heuristic() -> None:
     master = SimpleNamespace(find_section=lambda section, chapter=None: None)

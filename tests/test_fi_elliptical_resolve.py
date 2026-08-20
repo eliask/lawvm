@@ -7,8 +7,6 @@ leaves the omitted part empty; this pass fills it from context (convention) or
 structural uniqueness, or fails loud (ambiguous / open) — it never silently
 picks, and it NEVER resolves to the whole-statute root.
 """
-from __future__ import annotations
-
 from lawvm.core.reference_mention import (
     CiteConfidence,
     CiteKind,
@@ -58,7 +56,6 @@ _STATUTE_XML = f"""<akomaNtoso xmlns="{_AKN}">
 </body>
 </act>
 </akomaNtoso>""".encode("utf-8")
-
 
 def _mention_at(
     *,

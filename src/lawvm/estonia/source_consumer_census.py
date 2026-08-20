@@ -17,8 +17,6 @@ consumer can become a migration target; strict migration therefore rejects
 this report as a target.
 """
 
-from __future__ import annotations
-
 import ast
 from dataclasses import dataclass
 from enum import StrEnum
@@ -28,7 +26,6 @@ from typing import ClassVar
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 class EESourceConsumerCensusError(ValueError):
     """A malformed or unscannable source-consumer census input."""

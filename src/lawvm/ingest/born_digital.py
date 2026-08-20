@@ -32,8 +32,6 @@ before it is ever made default. Assurance is honestly SINGLE_WITNESS: geometry i
 single (deterministic) structure producer and the text layer a single text producer
 — no corroboration is invented.
 """
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
@@ -104,7 +102,6 @@ _PARAGRAPH_GAP_RATIO = 1.6
 # A heading candidate line is "short" when it has at most this many words (a long
 # all-caps line is a body sentence in caps, not a heading).
 _HEADING_MAX_WORDS = 12
-
 
 def page_stripped_char_count(page_elements: PageElements) -> int:
     """Stripped text-layer char count for one page (the born-digital discriminator)."""

@@ -45,8 +45,6 @@ This module adds NO new authority over the parent DANGLING claim: it is a
 read-only enrichment of an existing DANGLING set, computed against the same
 consolidated oracle XML the parent reads.
 """
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -73,7 +71,6 @@ CAUSE_UNDETERMINED = "DANGLING_CAUSE_UNDETERMINED"
 DANGLING_CAUSES: frozenset[str] = frozenset(
     {CAUSE_REPEALED_TARGET, CAUSE_UNDETERMINED}
 )
-
 
 class DanglingCauseError(ValueError):
     """A dangling-cause object violates a v1 invariant (out-of-set cause)."""

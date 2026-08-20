@@ -9,8 +9,6 @@ adapter; this small path is intentionally usable without a Korean account and
 is bounded to one law plus an explicit history limit.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -25,7 +23,6 @@ from urllib.parse import quote, urlencode
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.korea.acquisition import KoreanArchive, KoreanHttpResponse, KoreanTransport
-
 
 _GITHUB_API_COMMITS = "https://api.github.com/repos/legalize-kr/legalize-kr/commits"
 _GITHUB_API_RELEASE = "https://api.github.com/repos/legalize-kr/legalize-pipeline/releases/tags"

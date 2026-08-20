@@ -1,7 +1,5 @@
 """Typed metadata invariants for source-chain completeness accounting."""
 
-from __future__ import annotations
-
 import json
 from typing import Any, cast
 
@@ -9,7 +7,6 @@ import pytest
 
 from lawvm.core.source_completeness import SourceCompletenessStatus
 from lawvm.core.source_completeness import source_completeness_status_from_mapping
-
 
 def _status(
     *,

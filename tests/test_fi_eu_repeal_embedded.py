@@ -16,8 +16,6 @@ Covers:
   - single-id EU cite => unchanged (regression, role stays "primary")
   - the parenthetical nickname (sivutuoteasetus) is NOT double-counted as an act
 """
-from __future__ import annotations
-
 from lawvm.finland.references.cross_refs import extract_eu_refs
 from lawvm.finland.references.eu_reference import (
     DIALECT_CROSS_REF,
@@ -37,7 +35,6 @@ _REPEAL_CLAUSE = (
 _SINGLE_CLAUSE = (
     "annetussa Euroopan parlamentin ja neuvoston asetuksessa (EY) N:o 1069/2009"
 )
-
 
 def _xml(body_text: str) -> bytes:
     return (

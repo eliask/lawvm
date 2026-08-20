@@ -19,8 +19,6 @@ The output is architecture-neutral: a list of ``BodyProvisionTarget`` rows, one
 per expanded section, each carrying its (optional) momentti / kohta. The caller
 lifts each to a ``ReferenceMention`` with a full ``ProvisionRef``.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 
@@ -61,7 +59,6 @@ _TAI_NUMERIC_JOINER_RE = re.compile(
     r"(?<=\d)(?P<lsuf> [a-zA-Z])?(?P<pre> ?[–—-]? ?)tai(?P<post> ?)(?=\d)",
     re.IGNORECASE,
 )
-
 
 # ---------------------------------------------------------------------------
 # Chapter prefix (``N luvun M §``) on a CROSS-STATUTE / body citation tail

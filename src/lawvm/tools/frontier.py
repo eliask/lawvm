@@ -16,8 +16,6 @@ Usage:
     lawvm frontier --label v_post_merge --strict-label strict_v1 --top 30
 """
 
-from __future__ import annotations
-
 import ast
 import csv
 import concurrent.futures
@@ -44,7 +42,6 @@ from lawvm.tools.replay_mode_arg import replay_mode_argument
 FRESH_ORACLE_CHECK_LIMIT = 100
 FRESH_SCORE_REFRESH_LIMIT = 100
 PROVISIONAL_ORACLE_REFRESH_LIMIT = 50
-
 
 class FrontierCacheLoadError(RuntimeError):
     """Typed failure while reading the optional oracle-check cache."""

@@ -10,8 +10,6 @@ asserts only the independently folded trace and declared coverage links, not a
 public certificate or any VALID_* verdict.
 """
 
-from __future__ import annotations
-
 import filecmp
 import json
 import shutil
@@ -67,7 +65,6 @@ _corpus_skip = pytest.mark.skipif(
 )
 
 JsonObj = dict[str, Any]
-
 
 # ---------------------------------------------------------------------------
 # §3.1.1 root constructors

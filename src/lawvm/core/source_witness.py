@@ -1,7 +1,5 @@
 """Shared source/digest witness projection contracts."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, field
 from collections.abc import Iterable as IterableABC
@@ -15,7 +13,6 @@ from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
 )
-
 
 _SOURCE_WITNESS_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_witness_as_replay_authorization",

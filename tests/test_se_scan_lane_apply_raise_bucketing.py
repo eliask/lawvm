@@ -31,12 +31,9 @@ scan-lane half: the preserved partial adjudications from iter3 W3 must survive
 the scan-lane re-bucketing AND the bench comparator must classify them as a
 CRASH failure, not a manual-compilation frontier state.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, field
 from typing import override
-
 
 from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
 from lawvm.core.ir import (

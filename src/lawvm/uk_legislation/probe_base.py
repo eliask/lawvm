@@ -18,8 +18,6 @@ radius). The real implementation — :class:`ProbeSpec`, :func:`probe_env_enable
 :mod:`lawvm.core.probe_adjudication`. NEW probe consumers (in any frontend)
 should import from the core module directly.
 """
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import Any
 from collections.abc import Mapping
@@ -38,7 +36,6 @@ from lawvm.uk_legislation.phase_discipline import (
 from lawvm.uk_legislation.strict_fold_exit_gate import (
     UK_STRICT_FOLD_EXIT_PROBE_FLAGS,
 )
-
 
 def probe_env_enabled(env_flag: str) -> bool:
     """Honor an explicit flag or the named UK strict dossier profile.

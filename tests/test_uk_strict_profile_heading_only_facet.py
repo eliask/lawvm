@@ -20,8 +20,6 @@ type) is reproduced here as a synthetic effect so the test is self-contained
 ``_is_heading_facet_word_patch_supported`` returns False (the rejection
 prerequisite). Grounding-neutral by construction (test-only).
 """
-from __future__ import annotations
-
 import lawvm.uk_legislation.effect_target_prelude as effect_target_prelude
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.strict_profile import UK_INGESTION_V1, UkStrictProfile
@@ -29,7 +27,6 @@ from lawvm.uk_legislation.strict_profile import UK_INGESTION_V1, UkStrictProfile
 _LIFT_RULE_ID = "uk_strict_profile_lifted_heading_only_facet"
 _BLOCK_RULE_ID = "uk_effect_heading_only_ref_rejected"
 _TARGET_REF = "s. 5 heading"
-
 
 def _heading_only_effect() -> UKEffectRecord:
     return UKEffectRecord(

@@ -8,14 +8,11 @@ end-to-end run against the real corpus is documented in
 ; that is intentionally NOT run
 in bounded CI (watchdog / time).
 """
-from __future__ import annotations
-
 import random
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import seeded_fault_study as sfs
-
 
 def test_baseline_failure_is_a_named_injection_result(monkeypatch) -> None:
     monkeypatch.setattr(

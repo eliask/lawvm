@@ -18,8 +18,6 @@ tests / CI never write. A pure SIDE CHANNEL: every function is fully guarded so 
 logging fault can perturb the returned content (determinism firewall) — a broken log
 drops the record, never the call.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -32,7 +30,6 @@ from lawvm.ingest.llm_backends.token_meter import current_unit
 
 _LOG_PATH: str | None = os.environ.get("LAWVM_MODEL_IO_LOG") or None
 _LOCK = threading.Lock()
-
 
 @dataclass(frozen=True, slots=True)
 class ModelIOLogFailure:

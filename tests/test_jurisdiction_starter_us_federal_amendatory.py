@@ -7,8 +7,6 @@ unresolved holdout; and the window scan over a tmp farchive built from fixtures
 (no network).
 """
 
-from __future__ import annotations
-
 import os
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -243,7 +241,6 @@ from lawvm.us_federal.source_tree import (
 from lawvm.us_federal.table3 import Table3Resolver
 
 _USLM_NS = "http://schemas.gpo.gov/xml/uslm"
-
 
 def _synthetic_plaw_with_title(title_text: str, section_body: str) -> bytes:
     """Wrap a section body with a dc:title naming a USC title."""

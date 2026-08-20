@@ -13,8 +13,6 @@ Usage:
     lawvm uk-replay ukpga/1998/42 --timeline        # compile ops-first timelines + show summary
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import sys
@@ -42,7 +40,6 @@ from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 _LEG_BASE = "https://www.legislation.gov.uk"
-
 
 def _get_all_eids(
     nodes: Sequence[IRNode],

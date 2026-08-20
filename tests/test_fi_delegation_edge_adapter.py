@@ -13,15 +13,12 @@ These tests pin the load-bearing invariants of the flip:
   * a grant-SHAPED-but-not-a-grant instrument mention (a cross-reference) is NOT
     emitted as an edge (the canonical residue contract carries through).
 """
-from __future__ import annotations
-
 from lawvm.finland.delegation import DelegationEdge
 from lawvm.finland.legal_surface.delegation_edge_adapter import (
     extract_delegations_canonical,
 )
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _statute(*provisions: str) -> bytes:
     body = "".join(provisions)

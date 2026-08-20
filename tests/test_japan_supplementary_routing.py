@@ -1,7 +1,5 @@
 """Supplementary-root references stay in the explicit Japan address compartment."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import cast
 
@@ -21,7 +19,6 @@ from lawvm.japan.target_resolution import (
     resolve_japanese_quote_target,
     resolve_japanese_structural_target,
 )
-
 
 def _revision() -> JPRevisionRecord:
     return JPRevisionRecord.from_payload(

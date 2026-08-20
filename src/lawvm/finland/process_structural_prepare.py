@@ -1,7 +1,5 @@
 """Pre-apply structural preparation for ``process_muutoslaki``."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Callable
 
@@ -23,7 +21,6 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 ReplayPrint = Callable[[str], None]
 
 FI_CHAPTER_SEED_SKIP_RULE_ID = "fi.chapter_seed.skip_seeded_chapter_op"
-
 
 @dataclass(frozen=True, slots=True)
 class ChapterSeedDroppedOp:

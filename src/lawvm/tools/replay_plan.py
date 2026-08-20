@@ -1,7 +1,5 @@
 """lawvm replay-plan -- inspect the prepared Finland replay plan."""
 
-from __future__ import annotations
-
 import json
 from typing import Any
 
@@ -14,7 +12,6 @@ from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.finland.corrigendum import extract_inline_corrections
 from lawvm.finland.corpus import get_consolidated_oracle_inspection
 from lawvm.tools.oracle_context import _selector_from_args
-
 
 def _format_amendment_record(record: dict[str, Any]) -> str:
     statute_id = str(record.get("statute_id", ""))

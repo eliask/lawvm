@@ -45,8 +45,6 @@ DISCIPLINE (AGENTS.md §0-§4, mirroring UK §2.9):
   re-derive the verdict→finding / observation shape — they call the core audit
   and project its typed output, so the EE record cannot drift from UK / FI.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Sequence
@@ -85,7 +83,6 @@ EE_COMMENCEMENT_EFFECT_TOTALITY_KIND = (
 EE_COMMENCEMENT_EFFECT_TOTALITY_SKIPPED_KIND = (
     "ee_replay_commencement_effect_totality_probe_skipped"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class EECommencementProbeFailure:

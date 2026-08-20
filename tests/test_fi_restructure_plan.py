@@ -8,8 +8,6 @@ Covers:
 5. MOVE/RELABEL execution via execute_restructure_plan
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from collections import Counter
 from typing import Any, cast
@@ -63,7 +61,6 @@ from lawvm.finland.statute import ReplayResult
 from lawvm.finland.target_kind import TargetKind
 from lawvm.tools.inspect_amendment import _working_johtolause
 from tests.corpus_pin_helpers import pinned_replay
-
 
 def test_execute_restructure_plan_result_is_keyword_only_and_slotted() -> None:
     result = ExecuteRestructurePlanResult(state=cast(Any, object()), executed=False)

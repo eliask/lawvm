@@ -20,8 +20,6 @@ fires (production-reachable from the fold-exit call site). Strict
 enforcement stays multi-session pending a UK ``strict_profile`` lane; the
 probe is the discipline-disclosing first step.
 """
-from __future__ import annotations
-
 import inspect
 from pathlib import Path
 
@@ -39,7 +37,6 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 _FINDING_KIND = UK_COMMENCEMENT_EFFECT_TOTALITY_KIND
 _PROBE_ENV_FLAG = "LAWVM_UK_COMMENCEMENT_EFFECT_TOTALITY_PROBE"
-
 
 def _op(
     *,

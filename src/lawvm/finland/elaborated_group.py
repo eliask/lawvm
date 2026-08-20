@@ -1,7 +1,5 @@
 """Finland-local elaboration carrier for Stage-2 payload processing."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -12,7 +10,6 @@ if TYPE_CHECKING:
     from lawvm.core.payload_surface import PayloadSurface
     from lawvm.finland.ops import AmendmentOp
     from lawvm.finland.payload_normalize import PayloadCompletenessWitness, SubsectionSlotAssignmentResult
-
 
 @dataclass(frozen=True)
 class ElaboratedGroup:
@@ -25,7 +22,7 @@ class ElaboratedGroup:
     slot_assignment: "SubsectionSlotAssignmentResult | None"
     source_pathologies: tuple[SourcePathology, ...]
     was_filtered: bool = False
-    payload_surface: "PayloadSurface" | None = None
+    payload_surface: "PayloadSurface | None" = None
     payload_completeness: "PayloadCompletenessWitness | None" = None
 
 
@@ -37,7 +34,7 @@ def build_elaborated_group(
     slot_assignment: "SubsectionSlotAssignmentResult | None",
     source_pathologies: list[SourcePathology] | None = None,
     was_filtered: bool = False,
-    payload_surface: "PayloadSurface" | None = None,
+    payload_surface: "PayloadSurface | None" = None,
     payload_completeness: "PayloadCompletenessWitness | None" = None,
 ) -> ElaboratedGroup:
     """Build the Finland-local elaboration carrier from Stage-2 outputs."""

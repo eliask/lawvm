@@ -1,13 +1,10 @@
 """EU replay pipeline-focused regression tests."""
-from __future__ import annotations
-
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.eu.ops_parser import EUOpsParser
 from lawvm.eu.pipeline import EUReplayPipeline, EUReplayResult, apply_eu_ops
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 def test_discover_affecting_acts_deduplicates_filters_and_sorts(monkeypatch, tmp_path) -> None:
     calls: list[str] = []

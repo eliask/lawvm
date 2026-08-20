@@ -7,18 +7,15 @@ the caller's typed scope and action family.  They never resolve a target or
 authorize legal state.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from lawvm.korea.replay import KoreanQuotedTarget
 
-
 def _article_heading_space_variant(
     text: str,
-    target: KoreanQuotedTarget,
+    target: "KoreanQuotedTarget",
     post_text: str,
 ) -> str | None:
     """Match one publisher space between an article reference and title facet."""
@@ -45,7 +42,7 @@ def _article_heading_space_variant(
 
 def _article_heading_transport_variant(
     text: str,
-    target: KoreanQuotedTarget,
+    target: "KoreanQuotedTarget",
     post_text: str,
 ) -> tuple[str, tuple[str, ...]] | None:
     """Admit only the bounded heading-space/middle-dot transport variants."""
@@ -111,7 +108,7 @@ def _article_payload_transport_variant(
     return None
 
 
-def _article_reference_prefixes(target: KoreanQuotedTarget) -> tuple[str, ...]:
+def _article_reference_prefixes(target: "KoreanQuotedTarget") -> tuple[str, ...]:
     """Return the two witnessed surface orders for one typed article target.
 
     Korean publishers use both ``제N조의M`` and ``제N의M조`` for a 가지번호

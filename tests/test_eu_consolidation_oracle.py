@@ -22,8 +22,6 @@ consolidation; if the CELLAR REST byte lane is 5xx (the observed intermittent
 ``ConsolidationAcquisitionFailure`` and the test skips — never a silent zero.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -48,7 +46,6 @@ from lawvm.eu.pipeline import apply_eu_ops_conserved
 FIXTURES = Path(__file__).parent / "eu" / "fixtures"
 BASE_CELEX = "32016R0044"
 AS_OF = "2016-04-01"
-
 
 # --------------------------------------------------------------------------- #
 # Consolidated-CELEX construction                                             #

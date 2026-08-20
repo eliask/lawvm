@@ -12,8 +12,6 @@ Usage:
     uv run python scripts/audit_invariants.py --filter-detector-family flattened_sublist_family
 """
 
-from __future__ import annotations
-
 import argparse
 import csv
 import random
@@ -52,7 +50,6 @@ __all__ = [
     "classify_violation",
     "load_corpus",
 ]
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(

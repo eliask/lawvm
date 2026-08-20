@@ -8,8 +8,6 @@ the resulting dossier remains a typed prerequisite report rather than a
 positive CNF projection.
 """
 
-from __future__ import annotations
-
 from lawvm.core.cnf_replay_dossier import (
     CNFReplayContextEvidence,
     CNFReplayDossier,
@@ -22,7 +20,6 @@ from lawvm.core.cnf_selected_state_qualification import (
     CNFSelectedStateOwnerEvidence,
 )
 from lawvm.finland.statute import ReplayResult
-
 
 def replay_result_to_cnf_dossier(replay: ReplayResult) -> CNFReplayDossier:
     """Bind one completed FI replay product to the CNF prerequisite seam.

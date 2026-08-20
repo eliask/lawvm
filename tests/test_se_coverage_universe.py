@@ -7,8 +7,6 @@ evidence-plane dossier types): the universe root is deterministic, order-
 independent, unique per scanned-act set, and an unknown outcome raises loud.
 """
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -17,7 +15,6 @@ from lawvm.sweden.se_coverage_universe import (
     se_coverage_universe_entry,
     se_coverage_universe_root,
 )
-
 
 def _entry(sfs_id: str = "2026:1", **overrides: Any) -> dict[str, Any]:
     base: dict[str, Any] = {

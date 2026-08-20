@@ -84,8 +84,6 @@ FI's already-produced coverage carriers READ-ONLY, to show it works against a
 real producer.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -117,7 +115,6 @@ _COVERAGE_EMPTY_CLAIM_REASON = "claim_has_no_covered_unit_references"
 # totally) under this disposition — it is, definitionally, an uncovered unit the
 # classifier could not resolve. Same meaning as FI's ``ambiguous_uncovered``.
 _UNCLASSIFIED_DISPOSITION: CoverageDisposition = "ambiguous_uncovered"
-
 
 # A GapClassifier is the per-profile disposition function. It receives an
 # UNCOVERED source unit and returns a typed disposition (the unit is an owned,

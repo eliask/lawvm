@@ -39,15 +39,12 @@ classifier compiled via ``compile_classifier_regex`` (safety lint + prefilter),
 mirroring ``attachment_ir.py``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 
 from lawvm.core.ir import IRNode
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
-
 
 # ---------------------------------------------------------------------------
 # UK token grammar (module-scope classifiers)

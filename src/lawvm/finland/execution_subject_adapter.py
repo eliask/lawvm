@@ -37,8 +37,6 @@ re-elaboration equality (3.2b-iii). This module builds ONLY the closed projectio
 possession of it is evidence, never authority.
 """
 
-from __future__ import annotations
-
 import dataclasses as _dc
 import datetime as dt
 import copy as _copy
@@ -192,7 +190,6 @@ _FI_OPERATION_ID_QUALIFICATION_RESIDUAL = (
 )
 
 _UNPROJECTED = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
-
 
 @_dc.dataclass(frozen=True, slots=True)
 class FiCompositeOperationProjection:
@@ -779,7 +776,7 @@ def _block(message: str) -> UnrepresentableSubjectError:
     return UnrepresentableSubjectError(_UNPROJECTED, message)
 
 
-def _project_routing_intent(intent: CanonicalIntent) -> dict[str, JsonValue]:
+def _project_routing_intent(intent: "CanonicalIntent") -> dict[str, JsonValue]:
     """Project the `CanonicalIntent` variant + its target/relocation lanes.
 
     The variant TAG (Replace/Insert/Repeal/TextPatch/Relabel/Move — the capitalized

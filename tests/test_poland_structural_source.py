@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -10,7 +8,6 @@ from lawvm.poland.structural_source import (
     build_poland_structural_ir,
     parse_poland_structure_bytes,
 )
-
 
 _STRUCTURE = [
     {

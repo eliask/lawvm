@@ -45,8 +45,6 @@ token-aligned construction span, the canonical analogue of the regex match span.
 ``quote`` is the unit text head (first 500 chars), identical to the regex
 extractor's ``quote`` convention so the surrounding-context field is unchanged.
 """
-from __future__ import annotations
-
 import xml.etree.ElementTree as ET
 
 from lawvm.finland.delegation import (
@@ -62,7 +60,6 @@ from lawvm.finland.legal_surface.delegation_canonical import (
     parse_delegation_grants,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 def _scan_units(
     root: ET.Element[str],

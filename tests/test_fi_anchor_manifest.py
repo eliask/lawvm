@@ -8,8 +8,6 @@ commensurability-suspect anchor gates every divergence to temporal_mismatch.
 Also covers the manifest content-address diff (cnf-drift vs editorial-only
 artifact-drift — the #137 predict-then-compare gate).
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools.fi_anchor_manifest import (
@@ -26,7 +24,6 @@ from lawvm.tools.fi_anchor_manifest import (
     structure_touch_set,
     touch_set,
 )
-
 
 def _obs(
     version_tag: str,

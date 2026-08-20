@@ -71,8 +71,6 @@ A modal parse over a sentence span carries:
 core cue spans, addressee spans, object spans, and residual spans partitions the
 sentence char range exactly).
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 
@@ -192,7 +190,6 @@ _CUE_RE = re.compile(
 _SUBJECT_HEAD_CHAR_RE = re.compile(r"[A-Za-zÄÖÅäöå]")
 _SUBJECT_BODY_CHAR_RE = re.compile(r"[\w :\-]")
 _SUBJECT_WS_CHAR_RE = re.compile(r"\s")
-
 
 def _subject_tail_span(before: str) -> tuple[int, int] | None:
     """Replicate ``_SUBJECT_TAIL_RE.search(before)`` group-1 span as a token walk.

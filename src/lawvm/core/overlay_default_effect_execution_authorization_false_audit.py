@@ -30,8 +30,6 @@ WHAT THIS DOES **NOT** YET DO (honest scope):
     key matches — the closed-set discipline prevents silent bypass.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
@@ -39,7 +37,6 @@ from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
-
 
 OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID = (
     "overlay_default_effect_execution_authorization_false"

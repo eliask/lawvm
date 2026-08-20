@@ -35,8 +35,6 @@ rule. The fire-drills below exercise only Pattern-C and the negative
 unrelated-divergence case.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from typing import Any, List, cast
 
@@ -58,7 +56,6 @@ from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.payload_realization_audit import _TARGET_NODE_KINDS
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.target_selector_facades import fi_section_target
-
 
 # ---------------------------------------------------------------------------
 # helpers — IR fixtures

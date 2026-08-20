@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 from lawvm.tools import bilingual
-
 
 def test_compare_statute_retains_bounded_failure_projection() -> None:
     class _Reader:

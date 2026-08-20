@@ -19,8 +19,6 @@ generic test ontology or a second FI compiler.  The old parametrized tests
 remain the parity predecessor until a saved run proves exact population and
 outcome parity.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import sqlite3
@@ -36,7 +34,6 @@ from lawvm.finland.citation_routing import _johtolause_references_parent
 from lawvm.finland.johtolause import extract_legal_ops
 from lawvm.finland.kumotaan import _extract_kumotaan_section_refs
 from lawvm.finland.metadata import get_johtolause
-
 
 SCHEMA = "lawvm.fi_pipeline_gold_batch.v1"
 DEFAULT_CAPTURE_DB = Path(".cache/pipeline_gold.db")

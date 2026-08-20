@@ -12,8 +12,6 @@ Two layers (mirroring ``test_fi_token_partition_coverage.py``):
   is the expected, correct tag-don't-guess outcome.
 """
 
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -42,7 +40,6 @@ from lawvm.finland.legal_surface.surface_token_totality import (
     sweep_orphan_entity_nodes,
     sweep_token_realization,
 )
-
 
 def _subject() -> SurfaceGraphSubject:
     return SurfaceGraphSubject(

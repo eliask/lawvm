@@ -46,8 +46,6 @@ feeds is ADDITIVE evidence over the US apply; it does not change what text US
 produces.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias, TypeVar, overload
 
@@ -67,7 +65,6 @@ __all__ = [
 Span = tuple[int, int]
 
 Region = TypeVar("Region")
-
 
 @dataclass(frozen=True, slots=True)
 class CharSpanState:

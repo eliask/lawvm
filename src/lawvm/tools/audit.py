@@ -16,8 +16,6 @@ Usage:
     lawvm audit html 2018/1121
     lawvm audit html --from-file statutes.txt
 """
-from __future__ import annotations
-
 import csv
 import json
 import re
@@ -51,7 +49,6 @@ _HTML_PRESENTATION_RANGE_RE = re.compile(
     r"^\s*\d+\s*[a-z]?\s*[–—-]\s*\d+\s*[a-z]?\s*§\s*$",
     re.IGNORECASE,
 )
-
 
 def _make_corpus_store():
     return get_corpus_store()

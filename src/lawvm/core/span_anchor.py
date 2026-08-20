@@ -21,8 +21,6 @@ Stable anchoring contract for below-section references. Coverage depth may
 expand later, but the anchoring model itself is intended to remain shared.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -32,7 +30,6 @@ from lawvm.core.semantic_types import IRNodeKind, SpanKind
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode
-
 
 # Map IR node kinds to the governed span-anchor vocabulary.
 # Upper layers use these typed values to filter anchors

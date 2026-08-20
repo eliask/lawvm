@@ -1,7 +1,5 @@
 """Japan farchive resolution and archive-backed source helpers."""
 
-from __future__ import annotations
-
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, UTC
@@ -22,7 +20,6 @@ from lawvm.japan.models import (
 
 if TYPE_CHECKING:
     from farchive import Farchive
-
 
 class JapanArchiveReader(Protocol):
     """The minimal read surface used by PIT/census consumers."""

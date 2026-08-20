@@ -6,8 +6,6 @@ source-plane artifacts after a run (or while it is still active) without
 fetching, rewriting, or treating any artifact as replay authority.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 import json
@@ -15,7 +13,6 @@ from typing import Protocol, cast
 from collections.abc import Mapping
 
 from lawvm.japan.models import content_digest
-
 
 class JapanAcquisitionAuditArchive(Protocol):
     def get(self, locator: str) -> bytes | None: ...

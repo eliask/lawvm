@@ -13,8 +13,6 @@ outside those files, this test fails and forces an explicit decision:
   - If no typed field exists yet, document the gap in IMPLEMENTATION_DIVERGENCE_LEDGER.md
     and add the file to the allowlist only as a temporary measure.
 """
-from __future__ import annotations
-
 import pathlib
 import re
 
@@ -23,7 +21,6 @@ import re
 # ---------------------------------------------------------------------------
 
 _SRC_ROOT = pathlib.Path(__file__).resolve().parent.parent / "src" / "lawvm"
-
 
 def _source_files() -> list[pathlib.Path]:
     return list(_SRC_ROOT.rglob("*.py"))

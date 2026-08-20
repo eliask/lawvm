@@ -31,8 +31,6 @@ reading-order text — the composed IR and assurance tiers have the same shape.
 Discipline (AGENTS.md §1.9, §1.10): typed carriers; the per-page node building
 and tier assignment are pure and testable without a server.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -45,7 +43,6 @@ from lawvm.core.source_document.ir import (
     SourceDocumentNode,
     SourceDocumentNodeKind,
 )
-
 
 def reading_order_pages_from_pdf(pdf_bytes: bytes, *, max_pages: int = 500) -> list[str]:
     """Per-page reading-order text (pypdfium2) — the independent cross-witness.

@@ -6,8 +6,6 @@ rules require an explicit legal citation before they can participate in strict
 policy evaluation.
 """
 
-from __future__ import annotations
-
 import datetime as _dt
 
 from lawvm.core.expression_account import LanguageTag
@@ -21,7 +19,6 @@ from lawvm.core.expression_policy import (
     WorkKindPredicate,
     evaluate_requirements,
 )
-
 
 _DE = LanguageTag("de")
 _FR = LanguageTag("fr")

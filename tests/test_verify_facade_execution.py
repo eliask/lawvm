@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from types import SimpleNamespace
 
@@ -24,7 +22,6 @@ from lawvm.tools.verify import _report
 from lawvm.tools.verify import _timeline_issue_to_issue
 from lawvm.tools.verify import verify_full
 from lawvm.tools.verify import verify_observations
-
 
 def test_build_verify_facade_carries_temporal_events_into_timeline_execution() -> None:
     base = IRStatute(

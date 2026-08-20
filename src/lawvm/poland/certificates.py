@@ -1,13 +1,10 @@
 """Evidence certificate for a Polish replay attempt."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.poland.replay import PLReplayResult
-
 
 POLAND_CERTIFICATE_SCHEMA = "lawvm.poland.certificate.v1"
 

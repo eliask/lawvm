@@ -11,8 +11,6 @@ Reuses the existing ranking logic in
 resolves each pair's consolidated-version effective date, drives the aggregation
 entry point, and renders the result.
 """
-from __future__ import annotations
-
 import csv
 import json
 from dataclasses import dataclass
@@ -31,7 +29,6 @@ from lawvm.tools.ee_bench import _BENCH_DIR
 
 if TYPE_CHECKING:
     import argparse
-
 
 _DEFAULT_AS_OF = "2026-03-24"
 

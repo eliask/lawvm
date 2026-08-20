@@ -4,8 +4,6 @@ These prove the seed -> assembler path end to end: the lens turns existing
 ``ReferenceMention`` output into Legal Surface Graph seeds, and the core
 assembler mints them into a firewall-safe graph whose intrinsic edges resolve.
 """
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.core.legal_surface_assembler import assemble_surface_graph
@@ -51,7 +49,6 @@ _RADIATION_XML = (
     "</p></content></paragraph></section>"
     "</body></act></akomaNtoso>"
 ).encode("utf-8")
-
 
 def _reference_edge() -> StatuteSuccessorEdge:
     return StatuteSuccessorEdge(

@@ -8,8 +8,6 @@ Required tests (per task spec):
   5. test_propose_claims_skips_unfetchable_frontier_row
   6. test_propose_claims_with_real_finlex_provider  (slow)
 """
-from __future__ import annotations
-
 import hashlib
 import importlib
 import json
@@ -37,7 +35,6 @@ from lawvm.core.manual_claims.primitive import (
 )
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.provenance_graph_storage import GraphStore
-
 
 # ---------------------------------------------------------------------------
 # Helpers

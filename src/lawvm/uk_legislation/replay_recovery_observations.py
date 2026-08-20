@@ -1,9 +1,6 @@
 """Owned replay recovery observation metadata for UK text replay."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-
 
 @dataclass(frozen=True)
 class UKReplayRecoveryObservation:

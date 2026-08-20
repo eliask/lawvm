@@ -11,8 +11,6 @@ source/effect account is incomplete.  ``accounting_complete`` means that the
 projection partition is internally complete; it is not replay authority.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
@@ -59,7 +57,6 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     compare_snapshots,
     snapshot_from_ir,
 )
-
 
 UK_DIVERGENCE_ACCOUNT_RULE_ID = "uk_divergence_account.typed_causal_join_v1"
 UK_DIVERGENCE_ACCOUNT_SCHEMA = "lawvm.uk_divergence_account.v2"

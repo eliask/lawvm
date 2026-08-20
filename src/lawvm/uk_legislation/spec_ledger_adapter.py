@@ -12,8 +12,6 @@ the ``-j uk`` CLI dispatch through the registry without the core importing this 
 Run:  uv run python -m lawvm.tools.spec_ledger -j uk asp/2000/1 [more sids ...]
       uv run python -m lawvm.tools.spec_ledger -j uk --corpus-bench --json ledger.json
 """
-from __future__ import annotations
-
 from collections import defaultdict
 from dataclasses import replace
 from collections.abc import Iterator
@@ -51,7 +49,6 @@ _UK_DIAGNOSIS_DISPOSITION: dict[str, WitnessDisposition] = {
     "oracle_suspect": "oracle_suspect",
     "text_diff": "unknown",  # both sides carry the EID; needs per-text analysis
 }
-
 
 def _seed_uk_pathology_dispositions() -> None:
     """Extend the diagnosis map with the source-pathology / compare-shape /

@@ -5,8 +5,6 @@ existing ephemeral phase-local decision carrier.  They do not create a store,
 lease, history commit, finality claim, or public schema.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import cast
 
@@ -41,7 +39,6 @@ from lawvm.core.authority_verifier import (
 from lawvm.core.apply_seam import PhaseLocalAdmissionRequest
 from lawvm.core.ir import LegalOperation
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
-
 
 def _value_hash(value: JsonValue) -> str:
     return semantic_hash(value)

@@ -1,8 +1,5 @@
-from __future__ import annotations
-
 from lawvm.estonia.fetch import AmendmentRef, RedactionsFeedDiagnostic
 from lawvm.estonia.pair_planning import plan_ee_oracle_pair
-
 
 def _ref(akt_viide: str, joustumine: str) -> AmendmentRef:
     return AmendmentRef(

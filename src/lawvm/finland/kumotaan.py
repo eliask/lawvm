@@ -12,8 +12,6 @@ candidate run before handing its structure to the grammar — both the allowed
 lexer-primitive floor (a cheap site anchor that hands the structural tail to a
 real recognizer), never the structural parser.
 """
-from __future__ import annotations
-
 import functools
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -26,7 +24,6 @@ from lawvm.finland.provenance_tail import strip_source_provenance_tail
 from lawvm.finland.references.sections import (
     parse_body_provision_tail_spanned,
 )
-
 
 _CHAPTER_MARKER_RE = compile_classifier_regex(r'(\d{1,4}\s{1,4}[a-z]|\d{1,4})\s{1,8}luvun\b', classifier_id="fi.kumotaan.chapter_marker_re")
 

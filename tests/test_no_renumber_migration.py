@@ -28,8 +28,6 @@ stamping is provably reachable from a real user invocation, not just from
 ``parse_no_amendment_ops`` in isolation (the §2.9 worst-class silent-failure
 form: a guard that exists but is unreachable from production).
 """
-from __future__ import annotations
-
 import io
 import tarfile
 
@@ -42,7 +40,6 @@ from lawvm.norway.grafter import (
     parse_no_amendment_ops,
 )
 from lawvm.norway.replay import replay_no_to_pit
-
 
 _RENUMBER_RULE_ID = "no_section_renumber_relabel"
 

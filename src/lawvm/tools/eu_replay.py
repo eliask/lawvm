@@ -1,6 +1,4 @@
 """lawvm eu-replay -- EU CELEX replay with adjudication summary."""
-from __future__ import annotations
-
 import json
 from collections import Counter
 from pathlib import Path
@@ -11,7 +9,6 @@ from lawvm.core.adjudication_evidence import adjudication_finding_evidence_rows
 if TYPE_CHECKING:
     import argparse
     from lawvm.replay_adjudication import CompileAdjudication
-
 
 class _AdjudicationLike(Protocol):
     kind: str

@@ -18,8 +18,6 @@ API tier
 Finland-local lowering surface.  Do not import this from other jurisdictions.
 """
 
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
@@ -41,7 +39,6 @@ from lawvm.finland.johtolause.surface_model import (
 )
 
 _MONTH_MAP = FI_MONTH_PARTITIVE_TO_NUMBER
-
 
 # ---------------------------------------------------------------------------
 # Pattern constants for Finnish conditional commencement detection

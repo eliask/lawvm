@@ -19,8 +19,6 @@ covers exactly the ``V0_CLAIMS`` handles (claim-relative, VERSIONED — Pro §12
 expanding the claim surface regenerates the binding set.
 """
 
-from __future__ import annotations
-
 import re
 
 from lawvm.core.assumption_register import (
@@ -46,7 +44,6 @@ from lawvm.core.claim_surface_manifest import V0_CLAIMS
 # binding-set level (the file-level firewall lives in
 # tests/test_core_firewall_no_finland_module_paths.py).
 _FINLAND_MODPATH_RE = re.compile(r"lawvm\.finland\.[A-Za-z_][A-Za-z_0-9.]*")
-
 
 def _declared_handles() -> set[str]:
     return {h for claim in V0_CLAIMS for h in claim.allowed_non_guarantees}

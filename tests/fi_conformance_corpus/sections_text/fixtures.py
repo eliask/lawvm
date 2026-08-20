@@ -18,15 +18,12 @@ Each SectionTextFixture carries:
   - expected_zero_rows:  True when no SectionText rows are expected
   - expected_diag_rule_ids: rule IDs that must appear in diagnostics
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 # ---------------------------------------------------------------------------
 # Fixture type
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class SectionTextFixture:

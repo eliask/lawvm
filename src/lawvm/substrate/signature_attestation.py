@@ -29,8 +29,6 @@ source universe complete* vs *LawVM derivation internally checkable* vs *keeper
 has / hasn't adopted the consolidation*.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -45,7 +43,6 @@ _DOMAIN_SIGNATURE_ATTESTATION_ROOT = "signature_attestation"
 # The reserved detached layer name (design §24 "detached signatures in a
 # ``signatures/`` layer"). Reserved EMPTY in v0 so omission is committed to.
 SIGNATURES_LAYER = "signatures"
-
 
 class SignatureAttestationError(ValueError):
     """A signature-attestation object violates a v0 schema invariant."""

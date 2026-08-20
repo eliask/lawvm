@@ -27,8 +27,6 @@ WHAT THE GATES PROVE.
       ``COVERAGE.UNIT_UNCLASSIFIED`` core observation. EE's real coverage gap is
       now expressible through the core totality partition.
 """
-from __future__ import annotations
-
 from lawvm.core.coverage import CoverageUnit
 from lawvm.core.coverage_totality import (
     COVERAGE_CLAIM_UNMATCHED,
@@ -43,7 +41,6 @@ from lawvm.estonia.coverage_audit import (
 )
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction
-
 
 def _op(action: StructuralAction, *path: tuple[str, str]) -> LegalOperation:
     return LegalOperation(

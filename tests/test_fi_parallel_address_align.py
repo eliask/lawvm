@@ -7,8 +7,6 @@ BL-STRUCT-01 global partition arithmetic, determinism, and the ``main``
 evidence-emit path. A corpus-gated ``@slow`` test covers the real archive when
 ``LAWVM_CANONICAL_DATA_ROOT`` is linked.
 """
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -20,7 +18,6 @@ import pytest
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import cli, fi_parallel_address_align as fpa
-
 
 class _FakeArchive:
     """Dict-backed farchive stub. ``locators`` matches SQL-LIKE patterns (``%`` -> ``.*``)."""

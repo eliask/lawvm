@@ -6,8 +6,6 @@ Tests cover:
   - Load-time hash check rejects tampered attestation
   - Registry write
 """
-from __future__ import annotations
-
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -49,7 +47,6 @@ from lawvm.core.provenance_graph_storage import (
     _serialize_assertion,
     _serialize_attestation,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

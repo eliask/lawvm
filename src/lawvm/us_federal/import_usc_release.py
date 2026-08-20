@@ -35,8 +35,6 @@ Runnable without the global CLI::
         --release-point 119-99 /path/to/usc01.xml /path/to/usc42.xml
 """
 
-from __future__ import annotations
-
 import argparse
 import re
 import sys
@@ -60,7 +58,6 @@ OLRC_RELEASE_POINT_ALL_URL = (
 
 # A release-point pin: "119-99" (congress-number).
 _RELEASE_POINT_RE = re.compile(r"^(?P<congress>\d{1,3})-(?P<num>\d{1,4})$")
-
 
 @dataclass
 class UscReleaseImportReport:

@@ -18,10 +18,7 @@ lossy/unmapped fields explicit instead of silently smuggling them through
 bridge payloads.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
-
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (

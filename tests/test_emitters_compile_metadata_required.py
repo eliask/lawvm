@@ -5,12 +5,9 @@ and that build_default_compile_metadata produces a valid record.
 
 Per UNIFIED_PROVENANCE_GRAPH_DESIGN_v3.md §13 Step 5 + §14 reproducibility contract.
 """
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Shared fixture

@@ -14,13 +14,10 @@ Prompt-injection defense (adversary #1 / §14):
   in the cited span. This two-layer defense (prompt discipline + deterministic
   post-check) is the spec's answer to injection.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Protocol, final
 
 from lawvm.core.manual_claims.primitive import ExtractionFrontierRow, GapDiscoveryRow
-
 
 type ClaimProposalFrontierRow = ExtractionFrontierRow | GapDiscoveryRow
 CLAIM_PROPOSAL_FRONTIER_ROW_RULE_ID = "manual_claims.proposal_frontier_row_shape"
@@ -137,7 +134,7 @@ class MockProposalBackend:
                            existence tests).  When None, defaults to '1234/2020'.
     """
 
-    canned_claim: "ProposedClaim" | None = None
+    canned_claim: ProposedClaim | None = None
     canned_parse_error: str | None = None
     inject_bad_statute_id: str | None = None
     canned_resolved_id: str | None = None

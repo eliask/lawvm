@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 from typing import Any, cast
 
@@ -18,7 +16,6 @@ from lawvm.core.ir_helpers import (
     structural_subtree_hash_cache_scope,
 )
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def test_kind_for_tag_returns_known_enum_members() -> None:
     assert kind_for_tag("section") is IRNodeKind.SECTION

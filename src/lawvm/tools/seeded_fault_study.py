@@ -53,8 +53,6 @@ Usage:
     lawvm seeded-fault-study --faults wrong_section_content,dropped_op
     lawvm seeded-fault-study --json
 """
-from __future__ import annotations
-
 import argparse
 import dataclasses
 import json
@@ -94,7 +92,6 @@ ABSORBING_DIAGNOSES = frozenset(
         "CORRIGENDUM_APPLIED",
     }
 )
-
 
 # ---------------------------------------------------------------------------
 # IR perturbation primitives (deterministic, tree-local)

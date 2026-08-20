@@ -5,12 +5,9 @@ prose". It must return both the calendar VALUE and the morphological FORM
 (essive / allative / dotted / year-end), because the lifecycle-minting callers
 discriminate commencement vs expiry on the form.
 """
-from __future__ import annotations
-
 import datetime as dt
 
 from lawvm.finland.fi_dates import FiDateForm, match_fi_date
-
 
 def test_essive_commencement_form() -> None:
     m = match_fi_date("tulee voimaan 15 päivänä joulukuuta 1992")

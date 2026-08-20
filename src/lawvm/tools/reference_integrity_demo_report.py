@@ -32,8 +32,6 @@ HONESTY BOUNDARY (load-bearing — this feeds an external partner demo):
 
 The assembler is a PURE function of the three reports plus a scope label.
 """
-from __future__ import annotations
-
 import sys
 from typing import Any
 
@@ -43,7 +41,6 @@ from lawvm.tools.cross_reference_integrity_report import (
 from lawvm.tools.dangling_references import DanglingReferenceReport
 from lawvm.tools.dangling_temporal_cause import DanglingCauseReport
 from lawvm.tools.eu_reference_report import EuReferenceReport
-
 
 def _pct(part: int, whole: int) -> str:
     if whole == 0:

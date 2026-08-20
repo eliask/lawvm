@@ -11,13 +11,10 @@ Legacy callers that still hold raw diagnostic rows convert at the boundary via
 back-compat adapter for those rows (recorded as residue, not the load-bearing
 path).
 """
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
-
 
 class BlockingDisposition(StrEnum):
     """How a compile/evidence record relates to strict-replay authority.

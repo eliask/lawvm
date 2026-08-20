@@ -32,8 +32,6 @@ a nondeterminism source onto the materialization/serialization spine and asserts
 the fingerprint comparison turns RED — proving the gate would CATCH real replay
 nondeterminism, not just pass vacuously on a deterministic corpus.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -66,7 +64,6 @@ from tests.corpus_pin_helpers import (
 #     rather than the empty-stage constant.
 # Receipt counts (observed): 2020/87 -> 1, 2010/76 -> 61, 1999/488 -> 102.
 SAMPLE_STATUTES: Tuple[str, ...] = ("2020/87", "2010/76", "1999/488")
-
 
 # --------------------------------------------------------------------------- #
 # Replay fingerprint — the canonical, byte-comparable summary of one replay.

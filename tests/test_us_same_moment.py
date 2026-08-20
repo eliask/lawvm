@@ -22,8 +22,6 @@ finding. This module pins the task #105 wiring:
 Guard-liveness (AGENTS.md §2.9): drives synthesized ops through the production
 ``order_us_ops`` lane, not just the detector unit.
 """
-from __future__ import annotations
-
 from lawvm.core.cross_act_same_moment import same_moment_conflict_finding_kind
 from lawvm.core.ir import (
     IRNode,
@@ -42,7 +40,6 @@ from lawvm.us_federal.us_ordering import (
     us_same_moment_effective_date,
     us_temporal_key,
 )
-
 
 # ── op builders (mirror the US lowered op shape) ─────────────────────────────
 

@@ -1,7 +1,5 @@
 """UK replay target lookup helpers."""
 
-from __future__ import annotations
-
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -49,7 +47,6 @@ from lawvm.uk_legislation.source_parent_payloads import UK_SOURCE_PARENT_SUBSTIT
 from lawvm.uk_legislation.target_anchors import uk_match_kind_label
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 _UK_REPLAY_SCHEDULE_ITEM_TARGET_FROM_PARENT_SUBSTITUTION_RULE_ID = (
     "uk_replay_schedule_item_target_from_parent_substitution_resolved"

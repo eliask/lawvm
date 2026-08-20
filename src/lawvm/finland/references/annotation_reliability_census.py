@@ -68,8 +68,6 @@ Run via ``python -m lawvm.finland.references.annotation_reliability_census
 --limit N`` (requires the canonical corpus). Drives the grammar side with
 ``ignore_annotations=True`` (grammar-primary; annotations as witness only).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -83,7 +81,6 @@ from lawvm.finland.references.annotation_witness_census import (
 # ---------------------------------------------------------------------------
 # L7 reliability buckets — the four-way reduction of the seven NEUTRAL statuses
 # ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True, slots=True)
 class FamilyReliability:

@@ -1,7 +1,5 @@
 """Post-process candidate/member join for the exact Finland pilot."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from typing import ClassVar, TypeAlias, cast
 
@@ -37,7 +35,6 @@ FI_PILOT_CANDIDATE_RESOLUTION_RULE_ID = (
     "fi.2000_1021.candidate_apply_resolution_join.v1"
 )
 _CANDIDATE_RESOLUTION_DOMAIN = "lawvm.fi.pilot.candidate_resolution_proof.v1"
-
 
 @dataclass(frozen=True, slots=True)
 class FiPilotCandidateApplyJoin:

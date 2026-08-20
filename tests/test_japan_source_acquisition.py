@@ -1,7 +1,5 @@
 """Synthetic source-waist and resume tests for the Japan frontend."""
 
-from __future__ import annotations
-
 from concurrent.futures import ThreadPoolExecutor as RealThreadPoolExecutor
 import json
 import threading
@@ -33,7 +31,6 @@ from lawvm.japan.acquisition import (
 )
 from lawvm.japan.egov_api import JapanHttpResponse
 from lawvm.japan.census import build_japan_source_census
-
 
 def test_revision_id_preserves_effective_date_and_baseline() -> None:
     baseline = JPRevisionId.parse("105DF0000000337_18721109_000000000000000")

@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import override
 
 import json
@@ -20,7 +19,6 @@ from lawvm.new_zealand.acquisition import (
 )
 from lawvm.new_zealand import acquisition as nz_acquisition
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 @dataclass
 class _StoredBlob:

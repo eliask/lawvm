@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import sys
 import time
@@ -15,7 +13,6 @@ from lawvm.uk_legislation.frontier_work_items import (
 )
 
 import scripts.uk_broad_baseline as uk_broad_baseline
-
 
 def _uk_available_statute_xml() -> bytes:
     return b"""<?xml version="1.0"?>

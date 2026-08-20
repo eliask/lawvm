@@ -1,7 +1,5 @@
 """UK replay executor state mutation and snapshot helpers."""
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 from functools import lru_cache
 from typing import NamedTuple
@@ -40,7 +38,6 @@ _UK_TOP_SCOPED_EID_PREFIXES = frozenset(
 UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID = (
     "uk_replay_physical_snapshot_path_bound"
 )
-
 
 def _normalised_snapshot_path(path: TreePath) -> tuple[tuple[str, str], ...]:
     return tuple(

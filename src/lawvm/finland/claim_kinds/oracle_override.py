@@ -26,8 +26,6 @@ See ``data/finland/oracle_overrides_fi.yaml`` for the canonical carrier
 file and ``notes/MANUAL_COMPILATION_CLAIMS.md`` §2.2 (semantic
 compilation claim) for the broader claim discipline.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import cast
 
@@ -36,7 +34,6 @@ from lawvm.core.manual_claims.kind_registry import (
     ValidationResult,
     register_claim_kind,
 )
-
 
 _REQUIRED_TARGET_FIELDS = ("rule_id", "statute_id", "target_address")
 _REQUIRED_VALUE_FIELDS = ("override_kind", "source_witness", "evidence_summary")

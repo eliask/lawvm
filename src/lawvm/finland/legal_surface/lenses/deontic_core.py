@@ -42,8 +42,6 @@ addressee/object spans back to ``raw_text`` coordinates, anchoring the node on t
 ``raw_text`` CUE span so the attachment pass (which computes the same cue span)
 matches it.
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -62,7 +60,6 @@ _LENS_ID = "fi.deontic_core.v0"
 
 #: The node kind this lens mints (the dense construction deontic core).
 DEONTIC_CORE_NODE_KIND = "deontic_core"
-
 
 def _span_ref(
     unit_source_unit_id: str,

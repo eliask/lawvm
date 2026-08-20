@@ -18,8 +18,6 @@ output changes. These tests pin:
   * ``ordinal_at`` and ``parent`` behave correctly;
   * ``__post_init__`` validation rejects malformed ordinals.
 """
-from __future__ import annotations
-
 from typing import Any, Mapping, Tuple, cast
 
 import pytest
@@ -28,7 +26,6 @@ from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops
 from lawvm.core.timeline_addresses import LegalAddressSortKey, legal_address_prefix, legal_address_sort_key
-
 
 def _resolve_text(
     tree: IRNode,

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from functools import lru_cache
 import json
@@ -42,7 +40,6 @@ from lawvm.tools.evidence import (
 )
 from lawvm.tools.evidence_claims import build_section_claims_typed
 from lawvm.tools.evidence_statute_rules import build_proof_claims_typed
-
 
 def test_finlex_original_url_uses_current_saadoskokoelma_scheme() -> None:
     # As-enacted (alkup) display link -> saadoskokoelma, bare statute number.

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -13,7 +11,6 @@ from lawvm.core.filter_result import (
     compose_filter_results,
     filter_result_from_parts,
 )
-
 
 def test_filter_result_preserves_accepted_and_rejected_lanes() -> None:
     rejected = RejectedItem(item="drop-a", reason="unsupported", reason_code="UNSUPPORTED")

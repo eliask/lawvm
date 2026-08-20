@@ -73,8 +73,6 @@ Usage:
     lawvm self-consistency -j uk --limit 50      # UK audit (curated subset)
     lawvm self-consistency -j uk --statutes ukpga/1961/33
 """
-from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -83,7 +81,6 @@ import sys
 import time
 from collections import Counter, defaultdict
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Signal taxonomy

@@ -43,8 +43,6 @@ CASE 3 — subsection-scoped deferred commencement (vanhuspalvelulaki
   2028-01-01, while nearby sibling provisions start earlier. The public seam
   must not expose the 2022/876 subsection text before that boundary.
 """
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -59,7 +57,6 @@ pytestmark = [
         reason="data/finlex.farchive not present; skipping real-corpus PIT seed tests",
     ),
 ]
-
 
 def _state(statute_id: str, provision: str, as_of: str) -> dict[str, Any]:
     from lawvm.provision_state import resolve_provision_state

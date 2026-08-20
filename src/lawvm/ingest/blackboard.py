@@ -55,8 +55,6 @@ FROZEN §5.5 carriers (``DeFacsimileClaim`` / ``DeFacsimileOp`` / ``SpanRef``) a
 extended ONLY additively — every new type here is a NEW dataclass, never a
 field-mutation of a frozen one; ``DeFacsimileClaim`` NEVER carries corrected text.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass, field, replace
@@ -86,7 +84,6 @@ from lawvm.ingest.defacsimile import (
 )
 from lawvm.ingest.metadata import decode_metadata
 from lawvm.ingest.simulacrum import PageSimulacrum, SpanRef
-
 
 def _json_region_key(value: object) -> tuple[int, tuple[int, ...]]:
     if not isinstance(value, (list, tuple)) or len(value) != 2:
@@ -243,7 +240,7 @@ class Mark:
     # Present only on an ESCALATE mark: the full condition carrier (restarts as
     # data, resume state, suggested owner). A CONDITION stays live until a handler
     # picks a restart (journaled as an ``EscalationResolution``).
-    escalation: "Escalation" | None = None
+    escalation: Escalation | None = None
 
     @property
     def region_key(self) -> tuple[tuple[int, tuple[int, ...]], ...]:

@@ -6,8 +6,6 @@ and date lowering to the existing johtolause meta parser and temporal lowering.
 Only the narrow, fully witnessed law-wide fixed-date family is admitted.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 from collections.abc import Mapping
@@ -59,7 +57,6 @@ from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.temporal_lowering import (
     activation_rules_from_meta_clauses_with_findings,
 )
-
 
 FI_FIXED_ENTRY_INTO_FORCE_RULE_ID = "fi_entry_into_force_fixed_date_v1"
 FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID = (

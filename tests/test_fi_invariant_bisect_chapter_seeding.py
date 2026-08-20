@@ -8,9 +8,6 @@ repeal of §136a, the 1987/979 repeal of §136 momentti 2).  invariant-bisect
 drives the authoritative ``replay_xml`` path, so those false alarms must not
 appear.
 """
-from __future__ import annotations
-
-
 def test_invariant_bisect_no_false_occupancy_for_seeded_section() -> None:
     from lawvm.tools.invariant_bisect import build_invariant_bisect_bundle
 
@@ -29,7 +26,6 @@ def test_invariant_bisect_no_false_occupancy_for_seeded_section() -> None:
         all_messages.extend(step["violations"])
     offending = [m for m in all_messages if "136a" in m]
     assert offending == [], f"unexpected §136a violations: {offending}"
-
 
 def test_invariant_bisect_still_reports_genuine_mixed_hierarchy() -> None:
     """The genuine 152-alongside-part:4 mixed_hierarchy must still fire.

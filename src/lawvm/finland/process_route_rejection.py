@@ -6,8 +6,6 @@ or cross-statute VTS repeals. This module owns that boundary so rejected routing
 does not disappear as a plain early return.
 """
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass
 from enum import StrEnum
@@ -39,7 +37,6 @@ from lawvm.finland.temporal_rewrites import (
 )
 from lawvm.finland.vts import VtsSkippedTarget
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 RecordProcessFinding = Callable[..., Finding]
 ReplayPrint = Callable[[str], None]

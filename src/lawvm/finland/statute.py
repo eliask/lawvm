@@ -6,8 +6,6 @@
                     products while remaining drop-in compatible with the old
                     XMLStatute-like API.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
@@ -67,7 +65,6 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.replay_products import FiSourceCompilationProduct
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 # ---------------------------------------------------------------------------
 # Base observation collection helpers
@@ -1177,7 +1174,7 @@ def _finding_projection(finding: Finding) -> dict[str, JsonValue]:
     }
 
 
-def _source_read_projection(result: SourceReadResult) -> dict[str, JsonValue]:
+def _source_read_projection(result: "SourceReadResult") -> dict[str, JsonValue]:
     value_reason = ""
     if type(result.value) is SourceReadUnavailable:
         value_reason = result.value.reason
@@ -1233,7 +1230,7 @@ class FiReplayRunAccount:
     """Completed-run evidence account; it carries no mutation authority."""
 
     subject: FiReplayRunSubject
-    source_read_results: tuple[SourceReadResult, ...]
+    source_read_results: "tuple[SourceReadResult, ...]"
     source_compilation: FiSourceCompilationProduct
     component_accounts: tuple[FiReplayRunComponentAccount, ...]
     findings: tuple[Finding, ...]
@@ -1379,7 +1376,7 @@ def _component_coverage(
 
 
 def _source_program_component(
-    source_read_results: tuple[SourceReadResult, ...],
+    source_read_results: "tuple[SourceReadResult, ...]",
     source_compilation: FiSourceCompilationProduct,
 ) -> FiReplayRunComponentAccount:
     produced_count = sum(1 for item in source_read_results if item.is_produced)
@@ -1431,7 +1428,7 @@ def _source_program_component(
 def build_fi_replay_run_account(
     *,
     subject: FiReplayRunSubject,
-    source_read_results: tuple[SourceReadResult, ...],
+    source_read_results: "tuple[SourceReadResult, ...]",
     source_compilation: FiSourceCompilationProduct,
     products: "ReplayProducts",
     findings: tuple[Finding, ...],
@@ -1634,7 +1631,7 @@ class ReplayResult:
         default=None, repr=False, compare=False
     )
     findings: tuple["Finding", ...] = field(default_factory=tuple, repr=False)
-    compile_facade: "CompileFacade" | None = field(default=None, repr=False)
+    compile_facade: "CompileFacade | None" = field(default=None, repr=False)
     oracle_selector_info: OracleSelectorInfo | None = field(default=None, repr=False)
     write_receipts: tuple[WriteReceipt, ...] = field(default_factory=tuple, repr=False)
 
@@ -1706,7 +1703,7 @@ class ReplayResult:
         return source_pathology_rows_from_findings(self.findings)
 
     @property
-    def timelines(self) -> "Timelines" | None:
+    def timelines(self) -> "Timelines | None":
         """Compiled provision timelines."""
         return self.products.timelines
 
@@ -1762,7 +1759,7 @@ class ReplayResult:
         return self.products.materialization_spec
 
     @property
-    def source_adjudication(self) -> "SourceAdjudication" | None:
+    def source_adjudication(self) -> "SourceAdjudication | None":
         """Typed source/oracle comparability state."""
         return self.products.source_adjudication
 

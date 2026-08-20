@@ -25,8 +25,6 @@ manifest's per-layer ``codec`` + ``path`` say exactly how to read each layer
 back, so ``identity`` and ``zstd`` packs are interchangeable and verifiable.
 """
 
-from __future__ import annotations
-
 IDENTITY_CODEC = "identity"
 ZSTD_CODEC = "zstd"
 
@@ -34,7 +32,6 @@ ZSTD_CODEC = "zstd"
 # size-over-speed choice: packs are write-once / verify-many archival artifacts,
 # so we pay the encoder cost once to minimise the on-disk / on-wire footprint.
 _ZSTD_LEVEL = 19
-
 
 def zstd_available() -> bool:
     """True iff the optional ``zstandard`` library can be imported."""

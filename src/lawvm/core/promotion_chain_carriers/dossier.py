@@ -1,7 +1,5 @@
 """Root-committed promotion dossier."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import cast, Any
 
@@ -543,7 +541,6 @@ def _dataclass_init_field_map(value: Any) -> Mapping[str, Any]:
         for item in fields(carrier_type)
         if item.init
     }
-
 
 @dataclass(frozen=True, slots=True)
 class FirstLinkValidationResult:

@@ -10,8 +10,6 @@ Covers:
 The non-network tests use monkeypatching to avoid any HTTP traffic.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 import os
 from pathlib import Path
@@ -35,7 +33,6 @@ from lawvm.finland.transparent_store import (
     TransparentCorpusStore,
     is_known_missing_source,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures and helpers

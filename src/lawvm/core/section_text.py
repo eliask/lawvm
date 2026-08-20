@@ -10,8 +10,6 @@ Per brief (SECTIONS_TEXT_PROJECTION.md): frozen + slots=True.
 Phase: Phase 3 (Parse) + Phase 4 (Extract).
 Jurisdiction: Finland only (fi).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 
@@ -48,7 +46,6 @@ class SectionText:
     source_span_len: int | None
     valid_at_start: date | None
     valid_at_end: date | None
-
 
 def section_text_to_row(st: SectionText) -> dict[str, WireValue]:
     """Serialize a SectionText to a flat dict for Parquet/JSONL emission."""

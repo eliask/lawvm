@@ -1,7 +1,5 @@
 """Source correction and acquisition projection for ``process_muutoslaki``."""
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -77,7 +75,6 @@ RecordProcessFinding = Callable[..., Finding]
 ReplayPrint = Callable[[str], None]
 TreeTitle = Callable[[etree._Element], str]
 OperativeStructureCheck = Callable[[etree._Element], tuple[bool, list[str]]]
-
 
 class AmendmentSourceCorrectionBindingError(
     AmendmentSourceCorrectionInvariantError

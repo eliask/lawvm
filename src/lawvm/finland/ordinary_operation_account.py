@@ -12,8 +12,6 @@ status/root as authority.  Missing or contradictory members remain typed
 incomplete/rejected results instead of being omitted from the denominator.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, TypeAlias
@@ -45,7 +43,6 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyTerminalResidual,
 )
 from lawvm.substrate.canonical_json import nfc
-
 
 FI_ORDINARY_OPERATION_ACCOUNT_RULE_ID = (
     "fi.ordinary_operation_account.a6_sequential_nonatomic.v1"

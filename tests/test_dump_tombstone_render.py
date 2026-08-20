@@ -12,15 +12,12 @@ materialization dropped. The formatters must:
 * Carry the source statute + effective date so a reviewer can trace the repeal.
 * Stay quiet (no phantom tombstone line) when ``tombstones`` is empty.
 """
-from __future__ import annotations
-
 from typing import Any, Final, cast
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.finland.ir_tree_dump import format_ir_pretty, format_ir_tree, format_unified_statute
-
 
 _TOMB_SOURCE_STATUTE: Final = "2014/1291"
 _TOMB_EFFECTIVE: Final = "2015-01-01"

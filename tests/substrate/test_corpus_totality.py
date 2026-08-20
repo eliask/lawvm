@@ -7,8 +7,6 @@ root), the typed-exclusion discipline (no silent non-inclusion), and the honest
 ``closed_world_claim=false`` default for an observed crawl.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.substrate.corpus_totality import (
@@ -17,7 +15,6 @@ from lawvm.substrate.corpus_totality import (
     WorkInventoryRow,
     build_corpus_totality,
 )
-
 
 def _ct(**kw):
     return build_corpus_totality(

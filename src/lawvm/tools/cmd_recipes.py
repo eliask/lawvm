@@ -8,10 +8,7 @@ Usage:
     lawvm recipes
 """
 
-from __future__ import annotations
-
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Recipe table — keep in sync with the CI guard in tests/test_recipes_ci.py.

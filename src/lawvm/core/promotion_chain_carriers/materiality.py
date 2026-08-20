@@ -12,11 +12,8 @@ their fields with the shared :mod:`hashing` helpers *before* calling in, so equa
 normalized inputs always yield equal bytes.
 """
 
-from __future__ import annotations
-
 from .hashing import JsonValue
 from .types import EffectiveTimeScope, PayloadMaterialityKind
-
 
 def operation_materiality_body(
     *,

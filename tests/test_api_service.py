@@ -1,8 +1,6 @@
 """LocalService over real seams: resolve, transition-graph reader, and the
 provision-state seam (corpus-backed, local — no network)."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 import json
 from pathlib import Path
@@ -40,7 +38,6 @@ from tests.api_support import (
     make_synthetic_transition_db,
     make_transition_dir,
 )
-
 
 def test_resolve_work_statute_id() -> None:
     service = LocalService()

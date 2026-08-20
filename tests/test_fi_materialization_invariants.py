@@ -10,8 +10,6 @@ lo_ops_out snapshot leakage:
 
 These tests pin statutes that historically exhibited each bug family.
 """
-from __future__ import annotations
-
 import os
 from typing import Any, cast
 
@@ -33,7 +31,6 @@ from lawvm.finland.ops import FailedOp
 def _replay(sid: str, **kwargs: Any) -> IRNode:
     master = pinned_replay(sid, quiet=True, **kwargs)
     return master.ir
-
 
 def _replay_meta(sid: str) -> dict[str, object]:
 

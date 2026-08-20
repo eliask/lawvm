@@ -21,8 +21,6 @@ The gate is OBSERVE-only: its witness routes to ``AppliedOp.observations`` (drai
 only via the opt-in ``seam_observations_out``), never production ``findings`` /
 adjudications — so UK's materialized statute + adjudications stay byte-identical.
 """
-from __future__ import annotations
-
 from lawvm.core.apply_seam import (
     REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE,
     AppliedOp,
@@ -45,7 +43,6 @@ from lawvm.uk_legislation.execution_authorization import (
     _uk_execution_authorization,
 )
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor, replay_uk_ops
-
 
 # ── shared fixtures ───────────────────────────────────────────────────────────
 

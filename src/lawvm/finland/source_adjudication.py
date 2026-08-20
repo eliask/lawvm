@@ -3,8 +3,6 @@
 This module turns the previous loose ``replay_meta`` source fields into an
 explicit object that downstream tools can inspect without guessing key names.
 """
-from __future__ import annotations
-
 import datetime as dt
 import hashlib
 import json
@@ -22,7 +20,6 @@ from lawvm.replay_adjudication import (
     SourceAdjudication,
 )
 from lawvm.finland.amendment_selection import AmendmentSourcePathology
-
 
 CHECKPOINT_PROOF_RULE_ID = "fi.oracle_checkpoint.proof.v1"
 

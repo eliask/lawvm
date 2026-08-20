@@ -19,8 +19,6 @@ distinguish. Anything that does not map to a real, evidenced reason is assigned
 the loud :data:`EE_REPLAYABILITY_UNCLASSIFIED` state — a pair is never silently
 bucketed as replayable.
 """
-from __future__ import annotations
-
 import csv
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -85,7 +83,6 @@ _NON_FRONTIER_STATES: frozenset[str] = frozenset({EE_REPLAYABILITY_REPLAYABLE})
 _BASE_LOAD_ERROR_PREFIX = "Failed to load base"
 _BASE_PARSE_ERROR_PREFIX = "Failed to parse base"
 _APPLY_ERROR_PREFIX = "Failed to apply ops"
-
 
 _REASON_TEXT: dict[str, str] = {
     EE_REPLAYABILITY_REPLAYABLE: (

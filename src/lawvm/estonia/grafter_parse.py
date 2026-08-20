@@ -8,8 +8,6 @@ ops lanes. ``grafter`` re-imports every public name below so existing
 ``from lawvm.estonia.grafter import X`` call sites keep resolving unchanged.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import replace
 from collections.abc import Set as AbstractSet
@@ -34,7 +32,6 @@ from lawvm.estonia.target_resolution import (
 from lawvm.estonia.text_morphology import (
     _ee_normalize_text_replace_surface,
 )
-
 
 def _try_parse_int(s: str) -> int | None:
     """Parse a string as int, returning None if not purely numeric."""

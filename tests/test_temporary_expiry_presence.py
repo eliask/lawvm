@@ -1,7 +1,5 @@
 """Synthetic tests for the typed temporary-expiry presence account."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Literal
 
@@ -19,7 +17,6 @@ from lawvm.core.temporary_expiry_presence import (
 )
 from lawvm.core.timeline import materialize_pit_ex
 from lawvm.substrate.roots import leaf_hash, seq_root
-
 
 def _source(statute_id: str) -> OperationSource:
     return OperationSource(

@@ -6,8 +6,6 @@ carriers so a proposal is VIEWABLE as "what would change" — but the lowered op
 is never replay-authorized (proposal.py's review §9 invariant), and the branch
 sits on a non-enacted authority layer.
 """
-from __future__ import annotations
-
 from lawvm.core.branch_authority import (
     DRAFT_AUTHORITY,
     NON_ENACTED_AUTHORITIES,
@@ -30,7 +28,6 @@ from lawvm.finland.source_document.branch_lowering import (
 
 _DIGEST = "a" * 64
 _HE_ID = "fi:he:VM045:00/2026"
-
 
 def _insert_op() -> CandidateOperation:
     return CandidateOperation(

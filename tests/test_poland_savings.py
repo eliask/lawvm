@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lawvm.poland.savings import (
     PLSavingsApplicabilityDisposition,
     PLSavingsBoundary,
@@ -8,7 +6,6 @@ from lawvm.poland.savings import (
     parse_poland_savings_applicability,
 )
 from lawvm.poland.temporal_effects import parse_poland_temporal_effect
-
 
 def _effect(text: str):
     result = parse_poland_temporal_effect(text)

@@ -27,8 +27,6 @@ this suite's no-leak invariant is the structural assertion that the finding
 ``detail['affected_target']`` is the address-path string serialization of the
 synthetic op target (no marker leakage into the address tuple itself).
 """
-from __future__ import annotations
-
 from typing import MutableMapping, cast
 
 import pytest
@@ -59,7 +57,6 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind, TextPatchKindEnum
 from lawvm.replay_adjudication import CompileAdjudication
-
 
 #─ Synthetic op builders───────────────────────────────────────────────────
 

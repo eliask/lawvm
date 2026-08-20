@@ -8,8 +8,6 @@ transition-graph evidence projection; this module only joins their metadata and
 emits conservative baseline comparison rows for navigation.
 """
 
-from __future__ import annotations
-
 import argparse
 import datetime as dt
 import json
@@ -34,7 +32,6 @@ from lawvm.core.statute_family import (
     text_hash,
 )
 from lawvm.tools.export_transition_graph import reproducible_tree_hash
-
 
 SCHEMA_VERSION = "statute-family.v1"
 TRANSITION_GRAPH_SCHEMA_VERSION = "transition-graph.v2"

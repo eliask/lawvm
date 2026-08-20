@@ -21,8 +21,6 @@ The data-present tests score the SE corpus via per-amending-act pre→post repla
 unit surface (diff logic over the committed baseline, round-trip) is corpus-free.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -50,7 +48,6 @@ requires_se_corpus = pytest.mark.skipif(
     not se_anchor_corpus_available(),
     reason="sweden.farchive absent; SE #183 anchor corpus cannot be scored",
 )
-
 
 # ---------------------------------------------------------------------------
 # Frozen corpus membership + committed baseline (corpus-free)

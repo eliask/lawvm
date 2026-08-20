@@ -41,8 +41,6 @@ typed refusals — rows that have no single materialized op text). Every finding
 this module introduces no new rule ids.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -88,7 +86,6 @@ _OWNER_PHASE = "dry_run"
 # gate never authorizes replay), so the shared blocking invariant stays trivial.
 _STRICT_WARN = "warn"
 _QUIRKS_RECORD = QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE
-
 
 class _USDryRunObservation(Protocol):
     """Common typed surface for non-authoritative dry-run observations."""

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Plan phase-one acquisition for absent Polish source-history targets."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -15,7 +13,6 @@ if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from lawvm.poland.history import build_poland_history_closure_farchive
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(

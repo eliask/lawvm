@@ -9,8 +9,6 @@ Verifies:
    (or surface node) consistent with the expected_node_kind.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from typing import get_args
@@ -21,7 +19,6 @@ from lawvm.finland.johtolause.rule_registry import (
     Register,
     RuleExample,
 )
-
 
 # ---------------------------------------------------------------------------
 # Registry structure tests

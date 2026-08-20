@@ -19,8 +19,6 @@ yield a clean ``congress–number`` head is recorded as a typed unparsed finding
 rather than guessed.
 """
 
-from __future__ import annotations
-
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -47,7 +45,6 @@ _DATE_RE = re.compile(
 
 # Statutes at Large cite: "134 Stat. 2145" (first/lead page of the segment).
 _STAT_RE = re.compile(r"(?<!\d)(?P<vol>\d+)\s+Stat\.\s+(?P<page>\d+[0-9A-Za-z–\-]*)")
-
 
 @dataclass(frozen=True)
 class UscPublicLawWitness:

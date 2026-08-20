@@ -1,6 +1,6 @@
 """Norway's θ totalization table — the RICH recovery table (§2.3).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3. NO is the
+Design reference:  §2.3. NO is the
 counterpoint to SE's strict baseline: it carries three explicit RECOVER rows
 (op-rewrites) reflecting Lovdata source reality (§2.3: "NO's INSERT→REPLACE
 recovery reflects … amendment acts that say 'ny § 4 a skal lyde' for an existing
@@ -30,8 +30,6 @@ the deferred follow-up. The frontend imports the neutral core θ type; the kerne
 never imports this module (the registry direction).
 """
 
-from __future__ import annotations
-
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.totalization import (
     FailureClass,
@@ -42,7 +40,6 @@ from lawvm.core.totalization import (
 )
 
 __all__ = ["NO_TOTALIZATION_TABLE", "build_no_totalization_table"]
-
 
 def build_no_totalization_table() -> TotalizationTable:
     """Construct NO's rich θ table (three RECOVER rows + REJECT/NOOP)."""

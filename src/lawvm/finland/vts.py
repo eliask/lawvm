@@ -5,8 +5,6 @@ section of an amendment statute.  They depend on lxml (read-only) and
 AmendmentOp, but not on XMLStatute or any replay state.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
@@ -70,7 +68,6 @@ _VTS_SCOPE_WITNESS_TAG = "target_scope_from_vts_citation"
 # attribute the divergence back to this transitional-provision repeal-extraction lane
 # instead of dropping it into the unattributed blind-spot bucket.
 FI_VTS_VOIMAANTULO_REPEAL_RULE_ID = "fi.repeal_vts_voimaantulo"
-
 
 def _vts_target_path(op: AmendmentOp) -> tuple[tuple[str, str], ...]:
     """Project a VTS repeal op's typed selector to its source target path."""

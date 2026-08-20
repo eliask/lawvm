@@ -1,7 +1,5 @@
 """Focused SM-H1 tests for the bounded FI historical source witness."""
 
-from __future__ import annotations
-
 import copy
 from dataclasses import replace
 import hashlib
@@ -39,7 +37,6 @@ from lawvm.finland.source_history_qualification import (
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.source import Availability, SourceRole
 from lawvm.substrate.source_history import SourceAccountHead, SourceBundleCheckStatus
-
 
 def _sha256(value: bytes) -> str:
     return "sha256:" + hashlib.sha256(value).hexdigest()

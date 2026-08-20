@@ -13,12 +13,9 @@ Discipline (AGENTS.md §1.9, §1.10): typed frozen carrier; ``locator`` is
 required and non-empty — an anchor that pins no region is useless, and an
 unanchorable proposal is rejected by the validators (D5), never silently kept.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
-
 
 @dataclass(frozen=True, slots=True)
 class BBox:

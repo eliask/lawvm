@@ -11,8 +11,6 @@ Usage:
     lawvm query --graph .tmp/corpus_graph/ --stats
     lawvm query --graph .tmp/corpus_graph/ --statute 2009/953
 """
-from __future__ import annotations
-
 import json
 import sys
 from collections import Counter
@@ -22,7 +20,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import argparse
-
 
 # ---------------------------------------------------------------------------
 # Artifact loader

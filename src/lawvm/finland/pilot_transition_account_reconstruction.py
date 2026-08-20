@@ -22,8 +22,6 @@ delete it when the final account grammar supersedes RC0.  Do not extend this
 module into a generic carrier codec or compiler.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -169,7 +167,6 @@ _MAX_STRUCTURAL_TOKENS = 100_000
 _MAX_STATE_NODES = 2_000
 _MAX_VERIFICATION_DIAGNOSTIC = 400
 _MAX_SOURCE_EXCERPT = 180
-
 
 class FiTransitionPrimitiveErrorCodeRC0(StrEnum):
     """Closed reasons canonical FI primitive reconstruction cannot run."""

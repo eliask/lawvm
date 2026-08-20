@@ -8,15 +8,12 @@ drills are counted only when their function body calls the existing
 ``_drive_per_op_apply_gate`` helper.  Their bespoke factories and assertions
 remain visible in the source and are deliberately not replaced by this tool.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Sequence
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_PATH = Path("tests/test_fi_guard_liveness.py")

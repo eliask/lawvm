@@ -14,8 +14,6 @@ Covers (all offline; no network, no USC-edition oracle read):
 * the shared row schema every projected row carries.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -50,7 +48,6 @@ _ROW_KEYS = {
     "target_scope",
     "reason",
 }
-
 
 def _synthetic_plaw(section_body: str) -> bytes:
     """Wrap one amendatory <section> body into a minimal lowerable USLM lawDoc."""

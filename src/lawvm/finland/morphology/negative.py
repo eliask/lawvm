@@ -55,8 +55,6 @@ Soundness / boundary:
       compound.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -72,7 +70,6 @@ from .heads import head_entry
 _LAKI_OBLIQUES: frozenset[str] = frozenset(
     {"lain", "laissa", "laista", "laiksi", "lailla", "laille", "lailta"}
 )
-
 
 # --------------------------------------------------------------------------- #
 # Family 1: -lainen / -nainen demonstrative-adjective family (Kotus 38, -nen).

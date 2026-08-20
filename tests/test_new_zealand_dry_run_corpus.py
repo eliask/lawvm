@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
@@ -24,7 +22,6 @@ from lawvm.new_zealand.dry_run_corpus import (
     NZDryRunRepealCorpusReport,
     build_nz_dry_run_repeal_corpus_report,
 )
-
 
 def _proof(
     *,

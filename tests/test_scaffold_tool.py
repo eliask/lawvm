@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 import pytest
 
 from lawvm.tools.scaffold import _validate_jurisdiction, scaffold
-
 
 def test_scaffold_generates_blocked_non_claim_starter(tmp_path) -> None:
     src_root = tmp_path / "src"

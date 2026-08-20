@@ -41,10 +41,6 @@ Honest scope note — what is and is not statically enumerable.
 
 Every other ``"ee_…"`` literal maps to exactly one believed-spec hypothesis here.
 """
-from __future__ import annotations
-
-
-# Believed-spec hypothesis per EE witness_rule_id.  Keys are the literal rule-id strings
 # bound to ``_EE_*_RULE`` constants (or passed inline as ``witness_rule_id=``) across
 # ``src/lawvm/estonia/``.  Each value is a falsifiable one-line claim about the law.
 _EE_RULE_SPECS: dict[str, str] = {

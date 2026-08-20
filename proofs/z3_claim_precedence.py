@@ -13,8 +13,6 @@ non-replay explanation and the last entry is weakest.
 
 Proves four properties (P11-P14) about the precedence relation.
 """
-from __future__ import annotations
-
 from z3 import (
     And,
     Consts,
@@ -42,7 +40,6 @@ ALL_TIERS = [
 
 MIN_TIER = min(ALL_TIERS)
 MAX_TIER = max(ALL_TIERS)
-
 
 def _is_valid_tier(x):
     """Z3 constraint: x is a valid tier value."""

@@ -27,8 +27,6 @@ runner's output is byte-identical to the uncached serial path. No clock, no
 randomness, no ordering dependence.
 """
 
-from __future__ import annotations
-
 import contextvars
 import hashlib
 from contextlib import contextmanager
@@ -40,7 +38,6 @@ if TYPE_CHECKING:
     from lawvm.new_zealand.dependencies import NZLatestXMLLocatorSelection
     from lawvm.new_zealand.source_artifact import NZSourceArtifactV0
     from lawvm.new_zealand.source_tree import NZSourceDocument
-
 
 class _SharedArchive:
     """Thin wrapper that shares one opened archive across a run.
@@ -121,15 +118,13 @@ class CorpusRunCache:
         # (resolved archive path, readonly) -> (real archive, shared wrapper).
         self._archives: dict[tuple[str, bool], tuple[Any, _SharedArchive]] = {}
         # (archive identity, work_id) -> latest archived XML selection.
-        self._latest_selections: dict[tuple[object, str], NZLatestXMLLocatorSelection] = {}
+        self._latest_selections: "dict[tuple[object, str], NZLatestXMLLocatorSelection]" = {}
         # (xml_locator, version_id) -> parsed document (pure, input-addressed).
-        self._parsed: dict[tuple[str, str], NZSourceDocument] = {}
+        self._parsed: "dict[tuple[str, str], NZSourceDocument]" = {}
         # (xml_locator, version_id, source_sha256, parser_schema) -> detached
         # artifact.  The source digest prevents a changed byte payload from
         # being hidden behind a reused locator/version pair.
-        self._source_artifacts: dict[
-            tuple[str, str, str, str], NZSourceArtifactV0
-        ] = {}
+        self._source_artifacts: "dict[ tuple[str, str, str, str], NZSourceArtifactV0 ]" = {}
 
     def open_archive(self, path: Path, opener: Any, *, readonly: bool = True) -> Any:
         key = (self._archive_key(path), readonly)
@@ -170,7 +165,7 @@ class CorpusRunCache:
         xml_locator: str,
         version_id: str,
         parser: Any,
-    ) -> NZSourceDocument:
+    ) -> "NZSourceDocument":
         # Only memoize when the locator identifies the bytes: the archive is
         # content-addressed by locator, so (xml_locator, version_id) uniquely
         # determines the parse input. An empty locator is not an identity, so we
@@ -191,7 +186,7 @@ class CorpusRunCache:
         *,
         xml_locator: str,
         version_id: str,
-        parser: Callable[..., NZSourceDocument],
+        parser: "Callable[..., NZSourceDocument]",
         parser_schema: str,
     ) -> "NZSourceArtifactV0":
         """Build/reuse one complete detached source artifact in a shadow lane.

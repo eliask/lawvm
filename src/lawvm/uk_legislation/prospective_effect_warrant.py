@@ -17,14 +17,11 @@ population is visible and countable. A later PIT-aware resolver can decide
 application per the oracle version being compared; at that point the application
 of a prospective effect becomes an owned claim rather than a silent default.
 """
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 
 PROSPECTIVE_EFFECT_APPLIED_RULE_ID = "uk_prospective_effect_applied_to_current"
-
 
 def prospective_effect_applied_observation(effect: Any) -> dict[str, Any] | None:
     """Return a non-blocking observation for an applied prospective-only effect.

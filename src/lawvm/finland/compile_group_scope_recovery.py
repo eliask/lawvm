@@ -1,7 +1,5 @@
 """Pre-snapshot scope and action-family recovery for Finland group lowering."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
@@ -37,7 +35,6 @@ from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.target_selector_facades import replace_target
 from lawvm.core.quirks_disposition import QuirksDisposition
-
 
 _REJECTED_OPERATION_MESSAGE = "operation rejected before apply"
 _STAGE = "_compile_group"

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import time
 
 import pytest
@@ -39,7 +37,6 @@ from lawvm.semantic.structure import (
     semantic_structure_from_ir,
     semantic_structure_from_oracle,
 )
-
 
 def semantic_path(*tokens: str) -> SemanticPath:
     parts = []

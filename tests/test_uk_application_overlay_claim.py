@@ -12,8 +12,6 @@ Covers (per AGENTS.md §15):
     and withholds (no finding, no text op) when unvalidated
   - registry registration (proof semantic + candidate template + cataloged rules)
 """
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -53,7 +51,6 @@ _MODIFIED_SOURCE = (
 # The N4 deixis-composed source: an application-by-reference effect whose applying
 # provision is identified deictically — REUSED by M6 (deixis_application_claim).
 _DEIXIS_SOURCE = "applied by SSI 2005/467 reg. 33(2) (as inserted)"
-
 
 def _claim(**overrides: Any) -> ApplicationOverlayClaim:
     base = ApplicationOverlayClaim(

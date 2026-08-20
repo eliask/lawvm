@@ -21,8 +21,6 @@ marker; A4/A5 must replace that marker with the actual apply-owned resolver
 attempt before any occurrence/account promotion can be considered.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from collections.abc import Mapping
 import json
@@ -79,7 +77,6 @@ from lawvm.finland.source_history_qualification import (
     FiHistoricalSourcePopulationQualification,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 FI_ORDINARY_CANDIDATE_RULE_ID = "fi.ordinary_candidate_population.2026_87.v1"
 FI_ORDINARY_CANDIDATE_GENERATOR_RULE_ID = (

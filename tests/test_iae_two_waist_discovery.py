@@ -1,14 +1,11 @@
 """False-locality witnesses for the FI/Japan IAE-03 transfer profile."""
 
-from __future__ import annotations
-
 from typing import cast
 
 from lawvm.core.source_witness import SourceWitness
 from lawvm.japan.amendment_xml import parse_japanese_xml_amendments
 from lawvm.japan.law_xml import parse_japanese_law_xml
 from lawvm.japan.models import JPRevisionId
-
 
 def _document_with_neighbouring_containers():
     revision = JPRevisionId.parse("401AC0000000001_20240101_000000000000000")

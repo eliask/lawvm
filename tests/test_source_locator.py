@@ -1,7 +1,5 @@
 """Typed identity validation for the shared source locator carrier."""
 
-from __future__ import annotations
-
 import json
 from dataclasses import replace
 from typing import Any, cast
@@ -13,7 +11,6 @@ from lawvm.core.source_locator import (
     source_locator_from_legacy_manual_locator,
     source_ref_from_locator,
 )
-
 
 def _locator(
     *,

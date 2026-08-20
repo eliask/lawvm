@@ -15,8 +15,6 @@ Covers, with NO network and small in-test fixtures:
   with no USC signal that stays a non-claim.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from farchive import Farchive
@@ -38,7 +36,6 @@ from lawvm.us_federal.nonpositive import (
 from lawvm.us_federal.sources import plaw_locator
 
 _USLM_NS = "http://schemas.gpo.gov/xml/uslm"
-
 
 # ---------------------------------------------------------------------------
 # Positive-law title membership

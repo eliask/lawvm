@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 import hashlib
@@ -31,7 +29,6 @@ from lawvm.switzerland.sources import (
     CHTransitionBundle,
     FEDLEX_LEGICONSO_INFORMATION_SOURCE,
 )
-
 
 def test_consolidation_version_identity_excludes_artifact_enrichment() -> None:
     kwargs = {

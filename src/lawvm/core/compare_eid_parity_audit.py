@@ -42,8 +42,6 @@ injected callable, so this audit is a core surface usable by any frontend that
 produces an oracle-comparison partition. UK is the first wire site.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Mapping, Sequence
 
 from lawvm.core.phase_result import Observation
@@ -57,7 +55,6 @@ COMPARE_EID_DOUBLE_CLASSIFIED = "COMPARE.EID_DOUBLE_CLASSIFIED"
 _COMPARE_PARITY_AUDIT_STAGE = "compare_oracle_classification"
 _COMPARE_PARITY_AUDIT_OWNER = "compare_oracle_classification"
 _COMPARE_PARITY_AUDIT_REASON = "eid_in_multiple_comparison_buckets"
-
 
 def _identity(eid: str) -> str:
     """Default comparison identity: raw string (no jurisdiction folding)."""

@@ -17,8 +17,6 @@ Runnable without the global CLI::
     python -m lawvm.us_federal.import_plaw --dry-run PLAW-118-public.zip
 """
 
-from __future__ import annotations
-
 import argparse
 import sys
 from contextlib import contextmanager
@@ -44,7 +42,6 @@ from lawvm.us_federal.sources import (
 _HTTP_CHUNK_SIZE = 1024 * 1024
 _SPOOLED_MAX_BYTES = 64 * 1024 * 1024
 _PROGRESS_INTERVAL = 500
-
 
 @dataclass
 class ImportReport:

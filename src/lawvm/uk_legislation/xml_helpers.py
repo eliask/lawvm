@@ -1,6 +1,4 @@
 """Shared XML helpers for the UK legislation frontend."""
-from __future__ import annotations
-
 import copy
 from lxml import etree as ET
 from functools import lru_cache
@@ -9,7 +7,6 @@ from collections.abc import Iterable, Sequence
 
 from lawvm.core.ir import IRNode
 from lawvm.uk_legislation.uk_grafter import _LEG_NS
-
 
 # ---------------------------------------------------------------------------
 # §source_root_lifecycle (AGENTS.md §2.7): element-keyed dict cache with a

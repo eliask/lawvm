@@ -1,6 +1,4 @@
 '``fi-he-assessment-bundle`` — emit an HE op-disposition AssessmentBundle from two witnesses.\n\nAll logic lives in the adapter; this file only wires\nargv → inputs → output.\n'
-from __future__ import annotations
-
 import argparse
 import hashlib
 import subprocess
@@ -15,7 +13,6 @@ from lawvm.finland.he_disposition_adapter import (
 )
 
 _MAX_INPUT_BYTES = 16 * 1024 * 1024
-
 
 def _read(path: Path) -> bytes:
     raw = path.read_bytes()

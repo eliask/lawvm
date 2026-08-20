@@ -26,8 +26,6 @@ Run (LawVM canonical data root must be pointed at the book LawVM tree)::
     LAWVM_HE_CORPUS_DIR=/path/to/lausunnot \
     uv run python scripts/he_corpus_sweep.py
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import os
@@ -51,7 +49,6 @@ from lawvm.finland.source_document.pdf_profiles import ingest_pdf_manifestation
 STATUS_CLEAN = "clean"
 STATUS_PARTIAL = "partial"
 STATUS_FAILED = "failed"
-
 
 @dataclass(frozen=True, slots=True)
 class DocResult:

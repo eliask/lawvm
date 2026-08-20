@@ -1,7 +1,5 @@
 """Export non-executable UK live target indexes for claim validation."""
 
-from __future__ import annotations
-
 import json
 import sys
 from hashlib import sha256
@@ -14,7 +12,6 @@ from lawvm.core.ir import IRNode, IRStatute
 
 if TYPE_CHECKING:
     import argparse
-
 
 _LIVE_TARGET_INDEX_SCHEMA = "lawvm.uk_live_target_index.v1"
 _LEG_BASE = "https://www.legislation.gov.uk"

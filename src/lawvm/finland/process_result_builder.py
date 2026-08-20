@@ -6,8 +6,6 @@ legacy out-parameter sinks are populated, and mutation-boundary reports are
 projected as registered findings.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from collections.abc import Sequence
@@ -109,7 +107,6 @@ _APPLY_FALLBACK_FINDING_KINDS: tuple[str, ...] = (
     "APPLY.SAME_WAVE_MIGRATION_REBASE",
     "APPLY.RESOLVER_BINDING_CONTRACT_ERROR",
 )
-
 
 @dataclass(slots=True)
 class ProcessSignalBuffers:

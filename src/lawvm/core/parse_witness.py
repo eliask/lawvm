@@ -27,15 +27,12 @@ Stable provenance substrate. This is intended to survive frontend migrations
 and remain the cross-cutting witness contract.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any, TypedDict
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_mapping_string
-
 
 def _normalized_token_span(span: tuple[int, int] | list[int] | None, *, field_name: str) -> tuple[int, int] | None:
     if span is None:

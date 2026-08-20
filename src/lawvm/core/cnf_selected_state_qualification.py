@@ -18,8 +18,6 @@ text, and Python object identity are explicitly forbidden as semantic identity
 substitutes.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, Any
@@ -47,7 +45,6 @@ from lawvm.core.provision_identity import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 CNF_SELECTED_STATE_QUALIFICATION_SCHEMA: Final[str] = "lawvm.cnf.selected_state_qualification.internal.v0"
 CNF_IDENTITY_JOIN_RULE_ID: Final[str] = "cnf.selected_state.identity_owner_join.v0"

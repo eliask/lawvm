@@ -1,7 +1,5 @@
 """Typed parse-totality policy, cache identity, and production liveness."""
 
-from __future__ import annotations
-
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.finland.johtolause.totality import (
     ParseTotalityPolicy,
     ParseTotalityResidualKind,
 )
-
 
 _TEXT = "muutetaan 5 §"
 

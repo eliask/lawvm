@@ -14,14 +14,11 @@ replay / consolidation / PIT pipeline selects its bytes elsewhere and is
 deliberately untouched.
 """
 
-from __future__ import annotations
-
 from typing import Protocol
 
 from lxml import etree
 
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 class BodyStore(Protocol):
     def read_oracle(self, sid: str) -> bytes | None: ...

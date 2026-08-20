@@ -18,8 +18,6 @@ label-evidence link only; it cannot prove legal-interpretation exhaustiveness,
 close execution-subject compatibility, or permit promotion.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, TypeAlias
@@ -69,7 +67,6 @@ FI_PILOT_QUALIFICATION_V2_IDENTITY_MIGRATION_POLICY = (
     "v2_binds_the_closed_bounded_candidate_population_and_rephased_frontier;"
     "no_known_persisted_v1_qualification_population_exists_to_crosswalk"
 )
-
 
 class FiPilotCandidatePopulationQualificationError(ValueError):
     """One supplied FI pilot qualification input is malformed or inconsistent."""

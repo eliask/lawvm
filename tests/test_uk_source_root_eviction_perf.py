@@ -26,15 +26,12 @@ Test shape:
     to absorb CI/local Linux environment jitter but tight enough that a revert to whole-cache
     scanning blows it ~5–10×.
 """
-from __future__ import annotations
-
 import time
 
 from lxml import etree as ET
 
 from lawvm.uk_legislation.xml_helpers import _RootScopedCache
 from lawvm.uk_legislation.source_context import evict_source_root_caches
-
 
 # ---------------------------------------------------------------------------
 # Workload constants — N_ROOTS × M_DESCENDANTS_PER_ROOT = peak cache size.

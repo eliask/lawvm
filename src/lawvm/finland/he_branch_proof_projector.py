@@ -3,8 +3,6 @@
 Report/read-model adapters only; no replay authorization semantics.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any
 from collections.abc import Mapping
 
@@ -42,9 +40,8 @@ _HE_BRANCH_REQUIRED_PROOFS: tuple[str, ...] = (
     "mutation_boundary_proof_before_replay_promotion",
 )
 
-
 def finland_he_branch_evidence_surface(
-    parsed: HEParsedBranch | Mapping[str, Any],
+    parsed: "HEParsedBranch | Mapping[str, Any]",
 ) -> dict[str, WireValue]:
     """Wrap a parsed Finland HE branch in a passive proof-surface envelope.
 

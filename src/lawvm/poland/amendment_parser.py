@@ -6,8 +6,6 @@ ambiguous clause becomes a residual with its source text; it is never silently
 discarded and never lowered from a late raw-text fallback.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, replace
 from collections.abc import Iterable, Sequence
@@ -33,7 +31,6 @@ from lawvm.poland.amendment_ast import (
     PLTextPayload,
 )
 from lawvm.poland.drafting_rules import PLDraftingPolicy, PLDraftingPolicyId
-
 
 POLAND_AMENDMENT_PARSER_SCHEMA = "lawvm.poland.amendment_parser.v1"
 

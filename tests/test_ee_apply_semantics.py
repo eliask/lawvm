@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import warnings
 from dataclasses import replace
 from typing import Any, cast
@@ -52,7 +50,6 @@ _EE_PER_OP_AUDIT_PROBE_KINDS = frozenset(
         "ee_replay_commencement_effect_totality_probe_skipped",
     }
 )
-
 
 def _adjudication_kinds_without_per_op_probes(
     adjudications: list[CompileAdjudication],

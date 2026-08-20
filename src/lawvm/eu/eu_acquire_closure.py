@@ -15,8 +15,6 @@ SPARQL endpoint (the DAG source) is UP, but the REST content-negotiation lane
 skip — so a partial closure is a recorded gap, not a fabricated success.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -29,7 +27,6 @@ from lawvm.eu.eu_amendment_graph import (
     build_amendment_graph,
 )
 from lawvm.eu_lex.celex import is_well_formed_celex
-
 
 @dataclass
 class ClosureAcquisitionRun:

@@ -5,8 +5,6 @@ the critical invariant is that codec/dict choice moves the storage blob hash
 but never the semantic hash.
 """
 
-from __future__ import annotations
-
 import hashlib
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.substrate.hashes import (
     semantic_object_hash,
     storage_blob_hash,
 )
-
 
 def test_raw_witness_hash_is_bare_byte_digest() -> None:
     data = "ä§".encode("utf-8")

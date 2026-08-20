@@ -1,6 +1,4 @@
 """UK replay target-shape gap predicates."""
-from __future__ import annotations
-
 import re
 from collections.abc import Sequence
 from typing import Any
@@ -25,7 +23,6 @@ _PAYLOAD_SHAPE_INVARIANT_FAMILIES: frozenset[tree_ops.TreeInvariantKind] = froze
     }
 )
 InvariantViolation = str | tree_ops.TreeInvariantViolation
-
 
 def _strip_order_kind_prefix(text: str, kind: str) -> str:
     return re.sub(rf"^(?:{re.escape(kind)})\s*", "", text.strip(), flags=re.I)

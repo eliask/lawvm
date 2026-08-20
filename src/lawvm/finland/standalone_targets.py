@@ -1,7 +1,5 @@
 """Typed section-target ownership carriers for Finland container replay."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Iterable
 
@@ -15,7 +13,6 @@ _SCOPE_CONFIDENCE_OVERRIDES_BODY_CHAPTER = frozenset(
         ScopeResolutionSource.LIVE_STEM_HOST,
     }
 )
-
 
 @dataclass(frozen=True, slots=True)
 class StandaloneSectionTarget:

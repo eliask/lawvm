@@ -13,12 +13,9 @@ for ``N luvun otsikko``. These are the corpus exemplars the recovery covers; eac
 asserts the verbatim johtolause text (no oracle/replay dependency) to its expected
 op codes. The ``nimike`` and ``otsikko`` spellings must produce identical ops.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause.api import parse_clause
-
 
 # (name, johtolause text, expected op codes)
 _NIMIKE_HEADING_CASES = [

@@ -14,8 +14,6 @@ Covers:
   * the live census wiring (census_one_statute → reliability → policy) on the
     synthetic witness body, no corpus required.
 """
-from __future__ import annotations
-
 from lawvm.finland.references.annotation_reliability_census import (
     GOLD_CASES,
     AnnotationRole,
@@ -39,7 +37,6 @@ from lawvm.finland.references.annotation_witness_census import (
 )
 
 _AKN = 'xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"'
-
 
 def _statute(body_inner: str) -> bytes:
     return (

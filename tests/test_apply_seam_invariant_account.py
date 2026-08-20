@@ -1,7 +1,5 @@
 """Full-production-path tests for the canonical per-op invariant account."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core import tree_ops
@@ -26,7 +24,6 @@ from lawvm.core.mutation_boundary_proof import PerOpMutationBoundaryAudit
 from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.semantic_types import IRNodeKind
-
 
 def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)

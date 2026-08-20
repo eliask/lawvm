@@ -6,8 +6,6 @@ helpers they share. The deterministic subsection dispatcher stays in
 needs to cohabit with typed/legacy routing.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 import logging
 import re
@@ -91,7 +89,6 @@ _PRESERVED_INTRO_TAIL_NODE_KINDS: frozenset[IRNodeKind] = frozenset(
 _EQUIVALENT_OCCUPIED_ITEM_INSERT_NOOP_RULE_ID = (
     "fi.item_insert.occupied_equivalent_payload_noop.v1"
 )
-
 
 def _occupied_item_target_address_path(
     section_path: Sequence[tuple[str, str]],
@@ -872,7 +869,7 @@ def _apply_dotted_subparagraph_repeal(
     profile: ReplayProfile,
     ctx_label: str,
     source_pathologies_out: list[SourcePathology] | None,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """Apply a source-proven numeric subparagraph repeal without widening scope."""
 
     if (
@@ -993,7 +990,7 @@ def _apply_item_repeal(
     source_pathologies_out: list[SourcePathology] | None = None,
     strict_profile: StrictProfile | None = None,
     migration_ledger: "MigrationLedger | None" = None,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """REPEAL an item (kohta) within a subsection. Returns updated state or None if not applicable."""
     sec_path = _tops._as_path(sec_path)
     view = _coerce_item_apply_view(op)
@@ -1221,7 +1218,7 @@ def _apply_item_replace(
     ctx_label: str,
     source_pathologies_out: list[SourcePathology] | None = None,
     strict_profile: StrictProfile | None = None,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """REPLACE an item (kohta) — all variants including compound and OOR."""
     sec_path = _tops._as_path(sec_path)
     view = _coerce_item_apply_view(op)
@@ -1883,7 +1880,7 @@ def _apply_item_insert(
     ctx_label: str,
     source_pathologies_out: list[SourcePathology] | None = None,
     strict_profile: StrictProfile | None = None,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """INSERT an item (kohta) — standard and compound variants."""
     sec_path = _tops._as_path(sec_path)
     view = _coerce_item_apply_view(op)
@@ -2273,7 +2270,7 @@ def _apply_special_targets(
     ctx_label: str,
     source_pathologies_out: list[SourcePathology] | None = None,
     strict_profile: StrictProfile | None = None,
-) -> "ReplayState" | None:
+) -> "ReplayState | None":
     """Apply heading, intro, and structural fallback operations."""
     sec_path = _tops._as_path(sec_path)
     view = _coerce_item_apply_view(op)

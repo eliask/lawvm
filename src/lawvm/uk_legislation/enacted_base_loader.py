@@ -26,13 +26,10 @@ For any Act with a real XML body the result is byte-identical to the historical
 path — the XML lane is unchanged; this is purely additive for the PDF lane.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 
 from lawvm.core.ir import IRNode, IRStatute
-
 
 # ---------------------------------------------------------------------------
 # Empty-base detection

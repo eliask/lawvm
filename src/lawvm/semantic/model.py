@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 import re
 from collections.abc import Mapping
@@ -7,7 +5,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from lawvm.core.table_model import TableBody
-
 
 _CANONICAL_STRUCTURE_KIND = {
     "section": "section",
@@ -53,7 +50,7 @@ class SemanticStructureFacet:
     # comparison.  When a wording facet includes table content, ``tables`` holds
     # the typed ``TableBody`` projections so downstream layers can do
     # table-aware diff/rendering without re-parsing the IR.
-    tables: tuple[TableBody, ...] = field(default_factory=tuple)
+    tables: "tuple[TableBody, ...]" = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         item: dict[str, Any] = {}
@@ -476,7 +473,7 @@ def _facet_map_from_tuple(
 def _with_wording_facet(
     facets: tuple[SemanticStructureFacet, ...],
     text: str,
-    tables: tuple[TableBody, ...] = (),
+    tables: "tuple[TableBody, ...]" = (),
 ) -> tuple[SemanticStructureFacet, ...]:
     wording = _normalize_text(text)
     if not wording and not tables:

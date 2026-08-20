@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from lxml import etree as ET
 from typing import Any, cast
 
@@ -19,7 +17,6 @@ from lawvm.uk_legislation.uk_grafter import (
     extract_eid_map_bytes,
     parse_uk_statute_ir_bytes,
 )
-
 
 _XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"

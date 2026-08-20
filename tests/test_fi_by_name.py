@@ -5,12 +5,9 @@ inflected statute NAME with no ``(NNN/YYYY)`` id anchor. See
 ``src/lawvm/finland/references/by_name.py``.
 """
 
-from __future__ import annotations
-
 from lawvm.core.reference_mention import CiteConfidence, CiteKind
 from lawvm.finland.references.by_name import recognize_by_name_refs
 from lawvm.finland.references.lemma_gate import GateVerdict, lemma_gate
-
 
 def _gate_rejects(token: str, modifier: str | None = None) -> bool:
     """True iff the shared morphology gate hard-rejects ``token``.

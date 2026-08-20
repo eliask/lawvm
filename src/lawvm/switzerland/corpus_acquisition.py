@@ -7,8 +7,6 @@ request gate is used because Fedlex publishes no general request quota; an
 operator may resume the same frontier after a budget or transport stop.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import time
@@ -57,7 +55,6 @@ from lawvm.switzerland.sources import (
     FEDLEX_OC_PREFIX,
 )
 from lawvm.switzerland.transitions import assemble_transition_bundle
-
 
 class CHAcquisitionLane(StrEnum):
     ONTOLOGY = "ontology"

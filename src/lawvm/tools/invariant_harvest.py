@@ -5,8 +5,6 @@ Finnish statutes and need the same projection of tree/product invariant
 violations and replay lint warnings from replay metadata and findings.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -52,7 +50,6 @@ _TREE_BARRIER_CODES = frozenset(
         "APPLY.REPLAY_PRODUCT_INVARIANT_VIOLATION",
     }
 )
-
 
 @dataclass(frozen=True, slots=True)
 class InvariantHarvestRecord:

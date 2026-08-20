@@ -10,8 +10,6 @@ replay path's set; (2) editorial material is dropped while the OPERATIVE
 remainder (incl. real ``entryIntoForce`` commencement provisions) is kept;
 (3) both extractors stay aligned (the provision-index drift guard holds).
 """
-from __future__ import annotations
-
 import hashlib
 
 from lawvm.finland.legal_surface.bundle import decode_body_text
@@ -27,7 +25,6 @@ from lawvm.tools.section_keys import _ORACLE_SECTION_STRIP_NAMES
 import xml.etree.ElementTree as ET
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def test_strip_set_matches_replay_path_canonical_set() -> None:
     # The body-text filter and the replay path's oracle-section normaliser must

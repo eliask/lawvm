@@ -30,8 +30,6 @@ Tests:
     8. Negative — input missing "entries relating to" returns None quickly
     9. Positive omit-from-column form — the second pattern branch also matches
 """
-from __future__ import annotations
-
 import time
 from lxml import etree as ET
 
@@ -46,7 +44,6 @@ from lawvm.uk_legislation.table_selectors import (
 from lawvm.uk_legislation.source_parent_payloads import (
     source_local_instruction_is_table_context,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

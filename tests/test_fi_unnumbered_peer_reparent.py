@@ -17,8 +17,6 @@ Both cases must:
 - Pass tree invariant checks.
 """
 
-from __future__ import annotations
-
 import lxml.etree as etree
 
 from lawvm.core.ir import IRNode
@@ -27,7 +25,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.finland.source_normalization_kinds import UNNUMBERED_PEER_REPARENT
 from lawvm.finland.source_normalize import normalize_source_ir
-
 
 # ---------------------------------------------------------------------------
 # Helpers

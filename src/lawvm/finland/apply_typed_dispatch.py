@@ -6,8 +6,6 @@ typed action routing helpers. Lane selection lives in
 ``apply_op`` compatibility entrypoint.
 """
 
-from __future__ import annotations
-
 import logging
 import re
 from dataclasses import replace as dc_replace
@@ -85,7 +83,6 @@ from lawvm.finland._receipt_path_norm import (
     _qualify_canonical_receipt_storage_path,
 )
 from lawvm.substrate.canonical_json import nfc
-
 
 # ---------------------------------------------------------------------------
 # §1.8 (replay conservation) APPLY.OP_SKIPPED_WITNESSED emission helper

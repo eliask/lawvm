@@ -1,7 +1,5 @@
 """Tests for targeted official alternate-source acquisition."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from datetime import date
 import json
@@ -45,7 +43,6 @@ from lawvm.japan.external_sources import (
     store_japan_external_source,
 )
 from lawvm.japan.models import JapanNetworkError, content_digest
-
 
 _REQUEST = JPExternalSourceRequest(
     lane="issuing_authority_fsa",

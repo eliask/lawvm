@@ -7,8 +7,6 @@ Run:
     uv run pytest tests/test_timeline_invariants.py -v
 """
 
-from __future__ import annotations
-
 from typing import Any, Literal, cast
 
 import pytest
@@ -39,7 +37,6 @@ from lawvm.core.timeline_invariants import (
     check_replay_timeline_consistency,
     check_temporary_overlay_consistency,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

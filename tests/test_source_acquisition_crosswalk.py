@@ -1,7 +1,5 @@
 """Production-path tests for the acquisition/source-history crosswalk."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
@@ -40,7 +38,6 @@ from lawvm.substrate.source_history import (
     UnitRevisionDesignationEvent,
     build_source_history_production_adapter_from_acquisition,
 )
-
 
 def _hash(label: str) -> str:
     return leaf_hash("source-acquisition-crosswalk-test", {"label": label})

@@ -1,7 +1,5 @@
 """EU Replay Pipeline for orchestrating statute replay using Cellar metadata."""
 
-from __future__ import annotations
-
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -46,7 +44,6 @@ from lawvm.core.timeline_results import TimelineAbsenceAdmissionContext
 # context is available; a patched legacy seam is observation-only and receives
 # no replay-authorizing context.
 compile_timelines = _CORE_COMPILE_TIMELINES
-
 
 def _compile_eu_timelines(
     base: IRStatute,

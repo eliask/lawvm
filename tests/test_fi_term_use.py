@@ -1,6 +1,4 @@
 """Tests for the Finnish defined-term USE resolution pass (``term_use``)."""
-from __future__ import annotations
-
 from lawvm.core.reference_mention import SourceSpan
 from lawvm.finland.references.defined_terms import (
     BINDING_PARENTHETICAL_ALIAS,
@@ -18,7 +16,6 @@ from lawvm.finland.references.term_use import (
     TermUse,
     resolve_term_uses,
 )
-
 
 def _binding(
     term: str,

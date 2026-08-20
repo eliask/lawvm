@@ -15,8 +15,6 @@ section+momentti; section+momentti+kohta; section+momentti+kohta+alakohta;
 section+facet otsikko/johd; chapter; chapter+part; part).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import LegalAddress
@@ -34,7 +32,6 @@ from lawvm.finland.target_selector_codec import (
     facet_for_legacy_target_special,
 )
 from lawvm.finland.ops import AmendmentOp, OpType
-
 
 def _rec(
     *,

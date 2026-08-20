@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
@@ -33,7 +31,6 @@ from lawvm.norway.verify import (
     normalize_no_comparison_text,
 )
 from lawvm.norway.verify import build_no_verify_partition, build_no_verify_scan, verify_no_against_current
-
 
 _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">

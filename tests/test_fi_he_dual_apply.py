@@ -11,8 +11,6 @@ lineage-disjointness predicate over the two paths' declared engine-lineage compo
 NOT by comparing two ``lowering_id`` strings. The guard tests below pin that a shared component
 is NOT independent even when the id strings differ (the bug being fixed).
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Optional
 
@@ -33,7 +31,6 @@ from lawvm.core.op_dual_apply import (
 
 _SRC = "src_lowering@b1"
 _REF = "ref_lowering@b1"
-
 
 def _lineage(label: str, acquisition: str, lowering: str) -> LoweringLineage:
     return LoweringLineage(

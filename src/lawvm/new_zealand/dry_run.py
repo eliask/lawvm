@@ -20,8 +20,6 @@ exact, when payload evidence is source-change-only, when the before/after change
 window is missing, or when any other precondition from preflight is unmet.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from collections import Counter
@@ -64,7 +62,6 @@ from lawvm.new_zealand.version_diff import (
     NZArchivedVersionChangeWindow,
     archived_xml_version_change_window,
 )
-
 
 # Rule ids: agreement / refusal vocabulary for the dry-run surface.
 NZ_DRY_RUN_REPEAL_TOMBSTONE_AGREES_RULE_ID = "nz_dry_run_repeal_tombstone_matches_oracle"

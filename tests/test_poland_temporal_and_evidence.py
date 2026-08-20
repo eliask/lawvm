@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 from lawvm.core.ir import IRNode
@@ -33,7 +31,6 @@ from lawvm.poland.compare import (
 )
 from lawvm.poland.structural_source import build_poland_structural_ir, parse_poland_structure_bytes
 from lawvm.poland.replay import replay_poland_operations
-
 
 def test_polish_fixed_and_relative_commencement_are_typed() -> None:
     fixed = parse_poland_commencement_clause("wchodzi w życie z dniem 1 stycznia 2025 r.")

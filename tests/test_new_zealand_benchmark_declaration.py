@@ -12,8 +12,6 @@ Two lanes:
   and report ``not_evaluated`` (never a false "blocked") when it does not.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 from lawvm.new_zealand.benchmark import (
@@ -25,7 +23,6 @@ from lawvm.new_zealand.benchmark import (
     NZ_DECLARATION_SOURCE_COMPLETE,
     compute_nz_declaration,
 )
-
 
 def _work(
     *,

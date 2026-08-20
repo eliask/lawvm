@@ -4,8 +4,6 @@ Table-driven tests covering every sub-family, the PoC worked examples from
 NZ_CONSOLIDATION_ERROR_SCOPE.md §4, edge cases, and fail-loud behaviour.
 """
 
-from __future__ import annotations
-
 import dataclasses
 
 import pytest
@@ -20,7 +18,6 @@ from lawvm.new_zealand.nz_oracle_normalization import (
     _tokenize_words,
     classify_oracle_divergence,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

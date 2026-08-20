@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 import contextvars
-
 
 _REPLAY_VERBOSE: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "lawvm_finland_replay_verbose",

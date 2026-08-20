@@ -8,8 +8,6 @@ only exact duplicate structural repeal operations from those diagnosed groups an
 records the rejected operation.
 """
 
-from __future__ import annotations
-
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
@@ -25,7 +23,6 @@ from lawvm.uk_legislation.repeal_semantics_witnesses import (
     is_repeal_semantics_effect,
     normalize_repeal_semantics_text,
 )
-
 
 @dataclass(frozen=True)
 class UKRepealNoDoubleEntryGroup:

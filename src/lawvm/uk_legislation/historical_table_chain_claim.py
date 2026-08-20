@@ -13,8 +13,6 @@ generic section substitution would hide an action/granularity change.  A
 non-table or ambiguous payload is rejected with a typed receipt.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import re
@@ -43,7 +41,6 @@ from lawvm.uk_legislation.provenance_notes import (
 from lawvm.uk_legislation.target_parser import _parse_affected_target
 from lawvm.uk_legislation.uk_grafter import _parse_table as _parse_uk_table_payload
 from lawvm.uk_legislation.xml_helpers import _tag, _text_content
-
 
 HISTORICAL_TABLE_CHAIN_SUBSTITUTION_CLAIM_KIND = (
     "historical_table_chain_substitution"

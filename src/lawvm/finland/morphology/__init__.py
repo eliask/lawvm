@@ -5,10 +5,8 @@ No external dependency (no Voikko/Omorfi/HFST/neural).  The engine generates the
 flags), and :func:`classify` assigns a morph_class from a surface where the rule
 is categorical --- failing loud (typed status) on the genuine walls.
 
-See ``notes_internal/FI_MORPHOLOGY_DESIGN_DECISION.md`` for the full spec.
+See  for the full spec.
 """
-
-from __future__ import annotations
 
 from .analyze import (
     LemmaAdmissibility,

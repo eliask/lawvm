@@ -19,8 +19,6 @@ knowledge live in this waist (AGENTS.md §0, §2.4).
 
 Discipline (AGENTS.md §1.9): typed frozen carriers; tuple fields, never lists.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol, cast, override, Any
@@ -28,7 +26,6 @@ from typing import Protocol, cast, override, Any
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.extraction import ExtractionAssertion
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
-
 
 class AdjudicationMethod(Enum):
     """How an adjudicator arrived at its composed node."""
@@ -151,7 +148,7 @@ class Adjudicator(Protocol):
         region: SourceAnchor,
         candidates: tuple[ExtractionAssertion, ...],
         *,
-        prior: "Adjudication" | None = None,
+        prior: Adjudication | None = None,
     ) -> "Adjudication":
         """Reconcile ``candidates`` (optionally atop ``prior``) into one ``Adjudication``."""
         ...

@@ -8,12 +8,9 @@ adapter shell that can emit blocked P5 clause-surface artifacts for inventoried
 source units, but it does not parse clauses, lower payloads, apply operations,
 or claim replay support.
 """
-from __future__ import annotations
-
 import re
 import sys
 from pathlib import Path
-
 
 _STARTER_TMPL = '''\
 """{display} contract-first starter for LawVM.
@@ -23,8 +20,6 @@ inventoried amendment source units as blocked P5 clause-surface evidence until
 the jurisdiction has source-backed parsing, payload, lowering, and replay
 phases.
 """
-from __future__ import annotations
-
 from collections.abc import Iterable
 
 from jurisdiction_starter.p5_runtime_scaffold import (
@@ -79,8 +74,6 @@ _TEST_TMPL = '''\
 Run from the LawVM checkout after generation:
     uv run python src/lawvm/{jur}/test_{jur}.py
 """
-from __future__ import annotations
-
 import sys
 
 from jurisdiction_starter.p5_runtime_scaffold import StarterP5SourceUnit

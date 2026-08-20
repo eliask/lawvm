@@ -34,8 +34,6 @@ AST-based (not textual): only genuine call-site keyword arguments are counted, s
 the ``AmendmentOp`` dataclass field declarations, the ``__init__`` signature, and
 attribute reads (``op.target_section``) are NOT miscounted.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -75,7 +73,6 @@ _EXCLUDED_RELPATHS = frozenset(
         "src/lawvm/finland/target_selector_facades.py",
     }
 )
-
 
 def _callee_name(func: ast.expr) -> str:
     """Render a call's callee as a dotted name (best-effort, for matching)."""

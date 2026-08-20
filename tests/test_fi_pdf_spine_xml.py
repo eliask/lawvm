@@ -20,8 +20,6 @@ Layers:
      both serialise to resolver-addressable XML.
 """
 
-from __future__ import annotations
-
 import shutil
 import textwrap
 
@@ -39,7 +37,6 @@ from lawvm.finland.pdf_spine_base import (
     spine_ir_to_akn_element,
     spine_ir_to_akn_xml_bytes,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures — spine-shaped pdftotext extractions.

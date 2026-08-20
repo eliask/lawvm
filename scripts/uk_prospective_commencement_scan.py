@@ -7,8 +7,6 @@ in-force, resolved future, or unresolved using the affecting act's
 ``RestrictStartDate`` metadata.
 """
 
-from __future__ import annotations
-
 import argparse
 from collections import Counter
 import json
@@ -20,7 +18,6 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = REPO_ROOT / "data" / "uk_legislation.farchive"
 LEG_BASE = "https://www.legislation.gov.uk"
-
 
 def statute_ids_from_archive(db_path: Path, *, classes: list[str] | None = None) -> list[str]:
     from farchive import Farchive

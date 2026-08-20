@@ -1,6 +1,4 @@
 """Production-path witnesses for HE branch boundary failures."""
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.source_document import (
@@ -14,7 +12,6 @@ from lawvm.core.source_document import (
     SourceDocumentNodeKind,
 )
 from lawvm.tools import fi_he_branch
-
 
 def _package_with_one_candidate() -> ProposalPackage:
     anchor = SourceAnchor(artifact_digest="a" * 64, locator="fixture")

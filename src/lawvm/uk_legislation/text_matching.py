@@ -1,14 +1,11 @@
 """UK replay text matching and patch-splice helpers."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from functools import lru_cache
 import re
 from typing import Any
 
 from lawvm.core.ir import IRNode
-
 
 _WORD_PUNCTUATION_ELISION_CANDIDATE_RE = re.compile(
     r"(?<=[A-Za-z0-9_])['’‘\-‐‑‒–—](?=[A-Za-z0-9_])"

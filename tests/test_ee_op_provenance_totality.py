@@ -19,8 +19,6 @@ footings (statute_id + raw_text) are the strongest available here and are the
 ones populated; this is recorded explicitly below.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from lawvm.core.ir import OperationSource
@@ -42,7 +40,6 @@ _EE_INSTRUCTIONS = (
 )
 
 _SOURCE_ID = "ee/261378"
-
 
 def _lower(instruction: str, source: OperationSource):
     return extract_ee_ops(instruction, source, seq_start=1)

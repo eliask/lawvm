@@ -29,12 +29,9 @@ Each fixture tests:
      backtracking on the old unbounded pattern returns False/empty AND
      completes in < 100 ms.
 """
-from __future__ import annotations
-
 import time
 
 _CEILING_MS = 100  # generous per-call ceiling; old patterns: >1 s on adversarial
-
 
 # ---------------------------------------------------------------------------
 # Site #1 — source_adjudication._looks_like_source_carried_structured_tail_substitution

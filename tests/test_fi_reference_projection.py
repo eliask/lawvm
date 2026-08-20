@@ -25,8 +25,6 @@ being annotation-INDEPENDENT — recovers it while the lens routes it to the
 ``<ref>`` lane (lane 1); that annotation-boundary behaviour is the documented
 residual, not a parser miss (grammar7 §"delete annotation DEPENDENCE not USE").
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import SurfaceGraphSubject
 from lawvm.finland.legal_surface.bundle import decode_body_text
 from lawvm.finland.legal_surface.reference_projection import (
@@ -52,7 +50,6 @@ _SUBJECT = SurfaceGraphSubject(
     source_bundle_hash="",
     language="fi",
 )
-
 
 def _xml(body_paragraphs: str) -> bytes:
     return (

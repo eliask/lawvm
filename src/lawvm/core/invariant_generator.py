@@ -77,8 +77,6 @@ declared surface". It is a generator of REQUIRED-KIND obligations, not a prover
 of invariant correctness.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -105,7 +103,6 @@ INVARIANT_GENERATOR_VERSION = "v0"
 
 #: The typed finding code an undischarged obligation raises.
 UNDISCHARGED_OBLIGATION_FINDING = "INVARIANT.UNDISCHARGED_OBLIGATION"
-
 
 class InvariantGeneratorError(ValueError):
     """A generator object violates a v0 schema invariant."""

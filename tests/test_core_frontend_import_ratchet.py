@@ -9,8 +9,6 @@ Banned top-level packages under ``lawvm.*``:
   finland, estonia, uk_legislation, norway, sweden, eu, us_federal, japan,
   poland, switzerland, korea, new_zealand, tools
 """
-from __future__ import annotations
-
 import ast
 import json
 from pathlib import Path
@@ -38,7 +36,6 @@ _BANNED_LAWVM_PACKAGES = frozenset(
         "tools",
     }
 )
-
 
 def _is_banned_lawvm_import(module_name: str) -> bool:
     parts = module_name.split(".")

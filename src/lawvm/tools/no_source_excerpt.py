@@ -1,6 +1,4 @@
 """lawvm no-source-excerpt -- bounded Norway source excerpts by literal needle."""
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -8,7 +6,6 @@ from collections.abc import Callable
 
 if TYPE_CHECKING:
     import argparse
-
 
 _VALID_MODES = {"auto", "current", "original", "amendment"}
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from types import SimpleNamespace
@@ -153,7 +151,6 @@ from lawvm.finland.timeline_export_plan import (
     partition_timeline_export_members,
     resolve_exact_descendant_target,
 )
-
 
 def test_timeline_export_plan_wire_projection_preserves_typed_fields() -> None:
     plan = TimelineExportPlan(

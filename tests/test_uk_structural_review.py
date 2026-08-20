@@ -11,8 +11,6 @@ Integration tests (require data/uk_legislation.farchive):
     structure (statute id in header, at least one divergence marker, no 'same'
     nodes when compact=True)
 """
-from __future__ import annotations
-
 from dataclasses import replace
 from pathlib import Path
 
@@ -60,7 +58,6 @@ from lawvm.uk_legislation.state_coordinate import (
 )
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-
 
 def _review_coordinate() -> UKLegalStateCoordinate:
     def dimension(name: UKCoordinateDimensionName, value: str = "") -> UKCoordinateDimension:

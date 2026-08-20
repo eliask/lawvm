@@ -15,8 +15,6 @@ ladders (e.g. the Finland scoped-section ladder) map their branches onto
 the rung vocabulary below; rung ids are stable serialized values.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass, field
 from typing import Literal, cast, Any
@@ -66,7 +64,6 @@ WIDENING_RUNG_IDS = frozenset(
 )
 
 RESOLVER_BINDING_DETAIL_RULE_ID = "resolver_binding.detail_mapping"
-
 
 def _binding_detail(value: Any) -> Mapping[str, str]:
     detail = require_string_key_mapping(

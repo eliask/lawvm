@@ -14,8 +14,6 @@ expected universe supplied to this invocation.  Missing or blocked rows stay
 visible in the typed result.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -30,7 +28,6 @@ from lawvm.core.cnf_foundation import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 _EXPECTED_UNIVERSE_DOMAIN = "lawvm.cnf.independent_expected_universe.v1"
 _INPUT_POPULATION_DOMAIN = "cnf.foundation.input_population.v0"

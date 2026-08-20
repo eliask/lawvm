@@ -19,8 +19,6 @@ self-contained and does not require a full corpus statute compile (the same
 direct-reject-function pattern as the devolved per-site test). Grounding-
 neutral by construction (test-only).
 """
-from __future__ import annotations
-
 import lawvm.uk_legislation.effect_target_prelude as effect_target_prelude
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.strict_profile import UK_INGESTION_V1, UkStrictProfile
@@ -28,7 +26,6 @@ from lawvm.uk_legislation.strict_profile import UK_INGESTION_V1, UkStrictProfile
 _LIFT_RULE_ID = "uk_strict_profile_lifted_schedule_note_target"
 _BLOCK_RULE_ID = "uk_effect_schedule_note_target_rejected"
 _TARGET_REF = "Sch. 5 para. 3 note"
-
 
 def _schedule_note_effect() -> UKEffectRecord:
     return UKEffectRecord(

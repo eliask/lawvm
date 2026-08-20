@@ -1,7 +1,5 @@
 """Typed identity validation for source and digest witnesses."""
 
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -13,7 +11,6 @@ from lawvm.core.source_witness import (
     source_witness_from_mapping,
     source_witness_role_key,
 )
-
 
 def test_digest_witness_rejects_untyped_identity_fields() -> None:
     with pytest.raises(TypeError, match="digest_algorithm.*string"):

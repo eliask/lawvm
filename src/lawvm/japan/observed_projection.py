@@ -7,8 +7,6 @@ carried by :mod:`lawvm.japan.observed_lowering`.  It is a comparison/evidence
 surface only; it never grants replay authority.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from typing import ClassVar
@@ -16,7 +14,6 @@ from typing import ClassVar
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.japan.law_xml import JPLawDocument, JPXmlNode
-
 
 @dataclass(frozen=True, slots=True)
 class JPObservedProjectionAudit:

@@ -1,7 +1,5 @@
 """Independent observed-vs-declared audit for landed write receipts."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
@@ -18,7 +16,6 @@ from lawvm.core.mutation_boundary import (
 from lawvm.core.write_receipt import WriteReceipt
 
 ObservedWriteAuditStatus = Literal["clean", "qualified", "violation"]
-
 
 @dataclass(frozen=True, slots=True)
 class ObservedWriteAudit:

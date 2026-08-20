@@ -31,8 +31,6 @@ Usage:
     uv run python scripts/acquire_eu_amenders.py --celexes 32016R0646,32017R1221
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -49,7 +47,6 @@ if str(_REPO_ROOT) not in sys.path:
 #: private set in :mod:`lawvm.eu.eu_acquire` — used here only to CENSUS what is
 #: already stored so a correct store is skipped).
 _ACT_BODY_ROOTS = ("ACT", "CORR", "CONS.ACT", "CONS.DOC")
-
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)

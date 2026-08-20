@@ -9,8 +9,6 @@ etc. labels were produced and the core all_tree detector flagged both
 top-level definition item as an unlabelled paragraph and attaches its nested
 alpha sub-list items as children.
 """
-from __future__ import annotations
-
 from lxml import etree as ET
 
 from lawvm.core.semantic_types import IRNodeKind
@@ -19,7 +17,6 @@ from lawvm.uk_legislation.uk_grafter import (
     _local_structural_text,
     _parse_definition_unordered_list,
 )
-
 
 def _subsection_with_multi_definition_list() -> ET._Element:
     """Mimics Finance Act 2000 s. 107(7) structure."""

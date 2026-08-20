@@ -12,8 +12,6 @@ Exercises the L1 object + assembler on synthetic provisions — no corpus:
     numbers on the same provision (the key correctness invariant — the forest
     carries the ruler, it does not re-define it).
 """
-from __future__ import annotations
-
 import ast
 import os
 from pathlib import Path
@@ -41,7 +39,6 @@ _SUBJECT = SurfaceGraphSubject(
     source_bundle_hash="",
     language="fi",
 )
-
 
 def _assemble(body: str) -> SourceSyntaxGraph:
     return assemble_source_syntax_graph(

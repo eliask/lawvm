@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
@@ -80,7 +78,6 @@ from lawvm.switzerland.sources import (
 )
 from lawvm.switzerland.source_tree import CHSourceUnitKind, parse_source_document
 from lawvm.switzerland.source_units import CHSourceUnitIndex
-
 
 _WORK = "https://fedlex.data.admin.ch/eli/oc/2025/178"
 

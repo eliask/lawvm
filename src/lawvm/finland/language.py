@@ -6,12 +6,9 @@ Finland frontend's closed vocabulary and the adapters between the Finlex archive
 surface (``fin``/``swe`` codes, local ``YYYY/NNNN`` SIDs) and the core identity
 carriers — jurisdiction-specific vocabularies belong HERE, not in core.
 """
-from __future__ import annotations
-
 from enum import StrEnum
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef, LegalWorkRef
-
 
 class FinlandExpressionLanguage(StrEnum):
     """Closed Finland convenience enum for the two authentic legal expressions.

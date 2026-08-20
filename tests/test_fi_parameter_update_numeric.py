@@ -1,7 +1,5 @@
 """FI numeric text-amend grammar and scope-boundary regressions."""
 
-from __future__ import annotations
-
 from lawvm.finland.johtolause import (
     extract_legal_ops_from_parse_result,
     extract_law_level_text_patch_los,
@@ -10,7 +8,6 @@ from lawvm.finland.johtolause import (
 from lawvm.finland.parameter_update import parameter_update_spec_for_text_patch
 from lawvm.core.ir import TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import TextPatchKindEnum
-
 
 def _patch(before: str, after: str) -> TextPatchSpec:
     return TextPatchSpec(

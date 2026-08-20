@@ -3,8 +3,6 @@
 Reads the authoritative parse result rather than re-running parser internals.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -14,7 +12,6 @@ from lawvm.core.clause_ast import ClauseAST
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.api import ClauseParseResult
-
 
 def _has_internal_error(parse_result: "ClauseParseResult | None") -> bool:
     """Return True if any diagnostic in parse_result signals an internal crash."""
@@ -34,7 +31,7 @@ class ParseDiagnostic:
     residual: list[Token]  # unconsumed tokens after parse
     has_verb: bool  # did the filtered stream contain any VERB token?
     clause_ast: ClauseAST | None = None
-    parse_result: "ClauseParseResult" | None = field(default=None, repr=False)
+    parse_result: "ClauseParseResult | None" = field(default=None, repr=False)
 
     @property
     def coverage(self) -> float:

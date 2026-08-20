@@ -33,8 +33,6 @@ The projector returns rows in the same dict schema the Finland projector uses
 reason``) so the shared report/JSON path in ``tools.self_consistency`` renders
 both jurisdictions identically.
 """
-from __future__ import annotations
-
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Any
@@ -51,7 +49,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/ (git-tracked resource
 _TARGET_ABSENT_BUG_KINDS = frozenset({"uk_replay_target_not_found"})
 _INVARIANT_BUG_KINDS = frozenset({"uk_replay_tree_invariant_violation"})
 _UNSUPPORTED_BUG_KINDS = frozenset({"uk_replay_unsupported_action"})
-
 
 @dataclass(frozen=True, slots=True)
 class UKSelfConsistencyFailure:

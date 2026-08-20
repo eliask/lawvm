@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from typing import Any, Literal, cast
 
@@ -60,7 +58,6 @@ from lawvm.finland.replay_notices import (
 )
 from lawvm.finland.projection_rows import projection_row_from_finding
 from lawvm.tools._section_debug import summarize_node
-
 
 def _serialize_source_normalization_fact(fact: Any) -> dict[str, Any]:
     return {

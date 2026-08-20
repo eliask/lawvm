@@ -13,8 +13,6 @@ Hermetic (no network / no real PDF lib / no model):
     pdfium call in ``render_region_crop`` — a concurrent thread cannot acquire it
     mid-render (the #250 SEGFAULT guard is real, not decorative).
 """
-from __future__ import annotations
-
 import threading
 from datetime import datetime, timezone
 
@@ -22,7 +20,6 @@ import pytest
 
 from lawvm.core.source_document.anchors import BBox
 from lawvm.core.source_document.extraction import SourceManifestation
-
 
 def _manifestation() -> SourceManifestation:
     return SourceManifestation(

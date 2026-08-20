@@ -7,8 +7,6 @@ deferred occupant version do not agree exactly, the caller keeps the existing
 timeline-integrity break.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 from dataclasses import dataclass, replace
@@ -26,7 +24,6 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.semantic_types import StructuralAction
-
 
 @dataclass(frozen=True, slots=True)
 class TemporalWriteInterval:

@@ -1,14 +1,11 @@
 """Parser for Open Law ``codify:*`` operation XML."""
 
-from __future__ import annotations
-
 import xml.etree.ElementTree as ET
 
 from lawvm.open_law.models import OpenLawAction, OpenLawFinding, OpenLawOperation
 from lawvm.open_law.xml import OPEN_LAW_CODIFY_NS, convert_open_law_element
 
 _LIBRARY_STRUCTURAL_PAYLOAD_TAGS = frozenset({"container", "section", "para", "text", "heading", "annotations"})
-
 
 def parse_open_law_codify_ops(xml_text: str, *, source_id: str = "") -> tuple[OpenLawOperation, ...]:
     """Extract typed Open Law codification operations from one XML document."""

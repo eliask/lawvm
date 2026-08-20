@@ -8,8 +8,6 @@ fabric, the resolution-status breakdown, and the count of genuinely inter-statut
 reference edges). The DECLARED-slice discipline (no silent full-corpus default) is
 asserted. The artifact's canonical dict is stable.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.legal_surface.corpus_graph import build_corpus_surface_graph
@@ -27,7 +25,6 @@ _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _B_ID = "2022/711"
 _A_ID = "2003/314"
 _C_ID = "2010/100"
-
 
 def _statute_xml(citing_section: str, ref_href: str, surface: str) -> bytes:
     return (

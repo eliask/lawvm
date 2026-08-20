@@ -7,8 +7,6 @@ operation.  Network fetching, XML/HTML parsing, and amendment lowering remain
 outside this first milestone.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -23,7 +21,6 @@ from lawvm.poland.sources import (
     parse_poland_act_metadata_bytes,
 )
 from lawvm.substrate.canonical_json import JsonValue
-
 
 class PolandInventoryStatus(StrEnum):
     """Inventory disposition; neither status is a semantic replay result."""

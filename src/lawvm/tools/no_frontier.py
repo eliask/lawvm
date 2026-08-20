@@ -1,6 +1,4 @@
 """lawvm no-frontier -- compact Norway frontier summary."""
-from __future__ import annotations
-
 import json
 import sys
 from pathlib import Path
@@ -8,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import argparse
-
 
 def _attach_candidate_split(
     work_items: list[dict[str, object]],

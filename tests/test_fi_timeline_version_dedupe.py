@@ -1,7 +1,5 @@
 """Regressions proving Finland timeline ownership before materialization."""
 
-from __future__ import annotations
-
 from lawvm.core.invariant_profiles import core_replay_strict_profile
 from lawvm.core.ir import LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
@@ -10,7 +8,6 @@ from lawvm.core.timeline_invariants import check_all_timeline_invariants_typed
 from lawvm.core.timeline import provision_lineage
 from lawvm.core.timeline_selection import select_active_version
 from tests.corpus_pin_helpers import replay_xml_for_test
-
 
 def test_1993_1054_preserves_both_lineage_histories_across_occupied_destination() -> None:
     master = replay_xml_for_test("1993/1054", mode="legal_pit", quiet=True)

@@ -46,8 +46,6 @@ inert-encoding fold quotient: byte-exact payload comparison is the contract here
 promotion layer canonicalizes payloads through the declared ``text_equivalence`` quotient BEFORE
 building the ops (keeping the fold reuse in one place).
 """
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Hashable
 from dataclasses import dataclass
@@ -83,7 +81,6 @@ DERIVED_OPERATION_PROJECTION_CONSISTENT = "derived_operation_projection_consiste
 #: The op slice this pure applier supports. Anything else is a typed residual (never a
 #: fallback into a richer engine — the WHOLE point is a small, auditable second applier).
 SUPPORTED_ACTIONS: tuple[str, ...] = ("replace", "insert", "repeal")
-
 
 class SupportedOp(Protocol):
     """Structural contract an op must satisfy to be dual-applied.

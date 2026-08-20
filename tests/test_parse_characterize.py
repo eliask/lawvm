@@ -1,9 +1,6 @@
 """Tests for the parse-characterize golden-corpus tool (corpus-independent core)."""
 
-from __future__ import annotations
-
 from lawvm.tools.parse_characterize import CharRow, _fingerprint
-
 
 def test_fingerprint_is_order_sensitive_and_stable() -> None:
     """The fingerprint pins both the op codes and their witness rules, in order."""

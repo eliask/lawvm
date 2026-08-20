@@ -28,8 +28,6 @@ match / superset / miss / decline. Honors ``LAWVM_PARSE_TOTALITY`` via the
 
 Pure measure-only. Changes no production behavior; off the replay/apply path.
 """
-from __future__ import annotations
-
 from collections.abc import Iterator
 
 from lawvm.finland.legal_surface.family_census import (
@@ -47,7 +45,6 @@ from lawvm.finland.legal_surface.temporal_parse import (
 
 #: Family id passed to the generalized engine.
 TEMPORAL_FAMILY = "temporal_applicability"
-
 
 def _temporal_oracle_keys_for_span(text: str) -> set[str]:
     """Run the PRODUCTION temporal primitive over a span → census key set.

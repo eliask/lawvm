@@ -7,13 +7,10 @@ result, and body content summary.
 Requires captures in .cache/pipeline_gold.db.  If none are found,
 prints a clear message instructing the user to run capture_gold.py.
 """
-from __future__ import annotations
-
 import sys
 from typing import Any
 
 from lawvm.core.pipeline_capture import AmendmentCapture, CaptureStore
-
 
 def _format_ops(ops: list[dict[str, object]]) -> list[str]:
     """Format a list of op dicts as indented lines."""

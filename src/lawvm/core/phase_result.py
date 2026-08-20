@@ -53,8 +53,6 @@ Internal stage-boundary contract. This is part of the core pipeline surface,
 but not the preferred persisted/public dossier shape for downstream consumers.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass, field
 from typing import Any, cast, final
@@ -96,7 +94,6 @@ VIOLATION_ROLE: FindingRole = "violation"
 PHASE_RESULT_DETAIL_RULE_ID = "phase_result.typed_detail_mapping"
 PHASE_RESULT_STRING_FIELD_RULE_ID = "phase_result.string_field"
 PHASE_RESULT_DETAIL_ACCESS_RULE_ID = "phase_result.typed_detail_access"
-
 
 def _phase_string(
     subject: str,

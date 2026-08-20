@@ -24,8 +24,6 @@ to, bound by a closed deferral cue. This pass joins each ``sanction_frame`` to t
       NOT produce a penal-reference edge (cue-gated, not proximity);
   (h) graph invariants hold with the new edge kind (edge_kind ∈ EDGE_KINDS).
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import EDGE_KINDS
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
 from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
@@ -42,7 +40,6 @@ _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 # target actor and no trigger, so it is emitted as the demoted ``sanction_cue``
 # kind (not ``sanction_frame``); both anchor the same marker span the pass reads.
 _SANCTION_KINDS = {"sanction_frame", "sanction_cue"}
-
 
 def _xml(*paragraphs: str) -> bytes:
     body = "\n".join(f"      <p>{p}</p>" for p in paragraphs)

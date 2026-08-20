@@ -1,7 +1,5 @@
 """Tests for the read-only Python-language feature inventory (Python audit L1)."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import cast
 
@@ -10,7 +8,6 @@ from scripts.inventory_python_language_features import (
     SCHEMA_VERSION,
     run_inventory,
 )
-
 
 def _write(root: Path, relative: str, text: str) -> None:
     path = root / relative

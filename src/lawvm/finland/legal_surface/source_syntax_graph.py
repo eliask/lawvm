@@ -1,7 +1,7 @@
 """The ``SourceSyntaxGraph`` object + per-provision forest assembler — L1 of the
 Layer-2 / SourceSyntaxGraph north star.
 
-Authoritative blueprint: ``notes_internal/pro_on_fi_theory_grammar6.txt``
+Authoritative blueprint:
 (§"The real target object" / "Minimal shape" — the SyntaxNode kinds, edge kinds,
 ``parse_status``, residuals, ``SyntaxCoverage``) and ``…grammar7.txt`` (the
 annotation-witness stance: ``<ref>`` is a fallible WITNESS, never authority; the
@@ -61,8 +61,6 @@ module imports NOTHING from ``apply`` / ``replay``. The forest is surface-only a
 authorizes no replay — it is a SOURCE-syntax structure, not legal meaning and not
 an executable plan. The firewall is asserted by a test.
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -184,7 +182,6 @@ ParseStatus = Literal[
     "ambiguous",
     "unsupported",
 ]
-
 
 # ---------------------------------------------------------------------------
 # The object (grammar6 §"Minimal shape").

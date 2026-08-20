@@ -15,8 +15,6 @@ that prerequisite.
 * a node missing its selection entry → ``INCOMPLETE`` (the silent-gap drill).
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import cast
 
@@ -40,7 +38,6 @@ from lawvm.substrate.totality import (
 # --------------------------------------------------------------------------- #
 # Fixture builders.                                                           #
 # --------------------------------------------------------------------------- #
-
 
 def _address_node(struct_node_id: str, address_path: str) -> dict[str, JsonValue]:
     return {

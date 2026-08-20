@@ -4,8 +4,6 @@
 This is an iteration/matrix helper.  The canonical local gate remains
 ``scripts/ci.sh``.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +20,6 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, cast
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEST_DIR = REPO_ROOT / "tests"

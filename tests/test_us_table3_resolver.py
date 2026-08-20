@@ -7,8 +7,6 @@ ambiguity refusal) plus the Table-III-vs-href agreement/disagreement adjudicatio
 wired into :func:`resolve_nonpositive_target`.
 """
 
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 from lawvm.us_federal.import_table3 import Table3Record
 from lawvm.us_federal.nonpositive import (
@@ -32,7 +30,6 @@ from lawvm.us_federal.table3 import (
     reset_default_table3_resolver,
     section_root,
 )
-
 
 def _rec(
     act_num: str,

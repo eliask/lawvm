@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.switzerland.replay_audit import _target_projection
-
 
 def _article_35c(*, observed: bool) -> IRNode:
     repeal_marker = (

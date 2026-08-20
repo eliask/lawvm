@@ -16,8 +16,6 @@ authorizes a mutation; replay continues to consume the canonical
 verbatim as the compartment label, preserving frontend-local root vocabularies.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace as dc_replace
 
 from lawvm.core import tree_ops
@@ -37,7 +35,6 @@ STATUTE_BODY_ROOT_LABEL = "body"
 STATUTE_SUPPLEMENTS_ROOT_LABEL = "supplements"
 STATUTE_FOREST_ROOT_LABEL = "forest"
 STATUTE_FIELD_PATH_KIND = "lawvm_statute_field"
-
 
 def statute_root_step(root: str | None) -> TreePathStep:
     """Return the reserved evidence-path step for one address compartment."""

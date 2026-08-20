@@ -22,14 +22,11 @@ key corpus-scale invariants hold against the documented post-merge state
 @slow because it runs the full NZ bench on the smoke corpus (~21s after the
 _localname EAFP speedup landed 2026-06-27).
 """
-from __future__ import annotations
-
 import json
 import subprocess
 from pathlib import Path
 
 import pytest
-
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _REAL_DB = (

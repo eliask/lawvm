@@ -25,8 +25,6 @@ Determinism (AGENTS.md §0): pairing and the per-pair cross-check are pure
 functions of the archived bytes; output is content-key sorted by pair id. A pair
 that cannot be read is a typed ``unreadable`` record, never a crash.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import threading
@@ -54,7 +52,6 @@ _DEFAULT_WORKERS = 6
 
 SOURCE_STATUTE = "statute"
 SOURCE_HE = "he"
-
 
 # ---------------------------------------------------------------------------
 # Reading lane

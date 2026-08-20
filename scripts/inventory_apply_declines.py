@@ -3,7 +3,7 @@
 This script hosts the reusable scan for the *apply-decline ratchet* gate
 ("Gate 3", ``tests/test_apply_decline_ratchet.py``). It closes the silent
 legal-state / apply divergence class that three successive re-audits kept finding
-fresh tiers of (``notes_internal/EXIT_REAUDIT.md``, ``_2.md``, ``_3.md``):
+fresh tiers of:
 
     an apply-path op-handler that DECLINES an authored op (returns the unmodified
     ``state`` ReplayState — a no-op) WITHOUT first appending a typed pathology /
@@ -65,8 +65,6 @@ The committed baseline (``tests/data/apply_decline_ratchet_baseline.json``) is a
 monotone ratchet: the number of UN-witnessed declines may only fall, never rise.
 A NEW un-witnessed ``return state`` fails CI.
 """
-from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -148,7 +146,6 @@ RATCHET_BASELINE_PATH = Path("tests/data/apply_decline_ratchet_baseline.json")
 WITNESS_SINK_PARAM_NAMES: frozenset[str] = WITNESS_SINK_NAMES | frozenset(
     {"mutation_events_out"}
 )
-
 
 def _rel_posix(path: Path, repo_root: Path) -> str:
     try:
@@ -661,8 +658,7 @@ def ratchet_baseline_snapshot(repo_root: Path | None = None) -> dict[str, Any]:
             "a production ledger). The per-file count may only FALL, never rise; "
             "a fall must be committed (regenerate with `uv run python "
             "scripts/inventory_apply_declines.py --update-baseline`). See "
-            "tests/test_apply_decline_ratchet.py and "
-            "notes_internal/EXIT_REAUDIT.md. `producerless_codes` lists "
+            "tests/test_apply_decline_ratchet.py. `producerless_codes` lists "
             "registered source-pathology codes with NO production emit site "
             "(recorded debt); the list may only SHRINK."
         ),

@@ -1,7 +1,5 @@
 'Deterministic PDF *semantic-split* screen — is a page\'s text layer TRUSTWORTHY?\n\nA born-digital PDF\'s embedded text layer is the ground truth of its own reading. But a\nPDF can be a **scan+hidden-OCR sandwich**: its visible content is a page RASTER (an image\nXObject) and its "text layer" is a bank of *render-mode-invisible* text objects painted by\nan OCR pass. Extracting that text layer looks exactly like reading a born-digital doc — the\nbytes come back as plausible prose — but they are an UNVERIFIED OCR transcription of the\nraster, not the document\'s own glyphs. (Confirmed live case: FI HE 91/1998, whose page 0 is\n1 image XObject + 370 text objects ALL drawn render-mode 3 (invisible); the OCR byte\n``Karvaus`` is a misread of the raster ``Korvaus``.)\n\nThis module TYPES that split so a downstream reader never *silently trusts* the sandwich\ntext layer.\n\nDetectors, in priority order:\n\n1. **Sandwich** (implemented, the confirmed live case): a page whose visible content is an\n   image XObject AND whose text objects are drawn render-mode INVISIBLE (non-painting). The\n   text layer is an OCR pass → tag its language prior (an :func:`lm_prior`), NEVER\n   :data:`NO_PRIOR`, and route it to the vision/escalation lane rather than trusting it.\n2. ``/ActualText`` vs ``/ToUnicode`` vs painted-glyph disagreement (a typed TODO hook —\n   :data:`SemanticSplitKind.ACTUALTEXT_TOUNICODE_DISAGREE`).\n3. Multi-parser differential (pdfium vs pdfminer extracted text) (a typed TODO hook —\n   :data:`SemanticSplitKind.PARSER_DIFFERENTIAL`).\n\nThe screen returns a typed :class:`SemanticSplitFinding` (or ``None`` when the doc\'s text\nlayer is trustworthy); the caller decides what to do with a finding.\n'
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -38,7 +36,6 @@ _DOC_SANDWICH_PAGE_FRACTION = 0.5
 #: Cap on pages screened for the doc-level decision. A scan-sandwich is uniform, so a bounded
 #: sample is decisive; this bounds the cost on giant (1000+ page) born-digital documents.
 _MAX_SCREEN_PAGES = 60
-
 
 class SemanticSplitKind(StrEnum):
     """The CLOSED vocabulary of PDF semantic-split findings (why a text layer is untrusted).

@@ -1,7 +1,5 @@
 """Post-apply evidence projection for ``process_muutoslaki``."""
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass
 
@@ -9,7 +7,6 @@ from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.mutation_boundary import tree_path_to_diagnostic_string
 from lawvm.core.provenance import MigrationEvent
 from lawvm.finland.migration_ledger import MigrationLedger
-
 
 @dataclass(slots=True)
 class ProcessApplyProjectionContext:

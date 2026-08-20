@@ -7,8 +7,6 @@ artifacts (publication DB). The evidence pipeline must not:
 - lose blame/support chains
 - mislabel editorial drift as replay bugs
 """
-from __future__ import annotations
-
 import os
 import sqlite3
 import subprocess
@@ -18,7 +16,6 @@ import pytest
 
 _CORPUS_AVAILABLE = os.path.exists("data/finlex.farchive")
 pytestmark = pytest.mark.skipif(not _CORPUS_AVAILABLE, reason="corpus data not available")
-
 
 def _build_publication_db_for_statute(sid: str) -> str:
     """Build a publication DB for a single statute and return the DB path."""

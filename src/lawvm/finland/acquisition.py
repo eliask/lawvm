@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
@@ -38,7 +36,6 @@ _OPERATIVE_BODY_TAGS = {
     "blocklist",
     "item",
 }
-
 
 @dataclass(frozen=True)
 class OperativeLaneCandidate:

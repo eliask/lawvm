@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 import pytest
@@ -18,7 +16,6 @@ from lawvm.finland.future_repeal_prescan import (
     _repeal_target_ref_from_selector,
 )
 from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
-
 
 def test_future_repeal_prescan_carriers_are_keyword_only_and_slotted() -> None:
     instances = (

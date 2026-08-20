@@ -19,8 +19,6 @@ Hermetic: the page-text lookup is monkeypatched (no farchive), and the pdfium ba
 unavailable on a dummy PDF (honest ``full_page_with_hint`` fallback), so page-index selection is the
 discriminator. No poppler / no rendering.
 """
-from __future__ import annotations
-
 import dataclasses
 from pathlib import Path
 
@@ -39,7 +37,6 @@ _SOURCE_PAYLOAD = f"{_SOURCE_TOKEN} enacted in the source reading."
 _CANDIDATE_PAYLOAD = f"{_CANDIDATE_TOKEN} asserted by the comparison."
 
 _DUMMY_PDF = b"%PDF-1.4 dummy-not-really-parsed"
-
 
 def _unit(*, source_payload: str | None, candidate_payload: str | None) -> UnitRecord:
     """A matched ReferenceExact unit whose SOURCE reading and CANDIDATE output are set separately."""

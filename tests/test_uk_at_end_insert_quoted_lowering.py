@@ -14,8 +14,6 @@ residue rather than being appended to the wrong node.
 Rule ID : uk_effect_metadata_carried_at_end_insert_quoted_text_patch
 Append sentinel : TEXT_FROM__TO_END (maps to a true APPEND text patch)
 """
-from __future__ import annotations
-
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.effect_text_fragment_lowering import (
@@ -25,7 +23,6 @@ from lawvm.uk_legislation.effect_text_fragment_lowering import (
 from lawvm.uk_legislation.text_rewrite_fragments import (
     UK_METADATA_CARRIED_AT_END_INSERT_QUOTED_RULE_ID,
 )
-
 
 def _effect(effect_type: str = "words inserted") -> UKEffectRecord:
     return UKEffectRecord(

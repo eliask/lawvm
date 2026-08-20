@@ -22,10 +22,7 @@ Coverage map to brief §Verification regime:
 - Non-amendment HE: test_non_amendment_he_not_applicable
 - Partial-parse HE: test_partial_parse_he
 """
-from __future__ import annotations
-
 from datetime import date
-
 
 from lawvm.finland.he_branch_parser import (
     BranchParseRecovery,

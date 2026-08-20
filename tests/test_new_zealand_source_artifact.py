@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import dataclasses
 from typing import cast
 
@@ -14,7 +12,6 @@ from lawvm.new_zealand.source_artifact import (
 from lawvm.new_zealand.corpus_cache import corpus_run_cache
 from lawvm.new_zealand.source_tree import _parse_nz_source_document_uncached, parse_nz_source_document
 from lawvm.substrate.canonical_json import canonical_json_bytes
-
 
 _XML = b"""\
 <act id="ACT1" date.as.at="2026-04-05" date.assent="1957-10-24">

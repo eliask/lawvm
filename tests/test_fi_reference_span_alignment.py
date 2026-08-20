@@ -19,8 +19,6 @@ Two invariants per emitted mention that carries a ``source_span``:
 The sweep is deterministic (seeded sample) and opt-in: it skips cleanly when the
 Finlex corpus is not available in the environment.
 """
-from __future__ import annotations
-
 import random
 
 import pytest
@@ -32,7 +30,6 @@ from lawvm.finland.references.ref_mention_extractor import (
 #: Bounded, deterministic sample size — large enough to surface a ~1% class,
 #: small enough for CI.
 _SWEEP_N = 400
-
 
 def _corpus_or_skip():
     try:

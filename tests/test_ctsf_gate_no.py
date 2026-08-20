@@ -20,8 +20,6 @@ Farchive; they SKIP cleanly when it is absent. The unit surface (diff logic over
 committed baseline, round-trip) is corpus-free.
 """
 
-from __future__ import annotations
-
 import json
 
 import pytest
@@ -45,7 +43,6 @@ from lawvm.tools.no_anchor_manifest import (
     score_no_real_corpus,
     write_no_baseline,
 )
-
 
 def test_no_section_projection_failure_is_typed(monkeypatch: pytest.MonkeyPatch) -> None:
     """A malformed section cannot silently become an empty comparison string."""

@@ -1,9 +1,6 @@
-from __future__ import annotations
-
 import json
 
 from scripts import uk_completion_audit as audit
-
 
 def _write_broad_report(tmp_path, summary=None, **overrides):
     path = tmp_path / "uk_broad.report.json"

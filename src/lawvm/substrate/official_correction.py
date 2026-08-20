@@ -7,8 +7,6 @@ owners for one proposition-specific assessment; it does not copy the event
 into a second mutation rail and it never grants replay authority.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import ClassVar
@@ -25,7 +23,6 @@ from lawvm.substrate.source_history import (
     assess_source_correction,
     check_unit_delta_account,
 )
-
 
 _HASH_PREFIX = "sha256:"
 _HASH_LENGTH = len(_HASH_PREFIX) + 64

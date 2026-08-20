@@ -11,8 +11,6 @@ Usage:
     uv run python scripts/audit_warnings.py --corpus .tmp/my_corpus.txt
 """
 
-from __future__ import annotations
-
 import argparse
 import csv
 import sys
@@ -24,7 +22,6 @@ sys.path.insert(0, str(LAWVM_DIR / "src"))
 
 DEFAULT_CORPUS = LAWVM_DIR / ".tmp" / "diff_triage_corpus.txt"
 DEFAULT_OUTPUT = LAWVM_DIR / ".tmp" / "warning_audit.csv"
-
 
 def _load_corpus(path: Path) -> list[str]:
     from lawvm.tools.corpus_io import load_statute_ids, resolve_line_list_source

@@ -1,6 +1,4 @@
 """Tests for the observation-only FI pipeline gold batch account."""
-from __future__ import annotations
-
 import io
 import json
 from pathlib import Path
@@ -18,7 +16,6 @@ from lawvm.finland.citation_routing import _johtolause_references_parent
 from lawvm.finland.johtolause import extract_legal_ops
 from lawvm.finland.kumotaan import _extract_kumotaan_section_refs
 from lawvm.finland.metadata import get_johtolause
-
 
 def _store(path: Path, *captures: AmendmentCapture) -> None:
     store = CaptureStore(str(path))

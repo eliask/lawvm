@@ -1,6 +1,4 @@
 """Affected-target parsing for UK effects metadata."""
-from __future__ import annotations
-
 from functools import lru_cache
 import re
 
@@ -29,7 +27,6 @@ from lawvm.uk_legislation.heading_facets import (
     _is_schedule_note_ref,
 )
 from lawvm.uk_legislation.provision_extractor import _parse_ref
-
 
 _SUBORDINATE_TARGET_PREFIX_RE = re.compile(
     r"^(?:para(?:graph)?|sub-?paragraph|item|point)\b",

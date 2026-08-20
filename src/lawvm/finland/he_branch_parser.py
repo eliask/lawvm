@@ -62,8 +62,6 @@ AGENTS.md compliance
 Phase: Parse (§6 phase 3) + Emit evidence (§6 phase 11).
 """
 
-from __future__ import annotations
-
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
@@ -76,7 +74,6 @@ from lawvm.contracts import WireValue
 from lawvm.finland.fi_dates import parse_fi_day_month_year
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
-
 
 # ---------------------------------------------------------------------------
 # AKN namespace constants (shared with he_acquisition.py)

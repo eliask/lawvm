@@ -58,8 +58,6 @@ enters any semantic object's hash. Its only hash is :attr:`MustTraceLedger.
 ledger_root` (a ``MapRoot`` over ``{must_id: clause_body_hash}``).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 
@@ -120,7 +118,6 @@ MAPPING_KINDS: frozenset[str] = frozenset(
 ENFORCED_MAPPING_KINDS: frozenset[str] = frozenset(
     {"invariant_id", "checker_step", "writer_refusal", "declared_non_guarantee"}
 )
-
 
 class MustTraceError(ValueError):
     """A MUST-trace object violates a v0 schema invariant."""

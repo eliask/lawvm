@@ -5,8 +5,6 @@ confusability misread -> flagged; a pure prose difference -> NOT flagged) plus
 the citation year-canonicalisation, kind selection, determinism, and the driver's
 seed-injector / rendering surfaces.
 """
-from __future__ import annotations
-
 import pytest
 
 from lawvm.ingest.parallel_text_witness import (
@@ -23,7 +21,6 @@ from lawvm.ingest.parallel_text_witness import (
     extract_invariant_tokens,
     witness_pair,
 )
-
 
 # ---------------------------------------------------------------------------
 # Contract case 1 — matching invariants (with different prose) -> clean

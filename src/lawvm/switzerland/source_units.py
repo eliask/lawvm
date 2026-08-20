@@ -1,7 +1,5 @@
 """Typed lookup/index layer over the immutable Swiss source document."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -10,7 +8,6 @@ from typing import Generic, TypeVar
 
 from lawvm.core.ir import LegalAddress
 from lawvm.switzerland.source_tree import CHSourceDocument, CHSourceUnit, CHSourceUnitKind, _core_kind
-
 
 class CHLookupStatus(StrEnum):
     ZERO = "zero"

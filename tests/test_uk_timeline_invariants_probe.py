@@ -25,8 +25,6 @@ require constructing a specific Timelines invariant violation shape —
 deferred to a dedicated regression fixture when a real corpus witness
 surfaces.
 """
-from __future__ import annotations
-
 import inspect
 from pathlib import Path
 
@@ -57,7 +55,6 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 _FINDING_KIND = UK_TIMELINE_INVARIANTS_KIND
 _PROBE_ENV_FLAG = "LAWVM_UK_TIMELINE_INVARIANTS_PROBE"
-
 
 def _base_statute(statute_id: str = "ukpga/test/1") -> IRStatute:
     return IRStatute(

@@ -22,14 +22,11 @@ do NOT flag.
 
 For §1 with no heading match: do NOT flag, no observation.
 """
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.ir_helpers import irnode_to_text
-
 
 # ---------------------------------------------------------------------------
 # Module-scope constants (AGENTS.md §1.11 — compile patterns at module scope)

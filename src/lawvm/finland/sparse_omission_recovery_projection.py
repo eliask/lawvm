@@ -1,7 +1,5 @@
 """Proof gate for one FI sparse-omission subsection recovery."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.ir import IRNode
@@ -15,7 +13,6 @@ from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
 from lawvm.finland.apply_subsection_ops import parse_sparse_omission_source_row
 from lawvm.finland.helpers import _is_omission_ir
 from lawvm.finland.ops import ResolvedOp
-
 
 _SPARSE_MERGE_RULE = (
     RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE

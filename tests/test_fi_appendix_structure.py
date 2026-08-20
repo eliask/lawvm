@@ -6,8 +6,6 @@ data — no docling, no PDF, no farchive, no network. The heavy docling/pypdfium
 seam (``structure_statute_pdf``) is NOT driven here (it needs the extra + a real
 PDF); it is measured by the tool's live report, not in CI.
 """
-from __future__ import annotations
-
 from typing import cast
 
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
@@ -70,7 +68,6 @@ from lawvm.tools.fi_appendix_structure import (
     verify_text_blocks_vision,
     vision_read_cache_key,
 )
-
 
 def _grid_table(cells: list[StructuredCell]) -> StructuredTable:
     return StructuredTable(

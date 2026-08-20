@@ -19,8 +19,6 @@ These tests pin:
   * the effect-graph wire emits ``root`` ONLY when set;
   * ``__post_init__`` rejects a blank (empty-string) root.
 """
-from __future__ import annotations
-
 from typing import cast
 
 import pytest
@@ -33,7 +31,6 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
-
 
 def test_body_address_is_byte_identical_to_pre_compartment() -> None:
     """A ``root=None`` address equals + hashes + renders exactly as before."""

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +10,6 @@ from lawvm.tools.step_attribution import (
     _save_corpus_csv,
     _section_keys_from_recovery_findings,
 )
-
 
 def test_section_keys_from_recovery_findings_uses_section_scoped_detail() -> None:
     findings = [

@@ -46,14 +46,11 @@ owned by the guard-liveness drill suite and injected; only the
 ``RECORDED_DEAD`` owned-deadness registry and the partition logic live here.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
-
 
 GuardLivenessState = Literal["live_drill", "recorded_dead", "no_drill_yet"]
 

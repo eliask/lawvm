@@ -13,12 +13,9 @@ when an intermediate sibling is genuinely absent (e.g. ``98C`` inserted while
 ``98B`` was never created). This is the behaviour that keeps transitively
 suffix-numbered inserts from depending on sibling-arrival order.
 """
-from __future__ import annotations
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
-
 
 def _base_98_99() -> IRStatute:
     return IRStatute(

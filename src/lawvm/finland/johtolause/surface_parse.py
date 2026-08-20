@@ -11,8 +11,6 @@ The backward-compatibility path to ParsedOp lives in api.py (parse_to_ops).
 New callers should use api.parse_clause() instead.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import Any, TypeVar, cast
 from collections.abc import Callable
@@ -43,7 +41,6 @@ from lawvm.finland.johtolause.surface_model import (
     VerbKind,
 )
 from lawvm.finland.source_verb import SourceVerb
-
 
 # ---------------------------------------------------------------------------
 # Sentinel span categories — imported from sentinels.py (single source of truth).

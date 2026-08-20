@@ -19,8 +19,6 @@ milliseconds. They assert the load-bearing invariants:
 * the genesis is one ``observed_codification_snapshot`` event with no transitions.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import Any
@@ -46,7 +44,6 @@ from lawvm.substrate.locus import (
     load_snapshot_pack_for_check,
 )
 from lawvm.substrate.totality import TotalityVerdict
-
 
 # --------------------------------------------------------------------------- #
 # Address induction                                                            #

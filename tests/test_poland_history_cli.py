@@ -1,8 +1,5 @@
-from __future__ import annotations
-
 import importlib.util
 from pathlib import Path
-
 
 _SCRIPT = Path(__file__).parents[1] / "scripts" / "execute_poland_history_closure.py"
 _SPEC = importlib.util.spec_from_file_location("execute_poland_history_closure", _SCRIPT)

@@ -7,8 +7,6 @@ to the matched surface, statuses are in the closed NODE_STATUSES vocabulary, and
 the authority firewall holds. Also asserts the existing families
 (reference/definition/temporal/actor) still build.
 """
-from __future__ import annotations
-
 from lawvm.core.legal_surface_graph import NODE_KINDS, NODE_STATUSES
 from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
 
@@ -44,7 +42,6 @@ _XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   </act>
 </akomaNtoso>
 """.encode("utf-8")
-
 
 def _build():
     return build_legal_surface_graph(_XML, "123/2020", surface_time="2026-01-01")

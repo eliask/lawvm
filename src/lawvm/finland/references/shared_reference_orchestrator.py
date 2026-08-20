@@ -27,8 +27,6 @@ coordinate system.
 
 Surface-only: no apply / replay / bench import. Pure text → mentions.
 """
-from __future__ import annotations
-
 import re
 from datetime import date
 from collections.abc import Callable
@@ -55,7 +53,6 @@ from lawvm.finland.legal_surface.sentence_parse import (
 #: the canonical lane key (the forest-owned subset key the differential filters
 #: the lens to; see ``reference_projection.FOREST_OWNED_PHRASE_LEMMA``).
 CITATION_CONSTRUCTION_PHRASE_LEMMA = "citation_construction"
-
 
 # Single-token statute-name head immediately before the ``(id)`` paren — the
 # fallback when the by-name NP recognizer finds no clean head abutting the paren.

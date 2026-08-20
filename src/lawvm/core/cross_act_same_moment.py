@@ -120,8 +120,6 @@ When a frontend grows a validated precedence-rule registry, the carrier,
 validator, and explicit admission consumer are the proof boundary (mirrors
 UK's ``same_moment_precedence_claim`` module).
 """
-from __future__ import annotations
-
 from collections.abc import Iterable, Sequence as AbcSequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, TypeVar
@@ -231,7 +229,6 @@ _PREFIX_RE = compile_classifier_regex(
     r"^[a-z][a-z0-9_]*$",
     classifier_id="core.cross_act_same_moment.finder_prefix",
 )
-
 
 def same_moment_conflict_finding_kind(finder_kind_prefix: str) -> str:
     """Return the frontend-stamped same-moment conflict finding kind."""

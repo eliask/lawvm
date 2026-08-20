@@ -1,7 +1,5 @@
 """Edge-qualified Japan census tests."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 from pathlib import Path
@@ -22,7 +20,6 @@ from lawvm.japan.source_bundle import (
     JPSourceCorrectionReceipt,
     JPSourceManifestation,
 )
-
 
 class Archive:
     def __init__(self, items: dict[str, bytes]) -> None:

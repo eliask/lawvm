@@ -20,8 +20,6 @@ and are skipped by the executor.
 Types are Finland-specific and live in the finland frontend, not in core.
 """
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
@@ -55,7 +53,6 @@ FI_RESTRUCTURE_RELABEL_STRUCTURAL_LABEL_ALIAS_LOOKUP_RULE_ID = (
 _COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID = (
     "fi.coordinated_same_label_section_move"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class _RestructureTargetView:

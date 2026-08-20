@@ -1,7 +1,5 @@
 """Typed resolution for one Finland amendment-processing call."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 from collections.abc import Iterable
@@ -102,7 +100,6 @@ if TYPE_CHECKING:
         FinlandSelectedFamilyCutoverAssessment,
     )
 
-
 @dataclass(frozen=True, slots=True)
 class ResolvedProcessAmendmentCall:
     """Fully resolved ``process_muutoslaki`` call boundary."""
@@ -136,7 +133,7 @@ class ResolvedProcessAmendmentCall:
     restructure_plans_out: list[StructuralTransformPlan] | None
     processed_amendment_titles: dict[str, str] | None
     selection_metadata: SourceMetadataSeed | None
-    expression_source_pair: "FinlandExpressionSourcePair" | None
+    expression_source_pair: FinlandExpressionSourcePair | None
     expression_source_gap: FinlandExpressionSourceGap | None
     amendment_edge_kind: str
     # Private WAIST #6 carrier: the per-amendment canonical-op StageResult
@@ -151,12 +148,12 @@ class ResolvedProcessAmendmentCall:
     pilot_occurrence_scopes_out: list["FiPilotOccurrenceResult"] | None
     pilot_target_cue_accounts_out: list["FiPilotCueAccountResult"] | None
     pilot_candidate_accounts_out: list["FiPilotCandidateAccountResult"] | None
-    pilot_label_trust_policy: "FiPilotLabelTrustPolicy" | None
-    pilot_closed_label_attestation: "FiPilotClosedLabelAttestation" | None
-    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy" | None
-    pilot_transition_context: "TransitionContextDescriptorV2" | None
-    pilot_transition_selection: "TransitionSelectionCoordinates" | None
-    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner" | None
+    pilot_label_trust_policy: "FiPilotLabelTrustPolicy | None"
+    pilot_closed_label_attestation: "FiPilotClosedLabelAttestation | None"
+    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy | None"
+    pilot_transition_context: "TransitionContextDescriptorV2 | None"
+    pilot_transition_selection: "TransitionSelectionCoordinates | None"
+    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner | None"
     pilot_closed_label_accounts_out: list["FiPilotClosedLabelAccountResult"] | None
     pilot_label_attestation_verifications_out: list["FiPilotLabelAttestationVerificationResult"] | None
     pilot_candidate_population_qualifications_out: list["FiPilotCandidatePopulationQualificationResult"] | None
@@ -172,8 +169,8 @@ class ResolvedProcessAmendmentCall:
     promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None
     fi_creation_observations_out: list["FiCreationApplyObservation"] | None
     fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None
-    source_formula_occurrence_request: "FinlandSourceFormulaOccurrenceRequest" | None = None
-    source_formula_occurrence_sink: "_FinlandSourceFormulaOccurrenceSink" | None = None
+    source_formula_occurrence_request: FinlandSourceFormulaOccurrenceRequest | None = None
+    source_formula_occurrence_sink: _FinlandSourceFormulaOccurrenceSink | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
     member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None
     member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None

@@ -30,8 +30,6 @@ provenance/diversity metadata, analogous to UK's ``type,year,n_effects`` and
 EE's ``n_amendments,schema``.
 """
 
-from __future__ import annotations
-
 import csv
 from dataclasses import dataclass
 from pathlib import Path
@@ -80,7 +78,6 @@ SMOKE_PINNED_WORK_IDS = (
 # text-substitution canary pins are additive: the prior diversity picks are
 # preserved rather than evicted.
 DEFAULT_SMOKE_SIZE = 33
-
 
 class NZBenchCorpusError(RuntimeError):
     """Raised when corpus generation cannot proceed deterministically."""

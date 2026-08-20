@@ -44,8 +44,6 @@ Design discipline (AGENTS.md §1.11, §1.13):
   - Substring guard before regex scan.
   - Single-pass recognizer for citation pattern family (§1.13).
 """
-from __future__ import annotations
-
 import functools
 import hashlib
 import re
@@ -56,7 +54,6 @@ from lawvm.core.manual_claims.kind_registry import (
     ValidationResult,
     register_claim_kind,
 )
-
 
 @runtime_checkable
 class _InlineStatuteResolutionClaim(Protocol):

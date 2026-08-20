@@ -1,7 +1,5 @@
 """Owner-frontier qualification for FI and UK replay products."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -24,7 +22,6 @@ from lawvm.uk_legislation.cnf_replay_dossier import (
     replay_state_to_cnf_owner_frontier,
 )
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
-
 
 def _body() -> IRNode:
     return IRNode(

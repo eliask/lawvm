@@ -5,15 +5,12 @@ head must analyze back to (at least) that head.  Inversion and generation agree
 because generation is deterministic and the lemma set is closed.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.morphology.api import MorphNumber
 from lawvm.finland.morphology.generate import generate_forms
 from lawvm.finland.morphology.heads import _HEADS, head_entry, is_known_head
 from lawvm.finland.morphology.lemma_index import LemmaIndex, build_lemma_index
-
 
 def test_roundtrip_soundness_over_full_known_head_inventory() -> None:
     """Every generated form of every known head analyzes back to that head.

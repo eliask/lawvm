@@ -17,8 +17,6 @@ The default-run tests exercise (no archive / no network):
 An opt-in corpus-backed end-to-end (gated by ``LAWVM_SPEC_LEDGER_NO_E2E=1``,
 mirroring the EE/UK e2e stance) verifies a real base act yields a non-empty ledger.
 """
-from __future__ import annotations
-
 import os
 import types
 
@@ -32,7 +30,6 @@ from lawvm.norway.spec_ledger_adapter import (
     no_ledger_inputs,
 )
 from lawvm.tools.spec_ledger import run_ledger
-
 
 # --------------------------------------------------------------------------
 # Disposition map

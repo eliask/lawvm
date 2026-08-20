@@ -13,12 +13,9 @@ Either protection alone catches the production hang; both are kept because
 the costs are negligible and they cover different adversarial shapes.
 """
 
-from __future__ import annotations
-
 import time
 
 from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
-
 
 _PERF_BUDGET_S = 0.1  # 100 ms is the agreed adversarial budget for classifiers.
 

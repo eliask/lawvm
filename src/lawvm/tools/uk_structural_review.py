@@ -22,8 +22,6 @@ Data pipeline mirrors ``lawvm uk-misses`` and ``lawvm uk-replay``:
   6. Normalize both EID sets with normalize_uk_replay_compare_eids
   7. Classify per EID; render grouped by bucket
 """
-from __future__ import annotations
-
 import re
 import hashlib
 from dataclasses import dataclass, field, replace as dc_replace
@@ -101,7 +99,6 @@ _ISO_DATE_RE = compile_classifier_regex(
     r"\A\d{4}-\d{2}-\d{2}\Z",
     classifier_id="uk.structural_review.iso_date",
 )
-
 
 def _normalize_text(text: str) -> str:
     """Normalize text for apples-to-apples comparison with oracle text_map."""

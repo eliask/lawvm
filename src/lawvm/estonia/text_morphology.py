@@ -3,8 +3,6 @@
 This module holds sentence-level text helpers extracted from the larger Estonia
 frontend so Phase 4 file decomposition can start without changing behavior.
 """
-from __future__ import annotations
-
 from functools import lru_cache
 from itertools import pairwise
 import re
@@ -23,7 +21,6 @@ _EE_ARUANDED_HEADING_AGREEMENT_RULE = "ee_case_inflected_aruanded_heading_agreem
 _EE_RIIKLIK_REGISTER_INFOSUSTEEM_FORMS_RULE = (
     "ee_case_inflected_riiklik_register_infosusteem_forms"
 )
-
 
 def case_inflected_phrase_source_family(old_text: str | None, new_text: str | None) -> str:
     """Return the owned morphology family for a case-inflected source rewrite."""

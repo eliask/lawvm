@@ -38,8 +38,6 @@ the Cellar lane is reachable, the full per-article ledger is produced.
 
 Run:  uv run python -m lawvm.tools.spec_ledger -j eu 32001R0044 [more celexes ...]
 """
-from __future__ import annotations
-
 from collections import defaultdict
 from typing import Any
 from collections.abc import Iterator, Mapping
@@ -87,7 +85,6 @@ _EU_CLASS_DISPOSITION: dict[str, WitnessDisposition] = {
     "manual_frontier": "missing_source",
     "oracle_suspect": "oracle_suspect",
 }
-
 
 def _load_eu_rule_specs() -> dict[str, str]:
     """Believed-spec catalog authored by a sibling agent; {} if absent.

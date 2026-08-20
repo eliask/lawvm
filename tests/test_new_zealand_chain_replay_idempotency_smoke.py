@@ -24,8 +24,6 @@ archived oracle of their respective works. The contract is HONEST.
 33-work smoke set (~5-7 min on the dev clone). Pure measurement; never
 mutates the archive.
 """
-from __future__ import annotations
-
 import csv
 import json
 import os
@@ -42,7 +40,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DATA_ROOT = Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or _REPO_ROOT)
 _REAL_DB = _DATA_ROOT / "data" / "nz_legislation.farchive"
 _SMOKE_CORPUS = _DATA_ROOT / "data" / "nz" / "bench_corpus_smoke.csv"
-
 
 @pytest.mark.skipif(not _REAL_DB.exists(), reason="archived NZ farchive not present")
 @pytest.mark.skipif(not _SMOKE_CORPUS.exists(), reason="NZ smoke corpus CSV not present")

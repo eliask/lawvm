@@ -26,8 +26,6 @@ parser-only units were dropped, so a non-zero value is visible rather than a hid
 units are EXCLUDED, not sampled. The 156 independent count includes 9 body-less repeal ops that
 never enter the 578 payload census.)
 """
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -62,7 +60,6 @@ FI_HE_CONTENT_STRATUM = AuditStratum(
 #: The conventional confidence_level LEVEL (matches the existing ``clopper_pearson_upper`` default
 #: alpha=0.05). It is a report knob, not a gate; the publication confidence_level is the owner's call.
 _DEFAULT_CONFIDENCE = 0.95
-
 
 def _claim_id(unit: AcceptedPayloadUnit) -> str:
     """A stable CONTENT-ADDRESSED id for an accepted FI HE op.

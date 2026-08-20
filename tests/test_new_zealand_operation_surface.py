@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any, cast
 
 from lawvm.core.evidence_contracts import (
@@ -11,7 +9,6 @@ from lawvm.new_zealand.operation_surface import write_evidence_jsonl
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.tools.report_query import load_report_query_records
 from lawvm.tools.cli import _build_parser
-
 
 def test_classify_operation_family_normalizes_known_and_unclassified_values() -> None:
     assert classify_operation_family(" editorial changes ") == "editorial change"

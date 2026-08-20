@@ -13,8 +13,6 @@ function (``_heading_placement_after_uusi`` / ``_trailing_heading_placement_arm`
 constructs.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.finland.johtolause import surface_parse
@@ -39,7 +37,6 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceValiotsikkoRef,
     SurfaceWitness,
 )
-
 
 def _filtered(text: str):
     raw = tokenize(text)

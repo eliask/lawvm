@@ -15,8 +15,6 @@ When multiple competing claims target the same projection slot:
 
 Design: fail loud on missing or malformed file (AGENTS.md §1.10: no broad try/except).
 """
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +22,6 @@ from typing import cast
 from collections.abc import Sequence
 
 import yaml  # operator-authored config boundary
-
 
 # ---------------------------------------------------------------------------
 # Typed registry model

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import Any, cast
 
@@ -17,7 +15,6 @@ from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
-
 
 def _branch_source(branch_id: str) -> OperationSource:
     return OperationSource(

@@ -9,14 +9,11 @@ the empirical case FOR breaking the common mode (the P3.2b "normalise at compari
 time" refactor). Baseline the nonzero count LOUDLY (record which generators + an example) rather
 than relaxing the mutation set.
 """
-from __future__ import annotations
-
 from lawvm.tools.fi_he_equivalence_masking import (
     EquivalenceMaskingReport,
     measure_he_equivalence_masking,
 )
 from lawvm.tools.fi_he_ir_compare import HE_OP_EQUIVALENCE_SPEC
-
 
 def _report() -> EquivalenceMaskingReport:
     # ``measure`` raises BaseNotExactError (fail-loud) if the synthetic base pair is not exact, so

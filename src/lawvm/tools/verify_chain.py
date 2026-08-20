@@ -15,8 +15,6 @@ Usage:
     lawvm verify-chain 2020/369 2018/1121
     lawvm verify-chain 2020/369 --output /tmp/mydir/
 """
-from __future__ import annotations
-
 import contextlib
 import importlib.util
 import json
@@ -56,7 +54,6 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
 class _HTMLSectionExtractorModule(Protocol):
     def extract_sections_from_html(self, html: bytes) -> list[str]: ...
-
 
 def _load_html_section_extractor() -> _HTMLSectionExtractorModule | None:
     extractor_path = _SCRIPTS_DIR / "html_section_extractor.py"
@@ -176,7 +173,7 @@ def _extract_sections_from_ir(ir: "IRNode") -> dict[str, str]:
     """Extract {canonical_eid -> text} from an IRNode tree."""
     from lawvm.core.ir_helpers import irnode_to_text
     result: dict[str, str] = {}
-    def _walk(node: IRNode):
+    def _walk(node: "IRNode"):
         if node.kind == IRNodeKind.SECTION and node.label:
             eid = node.attrs.get('eId', '') or f"sec_{node.label}"
             canonical = _strip_version_suffix(eid)

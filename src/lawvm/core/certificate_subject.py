@@ -23,8 +23,6 @@ Design rules implemented here (see notes/CERTIFICATE_EXPRESSION_SUBJECT_DESIGN_V
     multilingual state root.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core.expression_account import (
@@ -39,7 +37,6 @@ CERTIFICATE_SCHEMA_V1 = "lawvm.certificate.v1"
 
 #: Parallel-claim composition envelope (design target, QA3 §9 A7).
 PARALLEL_CLAIM_SCHEMA = "lawvm.parallel_claim.v0"
-
 
 @dataclass(frozen=True, slots=True)
 class CertificateSubjectExpression:

@@ -1,7 +1,5 @@
 """Parity and ambiguity witnesses for the indexed IR snapshot shadow."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 import pytest
@@ -10,7 +8,6 @@ from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SiblingFacts
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import resolve
-
 
 def _tree_with_duplicates() -> IRNode:
     return IRNode(

@@ -40,8 +40,6 @@ This guard pins the disposition two ways:
   means the deleted residue lane was re-introduced.
 """
 
-from __future__ import annotations
-
 import os
 import warnings
 from pathlib import Path
@@ -55,7 +53,6 @@ from lawvm.finland.references.ref_mention_extractor import (
 )
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
-
 
 def _akn_body(p_text: str) -> bytes:
     return (

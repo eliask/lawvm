@@ -35,8 +35,6 @@ not legal-state matter. They go to the reserved ``overlay/`` layer as
 firewall, design §22.3 — they MUST NOT enter any legal-state / selection root).
 """
 
-from __future__ import annotations
-
 import datetime as _dt
 import json
 import re
@@ -174,7 +172,6 @@ _DOT_ITEM = re.compile(r"^([0-9]+|[A-Za-z])\.\s")
 # dotted number deeper than this many segments reuses ``level_<n>`` so deep
 # numbering (San Jose ``N.N.N.N.N``) is still owned, never dropped.
 _SEGMENT_KINDS: tuple[str, ...] = ("title", "chapter", "section", "subsection", "paragraph")
-
 
 def _segment_kind(depth: int) -> str:
     """The structural kind of the ``depth``-th dotted segment (0-based)."""

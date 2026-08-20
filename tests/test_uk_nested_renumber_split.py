@@ -1,7 +1,5 @@
 """Typed UK nested-renumber/sentence-split regressions."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.effects import UKEffectRecord, load_effects_for_statut
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
 from lawvm.uk_legislation.uk_grafter import _LEG_NS, parse_uk_statute_ir_bytes
-
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 

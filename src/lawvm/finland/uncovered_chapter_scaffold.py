@@ -1,6 +1,4 @@
 """Chapter-scaffold recovery operations for Finnish uncovered-body replay."""
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from lawvm.core import tree_ops as _tops
@@ -14,7 +12,6 @@ FI_RECOVERY_UNCOVERED_CHAPTER_SCAFFOLD_RULE_ID = "fi.recovery.uncovered_chapter_
 FI_RECOVERY_UNCOVERED_CHAPTER_MIGRATED_SECTION_SNAPSHOT_RULE_ID = (
     "fi.recovery.uncovered_chapter_migrated_section_snapshot"
 )
-
 
 @dataclass(frozen=True, slots=True)
 class UncoveredChapterScaffoldDraft:

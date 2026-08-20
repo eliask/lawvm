@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 from lawvm.new_zealand.source_tree import parse_nz_source_document
@@ -11,7 +9,6 @@ from lawvm.new_zealand.version_diff import (
     previous_archived_xml_version_for_work,
 )
 from lawvm.tools.cli import _build_parser
-
 
 class _FakeArchive:
     def __init__(self, rows: dict[str, bytes]) -> None:

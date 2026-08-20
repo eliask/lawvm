@@ -5,12 +5,10 @@ Finland's historical `P/L/O/A` target vocabulary. Shared core should not own
 it.
 """
 
-from __future__ import annotations
 from typing import override
 
 from enum import Enum
 from typing import Any
-
 
 class _StringComparableMixin:
     """Local compatibility mixin for Finland's legacy target-kind compatibility shell."""

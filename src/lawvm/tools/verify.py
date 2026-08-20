@@ -22,8 +22,6 @@ Usage:
     lawvm verify <statute_id> --stage apply           # check after every amendment
     lawvm verify <statute_id> --stage observations    # check PhaseResult signals
 """
-from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -63,7 +61,6 @@ from lawvm.core.compile_views import (
 )
 
 _EFFECT_INTENT_TYPES = (Commencement, Expiry, Suspension, Applicability, Revival)
-
 
 # ---------------------------------------------------------------------------
 # Issue type

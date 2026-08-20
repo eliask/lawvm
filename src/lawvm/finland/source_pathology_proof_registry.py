@@ -1,7 +1,5 @@
 """Static catalog of Finland source-pathology proof projection metadata."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -17,7 +15,6 @@ _DEFAULT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "delete_or_overwrite_live_structure_to_match_oracle",
 )
 _DEFAULT_SAFE_DEFAULT = "preserve_uncertainty_and_do_not_promote_pathology_to_replay_authority"
-
 
 @dataclass(frozen=True, slots=True)
 class FinlandSourcePathologyProofRule:

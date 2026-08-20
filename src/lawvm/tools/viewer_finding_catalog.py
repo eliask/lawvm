@@ -7,8 +7,6 @@ artifacts.  The catalog is evidence/explanation only — it grants no replay or
 publication authority.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TypedDict
@@ -19,7 +17,6 @@ CATALOG_SCHEMA = "lawvm.viewer.finding_catalog.v1"
 DEFAULT_CATALOG_JS_PATH = (
     Path(__file__).resolve().parents[3] / "viewer" / "finding-catalog.js"
 )
-
 
 class ViewerFindingCatalogEntry(TypedDict):
     description: str

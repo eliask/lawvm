@@ -3,8 +3,6 @@
 Pure functions and constants used by evidence.py and bisect_support.py.
 Extracted to avoid circular imports.
 """
-from __future__ import annotations
-
 import contextlib
 import io
 import re
@@ -55,7 +53,6 @@ __all__ = [
     "_section_label_from_key",
     "_section_similarity",
 ]
-
 
 def _payload_materially_prefers_replay(
     payload_vs_replay_score: float | None,

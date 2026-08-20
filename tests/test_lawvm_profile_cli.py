@@ -12,8 +12,6 @@ They deliberately do NOT pin wall-time numbers, counts, or per-statute corpus
 state (AGENTS.md §2.9 — do not pin fragile counts). The replay entrypoint is
 faked so no real farchive corpus is required.
 """
-from __future__ import annotations
-
 import cProfile
 import pstats
 from argparse import Namespace
@@ -22,7 +20,6 @@ from typing import Any
 import pytest
 
 from lawvm.tools import cli, profile as profile_mod
-
 
 def test_parser_accepts_profile_flags() -> None:
     parser = cli._build_parser()

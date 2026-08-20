@@ -13,8 +13,6 @@ constructor.  Keeping that constructor unavailable is safer than accepting a
 ``status="checked"`` string or a caller-carried boolean.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, NoReturn, cast, Any
@@ -23,7 +21,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
-
 
 RESULT_CONTAINMENT_SCHEMA: Final[str] = "lawvm.result_containment.v1"
 PROVISIONAL_REPLAY_SCHEMA: Final[str] = "lawvm.provisional_replay.v1"

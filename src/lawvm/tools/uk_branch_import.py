@@ -1,7 +1,5 @@
 """Import an explicit UK proposed-law branch graph payload."""
 
-from __future__ import annotations
-
 import json
 import sys
 from typing import Any
@@ -9,7 +7,6 @@ from typing import Any
 from lawvm.uk_legislation.proposed_law_branch import (
     build_uk_proposed_law_branch_payload_from_dict,
 )
-
 
 def build_uk_branch_import_payload(path: str) -> dict[str, object]:
     with open(path, encoding="utf-8") as handle:

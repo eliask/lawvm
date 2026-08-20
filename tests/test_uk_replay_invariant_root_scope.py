@@ -1,14 +1,11 @@
 """Production guard for UK invariant diagnostics' forest-root ownership."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
-
 
 def test_schedule_invariant_scope_ignores_colliding_body_eid() -> None:
     """A body EID collision must not steal a rooted schedule invariant scope."""

@@ -23,8 +23,6 @@ module-scope ``ProbeSpec`` + ``make_probe_observed_adjudication`` /
 ``LAWVM_UK_CITATION_GRAPH_TOTALITY_PROBE`` so production UK bench replay output
 stays byte-stable until a deliberate ramp.
 """
-from __future__ import annotations
-
 from collections.abc import Sequence
 
 from lawvm.core.citation_graph_totality_audit import (
@@ -61,7 +59,6 @@ _PROBE_SPEC = ProbeSpec(
     ),
     core_registry_finding_kind=REFERENCE_UNCLASSIFIED_REFERENCE,
 )
-
 
 def probe_uk_citation_graph_totality(
     replayed: object,

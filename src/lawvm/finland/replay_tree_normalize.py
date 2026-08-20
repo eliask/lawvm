@@ -1,13 +1,10 @@
 """Replay-tree normalization helpers for Finland."""
 
-from __future__ import annotations
-
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import may_attach_post_list_loppukappale
-
 
 def hoist_trailing_wrapup_ir(node: IRNode) -> IRNode:
     """Promote trailing prose after numbered items to ``wrapUp`` nodes."""

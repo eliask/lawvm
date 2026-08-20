@@ -1,11 +1,8 @@
-from __future__ import annotations
-
 import re
 
 from lawvm.core.ir import LegalOperation
 from lawvm.uk_legislation.addressing import _action_name, _addr_container, _addr_leaf_kind, _uk_kind_value
 from lawvm.uk_legislation.provenance_notes import _schedule_list_entry_repeal_selector
-
 
 def _looks_like_schedule_entry_repeal_text(text: str) -> bool:
     normalized = " ".join(str(text or "").split()).lower()

@@ -7,8 +7,6 @@ refusal.  The result is private evidence: it is not a claim, permit, replay
 input, currentness answer, or publication artifact.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 import hashlib
@@ -37,7 +35,6 @@ from lawvm.finland.ordinary_operation_account import (
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.statute import ReplayResult
 from lawvm.substrate.canonical_json import nfc
-
 
 PRIVATE_BUNDLE_CANDIDATE_SCHEMA = "lawvm.private_evidence_bundle_candidate.v1"
 PRIVATE_BUNDLE_REFUSAL_SCHEMA = "lawvm.private_evidence_bundle_refusal.v1"

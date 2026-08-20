@@ -18,8 +18,6 @@ adapter (``app.py``) and the remote client (``sdk.py``) both sit on this
 protocol, so the same semantics run locally and over HTTP (parity test).
 """
 
-from __future__ import annotations
-
 import hashlib
 import datetime as dt
 import json
@@ -137,7 +135,6 @@ from lawvm.core.regime_history import RegimeValidationError
 from lawvm.core.statute_family import FamilyTransitionEffect
 from lawvm.core.timeline_results import MaterializationResult
 from lawvm.core.xml_parse import parse_corpus_xml
-
 
 class WorkNotFoundError(LookupError):
     """The referenced work cannot be served by this service. Maps to HTTP 404."""

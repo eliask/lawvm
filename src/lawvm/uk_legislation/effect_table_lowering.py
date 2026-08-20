@@ -1,7 +1,5 @@
 """Table-specific special lowering for UK effects."""
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 import json
@@ -108,7 +106,6 @@ from lawvm.uk_legislation.witnesses import (
     UKProvisionExtractionWitness,
 )
 from lawvm.uk_legislation.xml_helpers import _tag
-
 
 UK_EFFECT_BROAD_CONTAINER_REPEAL_TABLE_FEED_DESCENDANT_REPEAL = (
     "uk_effect_broad_container_repeal_table_feed_descendant_repeal"

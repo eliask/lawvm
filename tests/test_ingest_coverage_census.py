@@ -7,8 +7,6 @@ both an ``pdf.omission_suspect`` (its ink region claimed by no emitted unit) and
 furniture is distinguished by GEOMETRY (not flagged when unclaimed); and a printed
 page-number gap surfaces as a dropped-page sequence gap. Ingest-carrier family.
 """
-from __future__ import annotations
-
 from datetime import datetime, timezone
 from typing import List
 
@@ -30,7 +28,6 @@ from lawvm.ingest.simulacrum import PageSimulacrum
 PAGE_H = 800.0
 PAGE_W = 500.0
 DIGEST = "a" * 64
-
 
 def _man() -> SourceManifestation:
     return SourceManifestation(

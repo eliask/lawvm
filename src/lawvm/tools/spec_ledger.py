@@ -36,8 +36,6 @@ Run:  uv run python -m lawvm.tools.spec_ledger 1958/370 [more sids ...]
       uv run python -m lawvm.tools.spec_ledger -j fi --corpus-bench --json ledger.json
       uv run python -m lawvm.tools.spec_ledger -j uk asp/2000/1 [more sids ...]
 """
-from __future__ import annotations
-
 import argparse
 import json
 import math
@@ -112,7 +110,6 @@ _FALSIFYING = ("lawvm_wrong", "structural")
 # emitted in the output for side-by-side comparison with the legacy rank.
 _SUSPICION_PRIOR_ALPHA = 1.0  # Beta prior: pseudo-count of "defect" outcomes
 _SUSPICION_PRIOR_BETA = 1.0   # Beta prior: pseudo-count of "clean"  outcomes
-
 
 def _beta_posterior(contradicted: int, corroborated: int) -> tuple[float, float]:
     """Return the Beta(α, β) posterior parameters for a rule's defect rate.

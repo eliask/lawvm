@@ -1,6 +1,4 @@
 '\n\nSo the account here enumerates the COMPLETE set of\ncomparison units UP FRONT (:func:`assess_universe`): every source occurrence and every\nreference occurrence, each with a stable side-local id, classified as\nmatched / kind_mismatch / source_only / reference_only / duplicate, and each mapped to\nEXACTLY ONE terminal :class:`~lawvm.core.source_document.disposition.Disposition`. No unit is\ndropped by an overlap gate; an exception while resolving a matched cell yields a typed\n``Unresolved(CENSUS_INCOMPLETE)``, never a silent drop or a ``(0,0,0)`` — the universe stays\nTOTAL and the census sums to ``|universe|``.\n\nDOMAIN NEUTRALITY\n-----------------\nThis module carries NO jurisdiction vocabulary and imports nothing from the jurisdiction\nfrontends. It takes generic op-occurrences and a caller-supplied matched-cell resolver, and it\nemits the document-general wire (unit, dimension, claim, evidence, equivalence spec, dependency\nsignature, disposition, census). The FI-specific lowering + promotion lives in the Finland HE\ndisposition adapter (``finland/he_disposition_adapter.py``), which calls THIS.\n'
-from __future__ import annotations
-
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -130,7 +128,6 @@ REFERENCE_ENGINE_LINEAGE_CLASSES: Final[tuple[str, ...]] = (
     "engine:lxml_libxml2_xml_parse",
     "engine:akn_lowerer",
 )
-
 
 # --------------------------------------------------------------------------- #
 

@@ -5,8 +5,6 @@ copy. The real guard drills run against that copy; the saved result is evidence
 only and can never authorize replay or alter the checked-out source tree.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -22,7 +20,6 @@ from scripts.fi_semantic_mutation_runner import (
     _pytest,
     _tail,
 )
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 KERNEL = Path("src/lawvm/finland/apply_op_closure_sweeps.py")

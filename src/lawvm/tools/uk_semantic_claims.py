@@ -1,7 +1,5 @@
 """Validate proposed UK semantic-compile claims as non-executable evidence."""
 
-from __future__ import annotations
-
 import json
 import sys
 from collections import Counter
@@ -21,7 +19,6 @@ from lawvm.uk_legislation.phase_discipline import uk_phase_owner_for_manual_fron
 
 if TYPE_CHECKING:
     import argparse
-
 
 _CLAIM_SCHEMA = "lawvm.uk_semantic_compile_claim.v1"
 _VALIDATION_SCHEMA = "lawvm.uk_semantic_compile_claim_validation.v1"

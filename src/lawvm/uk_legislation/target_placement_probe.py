@@ -27,8 +27,6 @@ bind a physical target or emit a migration event; this probe intentionally does
 neither.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from collections.abc import Iterable
 
@@ -58,7 +56,6 @@ _PROBE_SPEC = ProbeSpec(
     witness_prior_art="uk_resolve_insertion_parent_agreeing_neighbor_container",
     core_registry_finding_kind="",
 )
-
 
 @dataclass(frozen=True, slots=True)
 class UKInsertionPlacementWitness:

@@ -6,8 +6,6 @@ committed.  Aggregate apply sinks are deliberately not accepted here because
 their entries cannot be joined back to an execution-subject member safely.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -54,7 +52,6 @@ from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
 from lawvm.finland.fallback_op_ids import intrinsic_operation_id_v1
 from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.substrate.canonical_json import nfc
-
 
 FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID = (
     "fi.apply.landed_evidence_state_link.v1"

@@ -23,8 +23,6 @@ Honesty boundary (see module docstring + notes/CROSS_JURISDICTION_GENERALITY.md)
     when a unit is dropped), NOT that the FI bug exists in Estonia.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -43,7 +41,6 @@ from lawvm.core.materialization_universe import (
     unit_address_key,
     universe_from_tree,
 )
-
 
 # --------------------------------------------------------------------------- #
 # Jurisdiction-neutral core (synthetic, deterministic — no corpus required).  #

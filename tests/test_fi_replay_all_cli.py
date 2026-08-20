@@ -7,15 +7,12 @@ parser wiring and that the ``main`` loop enumerates, replays, and counts
 failures without aborting — using fakes so no real corpus is required.
 """
 
-from __future__ import annotations
-
 from argparse import Namespace
 from typing import Any, List
 
 import pytest
 
 from lawvm.tools import cli, replay_all
-
 
 def test_parser_accepts_replay_all_flags() -> None:
     parser = cli._build_parser()

@@ -1,6 +1,4 @@
 """Fail-loud production-path coverage for HE payload adjudication."""
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -8,7 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import lawvm.tools.fi_he_payload_adjudicate as payload
-
 
 def test_pdf_read_failure_is_retained_by_residual_pair_scan(monkeypatch) -> None:
     class BrokenArchive:

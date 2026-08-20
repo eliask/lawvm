@@ -5,8 +5,6 @@ and in what order?"  It keeps oracle-version filtering, legal-PIT ordering, and
 oracle-reflected source overrides out of the grafter orchestration layer.
 """
 
-from __future__ import annotations
-
 import datetime as dt
 from dataclasses import dataclass
 from functools import lru_cache
@@ -49,7 +47,6 @@ from lawvm.finland.effective_date_authority import (
     project_fixed_entry_into_force_qualification,
     validate_legacy_compatibility_temporal_result,
 )
-
 
 ReplaySelectionMode = Literal["official_consolidation", "legal_pit"]
 

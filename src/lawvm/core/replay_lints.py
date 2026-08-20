@@ -6,8 +6,6 @@ Internal lint/helper surface for replay diagnostics. Useful across tools, but
 not a primary persisted/public contract.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 from lawvm.core.ir import IRNode
@@ -17,7 +15,6 @@ from lawvm.core.tree_ops import (
     find_label_sequence_gap_warnings,
     find_text_duplication_warnings,
 )
-
 
 def build_text_duplication_findings(
     tree: IRNode,

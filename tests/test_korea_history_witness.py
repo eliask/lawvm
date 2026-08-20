@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 
 from lawvm.korea.history_witness import (
@@ -9,7 +7,6 @@ from lawvm.korea.history_witness import (
     resolve_korean_revision_chain_witness,
 )
 from lawvm.korea.observed_state import parse_korean_law_xml
-
 
 class _Archive:
     def __init__(self, values: dict[str, bytes]) -> None:

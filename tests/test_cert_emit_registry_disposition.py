@@ -18,8 +18,6 @@ HONESTY: this asserts WRITER REFUSAL only. It says nothing about the independent
 substrate checker's correctness or about certificate reliance.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -41,7 +39,6 @@ _DISPOSITION = {
     "REG.PERMITS": "permits",
     "REG.QUALIFIES": "qualifies",
 }
-
 
 def _residual(code: str, effect: str | None) -> dict[str, object]:
     row: dict[str, object] = {"diagnostic_code": code, "kind": "failed_operation"}

@@ -15,8 +15,6 @@ Per AGENTS.md §15, covers all 7 required test categories:
 Real-corpus tests (skipped unless ``LAWVM_GOVPROP_ZIP`` points to a local
 government-proposal archive).
 """
-from __future__ import annotations
-
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -26,7 +24,6 @@ import pytest
 
 if TYPE_CHECKING:
     from lawvm.tools.export_fi_he_corpus import HEProjectionResult
-
 
 def project_he_from_xml(*args, **kwargs):
     """Load the projection implementation only when a test invokes it."""

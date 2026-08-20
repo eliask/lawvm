@@ -1,6 +1,4 @@
 """Preparation phase for Finnish uncovered-body recovery."""
-from __future__ import annotations
-
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -52,7 +50,6 @@ logger = logging.getLogger(__name__)
 
 AnalyzeCoverageFn = Callable[..., CoverageReport]
 AssignBodyUnitsFn = Callable[..., object]
-
 
 @dataclass(frozen=True, slots=True)
 class UncoveredRecoveryPreparationRequest:

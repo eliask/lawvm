@@ -7,15 +7,12 @@ missing/failed/inexact artifact as a typed residual, and never turns a clean
 partition into replay authority.
 """
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 
 from lawvm.core.stage_result import Residual
 from lawvm.japan.house_text import JPHouseManifestation, parse_house_manifestation
 from lawvm.japan.sources import JapanArchiveReader
-
 
 _HOUSE_TEXT_PATTERN = "jp://source/house/act/%/text.html"
 

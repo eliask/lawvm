@@ -14,8 +14,6 @@ Full e2e flow:
 
 All HTTP I/O goes through a Farchive (content-addressed archive).
 """
-from __future__ import annotations
-
 import sys
 import re
 import sqlite3
@@ -90,7 +88,6 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 # and are recorded with a typed source-lane adjudication; any OTHER exception is
 # an unexpected bug and must propagate (AGENTS.md §1.10).
 _EE_AMENDMENT_FETCH_EXPECTED_ERRORS = (RuntimeError, sqlite3.OperationalError)
-
 
 def _ee_ref_sort_key(ref) -> tuple[str, str, str]:
     return (ref.joustumine, ref.passed, ref.aktViide)

@@ -6,8 +6,6 @@ Useful for replacing ad hoc `python -c` probes that:
 3. and optionally print the amendment's working clause text,
 4. and optionally trace replay metadata / event logs for one statute or section.
 """
-from __future__ import annotations
-
 import json
 from dataclasses import asdict, is_dataclass
 from enum import Enum
@@ -22,7 +20,6 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.tools.inspect_amendment import build_amendment_bundle
 from lawvm.tools.ops import _fmt_target, _matches_source, _matches_target
 from lawvm.finland.corpus import get_corpus
-
 
 class _ReplayOpLike(Protocol):
     op_id: str

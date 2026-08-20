@@ -22,8 +22,6 @@ performs the actual typed replay.
 Offline, read-only, deterministic; emits a typed selection record and updates
 the tracked fixture manifest. No legal-state change, no schema freeze.
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -48,7 +46,6 @@ FIXTURE_MANIFEST = Path("data/fi/fixtures/fi_sv_p4_0_v0.json")
 
 #: QA3 A2 selection grades.
 GRADES: tuple[str, ...] = ("gold", "silver", "rejected")
-
 
 @dataclass(frozen=True, slots=True)
 class P4FixtureSelection:

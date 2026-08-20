@@ -8,8 +8,6 @@ API tier
 Stable cross-cutting product/reporting contract. These wrappers exist above the
 semantic kernel and are intended for persisted/published artifact boundaries.
 """
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -17,7 +15,6 @@ from math import isfinite
 from typing import Literal, cast, final
 
 from lawvm.core.frozen_values import FrozenDict
-
 
 StatusKind = Literal["complete", "partial", "blocked", "failed"]
 STATUS_KINDS = frozenset({"complete", "partial", "blocked", "failed"})

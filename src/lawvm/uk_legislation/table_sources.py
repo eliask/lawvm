@@ -1,6 +1,4 @@
 """UK source-table elaboration helpers."""
-from __future__ import annotations
-
 import functools
 import re
 from lxml import etree as ET
@@ -36,7 +34,6 @@ from lawvm.uk_legislation.xml_helpers import _RootScopedCache, _tag, _text_conte
 # duplicate-preserving index is built alongside the extraction context.
 _SOURCE_ID_ELEMENTS_CACHE = _provision_extractor._SOURCE_ID_ELEMENTS_CACHE
 _source_elements_by_id = _provision_extractor._source_elements_by_id
-
 
 _UK_REPEAL_TABLE_QUOTED_WORDS_TEXT_REPEAL_RULE_ID = (
     "uk_effect_repeal_table_quoted_words_text_repeal"
@@ -405,9 +402,9 @@ class _UKRepealTableQuotedWordsTextRepeal:
     occurrence: int = 0
     end_occurrence: int = 0
     table_cell_selector: dict[str, Any] | None = None
-    source_group_scope: "_UKRepealTableSourceGroupScope" | None = None
-    source_comment_witness: "_UKRepealTableCommentRowDisambiguation" | None = None
-    source_target_recovery: "_UKRepealTableSourceTargetRecovery" | None = None
+    source_group_scope: _UKRepealTableSourceGroupScope | None = None
+    source_comment_witness: _UKRepealTableCommentRowDisambiguation | None = None
+    source_target_recovery: _UKRepealTableSourceTargetRecovery | None = None
     replay_target: LegalAddress | None = None
 
 
@@ -424,9 +421,9 @@ class _UKRepealTableQuotedWordsMatch:
     extent_cell: str
     enactment_match_basis: str
     table_cell_selector: dict[str, Any] | None = None
-    source_group_scope: "_UKRepealTableSourceGroupScope" | None = None
-    source_comment_witness: "_UKRepealTableCommentRowDisambiguation" | None = None
-    source_target_recovery: "_UKRepealTableSourceTargetRecovery" | None = None
+    source_group_scope: _UKRepealTableSourceGroupScope | None = None
+    source_comment_witness: _UKRepealTableCommentRowDisambiguation | None = None
+    source_target_recovery: _UKRepealTableSourceTargetRecovery | None = None
     replay_target: LegalAddress | None = None
 
 

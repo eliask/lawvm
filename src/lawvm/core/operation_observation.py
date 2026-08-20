@@ -16,8 +16,6 @@ tree diff names its parent child-list) is handled here by a named, exact
 relation rule.  The raw and effective receipt paths are both retained.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, final
@@ -64,7 +62,6 @@ __all__ = [
     "OperationObservationCapture",
     "capture_operation_observation",
 ]
-
 
 OPERATION_OBSERVATION_CAPTURE_RULE_ID = (
     "core.operation_observation.capture.apply_tree_diff.v1"

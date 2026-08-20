@@ -1,6 +1,6 @@
 """Finnish-aware tokenizer producing a lossless :class:`TokenTape` (Phase 7).
 
-Authoritative design: ``notes_internal/pro_on_fi_theory_grammar5.txt`` §D4.
+Authoritative design:  §D4.
 
 :func:`build_token_tape` segments a source unit's ``raw_text`` into the
 jurisdiction-neutral :class:`Token` categories from
@@ -25,8 +25,6 @@ Finnish specifics handled here (NOT in core):
   - en-dash ``–``, em-dash ``—`` and hyphen ``-`` are ``dash`` tokens;
   - all other non-space, non-word, non-dash characters are ``punct``.
 """
-from __future__ import annotations
-
 import hashlib
 from typing import TYPE_CHECKING
 
@@ -46,7 +44,6 @@ _WORD_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZäöåÄ�
 _DIGITS = set("0123456789")
 _DASHES = set("-‐‑‒–—―")  # hyphen, NB-hyphen, figure/en/em/horiz
 _SECTION = "§"  # §
-
 
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -149,7 +146,7 @@ def build_token_tape(source_unit_id: str, raw_text: str) -> TokenTape:
 def build_morph_overlay(
     tape: TokenTape,
     *,
-    lemma_index: LemmaIndex | None = None,
+    lemma_index: "LemmaIndex | None" = None,
 ) -> MorphOverlay:
     """Build a SPARSE reverse-morphology overlay over ``tape`` (Finnish).
 

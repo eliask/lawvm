@@ -10,15 +10,12 @@ call sites continue to read naturally; only the implementation moved to the
 frozen boundary.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from typing import Any
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_from_dict
 from lawvm.uk_legislation.apply_rebuild import uk_ir_node_kind
-
 
 UK_PAYLOAD_MAPPING_RULE_ID = "uk.payload_ir.mapping_shape"
 
