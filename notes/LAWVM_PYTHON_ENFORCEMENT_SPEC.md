@@ -227,7 +227,11 @@ Gate:
 - lost exception chaining;
 - `ExceptionGroup` / `except*` outside structured-concurrency boundary
   orchestration;
-- `except* Exception` even at boundaries.
+- `except* Exception` even at boundaries;
+- classifying failures by exception-message text;
+- exception-to-exception wraps that only change prose;
+- `match` arms that convert total/invariant operations into recoverable
+  ordinary outcomes (PY-142 / PY-400 three-way rule).
 
 Run a maintained `python -O` semantic smoke suite.
 

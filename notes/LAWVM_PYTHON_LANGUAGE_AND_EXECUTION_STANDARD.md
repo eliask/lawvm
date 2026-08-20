@@ -459,6 +459,21 @@ Required:
 
 `case _:` that silently maps future variants to a default is not exhaustive.
 
+`match` and exception translation usually belong at different layers. Expected
+proposition outcomes are closed values; callers dispatch with exhaustive
+`match`. `try`/`except` belongs mainly in an owning adapter that decodes a
+lower-level (often third-party) exception protocol into that algebra.
+
+Do not add a normal `match` arm that legitimizes continuing after an
+impossible invariant failure. If every valid closed input must succeed, the
+operation is total: it returns the value and raises only on defect. A
+`RootFailed`-style branch that lets processing continue after a required
+commitment failure is actively harmful — prefer the exception.
+
+Prefer closing first, then a total operation: partial material becomes a
+typed closure outcome; once the type is closed, rooting/encoding/commitment
+is total over that type.
+
 ### PY-143 — static narrowing is not semantic validation
 
 `NewType`, `TypeGuard`, `TypeIs`, `Literal`, `overload`, and `Protocol` improve
@@ -810,6 +825,19 @@ The decisive question for an adverse condition:
 
 If yes, it is normally a typed outcome. If no, it is normally an exception.
 
+Three-way representation rule:
+
+| Condition | Representation |
+|---|---|
+| Valid semantic input; changes legitimate caller behavior | Closed typed value; caller uses exhaustive `match` |
+| Expected external/operational condition reported as exception | Owning adapter catches the exact class and returns a closed typed value |
+| Occurs only when an implementation contract/invariant was violated | Exact exception; propagate, or translate once at the owning abstraction |
+
+Fourth case at untrusted provider/plugin/worker edges: outermost containment
+may emit an explicitly `UnexpectedExternalFailure` (or equivalent) terminal.
+Do not relabel unknown provider failure as malformed input or ordinary
+semantic rejection (PY-713).
+
 Exceptions represent:
 
 - constructor-contract violation or wrong Python-level type from a caller;
@@ -830,6 +858,34 @@ Prefer exact leaf exception types for mechanical contracts. Exception messages
 are diagnostic prose, not stable reason codes; typed failure records carry
 stable codes. Exception objects do not enter semantic results, retained
 artifacts, or roots.
+
+Never classify failures by matching exception-message text. When a library
+uses one exception class for both malformed input and adapter misuse, do not
+map every catch to `MalformedInput` — prefer documented exact classes, explicit
+pre-validation, machine-readable library codes, `UnexpectedExternalFailure`,
+or propagation inside trusted semantic code.
+
+Practical flow:
+
+```text
+hostile/external input
+    -> boundary adapter: catch documented third-party exceptions
+       -> typed decode/acquisition outcome
+typed candidate
+    -> closure owner: closed value or typed rejection/residual
+closed semantic value
+    -> total operation: value, or raise on invariant defect
+outer untrusted provider
+    -> optional UnexpectedExternalFailure terminal
+```
+
+Compact doctrine: expected semantic and boundary conditions are
+proposition-specific closed values. An owning adapter may decode documented
+third-party exceptions into those values. Internal invariant exceptions are
+never decoded into ordinary semantic outcomes. Exception-to-exception
+translation is permitted only once at a genuine abstraction boundary, to bind
+a more exact subject or invariant while preserving the cause; otherwise the
+original exception propagates.
 
 ### PY-401 — broad handlers are hard zero in semantic code
 
@@ -854,6 +910,22 @@ a documented mechanical mutation failure into an already-defined typed
 `FailedBeforeWrite` / `FailedAfterWrite` terminal, or (C) exact adapter
 containment of a known boundary exception class at the narrowest call.
 Unknown exceptions still propagate.
+
+Exception-to-exception translation (`except Low as e: raise High(...) from e`)
+is justified only when all hold:
+
+1. the condition remains a defect/invariant violation, not a domain outcome;
+2. the higher layer owns a genuinely different proposition or invariant;
+3. the lower exception leaks an irrelevant implementation detail;
+4. the higher exception adds exact structured context (subject, stage,
+   profile, operation/state identity);
+5. no caller is expected to recover and continue normally;
+6. the `try` block is narrow;
+7. the cause is preserved with `from exc`;
+8. translation happens once, not at every stack frame.
+
+Do not wrap merely to replace one prose message with another. If the lower
+exception already carries the exact subject and profile, let it propagate.
 
 Catch the narrow exception actually owned. Convert it to a typed boundary or
 domain result only at the owner that can state its subject, mutation state,
