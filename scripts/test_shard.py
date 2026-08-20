@@ -2531,6 +2531,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ci_shards.py",
         "test_fi_failures.py",
         "test_finding_registry.py",
+        "test_viewer_finding_catalog.py",
         "test_fi_helpers.py",
         "test_publication_guarantees.py",
         "test_release_docs.py",
@@ -2923,8 +2924,12 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "viewer/statute-timeline.i18n.js": ("api",),
     "viewer/statute-timeline.css": ("api",),
     "viewer/statute-timeline.html": ("api",),
+    "viewer/finding-catalog.js": ("api", "core_ir_contracts"),
     "viewer/README.md": ("api",),
     "viewer/test/viewer_smoke.py": ("api",),
+    "src/lawvm/tools/viewer_finding_catalog.py": ("api", "core_ir_contracts"),
+    "scripts/generate_viewer_finding_catalog.py": ("api", "core_ir_contracts"),
+    "tests/test_viewer_finding_catalog.py": ("api", "core_ir_contracts"),
 }
 TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("starter",): (
@@ -2943,6 +2948,11 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     # keep the tool on the same bounded compile/projection shard.
     ("core_compile_projection",): (
         "src/lawvm/tools/fi_document_invariant_audit.py",
+    ),
+    # The viewer finding catalog is a re-derivable projection producer; keep
+    # its source module with the API and core contract tests that consume it.
+    ("api", "core_ir_contracts"): (
+        "src/lawvm/tools/viewer_finding_catalog.py",
     ),
     # GB6 timeline adjudication rows are a read-only projection of the
     # timeline fixture and belong with the timeline evidence owner.

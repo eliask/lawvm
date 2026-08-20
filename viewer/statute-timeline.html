@@ -5,7 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LawVM Explorer — Law in force over time</title>
 <meta name="description" content="Browser-based LawVM Explorer for engine-verified statute transition graphs: statute structure on any in-force date, checked against the engine hash.">
-<link rel="stylesheet" href="statute-timeline.css?v=20260811-01">
+<script>
+(function () {
+  // Local CSS/JS are cache-busted on every load so iterating on the viewer
+  // does not stick to a stale browser cache. Pin with ?cb=<token> when needed.
+  var params = new URLSearchParams(location.search);
+  var bust = params.get('cb') || params.get('assetv') || String(Date.now());
+  window.__LAWVM_ASSET_V = bust;
+  function withBust(url) {
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'v=' + encodeURIComponent(bust);
+  }
+  window.__lawvmLoadStylesheet = function (href) {
+    var link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = withBust(href);
+    document.head.appendChild(link);
+  };
+  window.__lawvmLoadScript = function (src) {
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement('script');
+      script.src = withBust(src);
+      script.onload = function () { resolve(); };
+      script.onerror = function () { reject(new Error('Failed to load ' + src)); };
+      (document.body || document.head).appendChild(script);
+    });
+  };
+  window.__lawvmLoadStylesheet('statute-timeline.css');
+})();
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/sql-wasm.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/diff_match_patch/20121119/diff_match_patch.js"></script>
 </head>
@@ -68,7 +95,18 @@
   </div>
 </footer>
 
-<script src="statute-timeline.i18n.js?v=20260811-01"></script>
-<script src="statute-timeline.js?v=20260811-01"></script>
+<script>
+(function () {
+  var load = window.__lawvmLoadScript;
+  load('finding-catalog.js')
+    .then(function () { return load('statute-timeline.i18n.js'); })
+    .then(function () { return load('statute-timeline.js'); })
+    .catch(function (err) {
+      console.error(err);
+      var app = document.getElementById('app');
+      if (app) app.textContent = String(err && err.message ? err.message : err);
+    });
+})();
+</script>
 </body>
 </html>

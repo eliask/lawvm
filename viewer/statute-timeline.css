@@ -174,7 +174,6 @@ select {
 .mode-btn.family-mode-btn:hover { background: #fff3d6; }
 .mode-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 .mode-hint { font-size: 0.78rem; color: var(--muted); margin: 0.45rem 0 0.7rem; }
-
 .sec-jump {
   width: 9rem; font-size: 0.85rem; padding: 0.3rem 0.55rem;
   border: 1px solid var(--border); border-radius: 6px;
@@ -240,6 +239,7 @@ select {
   background: #fffaf0;
   font-size: 0.8rem;
 }
+.internal-backbar[hidden] { display: none; }
 .internal-back-btn {
   display: inline-flex;
   align-items: center;
@@ -596,7 +596,6 @@ select {
 .tree-legend .legend-item { display: inline-flex; align-items: baseline; gap: 0.25rem; white-space: nowrap; }
 .tree-legend .leg-changed { color: var(--changed); font-weight: 700; }
 .tree-legend .leg-tomb { color: var(--muted); font-style: italic; }
-.tree-legend .leg-evidence { color: var(--amber); font-weight: 800; font-family: var(--mono); }
 .muted-empty { color: var(--muted); font-size: 0.88rem; }
 
 /* TOC (sticky minimap; .current follows the main-pane scroll position) */
@@ -688,18 +687,6 @@ select {
   box-shadow: 0 0 0 2px var(--card-bg);
 }
 
-.evidence-badge {
-  flex: 0 0 auto; align-self: center;
-  font-size: 0.66rem; font-weight: 800; font-family: var(--mono);
-  border: 1px solid transparent; border-radius: 4px;
-  background: #fff8e6; color: #8a5a00; cursor: pointer;
-  padding: 0.08rem 0.35rem; margin-left: 0.2rem;
-}
-.evidence-badge.ev-error { background: var(--del-bg); color: var(--red); border-color: #f0c5bf; }
-.evidence-badge.ev-warn { background: #fff8e6; color: #8a5a00; border-color: #f0d79a; }
-.evidence-badge.ev-info { background: #eef2f6; color: var(--accent); border-color: #bcd2e8; }
-.evidence-badge:hover, .evidence-badge.active { border-color: var(--accent); color: var(--accent); background: #eef2f6; }
-
 /* Prose blocks (momentti / kohta / alakohta). The BLOCK keeps the full column
    width (so every history chip aligns at the same right edge, scannable as a
    column); the TEXT measure inside is capped at ~72ch for readability —
@@ -720,7 +707,6 @@ select {
 /* Measure capped at 72ch AND guaranteed clear of the absolute history chip
    (deeply indented alakohta could otherwise still reach under it). */
 .pblock-inner { max-width: min(72ch, calc(100% - 3.4rem)); line-height: 1.62; font-family: var(--font-text); font-size: 0.98rem; display: flex; gap: 0.45rem; align-items: baseline; }
-.pblock.has-evidence > .pblock-inner { max-width: min(72ch, calc(100% - 7.8rem)); }
 .pblock-inner .pblock-body { flex: 1; min-width: 0; }
 .pblock.changed { border-left-color: var(--changed); background: #fffcf4; }
 .pblock.change-added { border-left-color: var(--green); background: #f8fcf9; }
@@ -743,7 +729,6 @@ select {
 .kind-paragraph { margin-left: 1.4rem; }
 .kind-subparagraph { margin-left: 2.6rem; }
 .pblock > .hist-btn { position: absolute; top: 0.15rem; right: 0.3rem; margin-left: 0; }
-.pblock > .evidence-badge { position: absolute; top: 0.15rem; right: 4.2rem; margin-left: 0; }
 .pblock-children { margin-top: 0.15rem; }
 .hist-anchor { outline: 1px dashed #bcd2e8; outline-offset: 2px; }
 
@@ -820,6 +805,20 @@ select {
   color: var(--muted);
 }
 .evidence-meta .ref-link { color: inherit; border-bottom-color: rgba(107, 107, 102, 0.5); }
+.evidence-reason {
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--text);
+}
+.evidence-explain-lbl {
+  font-weight: 600;
+  color: var(--muted);
+}
+.evidence-reason code {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
 
 /* Citation buttons */
 .cite-btn { font-size: 0.72rem; padding: 0.2rem 0.55rem; border: 1px solid var(--border); border-radius: 5px; background: var(--card-bg); cursor: pointer; }

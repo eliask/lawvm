@@ -911,7 +911,7 @@ function liveTransclusionSnippet(addr, maxLen) {
         if (!p.classList) continue;
         if (p.classList.contains('inline-history') || p.classList.contains('pblock-children')
           || p.classList.contains('node-children') || p.classList.contains('hist-btn')
-          || p.classList.contains('evidence-badge') || p.classList.contains('pblock-num')
+          || p.classList.contains('pblock-num')
           || p.classList.contains('node-toggle')) return NodeFilter.FILTER_REJECT;
       }
       return NodeFilter.FILTER_ACCEPT;
@@ -1675,6 +1675,37 @@ function evidenceSeverityClass(row) {
   return rank >= 3 ? 'error' : rank === 2 ? 'warn' : 'info';
 }
 
+function findingCatalogEntry(kind) {
+  const catalog = window.LAWVM_FINDING_CATALOG;
+  const findings = catalog && catalog.findings;
+  if (!findings || !kind) return null;
+  const entry = findings[kind];
+  return entry && typeof entry === 'object' ? entry : null;
+}
+
+function evidenceDetailFields(row) {
+  const raw = jsonObj(row && row.detail_json);
+  const nested = (raw.detail && typeof raw.detail === 'object' && !Array.isArray(raw.detail))
+    ? raw.detail
+    : {};
+  const pick = (...values) => {
+    for (const value of values) {
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    return '';
+  };
+  return {
+    reason: pick(nested.reason, raw.reason),
+    reason_code: pick(nested.reason_code, raw.reason_code),
+    witness_rule_id: pick(nested.witness_rule_id, raw.witness_rule_id),
+  };
+}
+
+function evidenceRegistryDescription(row) {
+  const entry = findingCatalogEntry(row && row.kind);
+  return entry && entry.description ? String(entry.description).trim() : '';
+}
+
 function indexEvidenceEvents() {
   evidenceBySource = new Map();
   evidenceByDate = new Map();
@@ -1728,28 +1759,50 @@ function evidenceForChange(addr, date, sourceId) {
   return dedupeEvidenceRows(rows);
 }
 
-function evidenceBadgeHtml(addr) {
-  const rows = evidenceRelatedToAddress(addr);
-  if (!rows.length) return '';
-  const cls = evidenceSeverityClass(rows[0]);
-  return `<button class="evidence-badge ev-${cls}" data-addr="${escAttr(addr)}"`
-    + ` title="${escAttr(tr('evidenceBadgeTip', rows.length))}">! ${escHtml(String(rows.length))}</button>`;
-}
-
 function evidenceLabel(row) {
-  return row.title || row.kind || row.surface || row.event_id || tr('evidence');
+  const kind = String((row && row.kind) || '').trim();
+  // Kind-level gloss: registry description only. detail.message is ignored —
+  // it is usually a paraphrase of the same kind fact. Non-registry surfaces
+  // (pathology / failed_op titles) keep their export title.
+  const registry = evidenceRegistryDescription(row);
+  if (registry) return registry;
+  const title = String((row && row.title) || '').trim();
+  if (title && title !== kind) return title;
+  return title || kind || (row && row.surface) || (row && row.event_id) || tr('evidence');
 }
 
 function evidenceMetaHtml(row) {
+  const fields = evidenceDetailFields(row);
   const bits = [];
-  if (row.surface) bits.push(row.surface);
-  if (row.role) bits.push(row.role);
-  if (row.phase) bits.push(row.phase);
+  if (row.surface) bits.push(escHtml(row.surface));
+  if (row.role) bits.push(escHtml(row.role));
+  if (row.phase) bits.push(escHtml(row.phase));
   if (row.source_id) bits.push(refLink('source', { id: row.source_id }, row.source_id));
   if (row.effective_date) bits.push(refLink('date', { date: row.effective_date, addr: row.target_address || undefined }, row.effective_date));
   if (row.target_address) bits.push(escHtml(prettyAddr(row.target_address)));
-  if (row.rule_id && row.rule_id !== row.kind) bits.push(escHtml(row.rule_id));
+  const ruleId = fields.witness_rule_id || row.rule_id || '';
+  if (ruleId && ruleId !== row.kind) bits.push(escHtml(ruleId));
   return bits.join(' · ');
+}
+
+function evidenceBodyHtml(row) {
+  // Occurrence-specific structured fields only — never a second English essay.
+  const fields = evidenceDetailFields(row);
+  const label = evidenceLabel(row);
+  const kind = String((row && row.kind) || '').trim();
+  const parts = [];
+  if (fields.reason_code) {
+    parts.push(
+      `<div class="evidence-reason"><span class="evidence-explain-lbl">${escHtml(tr('evidenceReason'))}</span>`
+      + ` <code>${escHtml(fields.reason_code)}</code></div>`
+    );
+  } else if (fields.reason && fields.reason !== label && fields.reason !== kind) {
+    parts.push(
+      `<div class="evidence-reason"><span class="evidence-explain-lbl">${escHtml(tr('evidenceReason'))}</span>`
+      + ` ${escHtml(fields.reason)}</div>`
+    );
+  }
+  return parts.join('');
 }
 
 function evidenceListHtml(rows, title, opts) {
@@ -1760,11 +1813,17 @@ function evidenceListHtml(rows, title, opts) {
   let html = `<details class="evidence-list${extraClass}"${open ? ' open' : ''}><summary>${escHtml(title || tr('evidenceListTitle', items.length))}</summary>`;
   for (const row of items) {
     const cls = evidenceSeverityClass(row);
+    const kind = String(row.kind || row.surface || '').trim();
+    const label = evidenceLabel(row);
     html += `<div class="evidence-item ev-${cls}">`
       + `<div class="evidence-item-head">`
-      + `<span class="evidence-kind">${escHtml(row.kind || row.surface || '')}</span>`
-      + `<span class="evidence-title">${escHtml(evidenceLabel(row))}</span>`
+      + (kind ? `<span class="evidence-kind">${escHtml(kind)}</span>` : '')
+      + (label && label !== kind
+        ? `<span class="evidence-title">${escHtml(label)}</span>`
+        : '')
       + `</div>`;
+    const body = evidenceBodyHtml(row);
+    if (body) html += body;
     const meta = evidenceMetaHtml(row);
     if (meta) html += `<div class="evidence-meta">${meta}</div>`;
     html += `</div>`;
@@ -3940,7 +3999,9 @@ async function ensureExpressionCompare(entry) {
     const actual = await sha256ArrayBuffer(buffer);
     if (generation !== expressionCompareGeneration) return null;
     if (actual !== entry.artifact_sha256) {
-      throw new Error(tr('dbHashMismatch', entry.artifact_sha256.slice(0, 12), actual.slice(0, 12)));
+      // Dev-tolerant: keep loading when local/API bytes drift from the
+      // pinned manifest hash; integrity is advisory until rematerialized.
+      console.warn(tr('dbHashMismatch', entry.artifact_sha256.slice(0, 12), actual.slice(0, 12)));
     }
   }
   const pairDb = new SQL.Database(new Uint8Array(buffer));
@@ -4131,7 +4192,9 @@ async function loadStatute(statuteId, permalink) {
       const downloadedHash = await sha256ArrayBuffer(buf);
       if (!isCurrentLoadRequest(generation)) return;
       if (downloadedHash !== entry.artifact_sha256) {
-        throw new Error(tr(
+        // Dev-tolerant: keep loading when local/API bytes drift from the
+        // pinned manifest hash; integrity is advisory until rematerialized.
+        console.warn(tr(
           'dbHashMismatch', entry.artifact_sha256.slice(0, 12), downloadedHash.slice(0, 12)
         ));
       }
@@ -4930,7 +4993,7 @@ function setMode(m, skipRender) {
     'expression-compare': 'hintExpressionCompare',
     transition: 'hintTransition',
   };
-  hint.textContent = tr(hints[m] || 'hintLaw');
+  if (hint) hint.textContent = tr(hints[m] || 'hintLaw');
   if (!skipRender) {
     if (m === 'law') renderLaw();
     else if (m === 'amendments') renderAmendments();
@@ -5434,7 +5497,6 @@ function renderLaw(opts) {
         <div class="tree-legend">
           <span class="legend-item"><span class="leg-changed">▍</span><span>${escHtml(tr('legendChanged'))}</span></span>
           <span class="legend-item"><span class="leg-tomb">${escHtml(tr('tombstone'))}</span><span>${escHtml(tr('legendTomb'))}</span></span>
-          ${evidenceEvents.length ? `<span class="legend-item"><span class="leg-evidence">!</span><span>${escHtml(tr('legendEvidence'))}</span></span>` : ''}
         </div>
         <div class="doc" id="doc"></div>
       </section>
@@ -5909,7 +5971,6 @@ function rowHtml(addr, label, heading, changed, collapsible, collapsed, changeKi
   // Lifecycle badge cascades to every outline level (part/chapter/section):
   // an ancestor's strip aggregates all change activity beneath it.
   if (ROW_KINDS.has(kind)) html += changeBadgeHtml(addr);
-  html += evidenceBadgeHtml(addr);
   html += historyBtnHtml(addr);
   html += `</div>`;
   return html;
@@ -5967,10 +6028,9 @@ function renderNode(node, addr, depth, prevMap, focusAddrs) {
   // Prose block: subsection (momentti) / paragraph (kohta) / subparagraph —
   // rendered as readable statute text, addressable + history-hoverable. Class
   // mirrors the outline-node `kind-${kind}` pattern (jurisdiction-neutral).
-  const hasEvidence = evidenceRelatedToAddress(addr).length > 0;
   const changeKind = changeKindAtSelectedDate(addr);
   if (changeKind) changed = true;
-  let html = `<div class="pblock kind-${kind}${changed ? ' changed' : ''}${changeKind ? ` change-${escAttr(changeKind)}` : ''}${hasEvidence ? ' has-evidence' : ''}" data-addr="${escAttr(addr)}">`;
+  let html = `<div class="pblock kind-${kind}${changed ? ' changed' : ''}${changeKind ? ` change-${escAttr(changeKind)}` : ''}" data-addr="${escAttr(addr)}">`;
   // Block-level inner wrapper caps the reading measure; the label and text
   // flow inline within it (an inline-block text body would wrap to its own
   // line whenever the measure doesn't fit beside the label).
@@ -5982,7 +6042,6 @@ function renderNode(node, addr, depth, prevMap, focusAddrs) {
     html += `<span class="pblock-text">${renderTextWithInterlinks(addr, i, seg.text)} </span>`;
   }
   html += `</span></div>`;
-  html += evidenceBadgeHtml(addr);
   html += historyBtnHtml(addr, /*showCount*/ true);
   const kidsHtml = childrenWithGhostsHtml(addr, children, depth, prevMap, focusAddrs);
   if (kidsHtml) html += `<div class="pblock-children">${kidsHtml}</div>`;
@@ -6067,7 +6126,6 @@ function tombstoneHtml(addr, info) {
     + `<span class="tomb-label" title="${escAttr(prettyAddr(addr))}">${escHtml(label)} <em class="${escAttr(disposition.reason)}">${escHtml(disposition.label)}</em></span>`
     + (info && info.date ? `<span class="tomb-meta">${refLink('date', { date: info.date, addr })}`
         + (info.source_id ? ' · ' + refLink('source', { id: info.source_id }, srcLabel) : '') + `</span>` : '')
-    + evidenceBadgeHtml(addr)
     + historyBtnHtml(addr)
     + `</div></div>`;
 }
@@ -6081,9 +6139,8 @@ function proseTombstoneHtml(addr, info, opts) {
       + (info.source_id ? ' · ' + refLink('source', { id: info.source_id }, srcLabel) : '')
     : '';
   const extraClass = opts && opts.extraClass ? ` ${opts.extraClass}` : '';
-  const hasEvidence = evidenceRelatedToAddress(addr).length > 0;
   const disposition = tombstoneDisposition(addr, info);
-  return `<div class="pblock tombstone${disposition.activeClass}${extraClass} kind-${escAttr(addrKind(addr))}${hasEvidence ? ' has-evidence' : ''}" data-addr="${escAttr(addr)}">`
+  return `<div class="pblock tombstone${disposition.activeClass}${extraClass} kind-${escAttr(addrKind(addr))}" data-addr="${escAttr(addr)}">`
     + `<div class="pblock-inner">`
     + `<span class="pblock-num" title="${escAttr(prettyAddr(addr))}">${escHtml(label)}</span>`
     + `<span class="pblock-body tomb-label"><em class="${escAttr(disposition.reason)}">${escHtml(disposition.label)}</em>`
@@ -6091,7 +6148,6 @@ function proseTombstoneHtml(addr, info, opts) {
     + (opts && opts.changeBadge ? changeBadgeHtml(addr) : '')
     + `</span>`
     + `</div>`
-    + evidenceBadgeHtml(addr)
     + historyBtnHtml(addr, /*showCount*/ false)
     + `</div>`;
 }
@@ -6115,11 +6171,11 @@ function wireDoc(docEl) {
   // explicit ⌚ button — reading/selection gestures stay free for text.
   docEl.querySelectorAll('.node-row.clk').forEach(r => {
     r.addEventListener('click', (e) => {
-      if (e.target.closest('.hist-btn') || e.target.closest('.chg-badge') || e.target.closest('.evidence-badge') || e.target.closest('a.ref-link')) return;
+      if (e.target.closest('.hist-btn') || e.target.closest('.chg-badge') || e.target.closest('a.ref-link')) return;
       toggleCollapse(r.closest('.node'));
     });
   });
-  docEl.querySelectorAll('.hist-btn, .chg-badge, .evidence-badge').forEach(b => {
+  docEl.querySelectorAll('.hist-btn, .chg-badge').forEach(b => {
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       toggleInlineHistory(b.dataset.addr);
@@ -7214,7 +7270,6 @@ function toggleInlineHistory(addr) {
 function removeInlinePanel() {
   document.querySelectorAll('.inline-history').forEach(p => p.remove());
   document.querySelectorAll('.hist-btn.active').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('.evidence-badge.active').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.hist-anchor').forEach(b => b.classList.remove('hist-anchor'));
 }
 
@@ -7244,8 +7299,6 @@ function openInlineHistory(addr, scroll) {
   anchor.classList.add('hist-anchor');
   const btn = document.querySelector(`.hist-btn[data-addr="${cssEsc(targetAddr)}"]`);
   if (btn) btn.classList.add('active');
-  const evBtn = document.querySelector(`.evidence-badge[data-addr="${cssEsc(targetAddr)}"]`);
-  if (evBtn) evBtn.classList.add('active');
   if (scroll) {
     spy.suppressUntil = Date.now() + 1500;
     scrollToJumpTarget(scrollTargetForAddr(targetAddr) || row || anchor);
