@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import (
     irnode_to_text,

@@ -43,6 +43,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import cast
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError,
     JsonValue,
