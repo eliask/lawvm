@@ -9,6 +9,7 @@ from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
+    FrozenDict,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.projection_rows import (
@@ -68,7 +69,7 @@ class SourceUnitCoverage:
     required_proofs: tuple[str, ...] = ()
     safe_default: str = ""
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (

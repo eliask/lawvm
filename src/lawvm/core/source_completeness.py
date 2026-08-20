@@ -13,6 +13,7 @@ from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
+    FrozenDict,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -98,7 +99,7 @@ class SourceCompletenessStatus:
     owner_phase: str = "source_chain_elaboration"
     safe_default: str = _SOURCE_COMPLETENESS_SAFE_DEFAULT
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_COMPLETENESS_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -294,9 +295,11 @@ def source_completeness_status_from_mapping(
     )
     if chain_length == 0 and source_available == 0 and dates_available == 0:
         return None
+    # Present null must stay rejectable; do not coalesce None via ``or ""``.
+    statute_id_value = payload["statute_id"] if "statute_id" in payload else ""
     statute_id = _mapping_optional_string(
         "statute_id",
-        payload.get("statute_id") or "",
+        statute_id_value,
         rule_id=SOURCE_COMPLETENESS_STATUTE_ID_RULE_ID,
     )
     return SourceCompletenessStatus(

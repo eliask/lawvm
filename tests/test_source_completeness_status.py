@@ -5,6 +5,8 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
+
 from lawvm.core.source_completeness import SourceCompletenessStatus
 from lawvm.core.source_completeness import source_completeness_status_from_mapping
 
@@ -156,3 +158,31 @@ def test_source_completeness_wire_projection_is_exact_builtin_tree() -> None:
         "missing_dates": 0,
     }
     json.dumps(row, sort_keys=True)
+
+def test_source_completeness_detail_default_is_frozen_dict() -> None:
+    status = _status()
+    assert type(status.detail) is FrozenDict
+    assert status.detail == FrozenDict()
+
+
+def test_source_completeness_detail_survives_caller_and_nested_mutation() -> None:
+    caller_owned: dict[str, object] = {
+        "witness": "source",
+        "labels": ["a", "b"],
+    }
+    status = SourceCompletenessStatus(
+        jurisdiction="fi",
+        statute_id="2001/1234",
+        chain_length=2,
+        source_available=1,
+        dates_available=2,
+        detail=cast(Any, caller_owned),
+    )
+    expected = status.detail
+    caller_owned["extra"] = "injected"
+    caller_owned["labels"] = ["mutated"]
+    assert status.detail == expected
+    assert status.detail["labels"] == ("a", "b")
+    assert isinstance(status.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, status.detail)["witness"] = "mutated"

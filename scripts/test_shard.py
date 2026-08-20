@@ -1509,6 +1509,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_source_account_promotion_dependency.py",
         "test_source_history.py",
         "test_source_acquisition_crosswalk.py",
+        "test_source_acquisition_frozen_detail.py",
     ),
     "properties_timeline": (
         "test_timeline_properties.py",

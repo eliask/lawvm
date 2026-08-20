@@ -6,6 +6,8 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
+
 from lawvm.core.source_unit_coverage import (
     SOURCE_UNIT_LINEAGE_WITNESSED,
     SourceUnitCoverage,
@@ -216,3 +218,24 @@ def test_source_unit_coverage_to_dict_is_an_exact_wire_projection() -> None:
 def test_source_unit_coverage_rejects_unsupported_detail_at_construction() -> None:
     with pytest.raises(TypeError, match="frozen_values.diagnostic_value"):
         replace(_coverage(), detail=cast(Any, {"unsupported": object()}))
+
+def test_source_unit_coverage_detail_default_is_frozen_dict() -> None:
+    coverage = _coverage()
+    assert type(coverage.detail) is FrozenDict
+    assert coverage.detail == FrozenDict()
+
+
+def test_source_unit_coverage_detail_survives_caller_and_nested_mutation() -> None:
+    caller_owned: dict[str, object] = {
+        "witness": "unit",
+        "labels": ["lineage"],
+    }
+    coverage = replace(_coverage(), detail=cast(Any, caller_owned))
+    expected = coverage.detail
+    caller_owned["extra"] = "injected"
+    caller_owned["labels"] = ["mutated"]
+    assert coverage.detail == expected
+    assert coverage.detail["labels"] == ("lineage",)
+    assert isinstance(coverage.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, coverage.detail)["witness"] = "mutated"

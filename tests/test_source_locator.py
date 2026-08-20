@@ -6,6 +6,8 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
+
 from lawvm.core.source_locator import (
     SourceLocator,
     source_locator_from_legacy_manual_locator,
@@ -163,3 +165,24 @@ def test_source_ref_from_locator_rejects_untyped_explicit_span() -> None:
         source_ref_from_locator(locator, artifact_digest="a" * 64, byte_range=cast(Any, [0, 1]))
     with pytest.raises(TypeError, match="byte_range values must be ints"):
         source_ref_from_locator(locator, artifact_digest="a" * 64, byte_range=cast(Any, (0, True)))
+
+def test_source_locator_detail_default_is_frozen_dict() -> None:
+    locator = _locator()
+    assert type(locator.detail) is FrozenDict
+    assert locator.detail == FrozenDict()
+
+
+def test_source_locator_detail_survives_caller_and_nested_mutation() -> None:
+    caller_owned: dict[str, object] = {
+        "witness": "source",
+        "labels": ["quote"],
+    }
+    locator = replace(_locator(), detail=cast(Any, caller_owned))
+    expected = locator.detail
+    caller_owned["extra"] = "injected"
+    caller_owned["labels"] = ["mutated"]
+    assert locator.detail == expected
+    assert locator.detail["labels"] == ("quote",)
+    assert isinstance(locator.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, locator.detail)["witness"] = "mutated"

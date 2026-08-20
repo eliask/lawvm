@@ -15,6 +15,7 @@ from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
+    FrozenDict,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.projection_rows import (
@@ -54,7 +55,7 @@ class SourceAcquisitionAssertion:
     assertion_kind: str
     acquisition_status: str
     witness: SourceWitness | None = None
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "assertion_id", _required_string("assertion_id", self.assertion_id))
@@ -105,7 +106,7 @@ class SourceAcquisitionAttestation:
     producer_id: str
     attestation_status: str
     witness: SourceWitness | None = None
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "attestation_id", _required_string("attestation_id", self.attestation_id))
@@ -157,7 +158,7 @@ class SourceBundleAdmission:
     blocking_attestation_ids: tuple[str, ...] = ()
     safe_default: str = "exclude_source_from_bundle_until_policy_is_satisfied"
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_BUNDLE_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "assertion_id", _required_string("assertion_id", self.assertion_id))
@@ -246,7 +247,7 @@ class SourceBundlePolicy:
     required_attestation_kinds: tuple[str, ...] = ()
     safe_default: str = "exclude_source_from_bundle_until_policy_is_satisfied"
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_BUNDLE_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "policy_id", _required_string("policy_id", self.policy_id))

@@ -347,3 +347,64 @@ def test_target_resolution_carriers_reject_untyped_direct_metadata() -> None:
         replace(coverage, blocking=cast(Any, 1))
     with pytest.raises(TypeError, match="quirks_disposition.*QuirksDisposition"):
         replace(coverage, quirks_disposition=cast(Any, "record"))
+
+def test_target_resolution_detail_defaults_are_frozen_dicts() -> None:
+    candidate = TargetResolutionCandidate(target="section:5", reason="exact")
+    coverage = TargetResolutionCoverage(
+        rule_id="test_target_exact",
+        phase="elaboration",
+        reason="explicit source target matched exactly one live node",
+        resolution_status=TARGET_RESOLVED,
+        source_target="section:5",
+        selected_target="section:5",
+        candidate_count=1,
+        candidates=(candidate,),
+    )
+    assert type(candidate.detail) is FrozenDict
+    assert candidate.detail == FrozenDict()
+    assert type(coverage.detail) is FrozenDict
+    assert coverage.detail == FrozenDict()
+
+
+def test_target_resolution_detail_survives_caller_and_nested_mutation() -> None:
+    candidate_caller: dict[str, object] = {
+        "node_id": "s5",
+        "labels": ["exact"],
+    }
+    candidate = TargetResolutionCandidate(
+        target="section:5",
+        reason="exact",
+        detail=cast(Any, candidate_caller),
+    )
+    candidate_expected = candidate.detail
+    candidate_caller["extra"] = "injected"
+    candidate_caller["labels"] = ["mutated"]
+    assert candidate.detail == candidate_expected
+    assert candidate.detail["labels"] == ("exact",)
+    assert isinstance(candidate.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, candidate.detail)["node_id"] = "mutated"
+
+    coverage_caller: dict[str, object] = {
+        "op_id": "op-1",
+        "tags": ["resolved"],
+    }
+    coverage = TargetResolutionCoverage(
+        rule_id="test_target_exact",
+        phase="elaboration",
+        reason="explicit source target matched exactly one live node",
+        resolution_status=TARGET_RESOLVED,
+        source_target="section:5",
+        selected_target="section:5",
+        candidate_count=1,
+        candidates=(candidate,),
+        detail=cast(Any, coverage_caller),
+    )
+    coverage_expected = coverage.detail
+    coverage_caller["extra"] = "injected"
+    coverage_caller["tags"] = ["mutated"]
+    assert coverage.detail == coverage_expected
+    assert coverage.detail["tags"] == ("resolved",)
+    assert isinstance(coverage.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, coverage.detail)["op_id"] = "mutated"

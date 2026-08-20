@@ -292,3 +292,58 @@ def test_source_lane_mapping_rejects_untyped_wire_metadata() -> None:
         source_lane_attempt_from_mapping(
             {"lane": "legacy", "lane_attempt_status": 1}
         )
+
+def test_source_lane_detail_defaults_are_frozen_dicts() -> None:
+    attempt = SourceLaneAttempt(lane="legacy", lane_attempt_status="valid")
+    evidence = SourceLaneSelectionEvidence(
+        rule_id="test_source_lane_selected",
+        phase="acquisition",
+        reason="fallback lane selected with evidence",
+        selected_lane="legacy",
+        attempts=(attempt,),
+    )
+    assert type(attempt.detail) is FrozenDict
+    assert attempt.detail == FrozenDict()
+    assert type(evidence.detail) is FrozenDict
+    assert evidence.detail == FrozenDict()
+
+
+def test_source_lane_detail_survives_caller_and_nested_mutation() -> None:
+    attempt_caller: dict[str, object] = {
+        "payload_digest": "abc",
+        "labels": ["lane"],
+    }
+    attempt = SourceLaneAttempt(
+        lane="legacy",
+        lane_attempt_status="valid",
+        detail=cast(Any, attempt_caller),
+    )
+    attempt_expected = attempt.detail
+    attempt_caller["extra"] = "injected"
+    attempt_caller["labels"] = ["mutated"]
+    assert attempt.detail == attempt_expected
+    assert attempt.detail["labels"] == ("lane",)
+    assert isinstance(attempt.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, attempt.detail)["payload_digest"] = "mutated"
+
+    evidence_caller: dict[str, object] = {
+        "source_id": "source-1",
+        "tags": ["selected"],
+    }
+    evidence = SourceLaneSelectionEvidence(
+        rule_id="test_source_lane_selected",
+        phase="acquisition",
+        reason="fallback lane selected with evidence",
+        selected_lane="legacy",
+        attempts=(attempt,),
+        detail=cast(Any, evidence_caller),
+    )
+    evidence_expected = evidence.detail
+    evidence_caller["extra"] = "injected"
+    evidence_caller["tags"] = ["mutated"]
+    assert evidence.detail == evidence_expected
+    assert evidence.detail["tags"] == ("selected",)
+    assert isinstance(evidence.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, evidence.detail)["source_id"] = "mutated"

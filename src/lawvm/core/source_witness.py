@@ -63,7 +63,7 @@ class SourceWitness:
     bounded_preview: str = ""
     preview_digest: DigestWitness | None = None
     source_lane: str = ""
-    metadata: Mapping[str, JsonValue] = field(default_factory=dict)
+    metadata: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (

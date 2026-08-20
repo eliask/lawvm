@@ -85,7 +85,7 @@ class TargetResolutionCandidate:
 
     target: str
     reason: str = ""
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         _require_non_empty_string("TargetResolutionCandidate.target", self.target)
@@ -137,7 +137,7 @@ class TargetResolutionCoverage:
     blocking: bool = False
     strict_disposition: str = ""
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (

@@ -4,6 +4,8 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
+
 from lawvm.core.source_witness import (
     DigestWitness,
     SourceWitness,
@@ -140,3 +142,24 @@ def test_source_witness_mapping_keeps_valid_aliases_and_reporting_keys() -> None
 def test_source_witness_reporting_key_rejects_untyped_role() -> None:
     with pytest.raises(TypeError, match=r"SourceWitness\.source_role must be a string"):
         source_witness_role_key({"source_role": 1})
+
+def test_source_witness_metadata_default_is_frozen_dict() -> None:
+    witness = SourceWitness(source_role="source")
+    assert type(witness.metadata) is FrozenDict
+    assert witness.metadata == FrozenDict()
+
+
+def test_source_witness_metadata_survives_caller_and_nested_mutation() -> None:
+    caller_owned: dict[str, object] = {
+        "witness": "source",
+        "labels": ["preview"],
+    }
+    witness = SourceWitness(source_role="source", metadata=cast(Any, caller_owned))
+    expected = witness.metadata
+    caller_owned["extra"] = "injected"
+    caller_owned["labels"] = ["mutated"]
+    assert witness.metadata == expected
+    assert witness.metadata["labels"] == ("preview",)
+    assert isinstance(witness.metadata, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, witness.metadata)["witness"] = "mutated"

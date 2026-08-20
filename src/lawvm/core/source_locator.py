@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
+    FrozenDict,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.provenance_graph import SourceRef
@@ -46,7 +47,7 @@ class SourceLocator:
     statute_id: str = ""
     proposal_id: str = ""
     version_id: str = ""
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "jurisdiction", _required_string("jurisdiction", self.jurisdiction))
