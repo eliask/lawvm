@@ -829,6 +829,85 @@ def _read_dataclass_init_field(value: _CarrierInstance | PromotionDossier, field
         if field_name == "authorizes_mutation":
             return typed.authorizes_mutation
         raise AttributeError(field_name)
+    if isinstance(value, CandidateSetCoverage):
+        typed = value
+        if field_name == "scope_id":
+            return typed.scope_id
+        if field_name == "candidate_set_kind":
+            return typed.candidate_set_kind
+        if field_name == "phase":
+            return typed.phase
+        if field_name == "rule_id":
+            return typed.rule_id
+        if field_name == "reason":
+            return typed.reason
+        if field_name == "completeness_status":
+            return typed.completeness_status
+        if field_name == "candidate_count":
+            return typed.candidate_count
+        if field_name == "candidate_ids":
+            return typed.candidate_ids
+        if field_name == "missing_candidate_count":
+            return typed.missing_candidate_count
+        if field_name == "selected_candidate_ids":
+            return typed.selected_candidate_ids
+        if field_name == "blocker_counts":
+            return typed.blocker_counts
+        if field_name == "blocker_families":
+            return typed.blocker_families
+        if field_name == "next_promotion_allowed":
+            return typed.next_promotion_allowed
+        if field_name == "next_promotion_requires":
+            return typed.next_promotion_requires
+        if field_name == "detail":
+            return typed.detail
+        raise AttributeError(field_name)
+    if isinstance(value, FilterResult):
+        typed = value
+        if field_name == "accepted_items":
+            return typed.accepted_items
+        if field_name == "rejected_items":
+            return typed.rejected_items
+        if field_name == "pending_items":
+            return typed.pending_items
+        raise AttributeError(field_name)
+    if isinstance(value, PendingItem):
+        typed = value
+        if field_name == "item":
+            return typed.item
+        if field_name == "reason":
+            return typed.reason
+        if field_name == "reason_code":
+            return typed.reason_code
+        if field_name == "condition":
+            return typed.condition
+        raise AttributeError(field_name)
+    if isinstance(value, RejectedItem):
+        typed = value
+        if field_name == "item":
+            return typed.item
+        if field_name == "reason":
+            return typed.reason
+        if field_name == "reason_code":
+            return typed.reason_code
+        if field_name == "blocking":
+            return typed.blocking
+        raise AttributeError(field_name)
+    if isinstance(value, CandidateSet):
+        typed = value
+        if field_name == "construction_family":
+            return typed.construction_family
+        if field_name == "scope_id":
+            return typed.scope_id
+        if field_name == "candidates":
+            return typed.candidates
+        if field_name == "coverage":
+            return typed.coverage
+        if field_name == "generator_fingerprint":
+            return typed.generator_fingerprint
+        if field_name == "residuals":
+            return typed.residuals
+        raise AttributeError(field_name)
     raise TypeError(f'unsupported dataclass carrier: {type(value).__name__}')
 
 def _dataclass_init_field_map(value: _CarrierInstance | PromotionDossier) -> Mapping[str, JsonValue]:
