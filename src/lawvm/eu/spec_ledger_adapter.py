@@ -94,7 +94,7 @@ def _load_eu_rule_specs() -> dict[str, str]:
     rows (the grammar-rule spec frontier).
     """
     try:
-        from lawvm.tools.spec_ledger_eu_catalog import _EU_RULE_SPECS
+        from lawvm.eu.spec_ledger_catalog import _EU_RULE_SPECS
     except ImportError:
         return {}
     return dict(_EU_RULE_SPECS)
@@ -106,7 +106,7 @@ _EU_RULE_SPECS: dict[str, str] = _load_eu_rule_specs()
 def _load_eu_rule_roles() -> dict[str, RuleRole]:
     """S/P sort per catalogued EU rule id (§3.5); {} if the meta sidecar is absent."""
     try:
-        from lawvm.tools.spec_ledger_eu_catalog_meta import build_eu_rule_roles
+        from lawvm.eu.spec_ledger_catalog_meta import build_eu_rule_roles
 
         return dict(build_eu_rule_roles(_EU_RULE_SPECS))
     except ImportError:
@@ -116,7 +116,7 @@ def _load_eu_rule_roles() -> dict[str, RuleRole]:
 def _load_eu_rule_falsifiers() -> dict[str, str]:
     """Per-rule falsifier sentence (§3.2(4)); {} if the meta sidecar is absent."""
     try:
-        from lawvm.tools.spec_ledger_eu_catalog_meta import build_eu_rule_falsifiers
+        from lawvm.eu.spec_ledger_catalog_meta import build_eu_rule_falsifiers
 
         return dict(build_eu_rule_falsifiers(_EU_RULE_SPECS))
     except ImportError:

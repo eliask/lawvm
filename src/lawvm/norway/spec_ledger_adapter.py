@@ -69,11 +69,11 @@ _NO_DIAGNOSIS_DISPOSITION: dict[str, WitnessDisposition] = {
 }
 
 # Believed-spec catalog authored by a sibling agent in
-# ``lawvm.tools.spec_ledger_no_catalog``; import if present, else fall back to {} so the
+# ``lawvm.norway.spec_ledger_catalog``; import if present, else fall back to {} so the
 # adapter works whether or not that module exists yet.
 def _load_no_rule_specs() -> dict[str, str]:
     try:
-        from lawvm.tools.spec_ledger_no_catalog import _NO_RULE_SPECS
+        from lawvm.norway.spec_ledger_catalog import _NO_RULE_SPECS
     except ImportError:
         return {}
     return dict(_NO_RULE_SPECS)

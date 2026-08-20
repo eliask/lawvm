@@ -52,7 +52,7 @@ from lawvm.spec_ledger import (
     disposition_for,
     register_ledger_adapter,
 )
-from lawvm.tools.spec_ledger_us_catalog import (
+from lawvm.us_federal.spec_ledger_catalog import (
     _US_RULE_SPECS,
     US_NON_RULE_LITERALS,
     us_confidence,

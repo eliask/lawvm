@@ -129,7 +129,7 @@ from lawvm.uk_legislation.uk_operation_account import (
     changed_paths_for_transition,
     uk_statute_root_hash,
 )
-from lawvm.tools.spec_ledger_uk_catalog import _UK_RULE_SPECS
+from lawvm.uk_legislation.spec_ledger_catalog import _UK_RULE_SPECS
 
 _UK_REPLAY_MALFORMED_SELECTOR_NOTE_RULE_ID = (
     "uk_replay_malformed_provenance_selector"

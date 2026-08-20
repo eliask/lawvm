@@ -87,7 +87,7 @@ _FI_RULE_SPECS: dict[str, str] = {
 def _load_fi_rule_specs() -> dict[str, str]:
     specs = dict(_FI_RULE_SPECS)
     try:
-        from lawvm.tools.spec_ledger_fi_catalog_supplement import (
+        from lawvm.finland.spec_ledger_catalog_supplement import (
             _FI_RULE_SPECS_SUPPLEMENT,
         )
         specs.update(_FI_RULE_SPECS_SUPPLEMENT)
@@ -101,7 +101,7 @@ _FI_RULE_SPECS_FULL: dict[str, str] = _load_fi_rule_specs()
 def _load_fi_rule_roles() -> dict[str, RuleRole]:
     """S/P sort per catalogued FI rule id (§3.5); {} if the sidecar is absent."""
     try:
-        from lawvm.tools.spec_ledger_fi_catalog_meta import _FI_RULE_ROLES
+        from lawvm.finland.spec_ledger_catalog_meta import _FI_RULE_ROLES
 
         return dict(_FI_RULE_ROLES)
     except ImportError:
@@ -111,7 +111,7 @@ def _load_fi_rule_roles() -> dict[str, RuleRole]:
 def _load_fi_rule_falsifiers() -> dict[str, str]:
     """Per-rule falsifier sentence (§3.2(4)); {} if the sidecar is absent."""
     try:
-        from lawvm.tools.spec_ledger_fi_catalog_meta import _FI_RULE_FALSIFIERS
+        from lawvm.finland.spec_ledger_catalog_meta import _FI_RULE_FALSIFIERS
 
         return dict(_FI_RULE_FALSIFIERS)
     except ImportError:

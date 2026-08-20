@@ -95,11 +95,11 @@ _seed_uk_pathology_dispositions()
 
 
 # Believed-spec catalog: authored by a sibling agent in
-# ``lawvm.tools.spec_ledger_uk_catalog``. Import it if present, else fall back to
+# ``lawvm.uk_legislation.spec_ledger_catalog``. Import it if present, else fall back to
 # an empty dict so this adapter works whether or not that module exists yet.
 def _load_uk_rule_specs() -> dict[str, str]:
     try:
-        from lawvm.tools.spec_ledger_uk_catalog import _UK_RULE_SPECS
+        from lawvm.uk_legislation.spec_ledger_catalog import _UK_RULE_SPECS
     except ImportError:
         return {}
     specs = dict(_UK_RULE_SPECS)
@@ -108,7 +108,7 @@ def _load_uk_rule_specs() -> dict[str, str]:
     # catalog's no-dead-entry constant check stays pure). Merged only here, where the
     # ledger consumes the combined catalog.
     try:
-        from lawvm.tools.spec_ledger_uk_catalog_supplement import (
+        from lawvm.uk_legislation.spec_ledger_catalog_supplement import (
             _UK_RULE_SPECS_SUPPLEMENT,
         )
         specs.update(_UK_RULE_SPECS_SUPPLEMENT)
@@ -124,7 +124,7 @@ def _load_uk_rule_roles() -> dict[str, RuleRole]:
     """S/P sort per catalogued UK rule id (§3.5), computed from the classifier; {} if
     the meta sidecar is absent."""
     try:
-        from lawvm.tools.spec_ledger_uk_catalog_meta import build_uk_rule_roles
+        from lawvm.uk_legislation.spec_ledger_catalog_meta import build_uk_rule_roles
 
         return dict(build_uk_rule_roles(_UK_RULE_SPECS))
     except ImportError:
@@ -134,7 +134,7 @@ def _load_uk_rule_roles() -> dict[str, RuleRole]:
 def _load_uk_rule_falsifiers() -> dict[str, str]:
     """Per-rule falsifier sentence (§3.2(4)); {} if the meta sidecar is absent."""
     try:
-        from lawvm.tools.spec_ledger_uk_catalog_meta import build_uk_rule_falsifiers
+        from lawvm.uk_legislation.spec_ledger_catalog_meta import build_uk_rule_falsifiers
 
         return dict(build_uk_rule_falsifiers(_UK_RULE_SPECS))
     except ImportError:

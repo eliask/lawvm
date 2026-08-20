@@ -1409,7 +1409,7 @@ def test_test_shard_maps_uk_living_notes_to_documentation_noop() -> None:
         *EVIDENCE_EXECUTION_SHARDS,
         "tools_cli_debug",
     ]
-    assert module.affected_shards(["src/lawvm/tools/spec_ledger_us_catalog.py"]) == [
+    assert module.affected_shards(["src/lawvm/us_federal/spec_ledger_catalog.py"]) == [
         "us_federal"
     ]
     assert module.affected_shards(["src/lawvm/tools/us_anchor_manifest.py"]) == [

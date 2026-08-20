@@ -65,10 +65,10 @@ _EE_DIAGNOSIS_DISPOSITION: dict[str, WitnessDisposition] = {
 }
 
 # Believed-spec catalog authored by a sibling agent in
-# ``lawvm.tools.spec_ledger_ee_catalog``; import if present, else fall back to {}.
+# ``lawvm.estonia.spec_ledger_catalog``; import if present, else fall back to {}.
 def _load_ee_rule_specs() -> dict[str, str]:
     try:
-        from lawvm.tools.spec_ledger_ee_catalog import _EE_RULE_SPECS
+        from lawvm.estonia.spec_ledger_catalog import _EE_RULE_SPECS
     except ImportError:
         return {}
     return dict(_EE_RULE_SPECS)

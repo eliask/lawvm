@@ -3381,6 +3381,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/uk_structural_review.py",
     ),
     ("us_federal",): (
+        "src/lawvm/us_federal/spec_ledger_catalog.py",
         "src/lawvm/tools/spec_ledger_us_catalog.py",
     ),
     ("us_federal", "tools_cli_debug"): (

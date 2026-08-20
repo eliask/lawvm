@@ -70,7 +70,7 @@ _SE_FAMILY_DISPOSITION: dict[str, WitnessDisposition] = {
 def _load_se_rule_specs() -> dict[str, str]:
     """Believed-spec catalog authored by a sibling agent; {} if absent."""
     try:
-        from lawvm.tools.spec_ledger_se_catalog import _SE_RULE_SPECS
+        from lawvm.sweden.spec_ledger_catalog import _SE_RULE_SPECS
     except ImportError:
         return {}
     return dict(_SE_RULE_SPECS)
