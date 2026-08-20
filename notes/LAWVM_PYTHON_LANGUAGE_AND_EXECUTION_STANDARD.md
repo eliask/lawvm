@@ -392,13 +392,23 @@ may invoke custom hooks, preserve hidden aliases, copy values a boundary should
 reject, or obscure which fields are meaningful. Prefer explicit field-by-field
 projection into owned carriers.
 
-`dataclasses.replace` is allowed for immutable transitions when constructor
-validation reruns, every changed field is explicit, unchanged children are
-already immutable, and the call does not conceal an identity or authority
-transition. Identity- or authority-changing transitions use a named
-constructor/factory rather than a generic patch.
+**Replace-safe qualification.** A frozen carrier is *replace-safe* only when
+every admitted constructor field may be independently replaced, ``__post_init__``
+recomputes every ``init=False`` derived field from the replaced inputs alone,
+and no private compile seal, authority token, or identity boundary can be
+bypassed by a generic patch. All other frozen carriers require an exact
+constructor, named factory, or proposition-specific successor operation.
 
-`deepcopy` remains useful in tests as an adversarial check that semantics do
+``dataclasses.replace`` is permitted only on replace-safe classes, and only when
+constructor validation reruns, every changed field is explicit, unchanged
+children are already immutable, and the call does not conceal an identity or
+authority transition. Identity- or authority-changing transitions use a named
+constructor/factory rather than a generic patch. Callers must not treat
+``replace`` as a categorical successor for classes with ``init=False`` roots,
+private ``compare=False`` seals, compile tokens, or named ``_from_*`` /
+``with_*`` successor surfaces.
+
+``deepcopy`` remains useful in tests as an adversarial check that semantics do
 not depend on Python object identity.
 
 ## 3.4 Closed outcomes and vocabularies
@@ -1526,7 +1536,8 @@ These are part of the standard and are not exception entries:
 - local mutable workspace as constrained by PY-123;
 - ordinary exact field access;
 - exact type checks;
-- `dataclasses.replace` for immutable transitions;
+- `dataclasses.replace` for immutable transitions on classes explicitly
+  qualified as replace-safe (PY-124);
 - local set/dict/list use whose semantics cannot escape and whose population is
   already conserved;
 - report-only performance floats outside semantic/account roots;
