@@ -997,7 +997,7 @@ class ProvisionVersion:
     # (iter2 H5): declared read-only at the type level, runtime-coerced to a
     # ``tuple`` via ``__post_init__`` so callers may pass either a list literal
     # or a tuple while stored mutation is impossible (§1.9 immutable carriers).
-    applicability: Sequence[ScopePredicate] = field(default_factory=list)
+    applicability: Sequence[ScopePredicate] = ()
     content_hash: str = ""
     replay_origin: ProvisionWriteOrigin | None = None
     snapshot_ownership: str = "unresolved"

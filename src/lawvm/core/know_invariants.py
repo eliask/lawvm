@@ -60,7 +60,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TypeAlias
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.substrate.canonical_json import JsonValue
 
 # A canonical-JSON value — a NAMED carrier so ``to_dict`` boundaries are typed
@@ -102,7 +102,7 @@ class SourceObservation:
     locator: str
     digest: str | None = None
     digest_algorithm: str = "sha256"
-    metadata: Mapping[str, JsonValue] = field(default_factory=dict)
+    metadata: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "locator", str(self.locator or ""))

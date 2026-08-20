@@ -6,7 +6,11 @@ The real witness is the Finland consolidated corrigendum source corpus
 PDF is a distinct external source artifact, 636 carrying a real ``sha256``
 digest (AVAILABLE) and 362 referenced-only (UNCHECKABLE under KNOW-03).
 """
+from typing import Any, cast
 
+import pytest
+
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.know_invariants import (
     SOURCE_LOCATOR_DIGEST_CONFLICT,
     SOURCE_WITNESS_UNCHECKABLE_MISSING_DIGEST,
@@ -196,3 +200,26 @@ def test_real_fi_corpus_injected_mutation_fires_know01():
     assert finding.code == SOURCE_LOCATOR_DIGEST_CONFLICT
     assert finding.locator == locator
     assert finding.detail["distinct_digest_count"] == 2
+
+
+def test_source_observation_metadata_default_is_frozen_dict() -> None:
+    observation = SourceObservation(locator="a.pdf", digest="aaa")
+    assert type(observation.metadata) is FrozenDict
+    assert observation.metadata == FrozenDict()
+
+
+def test_source_observation_metadata_survives_caller_mutation() -> None:
+    caller_owned: dict[str, object] = {"witness": "source", "labels": ["preview"]}
+    observation = SourceObservation(
+        locator="a.pdf",
+        digest="aaa",
+        metadata=cast(Any, caller_owned),
+    )
+    expected = observation.metadata
+    caller_owned["extra"] = "injected"
+    caller_owned["labels"] = ["mutated"]
+    assert observation.metadata == expected
+    assert observation.metadata["labels"] == ("preview",)
+    assert isinstance(observation.metadata, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, observation.metadata)["witness"] = "mutated"

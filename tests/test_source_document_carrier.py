@@ -267,6 +267,16 @@ def test_node_tree_carries_per_node_assurance_and_anchor() -> None:
     assert not root.children[1].assurance_tier.admits_clean_text_state
 
 
+def test_source_document_node_attrs_default_is_frozen_dict() -> None:
+    node = SourceDocumentNode(
+        kind=SourceDocumentNodeKind.PARAGRAPH,
+        assurance_tier=AssuranceTier.SINGLE_WITNESS,
+        anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+    )
+    assert type(node.attrs) is FrozenDict
+    assert node.attrs == FrozenDict()
+
+
 def test_source_document_node_attrs_are_frozen_and_closed() -> None:
     attrs = {"source": "pdf"}
     node = SourceDocumentNode(

@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 from collections.abc import Callable, Mapping, Sequence
 
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.target_scope import TargetUnitKind
@@ -577,7 +578,7 @@ class PayloadElaborationContext:
     # the payload-language row anchor name the same structural table row.  The
     # map is deliberately a narrow, source-bound carrier; it is not a
     # language dictionary and is never consulted outside named-row lowering.
-    row_anchor_aliases: Mapping[str, str] = field(default_factory=dict)
+    row_anchor_aliases: Mapping[str, str] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if self.live_node is None:
@@ -593,6 +594,11 @@ class PayloadElaborationContext:
             raise ValueError("PayloadElaborationContext.container_member_labels requires target_chapter")
         if any(ordinal < 1 or ordinal > len(self.live_subsections) for ordinal, _label in self.item_index):
             raise ValueError("PayloadElaborationContext.item_index ordinals must refer to live_subsections")
+        object.__setattr__(
+            self,
+            "row_anchor_aliases",
+            freeze_mapping(dict(self.row_anchor_aliases)),
+        )
 
 
 def build_payload_elaboration_context(

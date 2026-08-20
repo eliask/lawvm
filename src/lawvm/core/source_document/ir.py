@@ -23,7 +23,7 @@ from enum import Enum
 from typing import override
 from collections.abc import Mapping
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.source_document.anchors import SourceAnchor
 
 class AssuranceTier(Enum):
@@ -117,7 +117,7 @@ class SourceDocumentNode:
     label: str | None = None
     text: str = ""
     children: tuple["SourceDocumentNode", ...] = field(default_factory=tuple)
-    attrs: Mapping[str, str] = field(default_factory=dict)
+    attrs: Mapping[str, str] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, SourceDocumentNodeKind):

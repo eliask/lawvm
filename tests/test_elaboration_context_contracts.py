@@ -1,4 +1,5 @@
 import pytest
+from dataclasses import replace
 
 from lawvm.core.elaboration_context import (
     PayloadElaborationContext,
@@ -8,6 +9,7 @@ from lawvm.core.elaboration_context import (
     snapshot_replay_lookups,
     snapshot_target_context,
 )
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import Path
@@ -154,3 +156,49 @@ def test_payload_elaboration_context_rejects_live_indexes_without_live_node() ->
             container_member_labels=None,
             lookups=lookups,
         )
+
+
+def _empty_payload_elaboration_context() -> PayloadElaborationContext:
+    lookups = ReplayLookups(
+        snapshot_rev=1,
+        unique_section_paths={},
+        chapter_members={},
+        part_members={},
+        all_section_labels=frozenset(),
+    )
+    return PayloadElaborationContext(
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_part=None,
+        live_node=None,
+        parent_node=None,
+        subsection_slots=(),
+        live_subsections=(),
+        subsection_by_label={},
+        item_index={},
+        row_anchor_index={},
+        container_member_labels=None,
+        lookups=lookups,
+    )
+
+
+def test_payload_elaboration_context_row_anchor_aliases_default_is_frozen_dict() -> None:
+    ctx = _empty_payload_elaboration_context()
+    assert type(ctx.row_anchor_aliases) is FrozenDict
+    assert ctx.row_anchor_aliases == FrozenDict()
+
+
+def test_payload_elaboration_context_row_anchor_aliases_survive_caller_mutation() -> None:
+    caller_owned: dict[str, str] = {"payload": "table-row-1"}
+    ctx = replace(
+        _empty_payload_elaboration_context(),
+        row_anchor_aliases=caller_owned,
+    )
+    expected = ctx.row_anchor_aliases
+    caller_owned["payload"] = "mutated"
+    caller_owned["extra"] = "injected"
+    assert ctx.row_anchor_aliases == expected
+    assert isinstance(ctx.row_anchor_aliases, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        ctx.row_anchor_aliases["payload"] = "rewritten"
