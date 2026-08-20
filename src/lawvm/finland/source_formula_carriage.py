@@ -81,12 +81,12 @@ class FinlandSourceFormulaAccountInvalid(FinlandSourceFormulaAccountError):
 class FinlandSourceFormulaObserverFailure:
     """One failure at the optional source-formula observation boundary."""
 
-    boundary: Literal["selector", "builder"]
+    boundary: Literal["selector", "builder", "cleanup"]
     exception_type: str
     exception_message: str
 
     def __post_init__(self) -> None:
-        if self.boundary not in ("selector", "builder"):
+        if self.boundary not in ("selector", "builder", "cleanup"):
             raise ValueError("source-formula observer failure boundary is invalid")
         if type(self.exception_type) is not str or not self.exception_type:
             raise ValueError("source-formula observer failure type is invalid")
@@ -102,7 +102,7 @@ class FinlandSourceFormulaObserverFailure:
     def from_exception(
         cls,
         *,
-        boundary: Literal["selector", "builder"],
+        boundary: Literal["selector", "builder", "cleanup"],
         error: BaseException,
     ) -> "FinlandSourceFormulaObserverFailure":
         exception_type, exception_message = bounded_exception_type_and_message(error)
@@ -139,10 +139,15 @@ def bounded_exception_type_and_message(error: BaseException) -> tuple[str, str]:
         exception_type = type(error).__name__
         if type(exception_type) is not str or not exception_type.strip():
             exception_type = BaseException.__name__
+    # Typed observer failure keeps the exception type when introspection fails.
+    # lawvm-failloud: hostile exception introspection is intentionally contained.
     except BaseException:
         exception_type = BaseException.__name__
     try:
         message = error.__str__()
+    # Hostile formatting becomes an empty message; the typed observer failure
+    # still keeps its exception type.
+    # lawvm-failloud: hostile exception formatting is intentionally contained.
     except BaseException:
         message = ""
     if type(message) is not str:
@@ -165,6 +170,8 @@ def attach_source_formula_cleanup_note(
         add_note = getattr(upstream_error, "add_note", None)
         if callable(add_note):
             add_note(note)
+    # Note attachment must never replace the upstream exception being raised.
+    # lawvm-failloud: note-attachment failure is intentionally contained.
     except BaseException:
         return
 

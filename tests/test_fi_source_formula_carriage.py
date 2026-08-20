@@ -1225,6 +1225,14 @@ def test_success_path_cleanup_failure_does_not_drop_phase_result(
     )
     assert result.output is not None
     assert result.output.ir is not None
+    cleanup_findings = [
+        finding
+        for finding in result.findings()
+        if finding.detail.get("rule_id") == "FI_SOURCE_FORMULA_CLEANUP_FAILURE"
+    ]
+    assert len(cleanup_findings) == 1
+    assert cleanup_findings[0].detail["exception_type"] == "RuntimeError"
+    assert cleanup_findings[0].detail["replay_authorized"] is False
 
 
 def test_process_path_route_mismatch_is_profile_invalid(

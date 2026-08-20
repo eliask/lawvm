@@ -166,6 +166,7 @@ from lawvm.finland.source_history_qualification import (
 )
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.source_formula_carriage import (
+    FinlandSourceFormulaObserverFailure,
     attach_source_formula_cleanup_note,
     build_finland_source_formula_occurrence_withheld_result,
     complete_finland_source_formula_occurrence_slot,
@@ -225,6 +226,45 @@ def _run_process_stage(
         findings_out=process_findings,
         source_statute=parent_id,
         amendment_id=amendment_id,
+    )
+
+
+def _record_source_formula_cleanup_failure(
+    result: PhaseResult[ReplayState],
+    *,
+    error: BaseException,
+    amendment_id: str,
+) -> PhaseResult[ReplayState]:
+    """Keep optional observer cleanup failure in the returned phase ledger."""
+
+    failure = FinlandSourceFormulaObserverFailure.from_exception(
+        boundary="cleanup",
+        error=error,
+    )
+    return PhaseResult(
+        output=result.output,
+        findings=(
+            *result.findings(),
+            Finding(
+                kind="ELAB.SOURCE_PATHOLOGY",
+                role="observation",
+                stage="source_formula_observation_cleanup",
+                source_statute=amendment_id,
+                detail={
+                    "rule_id": "FI_SOURCE_FORMULA_CLEANUP_FAILURE",
+                    "boundary": failure.boundary,
+                    "exception_type": failure.exception_type,
+                    "exception_message": failure.exception_message,
+                    "detail": failure.detail,
+                    "replay_authorized": False,
+                },
+            ),
+        ),
+        temporal_events=result.temporal_events,
+        migration_events=result.migration_events,
+        source_effects=result.source_effects,
+        effect_relations=result.effect_relations,
+        effect_lifecycle_events=result.effect_lifecycle_events,
     )
 
 
@@ -538,6 +578,9 @@ def process_muutoslaki(
                     source_formula_output,
                     detail=terminal_detail,
                 )
+            # Cleanup failure becomes a named note while the original process
+            # exception remains the raised result.
+            # lawvm-failloud: note attachment cannot mask the upstream error.
             except BaseException as cleanup_error:
                 attach_source_formula_cleanup_note(
                     upstream_error,
@@ -550,9 +593,12 @@ def process_muutoslaki(
                 source_formula_output,
                 detail=terminal_detail,
             )
-        except Exception:
-            # Observer cleanup cannot retract a completed legal result.
-            pass
+        except Exception as cleanup_error:
+            result = _record_source_formula_cleanup_failure(
+                result,
+                error=cleanup_error,
+                amendment_id=request.amendment_id,
+            )
         return result
 
 
