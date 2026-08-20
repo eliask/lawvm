@@ -1658,6 +1658,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_frozen_slots_discipline.py",
         # LawVM Python exact-exception register (semantic hard-zero deviations).
         "test_lawvm_python_exception_register.py",
+        "test_object_setattr_discipline.py",
         "test_strict_profile_registry.py",
     ),
     "core_ir_contracts": (
@@ -2831,6 +2832,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ),
     "tests/data/lawvm_python_exception_register.json": ("core_discipline_gates",),
     "tests/test_lawvm_python_exception_register.py": ("core_discipline_gates",),
+    "tests/data/object_setattr_discipline_baseline.json": ("core_discipline_gates",),
+    "tests/test_object_setattr_discipline.py": ("core_discipline_gates",),
+    "scripts/inventory_object_setattr.py": ("core_discipline_gates",),
     # Ladder step 3 core discipline ratchets — explicit affected-path ownership so
     # edits to the gate or its baseline cannot map to misc.
     "tests/test_core_reflection_ratchet.py": ("core_discipline_gates",),

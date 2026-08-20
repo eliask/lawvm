@@ -36,7 +36,20 @@ _PROFILES = frozenset({"semantic", "boundary", "tooling"})
 def _load_register() -> dict[str, object]:
     payload = json.loads(_REGISTER_PATH.read_text(encoding="utf-8"))
     assert isinstance(payload, dict)
-    return payload
+    out: dict[str, object] = {}
+    for key, value in payload.items():
+        assert isinstance(key, str)
+        out[key] = value
+    return out
+
+
+def _as_entry(raw: object) -> dict[str, object]:
+    assert isinstance(raw, dict)
+    entry: dict[str, object] = {}
+    for key, value in raw.items():
+        assert isinstance(key, str)
+        entry[key] = value
+    return entry
 
 
 def test_exception_register_schema_and_sites_exist() -> None:
@@ -46,14 +59,17 @@ def test_exception_register_schema_and_sites_exist() -> None:
     assert payload["schema_id"] == "lawvm.python_exception_register"
     assert payload["schema_version"] == 1
 
-    exceptions = payload["exceptions"]
-    assert isinstance(exceptions, list)
-    assert exceptions, "semantic profile defaults to empty, but the seed regex adapter must remain until deleted"
+    exceptions_raw = payload["exceptions"]
+    assert isinstance(exceptions_raw, list)
+    assert exceptions_raw, (
+        "semantic profile defaults to empty, but the seed regex adapter must "
+        "remain until deleted"
+    )
 
     seen_ids: set[str] = set()
     seen_sites: set[tuple[str, str]] = set()
-    for entry in exceptions:
-        assert isinstance(entry, dict)
+    for raw in exceptions_raw:
+        entry = _as_entry(raw)
         missing = [key for key in _REQUIRED_ENTRY if key not in entry]
         assert missing == [], f"exception missing fields {missing}: {entry!r}"
 
@@ -62,8 +78,10 @@ def test_exception_register_schema_and_sites_exist() -> None:
         assert exception_id not in seen_ids, f"duplicate exception id {exception_id}"
         seen_ids.add(exception_id)
 
-        assert entry["profile"] in _PROFILES
-        assert isinstance(entry["rule_id"], str) and entry["rule_id"].startswith("PY-")
+        profile = entry["profile"]
+        assert isinstance(profile, str) and profile in _PROFILES
+        rule_id = entry["rule_id"]
+        assert isinstance(rule_id, str) and rule_id.startswith("PY-")
         for field in (
             "path",
             "symbol",
@@ -74,14 +92,20 @@ def test_exception_register_schema_and_sites_exist() -> None:
             "deletion_trigger",
         ):
             value = entry[field]
-            assert isinstance(value, str) and value.strip(), f"{exception_id}: empty {field}"
+            assert isinstance(value, str) and value.strip(), (
+                f"{exception_id}: empty {field}"
+            )
 
         path = entry["path"]
         assert isinstance(path, str)
-        assert "*" not in path and "?" not in path, f"{exception_id}: wildcard paths forbidden"
+        assert "*" not in path and "?" not in path, (
+            f"{exception_id}: wildcard paths forbidden"
+        )
         assert (_REPO_ROOT / path).is_file(), f"{exception_id}: missing path {path}"
 
-        site = (path, str(entry["symbol"]))
+        symbol = entry["symbol"]
+        assert isinstance(symbol, str)
+        site = (path, symbol)
         assert site not in seen_sites, f"duplicate site {site}"
         seen_sites.add(site)
 
@@ -89,7 +113,6 @@ def test_exception_register_schema_and_sites_exist() -> None:
         assert isinstance(tests, list) and tests, f"{exception_id}: tests required"
         for test_ref in tests:
             assert isinstance(test_ref, str) and test_ref.strip()
-            # Allow either a file path or a pytest node id rooted at tests/.
             candidate = test_ref.split("::", 1)[0]
             assert (_REPO_ROOT / candidate).is_file(), (
                 f"{exception_id}: missing test file {candidate}"
@@ -104,7 +127,12 @@ def test_exception_register_schema_and_sites_exist() -> None:
 
 def test_exception_register_seed_regex_adapter_is_present() -> None:
     payload = _load_register()
-    exceptions = payload["exceptions"]
-    assert isinstance(exceptions, list)
-    ids = {entry["id"] for entry in exceptions if isinstance(entry, dict)}
+    exceptions_raw = payload["exceptions"]
+    assert isinstance(exceptions_raw, list)
+    ids: set[str] = set()
+    for raw in exceptions_raw:
+        entry = _as_entry(raw)
+        exception_id = entry["id"]
+        assert isinstance(exception_id, str)
+        ids.add(exception_id)
     assert "PY-X-CPYTHON-REGEX-AST-1" in ids

@@ -17,7 +17,9 @@ Forbidden (must reach zero):
     calls
 
 Allowed:
-  * ``object.__setattr__(...)`` in any form
+  * ``object.__setattr__(...)`` at the reflection-scanner layer (construction
+    discipline for that call is owned by
+    ``tests/test_object_setattr_discipline.py`` / PY-100)
   * The forbidden tokens appearing only in comments or string literals
 """
 import ast

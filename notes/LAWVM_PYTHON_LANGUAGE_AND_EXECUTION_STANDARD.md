@@ -196,10 +196,41 @@ Semantic-profile code does not use:
 Use nominal types, explicit field access, explicit variant dispatch, and exact
 codecs.
 
-`object.__setattr__` is a categorical allowance only inside construction of a
-frozen carrier, normally `__post_init__`, to replace admitted input with an
-already validated, deeply owned value. It cannot be used to mutate an
-established semantic object.
+**Explicit frozen-field initialization is a privileged construction
+operation.** Semantic carriers normally receive their final, deeply owned
+field values through their constructor. Named factories or phase-local
+builders validate, normalize, and take ownership of ergonomic or external
+inputs before invoking that constructor.
+
+Explicit `object.__setattr__` is permitted only during construction of an
+exact frozen dataclass:
+
+- inside `__post_init__` (preferred), or
+- inside a custom `__init__` that exclusively performs construction-time
+  writes (transitional; migrate toward factory + `__post_init__` validation),
+
+with `self` as the receiver and a **literal** field name belonging to that
+class. The assigned value must be a deterministic, idempotent function of
+already admitted constructor fields, must be deeply owned, and must not
+depend on ambient state, I/O, callbacks, registries, caches, or caller-owned
+mutable values. It is ordinarily reserved for an `init=False` derived field.
+
+No generic wrapper, base-class method, descriptor, decorator, metaclass,
+context manager, or field-name-driven utility may expose or conceal this
+capability. The direct call remains visible to static inventory and review.
+An established semantic object is never modified through
+`object.__setattr__`; construct a successor value, normally with an exact
+constructor, factory, builder, or `dataclasses.replace`.
+
+Routine post-construction conversion of `list` to `tuple`, `dict` to a frozen
+map, or another caller representation into a semantic value is discouraged in
+`__post_init__`. Perform ownership transfer before construction through a
+named factory. Existing instances that retain this pattern are migration
+candidates, not precedent.
+
+`setattr`, `builtins.setattr`, `self.__dict__[…]` writes, non-`self`
+receivers, dynamic field-name variables, and `object.__setattr__` outside
+construction are forbidden (exact-site residual debt only until deleted).
 
 ### PY-101 — exact nominal admission
 
@@ -1077,7 +1108,9 @@ fine-grained permanent policy.
 
 These are part of the standard and are not exception entries:
 
-- `object.__setattr__` during frozen construction as constrained by PY-100;
+- `object.__setattr__` during frozen construction as constrained by PY-100
+  (direct call only; no generic wrapper; literal field name; construction-time
+  `__post_init__` or transitional custom `__init__` only);
 - local mutable workspace as constrained by PY-123;
 - ordinary exact field access;
 - exact type checks;

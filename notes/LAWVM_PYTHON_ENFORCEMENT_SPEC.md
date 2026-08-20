@@ -84,7 +84,8 @@ and already have guard-liveness fixtures:
 
 | Gate family | Standard rules |
 |---|---|
-| Core reflection ratchet | PY-100 |
+| Core reflection ratchet | PY-100 (getattr/hasattr/…; not the setattr construction gate) |
+| Core `object.__setattr__` construction discipline | PY-100 categorical allowance + residual exact-site baseline |
 | Core eval/exec/compile/pickle | PY-002 |
 | Core private-carrier ratchet | PY-110 |
 | Public core/Finland typed-carrier boundary | PY-110, PY-112 |
@@ -105,6 +106,35 @@ dashboard may join their outputs, but it does not become their semantic owner.
 ## 4. Required hard-zero gate families
 
 The adopted standard requires these complete semantic-profile gates.
+
+### 4.0 Frozen construction `object.__setattr__`
+
+Scan `src/lawvm/core` (semantic floor) for:
+
+- `object.__setattr__`;
+- `setattr` / `builtins.setattr`;
+- `self.__dict__[…]` stores.
+
+Categorical allowance (not exception-register entries):
+
+```text
+enclosing class: @dataclass(..., frozen=True)
+enclosing function: __post_init__ (preferred) or transitional __init__
+call: object.__setattr__(self, "<literal field>", expr)
+field: declared on that class
+```
+
+Everything else is forbidden. Current residual forbidden sites are banked as an
+exact-site baseline that may only shrink; new sites fail. Do not introduce a
+generic `set_frozen_field` wrapper — that is itself a gate violation.
+
+Inventory: `scripts/inventory_object_setattr.py` classifies allowed vs
+forbidden sites for core and optional wider cones. It is evidence, not
+authority.
+
+Guard-liveness: synthetic sources must trip outside-construction,
+non-`self`, dynamic field name, and `setattr` forms; a clean construction
+literal must pass.
 
 ### 4.1 Annotation and untyped escape
 
