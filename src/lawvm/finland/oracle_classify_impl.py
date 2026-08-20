@@ -1295,8 +1295,8 @@ def _classify_statute(
         }
         try:
             if html_audit_result is None:
-                from lawvm.tools.audit import _audit_html_one
-                html_audit_result = _audit_html_one(sid)
+                from lawvm.finland.oracle_html_audit import audit_html_one
+                html_audit_result = audit_html_one(sid)
             html_topology = {
                 "mismatch": bool(
                     not getattr(html_audit_result, "noncommensurable_reason", "")

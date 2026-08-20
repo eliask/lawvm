@@ -190,10 +190,11 @@ def test_audit_html_one_uses_structured_html_labels(monkeypatch) -> None:
             return cons_xml.encode("utf-8")
 
     import lawvm.finland.corpus as _corpus_mod
+    import lawvm.finland.oracle_html_audit as oracle_html_audit
     monkeypatch.setattr(_corpus_mod, "get_corpus", lambda: _StubStore())
     monkeypatch.setattr(audit_tools, "_make_corpus_store", lambda: _StubStore())
     monkeypatch.setattr(
-        audit_tools,
+        oracle_html_audit,
         "_structured_html_section_labels",
         lambda sid: (["1 §", "2 §"], ""),
     )
