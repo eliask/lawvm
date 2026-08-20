@@ -105,6 +105,7 @@ _SHARED_SEMANTIC_MODULES = frozenset(
         "lawvm.provision_state",
         "lawvm.replay_adjudication",
         "lawvm.roman",
+        "lawvm.spec_ledger",
     }
 )
 

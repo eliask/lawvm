@@ -194,12 +194,12 @@ def run_family_census(
 
     from lawvm.finland.legal_surface.bundle import decode_body_text
     from lawvm.finland.transparent_store import TransparentCorpusStore
-    from lawvm.tools.parse_bench import _archive_path
+    from lawvm.finland.corpus_paths import finlex_archive_path
 
     if check_totality is None:
         check_totality = bool(os.environ.get("LAWVM_PARSE_TOTALITY"))
 
-    store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
+    store = TransparentCorpusStore(Farchive(finlex_archive_path(), readonly=True))
     ids = store.list_statute_ids()
     if min_year:
         ids = [s for s in ids if s[:4].isdigit() and int(s[:4]) >= min_year]

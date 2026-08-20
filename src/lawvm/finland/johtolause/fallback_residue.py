@@ -506,9 +506,9 @@ def audit_corpus(limit: int = 0) -> ResidueAuditResult:
     from lawvm.finland.johtolause.grammar.diff import parse_text_with
     from lawvm.finland.metadata import get_johtolause
     from lawvm.finland.transparent_store import TransparentCorpusStore
-    from lawvm.tools.parse_bench import _archive_path
+    from lawvm.finland.corpus_paths import finlex_archive_path
 
-    store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
+    store = TransparentCorpusStore(Farchive(finlex_archive_path(), readonly=True))
     ids = store.list_statute_ids()
     if limit:
         ids = ids[:limit]

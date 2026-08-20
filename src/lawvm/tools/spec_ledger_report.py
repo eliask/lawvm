@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from collections.abc import Callable
 
-from lawvm.tools.spec_ledger import SpecLedger
+from lawvm.spec_ledger import SpecLedger
 
 if TYPE_CHECKING:
     from lawvm.tools.spec_authority import AuthorityGrounding

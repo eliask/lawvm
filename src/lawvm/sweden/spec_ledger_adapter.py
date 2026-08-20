@@ -36,7 +36,7 @@ from collections import defaultdict
 from typing import Any
 from collections.abc import Iterator, Mapping
 
-from lawvm.tools.spec_ledger import (
+from lawvm.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
     Mode,

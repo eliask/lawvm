@@ -85,10 +85,10 @@ def _fallback_scan_store() -> "TransparentCorpusStore":
         from farchive import Farchive
 
         from lawvm.finland.transparent_store import TransparentCorpusStore
-        from lawvm.tools.parse_bench import _archive_path
+        from lawvm.finland.corpus_paths import finlex_archive_path
 
         _FALLBACK_SCAN_STORE = TransparentCorpusStore(
-            Farchive(_archive_path(), readonly=True)
+            Farchive(finlex_archive_path(), readonly=True)
         )
     return _FALLBACK_SCAN_STORE
 
@@ -729,12 +729,12 @@ def census_fallback_coverage(
     from farchive import Farchive
 
     from lawvm.finland.transparent_store import TransparentCorpusStore
-    from lawvm.tools.parse_bench import _archive_path
+    from lawvm.finland.corpus_paths import finlex_archive_path
 
     if migratable_todo is None:
         migratable_todo = FI_FALLBACK_MIGRATABLE_TODO_V0
 
-    archive = Farchive(_archive_path(), readonly=True)
+    archive = Farchive(finlex_archive_path(), readonly=True)
     try:
         ids = TransparentCorpusStore(archive).list_statute_ids()
     finally:

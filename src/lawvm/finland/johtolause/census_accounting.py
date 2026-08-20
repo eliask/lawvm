@@ -413,12 +413,12 @@ def census_accounting(
     )
     from lawvm.finland.metadata import get_johtolause
     from lawvm.finland.transparent_store import TransparentCorpusStore
-    from lawvm.tools.parse_bench import _archive_path
+    from lawvm.finland.corpus_paths import finlex_archive_path
 
     if adjudicated_fixes is None:
         adjudicated_fixes = FI_JOHTOLAUSE_GENUINE_DELTA_ADJUDICATED_FIXES_V0
 
-    store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
+    store = TransparentCorpusStore(Farchive(finlex_archive_path(), readonly=True))
     ids = store.list_statute_ids()
     if limit:
         ids = ids[:limit]

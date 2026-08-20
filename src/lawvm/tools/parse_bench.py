@@ -98,10 +98,9 @@ class _StatuteResult:
 
 
 def _archive_path() -> str:
-    import os
+    from lawvm.finland.corpus_paths import finlex_archive_path
 
-    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT", ".")
-    return os.path.join(root, "data", "finlex.farchive")
+    return finlex_archive_path()
 
 
 def _scan_one(sid: str) -> _StatuteResult | None:

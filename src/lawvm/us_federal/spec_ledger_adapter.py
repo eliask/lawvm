@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any, cast
 from collections.abc import Mapping, Sequence
 
-from lawvm.tools.spec_ledger import (
+from lawvm.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
     Mode,
@@ -506,7 +506,7 @@ def build_us_spec_ledger_parallel(
 
     from concurrent.futures import as_completed
 
-    from lawvm.tools._worker_pool import managed_executor
+    from lawvm.substrate.worker_pool import managed_executor
 
     indexed = list(enumerate(included))
     shards = _make_spec_shards(indexed, workers)

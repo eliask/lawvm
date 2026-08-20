@@ -17,7 +17,7 @@ from collections.abc import Iterator, Mapping
 
 from lawvm.core.named_swallow import swallow_call
 from lawvm.core.phase_result import Finding
-from lawvm.tools.spec_ledger import (
+from lawvm.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
     Mode,

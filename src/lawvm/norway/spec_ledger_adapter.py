@@ -38,7 +38,7 @@ Run:  uv run python -m lawvm.tools.spec_ledger -j no no/lov/2008-05-15-35
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 
-from lawvm.tools.spec_ledger import (
+from lawvm.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
     Mode,

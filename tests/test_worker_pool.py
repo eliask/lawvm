@@ -1,4 +1,4 @@
-"""Tests for lawvm.tools._worker_pool — managed_executor and open_farchive_immutable."""
+"""Tests for lawvm.substrate.worker_pool — managed_executor and open_farchive_immutable."""
 import pickle
 import time
 from concurrent.futures import as_completed
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-import lawvm.tools._worker_pool as worker_pool
-from lawvm.tools._worker_pool import managed_executor, open_farchive_immutable
+import lawvm.substrate.worker_pool as worker_pool
+from lawvm.substrate.worker_pool import managed_executor, open_farchive_immutable
 
 def _identity(x: int) -> int:
     return x

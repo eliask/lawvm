@@ -1039,7 +1039,7 @@ def run_bench_parallel(
 
     from concurrent.futures import as_completed
 
-    from lawvm.tools._worker_pool import managed_executor
+    from lawvm.substrate.worker_pool import managed_executor
 
     indexed = list(enumerate(window_list))
     raw_shards = _make_window_shards(indexed, workers)

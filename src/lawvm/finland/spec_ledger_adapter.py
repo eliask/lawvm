@@ -15,7 +15,7 @@ Run:  uv run python -m lawvm.tools.spec_ledger 1958/370 [more sids ...]
 from collections import defaultdict
 from collections.abc import Iterator
 
-from lawvm.tools.spec_ledger import (
+from lawvm.spec_ledger import (
     DivergenceRow,
     LedgerAdapter,
     Mode,
