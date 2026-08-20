@@ -974,10 +974,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_amendment_member_admission.py",
         "test_fi_amendment_member_apply.py",
         "test_fi_amendment_member_prestate.py",
-        "test_fi_amendment_member_parity.py",
         "test_fi_amendment_member_serving.py",
-        "test_fi_selected_family_predecessor_deletion.py",
-        "test_selected_family_refuse_freeze_ratchet.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
@@ -1674,6 +1671,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_transition_account_reconstruction_rc0.py",
         "test_parse_totality_policy.py",
         "test_frozen_slots_discipline.py",
+        # LawVM Python exact-exception register (semantic hard-zero deviations).
+        "test_lawvm_python_exception_register.py",
+        "test_object_setattr_discipline.py",
         "test_strict_profile_registry.py",
     ),
     "core_ir_contracts": (
@@ -2818,6 +2818,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ),
     "scripts/inventory_guard_drill_repetitions.py": ("core_discipline_gates",),
     "scripts/inventory_control_flow_smells.py": ("core_discipline_gates",),
+    # Retained affected-path tombstones for the deleted FI dynamic-refusal
+    # inventory. Historical diffs must still select the Finland source shard;
+    # these mappings do not restore either artifact or its policy.
     "scripts/inventory_selected_family_refuse_freeze.py": ("finland_sources",),
     # A2 rule-restatement inventory is a read-only projection over the existing
     # FINDING_REGISTRY owner; keep its focused tests in the discipline shard.
@@ -2851,6 +2854,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/core_reflection_ratchet_baseline.json": (
         "core_discipline_gates",
     ),
+    "tests/data/lawvm_python_exception_register.json": ("core_discipline_gates",),
+    "tests/test_lawvm_python_exception_register.py": ("core_discipline_gates",),
+    "tests/data/object_setattr_discipline_baseline.json": ("core_discipline_gates",),
+    "tests/test_object_setattr_discipline.py": ("core_discipline_gates",),
+    "scripts/inventory_object_setattr.py": ("core_discipline_gates",),
     # Ladder step 3 core discipline ratchets — explicit affected-path ownership so
     # edits to the gate or its baseline cannot map to misc.
     "tests/test_core_reflection_ratchet.py": ("core_discipline_gates",),

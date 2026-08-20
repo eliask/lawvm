@@ -78,10 +78,6 @@ class FinlandMemberServingWrite:
             FinlandMemberServingDisposition.FAILED_AFTER_WRITE,
         }
 
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
 
 @dataclass(frozen=True, slots=True)
 class _FinlandSelectedFamilyServingScope:

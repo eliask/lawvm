@@ -1,0 +1,416 @@
+> **Status (2026-08-20):** Current enforcement specification.
+>
+> **Kind:** normative mechanism mapping plus descriptive implementation
+> requirements.
+>
+> **Companion:** [`LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md).
+>
+> **Exception register:** `tests/data/lawvm_python_exception_register.json`.
+>
+> **Non-authority:** gates and inventories are evidence only. They do not grant
+> replay, serving, publication, schema, or certificate authority.
+
+# LawVM Python enforcement specification
+
+## 0. Purpose
+
+This document maps the LawVM Python standard to repository enforcement without
+creating a second semantic architecture registry.
+
+The design is intentionally coarse:
+
+```text
+semantic profile
+    -> hard zero + exact exception register
+
+boundary profile
+    -> named boundary allowances + typed termination
+
+tooling profile
+    -> ordinary Python + import/authority/nonclaim firewalls
+```
+
+The semantic profile has no feature-count budgets. A violation is fixed or
+receives an exact, reviewed exception. "There are only three sites" is not a
+policy.
+
+## 1. Sources of truth
+
+| Fact | Owner |
+|---|---|
+| Semantic meaning and authority | `AGENTS.md`, pipeline and proposition specs |
+| Python mechanism rule | LawVM Python standard |
+| Module/profile assignment | existing module-role and import-graph inventory |
+| Exact exceptions | `tests/data/lawvm_python_exception_register.json` |
+| Current syntax occurrences | generated AST inventories |
+| Runtime liveness | production-shaped tests |
+| Work/merge process | `CLAUDE.md` |
+
+Do not add a hand-edited module-profile YAML. The profile join is generated
+from current package paths, module roles, and replay/semantic cone roots.
+
+## 2. Required profile assignment
+
+The profile report emits, for every production module:
+
+```text
+module
+path
+primary profile
+module-role source
+semantic-cone reachability
+production/test/generated status
+profile exceptions
+parse/import failures
+```
+
+Hard rules:
+
+- every `src/lawvm/core` module is `semantic`;
+- every maintained semantic owner outside core is `semantic`;
+- acquisition/provider/codec/storage/API/projection modules are `boundary`
+  unless they also own a semantic proposition;
+- tools/scripts/tests are `tooling`;
+- unknown is an error, not `other`;
+- a module may be assigned stricter, never looser, than its consumer role.
+
+Profile assignment must fail loud on parse failures or unresolved imports
+relevant to the semantic cone.
+
+## 3. Existing gates retained as specialized owners
+
+The following existing gate families remain separate because they are precise
+and already have guard-liveness fixtures:
+
+| Gate family | Standard rules |
+|---|---|
+| Core reflection ratchet | PY-100 (getattr/hasattr/…; not the setattr construction gate) |
+| Core `object.__setattr__` construction discipline | PY-100 categorical allowance + residual exact-site baseline |
+| Core eval/exec/compile/pickle | PY-002 |
+| Core private-carrier ratchet | PY-110 |
+| Public core/Finland typed-carrier boundary | PY-110, PY-112 |
+| Core frontend/tools import ratchet | profile assignment, PY-800 |
+| Core `dict.get` guess ratchet | PY-140, PY-400 |
+| Fail-loud ratchet | PY-400–PY-403 |
+| Determinism firewall/spine | PY-220, PY-300, PY-310 |
+| Confidence-control ratchet | semantic authority/nonclaim rule |
+| Deprecated-callsite and predecessor ratchets | change-control/deletion rules |
+| Frozen/slots discipline | PY-120–PY-123 |
+| Canonical codec/hash tests | PY-500–PY-503 |
+| Regex/classifier safety | PY-700–PY-702 |
+| Module-role/shard/naming ratchets | profile and CI completeness |
+
+Do not replace precise gates with one large generic linter. A generated
+dashboard may join their outputs, but it does not become their semantic owner.
+
+## 4. Required hard-zero gate families
+
+The adopted standard requires these complete semantic-profile gates.
+
+### 4.0 Frozen construction `object.__setattr__`
+
+Scan `src/lawvm/core` (semantic floor) for:
+
+- `object.__setattr__`;
+- `setattr` / `builtins.setattr`;
+- `self.__dict__[…]` stores.
+
+Categorical allowance (not exception-register entries):
+
+```text
+enclosing class: @dataclass(..., frozen=True)
+enclosing function: __post_init__ (preferred) or transitional __init__
+call: object.__setattr__(self, "<literal field>", expr)
+field: declared on that class
+```
+
+Everything else is forbidden. Current residual forbidden sites are banked as an
+exact-site baseline that may only shrink; new sites fail. Do not introduce a
+generic `set_frozen_field` wrapper — that is itself a gate violation.
+
+Inventory: `scripts/inventory_object_setattr.py` classifies allowed vs
+forbidden sites for core and optional wider cones. It is evidence, not
+authority.
+
+Guard-liveness: synthetic sources must trip outside-construction,
+non-`self`, dynamic field name, and `setattr` forms; a clean construction
+literal must pass.
+
+### 4.1 Annotation and untyped escape
+
+Scan:
+
+- `Any`, bare `object`, open semantic mappings;
+- `cast`;
+- type ignores;
+- quoted annotations;
+- `typing_extensions`;
+- `TypedDict`, `NamedTuple`, runtime-checkable Protocol at semantic boundaries;
+- variadic semantic APIs;
+- semantic string status fields where a closed type is required.
+
+Requirements:
+
+- exact path/symbol/line output;
+- imported aliases and qualified forms recognized;
+- type-alias and field annotations included, not only function signatures;
+- synthetic trip tests;
+- semantic profile hard zero.
+
+### 4.2 Deep carrier ownership
+
+Scan and runtime-check:
+
+- semantic dataclasses missing `final`, `frozen`, `slots`, `kw_only`, or
+  `match_args=False`;
+- dataclass inheritance;
+- `order=True`, `unsafe_hash=True`, `InitVar`, unexplained `compare=False`;
+- mutable field/default types;
+- stored iterators/generators/callbacks;
+- mutable third-party/caller-owned children;
+- custom `__bool__`, `__iter__`, `__len__`, equality/hash/order;
+- `cached_property`;
+- implicit serializer methods.
+
+Static field shape is not enough. Each selected carrier family has runtime
+tests for nested mutation and caller aliasing.
+
+### 4.3 Population, multiplicity, and order
+
+Inventory and gate high-confidence forms:
+
+- non-strict `zip` where correspondence is claimed;
+- set/dict conversion of declared occurrence populations;
+- dict construction without duplicate-key detection;
+- `next(iter(...))`, `pop`, first/last indexing as selection;
+- winner-selecting `min`/`max` without equal-rank disposition;
+- `groupby` without matching sort;
+- generators returned from semantic APIs;
+- filtering without a companion disposition population;
+- iteration of unordered values into canonical serialization.
+
+The scanner must be type/owner aware enough not to flag every ordinary list
+index. Low-confidence syntax remains inventory evidence until its semantic
+subject can be identified.
+
+### 4.4 Ambient dependencies and effects
+
+Scan semantic-profile code for:
+
+- environment, locale, time, random, UUID;
+- CWD/home/path discovery;
+- filesystem enumeration;
+- process/thread/task/context-local identity;
+- dynamic imports and plugin discovery;
+- mutable module globals and import-time registration;
+- decorator caches, cached properties, global cache mutation;
+- callbacks/output sinks;
+- async task/executor creation;
+- logging/metrics branches that can affect results.
+
+Exact boundary modules may contain these under boundary rules. Semantic modules
+must remain zero.
+
+### 4.5 Failure and optimized execution
+
+Gate:
+
+- bare/broad handlers;
+- `contextlib.suppress`;
+- return/break/continue from `finally`;
+- `assert` in semantic production;
+- catch-and-empty/fallback semantic paths;
+- failure rendering through arbitrary `repr`/protocol access;
+- lost exception chaining.
+
+Run a maintained `python -O` semantic smoke suite.
+
+### 4.6 Codec and I/O
+
+Gate retained/hash-bearing/public boundaries for:
+
+- `asdict`, `astuple`, reflection, `default=str`, `repr` fallback;
+- pickle-family formats;
+- JSON decode without duplicate-key/nonfinite rejection;
+- unknown-field acceptance;
+- text I/O without encoding;
+- binary I/O with text assumptions;
+- set/unordered output;
+- Python `hash()` in identity/root/cache keys;
+- float admission into commitment domains;
+- automatic annotation/dataclass schema generation.
+
+Private tooling JSON and report-only measurements are classified separately;
+the strict gate applies at named trust boundaries.
+
+### 4.7 Resource and concurrency
+
+Runtime tests cover:
+
+- byte/depth/row/node limits;
+- archive/decompression expansion;
+- timeout/cancellation;
+- worker failure and duplicate work;
+- deterministic merge order;
+- observer failure;
+- cold/warm cache parity;
+- partial-work accounting;
+- no fire-and-forget tasks.
+
+## 5. Exact exception register
+
+The exception register is machine-readable and schema-checked.
+
+Required entry fields:
+
+```json
+{
+  "id": "PY-X-...",
+  "rule_id": "PY-...",
+  "profile": "semantic|boundary|tooling",
+  "path": "src/...",
+  "symbol": "qualified.name",
+  "mechanism": "exact mechanism",
+  "reason": "why rewrite is not currently sound or materially better",
+  "semantic_influence": "exact influence and non-influence",
+  "owner": "module/proposition owner",
+  "tests": ["test node ids"],
+  "review_triggers": ["..."],
+  "deletion_trigger": "..."
+}
+```
+
+Validation rules:
+
+- no wildcard semantic-package paths;
+- path and symbol must exist;
+- the scanner must observe the declared mechanism at that site;
+- rule/profile must match;
+- tests must exist and be collected;
+- owner, influence, review trigger, and deletion trigger are non-empty;
+- no duplicate ID or site;
+- no stale entry after the site disappears;
+- exception count may only fall unless a review explicitly adds one.
+
+Categorical allowances in the standard are not repeated per site.
+
+## 6. No baseline budgets in semantic profile
+
+After adoption:
+
+- reflection: zero;
+- untyped escape: zero;
+- implicit semantic protocols: zero;
+- mutable carrier escape: zero;
+- broad/suppressed failure: zero;
+- accidental identity/order/ambient input: zero;
+- generic codec escape: zero;
+- semantic-profile exception deviations: exact register only.
+
+Existing migration baselines are deleted when they reach zero. The permanent
+gate then asserts zero directly.
+
+Boundary/tooling inventories may retain descriptive counts. Counts never
+authorize a site.
+
+## 7. Guard-liveness requirements
+
+Every gate includes:
+
+1. one synthetic source that must trip;
+2. one nearby clean source that must pass;
+3. scan-integrity proof that the intended cone is non-empty and complete;
+4. a production-shaped violating witness when runtime reliance is involved;
+5. a test that the violation reaches the expected result/account/public surface;
+6. a noninterference test for observer-only gates.
+
+A static scanner that cannot detect its motivating fixture is invalid. A
+runtime guard that is reachable only through direct unit construction is not
+live.
+
+## 8. CI topology
+
+### 8.1 Change-scoped gate
+
+`./scripts/ci.sh --affected ...` runs the owning shards for touched files.
+
+### 8.2 Whole-graph gate
+
+The integration/reliance merge explicitly runs profile assignment and all
+whole-graph gates that `--affected` can miss:
+
+```text
+module roles/import cone
+profile assignment
+exception register
+reflection/untyped/failure/ambient hard-zero scans
+shard ownership
+naming and notes/spec registration
+collection manifest
+determinism firewall
+```
+
+### 8.3 Full semantic gate
+
+The reliance merge runs the complete CI under the repository resource policy,
+including the optimized-mode and perturbation slices.
+
+A gate cannot silently skip because a corpus, optional dependency, or resource
+cap is missing. It reports typed unavailable/skip with the reason, and any
+required reliance gate remains red.
+
+## 9. Generated enforcement report
+
+A deterministic report may join the specialized gates:
+
+```text
+commit
+profile assignment root
+rules checked
+scan population
+parse/import failures
+violations
+exceptions
+runtime qualifications
+unavailable qualifications
+generator versions
+```
+
+The report is evidence only. It is regenerated from source and tests; it is not
+a hand-edited architecture catalogue and is never compiler input.
+
+## 10. Adding or changing a rule
+
+A rule change includes:
+
+- exact motivating failure;
+- standard rule ID;
+- profile and scan universe;
+- false-positive/false-negative analysis;
+- guard-liveness fixtures;
+- current-site disposition;
+- exception and deletion policy;
+- CI owner.
+
+Prefer elimination over detection. Prefer a precise specialized gate over a
+broad noisy lint. Do not add style rules without a LawVM failure model.
+
+## 11. Review checklist
+
+A LawVM Python review asks:
+
+```text
+Which proposition is this code implementing?
+Which profile applies?
+Can Python shape/protocol/order/environment decide the result?
+Does mutable state escape?
+Can any member disappear or collide?
+What is identity and equality?
+What happens on absence, ambiguity, timeout, cancellation, or observer failure?
+What exact codec and root are used?
+Can a tool/projection/cache become semantic input?
+Which gate trips if the bad pattern returns?
+```
+
+If the answer depends on "developers know not to do that," the standard is not
+yet enforced.

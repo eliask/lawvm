@@ -1,0 +1,30 @@
+{
+  "_doc": "Exact deviations from the LawVM Python language and execution standard. Semantic-profile rules are hard zero; counts are not permissions. Categorical allowances in the standard are not listed here.",
+  "exceptions": [
+    {
+      "deletion_trigger": "A stable public regex AST API or a LawVM-owned parser supplies the same structurally checked information with equal or stronger tests.",
+      "id": "PY-X-CPYTHON-REGEX-AST-1",
+      "mechanism": "private_stdlib_api: re._parser and re._constants",
+      "owner": "lawvm.core.regex_safety",
+      "path": "src/lawvm/core/regex_safety.py",
+      "profile": "semantic",
+      "reason": "LawVM performs deterministic structural regex analysis that is not available through a stable public CPython AST API. The private API is confined to one typed adapter on the pinned CPython 3.14 floor.",
+      "review_triggers": [
+        "CPython minor-version change",
+        "change in re._parser or re._constants shape",
+        "new accepted regex opcode",
+        "change in classifier safety semantics"
+      ],
+      "rule_id": "PY-702",
+      "semantic_influence": "The adapter classifies regex structure for safety/prefilter checks. Unknown structure fails loud. Private parser objects do not cross a semantic waist and the adapter does not authorize legal meaning.",
+      "symbol": "module-private CPython regex AST adapter",
+      "tests": [
+        "tests/test_regex_prefilter.py",
+        "tests/test_core_private_carrier_ratchet.py",
+        "tests/test_core_reflection_ratchet.py"
+      ]
+    }
+  ],
+  "schema_id": "lawvm.python_exception_register",
+  "schema_version": 1
+}

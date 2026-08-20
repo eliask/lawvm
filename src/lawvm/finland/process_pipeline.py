@@ -501,18 +501,6 @@ def _finish_process_amendment(
         parent_id=parent_id,
         amendment_id=amendment_id,
     )
-    from lawvm.finland.selected_family_predecessor_deletion import (
-        SELECTED_FAMILY_AFFECTED_WORK_ID,
-        SELECTED_FAMILY_AFFECTING_WORK_ID,
-        refuse_selected_family_process_phase_result,
-    )
-
-    if (
-        engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
-        and engine_statute_id(parent_id)
-        == SELECTED_FAMILY_AFFECTED_WORK_ID
-    ):
-        refuse_selected_family_process_phase_result(result)
     return result
 
 
@@ -2059,9 +2047,6 @@ def process_muutoslaki_resolved(
                 member_effect_populations_out=member_effect_populations_out,
                 member_admission_accounts_out=member_admission_accounts_out,
                 member_apply_accounts_out=process_call.member_apply_accounts_out,
-                member_parity_accounts_out=(
-                    process_call.member_parity_accounts_out
-                ),
             )
         if process_call.member_effect_populations_out is not None:
             process_call.member_effect_populations_out.extend(
@@ -2072,21 +2057,6 @@ def process_muutoslaki_resolved(
                 call_member_admissions
             )
         resolved = compile_result.output
-        from lawvm.finland.selected_family_predecessor_deletion import (
-            SELECTED_FAMILY_AFFECTED_WORK_ID,
-            SELECTED_FAMILY_AFFECTING_WORK_ID,
-            refuse_selected_family_generic_families,
-        )
-
-        if (
-            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
-            and engine_statute_id(parent_id or ctx.id)
-            == SELECTED_FAMILY_AFFECTED_WORK_ID
-        ):
-            refuse_selected_family_generic_families(
-                compile_result=compile_result,
-                findings=process_findings,
-            )
         expression_source_gap = process_call.expression_source_gap
         if expression_source_gap is not None:
             if expression_source_gap.statute_id != amendment_id:
@@ -2649,75 +2619,6 @@ def process_muutoslaki_resolved(
                 fi_creation_observations_out=fi_creation_observations_out,
             ),
             )
-        if process_call.selected_family_cutover_accounts_out is not None:
-            if compiled_ops_out is None:
-                raise ValueError(
-                    "selected-family cutover requires compiled_ops_out"
-                )
-            opted_in = (
-                process_call.source_formula_occurrence_request is not None
-            )
-            if opted_in and process_call.member_apply_accounts_out is None:
-                raise ValueError(
-                    "opted-in selected-family cutover requires "
-                    "member_apply_accounts_out"
-                )
-            if opted_in and process_call.member_parity_accounts_out is None:
-                raise ValueError(
-                    "opted-in selected-family cutover requires "
-                    "member_parity_accounts_out"
-                )
-            from lawvm.finland.amendment_member_parity import (
-                assess_selected_family_cutover_from_process_call,
-            )
-
-            apply_accounts = process_call.member_apply_accounts_out or []
-            parity_accounts = process_call.member_parity_accounts_out or []
-            cutover = assess_selected_family_cutover_from_process_call(
-                receipts=apply_write_receipts,
-                compiled_ops=compiled_ops_out,
-                apply_account=apply_accounts[-1] if apply_accounts else None,
-                parity=parity_accounts[-1] if parity_accounts else None,
-                route_live=bool(apply_accounts) and bool(parity_accounts),
-                default_unpaid=not opted_in,
-                resolved_ops=resolved,
-                write_audits=apply_write_audits,
-            )
-            if cutover is not None:
-                process_call.selected_family_cutover_accounts_out.append(cutover)
-        from lawvm.finland.selected_family_predecessor_deletion import (
-            SELECTED_FAMILY_AFFECTED_WORK_ID,
-            SELECTED_FAMILY_AFFECTING_WORK_ID,
-            refuse_selected_family_serving_release,
-        )
-
-        if (
-            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
-            and engine_statute_id(parent_id or ctx.id)
-            == SELECTED_FAMILY_AFFECTED_WORK_ID
-        ):
-            apply_accounts = process_call.member_apply_accounts_out or []
-            parity_accounts = process_call.member_parity_accounts_out or []
-            cutover_accounts = (
-                process_call.selected_family_cutover_accounts_out or []
-            )
-            refuse_selected_family_serving_release(
-                receipts=apply_write_receipts,
-                compiled_ops=compiled_ops_out,
-                opted_in=(
-                    process_call.source_formula_occurrence_request is not None
-                ),
-                resolved_ops=resolved,
-                apply_account=apply_accounts[-1] if apply_accounts else None,
-                parity=parity_accounts[-1] if parity_accounts else None,
-                cutover=cutover_accounts[-1] if cutover_accounts else None,
-                admission=selected_family_admission,
-                strict_profile=process_call.strict_profile,
-                findings=process_findings,
-                observations=compat_elaboration_observations,
-                write_audits=apply_write_audits,
-                operations=amendment_timeline_candidates,
-            )
         if pilot_main_fold_publications is not None:
             if len(pilot_main_fold_publications) > 1:
                 raise RuntimeError(
@@ -3092,26 +2993,6 @@ def process_muutoslaki_resolved(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
-        from lawvm.finland.selected_family_predecessor_deletion import (
-            SELECTED_FAMILY_AFFECTED_WORK_ID,
-            SELECTED_FAMILY_AFFECTING_WORK_ID,
-            refuse_selected_family_compile_envelope,
-        )
-
-        if (
-            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
-            and engine_statute_id(parent_id or ctx.id)
-            == SELECTED_FAMILY_AFFECTED_WORK_ID
-        ):
-            refuse_selected_family_compile_envelope(
-                receipts=apply_write_receipts,
-                compiled_ops=compiled_ops_out,
-                resolved_ops=resolved,
-                opted_in=(
-                    process_call.source_formula_occurrence_request is not None
-                ),
-                findings=process_findings,
-            )
         final_candidate_admission = admit_final_timeline_candidates(
             tuple(amendment_timeline_candidates),
             amendment_id=amendment_id,
@@ -3208,23 +3089,6 @@ def process_muutoslaki_resolved(
                 for operation in amendment_timeline_candidates
                 if operation.action is StructuralAction.INSERT
             )
-        from lawvm.finland.selected_family_predecessor_deletion import (
-            SELECTED_FAMILY_AFFECTED_WORK_ID,
-            SELECTED_FAMILY_AFFECTING_WORK_ID,
-            refuse_selected_family_unproved_roots,
-        )
-
-        if (
-            engine_statute_id(amendment_id) == SELECTED_FAMILY_AFFECTING_WORK_ID
-            and engine_statute_id(parent_id or ctx.id)
-            == SELECTED_FAMILY_AFFECTED_WORK_ID
-        ):
-            refuse_selected_family_unproved_roots(
-                account=None,
-                findings=process_findings,
-                parent_id=parent_id or ctx.id,
-                amendment_ids=(amendment_id,),
-            )
         if lo_ops_out is not None:
             # Final same-slot admission is deliberately banked until core
             # exposes its canonical typed temporal-selection account. The
@@ -3262,11 +3126,6 @@ def process_muutoslaki_resolved(
             lifecycle_events,
             subject="process canonical operation projection",
         )
-        from lawvm.finland.selected_family_predecessor_deletion import (
-            SELECTED_FAMILY_AFFECTED_WORK_ID,
-            SELECTED_FAMILY_AFFECTING_WORK_ID,
-        )
-
         _run_process_stage(
             "fi.process.failed_op_governance",
             lambda: ProcessFailedOpGovernance(
