@@ -18,11 +18,11 @@ from lawvm.core.temporal import (
     TemporalScope,
 )
 from lawvm.finland import replay_fold_timeline_audit as backfill
-from lawvm.finland.pilot_timeline_pit_inclusion import (
-    _pilot_relevant_fold_timeline_authority_residuals,
+from lawvm.finland.fi_timeline_pit_inclusion import (
+    _pinned_relevant_fold_timeline_authority_residuals,
 )
 
-def test_pilot_fold_residual_scope_is_fail_closed_and_target_specific() -> None:
+def test_pinned_fold_residual_scope_is_fail_closed_and_target_specific() -> None:
     target = LegalAddress(path=(("section", "2"),))
     disjoint = backfill.FoldTimelineAuthorityResidual(
         address="section:6",
@@ -43,7 +43,7 @@ def test_pilot_fold_residual_scope_is_fail_closed_and_target_specific() -> None:
         reason_code="unknown",
     )
 
-    relevant = _pilot_relevant_fold_timeline_authority_residuals(
+    relevant = _pinned_relevant_fold_timeline_authority_residuals(
         (disjoint, related_wrapper, malformed),
         target=target,
     )

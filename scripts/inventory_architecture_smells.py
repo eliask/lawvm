@@ -1,6 +1,6 @@
 """Generate bounded architecture-coherence smell inventories from source files.
 
-This script hosts the AST scans for two of the Wave-1 architecture-coherence CI
+This script hosts the AST scans for two of the apply-seam architecture-coherence CI
 ratchets (mirroring ``scripts/inventory_parser_smells.py`` for the regex ratchet):
 
   * **Ratchet B — untyped authority boundary**

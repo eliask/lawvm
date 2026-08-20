@@ -96,7 +96,7 @@ class TestCanonicalIntentEnumNormalization:
 
 
 class TestLegalOperationRawTextSourceAnchorFoundation:
-    """Foundation tests for the per-op ``raw_text`` field (task #50 Option C).
+    """Foundation tests for the per-op ``raw_text`` field .
 
     The field is the lightest source-anchor seam: each op carries the verbatim
     source-clause substring that produced it, distinct from the amendment-level

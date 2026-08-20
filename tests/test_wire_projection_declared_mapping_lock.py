@@ -157,7 +157,7 @@ def test_real_he_bundle_is_declared_mapping_payload_only() -> None:
     """Reinforcement: a real HE bundle (farchive-gated) carries the same declared-mapping projection."""
     from pathlib import Path
 
-    from lawvm.finland import he_seqA_slice as slice_mod
+    from lawvm.finland import he_op_equivalence_slice as slice_mod
 
     farchive = Path(slice_mod.FARCHIVE_REL)
     if not farchive.exists():
@@ -166,7 +166,7 @@ def test_real_he_bundle_is_declared_mapping_payload_only() -> None:
 
     from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
 
-    # HE 2/2023 carries a reliance-grade RX cell (see the seqA census) — a concrete real emission.
+    # HE 2/2023 carries a reliance-grade RX cell (see the equivalence_census census) — a concrete real emission.
     n = 2
     report, _identity = run_from_farchive(
         farchive_path=str(farchive),

@@ -1,4 +1,4 @@
-'``fi-he-op-census`` — the Sequence-A universal HE op-equivalence disposition census (task #37).\n\nIterate the FROZEN, pre-declared slice manifest (:mod:`lawvm.finland.he_seqA_slice`), run the SAME\nproduction assessment as #25 (:func:`lawvm.tools.fi_he_assessment_bundle.run_from_farchive`) on EVERY\nHE, verify EVERY unit of EVERY HE (universal — non-amending HEs contribute their empty universe as\nsuch), and AGGREGATE the full disposition census across all units.\n\nThis is ORCHESTRATION + AGGREGATION over the #20/#25 adapter+emitter — no new equivalence or\npromotion machinery. The headline is the full CENSUS, never an RX percentage: the reliance-grade\nREFERENCE_EXACT count is a DISCOVERED residual reported *inside* the census.\n\nTwo censuses are aggregated and both are honest:\n\n* the **lawvm-native account census** (:attr:`HEOpDispositionReport.lawvm_census`), whose\n  ``reference_exact`` includes RX reached by ANY of the adapter\'s equivalences (byte-identity AND\n  independent-operation-equality); and\n  ``v1 assessment bundle``), whose ``reference_exact`` counts only cells that carry a\n  RELIANCE-GRADE wire witness — registered disjoint lineage, byte-identity payload, the strict spec,\n  and an empty fired receipt. A native operation-equality RX that cannot emit such a wire witness\n  fails CLOSED to ``unresolved:census_incomplete`` on the wire. The reliance-grade headline is the\n  WIRE ``reference_exact`` count; :func:`verify_rx_cell_reliance_grade` re-proves each such cell.\n\nUNIVERSAL DENOMINATOR (task #38) — nothing is silently dropped from N.\n    Every op/clause candidate the lowering DETECTS but cannot turn into a comparable op enters the\n    universe as a typed terminal ``Unresolved(CENSUS_INCOMPLETE)`` SENTINEL, never a silent drop:\n    an enacting-clause span that lowered to no op (``drop:<side>:unsupported_construction``), an op\n    whose target could not be resolved (``drop:<side>:targetless_op``), or a per-clause lowering\n    exception (``drop:source:clause_exception``). Born-digital is an ASSESSED STRATUM\n    (:func:`lawvm.finland.he_seqA_slice.classify_source_stratum`), not a pre-filter — a scanned/thin\n    member stays in the denominator tagged with its stratum. A legitimately NON-AMENDING HE (no\n    enacting clause on either witness) has an empty universe; a "text existed but produced no op"\n    coverage gap can no longer masquerade as that empty-success — it surfaces as a drop sentinel.\n\n    The frozen aggregate over the 2023 slice is **N = 1228**. The #38 boundary closure grew N to 1254\n    (the +44 previously-silent drops, now typed ``census_incomplete`` sentinels); task #39 then keyed\n    op-occurrences on the FULLY-SPECIFIED OPERATION LOCUS — the canonical ``target_ref`` PLUS the op\'s\n    LOCUS FAMILY (an EXHAUSTIVE, fail-closed table; :func:`lawvm.tools.fi_he_ir_compare.\n    operation_locus_family`) and a relocation op\'s DESTINATION. This de-poisons the §137\n    ``replace``-vs-``insert`` collision AND the ``relabel``-vs-``replace`` collisions (a relabel is a\n    distinct ``rel`` locus, not a modification), merging the symmetric false-contradiction\n    occurrence-pairs into cross-side matched cells (N 1254→1228; no occurrence dropped — the\n    denominator reconciles as N == S + R + E − P). This finer locus-family key does NOT change the\n    REFERENCE_EXACT count — it only SPLITS previously-colliding loci, never breaks an already-unique\n    one — every RX cell\'s structural address + source hashes are unchanged, and insert RX honestly\n    carry their family marker in the reported unit_locus. The current cohort counts of record\n    (post-#40 coordinated multi-verb segmentation, asserted by this tool\'s tests) are reliance-grade\n    wire = 44, native account = 61.\n\nNo real HE payload text is produced by this tool\'s summary — only locators, integer counts, unit\nloci strings (e.g. ``1501/1993/26j``), and source sha256 hashes.\n'
+'``fi-he-op-census`` — the equivalence-census universal HE op-equivalence disposition census .\n\nIterate the FROZEN, pre-declared slice manifest (:mod:`lawvm.finland.he_op_equivalence_slice`), run the SAME\nproduction assessment as #25 (:func:`lawvm.tools.fi_he_assessment_bundle.run_from_farchive`) on EVERY\nHE, verify EVERY unit of EVERY HE (universal — non-amending HEs contribute their empty universe as\nsuch), and AGGREGATE the full disposition census across all units.\n\nThis is ORCHESTRATION + AGGREGATION over the #20/#25 adapter+emitter — no new equivalence or\npromotion machinery. The headline is the full CENSUS, never an RX percentage: the reliance-grade\nREFERENCE_EXACT count is a DISCOVERED residual reported *inside* the census.\n\nTwo censuses are aggregated and both are honest:\n\n* the **lawvm-native account census** (:attr:`HEOpDispositionReport.lawvm_census`), whose\n  ``reference_exact`` includes RX reached by ANY of the adapter\'s equivalences (byte-identity AND\n  independent-operation-equality); and\n  ``v1 assessment bundle``), whose ``reference_exact`` counts only cells that carry a\n  RELIANCE-GRADE wire witness — registered disjoint lineage, byte-identity payload, the strict spec,\n  and an empty fired receipt. A native operation-equality RX that cannot emit such a wire witness\n  fails CLOSED to ``unresolved:census_incomplete`` on the wire. The reliance-grade headline is the\n  WIRE ``reference_exact`` count; :func:`verify_rx_cell_reliance_grade` re-proves each such cell.\n\nUNIVERSAL DENOMINATOR  — nothing is silently dropped from N.\n    Every op/clause candidate the lowering DETECTS but cannot turn into a comparable op enters the\n    universe as a typed terminal ``Unresolved(CENSUS_INCOMPLETE)`` SENTINEL, never a silent drop:\n    an enacting-clause span that lowered to no op (``drop:<side>:unsupported_construction``), an op\n    whose target could not be resolved (``drop:<side>:targetless_op``), or a per-clause lowering\n    exception (``drop:source:clause_exception``). Born-digital is an ASSESSED STRATUM\n    (:func:`lawvm.finland.he_op_equivalence_slice.classify_source_stratum`), not a pre-filter — a scanned/thin\n    member stays in the denominator tagged with its stratum. A legitimately NON-AMENDING HE (no\n    enacting clause on either witness) has an empty universe; a "text existed but produced no op"\n    coverage gap can no longer masquerade as that empty-success — it surfaces as a drop sentinel.\n\n    The frozen aggregate over the 2023 slice is **N = 1228**. The #38 boundary closure grew N to 1254\n    (the +44 previously-silent drops, now typed ``census_incomplete`` sentinels); task #39 then keyed\n    op-occurrences on the FULLY-SPECIFIED OPERATION LOCUS — the canonical ``target_ref`` PLUS the op\'s\n    LOCUS FAMILY (an EXHAUSTIVE, fail-closed table; :func:`lawvm.tools.fi_he_ir_compare.\n    operation_locus_family`) and a relocation op\'s DESTINATION. This de-poisons the §137\n    ``replace``-vs-``insert`` collision AND the ``relabel``-vs-``replace`` collisions (a relabel is a\n    distinct ``rel`` locus, not a modification), merging the symmetric false-contradiction\n    occurrence-pairs into cross-side matched cells (N 1254→1228; no occurrence dropped — the\n    denominator reconciles as N == S + R + E − P). This finer locus-family key does NOT change the\n    REFERENCE_EXACT count — it only SPLITS previously-colliding loci, never breaks an already-unique\n    one — every RX cell\'s structural address + source hashes are unchanged, and insert RX honestly\n    carry their family marker in the reported unit_locus. The current cohort counts of record\n    (post-#40 coordinated multi-verb segmentation, asserted by this tool\'s tests) are reliance-grade\n    wire = 44, native account = 61.\n\nNo real HE payload text is produced by this tool\'s summary — only locators, integer counts, unit\nloci strings (e.g. ``1501/1993/26j``), and source sha256 hashes.\n'
 import argparse
 import json
 from collections import Counter
@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lawvm.core.assessment_bundle import STRICT_EQUIVALENCE_SPEC_REF
-from lawvm.finland import he_seqA_slice as slice_mod
+from lawvm.finland import he_op_equivalence_slice as slice_mod
 from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
 from lawvm.tools.fi_he_ir_compare import split_locus_key
 
@@ -15,7 +15,7 @@ class RxCell:
     """One DISCOVERED reliance-grade REFERENCE_EXACT cell (a residual surviving verification).
 
     Records only loci + hashes — WHERE the reliance-positive was found and over WHICH source bytes —
-    never the payload text. The FULL ledger unit identity is reported HONESTLY (task #39 review):
+    never the payload text. The FULL ledger unit identity is reported HONESTLY :
 
       * ``unit_locus`` — the ACTUAL ledger unit id (sans the ``unit:`` prefix), WITH any locus-family
         marker (e.g. ``360/1968/52j~insert-destination`` for an insert RX). This is the real key the
@@ -49,7 +49,7 @@ class HEResult:
     native_reference_exact: int
     wire_reference_exact: int
     operation_claim_count: int
-    #: The ASSESSED source stratum (task #38) — born_digital / sparse_text_layer_ocr_required /
+    #: The ASSESSED source stratum  — born_digital / sparse_text_layer_ocr_required /
     #: no_text_layer. A classification, never a filter: every stratum stays in the denominator.
     stratum: str = "born_digital"
     #: Count of enumeration-drop SENTINEL units (op/clause candidates detected but not lowerable to
@@ -60,12 +60,12 @@ class HEResult:
 
 @dataclass
 class SliceCensus:
-    """The aggregate Sequence-A census over the whole pre-declared slice."""
+    """The aggregate equivalence-census census over the whole pre-declared slice."""
 
     slice_year: int
     he_numbers: tuple[int, ...]
     total_units: int = 0
-    #: OCCURRENCE-CONSERVATION inventory (task #39 review CHANGE 3), aggregated over the slice, so the
+    #: OCCURRENCE-CONSERVATION inventory , aggregated over the slice, so the
     #: denominator is auditable per side, not just as a final N + sentinel total. The invariant
     #: ``N == S + R + E − P`` holds: every source/reference occurrence is incident to exactly one unit
     #: (a two-sided matched pair merges one of each into ONE unit, hence −P); standalone sentinels add
@@ -89,15 +89,14 @@ class SliceCensus:
     wire_reference_exact: int = 0
     rx_cells: list[RxCell] = field(default_factory=list)
     per_he: list[HEResult] = field(default_factory=list)
-    #: The ASSESSED source-stratum distribution over the slice (task #38): a REPORTED census fact,
+    #: The ASSESSED source-stratum distribution over the slice : a REPORTED census fact,
     #: never a pre-filter. Every member is counted in exactly one stratum.
     by_stratum: Counter = field(default_factory=Counter)
     #: Enumeration-drop SENTINEL shapes: ``{drop:<side>:<shape>: count}`` — every op/clause candidate
-    #: DETECTED but not lowerable to a comparable op, inventoried as a typed terminal unit (task #38
-    #: holes #1/#2). These sum into the ``census_incomplete`` reason of the aggregate censuses.
+    #: DETECTED but not lowerable to a comparable op, inventoried as a typed terminal unit . These sum into the ``census_incomplete`` reason of the aggregate censuses.
     sentinel_shapes: Counter = field(default_factory=Counter)
     #: HE numbers whose universe is EMPTY (0 units): legitimately NON-AMENDING HEs — no enacting
-    #: clause on either witness and no drop sentinel (task #38 hole #4). A "text existed but produced
+    #: clause on either witness and no drop sentinel . A "text existed but produced
     #: no op" coverage gap can no longer land here — it surfaces as a drop sentinel instead.
     empty_universe_he_numbers: list[int] = field(default_factory=list)
 
@@ -150,9 +149,9 @@ def assess_slice(
     operation_overlay_dir: Path | None = None,
     verify_rx: bool = True,
 ) -> SliceCensus:
-    """Run the universal Sequence-A census over the frozen slice and aggregate every unit.
+    """Run the universal equivalence-census census over the frozen slice and aggregate every unit.
 
-    For each HE in :func:`lawvm.finland.he_seqA_slice.slice_members`: extract the production reading
+    For each HE in :func:`lawvm.finland.he_op_equivalence_slice.slice_members`: extract the production reading
     once (also used to VERIFY the born-digital property), run the shared #25 entrypoint, aggregate
     the native + wire censuses, and collect each reliance-grade ``reference_exact`` cell (loci +
     hashes only). If ``emit_dir`` is given, re-emit each HE's canonical bundle there (the
@@ -208,7 +207,7 @@ def assess_slice(
                 report.operation_overlay_json(), encoding="utf-8"
             )
 
-        # OCCURRENCE-CONSERVATION inventory (task #39 review CHANGE 3): S / R / P / E per HE, so the
+        # OCCURRENCE-CONSERVATION inventory : S / R / P / E per HE, so the
         # denominator reconciles as N == S + R + E − P. A two-sided matched-pair unit (both a source
         # AND a reference occurrence) merges one of each into ONE unit (−P); a standalone sentinel
         # unit carries no occurrence (+E). Every occurrence is incident to exactly one unit.
@@ -224,7 +223,7 @@ def assess_slice(
 
         # Inventory the enumeration-drop SENTINELS this HE contributed (op/clause candidates the
         # lowering DETECTED but could not turn into a comparable op) by shape, so the honest
-        # denominator correction is auditable (task #38). Each is a typed CENSUS_INCOMPLETE unit.
+        # denominator correction is auditable . Each is a typed CENSUS_INCOMPLETE unit.
         he_sentinels = 0
         for u in report.account.units:
             if u.unit_id.startswith("drop:"):
@@ -242,7 +241,7 @@ def assess_slice(
         for row in wire_rx_rows:
             if verify_rx:
                 verify_rx_cell_reliance_grade(bundle, row)
-            # Report the FULL, HONEST ledger unit identity (task #39 review CHANGE 2): the actual
+            # Report the FULL, HONEST ledger unit identity : the actual
             # unit locus WITH any family marker, plus the bare structural address and the family
             # recovered from it — never a cosmetic projection back to the bare address.
             unit_locus = row["unit"].replace("unit:", "", 1)
@@ -282,7 +281,7 @@ def census_headline(census: SliceCensus) -> str:
     """Render the honest census headline (the full census; RX is a residual reported inside)."""
     u_wire = census.wire_by_class.get("unresolved", 0)
     lines = [
-        f"Sequence-A HE op-equivalence census — slice year {census.slice_year}",
+        f"equivalence-census HE op-equivalence census — slice year {census.slice_year}",
         f"  slice: {census.he_count} HEs (pre-declared by objective locator criterion)",
         f"  N (total units, universal — no candidate dropped): {census.total_units}",
         "  ASSESSED source strata (classification, NOT a filter — every stratum in the denominator):",

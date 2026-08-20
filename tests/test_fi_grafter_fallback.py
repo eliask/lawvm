@@ -446,11 +446,6 @@ def _recover_uncovered_body_ops(
     return list(result.recovered_ops)
 
 
-LEGACY_MOVE_CLAUSE_RESIDUE = pytest.mark.skip(
-    reason="Legacy move-clause bridge residue; core keeps move-tail state out of shared carriers.",
-)
-
-
 @pytest.fixture(scope="module")
 def amendment_bundle_2010_182_2020_766() -> dict[str, Any]:
     try:
@@ -7021,105 +7016,6 @@ def test_assign_chapter_scope_handles_grouped_luku_form() -> None:
     assert all(path.get("chapter") == "4" for path in target_paths)
 
 
-@LEGACY_MOVE_CLAUSE_RESIDUE
-def test_extract_johtolause_legal_ops_natively_scopes_inline_same_label_move_clause() -> None:
-    text = "muutetaan 31–34 §, joista 33 ja 34 § samalla siirretään 5 lukuun"
-    legal_ops = extract_johtolause_legal_ops(text)
-    target_paths = [dict(lo.target.path) for lo in legal_ops if dict(lo.target.path).get("section") in {"33", "34"}]
-
-    assert {"chapter": "5", "section": "33"} in target_paths
-    assert {"chapter": "5", "section": "34"} in target_paths
-    moved_notes = [
-        lo.provenance_tags
-        for lo in legal_ops
-        if dict(lo.target.path).get("section") in {"33", "34"} and dict(lo.target.path).get("chapter") == "5"
-    ]
-    moved_ops = [
-        op
-        for lo in legal_ops
-        if dict(lo.target.path).get("section") in {"33", "34"} and dict(lo.target.path).get("chapter") == "5"
-        for op in AmendmentOp.from_lo(lo, 0)
-    ]
-    assert moved_notes
-    assert all(move_unit_kind_from_destination(lo.move_destination) == "chapter" for lo in legal_ops if dict(lo.target.path).get("section") in {"33", "34"} and dict(lo.target.path).get("chapter") == "5")
-    assert moved_ops
-    assert all(op.move_clause_target_unit_kind == "chapter" for op in moved_ops)
-
-
-@LEGACY_MOVE_CLAUSE_RESIDUE
-def test_extract_johtolause_legal_ops_natively_retargets_direct_same_label_move_clause() -> None:
-    text = (
-        "muutetaan maksupalvelulain (290/2010) 85 b ja 85 c §, sellaisina kuin ne ovat laissa 898/2017, "
-        "siirretään muutettu 85 b § 9 lukuun ja lisätään lakiin uusi 85 d § seuraavasti:"
-    )
-    legal_ops = extract_johtolause_legal_ops(text)
-    moved_replace = [
-        lo
-        for lo in legal_ops
-        if lo.action is StructuralAction.REPLACE
-        and dict(lo.target.path).get("section") == "85b"
-        and dict(lo.target.path).get("chapter") == "9"
-    ]
-    orphan_renumber = [
-        lo for lo in legal_ops if lo.action is StructuralAction.RENUMBER and dict(lo.target.path).get("section") == "85b"
-    ]
-
-    assert moved_replace
-    assert all(move_unit_kind_from_destination(lo.move_destination) == "chapter" for lo in moved_replace)
-    assert orphan_renumber == []
-
-
-@LEGACY_MOVE_CLAUSE_RESIDUE
-def test_extract_johtolause_legal_ops_direct_same_label_move_accepts_optional_comma_before_chapter() -> None:
-    text = "muutetaan 85 b §, siirretään 85 b §, 9 lukuun,"
-    legal_ops = extract_johtolause_legal_ops(text)
-    moved_replace = [
-        lo
-        for lo in legal_ops
-        if lo.action is StructuralAction.REPLACE
-        and dict(lo.target.path).get("section") == "85b"
-        and dict(lo.target.path).get("chapter") == "9"
-    ]
-    orphan_renumber = [
-        lo for lo in legal_ops if lo.action is StructuralAction.RENUMBER and dict(lo.target.path).get("section") == "85b"
-    ]
-
-    assert moved_replace
-    assert all(move_unit_kind_from_destination(lo.move_destination) == "chapter" for lo in moved_replace)
-    assert orphan_renumber == []
-
-
-@LEGACY_MOVE_CLAUSE_RESIDUE
-def test_extract_johtolause_legal_ops_natively_scopes_inline_move_clause_without_samalla() -> None:
-    text = "muutetaan 31–34 §, joista 33 ja 34 § siirretään 5 lukuun"
-    legal_ops = extract_johtolause_legal_ops(text)
-    target_paths = [dict(lo.target.path) for lo in legal_ops if dict(lo.target.path).get("section") in {"33", "34"}]
-    assert {"chapter": "5", "section": "33"} in target_paths
-    assert {"chapter": "5", "section": "34"} in target_paths
-    moved_notes = [
-        lo.provenance_tags
-        for lo in legal_ops
-        if dict(lo.target.path).get("section") in {"33", "34"} and dict(lo.target.path).get("chapter") == "5"
-    ]
-    assert moved_notes
-    assert all("chapter" == move_unit_kind_from_destination(lo.move_destination) for lo in legal_ops if dict(lo.target.path).get("section") in {"33", "34"} and dict(lo.target.path).get("chapter") == "5")
-
-
-@LEGACY_MOVE_CLAUSE_RESIDUE
-def test_extract_johtolause_legal_ops_natively_recovers_direct_section_relabel() -> None:
-    text = (
-        "kumotaan 12 päivänä heinäkuuta 1940 annetun perintö- ja lahjaverolain (378/40) 19 §:n 1 kohta, "
-        "muutetaan 16 ja 21 a § sekä 4-7 luku, lukuun ottamatta kuitenkaan 7 luvun 73 §:ää, "
-        "joka siirretään 7 luvun 61 §:ksi,"
-    )
-    legal_ops = extract_johtolause_legal_ops(text)
-    relabel = next(lo for lo in legal_ops if lo.action is StructuralAction.RENUMBER)
-
-    assert dict(relabel.target.path) == {"chapter": "7", "section": "73"}
-    assert relabel.destination is not None
-    assert dict(relabel.destination.path) == {"chapter": "7", "section": "61"}
-
-
 def test_extract_johtolause_legal_ops_direct_relabel_defaults_implied_destination_chapter() -> None:
     text = "kumotaan 1 §, muutetaan 7 luvun 73 §:ää, joka siirretään 61 §:ksi,"
     legal_ops = extract_johtolause_legal_ops(text)
@@ -10306,52 +10202,6 @@ def test_fallback_renumber_clause_returns_replace_ops() -> None:
 
     assert got
     assert all(op.op_type == "REPLACE" for op in got)
-
-
-@LEGACY_MOVE_CLAUSE_RESIDUE
-def test_extract_johtolause_legal_ops_continues_after_inline_move_clause_tail() -> None:
-    johto = (
-        "muutetaan 5 luvun otsikko, 31–34 §, joista 33 ja 34 § samalla siirretään 5 lukuun, "
-        "7 luvun otsikko, 47–49, 54, 56, 71, 72, 74, 78 ja 80–82 §"
-    )
-
-    got = extract_johtolause_legal_ops(johto)
-
-    section_labels = [dict(op.target.path).get("section") for op in got if dict(op.target.path).get("section")]
-    chapter_headings = [
-        dict(op.target.path).get("chapter")
-        for op in got
-        if op.target.special is not None and op.target.special.value == "heading"
-    ]
-    moved = [
-        op
-        for op in got
-        if dict(op.target.path).get("section") in {"33", "34"} and dict(op.target.path).get("chapter") == "5"
-    ]
-
-    assert chapter_headings == ["5", "7"]
-    assert moved
-    assert all(getattr(op, "move_clause_target_unit_kind", None) == "chapter" for op in moved)
-    assert section_labels == [
-        "31",
-        "32",
-        "33",
-        "34",
-        "33",
-        "34",
-        "47",
-        "48",
-        "49",
-        "54",
-        "56",
-        "71",
-        "72",
-        "74",
-        "78",
-        "80",
-        "81",
-        "82",
-    ]
 
 
 def test_extract_johtolause_legal_ops_salvages_malformed_chapter_insert_surface() -> None:
@@ -23677,8 +23527,6 @@ def test_replay_xml_1959_191_updates_section_53_after_1992_203() -> None:
     text = irnode_to_text(sec)
     assert "Ennen 44 ja 47 §:n 2 momentissa mainittuihin toimenpiteisiin" in text
     assert "Ennen 44 ja 45 §:ssä tarkoitetut" not in text
-
-
 
 
 @pytest.mark.slow

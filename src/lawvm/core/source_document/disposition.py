@@ -116,7 +116,7 @@ class ReferenceExact:
     equivalence_id: str
 
 
-# NOTE (task #23): there is deliberately NO local ``Corroborated`` class. lawvm is not a
+# NOTE : there is deliberately NO local ``Corroborated`` class. lawvm is not a
 # disposition authority for corroboration — it has no calibration/audit-fact/CP machinery, so a
 # local corroboration carrying a caller-supplied ``risk`` float could only fake a bound. A settled-
 # but-uncalibrated candidate ends ``Unresolved(CALIBRATION_INSUFFICIENT)`` here; CORROBORATED is

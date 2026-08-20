@@ -102,7 +102,7 @@ def build_fi_interlink_target_row(
 
 @dataclasses.dataclass(frozen=True)
 class InterlinkProjection(PartitionResult[LawvmInterlinkRow]):
-    """Conserving carrier for transition-graph interlink projection (Audit C).
+    """Conserving carrier for transition-graph interlink projection (Filter conservation audit).
 
     Composes the canonical :class:`PartitionResult` (accepted = projected rows,
     plus typed core ``residuals`` and a ``coverage`` account) over the interlink
@@ -123,7 +123,7 @@ def project_fi_interlinks_partition(
 ) -> InterlinkProjection:
     """Project Finnish interlink rows as a conserving partition.
 
-    Conservation (Audit C): the underlying projector returns ``(rows,
+    Conservation (Filter conservation audit): the underlying projector returns ``(rows,
     diagnostics)``; the diagnostics were previously discarded by
     ``project_fi_interlinks_for_transition_graph``. They are now carried as typed
     ``residuals`` (blocking iff the diagnostic was blocking) plus a coverage

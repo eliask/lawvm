@@ -5357,7 +5357,7 @@ def test_evidence_contract_map_defaults_are_frozen_dicts() -> None:
 
 
 def test_evidence_contract_maps_survive_caller_dict_mutation_after_construct() -> None:
-    """Evidence-contract maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    """Evidence-contract maps must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     summary_detail: dict[str, object] = {"count": 1, "nested": {"status": "open"}}
     op_detail: dict[str, object] = {"reason": "unsupported", "nested": {"ids": ["row-1"]}}
     finding_evidence: dict[str, object] = {"path": ["a", "b"], "nested": {"status": "open"}}
@@ -5446,7 +5446,7 @@ def test_frontend_contract_map_defaults_are_frozen_dicts() -> None:
 
 
 def test_frontend_contract_maps_survive_caller_dict_mutation_after_construct() -> None:
-    """Frontend-contract detail maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    """Frontend-contract detail maps must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     capability_detail: dict[str, object] = {"count": 1, "nested": {"status": "open"}}
     parse_detail: dict[str, object] = {"witness": "source", "nested": {"status": "open"}}
     artifact_detail: dict[str, object] = {"projection": "lossy", "nested": {"status": "open"}}

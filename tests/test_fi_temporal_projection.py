@@ -319,7 +319,7 @@ def test_production_temporal_facts_derive_from_forest_and_total_is_identical() -
 
 # ── corpus gate: WHICH temporal kinds the forest gate reproduces 0-delta ──────
 #
-# The committed boundary of standing task #27 Lane T (the temporal non-shared
+# The committed boundary of standing task #27 filter-conservation audit (the temporal non-shared
 # flip). The forest temporal GATE keys on temporal-family OWNERSHIP (commencement
 # / validity / application / delegation cue-bearing segments). The shared
 # fixed-term-expiry slice is gate-reproducible 0-delta corpus-wide (the landed

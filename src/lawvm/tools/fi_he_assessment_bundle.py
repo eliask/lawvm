@@ -57,7 +57,7 @@ def _code_revision() -> str:
     """The lawvm git revision the assessment was produced at (empty if not a git checkout).
 
     Recorded in the frozen integration identity so a re-emitted bundle is bound to a REVIEWABLE
-    code state (task #25 item 1: record the code revision alongside the parser/lowerer ids).
+    code state .
     """
     try:
         return (
@@ -136,7 +136,7 @@ def run_from_farchive(
     if not xml_bytes:
         raise ValueError(f"HE main.xml not found in farchive: {xml_locator}")
     # The PRODUCTION reading path (native pdfium text layer, geom fallback only for scanned HEs).
-    # A caller (the Sequence-A census runner) may pass a precomputed reading of the SAME locator to
+    # A caller (the equivalence-census census runner) may pass a precomputed reading of the SAME locator to
     # avoid a second pdfium parse; it is byte-identical to extracting it here.
     if reading_text is None:
         reading_text = he_pdf_reading_text(farchive_path, pdf_locator)

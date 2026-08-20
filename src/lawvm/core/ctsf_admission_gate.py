@@ -1,4 +1,4 @@
-"""CTSF control-pair admission gate — the load-bearing guardrail (task #184, §1.4).
+"""CTSF control-pair admission gate — the load-bearing guardrail .
 
 Without this, CTSF is just a fancier ``_section_diff_is_bench_neutralized``: a
 blacklist that grows one ad-hoc neutralizer per campaign, each a bug-masking hole.

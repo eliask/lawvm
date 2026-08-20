@@ -1,7 +1,7 @@
-"""The INDEPENDENT PDF→statute-IR SOURCE lowering (task #48) — the disjoint-lineage source lane.
+"""The INDEPENDENT PDF→statute-IR SOURCE lowering  — the disjoint-lineage source lane.
 
 This lowers a born-digital statute **PDF reading** (the pdfium text layer) into per-SECTION
-op-occurrences for the Sequence-A statute IR-equivalence census, through a path that shares NO
+op-occurrences for the equivalence-census statute IR-equivalence census, through a path that shares NO
 parser/engine lineage with the XML reference lane. It is the statute analogue of
 :mod:`lawvm.finland.he_independent_lowering`: the reference lane parses the official XML with
 libxml2/lxml + :func:`lawvm.finland.xml_ir.fi_xml_to_ir_node`; THIS lane never touches XML — it runs
@@ -14,7 +14,7 @@ THE INDEPENDENCE FIREWALL (reliance-critical)
 ---------------------------------------------
 This module MUST NOT import the XML reference lowerer or any lxml/XML-parse symbol — importing them
 would collapse the two lanes into one shared-parser lineage (a false-certification hazard #18). The
-firewall is an AST-level test (``tests/test_seqA_statute_ir_census.py``), mirroring the
+firewall is an AST-level test (``tests/test_statute_ir_equivalence_census.py``), mirroring the
 ``he_independent_lowering`` ⟂ ``he_branch_parser`` firewall. The source body serializer here is a
 LOCAL, XML-free IRNode text walk written for this purpose, never a borrow from ``xml_statute``.
 """

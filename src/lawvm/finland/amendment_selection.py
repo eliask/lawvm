@@ -97,7 +97,7 @@ AmendmentSelectionResolutionLike = (
     | tuple[list[dict[str, Any]], dt.date | None, str | None]
 )
 
-# Conservation (Audit C): a candidate the cutoff/oracle-version filter excludes
+# Conservation (Filter conservation audit): a candidate the cutoff/oracle-version filter excludes
 # from the replay plan is rejected with this reason rather than silently dropped.
 AMENDMENT_OUT_OF_SCOPE_REASON = (
     "amendment candidate is later than the selected cutoff / oracle version "
@@ -278,7 +278,7 @@ class AmendmentSourcePathology:
 class ApplicableAmendmentSelection:
     """Resolved amendment set plus the oracle/cutoff witness used to select it.
 
-    Conservation (Audit C): ``out_of_scope`` carries the candidates the cutoff /
+    Conservation (Filter conservation audit): ``out_of_scope`` carries the candidates the cutoff /
     oracle-version filter excluded from the replay plan. They are no longer
     silently dropped inside ``_filter_candidates`` — the selection result is the
     production consumer that reads the filter partition's ``rejected`` lane and
@@ -734,7 +734,7 @@ def _filter_candidates(
 ]:
     """Partition the candidate set into accepted (in-scope) vs rejected.
 
-    Conservation (Audit C): the cutoff / oracle-version filter previously dropped
+    Conservation (Filter conservation audit): the cutoff / oracle-version filter previously dropped
     out-of-scope candidates silently. It now returns a ``PartitionResult`` whose
     ``accepted`` lane is byte-identical to the old applicable set and whose
     ``rejected`` lane carries every excluded candidate with an ``out_of_scope``

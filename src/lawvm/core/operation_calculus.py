@@ -1,4 +1,4 @@
-"""Wave-1 canonical-operation observations.
+"""apply-seam canonical-operation observations.
 
 This module is deliberately a projection layer around the existing
 ``LegalOperation`` and apply seam.  It does not replace either owner and none

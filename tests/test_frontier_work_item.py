@@ -177,7 +177,7 @@ def test_frontier_work_item_rejects_unsupported_wire_detail_values() -> None:
 
 
 def test_frontier_work_item_maps_survive_caller_dict_mutation_after_construct() -> None:
-    """Witness/detail maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    """Witness/detail maps must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     source_witness: dict[str, object] = {"artifact_id": "2020/1"}
     target_witness: dict[str, object] = {"target": "section:2"}
     compare_witness: dict[str, object] = {"oracle": "missing"}

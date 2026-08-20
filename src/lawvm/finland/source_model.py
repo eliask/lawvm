@@ -9090,7 +9090,7 @@ class AmendmentSourceModel:
     ) -> list["AmendmentOp"] | None:
         """Extract cross-statute VTS repeals through the source-model byte adapter.
 
-        Conservation (Audit C): this adapter is the in-set production consumer of
+        Conservation (Filter conservation audit): this adapter is the in-set production consumer of
         the :class:`VtsRepealPartition`. It builds the partition, READS its
         ``skipped_targets`` rejected lane and drains it into ``skipped_targets_out``
         (the replay ledger sink), and returns the accepted ops — mirroring the

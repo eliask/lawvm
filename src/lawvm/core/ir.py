@@ -531,7 +531,7 @@ class LegalOperation:
     # and from the byte-span ``OperationSource.source_anchor``: this field
     # is the per-op ``clause_text`` that ``compute_source_anchor`` looks up
     # verbatim in the raw amendment bytes to produce a per-op ``SourceAnchor``
-    # (task #50). Empty by default — populated per-op by the parser's minting
+    # . Empty by default — populated per-op by the parser's minting
     # sites (e.g. ``finland.johtolause.extract_legal_ops_from_parse_result``
     # / ``extract_law_level_text_patch_los``); downstream threading into
     # ``OperationSource.source_anchor`` is owned by the frontend compile

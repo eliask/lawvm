@@ -952,7 +952,7 @@ def main(args) -> None:
     db_path = Path(args.db) if args.db else _DEFAULT_DB
     if not db_path.exists():
         print(f"Archive not found: {db_path}", file=sys.stderr)
-        print("Run: uv run python scripts/acquire_ee_corpus.py", file=sys.stderr)
+        print("Run: uv run lawvm ee-corpus acquire", file=sys.stderr)
         sys.exit(1)
 
     label = args.label or time.strftime("ee_%Y%m%d_%H%M")

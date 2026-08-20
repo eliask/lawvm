@@ -20,7 +20,7 @@ from lawvm.tools.python_contract.obligations import PILOT_BOUND_SYMBOLS
 from lawvm.tools.python_contract.report import (
     build_obligation_report,
     report_as_json,
-    validate_pilot_binding,
+    validate_pinned_binding,
 )
 from lawvm.tools.python_contract.seeded_verifiers import (
     seeded_crosshair_hash_length_bug,
@@ -78,7 +78,7 @@ Bad = Annotated[str, RefinedBy(rule_id="not_registered")]
         with pytest.raises(ContractExtractionError, match="unknown RefinedBy"):
             extract_contracts_from_source(source, module="demo")
 
-    def test_orphan_pilot_binding_fails(self) -> None:
+    def test_orphan_pinned_binding_fails(self) -> None:
         from lawvm.tools.python_contract.ir import (
             ContractBundle,
             ContractSubject,
@@ -97,14 +97,14 @@ Bad = Annotated[str, RefinedBy(rule_id="not_registered")]
             effects=("pure",),
             nonclaims=("checker_independence",),
         )
-        errors = validate_pilot_binding(
+        errors = validate_pinned_binding(
             ContractBundle(functions=(orphan,), refinements=(), diagnostics=())
         )
         assert any("unbound pilot symbol" in e for e in errors)
 
 
 class TestPilotObligationReport:
-    def test_pilot_report_binds_all_symbols(self) -> None:
+    def test_pinned_report_binds_all_symbols(self) -> None:
         report = build_obligation_report(_REPO_ROOT)
         assert set(report.subjects) == set(PILOT_BOUND_SYMBOLS)
         assert report.schema_id == "lawvm.python_contract_ir"

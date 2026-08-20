@@ -1,10 +1,10 @@
-"""Filter-conservation contract ratchet (Audit C).
+"""Filter-conservation contract ratchet (Filter conservation audit).
 
 A *conserving* filter must not silently drop its rejected/residual material: it
 returns a conserving carrier (a ``PartitionResult`` / ``FilterResult`` subclass
 with accepted + rejected + residual lanes), AND a production consumer reads the
 rejected/residual lane. A count-scan cannot express "conservation" — reverting a
-carrier to a bare ``list`` is not a count change — so Audit C is enforced as a
+carrier to a bare ``list`` is not a count change — so Filter conservation audit is enforced as a
 STRUCTURAL CONTRACT test, mirroring the regex-ratchet ergonomics in spirit.
 
 This pins the five Audit-C conversions. For each one it asserts:

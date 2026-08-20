@@ -1153,7 +1153,7 @@ class TestRepealSnapshotExpiryStripping:
             FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
             FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
         )
-        from lawvm.finland.pilot_repeated_shadow import (
+        from lawvm.finland.fi_dry_run_shadow import (
             _derive_closed_projection_denotation,
         )
         from lawvm.substrate.canonical_json import canonical_json_bytes

@@ -20,18 +20,18 @@ if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.transition_account_validation import (
         TransitionSelectionCoordinates,
     )
-    from lawvm.finland.pilot_authorization_assessment import (
-        FiPilotPromotionAssessmentPolicy,
+    from lawvm.finland.fi_dry_run_admission_assessment import (
+        FiPromotionAssessmentPolicy,
     )
-    from lawvm.finland.pilot_closed_label_account import (
-        FiPilotClosedLabelAttestation,
-        FiPilotLabelTrustPolicy,
+    from lawvm.finland.fi_closed_label_account import (
+        FiClosedLabelAttestation,
+        FiLabelTrustPolicy,
     )
-    from lawvm.finland.pilot_execution_admission import (
-        FiPilotLocalNamespaceHeadOwner,
+    from lawvm.finland.fi_local_execution_admission import (
+        FiLocalNamespaceHeadOwner,
     )
-    from lawvm.finland.pilot_timeline_pit_inclusion import (
-        FiPilotReplayEntrypointInclusionResult,
+    from lawvm.finland.fi_timeline_pit_inclusion import (
+        FiReplayEntrypointInclusionResult,
     )
     from lawvm.finland.ops import FailedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
@@ -39,9 +39,9 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
-    from lawvm.finland.fi_s2_member_account import (
-        FiS2GroupApplyAccount,
-        FiS2MemberSlotScopeAccount,
+    from lawvm.finland.fi_member_slot_scope_account import (
+        FiMemberSlotGroupApplyAccount,
+        FiMemberSlotScopeAccount,
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
@@ -77,21 +77,21 @@ from lawvm.finland.expression_lane import FinlandExpressionLane
 from lawvm.finland.replay_metadata import FiReplayMetadataSink
 
 @dataclass(frozen=True, slots=True)
-class FiPilotReplayEvidenceInputs:
+class FiReplayEvidenceInputs:
     """Caller-owned inputs for the temporary FI production-entrypoint proof.
 
     This aggregate only transports the already maintained pilot inputs through
     ``replay_xml``. It never supplies defaults or grants authority. Delete it
     when a shared product-inclusion seam has survived the heterogeneous cases
-    named in ``pilot_timeline_pit_inclusion``.
+    named in ``draft_timeline_pit_inclusion``.
     """
 
-    label_trust_policy: "FiPilotLabelTrustPolicy"
-    closed_label_attestation: "FiPilotClosedLabelAttestation"
-    promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy"
+    label_trust_policy: "FiLabelTrustPolicy"
+    closed_label_attestation: "FiClosedLabelAttestation"
+    promotion_assessment_policy: "FiPromotionAssessmentPolicy"
     transition_context: "TransitionContextDescriptorV2"
     transition_selection: "TransitionSelectionCoordinates"
-    local_namespace_owner: "FiPilotLocalNamespaceHeadOwner"
+    local_namespace_owner: "FiLocalNamespaceHeadOwner"
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +106,7 @@ class ReplayCapturePolicy:
 
     source_group_bindings: bool = False
     ordinary_candidate_dossiers: bool = False
-    fi_s2_member_accounts: bool = False
+    fi_member_slot_accounts: bool = False
     fi_r4b_selection_accounts: bool = False
     fi_creation_population: bool = False
 
@@ -127,7 +127,7 @@ class ReplayXmlRequest:
     as_of: str = ""
     strict_johto_temporal: bool = False
     oracle_selector: ConsolidatedArtifactSelector | None = None
-    pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None = None
+    draft_evidence_inputs: FiReplayEvidenceInputs | None = None
     expression_lane: FinlandExpressionLane | None = None
     capture_policy: ReplayCapturePolicy = ReplayCapturePolicy()
     # Optional evidence-only producer for complete FI transition accounts.
@@ -170,10 +170,10 @@ class ReplayXmlSinks:
     # interpreted as a resolver/apply authorization.
     ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None = None
     # Evidence-only fixed S2 member/slot/scope account sink.
-    fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None = None
+    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None
     # Evidence-only group-local S2 apply account. It composes the existing
     # member account with apply-owned occurrences and never authorizes replay.
-    fi_s2_group_apply_accounts_out: list["FiS2GroupApplyAccount"] | None = None
+    fi_member_slot_group_apply_accounts_out: list["FiMemberSlotGroupApplyAccount"] | None = None
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None
     promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None
     # Evidence-only A6 sequential account derived from the real A3/A5 dossier
@@ -191,7 +191,7 @@ class ReplayXmlSinks:
     # replay never consumes them as state or authorization.
     fi_transition_artifacts_out: list["ReplayTransitionArtifactV0"] | None = None
     fi_transition_artifact_residuals_out: list["FiFiReplayTransitionArtifactResidual"] | None = None
-    pilot_timeline_pit_inclusions_out: list["FiPilotReplayEntrypointInclusionResult"] | None = None
+    draft_timeline_pit_inclusions_out: list["FiReplayEntrypointInclusionResult"] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,7 +214,7 @@ class ResolvedReplayXmlCall:
     as_of: str
     strict_johto_temporal: bool
     oracle_selector: ConsolidatedArtifactSelector | None
-    pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None
+    draft_evidence_inputs: FiReplayEvidenceInputs | None
     expression_lane: FinlandExpressionLane | None
     capture_policy: ReplayCapturePolicy
     fi_transition_account_root_provider: (
@@ -239,8 +239,8 @@ class ResolvedReplayXmlCall:
     source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None
     fi_r4b_selection_accounts_out: list["TimelineSelectionAccount"] | None
     ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None
-    fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None
-    fi_s2_group_apply_accounts_out: list["FiS2GroupApplyAccount"] | None
+    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None
+    fi_member_slot_group_apply_accounts_out: list["FiMemberSlotGroupApplyAccount"] | None
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None
     promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None
     ordinary_operation_account_results_out: list["FiOrdinaryOperationBatchResult"] | None
@@ -251,7 +251,7 @@ class ResolvedReplayXmlCall:
     fi_creation_c1_projections_out: list["FiCreationC1ObservationProjection"] | None
     fi_transition_artifacts_out: list["ReplayTransitionArtifactV0"] | None
     fi_transition_artifact_residuals_out: list["FiFiReplayTransitionArtifactResidual"] | None
-    pilot_timeline_pit_inclusions_out: list["FiPilotReplayEntrypointInclusionResult"] | None
+    draft_timeline_pit_inclusions_out: list["FiReplayEntrypointInclusionResult"] | None
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -308,14 +308,14 @@ def _call_replay_xml_unsuppressed(
 
     sinks = sinks or ReplayXmlSinks()
     if (
-        request.pilot_evidence_inputs is not None
+        request.draft_evidence_inputs is not None
         or request.expression_lane is not None
-        or sinks.pilot_timeline_pit_inclusions_out is not None
+        or sinks.draft_timeline_pit_inclusions_out is not None
         or sinks.source_group_binding_results_out is not None
         or sinks.fi_r4b_selection_accounts_out is not None
         or sinks.ordinary_candidate_dossiers_out is not None
-        or sinks.fi_s2_member_accounts_out is not None
-        or sinks.fi_s2_group_apply_accounts_out is not None
+        or sinks.fi_member_slot_accounts_out is not None
+        or sinks.fi_member_slot_group_apply_accounts_out is not None
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
         or sinks.ordinary_operation_account_results_out is not None
@@ -437,15 +437,15 @@ def resolve_replay_xml_request(
         raise TypeError(
             "ordinary_candidate_dossiers capture requires a typed output sink"
         )
-    if policy.fi_s2_member_accounts and not any(
+    if policy.fi_member_slot_accounts and not any(
         sink is not None
         for sink in (
-            sinks.fi_s2_member_accounts_out,
-            sinks.fi_s2_group_apply_accounts_out,
+            sinks.fi_member_slot_accounts_out,
+            sinks.fi_member_slot_group_apply_accounts_out,
         )
     ):
         raise TypeError(
-            "fi_s2_member_accounts capture requires a typed output sink"
+            "fi_member_slot_accounts capture requires a typed output sink"
         )
     if (
         policy.fi_r4b_selection_accounts
@@ -474,8 +474,8 @@ def resolve_replay_xml_request(
         ),
         ("fi_r4b_selection_accounts_out", sinks.fi_r4b_selection_accounts_out),
         ("ordinary_candidate_dossiers_out", sinks.ordinary_candidate_dossiers_out),
-        ("fi_s2_member_accounts_out", sinks.fi_s2_member_accounts_out),
-        ("fi_s2_group_apply_accounts_out", sinks.fi_s2_group_apply_accounts_out),
+        ("fi_member_slot_accounts_out", sinks.fi_member_slot_accounts_out),
+        ("fi_member_slot_group_apply_accounts_out", sinks.fi_member_slot_group_apply_accounts_out),
         ("source_witness_projections_out", sinks.source_witness_projections_out),
         ("promotion_apply_occurrences_out", sinks.promotion_apply_occurrences_out),
         (
@@ -500,8 +500,8 @@ def resolve_replay_xml_request(
             sinks.fi_creation_c1_projections_out,
         ),
         (
-            "pilot_timeline_pit_inclusions_out",
-            sinks.pilot_timeline_pit_inclusions_out,
+            "draft_timeline_pit_inclusions_out",
+            sinks.draft_timeline_pit_inclusions_out,
         ),
     ):
         if sink is not None and type(sink) is not list:
@@ -524,7 +524,7 @@ def resolve_replay_xml_request(
         as_of=request.as_of,
         strict_johto_temporal=request.strict_johto_temporal,
         oracle_selector=request.oracle_selector,
-        pilot_evidence_inputs=request.pilot_evidence_inputs,
+        draft_evidence_inputs=request.draft_evidence_inputs,
         expression_lane=request.expression_lane,
         capture_policy=request.capture_policy,
         fi_transition_account_root_provider=(
@@ -550,8 +550,8 @@ def resolve_replay_xml_request(
         ),
         fi_r4b_selection_accounts_out=sinks.fi_r4b_selection_accounts_out,
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
-        fi_s2_member_accounts_out=sinks.fi_s2_member_accounts_out,
-        fi_s2_group_apply_accounts_out=sinks.fi_s2_group_apply_accounts_out,
+        fi_member_slot_accounts_out=sinks.fi_member_slot_accounts_out,
+        fi_member_slot_group_apply_accounts_out=sinks.fi_member_slot_group_apply_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         ordinary_operation_account_results_out=(
@@ -574,7 +574,7 @@ def resolve_replay_xml_request(
         fi_transition_artifact_residuals_out=(
             sinks.fi_transition_artifact_residuals_out
         ),
-        pilot_timeline_pit_inclusions_out=(
-            sinks.pilot_timeline_pit_inclusions_out
+        draft_timeline_pit_inclusions_out=(
+            sinks.draft_timeline_pit_inclusions_out
         ),
     )

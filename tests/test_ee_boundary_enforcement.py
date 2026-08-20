@@ -1,4 +1,4 @@
-"""LS-01 per-op mutation-boundary BLOCK mode for EE (task #108-EE).
+"""LS-01 per-op mutation-boundary BLOCK mode for EE .
 
 EE's per-op mutation-boundary gate is the SECOND enforcing apply-seam gate (after
 LS-03 occupancy). It was promoted from OBSERVE to BLOCK only AFTER closing the

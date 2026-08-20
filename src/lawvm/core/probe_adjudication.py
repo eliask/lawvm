@@ -7,7 +7,7 @@ WHY THIS EXISTS / WHY CORE-LEVEL (§2.3, §2.6)
 This harness was born UK-local as ``lawvm.uk_legislation.probe_base`` (the
 9 fold-exit dormant-checker probes share it). The per-op mutation-boundary
 projector then landed the SAME envelope shape a THIRD time across frontends:
-UK migrated onto the harness (task #65), while NO and SE hand-built the
+UK migrated onto the harness , while NO and SE hand-built the
 byte-identical ``CompileAdjudication`` by inlining the same detail dict. Per
 §2.6 (rule-of-three: the third landing of one shape is a missing abstraction)
 and §2.3 (an idiom proven across frontends leaves the frontend), the harness

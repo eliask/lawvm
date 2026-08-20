@@ -351,7 +351,7 @@ def test_resolve_replay_xml_rejects_partial_transition_artifact_boundary() -> No
         )
 
 
-def test_call_replay_xml_legacy_fallback_rejects_pilot_terminal_sink() -> None:
+def test_call_replay_xml_legacy_fallback_rejects_pinned_terminal_sink() -> None:
     def legacy_replay_xml(
         sid: str,
         *,
@@ -372,7 +372,7 @@ def test_call_replay_xml_legacy_fallback_rejects_pilot_terminal_sink() -> None:
                 quiet=True,
             ),
             sinks=ReplayXmlSinks(
-                pilot_timeline_pit_inclusions_out=[],
+                draft_timeline_pit_inclusions_out=[],
             ),
         )
 
@@ -421,7 +421,7 @@ def test_call_replay_xml_legacy_fallback_rejects_s2_account_sink() -> None:
                 mode="legal_pit",
                 quiet=True,
             ),
-            sinks=ReplayXmlSinks(fi_s2_member_accounts_out=[]),
+            sinks=ReplayXmlSinks(fi_member_slot_accounts_out=[]),
         )
 
 

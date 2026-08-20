@@ -184,7 +184,7 @@ def test_clean_export_entrypoint_writes_clean_coverage_leaf(
 
 # ---------------------------------------------------------------------------
 # Structural-contract ratchet: pin the producer return type + the entrypoint's
-# residual/coverage branch (mirrors the Wave-1 conservation ratchets). RED if a
+# residual/coverage branch (mirrors the apply-seam conservation ratchets). RED if a
 # call-site revert drops the branch back to a discarded-diagnostics list.
 # ---------------------------------------------------------------------------
 

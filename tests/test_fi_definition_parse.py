@@ -1,4 +1,4 @@
-"""Unit tests for the definition-entry construction parse (Pilot B).
+"""Unit tests for the definition-entry construction parse (definition-entry construction).
 
 Covers the DefinitionParse-lite IR, total-token-ownership (no silent drop), the
 projection to the production definition-binding key form, and the family-census

@@ -83,17 +83,17 @@ from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
     assemble_replay_products,
 )
-from lawvm.finland.pilot_timeline_pit_inclusion import (
-    FiPilotReplayEntrypointInclusionRejectionCode,
-    FiPilotReplayEntrypointInclusionRejected,
-    FiPilotTimelinePitInclusionVerified as _FiPilotTimelinePitInclusionVerified,
-    reject_fi_pilot_replay_entrypoint_inclusion,
-    verify_fi_pilot_replay_entrypoint_inclusion,
-    verify_fi_pilot_timeline_pit_inclusion as _verify_fi_pilot_timeline_pit_inclusion,
+from lawvm.finland.fi_timeline_pit_inclusion import (
+    FiReplayEntrypointInclusionRejectionCode,
+    FiReplayEntrypointInclusionRejected,
+    FiTimelinePitInclusionVerified as _FiTimelinePitInclusionVerified,
+    reject_fi_draft_replay_entrypoint_inclusion,
+    verify_fi_draft_replay_entrypoint_inclusion,
+    verify_fi_draft_timeline_pit_inclusion as _verify_fi_draft_timeline_pit_inclusion,
 )
-from lawvm.finland.pilot_text_occurrence import (
-    FI_PILOT_AMENDING_WORK_ID,
-    FI_PILOT_TARGET_WORK_ID,
+from lawvm.finland.fi_substitutions_occurrence import (
+    FI_DRAFT_AMENDING_WORK_ID,
+    FI_DRAFT_TARGET_WORK_ID,
 )
 from lawvm.finland.replay_products import (
     aggregate_canonical_op_stage,
@@ -132,9 +132,9 @@ def _record_replay_projection(
     if failure is not None:
         failures.append(failure)
 
-FiPilotTimelinePitInclusionVerified = _FiPilotTimelinePitInclusionVerified
-verify_fi_pilot_timeline_pit_inclusion = (
-    _verify_fi_pilot_timeline_pit_inclusion
+FiTimelinePitInclusionVerified = _FiTimelinePitInclusionVerified
+verify_fi_draft_timeline_pit_inclusion = (
+    _verify_fi_draft_timeline_pit_inclusion
 )
 
 
@@ -187,7 +187,7 @@ def replay_xml(
     capture_ordinary_candidate_dossiers = (
         capture_policy.ordinary_candidate_dossiers
     )
-    capture_fi_s2_member_accounts = capture_policy.fi_s2_member_accounts
+    capture_fi_member_slot_accounts = capture_policy.fi_member_slot_accounts
     capture_fi_r4b_selection_accounts = (
         capture_policy.fi_r4b_selection_accounts
     )
@@ -195,8 +195,8 @@ def replay_xml(
     ordinary_candidate_dossiers_out = (
         replay_call.ordinary_candidate_dossiers_out
     )
-    fi_s2_member_accounts_out = replay_call.fi_s2_member_accounts_out
-    fi_s2_group_apply_accounts_out = replay_call.fi_s2_group_apply_accounts_out
+    fi_member_slot_accounts_out = replay_call.fi_member_slot_accounts_out
+    fi_member_slot_group_apply_accounts_out = replay_call.fi_member_slot_group_apply_accounts_out
     ordinary_operation_account_results_out = (
         replay_call.ordinary_operation_account_results_out
     )
@@ -207,8 +207,8 @@ def replay_xml(
     fi_creation_c1_projections_out = (
         replay_call.fi_creation_c1_projections_out
     )
-    pilot_inclusions_out = replay_call.pilot_timeline_pit_inclusions_out
-    pilot_inclusions_capture = [] if pilot_inclusions_out is not None else None
+    draft_inclusions_out = replay_call.draft_timeline_pit_inclusions_out
+    draft_inclusions_capture = [] if draft_inclusions_out is not None else None
     transition_artifacts_out = replay_call.fi_transition_artifacts_out
     transition_artifact_residuals_out = (
         replay_call.fi_transition_artifact_residuals_out
@@ -227,11 +227,11 @@ def replay_xml(
         )
         else None
     )
-    fi_s2_group_apply_accounts_capture = (
+    fi_member_slot_group_apply_accounts_capture = (
         []
         if (
-            capture_fi_s2_member_accounts
-            and replay_call.fi_s2_group_apply_accounts_out is not None
+            capture_fi_member_slot_accounts
+            and replay_call.fi_member_slot_group_apply_accounts_out is not None
         )
         else None
     )
@@ -256,8 +256,8 @@ def replay_xml(
         if capture_fi_creation_population and fi_creation_c1_projections_out is not None
         else None
     )
-    pilot_inputs = replay_call.pilot_evidence_inputs
-    if pilot_inputs is not None and pilot_inclusions_out is None:
+    draft_inputs = replay_call.draft_evidence_inputs
+    if draft_inputs is not None and draft_inclusions_out is None:
         raise TypeError(
             "FI pilot replay evidence inputs require the typed inclusion "
             "terminal sink"
@@ -265,8 +265,8 @@ def replay_xml(
 
     verbose_token = _set_replay_verbose(not quiet)
     ordinary_candidate_dossiers_exported = False
-    fi_s2_member_accounts_exported = False
-    fi_s2_group_apply_accounts_exported = False
+    fi_member_slot_accounts_exported = False
+    fi_member_slot_group_apply_accounts_exported = False
     ordinary_operation_accounts_exported = False
     replay_result_exported = False
     projection_failures: list[ReplayProjectionFailure] = []
@@ -429,13 +429,13 @@ def replay_xml(
             plan.oracle_version_amendment_id or "-",
         )
         _replay_print(f"Applying {len(plan.amendment_ids)} muutoslait...")
-        pilot_execution_inputs = (
-            pilot_inputs
+        draft_execution_inputs = (
+            draft_inputs
             if (
-                plan.parent_id == FI_PILOT_TARGET_WORK_ID
+                plan.parent_id == FI_DRAFT_TARGET_WORK_ID
                 and mode == "legal_pit"
                 and build_full_products
-                and FI_PILOT_AMENDING_WORK_ID in plan.amendment_ids
+                and FI_DRAFT_AMENDING_WORK_ID in plan.amendment_ids
             )
             else None
         )
@@ -456,15 +456,15 @@ def replay_xml(
             logger=logger,
             checkpoint_callback=effective_checkpoint_callback,
             signal_buffers=signals,
-            pilot_evidence_inputs=pilot_execution_inputs,
+            draft_evidence_inputs=draft_execution_inputs,
             capture_source_group_bindings=(
                 capture_source_group_bindings
             ),
             capture_ordinary_candidate_dossiers=(
                 capture_ordinary_candidate_dossiers
             ),
-            capture_fi_s2_member_accounts=(
-                capture_fi_s2_member_accounts
+            capture_fi_member_slot_accounts=(
+                capture_fi_member_slot_accounts
             ),
             ordinary_apply_subject_crosswalk_rejections_out=(
                 signals.ordinary_apply_subject_crosswalk_rejections
@@ -675,11 +675,11 @@ def replay_xml(
             fi_r4b_selection_accounts_capture.append(
                 build_fi_2026_87_relative_selection_account(result)
             )
-        if pilot_inclusions_capture is not None:
-            if pilot_inputs is None:
-                pilot_terminal = reject_fi_pilot_replay_entrypoint_inclusion(
+        if draft_inclusions_capture is not None:
+            if draft_inputs is None:
+                draft_terminal = reject_fi_draft_replay_entrypoint_inclusion(
                     code=(
-                        FiPilotReplayEntrypointInclusionRejectionCode
+                        FiReplayEntrypointInclusionRejectionCode
                         .INPUTS_MISSING
                     ),
                     diagnostic=(
@@ -689,16 +689,16 @@ def replay_xml(
                     parent_id=parent_id,
                 )
             else:
-                pilot_terminal = verify_fi_pilot_replay_entrypoint_inclusion(
+                draft_terminal = verify_fi_draft_replay_entrypoint_inclusion(
                     parent_id=plan.parent_id,
                     replay_mode=mode,
                     build_full_products=build_full_products,
                     amendment_ids=tuple(plan.amendment_ids),
                     execution_terminals=tuple(
-                        signals.pilot_local_transition_commits
+                        signals.draft_local_transition_commits
                     ),
                     publications=tuple(
-                        signals.pilot_main_fold_publications
+                        signals.draft_main_fold_publications
                     ),
                     operations=cast(
                         tuple[LegalOperation, ...],
@@ -706,31 +706,31 @@ def replay_xml(
                     ),
                     products=products,
                 )
-            pilot_inclusions_capture.append(pilot_terminal)
+            draft_inclusions_capture.append(draft_terminal)
             if (
-                type(pilot_terminal)
-                is FiPilotReplayEntrypointInclusionRejected
-                and pilot_terminal.code
+                type(draft_terminal)
+                is FiReplayEntrypointInclusionRejected
+                and draft_terminal.code
                 in {
-                    FiPilotReplayEntrypointInclusionRejectionCode
+                    FiReplayEntrypointInclusionRejectionCode
                     .EXECUTION_TERMINAL_NOT_UNIQUE,
                 }
             ):
                 raise RuntimeError(
                     "FI pilot replay execution rejected after emitting its "
-                    f"typed terminal: {pilot_terminal.code.value}"
+                    f"typed terminal: {draft_terminal.code.value}"
                 )
-        if fi_s2_group_apply_accounts_capture is not None:
-            from lawvm.finland.fi_s2_member_account import (
-                build_fi_s2_group_apply_account,
+        if fi_member_slot_group_apply_accounts_capture is not None:
+            from lawvm.finland.fi_member_slot_scope_account import (
+                build_fi_member_slot_group_apply_account,
             )
 
-            fi_s2_group_apply_accounts_capture.extend(
-                build_fi_s2_group_apply_account(
+            fi_member_slot_group_apply_accounts_capture.extend(
+                build_fi_member_slot_group_apply_account(
                     account,
                     tuple(signals.promotion_apply_occurrences),
                 )
-                for account in signals.fi_s2_member_accounts
+                for account in signals.fi_member_slot_accounts
             )
         if ordinary_operation_accounts_capture is not None:
             from lawvm.finland.ordinary_candidate_population import (
@@ -926,25 +926,25 @@ def replay_xml(
             )
             ordinary_candidate_dossiers_exported = True
         if (
-            capture_fi_s2_member_accounts
-            and replay_call.fi_s2_member_accounts_out is not None
+            capture_fi_member_slot_accounts
+            and replay_call.fi_member_slot_accounts_out is not None
         ):
             _record_replay_projection(
                 projection_failures,
-                replay_call.fi_s2_member_accounts_out,
-                signals.fi_s2_member_accounts,
-                destination_name="fi_s2_member_accounts_out",
+                replay_call.fi_member_slot_accounts_out,
+                signals.fi_member_slot_accounts,
+                destination_name="fi_member_slot_accounts_out",
             )
-            fi_s2_member_accounts_exported = True
-        if fi_s2_group_apply_accounts_capture is not None:
-            assert replay_call.fi_s2_group_apply_accounts_out is not None
+            fi_member_slot_accounts_exported = True
+        if fi_member_slot_group_apply_accounts_capture is not None:
+            assert replay_call.fi_member_slot_group_apply_accounts_out is not None
             _record_replay_projection(
                 projection_failures,
-                replay_call.fi_s2_group_apply_accounts_out,
-                fi_s2_group_apply_accounts_capture,
-                destination_name="fi_s2_group_apply_accounts_out",
+                replay_call.fi_member_slot_group_apply_accounts_out,
+                fi_member_slot_group_apply_accounts_capture,
+                destination_name="fi_member_slot_group_apply_accounts_out",
             )
-            fi_s2_group_apply_accounts_exported = True
+            fi_member_slot_group_apply_accounts_exported = True
         if replay_call.source_witness_projections_out is not None:
             _record_replay_projection(
                 projection_failures,
@@ -1027,13 +1027,13 @@ def replay_xml(
                 fi_creation_c1_projections_capture,
                 destination_name="fi_creation_c1_projections_out",
             )
-        if pilot_inclusions_capture is not None:
-            assert pilot_inclusions_out is not None
+        if draft_inclusions_capture is not None:
+            assert draft_inclusions_out is not None
             _record_replay_projection(
                 projection_failures,
-                pilot_inclusions_out,
-                pilot_inclusions_capture,
-                destination_name="pilot_timeline_pit_inclusions_out",
+                draft_inclusions_out,
+                draft_inclusions_capture,
+                destination_name="draft_timeline_pit_inclusions_out",
             )
         if transition_artifacts_capture is not None:
             assert transition_artifacts_out is not None
@@ -1180,12 +1180,12 @@ def replay_xml(
                         fi_creation_observation_capture,
                         destination_name="fi_creation_observations_out",
                     )
-            if pilot_inclusions_out is not None and pilot_inclusions_capture is not None:
+            if draft_inclusions_out is not None and draft_inclusions_capture is not None:
                 _record_replay_projection(
                     projection_failures,
-                    pilot_inclusions_out,
-                    pilot_inclusions_capture,
-                    destination_name="pilot_timeline_pit_inclusions_out",
+                    draft_inclusions_out,
+                    draft_inclusions_capture,
+                    destination_name="draft_timeline_pit_inclusions_out",
                 )
             if transition_artifacts_out is not None and transition_artifacts_capture is not None:
                 _record_replay_projection(
@@ -1221,40 +1221,40 @@ def replay_xml(
                 destination_name="ordinary_candidate_dossiers_out",
             )
         if (
-            capture_fi_s2_member_accounts
-            and fi_s2_member_accounts_out is not None
-            and not fi_s2_member_accounts_exported
-            and signals.fi_s2_member_accounts
+            capture_fi_member_slot_accounts
+            and fi_member_slot_accounts_out is not None
+            and not fi_member_slot_accounts_exported
+            and signals.fi_member_slot_accounts
         ):
             _record_replay_projection(
                 projection_failures,
-                fi_s2_member_accounts_out,
-                signals.fi_s2_member_accounts,
-                destination_name="fi_s2_member_accounts_out",
+                fi_member_slot_accounts_out,
+                signals.fi_member_slot_accounts,
+                destination_name="fi_member_slot_accounts_out",
             )
         if (
-            capture_fi_s2_member_accounts
-            and fi_s2_group_apply_accounts_out is not None
-            and not fi_s2_group_apply_accounts_exported
-            and signals.fi_s2_member_accounts
+            capture_fi_member_slot_accounts
+            and fi_member_slot_group_apply_accounts_out is not None
+            and not fi_member_slot_group_apply_accounts_exported
+            and signals.fi_member_slot_accounts
         ):
-            from lawvm.finland.fi_s2_member_account import (
-                build_fi_s2_group_apply_account,
+            from lawvm.finland.fi_member_slot_scope_account import (
+                build_fi_member_slot_group_apply_account,
             )
 
             _record_replay_projection(
                 projection_failures,
-                fi_s2_group_apply_accounts_out,
+                fi_member_slot_group_apply_accounts_out,
                 [
-                    build_fi_s2_group_apply_account(
+                    build_fi_member_slot_group_apply_account(
                         account,
                         tuple(signals.promotion_apply_occurrences),
                     )
-                    for account in signals.fi_s2_member_accounts
+                    for account in signals.fi_member_slot_accounts
                 ],
-                destination_name="fi_s2_group_apply_accounts_out",
+                destination_name="fi_member_slot_group_apply_accounts_out",
             )
-            fi_s2_group_apply_accounts_exported = True
+            fi_member_slot_group_apply_accounts_exported = True
         if (
             capture_ordinary_candidate_dossiers
             and ordinary_operation_account_results_out is not None

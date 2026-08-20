@@ -18,10 +18,10 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
-    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
-    from lawvm.finland.pilot_execution_admission import (
-        FiPilotLocalCommitResult,
-        FiPilotMainFoldPublicationResult,
+    from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
+    from lawvm.finland.fi_local_execution_admission import (
+        FiLocalCommitResult,
+        FiMainFoldPublicationResult,
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
         FiCreationApplyObservation,
         FiCreationCanonicalMember,
     )
-    from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
+    from lawvm.finland.replay_request import FiReplayEvidenceInputs
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.ir import IRNode
@@ -88,7 +88,7 @@ from lawvm.finland.helpers import _fi_label_postprocessor, _parse_iso_date
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
-from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
 from lawvm.finland.replay_capture import (
     ReplayCaptureRequest,
     ReplayProjectionFailure,
@@ -322,13 +322,13 @@ class ReplaySignalBuffers:
         "StageResult[tuple[FiSourceGroupBinding, ...]]"
     ]
     ordinary_candidate_dossiers: list["FiOrdinaryCandidateDossierResult"]
-    fi_s2_member_accounts: list["FiS2MemberSlotScopeAccount"]
+    fi_member_slot_accounts: list["FiMemberSlotScopeAccount"]
     source_witness_projections: list["FiSourceWitnessProjection"]
     # Exact per-amendment source-read accounts returned by the acquisition
     # waist.  This is immutable-result plumbing only; replay never consumes it.
     source_read_results: list["SourceReadResult"]
-    pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
-    pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
+    draft_local_transition_commits: list["FiLocalCommitResult"]
+    draft_main_fold_publications: list["FiMainFoldPublicationResult"]
     promotion_apply_occurrences: list["FiPromotionApplyOccurrence"]
     ordinary_apply_subject_crosswalk_rejections: list[
         "FiOrdinaryApplySubjectCrosswalkRejection"
@@ -365,11 +365,11 @@ class ReplaySignalBuffers:
             source_compilation_stages=[],
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
-            fi_s2_member_accounts=[],
+            fi_member_slot_accounts=[],
             source_witness_projections=[],
             source_read_results=[],
-            pilot_local_transition_commits=[],
-            pilot_main_fold_publications=[],
+            draft_local_transition_commits=[],
+            draft_main_fold_publications=[],
             promotion_apply_occurrences=[],
             ordinary_apply_subject_crosswalk_rejections=[],
             promotion_apply_terminal_residuals=[],
@@ -437,11 +437,11 @@ class ReplaySignalBuffers:
             source_compilation_stages=[],
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
-            fi_s2_member_accounts=[],
+            fi_member_slot_accounts=[],
             source_witness_projections=[],
             source_read_results=[],
-            pilot_local_transition_commits=[],
-            pilot_main_fold_publications=[],
+            draft_local_transition_commits=[],
+            draft_main_fold_publications=[],
             promotion_apply_occurrences=[],
             ordinary_apply_subject_crosswalk_rejections=[],
             promotion_apply_terminal_residuals=[],
@@ -492,11 +492,11 @@ class ReplaySignalBuffers:
         failed_ops_out: list[Any] | None,
         migration_events_out: list[MigrationEvent] | None,
         temporal_events_out: list[Any] | None = None,
-        pilot_local_transition_commits_out: list["FiPilotLocalCommitResult"] | None = None,
-        pilot_main_fold_publications_out: list["FiPilotMainFoldPublicationResult"] | None = None,
+        draft_local_transition_commits_out: list["FiLocalCommitResult"] | None = None,
+        draft_main_fold_publications_out: list["FiMainFoldPublicationResult"] | None = None,
         source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None = None,
         ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None = None,
-        fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None = None,
+        fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None,
         promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None,
         ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None,
         promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None,
@@ -549,14 +549,14 @@ class ReplaySignalBuffers:
             # substitute the private buffer when the caller did not opt in:
             # that would make a missing capture-policy bit silently activate
             # the producer and manufacture an unowned account population.
-            fi_s2_member_accounts_out=fi_s2_member_accounts_out,
+            fi_member_slot_accounts_out=fi_member_slot_accounts_out,
             source_witness_projections_out=self.source_witness_projections,
             source_read_results_out=self.source_read_results,
-            pilot_local_transition_commits_out=(
-                pilot_local_transition_commits_out
+            draft_local_transition_commits_out=(
+                draft_local_transition_commits_out
             ),
-            pilot_main_fold_publications_out=(
-                pilot_main_fold_publications_out
+            draft_main_fold_publications_out=(
+                draft_main_fold_publications_out
             ),
             promotion_apply_occurrences_out=(
                 promotion_apply_occurrences_out
@@ -1353,10 +1353,10 @@ def execute_replay_plan(
     checkpoint_callback: ReplayCheckpointCallback | None = None,
     restructure_plans_out: list[Any] | None = None,
     signal_buffers: ReplaySignalBuffers | None = None,
-    pilot_evidence_inputs: "FiPilotReplayEvidenceInputs | None" = None,
+    draft_evidence_inputs: "FiReplayEvidenceInputs | None" = None,
     capture_source_group_bindings: bool = False,
     capture_ordinary_candidate_dossiers: bool = False,
-    capture_fi_s2_member_accounts: bool = False,
+    capture_fi_member_slot_accounts: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     state = plan.initial_state
@@ -1577,9 +1577,9 @@ def execute_replay_plan(
     }
     record_metadata = _selection_metadata_by_amendment_record(plan.amendment_records)
     for idx, mid in enumerate(plan.amendment_ids):
-        pilot_active = (
-            pilot_evidence_inputs is not None
-            and mid == FI_PILOT_AMENDING_WORK_ID
+        draft_active = (
+            draft_evidence_inputs is not None
+            and mid == FI_DRAFT_AMENDING_WORK_ID
         )
         lo_ops_start = len(lo_ops_out) if lo_ops_out is not None else 0
         signal_counts_before: ReplayCheckpointSignalOffsets | None = None
@@ -1684,34 +1684,34 @@ def execute_replay_plan(
                 expression_source_pair=expression_source_pair,
                 expression_source_gap=expression_source_gap,
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
-                pilot_label_trust_policy=(
-                    pilot_evidence_inputs.label_trust_policy
-                    if pilot_active
+                draft_label_trust_policy=(
+                    draft_evidence_inputs.label_trust_policy
+                    if draft_active
                     else None
                 ),
-                pilot_closed_label_attestation=(
-                    pilot_evidence_inputs.closed_label_attestation
-                    if pilot_active
+                draft_closed_label_attestation=(
+                    draft_evidence_inputs.closed_label_attestation
+                    if draft_active
                     else None
                 ),
-                pilot_promotion_assessment_policy=(
-                    pilot_evidence_inputs.promotion_assessment_policy
-                    if pilot_active
+                draft_promotion_assessment_policy=(
+                    draft_evidence_inputs.promotion_assessment_policy
+                    if draft_active
                     else None
                 ),
-                pilot_transition_context=(
-                    pilot_evidence_inputs.transition_context
-                    if pilot_active
+                draft_transition_context=(
+                    draft_evidence_inputs.transition_context
+                    if draft_active
                     else None
                 ),
-                pilot_transition_selection=(
-                    pilot_evidence_inputs.transition_selection
-                    if pilot_active
+                draft_transition_selection=(
+                    draft_evidence_inputs.transition_selection
+                    if draft_active
                     else None
                 ),
-                pilot_local_namespace_owner=(
-                    pilot_evidence_inputs.local_namespace_owner
-                    if pilot_active
+                draft_local_namespace_owner=(
+                    draft_evidence_inputs.local_namespace_owner
+                    if draft_active
                     else None
                 ),
             )
@@ -1723,14 +1723,14 @@ def execute_replay_plan(
                 failed_ops_out=failed_ops_out,
                 migration_events_out=effective_migration_events_out,
                 temporal_events_out=signals.temporal_events,
-                pilot_local_transition_commits_out=(
-                    signals.pilot_local_transition_commits
-                    if pilot_active
+                draft_local_transition_commits_out=(
+                    signals.draft_local_transition_commits
+                    if draft_active
                     else None
                 ),
-                pilot_main_fold_publications_out=(
-                    signals.pilot_main_fold_publications
-                    if pilot_active
+                draft_main_fold_publications_out=(
+                    signals.draft_main_fold_publications
+                    if draft_active
                     else None
                 ),
                 source_group_binding_results_out=(
@@ -1743,9 +1743,9 @@ def execute_replay_plan(
                     if capture_ordinary_candidate_dossiers
                     else None
                 ),
-                fi_s2_member_accounts_out=(
-                    signals.fi_s2_member_accounts
-                    if capture_fi_s2_member_accounts
+                fi_member_slot_accounts_out=(
+                    signals.fi_member_slot_accounts
+                    if capture_fi_member_slot_accounts
                     else None
                 ),
                 promotion_apply_occurrences_out=(

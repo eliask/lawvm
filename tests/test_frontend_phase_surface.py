@@ -130,7 +130,7 @@ def test_frontend_phase_map_defaults_are_frozen_dicts() -> None:
 
 
 def test_frontend_phase_maps_survive_caller_dict_mutation_after_construct() -> None:
-    """Frontend-phase detail maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    """Frontend-phase detail maps must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     diagnostic_detail: dict[str, object] = {"witness": "source", "nested": {"status": "open"}}
     row_detail: dict[str, object] = {"count": 1, "nested": {"status": "open"}}
     surface_detail: dict[str, object] = {"surface": "phase", "nested": {"status": "open"}}

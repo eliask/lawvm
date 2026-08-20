@@ -421,8 +421,8 @@ def test_typed_sink_presence_does_not_activate_optional_a3_capture(
             "source_group_binding_results_out",
         ),
         (
-            "lawvm.finland.process_pipeline.build_fi_s2_member_slot_scope_account",
-            "fi_s2_member_accounts_out",
+            "lawvm.finland.process_pipeline.build_fi_member_slot_scope_account",
+            "fi_member_slot_accounts_out",
         ),
         (
             "lawvm.finland.selection_dossier.build_fi_2026_87_relative_selection_account",
@@ -450,8 +450,8 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
     destination: list[Any] = ["destination-sentinel"]
     if sink_field == "source_group_binding_results_out":
         sinks = ReplayXmlSinks(source_group_binding_results_out=destination)
-    elif sink_field == "fi_s2_member_accounts_out":
-        sinks = ReplayXmlSinks(fi_s2_member_accounts_out=destination)
+    elif sink_field == "fi_member_slot_accounts_out":
+        sinks = ReplayXmlSinks(fi_member_slot_accounts_out=destination)
     elif sink_field == "fi_r4b_selection_accounts_out":
         sinks = ReplayXmlSinks(fi_r4b_selection_accounts_out=destination)
     else:
@@ -476,8 +476,8 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
         "source_group_binding_results_out",
         "fi_r4b_selection_accounts_out",
         "ordinary_candidate_dossiers_out",
-        "fi_s2_member_accounts_out",
-        "fi_s2_group_apply_accounts_out",
+        "fi_member_slot_accounts_out",
+        "fi_member_slot_group_apply_accounts_out",
         "source_witness_projections_out",
         "promotion_apply_occurrences_out",
         "ordinary_operation_account_results_out",
@@ -486,7 +486,7 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
         "fi_creation_observations_out",
         "fi_creation_population_accounts_out",
         "fi_creation_c1_projections_out",
-        "pilot_timeline_pit_inclusions_out",
+        "draft_timeline_pit_inclusions_out",
     ),
 )
 def test_optional_evidence_sinks_require_exact_list_destinations(

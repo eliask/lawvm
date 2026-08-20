@@ -1,4 +1,4 @@
-"""``fi-statute-historical-acquire`` — SPECIAL scanned historical statute-volume ACQUISITION (task #55).
+"""``fi-statute-historical-acquire`` — SPECIAL scanned historical statute-volume ACQUISITION .
 
 This is an ACQUISITION tool, **firewalled from the deterministic replay/reading pipeline**. It does
 NETWORK I/O (it fetches page images + OCR from the National Library "digi" service) and is therefore

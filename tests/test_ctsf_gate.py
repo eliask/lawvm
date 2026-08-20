@@ -1,4 +1,4 @@
-"""Tests for CTSF Phase 3 (task #186/#198): the residual-set-diff GATE — now PRIMARY.
+"""Tests for CTSF Phase 3 : the residual-set-diff GATE — now PRIMARY.
 
 Covers the gate as the PRIMARY / load-bearing correctness surface:
 
@@ -446,7 +446,7 @@ def _patch_all_corpus_availability_false(monkeypatch, gate) -> None:
 
 def test_gate_is_primary_and_scalar_is_demoted():
     """The flip is recorded in-code: the gate MODE is PRIMARY and the legacy scalar
-    guard is demoted to telemetry. The retirement assessment (task #198 follow-up)
+    guard is demoted to telemetry. The retirement assessment 
     concluded there is NO automatic scalar GATE to retire — the guard is an
     operator-run CLI diagnostic, not a ci.sh stage — and the tool is deliberately
     kept because its perf/timing/RSS comparison lanes are not subsumed by CTSF."""

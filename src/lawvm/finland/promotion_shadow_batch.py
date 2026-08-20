@@ -87,9 +87,9 @@ from lawvm.finland.promotion_occupancy import (
     FiPromotionPreApplyOccupancyInput,
     FiResolverLegalPathEquivalenceWitness,
 )
-from lawvm.finland.pilot_validation_traversal import deduplicate_nested_validation
+from lawvm.finland.fi_validation_traversal import deduplicate_nested_validation
 from lawvm.finland.statute import ReplayState, StatuteContext
-from lawvm.finland.pilot_candidate_account import _source_semantic_resolved_op
+from lawvm.finland.fi_candidate_account import _source_semantic_resolved_op
 from lawvm.finland.execution_subject_reconcile import (
     ActionReconciliationError,
     FiClaimActionFamily,

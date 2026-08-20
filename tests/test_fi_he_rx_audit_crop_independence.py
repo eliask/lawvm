@@ -1,4 +1,4 @@
-"""Adversarial source/reference-INDEPENDENCE of the RX blind-audit Stage-A crop (task #57).
+"""Adversarial source/reference-INDEPENDENCE of the RX blind-audit Stage-A crop .
 
 THE DEFECT this guards against
     The blind Stage-A audit crop must be derived from the SOURCE occurrence's own region — the op
@@ -27,7 +27,7 @@ import pytest
 import lawvm.tools.fi_he_ir_compare as ir_compare
 from lawvm.core.assessment_bundle import Occurrence, UnitRecord
 from lawvm.core.source_document.disposition import ReferenceExact
-from lawvm.finland import he_seqA_slice as slice_mod
+from lawvm.finland import he_op_equivalence_slice as slice_mod
 from lawvm.tools import fi_he_rx_audit_packet as pkt
 
 # Distinctive (>=10-char alphabetic) anchor tokens so the page locator resolves deterministically.

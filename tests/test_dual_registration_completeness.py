@@ -1,4 +1,4 @@
-"""Dual-registration completeness gates (Lane E).
+"""Dual-registration completeness gates.
 
 Several LawVM registries are "register X in two places": a central registry dict
 plus per-jurisdiction registration calls made as an import side effect. When the

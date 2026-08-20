@@ -120,7 +120,7 @@ def _sample_finding() -> IdentityLeakFinding:
     )
 
 
-# ── LP-1 deep ownership: IdentityAuditReport findings ───────────────────────────
+# ── deep-ownership deep ownership: IdentityAuditReport findings ───────────────────────────
 
 
 def test_identity_audit_report_findings_is_exact_tuple_at_runtime() -> None:

@@ -30,7 +30,7 @@ construction only. Candidate b4 output cannot enter :func:`independent_promotion
 proof-qualified behavior and its frozen census is a separate authority decision.
 
 The unambiguous ``replace`` / ``insert`` / ``repeal`` slice is lowered, INCLUDING coordinated
-multi-verb enacting clauses (task #40):
+multi-verb enacting clauses :
 
   * an ``enactingClause`` is segmented into VERB-GOVERNED SPANS — each span is one governing verb
     (``muutetaan`` → replace, ``lisätään`` → insert, ``kumotaan`` → repeal) plus the target-list
@@ -125,7 +125,7 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 #: hand-bumped behaviour version, so a genuine behaviour change re-keys the independence claim
 #: (the same discipline as the shared parser's ``PARSER_ID``). It is DISTINCT from the shared
 #: ``PARSER_ID`` by construction — that distinctness is what makes the two paths independent.
-# b2 (task #40): the enacting clause is segmented into VERB-GOVERNED SPANS and each span lowered
+# b2 : the enacting clause is segmented into VERB-GOVERNED SPANS and each span lowered
 # independently, so a coordinated multi-verb clause yields one op per verb-governed target instead
 # of a whole-bill residual.
 # b3: wrapper sections nested beneath AKN chapters are enumerated and receive chapter-qualified
@@ -266,7 +266,7 @@ class LoweringResult:
 
 #: Governing verbs (present tense, enacting form). Each maps to one action. A coordinated clause
 #: ("muutetaan … ja lisätään …") is segmented into ONE VERB-GOVERNED SPAN per verb occurrence and
-#: each span lowered independently (task #40) — no longer a whole-bill residual.
+#: each span lowered independently  — no longer a whole-bill residual.
 _VERB_REPLACE_RE = re.compile(r"\bmuutetaan\b", re.IGNORECASE)
 _VERB_INSERT_RE = re.compile(r"\blis[aä]t[aä]{1,2}n\b", re.IGNORECASE)
 _VERB_REPEAL_RE = re.compile(r"\bkumotaan\b", re.IGNORECASE)
@@ -444,7 +444,7 @@ def _governing_statute_id(clause_text: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class _VerbSpan:
-    """One VERB-GOVERNED SPAN of a coordinated enacting clause (task #40, module-internal).
+    """One VERB-GOVERNED SPAN of a coordinated enacting clause .
 
     ``action`` is the span's verb (replace / insert / repeal); ``section_targets`` and
     ``chapter_targets`` are the ordered, de-duplicated targets read by this module's OWN bounded
@@ -1126,7 +1126,7 @@ def _lower_wrapper_spans(
     candidate_grammar: bool = False,
 ) -> tuple[list[ExecutableHEOp], list[LoweringResidual]]:
     """Associate each ``statuteProvisionsWrapper`` section body to the replace/insert ACTION that
-    governs it, and lower it under that action (task #40).
+    governs it, and lower it under that action .
 
     The op tuple needs only ``(action, target, payload)``, so a section's association turns purely on
     WHICH ACTION (replace vs insert) governs it — the span object beyond its action is irrelevant.
@@ -1371,7 +1371,7 @@ def _lower_xml_reference(
 
     Parses the modern bills / bill / enactingClause + statuteProvisionsWrapper structure with
     this module's own grammar — never ``he_branch_parser``. A coordinated multi-verb clause is
-    segmented into verb-governed spans and each span lowered independently (task #40). Unsupported
+    segmented into verb-governed spans and each span lowered independently . Unsupported
     or ambiguous constructions are typed residuals, never a shared-parser fallback.
     """
     try:

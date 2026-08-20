@@ -4,7 +4,7 @@
 Three shrink-only gate families in one scanner:
 
 * **dunder** (PY-223): frozen semantic-core dataclass dunders that encode status,
-  custom eq/hash, total ordering, and LP-1 inert population dunders.
+  custom eq/hash, total ordering, and deep-ownership inert population dunders.
 * **doc** (PY-803): runtime docstring-as-authority anti-patterns (hard-zero) plus
   a closed allowlist of load-bearing symbols whose docstrings must declare
   required section headers (AST/static inventory only; hard-zero on allowlist).
@@ -58,7 +58,7 @@ GATE_SPECS: dict[str, dict[str, frozenset[str]]] = {
                 "custom_eq_hash_dunder",
                 "total_ordering_dunder",
                 "dataclass_order_true",
-                "inert_lp1_dunder",
+                "inert_deep_ownership_dunder",
             }
         ),
         "hard_zero_kinds": frozenset(),
@@ -342,7 +342,7 @@ def _scan_dunder_class(
         hits.append(
             CapabilityHit(
                 gate="dunder",
-                kind="inert_lp1_dunder",
+                kind="inert_deep_ownership_dunder",
                 path=rel_path,
                 module=module,
                 line=node.lineno,
@@ -924,22 +924,22 @@ def assert_capability_gates(
 def _default_site_note(site_key: str) -> str:
     if "status_bool_dunder" in site_key and "identity_ledger" in site_key:
         return (
-            "LP-1 bank: IdentityLedger emptiness uses __bool__; migrate to explicit "
+            "deep-ownership bank: IdentityLedger emptiness uses __bool__; migrate to explicit "
             "population predicate or .events field access."
         )
     if "DefaultLabelSortKey" in site_key:
         return (
-            "LP-1 bank: legacy tuple-compatible label ordering key with named slots; "
+            "deep-ownership bank: legacy tuple-compatible label ordering key with named slots; "
             "retain until tree_ops ordering migrates to explicit named comparisons."
         )
     if "dataclass_order_true" in site_key:
         return (
-            "LP-1 bank: dataclass(order=True) timeline address/event ordering; "
+            "deep-ownership bank: dataclass(order=True) timeline address/event ordering; "
             "replace with named sort keys when timeline ordering contract stabilizes."
         )
-    if "inert_lp1_dunder" in site_key:
+    if "inert_deep_ownership_dunder" in site_key:
         return (
-            "LP-1 bank: explicit population __len__/__iter__ on frozen carrier; "
+            "deep-ownership bank: explicit population __len__/__iter__ on frozen carrier; "
             "documented inert protocol — not replay authority."
         )
     if "permissive_xml_recovery" in site_key or "recovering_parser_ctor" in site_key:

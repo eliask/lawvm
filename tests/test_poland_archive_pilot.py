@@ -254,7 +254,7 @@ def _compound_target_archive() -> _Archive:
     return _Archive(payloads)
 
 
-def test_archive_pilot_extracts_leaf_units_and_preserves_context() -> None:
+def test_archive_pinned_extracts_leaf_units_and_preserves_context() -> None:
     report = extract_poland_amendment_clauses_from_archive(
         _archive(),
         source_work_id="DU/2011/676",
@@ -277,7 +277,7 @@ def test_archive_pilot_extracts_leaf_units_and_preserves_context() -> None:
     assert report.to_jsonable()["replay_authorized"] is False
 
 
-def test_archive_pilot_resolves_compound_leaf_target_citations() -> None:
+def test_archive_pinned_resolves_compound_leaf_target_citations() -> None:
     archive = _compound_target_archive()
 
     first = extract_poland_amendment_clauses_from_archive(
@@ -361,7 +361,7 @@ def test_paragraph_heading_is_propagated_to_nested_leaf_units() -> None:
     assert clause.source_heading.label == "3"
 
 
-def test_archive_pilot_reaches_shared_replay_with_wrapper_projection() -> None:
+def test_archive_pinned_reaches_shared_replay_with_wrapper_projection() -> None:
     report = compile_poland_archive_pilot(
         _archive(),
         source_work_id="DU/2011/676",
@@ -376,7 +376,7 @@ def test_archive_pilot_reaches_shared_replay_with_wrapper_projection() -> None:
     assert report.replay_authorized is False
 
 
-def test_archive_pilot_binds_position_across_sibling_eli_parts() -> None:
+def test_archive_pinned_binds_position_across_sibling_eli_parts() -> None:
     report = compile_poland_archive_pilot(
         _position_part_archive(),
         source_work_id="DU/2013/590",
@@ -398,7 +398,7 @@ def test_archive_pilot_binds_position_across_sibling_eli_parts() -> None:
     )
 
 
-def test_archive_pilot_keeps_nonblocking_metadata_candidate_out_of_error_disposition() -> None:
+def test_archive_pinned_keeps_nonblocking_metadata_candidate_out_of_error_disposition() -> None:
     archive = _archive()
     source = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
     metadata = json.loads(archive.payloads[source].decode("utf-8"))
@@ -419,7 +419,7 @@ def test_archive_pilot_keeps_nonblocking_metadata_candidate_out_of_error_disposi
     )
 
 
-def test_archive_pilot_blocks_html_only_source_admission() -> None:
+def test_archive_pinned_blocks_html_only_source_admission() -> None:
     report = compile_poland_archive_pilot(
         _archive(with_pdf=False),
         source_work_id="DU/2011/676",
@@ -431,7 +431,7 @@ def test_archive_pilot_blocks_html_only_source_admission() -> None:
     assert any(item.rule_id == "POLAND.PILOT.PDF_CORROBORATION_PENDING" for item in report.residuals)
 
 
-def test_archive_pilot_blocks_api_official_pdf_byte_disagreement() -> None:
+def test_archive_pinned_blocks_api_official_pdf_byte_disagreement() -> None:
     archive = _archive()
     source_landing = official_journal_landing_locator(PLPublicationRef.parse("DU/2011/676"))
     archive.payloads[f"{source_landing}/D2011117067601.pdf"] = b"%PDF-different"
@@ -450,7 +450,7 @@ def test_archive_pilot_blocks_api_official_pdf_byte_disagreement() -> None:
     )
 
 
-def test_archive_pilot_selects_unique_api_match_among_auxiliary_official_pdfs() -> None:
+def test_archive_pinned_selects_unique_api_match_among_auxiliary_official_pdfs() -> None:
     archive = _archive()
     source = PLPublicationRef.parse("DU/2011/676")
     source_landing = official_journal_landing_locator(source)
@@ -482,7 +482,7 @@ def test_archive_pilot_selects_unique_api_match_among_auxiliary_official_pdfs() 
     assert not auxiliary[0].blocking
 
 
-def test_archive_pilot_preserves_structural_parse_rule_on_duplicate_ids() -> None:
+def test_archive_pinned_preserves_structural_parse_rule_on_duplicate_ids() -> None:
     archive = _archive()
     source_base = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
     archive.payloads[source_base + "/struct"] = json.dumps(
@@ -507,7 +507,7 @@ def test_archive_pilot_preserves_structural_parse_rule_on_duplicate_ids() -> Non
     assert residual.snippet == "part_1"
 
 
-def test_archive_pilot_preserves_target_structural_parse_rule_on_duplicate_ids() -> None:
+def test_archive_pinned_preserves_target_structural_parse_rule_on_duplicate_ids() -> None:
     archive = _archive()
     target_base = "https://api.sejm.gov.pl/eli/acts/DU/2000/718"
     archive.payloads[target_base + "/struct"] = json.dumps(
@@ -533,7 +533,7 @@ def test_archive_pilot_preserves_target_structural_parse_rule_on_duplicate_ids()
     assert residual.snippet == "part_1"
 
 
-def test_archive_pilot_does_not_infer_unrelated_target_from_relations() -> None:
+def test_archive_pinned_does_not_infer_unrelated_target_from_relations() -> None:
     report = compile_poland_archive_pilot(
         _archive(related=False),
         source_work_id="DU/2011/676",

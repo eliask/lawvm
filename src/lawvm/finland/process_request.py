@@ -10,15 +10,15 @@ if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.transition_account_validation import (
         TransitionSelectionCoordinates,
     )
-    from lawvm.finland.pilot_authorization_assessment import (
-        FiPilotPromotionAssessmentPolicy,
+    from lawvm.finland.fi_dry_run_admission_assessment import (
+        FiPromotionAssessmentPolicy,
     )
-    from lawvm.finland.pilot_execution_admission import (
-        FiPilotLocalNamespaceHeadOwner,
+    from lawvm.finland.fi_local_execution_admission import (
+        FiLocalNamespaceHeadOwner,
     )
-    from lawvm.finland.pilot_closed_label_account import (
-        FiPilotClosedLabelAttestation,
-        FiPilotLabelTrustPolicy,
+    from lawvm.finland.fi_closed_label_account import (
+        FiClosedLabelAttestation,
+        FiLabelTrustPolicy,
     )
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceRequest,
@@ -69,18 +69,18 @@ class ProcessAmendmentRequest:
     # Detached manual evidence inputs for the one pinned FI reliance pilot.
     # They are evidence-plane inputs only; the process path verifies and reports
     # them but never feeds them into replay mutation.
-    pilot_label_trust_policy: "FiPilotLabelTrustPolicy | None" = None
-    pilot_closed_label_attestation: "FiPilotClosedLabelAttestation | None" = None
-    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy | None" = None
+    draft_label_trust_policy: "FiLabelTrustPolicy | None" = None
+    draft_closed_label_attestation: "FiClosedLabelAttestation | None" = None
+    draft_promotion_assessment_policy: "FiPromotionAssessmentPolicy | None" = None
     # Caller-owned, non-authorizing invocation context for the pinned FI dry-run
     # verifier.  Both are required when the repeated-shadow output is requested;
     # the process pipeline never synthesizes a checkpoint or selection.
-    pilot_transition_context: "TransitionContextDescriptorV2 | None" = None
-    pilot_transition_selection: "TransitionSelectionCoordinates | None" = None
+    draft_transition_context: "TransitionContextDescriptorV2 | None" = None
+    draft_transition_selection: "TransitionSelectionCoordinates | None" = None
     # Externally created owner for the disposable FI pilot namespace head.
     # It is required only when an admitted isolated-attempt sink is requested;
     # the process path never synthesizes current-head authority from a checkpoint.
-    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner | None" = None
+    draft_local_namespace_owner: "FiLocalNamespaceHeadOwner | None" = None
     # Explicit evidence-only opt-in for the existing source-formula account.
     # The request is fixed to one producer-owned route and does not authorize
     # replay or create a second source/effect owner.

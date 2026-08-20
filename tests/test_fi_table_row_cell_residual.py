@@ -162,7 +162,7 @@ def test_table_row_cell_match_proof_rejects_unequal_digest_sequences() -> None:
 
 
 def test_counterpart_entry_digests_requires_path_value_correspondence() -> None:
-    """LP-3: path/value zip claims equal length; mismatch must not truncate."""
+    """population-multiplicity: path/value zip claims equal length; mismatch must not truncate."""
 
     paired = _counterpart_entry_digests(
         (("section:1", "item:1"), ("section:1", "item:2")),

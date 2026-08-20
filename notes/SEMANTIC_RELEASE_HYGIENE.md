@@ -40,7 +40,7 @@ its public docs disagree with the canonical owner.
 Work-in-progress surfaces may use temporary coordination vocabulary. Prompts,
 branch names, isolated worktree names, internal queues, model-response
 files, review packets, and disposable checkpoint commits may say `X9`, `D3`,
-“Packet 0,” or “Lane A” because those names help people coordinate the work.
+“Packet 0,” or “filter-conservation audit” because those names help people coordinate the work.
 
 An integration-ready change may not require that private context to be
 understood. Before the commit enters canonical history, replace orchestration
@@ -170,7 +170,7 @@ they are detailed, checked in, or cited repeatedly.
 An integration commit subject states one imperative semantic proposition. It
 names the outcome a future maintainer can verify from the diff, such as `Bind EE
 repeal observations to exact source locators`; it does not say `Implement X9`,
-`Finish Lane X`, `Address review`, or `Continue the roadmap`.
+`Finish filter-conservation audit`, `Address review`, or `Continue the roadmap`.
 
 Conventional-Commit `type(scope):` prefixes are optional. Use them only when the
 prefix adds real retrieval value; do not let a bucket replace the proposition.

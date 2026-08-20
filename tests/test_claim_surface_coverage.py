@@ -90,7 +90,7 @@ def test_every_invariant_cites_a_declared_claim():
 
 
 # --------------------------------------------------------------------------- #
-# Wave-1 unification — the backbone visibly UNIFIES UniverseSpec / KNOW / AR.  #
+# apply-seam unification — the backbone visibly UNIFIES UniverseSpec / KNOW / AR.  #
 # --------------------------------------------------------------------------- #
 
 
@@ -110,7 +110,7 @@ def test_wave1_objects_are_cited_as_first_class_claims():
     assert any(inv.id == "KNOW-01" and inv.is_allowed for inv in know_invs)
 
     # AssumptionRegister entries back the declared_non_guarantee invariants of
-    # the bench claim (the Wave-1 non-guarantee objects).
+    # the bench claim (the apply-seam non-guarantee objects).
     bench = next(c for c in V0_CLAIMS if c.claim_id == "lawvm.fi.bench.agreement_score.v1")
     assert bench.allowed_non_guarantees  # declared, not unstated
     bench_ng = [
@@ -123,7 +123,7 @@ def test_wave1_objects_are_cited_as_first_class_claims():
 
 
 def test_manifest_unifies_three_wave1_object_families():
-    """All three Wave-1 object families appear as required_objects across v0 claims."""
+    """All three apply-seam object families appear as required_objects across v0 claims."""
     required_objects = {
         obj for claim in V0_CLAIMS for obj in claim.required_objects
     }

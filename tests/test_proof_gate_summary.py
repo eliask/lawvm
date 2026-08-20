@@ -21,7 +21,7 @@ def _summary() -> ProofGateSummary:
 
 
 def test_proof_gate_summary_count_maps_survive_caller_dict_mutation() -> None:
-    """Count-map fields must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    """Count-map fields must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     caller_owned = {"unproved_mutation_boundary_proofs": 2}
     summary = ProofGateSummary(
         schema="lawvm.test.proof_gate_summary.v1",

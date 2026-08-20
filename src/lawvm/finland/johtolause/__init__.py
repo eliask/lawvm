@@ -356,7 +356,7 @@ def extract_legal_ops(johto_text: str,
 
 
 def _raw_text_for_text_amend(johto_text: str, ta: SurfaceTextAmend) -> str:
-    """Per-op verbatim source substring for one text-amend op (task #50).
+    """Per-op verbatim source substring for one text-amend op .
 
     Returns the verbatim ``johto_text`` slice spanning from the ``old_text``
     token through the ``new_text`` token, so each per-op ``LegalOperation.raw_text``
@@ -420,7 +420,7 @@ def extract_law_level_text_patch_los(
     Each minted op carries a per-op ``raw_text`` — the verbatim substring of
     ``johto_text`` that produced THIS op — so downstream
     ``compute_source_anchor`` can land a distinct per-op ``SourceAnchor``
-    (task #50): the receipt ``source_anchor`` then carries the byte span of
+    : the receipt ``source_anchor`` then carries the byte span of
     the SPECIFIC clause, not the whole-johtolause amendment-level span.
 
     Args:
@@ -480,7 +480,7 @@ def extract_law_level_text_patch_los(
                 target=LegalAddress(path=()),
                 text_patch=patch,
                 source=source,
-                # Per-op verbatim source substring (task #50 Option C): the
+                # Per-op verbatim source substring : the
                 # clause-phrase slice of `johto_text` from `old_text` through
                 # `new_text`, distinct per amend so the per-op SourceAnchor
                 # computes a per-clause byte span rather than the

@@ -11433,7 +11433,7 @@ def build_us_dry_run(
                         lowering_deferred_sections.add(s.section)
     lowered_reports.sort(key=lambda x: (x[0] or x[1], x[1]))
 
-    # Unified ordering kernel (task #105). Build the flat lowered op stream in the
+    # Unified ordering kernel . Build the flat lowered op stream in the
     # prior enactment-sorted report × ``operations()`` order, then route it through
     # the shared :func:`order_ops` (``us_ordering_profile``). The kernel's temporal
     # key — ``(enacted_or_statute_id, statute_id, sequence)`` — IS the old

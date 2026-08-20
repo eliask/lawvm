@@ -1,6 +1,6 @@
-"""NO parallel-run equality gate for the Wave 1 apply-seam cutover.
+"""NO parallel-run equality gate for the apply-seam calculus apply-seam cutover.
 
-``notes/CORE_PIPELINE_UNIFICATION_DESIGN.md`` §4 Wave 1 + §4.1 mandate: before
+``notes/CORE_PIPELINE_UNIFICATION_DESIGN.md`` §4 apply-seam calculus + §4.1 mandate: before
 cutting ``apply_no_ops`` over from its bespoke inline per-op dispatch to the
 unified ``core/apply_seam.apply_op`` kernel, run the OLD inline-dispatch path and
 the NEW seam-based path on representative NO op sets AND assert IDENTICAL

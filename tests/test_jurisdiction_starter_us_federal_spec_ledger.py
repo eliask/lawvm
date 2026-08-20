@@ -516,7 +516,7 @@ def test_us_shared_bench_loader_returns_window_keys_without_archive(
 
 
 # ---------------------------------------------------------------------------
-# Lane B: us_confidence is fail-loud on an uncataloged rule id (no optimistic
+# filter-conservation audit: us_confidence is fail-loud on an uncataloged rule id (no optimistic
 # default-to-certain on a missing key).
 # ---------------------------------------------------------------------------
 

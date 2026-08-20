@@ -1,4 +1,4 @@
-"""Tests for the Regime-B budget-PDF mojibake decoder (task #147).
+"""Tests for the Regime-B budget-PDF mojibake decoder .
 
 The 2020s säädöskokoelma budget / lisätalousarvio PDFs (e.g. ``2025/358``)
 embed subset TrueType fonts with no ToUnicode CMap. pdfplumber then reports

@@ -1,4 +1,4 @@
-"""LP-1 FrozenDict falsifiers for source-acquisition detail maps."""
+"""deep-ownership FrozenDict falsifiers for source-acquisition detail maps."""
 
 from typing import Any, cast
 

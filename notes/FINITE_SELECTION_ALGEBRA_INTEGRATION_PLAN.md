@@ -125,7 +125,7 @@ open.
 > finite-cell blocker is distinct from the compiler candidate-account
 > commitments, so a producer status cannot be mistaken for a declared finite
 > surface.
-> `tests/test_fi_pilot_candidate_population_qualification.py::test_real_production_candidate_path_reports_missing_external_universe_owner`
+> `tests/test_fi_candidate_qualification.py::test_real_production_candidate_path_reports_missing_external_universe_owner`
 > drives this through `process_muutoslaki`.  The
 > adapter has no `from_account` constructor and never invokes the selector or
 > re-derives authority from source text.  FI corpus census ownership, a

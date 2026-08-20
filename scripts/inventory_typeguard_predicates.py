@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Census TypeGuard / TypeIs predicates for TASK-103 (packet1 #4).
+"""Census TypeGuard / TypeIs predicates for TASK-103 ().
 
 AST scan for annotated narrowing predicates and heuristic qualification
 buckets. Evidence only — does not authorize replay or amend the standard.

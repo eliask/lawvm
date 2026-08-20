@@ -518,7 +518,7 @@ def _build_summary(
             "examples": date_skew_examples,
             "note": "latest shared PIT dateConsolidated; sampled only",
         },
-        "pilot_strata_recommendations": _pilot_recommendations(works, buckets),
+        "draft_strata_recommendations": _pilot_recommendations(works, buckets),
         "known_gaps": [
             "v0 is offline-only: measures cached farchive content, not live Finlex.",
             "Live swe PIT discovery is not wired (finlex_api._extract_fin_pit_candidates_from_collection is fin-only).",
@@ -600,7 +600,7 @@ def census_headline(census: Census) -> str:
         f"(weak — surface artifacts dominate)",
         "  consolidation-date skew (sampled, latest shared PIT):",
         f"    skewed: {ds['skewed']}   aligned: {ds['aligned']}",
-        f"  pilot strata (heuristic): {s['pilot_strata_recommendations']}",
+        f"  pilot strata (heuristic): {s['draft_strata_recommendations']}",
         f"  known gaps: {len(s['known_gaps'])} (see summary json)",
     ]
     return "\n".join(lines)

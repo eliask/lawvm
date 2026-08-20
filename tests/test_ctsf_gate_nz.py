@@ -1,4 +1,4 @@
-"""Tests for the NEW ZEALAND CTSF residual-set-diff gate corpus (task #205).
+"""Tests for the NEW ZEALAND CTSF residual-set-diff gate corpus .
 
 The NZ analogue of ``test_ctsf_gate_ee.py`` / ``test_ctsf_gate_uk.py``: extends the
 now-PRIMARY CTSF gate to a fourth jurisdiction over the RICHEST anchor surface — the

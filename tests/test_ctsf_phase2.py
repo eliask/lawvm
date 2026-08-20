@@ -1,4 +1,4 @@
-"""Tests for CTSF Phase 2 (task #197):
+"""Tests for CTSF Phase 2 :
 
 * the STATE_INDEX commensurability layer — each typed residual on a fixture
   (commensurable vs each incommensurable case);

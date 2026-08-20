@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AST census for deep ownership on core semantic carriers (LP-1).
+"""AST census for deep ownership on core semantic carriers (deep-ownership).
 
 Observation-first inventory of mutable nested state, inert-carrier protocol
 violations, and related patterns on ``@dataclass`` types under

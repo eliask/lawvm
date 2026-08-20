@@ -1,6 +1,6 @@
-"""``fi-statute-ir-census`` — the Sequence-A universal STATUTE IR-equivalence disposition census (#48).
+"""``fi-statute-ir-census`` — the equivalence-census universal STATUTE IR-equivalence disposition census (#48).
 
-Iterate the FROZEN, pre-declared slice manifest (:mod:`lawvm.finland.statute_seqA_slice`), run the
+Iterate the FROZEN, pre-declared slice manifest (:mod:`lawvm.finland.statute_ir_equivalence_slice`), run the
 INDEPENDENT PDF↔XML section assessment (:func:`lawvm.finland.statute_disposition_adapter.run_from_farchive`)
 on EVERY statute, verify EVERY section-unit of EVERY statute (universal), and AGGREGATE the full
 disposition census across all units.
@@ -26,7 +26,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lawvm.finland import statute_seqA_slice as slice_mod
+from lawvm.finland import statute_ir_equivalence_slice as slice_mod
 from lawvm.finland.statute_disposition_adapter import run_from_farchive
 from lawvm.tools.fi_he_op_census import verify_rx_cell_reliance_grade
 
@@ -59,7 +59,7 @@ class StatuteResult:
 
 @dataclass
 class SliceCensus:
-    """The aggregate Sequence-A statute census over the whole pre-declared slice."""
+    """The aggregate equivalence-census statute census over the whole pre-declared slice."""
 
     statutes: tuple[tuple[int, int], ...]
     total_units: int = 0
@@ -89,7 +89,7 @@ def assess_slice(
     verify_rx: bool = True,
     members: tuple[tuple[int, int], ...] | None = None,
 ) -> SliceCensus:
-    """Run the universal Sequence-A statute census over a slice and aggregate every unit.
+    """Run the universal equivalence-census statute census over a slice and aggregate every unit.
 
     ``members`` defaults to the FROZEN pilot manifest (:func:`slice_mod.slice_members`); pass an
     explicit ``(year, number)`` tuple (e.g. the acquired sample re-derived from a dedicated
@@ -199,7 +199,7 @@ def census_headline(census: SliceCensus) -> str:
     """Render the honest census headline (the full census; RX is a residual reported inside)."""
     u_wire = census.wire_by_class.get("unresolved", 0)
     lines = [
-        "Sequence-A STATUTE IR-equivalence census (independent PDF↔XML section lane)",
+        "equivalence-census STATUTE IR-equivalence census (independent PDF↔XML section lane)",
         f"  slice: {census.statute_count} statute(s) (pre-declared by objective locator criterion)",
         f"  N (total section units, universal — no candidate dropped): {census.total_units}",
         "  ASSESSED source strata (classification, NOT a filter — every stratum in the denominator):",

@@ -1182,7 +1182,7 @@ def test_execute_replay_plan_uses_replay_signal_buffers_for_process_sinks() -> N
         # Optional S2 evidence must remain disabled unless the explicit
         # capture policy requested it; a private-buffer fallback would make
         # sink absence activate the producer.
-        assert sinks.fi_s2_member_accounts_out is None
+        assert sinks.fi_member_slot_accounts_out is None
         assert sinks.mutation_events_out is signals.mutation_events
         assert sinks.write_audits_out is signals.write_audits
         assert sinks.migration_events_out is signals.migration_events

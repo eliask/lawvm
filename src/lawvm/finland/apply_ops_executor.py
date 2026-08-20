@@ -539,7 +539,7 @@ def _apply_ops_to_tree_typed(
     primary_timeline_ownership_out.extend(
         amendment_primary_ownership
     )
-    if request.pilot_prewrite_required:
+    if request.draft_prewrite_required:
         from lawvm.core.promotion_chain_carriers.evidence import (
             AuthorizationAssessment,
         )
@@ -549,70 +549,70 @@ def _apply_ops_to_tree_typed(
         from lawvm.core.promotion_chain_carriers.commitments import (
             TransitionContextDescriptorV2,
         )
-        from lawvm.finland.pilot_authorization_assessment import (
-            FiPilotPromotionAssessmentPolicy,
+        from lawvm.finland.fi_dry_run_admission_assessment import (
+            FiPromotionAssessmentPolicy,
         )
-        from lawvm.finland.pilot_candidate_population_qualification import (
-            FiPilotCandidatePopulationQualification,
+        from lawvm.finland.fi_candidate_qualification import (
+            FiCandidatePopulationQualification,
         )
-        from lawvm.finland.pilot_execution_admission import (
-            FiPilotLocalAdmissionRejected,
-            FiPilotLocalAdmissionRejectionCode,
-            FiPilotLocalNamespaceHeadOwner,
+        from lawvm.finland.fi_local_execution_admission import (
+            FiLocalAdmissionRejected,
+            FiLocalAdmissionRejectionCode,
+            FiLocalNamespaceHeadOwner,
         )
 
-        prewrite_results = sinks.pilot_prewrite_commit_results_out
-        publication_results = sinks.pilot_main_fold_publications_out
+        prewrite_results = sinks.draft_prewrite_commit_results_out
+        publication_results = sinks.draft_main_fold_publications_out
         if prewrite_results is None:
             raise RuntimeError(
-                "FI_PILOT_PREWRITE_RESULT_SINK_REQUIRED: required pre-write "
+                "FI_DRAFT_PREWRITE_RESULT_SINK_REQUIRED: required pre-write "
                 "admission has no typed terminal sink"
             )
         if prewrite_results:
             raise RuntimeError(
-                "FI_PILOT_PREWRITE_RESULT_SINK_NOT_EMPTY: pre-write admission "
+                "FI_DRAFT_PREWRITE_RESULT_SINK_NOT_EMPTY: pre-write admission "
                 "requires one fresh amendment-local terminal sink"
             )
         if publication_results is None:
             raise RuntimeError(
-                "FI_PILOT_PUBLICATION_SINK_REQUIRED: required pre-write "
+                "FI_DRAFT_PUBLICATION_SINK_REQUIRED: required pre-write "
                 "admission has no main-fold publication sink"
             )
         if publication_results:
             raise RuntimeError(
-                "FI_PILOT_PUBLICATION_SINK_NOT_EMPTY: main-fold publication "
+                "FI_DRAFT_PUBLICATION_SINK_NOT_EMPTY: main-fold publication "
                 "requires one fresh amendment-local receipt sink"
             )
         required_inputs = (
             (
-                request.pilot_candidate_population_qualification,
-                FiPilotCandidatePopulationQualification,
+                request.draft_candidate_population_qualification,
+                FiCandidatePopulationQualification,
             ),
             (
-                request.pilot_authorization_assessment,
+                request.draft_authorization_assessment,
                 AuthorizationAssessment,
             ),
             (
-                request.pilot_promotion_assessment_policy,
-                FiPilotPromotionAssessmentPolicy,
+                request.draft_promotion_assessment_policy,
+                FiPromotionAssessmentPolicy,
             ),
             (
-                request.pilot_transition_context,
+                request.draft_transition_context,
                 TransitionContextDescriptorV2,
             ),
             (
-                request.pilot_transition_selection,
+                request.draft_transition_selection,
                 TransitionSelectionCoordinates,
             ),
             (
-                request.pilot_local_namespace_owner,
-                FiPilotLocalNamespaceHeadOwner,
+                request.draft_local_namespace_owner,
+                FiLocalNamespaceHeadOwner,
             ),
         )
         if any(type(value) is not expected for value, expected in required_inputs):
             prewrite_results.append(
-                FiPilotLocalAdmissionRejected(
-                    code=FiPilotLocalAdmissionRejectionCode.INPUT_INVALID,
+                FiLocalAdmissionRejected(
+                    code=FiLocalAdmissionRejectionCode.INPUT_INVALID,
                     diagnostic=(
                         "required FI pilot pre-write admission inputs are "
                         "missing or have the wrong exact type"
@@ -737,9 +737,9 @@ def _apply_ops_to_tree_typed(
         replay_history_ops=list(replay_history_ops or ()),
     )
     resolved = list(_atomic_subsection_wave_plan.ordered_ops)
-    pilot_prewrite_commit = None
-    pilot_publication_authorization = None
-    if request.pilot_prewrite_required:
+    draft_prewrite_commit = None
+    draft_publication_authorization = None
+    if request.draft_prewrite_required:
         from lawvm.core.promotion_chain_carriers.evidence import (
             AuthorizationAssessment,
         )
@@ -755,52 +755,52 @@ def _apply_ops_to_tree_typed(
         from lawvm.finland.apply_typed_dispatch import (
             prepare_section_resolution,
         )
-        from lawvm.finland.pilot_apply_capture import (
-            FiPilotSectionApplyExecutionInput,
-            capture_fi_pilot_section_apply_input,
+        from lawvm.finland.fi_section_apply_capture import (
+            FiSectionApplyExecutionInput,
+            capture_fi_draft_section_apply_input,
         )
-        from lawvm.finland.pilot_authorization_assessment import (
-            FiPilotPromotionAssessmentPolicy,
+        from lawvm.finland.fi_dry_run_admission_assessment import (
+            FiPromotionAssessmentPolicy,
         )
-        from lawvm.finland.pilot_candidate_apply_join import (
-            FiPilotCandidateApplyJoin,
-            build_fi_pilot_candidate_apply_join,
+        from lawvm.finland.fi_candidate_apply_join import (
+            FiCandidateApplyJoin,
+            build_fi_draft_candidate_apply_join,
         )
-        from lawvm.finland.pilot_candidate_population_qualification import (
-            FiPilotCandidatePopulationQualification,
+        from lawvm.finland.fi_candidate_qualification import (
+            FiCandidatePopulationQualification,
         )
-        from lawvm.finland.pilot_execution_admission import (
-            FiPilotLocalAdmissionRejected,
-            FiPilotLocalAdmissionRejectionCode,
-            FiPilotLocalCommitRejected,
-            FiPilotLocalNamespaceHeadOwner,
-            FiPilotLocalNamespaceHeadSwapReceipt,
-            try_admit_and_commit_fi_pilot_transition,
+        from lawvm.finland.fi_local_execution_admission import (
+            FiLocalAdmissionRejected,
+            FiLocalAdmissionRejectionCode,
+            FiLocalCommitRejected,
+            FiLocalNamespaceHeadOwner,
+            FiLocalNamespaceHeadSwapReceipt,
+            try_admit_and_commit_fi_draft_transition,
         )
-        from lawvm.finland.pilot_repeated_shadow import (
-            FiPilotDryRunTransitionVerified,
-            verify_fi_pilot_dry_run_transition,
+        from lawvm.finland.fi_dry_run_shadow import (
+            FiDryRunTransitionVerified,
+            verify_fi_draft_dry_run_transition,
         )
-        from lawvm.finland.pilot_text_occurrence import (
-            FI_PILOT_AMENDING_WORK_ID,
+        from lawvm.finland.fi_substitutions_occurrence import (
+            FI_DRAFT_AMENDING_WORK_ID,
         )
 
-        prewrite_results = sinks.pilot_prewrite_commit_results_out
-        publication_results = sinks.pilot_main_fold_publications_out
+        prewrite_results = sinks.draft_prewrite_commit_results_out
+        publication_results = sinks.draft_main_fold_publications_out
         assert prewrite_results is not None
         assert publication_results is not None
-        qualification = request.pilot_candidate_population_qualification
-        authorization_assessment = request.pilot_authorization_assessment
-        assessment_policy = request.pilot_promotion_assessment_policy
-        transition_context = request.pilot_transition_context
-        transition_selection = request.pilot_transition_selection
-        namespace_owner = request.pilot_local_namespace_owner
-        assert type(qualification) is FiPilotCandidatePopulationQualification
+        qualification = request.draft_candidate_population_qualification
+        authorization_assessment = request.draft_authorization_assessment
+        assessment_policy = request.draft_promotion_assessment_policy
+        transition_context = request.draft_transition_context
+        transition_selection = request.draft_transition_selection
+        namespace_owner = request.draft_local_namespace_owner
+        assert type(qualification) is FiCandidatePopulationQualification
         assert type(authorization_assessment) is AuthorizationAssessment
-        assert type(assessment_policy) is FiPilotPromotionAssessmentPolicy
+        assert type(assessment_policy) is FiPromotionAssessmentPolicy
         assert type(transition_context) is TransitionContextDescriptorV2
         assert type(transition_selection) is TransitionSelectionCoordinates
-        assert type(namespace_owner) is FiPilotLocalNamespaceHeadOwner
+        assert type(namespace_owner) is FiLocalNamespaceHeadOwner
 
         prefix_snapshot = ImmutableIRStateSnapshot(
             exclusively_owned_root=request.state.ir
@@ -809,14 +809,14 @@ def _apply_ops_to_tree_typed(
             exclusively_owned_root=state.ir
         )
         if (
-            amendment_id != FI_PILOT_AMENDING_WORK_ID
+            amendment_id != FI_DRAFT_AMENDING_WORK_ID
             or len(resolved) != 1
             or state.revision != request.state.revision
             or scheduled_snapshot != prefix_snapshot
         ):
             prewrite_results.append(
-                FiPilotLocalAdmissionRejected(
-                    code=FiPilotLocalAdmissionRejectionCode.INPUT_INVALID,
+                FiLocalAdmissionRejected(
+                    code=FiLocalAdmissionRejectionCode.INPUT_INVALID,
                     diagnostic=(
                         "FI pilot pre-write admission requires one exact "
                         "post-scheduling operation on an unchanged prefix"
@@ -835,8 +835,8 @@ def _apply_ops_to_tree_typed(
             or atomic_block is not None
         ):
             prewrite_results.append(
-                FiPilotLocalAdmissionRejected(
-                    code=FiPilotLocalAdmissionRejectionCode.INPUT_INVALID,
+                FiLocalAdmissionRejected(
+                    code=FiLocalAdmissionRejectionCode.INPUT_INVALID,
                     diagnostic=(
                         "FI pilot pre-write admission requires one typed "
                         "non-atomic canonical section operation"
@@ -855,9 +855,9 @@ def _apply_ops_to_tree_typed(
         )
         if preparation.attempt is None:
             prewrite_results.append(
-                FiPilotLocalAdmissionRejected(
+                FiLocalAdmissionRejected(
                     code=(
-                        FiPilotLocalAdmissionRejectionCode
+                        FiLocalAdmissionRejectionCode
                         .UPSTREAM_VERIFICATION_REJECTED
                     ),
                     diagnostic=(
@@ -873,7 +873,7 @@ def _apply_ops_to_tree_typed(
             else ()
         )
         replay_history_seed = tuple(replay_history_ops or ())
-        observed_input = capture_fi_pilot_section_apply_input(
+        observed_input = capture_fi_draft_section_apply_input(
             state=state,
             rop=rop,
             attempt=preparation.attempt,
@@ -884,11 +884,11 @@ def _apply_ops_to_tree_typed(
             migration_history_seed=migration_history_seed,
             replay_history_seed=replay_history_seed,
         )
-        if type(observed_input) is not FiPilotSectionApplyExecutionInput:
+        if type(observed_input) is not FiSectionApplyExecutionInput:
             prewrite_results.append(
-                FiPilotLocalAdmissionRejected(
+                FiLocalAdmissionRejected(
                     code=(
-                        FiPilotLocalAdmissionRejectionCode
+                        FiLocalAdmissionRejectionCode
                         .UPSTREAM_VERIFICATION_REJECTED
                     ),
                     diagnostic=(
@@ -911,15 +911,15 @@ def _apply_ops_to_tree_typed(
                 rop,
                 preparation.attempt,
             )
-        joined = build_fi_pilot_candidate_apply_join(
+        joined = build_fi_draft_candidate_apply_join(
             qualification,
             observed_input.capture,
         )
-        if type(joined) is not FiPilotCandidateApplyJoin:
+        if type(joined) is not FiCandidateApplyJoin:
             prewrite_results.append(
-                FiPilotLocalAdmissionRejected(
+                FiLocalAdmissionRejected(
                     code=(
-                        FiPilotLocalAdmissionRejectionCode
+                        FiLocalAdmissionRejectionCode
                         .UPSTREAM_VERIFICATION_REJECTED
                     ),
                     diagnostic=(
@@ -928,7 +928,7 @@ def _apply_ops_to_tree_typed(
                 )
             )
             return request.state
-        verification = verify_fi_pilot_dry_run_transition(
+        verification = verify_fi_draft_dry_run_transition(
             observed_input=observed_input,
             join=joined,
             authorization_assessment=authorization_assessment,
@@ -940,11 +940,11 @@ def _apply_ops_to_tree_typed(
             transition_context=transition_context,
             selection=transition_selection,
         )
-        if type(verification) is not FiPilotDryRunTransitionVerified:
+        if type(verification) is not FiDryRunTransitionVerified:
             prewrite_results.append(
-                FiPilotLocalAdmissionRejected(
+                FiLocalAdmissionRejected(
                     code=(
-                        FiPilotLocalAdmissionRejectionCode
+                        FiLocalAdmissionRejectionCode
                         .UPSTREAM_VERIFICATION_REJECTED
                     ),
                     diagnostic=(
@@ -953,25 +953,25 @@ def _apply_ops_to_tree_typed(
                 )
             )
             return request.state
-        commit_result = try_admit_and_commit_fi_pilot_transition(
+        commit_result = try_admit_and_commit_fi_draft_transition(
             owner=namespace_owner,
             verification=verification,
             context=ctx,
             strict_profile=strict_profile,
         )
         prewrite_results.append(commit_result)
-        if type(commit_result) is not FiPilotLocalNamespaceHeadSwapReceipt:
-            if type(commit_result) is FiPilotLocalAdmissionRejected:
+        if type(commit_result) is not FiLocalNamespaceHeadSwapReceipt:
+            if type(commit_result) is FiLocalAdmissionRejected:
                 publication_results.append(commit_result)
-            elif type(commit_result) is FiPilotLocalCommitRejected:
+            elif type(commit_result) is FiLocalCommitRejected:
                 publication_results.append(commit_result)
             else:
                 raise TypeError(
-                    "FI_PILOT_PREWRITE_RESULT_UNKNOWN: admission returned an "
+                    "FI_DRAFT_PREWRITE_RESULT_UNKNOWN: admission returned an "
                     "unregistered terminal type"
                 )
             return request.state
-        pilot_prewrite_commit = commit_result
+        draft_prewrite_commit = commit_result
 
     # Snapshot chapter-to-part mapping before the main apply loop.
     # Used after the loop to detect chapters that moved to a genuinely NEW part,
@@ -991,35 +991,35 @@ def _apply_ops_to_tree_typed(
                         if _snap_ch.kind is IRNodeKind.CHAPTER and _snap_ch.label:
                             _ch_to_part_before[_snap_ch.label] = _snap_part.label
 
-    pilot_lo_start = len(lo_ops_out) if lo_ops_out is not None else 0
-    pilot_failed_start = (
+    draft_lo_start = len(lo_ops_out) if lo_ops_out is not None else 0
+    draft_failed_start = (
         len(failed_ops_out) if failed_ops_out is not None else 0
     )
-    pilot_pathology_start = (
+    draft_pathology_start = (
         len(source_pathologies_out) if source_pathologies_out is not None else 0
     )
-    pilot_mutation_start = (
+    draft_mutation_start = (
         len(mutation_events_out) if mutation_events_out is not None else 0
     )
-    pilot_finding_start = len(findings_out) if findings_out is not None else 0
-    pilot_touch_start = (
+    draft_finding_start = len(findings_out) if findings_out is not None else 0
+    draft_touch_start = (
         len(observed_touch_results_out)
         if observed_touch_results_out is not None
         else 0
     )
-    pilot_receipt_start = len(write_receipts_out)
-    pilot_audit_start = len(write_audits_out)
-    pilot_migration_start = (
+    draft_receipt_start = len(write_receipts_out)
+    draft_audit_start = len(write_audits_out)
+    draft_migration_start = (
         len(migration_ledger.events) if migration_ledger is not None else 0
     )
-    pilot_lo_end = pilot_lo_start
-    pilot_pathology_end = pilot_pathology_start
-    pilot_mutation_end = pilot_mutation_start
-    pilot_finding_end = pilot_finding_start
-    pilot_touch_end = pilot_touch_start
-    pilot_receipt_end = pilot_receipt_start
-    pilot_audit_end = pilot_audit_start
-    pilot_terminal_disposition = ""
+    draft_lo_end = draft_lo_start
+    draft_pathology_end = draft_pathology_start
+    draft_mutation_end = draft_mutation_start
+    draft_finding_end = draft_finding_start
+    draft_touch_end = draft_touch_start
+    draft_receipt_end = draft_receipt_start
+    draft_audit_end = draft_audit_start
+    draft_terminal_disposition = ""
 
     _require_selected_family_serving_completeness(resolved)
     from lawvm.finland.amendment_member_serving import (
@@ -1139,7 +1139,7 @@ def _apply_ops_to_tree_typed(
         # carry a full before/after witness through the group account even
         # though no write receipt exists.
         _state_before_ir = state.ir
-        if pilot_prewrite_commit is None:
+        if draft_prewrite_commit is None:
             _apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(
                     state=state,
@@ -1174,7 +1174,7 @@ def _apply_ops_to_tree_typed(
                     temporal_events=tuple(request.temporal_events),
                     temporal_target_statute=request.temporal_target_statute,
                     ordinary_candidate_dossier=request.ordinary_candidate_dossier,
-                    fi_s2_member_account=request.fi_s2_member_account,
+                    fi_member_slot_account=request.fi_member_slot_account,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,
@@ -1214,7 +1214,7 @@ def _apply_ops_to_tree_typed(
                 FiPromotionShadowExecuted,
             )
 
-            admitted = pilot_prewrite_commit.admitted_attempt
+            admitted = draft_prewrite_commit.admitted_attempt
             actual = admitted.actual_result
             artifacts = actual.artifacts
             if (
@@ -1233,7 +1233,7 @@ def _apply_ops_to_tree_typed(
                 or actual.execution_failures
             ):
                 raise RuntimeError(
-                    "FI_PILOT_PREWRITE_TERMINAL_UNSUPPORTED: admitted pilot "
+                    "FI_DRAFT_PREWRITE_TERMINAL_UNSUPPORTED: admitted pilot "
                     "does not fit the exact singleton publication slot"
                 )
             _apply_result = artifacts.apply_results[0]
@@ -1245,24 +1245,24 @@ def _apply_ops_to_tree_typed(
             )
             if (
                 before_snapshot.snapshot_root
-                != pilot_prewrite_commit.before_state_root
+                != draft_prewrite_commit.before_state_root
                 or after_snapshot.snapshot_root
-                != pilot_prewrite_commit.after_state_root
+                != draft_prewrite_commit.after_state_root
                 or _apply_result.state.revision != state.revision + 1
                 or _apply_result.audit.op_id != (rop.op_id or "")
                 or _apply_result.migration_events
             ):
                 raise RuntimeError(
-                    "FI_PILOT_PREWRITE_TERMINAL_MISMATCH: admitted canonical "
+                    "FI_DRAFT_PREWRITE_TERMINAL_MISMATCH: admitted canonical "
                     "terminal differs from the live executor slot"
                 )
-            from lawvm.finland.pilot_execution_admission import (
-                prepare_fi_pilot_main_fold_publication,
+            from lawvm.finland.fi_local_execution_admission import (
+                prepare_fi_draft_main_fold_publication,
             )
 
-            pilot_publication_authorization = (
-                prepare_fi_pilot_main_fold_publication(
-                    local_commit=pilot_prewrite_commit,
+            draft_publication_authorization = (
+                prepare_fi_draft_main_fold_publication(
+                    local_commit=draft_prewrite_commit,
                     amendment_id=amendment_id,
                     scheduled_op_id=rop.op_id or "",
                     executor_before_state_root=before_snapshot.snapshot_root,
@@ -1334,8 +1334,8 @@ def _apply_ops_to_tree_typed(
             )
         state = _apply_result.state
         _disposition = _apply_result.disposition
-        if pilot_prewrite_commit is not None:
-            pilot_terminal_disposition = str(_disposition)
+        if draft_prewrite_commit is not None:
+            draft_terminal_disposition = str(_disposition)
         if observations_out is not None:
             observations_out.append(
                 dict[str, object](_apply_result.audit.to_observation())
@@ -1349,7 +1349,7 @@ def _apply_ops_to_tree_typed(
             # same-target repeal is retained as evidence for the later D5
             # repeat proof; a first target-absent attempt remains residual.
             if (
-                pilot_prewrite_commit is None
+                draft_prewrite_commit is None
                 and _disposition == "NO_APPLY_PASS"
                 and rop.op.lo is not None
                 and rop.op.lo.action is StructuralAction.REPEAL
@@ -1511,28 +1511,28 @@ def _apply_ops_to_tree_typed(
                 else None
             ),
         )
-        if pilot_prewrite_commit is not None:
-            pilot_lo_end = len(lo_ops_out) if lo_ops_out is not None else 0
-            pilot_pathology_end = (
+        if draft_prewrite_commit is not None:
+            draft_lo_end = len(lo_ops_out) if lo_ops_out is not None else 0
+            draft_pathology_end = (
                 len(source_pathologies_out)
                 if source_pathologies_out is not None
                 else 0
             )
-            pilot_mutation_end = (
+            draft_mutation_end = (
                 len(mutation_events_out)
                 if mutation_events_out is not None
                 else 0
             )
-            pilot_finding_end = (
+            draft_finding_end = (
                 len(findings_out) if findings_out is not None else 0
             )
-            pilot_touch_end = (
+            draft_touch_end = (
                 len(observed_touch_results_out)
                 if observed_touch_results_out is not None
                 else 0
             )
-            pilot_receipt_end = len(write_receipts_out)
-            pilot_audit_end = len(write_audits_out)
+            draft_receipt_end = len(write_receipts_out)
+            draft_audit_end = len(write_audits_out)
 
     # Emit snapshot for the last group
     partition = _emit_apply_group_snapshot_if_allowed(
@@ -1634,41 +1634,41 @@ def _apply_ops_to_tree_typed(
             tuple(lo_ops_out),
         )
 
-    if pilot_prewrite_commit is not None:
+    if draft_prewrite_commit is not None:
         from lawvm.core.promotion_chain_carriers.state_snapshot import (
             ImmutableIRStateSnapshot,
         )
-        from lawvm.finland.pilot_execution_admission import (
-            build_fi_pilot_main_fold_publication_receipt,
+        from lawvm.finland.fi_local_execution_admission import (
+            build_fi_draft_main_fold_publication_receipt,
         )
 
         final_snapshot = ImmutableIRStateSnapshot(
             exclusively_owned_root=state.ir
         )
         if (
-            pilot_publication_authorization is None
+            draft_publication_authorization is None
             or
             final_snapshot.snapshot_root
-            != pilot_prewrite_commit.after_state_root
+            != draft_prewrite_commit.after_state_root
             or state.revision != request.state.revision + 1
             or (
                 failed_ops_out is not None
-                and failed_ops_out[pilot_failed_start:]
+                and failed_ops_out[draft_failed_start:]
             )
             or (
                 migration_ledger is not None
-                and migration_ledger.events[pilot_migration_start:]
+                and migration_ledger.events[draft_migration_start:]
             )
         ):
             raise RuntimeError(
-                "FI_PILOT_MAIN_FOLD_FINAL_STATE_MISMATCH: executor "
+                "FI_DRAFT_MAIN_FOLD_FINAL_STATE_MISMATCH: executor "
                 "finalization or recovery changed the admitted terminal"
             )
-        publication_results = sinks.pilot_main_fold_publications_out
+        publication_results = sinks.draft_main_fold_publications_out
         assert publication_results is not None
         publication_results.append(
-            build_fi_pilot_main_fold_publication_receipt(
-                publication_authorization=pilot_publication_authorization,
+            build_fi_draft_main_fold_publication_receipt(
+                publication_authorization=draft_publication_authorization,
                 amendment_id=amendment_id,
                 executor_before_state_root=(
                     ImmutableIRStateSnapshot(
@@ -1678,16 +1678,16 @@ def _apply_ops_to_tree_typed(
                 executor_after_state_root=final_snapshot.snapshot_root,
                 executor_before_revision=request.state.revision,
                 executor_after_revision=state.revision,
-                terminal_disposition=pilot_terminal_disposition,
+                terminal_disposition=draft_terminal_disposition,
                 emitted_legal_operations=(
-                    tuple(lo_ops_out[pilot_lo_start:pilot_lo_end])
+                    tuple(lo_ops_out[draft_lo_start:draft_lo_end])
                     if lo_ops_out is not None
                     else ()
                 ),
                 source_pathologies=(
                     tuple(
                         source_pathologies_out[
-                            pilot_pathology_start:pilot_pathology_end
+                            draft_pathology_start:draft_pathology_end
                         ]
                     )
                     if source_pathologies_out is not None
@@ -1696,21 +1696,21 @@ def _apply_ops_to_tree_typed(
                 mutation_events=(
                     tuple(
                         mutation_events_out[
-                            pilot_mutation_start:pilot_mutation_end
+                            draft_mutation_start:draft_mutation_end
                         ]
                     )
                     if mutation_events_out is not None
                     else ()
                 ),
                 findings=(
-                    tuple(findings_out[pilot_finding_start:pilot_finding_end])
+                    tuple(findings_out[draft_finding_start:draft_finding_end])
                     if findings_out is not None
                     else ()
                 ),
                 observed_touch_results=(
                     tuple(
                         observed_touch_results_out[
-                            pilot_touch_start:pilot_touch_end
+                            draft_touch_start:draft_touch_end
                         ]
                     )
                     if observed_touch_results_out is not None
@@ -1718,11 +1718,11 @@ def _apply_ops_to_tree_typed(
                 ),
                 write_receipts=tuple(
                     write_receipts_out[
-                        pilot_receipt_start:pilot_receipt_end
+                        draft_receipt_start:draft_receipt_end
                     ]
                 ),
                 write_audits=tuple(
-                    write_audits_out[pilot_audit_start:pilot_audit_end]
+                    write_audits_out[draft_audit_start:draft_audit_end]
                 ),
             )
         )

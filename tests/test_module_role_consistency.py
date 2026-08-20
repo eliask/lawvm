@@ -207,6 +207,7 @@ class FrontierOwnership:
 
 _POLAND_FRONTIER_SUBMODULES: tuple[str, ...] = (
         "lawvm.poland.acquisition",
+        "lawvm.poland.acquisition_types",
         "lawvm.poland.amendatory",
         "lawvm.poland.amendment_ast",
         "lawvm.poland.amendment_census",
@@ -262,10 +263,18 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
     prefix exception.
     """
 
+    _DEAD_POLAND_FRONTIER = frozenset(
+        {
+            "lawvm.poland.checkpoint_acquisition",
+            "lawvm.poland.source_stack_acquisition",
+        }
+    )
     return tuple(
         FrontierOwnership(
             module=module,
-            classification="test_only_live",
+            classification=(
+                "dead" if module in _DEAD_POLAND_FRONTIER else "test_only_live"
+            ),
             owner="poland/frontend-integration",
             expires_on=date(2026, 9, 30),
             stop_condition=(
@@ -973,6 +982,158 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger=(
             "Delete or wire the harness after a maintained U.S. measurement report "
             "preserves metric and residual parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.python_contract",
+        classification="test_only_live",
+        owner="python-mechanisms/contract-ir",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the static Python-contract IR until a maintained "
+            "verifier consumer owns checked obligation reports."
+        ),
+        banked_artifact="tests/test_lawvm_python_contract_1.py",
+        parity_or_replacement=(
+            "The contract package extracts static obligations only; it grants "
+            "no replay or publication authority."
+        ),
+        deletion_trigger=(
+            "Delete unused contract modules or wire them through a maintained "
+            "contract-report consumer after obligation parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.python_contract.extract",
+        classification="test_only_live",
+        owner="python-mechanisms/contract-ir",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the static Python-contract IR until a maintained "
+            "verifier consumer owns checked obligation reports."
+        ),
+        banked_artifact="tests/test_lawvm_python_contract_1.py",
+        parity_or_replacement=(
+            "The contract package extracts static obligations only; it grants "
+            "no replay or publication authority."
+        ),
+        deletion_trigger=(
+            "Delete unused contract modules or wire them through a maintained "
+            "contract-report consumer after obligation parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.python_contract.ir",
+        classification="test_only_live",
+        owner="python-mechanisms/contract-ir",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the static Python-contract IR until a maintained "
+            "verifier consumer owns checked obligation reports."
+        ),
+        banked_artifact="tests/test_lawvm_python_contract_1.py",
+        parity_or_replacement=(
+            "The contract package extracts static obligations only; it grants "
+            "no replay or publication authority."
+        ),
+        deletion_trigger=(
+            "Delete unused contract modules or wire them through a maintained "
+            "contract-report consumer after obligation parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.python_contract.obligations",
+        classification="test_only_live",
+        owner="python-mechanisms/contract-ir",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the static Python-contract IR until a maintained "
+            "verifier consumer owns checked obligation reports."
+        ),
+        banked_artifact="tests/test_lawvm_python_contract_1.py",
+        parity_or_replacement=(
+            "The contract package extracts static obligations only; it grants "
+            "no replay or publication authority."
+        ),
+        deletion_trigger=(
+            "Delete unused contract modules or wire them through a maintained "
+            "contract-report consumer after obligation parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.python_contract.primitives",
+        classification="test_only_live",
+        owner="python-mechanisms/contract-ir",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the static Python-contract IR until a maintained "
+            "verifier consumer owns checked obligation reports."
+        ),
+        banked_artifact="tests/test_lawvm_python_contract_1.py",
+        parity_or_replacement=(
+            "The contract package extracts static obligations only; it grants "
+            "no replay or publication authority."
+        ),
+        deletion_trigger=(
+            "Delete unused contract modules or wire them through a maintained "
+            "contract-report consumer after obligation parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.python_contract.refinement_examples",
+        classification="test_only_live",
+        owner="python-mechanisms/contract-ir",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the static Python-contract IR until a maintained "
+            "verifier consumer owns checked obligation reports."
+        ),
+        banked_artifact="tests/test_lawvm_python_contract_1.py",
+        parity_or_replacement=(
+            "The contract package extracts static obligations only; it grants "
+            "no replay or publication authority."
+        ),
+        deletion_trigger=(
+            "Delete unused contract modules or wire them through a maintained "
+            "contract-report consumer after obligation parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.python_contract.report",
+        classification="test_only_live",
+        owner="python-mechanisms/contract-ir",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the static Python-contract IR until a maintained "
+            "verifier consumer owns checked obligation reports."
+        ),
+        banked_artifact="tests/test_lawvm_python_contract_1.py",
+        parity_or_replacement=(
+            "The contract package extracts static obligations only; it grants "
+            "no replay or publication authority."
+        ),
+        deletion_trigger=(
+            "Delete unused contract modules or wire them through a maintained "
+            "contract-report consumer after obligation parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.python_contract.seeded_verifiers",
+        classification="test_only_live",
+        owner="python-mechanisms/contract-ir",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop widening the static Python-contract IR until a maintained "
+            "verifier consumer owns checked obligation reports."
+        ),
+        banked_artifact="tests/test_lawvm_python_contract_1.py",
+        parity_or_replacement=(
+            "The contract package extracts static obligations only; it grants "
+            "no replay or publication authority."
+        ),
+        deletion_trigger=(
+            "Delete unused contract modules or wire them through a maintained "
+            "contract-report consumer after obligation parity is proven."
         ),
     ),
 )

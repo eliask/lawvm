@@ -43,7 +43,7 @@ from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
 
 @dataclass(frozen=True)
 class CoverageClaimPartition(PartitionResult[CoverageClaim]):
-    """Conserving carrier for coverage-claim collection (Audit C).
+    """Conserving carrier for coverage-claim collection (Filter conservation audit).
 
     Composes the canonical :class:`PartitionResult` (accepted claims +
     typed core ``residuals``) and ADDS ``rejected_claims`` — the rich
@@ -474,7 +474,7 @@ def collect_coverage_claims_partition(
 ) -> "CoverageClaimPartition":
     """Build a conserving partition of CoverageClaims from compiled ops.
 
-    Conservation (Audit C): each op that targets a section, chapter, or part
+    Conservation (Filter conservation audit): each op that targets a section, chapter, or part
     produces one accepted claim. Ops with no usable target are NOT silently
     skipped — they go to the rejected lane (with a typed reason) and the
     ``rejected_claims`` accessor exposes the rich ``CoverageRejectedClaim``

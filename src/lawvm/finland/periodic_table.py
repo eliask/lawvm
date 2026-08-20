@@ -214,7 +214,7 @@ def finland_periodic_table_cells() -> tuple[PeriodicTableCell, ...]:
             cell_status="filled",
             module="lawvm.finland.legal_surface.sentence_parse",
             symbol="parse_citation_sentence",
-            notes="Citation-bearing sentence construction parse (Pilot A); total-ownership IR.",
+            notes="Citation-bearing sentence construction parse (citation-sentence construction); total-ownership IR.",
         ),
         PeriodicTableCell(
             cell_id="sentence_census",
@@ -230,7 +230,7 @@ def finland_periodic_table_cells() -> tuple[PeriodicTableCell, ...]:
             cell_status="filled",
             module="lawvm.finland.legal_surface.definition_parse",
             symbol="parse_definition_block",
-            notes="Definition-entry construction parse (Pilot B); mirrors defined_terms binder.",
+            notes="Definition-entry construction parse (definition-entry construction); mirrors defined_terms binder.",
         ),
         PeriodicTableCell(
             cell_id="definition_census",

@@ -14,16 +14,16 @@ from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.api import ClauseParseResult
-    from lawvm.finland.pilot_apply_capture import FiPilotSectionApplyObservation
-    from lawvm.finland.pilot_execution_admission import (
-        FiPilotLocalAdmissionResult,
-        FiPilotLocalCommitResult,
-        FiPilotMainFoldPublicationResult,
+    from lawvm.finland.fi_section_apply_capture import FiSectionApplyObservation
+    from lawvm.finland.fi_local_execution_admission import (
+        FiLocalAdmissionResult,
+        FiLocalCommitResult,
+        FiMainFoldPublicationResult,
     )
-    from lawvm.finland.pilot_repeated_shadow import (
-        FiPilotDryRunTransitionVerificationResult,
+    from lawvm.finland.fi_dry_run_shadow import (
+        FiDryRunTransitionVerificationResult,
     )
-    from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
+    from lawvm.finland.fi_substitutions_occurrence import FiOccurrenceResult
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.invariant_surface_matrix import (
@@ -116,7 +116,7 @@ from lawvm.finland.process_runtime import build_process_runtime
 from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
 from lawvm.finland.process_temporal_authority import ProcessTemporalAuthorityContext
 from lawvm.finland.process_temporal_postprocessing import ProcessTemporalPostprocessContext
-from lawvm.finland.pilot_validation_traversal import validation_traversal_boundary
+from lawvm.finland.fi_validation_traversal import validation_traversal_boundary
 from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
@@ -133,10 +133,10 @@ from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
     bind_fi_source_groups_to_canonical_stage,
 )
-from lawvm.finland.fi_s2_member_account import (
-    FI_S2_AFFECTING_WORK_ID,
-    FiS2MemberSlotScopeAccount,
-    build_fi_s2_member_slot_scope_account,
+from lawvm.finland.fi_member_slot_scope_account import (
+    FI_MEMBER_SLOT_AFFECTING_WORK_ID,
+    FiMemberSlotScopeAccount,
+    build_fi_member_slot_scope_account,
 )
 from lawvm.finland.fi_creation_population import (
     project_fi_creation_canonical_member,
@@ -587,7 +587,7 @@ def process_muutoslaki(
         return result
 
 
-# Pilot proof carriers are immutable and may be visited repeatedly by the
+# Pinned-case proof carriers are immutable and may be visited repeatedly by the
 # process-local admission graph.  Scope traversal-local validation reuse to one
 # amendment call; no validation result survives into the next amendment or
 # becomes replay authority.
@@ -659,34 +659,34 @@ def process_muutoslaki_resolved(
     ordinary_candidate_dossiers_out = (
         process_call.ordinary_candidate_dossiers_out
     )
-    fi_s2_member_accounts_out = process_call.fi_s2_member_accounts_out
+    fi_member_slot_accounts_out = process_call.fi_member_slot_accounts_out
     ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
-    fi_s2_member_account_for_apply: FiS2MemberSlotScopeAccount | None = None
+    fi_member_slot_account_for_apply: FiMemberSlotScopeAccount | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
     )
     source_read_results_out = process_call.source_read_results_out
-    pilot_candidate_accounts_out = process_call.pilot_candidate_accounts_out
-    pilot_closed_label_accounts_out = (
-        process_call.pilot_closed_label_accounts_out
+    draft_candidate_accounts_out = process_call.draft_candidate_accounts_out
+    draft_closed_label_accounts_out = (
+        process_call.draft_closed_label_accounts_out
     )
-    pilot_label_attestation_verifications_out = (
-        process_call.pilot_label_attestation_verifications_out
+    draft_label_attestation_verifications_out = (
+        process_call.draft_label_attestation_verifications_out
     )
-    pilot_candidate_population_qualifications_out = (
-        process_call.pilot_candidate_population_qualifications_out
+    draft_candidate_population_qualifications_out = (
+        process_call.draft_candidate_population_qualifications_out
     )
-    pilot_candidate_apply_joins_out = process_call.pilot_candidate_apply_joins_out
-    pilot_repeated_shadow_output_sink = process_call.pilot_repeated_shadows_out
+    draft_candidate_apply_joins_out = process_call.draft_candidate_apply_joins_out
+    draft_repeated_shadow_output_sink = process_call.draft_repeated_shadows_out
     promotion_dossier_projection_results_out = (
         process_call.promotion_dossier_projection_results_out
     )
-    pilot_admitted_attempts_out = process_call.pilot_admitted_attempts_out
-    pilot_local_transition_commits_out = (
-        process_call.pilot_local_transition_commits_out
+    draft_admitted_attempts_out = process_call.draft_admitted_attempts_out
+    draft_local_transition_commits_out = (
+        process_call.draft_local_transition_commits_out
     )
-    pilot_main_fold_publications_out = (
-        process_call.pilot_main_fold_publications_out
+    draft_main_fold_publications_out = (
+        process_call.draft_main_fold_publications_out
     )
     promotion_apply_occurrences_out = (
         process_call.promotion_apply_occurrences_out
@@ -701,22 +701,22 @@ def process_muutoslaki_resolved(
     fi_creation_canonical_members_out = (
         process_call.fi_creation_canonical_members_out
     )
-    pilot_repeated_shadows_out: (
-        "list[FiPilotDryRunTransitionVerificationResult] | None"
+    draft_repeated_shadows_out: (
+        "list[FiDryRunTransitionVerificationResult] | None"
     ) = (
         []
         if (
-            pilot_admitted_attempts_out is not None
-            or pilot_local_transition_commits_out is not None
-            or pilot_main_fold_publications_out is not None
+            draft_admitted_attempts_out is not None
+            or draft_local_transition_commits_out is not None
+            or draft_main_fold_publications_out is not None
             or promotion_dossier_projection_results_out is not None
         )
-        else pilot_repeated_shadow_output_sink
+        else draft_repeated_shadow_output_sink
     )
-    pilot_transition_context = process_call.pilot_transition_context
-    pilot_transition_selection = process_call.pilot_transition_selection
-    pilot_authorization_assessment_output_sink = (
-        process_call.pilot_authorization_assessments_out
+    draft_transition_context = process_call.draft_transition_context
+    draft_transition_selection = process_call.draft_transition_selection
+    draft_authorization_assessment_output_sink = (
+        process_call.draft_authorization_assessments_out
     )
     runtime = build_process_runtime(process_call)
     amendment_temporal_events = runtime.amendment_temporal_events
@@ -744,135 +744,135 @@ def process_muutoslaki_resolved(
     migration_ledger = runtime.migration_ledger
     migration_ledger_initial_len = runtime.migration_ledger_initial_len
     result_builder = runtime.result_builder
-    pilot_candidate_sink_start = (
-        len(pilot_candidate_accounts_out)
-        if pilot_candidate_accounts_out is not None
+    draft_candidate_sink_start = (
+        len(draft_candidate_accounts_out)
+        if draft_candidate_accounts_out is not None
         else 0
     )
-    pilot_candidate_apply_join_sink_start = (
-        len(pilot_candidate_apply_joins_out)
-        if pilot_candidate_apply_joins_out is not None
+    draft_candidate_apply_join_sink_start = (
+        len(draft_candidate_apply_joins_out)
+        if draft_candidate_apply_joins_out is not None
         else 0
     )
-    pilot_repeated_shadow_sink_start = (
-        len(pilot_repeated_shadows_out)
-        if pilot_repeated_shadows_out is not None
+    draft_repeated_shadow_sink_start = (
+        len(draft_repeated_shadows_out)
+        if draft_repeated_shadows_out is not None
         else 0
     )
-    pilot_admission_terminal_emitted = False
-    pilot_local_commit_terminal_emitted = False
-    pilot_repeated_shadow_terminal_emitted = False
-    pilot_publication_terminal_emitted = False
+    draft_admission_terminal_emitted = False
+    draft_local_commit_terminal_emitted = False
+    draft_repeated_shadow_terminal_emitted = False
+    draft_publication_terminal_emitted = False
 
-    def append_pilot_admission_terminal(
-        result: "FiPilotLocalAdmissionResult",
+    def append_draft_admission_terminal(
+        result: "FiLocalAdmissionResult",
     ) -> None:
-        nonlocal pilot_admission_terminal_emitted
-        if pilot_admitted_attempts_out is None:
+        nonlocal draft_admission_terminal_emitted
+        if draft_admitted_attempts_out is None:
             return
-        pilot_admitted_attempts_out.append(result)
-        pilot_admission_terminal_emitted = True
+        draft_admitted_attempts_out.append(result)
+        draft_admission_terminal_emitted = True
 
-    def append_pilot_local_commit_terminal(
-        result: "FiPilotLocalCommitResult",
+    def append_draft_local_commit_terminal(
+        result: "FiLocalCommitResult",
     ) -> None:
-        nonlocal pilot_local_commit_terminal_emitted
-        if pilot_local_transition_commits_out is None:
+        nonlocal draft_local_commit_terminal_emitted
+        if draft_local_transition_commits_out is None:
             return
-        pilot_local_transition_commits_out.append(result)
-        pilot_local_commit_terminal_emitted = True
+        draft_local_transition_commits_out.append(result)
+        draft_local_commit_terminal_emitted = True
 
-    def append_pilot_main_fold_publication_terminal(
-        result: "FiPilotMainFoldPublicationResult",
+    def append_draft_main_fold_publication_terminal(
+        result: "FiMainFoldPublicationResult",
     ) -> None:
-        nonlocal pilot_publication_terminal_emitted
-        if pilot_main_fold_publications_out is None:
+        nonlocal draft_publication_terminal_emitted
+        if draft_main_fold_publications_out is None:
             return
-        pilot_main_fold_publications_out.append(result)
-        pilot_publication_terminal_emitted = True
+        draft_main_fold_publications_out.append(result)
+        draft_publication_terminal_emitted = True
 
-    def append_pilot_execution_terminal_if_unowned(diagnostic: str) -> None:
+    def append_draft_execution_terminal_if_unowned(diagnostic: str) -> None:
         """Conserve each requested pilot execution sink across every exit."""
 
-        from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+        from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
 
-        if amendment_id != FI_PILOT_AMENDING_WORK_ID:
+        if amendment_id != FI_DRAFT_AMENDING_WORK_ID:
             return
-        from lawvm.finland.pilot_execution_admission import (
-            FiPilotLocalAdmissionRejected,
-            FiPilotLocalAdmissionRejectionCode,
+        from lawvm.finland.fi_local_execution_admission import (
+            FiLocalAdmissionRejected,
+            FiLocalAdmissionRejectionCode,
         )
-        from lawvm.finland.pilot_repeated_shadow import (
-            FiPilotRepeatedShadowRejected,
-            FiPilotRepeatedShadowRejectionCode,
+        from lawvm.finland.fi_dry_run_shadow import (
+            FiRepeatedShadowRejected,
+            FiRepeatedShadowRejectionCode,
         )
 
-        rejection = FiPilotLocalAdmissionRejected(
+        rejection = FiLocalAdmissionRejected(
             code=(
-                FiPilotLocalAdmissionRejectionCode
+                FiLocalAdmissionRejectionCode
                 .UPSTREAM_VERIFICATION_REJECTED
             ),
             diagnostic=diagnostic[:400],
         )
-        if not pilot_admission_terminal_emitted:
-            append_pilot_admission_terminal(rejection)
-        if not pilot_local_commit_terminal_emitted:
-            append_pilot_local_commit_terminal(rejection)
-        if not pilot_publication_terminal_emitted:
-            append_pilot_main_fold_publication_terminal(rejection)
-        if not pilot_repeated_shadow_terminal_emitted:
-            append_pilot_repeated_shadow(
-                FiPilotRepeatedShadowRejected(
-                    code=FiPilotRepeatedShadowRejectionCode.INPUT_MISMATCH,
+        if not draft_admission_terminal_emitted:
+            append_draft_admission_terminal(rejection)
+        if not draft_local_commit_terminal_emitted:
+            append_draft_local_commit_terminal(rejection)
+        if not draft_publication_terminal_emitted:
+            append_draft_main_fold_publication_terminal(rejection)
+        if not draft_repeated_shadow_terminal_emitted:
+            append_draft_repeated_shadow(
+                FiRepeatedShadowRejected(
+                    code=FiRepeatedShadowRejectionCode.INPUT_MISMATCH,
                     diagnostic=diagnostic[:400],
                 )
             )
 
-    def append_pilot_repeated_shadow(
-        result: "FiPilotDryRunTransitionVerificationResult",
+    def append_draft_repeated_shadow(
+        result: "FiDryRunTransitionVerificationResult",
     ) -> None:
-        nonlocal pilot_repeated_shadow_terminal_emitted
-        if pilot_repeated_shadows_out is None:
+        nonlocal draft_repeated_shadow_terminal_emitted
+        if draft_repeated_shadows_out is None:
             return
-        pilot_repeated_shadows_out.append(result)
-        pilot_repeated_shadow_terminal_emitted = True
+        draft_repeated_shadows_out.append(result)
+        draft_repeated_shadow_terminal_emitted = True
         if (
-            pilot_repeated_shadow_output_sink is not None
-            and pilot_repeated_shadow_output_sink
-            is not pilot_repeated_shadows_out
+            draft_repeated_shadow_output_sink is not None
+            and draft_repeated_shadow_output_sink
+            is not draft_repeated_shadows_out
         ):
-            pilot_repeated_shadow_output_sink.append(result)
+            draft_repeated_shadow_output_sink.append(result)
         if promotion_dossier_projection_results_out is not None:
-            from lawvm.finland.pilot_repeated_shadow import (
-                FiPilotDryRunTransitionVerified,
-                FiPilotRepeatedShadowRejected,
-                project_fi_pilot_promotion_dossier,
+            from lawvm.finland.fi_dry_run_shadow import (
+                FiDryRunTransitionVerified,
+                FiRepeatedShadowRejected,
+                project_fi_draft_promotion_dossier,
             )
             from lawvm.core.promotion_chain_carriers.transition_account_validation import (
                 TransitionAccountPreflightResult,
             )
 
-            if type(result) is FiPilotDryRunTransitionVerified:
+            if type(result) is FiDryRunTransitionVerified:
                 promotion_dossier_projection_results_out.append(
-                    project_fi_pilot_promotion_dossier(result)
+                    project_fi_draft_promotion_dossier(result)
                 )
             else:
                 assert isinstance(
                     result,
                     (
-                        FiPilotRepeatedShadowRejected,
+                        FiRepeatedShadowRejected,
                         TransitionAccountPreflightResult,
                     ),
                 )
                 promotion_dossier_projection_results_out.append(result)
-    pilot_closed_label_sink_start = (
-        len(pilot_closed_label_accounts_out)
-        if pilot_closed_label_accounts_out is not None
+    draft_closed_label_sink_start = (
+        len(draft_closed_label_accounts_out)
+        if draft_closed_label_accounts_out is not None
         else 0
     )
-    pilot_label_verification_sink_start = (
-        len(pilot_label_attestation_verifications_out)
-        if pilot_label_attestation_verifications_out is not None
+    draft_label_verification_sink_start = (
+        len(draft_label_attestation_verifications_out)
+        if draft_label_attestation_verifications_out is not None
         else 0
     )
     pipeline_specs = validate_elaboration_pipeline(PROCESS_AMENDMENT_PIPELINE)
@@ -884,38 +884,38 @@ def process_muutoslaki_resolved(
         pipeline_family="process_amendment",
         stage="process",
     )
-    pilot_qualification_output_sink = (
-        pilot_candidate_population_qualifications_out
+    draft_qualification_output_sink = (
+        draft_candidate_population_qualifications_out
     )
-    pilot_authorization_assessment_sink = (
+    draft_authorization_assessment_sink = (
         []
-        if pilot_repeated_shadows_out is not None
-        else pilot_authorization_assessment_output_sink
+        if draft_repeated_shadows_out is not None
+        else draft_authorization_assessment_output_sink
     )
-    pilot_authorization_assessment_sink_start = (
-        len(pilot_authorization_assessment_sink)
-        if pilot_authorization_assessment_sink is not None
+    draft_authorization_assessment_sink_start = (
+        len(draft_authorization_assessment_sink)
+        if draft_authorization_assessment_sink is not None
         else 0
     )
-    pilot_authorization_assessment_emitted = False
-    pilot_qualification_sink = (
+    draft_authorization_assessment_emitted = False
+    draft_qualification_sink = (
         []
         if (
-            pilot_candidate_apply_joins_out is not None
-            or pilot_repeated_shadows_out is not None
-            or pilot_admitted_attempts_out is not None
-            or pilot_local_transition_commits_out is not None
-            or pilot_main_fold_publications_out is not None
-            or pilot_authorization_assessment_sink is not None
+            draft_candidate_apply_joins_out is not None
+            or draft_repeated_shadows_out is not None
+            or draft_admitted_attempts_out is not None
+            or draft_local_transition_commits_out is not None
+            or draft_main_fold_publications_out is not None
+            or draft_authorization_assessment_sink is not None
         )
-        else pilot_qualification_output_sink
+        else draft_qualification_output_sink
     )
-    pilot_qualification_sink_start = (
-        len(pilot_qualification_sink)
-        if pilot_qualification_sink is not None
+    draft_qualification_sink_start = (
+        len(draft_qualification_sink)
+        if draft_qualification_sink is not None
         else 0
     )
-    pilot_qualification_emitted = False
+    draft_qualification_emitted = False
 
     # A requested A3b sink is an observation contract, not a best-effort
     # callback.  Establish intent before acquisition so every pre-builder
@@ -925,9 +925,9 @@ def process_muutoslaki_resolved(
         ordinary_candidate_dossiers_out is not None
         and amendment_id == FI_2026_87_AFFECTING_WORK_ID
     )
-    fi_s2_member_account_requested = (
-        fi_s2_member_accounts_out is not None
-        and amendment_id == FI_S2_AFFECTING_WORK_ID
+    fi_member_slot_account_requested = (
+        fi_member_slot_accounts_out is not None
+        and amendment_id == FI_MEMBER_SLOT_AFFECTING_WORK_ID
         and parent_id == "2021/978"
         and engine_statute_id(ctx.id) == "2021/978"
     )
@@ -953,77 +953,77 @@ def process_muutoslaki_resolved(
         )
         ordinary_candidate_dossier_terminal_emitted = True
 
-    def append_pilot_qualification_rejection(
+    def append_draft_qualification_rejection(
         rejection_code: str,
         reason: str,
         source_snippet: str = "",
     ) -> None:
-        nonlocal pilot_qualification_emitted
+        nonlocal draft_qualification_emitted
         if (
-            pilot_qualification_sink is None
-            or pilot_qualification_emitted
+            draft_qualification_sink is None
+            or draft_qualification_emitted
         ):
             return
-        from lawvm.finland.pilot_candidate_population_qualification import (
-            FiPilotCandidatePopulationQualificationRejection,
+        from lawvm.finland.fi_candidate_qualification import (
+            FiCandidatePopulationQualificationRejection,
         )
 
-        rejection = FiPilotCandidatePopulationQualificationRejection(
+        rejection = FiCandidatePopulationQualificationRejection(
             rejection_code=rejection_code,
             reason=reason[:300],
             source_snippet=source_snippet[:400],
         )
-        pilot_qualification_sink.append(rejection)
+        draft_qualification_sink.append(rejection)
         if (
-            pilot_qualification_output_sink is not None
-            and pilot_qualification_output_sink is not pilot_qualification_sink
+            draft_qualification_output_sink is not None
+            and draft_qualification_output_sink is not draft_qualification_sink
         ):
-            pilot_qualification_output_sink.append(rejection)
-        pilot_qualification_emitted = True
+            draft_qualification_output_sink.append(rejection)
+        draft_qualification_emitted = True
 
     try:
-        pilot_sink = process_call.pilot_occurrence_scopes_out
-        pilot_cue_sink = process_call.pilot_target_cue_accounts_out
-        pilot_candidate_sink = pilot_candidate_accounts_out
-        pilot_closed_label_sink = pilot_closed_label_accounts_out
-        pilot_label_verification_sink = (
-            pilot_label_attestation_verifications_out
+        draft_sink = process_call.draft_occurrence_scopes_out
+        draft_cue_sink = process_call.draft_target_cue_accounts_out
+        draft_candidate_sink = draft_candidate_accounts_out
+        draft_closed_label_sink = draft_closed_label_accounts_out
+        draft_label_verification_sink = (
+            draft_label_attestation_verifications_out
         )
-        pilot_candidate_apply_join_sink = pilot_candidate_apply_joins_out
+        draft_candidate_apply_join_sink = draft_candidate_apply_joins_out
         if (
-            pilot_repeated_shadows_out is not None
-            and pilot_candidate_apply_join_sink is None
+            draft_repeated_shadows_out is not None
+            and draft_candidate_apply_join_sink is None
         ):
-            pilot_candidate_apply_join_sink = []
-        pilot_sink_requested = False
+            draft_candidate_apply_join_sink = []
+        draft_sink_requested = False
         if (
-            pilot_sink is not None
-            or pilot_cue_sink is not None
-            or pilot_candidate_sink is not None
-            or pilot_closed_label_sink is not None
-            or pilot_label_verification_sink is not None
-            or pilot_qualification_sink is not None
-            or pilot_candidate_apply_join_sink is not None
-            or pilot_repeated_shadows_out is not None
-            or pilot_authorization_assessment_sink is not None
-            or pilot_main_fold_publications_out is not None
+            draft_sink is not None
+            or draft_cue_sink is not None
+            or draft_candidate_sink is not None
+            or draft_closed_label_sink is not None
+            or draft_label_verification_sink is not None
+            or draft_qualification_sink is not None
+            or draft_candidate_apply_join_sink is not None
+            or draft_repeated_shadows_out is not None
+            or draft_authorization_assessment_sink is not None
+            or draft_main_fold_publications_out is not None
         ):
-            from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+            from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
 
-            pilot_sink_requested = amendment_id == FI_PILOT_AMENDING_WORK_ID
+            draft_sink_requested = amendment_id == FI_DRAFT_AMENDING_WORK_ID
             if (
-                pilot_candidate_apply_joins_out is not None
-                and not pilot_sink_requested
+                draft_candidate_apply_joins_out is not None
+                and not draft_sink_requested
             ):
-                from lawvm.finland.pilot_apply_capture import (
-                    FiPilotSectionApplyCaptureRejected,
-                    FiPilotSectionApplyCaptureRejectionCode,
+                from lawvm.finland.fi_section_apply_capture import (
+                    FiSectionApplyCaptureRejected,
+                    FiSectionApplyCaptureRejectionCode,
                 )
 
-                pilot_candidate_apply_joins_out.append(
-                    FiPilotSectionApplyCaptureRejected(
+                draft_candidate_apply_joins_out.append(
+                    FiSectionApplyCaptureRejected(
                         code=(
-                            FiPilotSectionApplyCaptureRejectionCode.OUT_OF_SCOPE
+                            FiSectionApplyCaptureRejectionCode.OUT_OF_SCOPE
                         ),
                         diagnostic=(
                             "candidate/apply join is scoped only to the exact "
@@ -1032,17 +1032,17 @@ def process_muutoslaki_resolved(
                     )
                 )
             if (
-                pilot_repeated_shadows_out is not None
-                and not pilot_sink_requested
+                draft_repeated_shadows_out is not None
+                and not draft_sink_requested
             ):
-                from lawvm.finland.pilot_repeated_shadow import (
-                    FiPilotRepeatedShadowRejected,
-                    FiPilotRepeatedShadowRejectionCode,
+                from lawvm.finland.fi_dry_run_shadow import (
+                    FiRepeatedShadowRejected,
+                    FiRepeatedShadowRejectionCode,
                 )
 
-                append_pilot_repeated_shadow(
-                    FiPilotRepeatedShadowRejected(
-                        code=FiPilotRepeatedShadowRejectionCode.OUT_OF_SCOPE,
+                append_draft_repeated_shadow(
+                    FiRepeatedShadowRejected(
+                        code=FiRepeatedShadowRejectionCode.OUT_OF_SCOPE,
                         diagnostic=(
                             "repeated shadow is scoped only to the exact "
                             "FI 2000/1021 pilot"
@@ -1050,17 +1050,17 @@ def process_muutoslaki_resolved(
                     )
                 )
             if (
-                pilot_admitted_attempts_out is not None
-                and not pilot_sink_requested
+                draft_admitted_attempts_out is not None
+                and not draft_sink_requested
             ):
-                from lawvm.finland.pilot_execution_admission import (
-                    FiPilotLocalAdmissionRejected,
-                    FiPilotLocalAdmissionRejectionCode,
+                from lawvm.finland.fi_local_execution_admission import (
+                    FiLocalAdmissionRejected,
+                    FiLocalAdmissionRejectionCode,
                 )
 
-                append_pilot_admission_terminal(
-                    FiPilotLocalAdmissionRejected(
-                        code=FiPilotLocalAdmissionRejectionCode.OUT_OF_SCOPE,
+                append_draft_admission_terminal(
+                    FiLocalAdmissionRejected(
+                        code=FiLocalAdmissionRejectionCode.OUT_OF_SCOPE,
                         diagnostic=(
                             "exact-head admission is scoped only to the exact "
                             "FI 2000/1021 pilot"
@@ -1068,17 +1068,17 @@ def process_muutoslaki_resolved(
                     )
                 )
             if (
-                pilot_local_transition_commits_out is not None
-                and not pilot_sink_requested
+                draft_local_transition_commits_out is not None
+                and not draft_sink_requested
             ):
-                from lawvm.finland.pilot_execution_admission import (
-                    FiPilotLocalAdmissionRejected,
-                    FiPilotLocalAdmissionRejectionCode,
+                from lawvm.finland.fi_local_execution_admission import (
+                    FiLocalAdmissionRejected,
+                    FiLocalAdmissionRejectionCode,
                 )
 
-                append_pilot_local_commit_terminal(
-                    FiPilotLocalAdmissionRejected(
-                        code=FiPilotLocalAdmissionRejectionCode.OUT_OF_SCOPE,
+                append_draft_local_commit_terminal(
+                    FiLocalAdmissionRejected(
+                        code=FiLocalAdmissionRejectionCode.OUT_OF_SCOPE,
                         diagnostic=(
                             "isolated namespace commit is scoped only to the "
                             "exact FI 2000/1021 pilot"
@@ -1086,14 +1086,14 @@ def process_muutoslaki_resolved(
                     )
                 )
             if (
-                pilot_authorization_assessment_sink is not None
-                and not pilot_sink_requested
+                draft_authorization_assessment_sink is not None
+                and not draft_sink_requested
             ):
-                from lawvm.finland.pilot_authorization_assessment import (
-                    FiPilotAuthorizationAssessmentRejected,
+                from lawvm.finland.fi_dry_run_admission_assessment import (
+                    FiAuthorizationAssessmentRejected,
                 )
 
-                assessment_rejection = FiPilotAuthorizationAssessmentRejected(
+                assessment_rejection = FiAuthorizationAssessmentRejected(
                     rejection_code=(
                         "fi_pilot_authorization_assessment_out_of_scope"
                     ),
@@ -1102,89 +1102,89 @@ def process_muutoslaki_resolved(
                         "exact FI 2000/1021 pilot"
                     ),
                 )
-                pilot_authorization_assessment_sink.append(
+                draft_authorization_assessment_sink.append(
                     assessment_rejection
                 )
                 if (
-                    pilot_authorization_assessment_output_sink is not None
-                    and pilot_authorization_assessment_output_sink
-                    is not pilot_authorization_assessment_sink
+                    draft_authorization_assessment_output_sink is not None
+                    and draft_authorization_assessment_output_sink
+                    is not draft_authorization_assessment_sink
                 ):
-                    pilot_authorization_assessment_output_sink.append(
+                    draft_authorization_assessment_output_sink.append(
                         assessment_rejection
                     )
-                pilot_authorization_assessment_emitted = True
-        pilot_occurrence_result: "FiPilotOccurrenceResult | None" = None
-        pilot_parse_result: "ClauseParseResult | None" = None
-        pilot_closed_label_result = None
-        pilot_label_verification_result = None
-        pilot_candidate_result = None
-        pilot_qualification_result = None
-        pilot_authorization_assessment_result = None
+                draft_authorization_assessment_emitted = True
+        draft_occurrence_result: "FiOccurrenceResult | None" = None
+        draft_parse_result: "ClauseParseResult | None" = None
+        draft_closed_label_result = None
+        draft_label_verification_result = None
+        draft_candidate_result = None
+        draft_qualification_result = None
+        draft_authorization_assessment_result = None
 
-        def append_pilot_candidate_rejection(
+        def append_draft_candidate_rejection(
             code: str,
             message: str,
             *,
             source_root: str = "source_unavailable",
             source_snippet: str = "",
         ) -> None:
-            if not pilot_sink_requested:
+            if not draft_sink_requested:
                 return
-            from lawvm.finland.pilot_candidate_account import (
-                FiPilotCandidateAccountRejection,
+            from lawvm.finland.fi_candidate_account import (
+                FiCandidateAccountRejection,
             )
 
             if (
-                pilot_candidate_sink is not None
-                and len(pilot_candidate_sink) == pilot_candidate_sink_start
+                draft_candidate_sink is not None
+                and len(draft_candidate_sink) == draft_candidate_sink_start
             ):
-                pilot_candidate_sink.append(
-                    FiPilotCandidateAccountRejection(
+                draft_candidate_sink.append(
+                    FiCandidateAccountRejection(
                         code=code,
                         source_root=source_root,
                         message=message,
                         source_snippet=source_snippet[:400],
                     )
                 )
-            append_pilot_qualification_rejection(
+            append_draft_qualification_rejection(
                 "fi_pilot_candidate_population_qualification_unavailable",
                 message,
                 source_snippet,
             )
 
-        def append_pilot_closed_label_rejections(
+        def append_draft_closed_label_rejections(
             *,
             account_code: str,
             verification_code: str,
             message: str,
             source_snippet: str = "",
         ) -> None:
-            if not pilot_sink_requested:
+            if not draft_sink_requested:
                 return
-            from lawvm.finland.pilot_closed_label_account import (
-                FiPilotClosedLabelAccountRejection,
+            from lawvm.finland.fi_closed_label_account import (
+                FiClosedLabelAccountRejection,
             )
 
             if (
-                pilot_closed_label_sink is not None
-                and len(pilot_closed_label_sink)
-                == pilot_closed_label_sink_start
+                draft_closed_label_sink is not None
+                and len(draft_closed_label_sink)
+                == draft_closed_label_sink_start
             ):
-                pilot_closed_label_sink.append(
-                    FiPilotClosedLabelAccountRejection(
+                draft_closed_label_sink.append(
+                    FiClosedLabelAccountRejection(
                         code=account_code,
                         message=message,
                         source_snippet=source_snippet[:400],
                     )
                 )
             if (
-                pilot_label_verification_sink is not None
-                and len(pilot_label_verification_sink)
-                == pilot_label_verification_sink_start
+                draft_label_verification_sink is not None
+                and len(draft_label_verification_sink)
+                == draft_label_verification_sink_start
             ):
-                pilot_label_verification_sink.append(
-                    FiPilotClosedLabelAccountRejection(
+                draft_label_verification_sink.append(
+                    FiClosedLabelAccountRejection(
                         code=verification_code,
                         message=message,
                         source_snippet=source_snippet[:400],
@@ -1192,20 +1192,20 @@ def process_muutoslaki_resolved(
                 )
 
         if (
-            not pilot_sink_requested
+            not draft_sink_requested
             and (
-                pilot_closed_label_sink is not None
-                or pilot_label_verification_sink is not None
-                or pilot_qualification_sink is not None
+                draft_closed_label_sink is not None
+                or draft_label_verification_sink is not None
+                or draft_qualification_sink is not None
             )
         ):
-            from lawvm.finland.pilot_closed_label_account import (
-                FiPilotClosedLabelAccountRejection,
+            from lawvm.finland.fi_closed_label_account import (
+                FiClosedLabelAccountRejection,
             )
 
-            if pilot_closed_label_sink is not None:
-                pilot_closed_label_sink.append(
-                    FiPilotClosedLabelAccountRejection(
+            if draft_closed_label_sink is not None:
+                draft_closed_label_sink.append(
+                    FiClosedLabelAccountRejection(
                         code="fi_pilot_closed_label_amendment_out_of_scope",
                         message=(
                             "closed label accounting is pinned to amendment "
@@ -1214,9 +1214,9 @@ def process_muutoslaki_resolved(
                         source_snippet=amendment_id[:400],
                     )
                 )
-            if pilot_label_verification_sink is not None:
-                pilot_label_verification_sink.append(
-                    FiPilotClosedLabelAccountRejection(
+            if draft_label_verification_sink is not None:
+                draft_label_verification_sink.append(
+                    FiClosedLabelAccountRejection(
                         code="fi_pilot_label_attestation_amendment_out_of_scope",
                         message=(
                             "label attestation checking is pinned to amendment "
@@ -1225,7 +1225,7 @@ def process_muutoslaki_resolved(
                         source_snippet=amendment_id[:400],
                     )
                 )
-            append_pilot_qualification_rejection(
+            append_draft_qualification_rejection(
                 "fi_pilot_candidate_population_qualification_out_of_scope",
                 (
                     "candidate-population qualification is pinned to amendment "
@@ -1276,13 +1276,13 @@ def process_muutoslaki_resolved(
                 ordinary_source_message,
                 (amendment_id,),
             )
-            if pilot_sink is not None and pilot_sink_requested:
-                from lawvm.finland.pilot_text_occurrence import (
-                    FiPilotOccurrenceRejection,
+            if draft_sink is not None and draft_sink_requested:
+                from lawvm.finland.fi_substitutions_occurrence import (
+                    FiOccurrenceRejection,
                 )
 
-                pilot_sink.append(
-                    FiPilotOccurrenceRejection(
+                draft_sink.append(
+                    FiOccurrenceRejection(
                         code=(
                             "fi_pilot_staged_source_missing"
                             if source_missing
@@ -1294,13 +1294,13 @@ def process_muutoslaki_resolved(
                         source_snippet="",
                     )
                 )
-            if pilot_cue_sink is not None and pilot_sink_requested:
-                from lawvm.finland.pilot_target_cue_account import (
-                    FiPilotCueAccountRejection,
+            if draft_cue_sink is not None and draft_sink_requested:
+                from lawvm.finland.fi_machine_cue_account import (
+                    FiCueAccountRejection,
                 )
 
-                pilot_cue_sink.append(
-                    FiPilotCueAccountRejection(
+                draft_cue_sink.append(
+                    FiCueAccountRejection(
                         code=(
                             "fi_pilot_cue_staged_source_missing"
                             if source_missing
@@ -1314,7 +1314,7 @@ def process_muutoslaki_resolved(
                         source_snippet="",
                     )
                 )
-            append_pilot_candidate_rejection(
+            append_draft_candidate_rejection(
                 (
                     "fi_pilot_candidate_staged_source_missing"
                     if source_missing
@@ -1322,7 +1322,7 @@ def process_muutoslaki_resolved(
                 ),
                 "requested pilot candidate account had no staged source occurrence",
             )
-            append_pilot_closed_label_rejections(
+            append_draft_closed_label_rejections(
                 account_code=(
                     "fi_pilot_closed_label_staged_source_missing"
                     if source_missing
@@ -1339,7 +1339,7 @@ def process_muutoslaki_resolved(
             )
 
             _replay_print(f"  [{amendment_id}] not found in corpus — skipping")
-            append_pilot_execution_terminal_if_unowned(
+            append_draft_execution_terminal_if_unowned(
                 "pilot process ended before execution verification because "
                 "the staged source was unavailable"
             )
@@ -1394,13 +1394,13 @@ def process_muutoslaki_resolved(
                 f"staged source failed the typed identity boundary: {exc}",
                 (amendment_id, diagnostic_source_ref),
             )
-            if pilot_sink is not None and pilot_sink_requested:
-                from lawvm.finland.pilot_text_occurrence import (
-                    FiPilotOccurrenceRejection,
+            if draft_sink is not None and draft_sink_requested:
+                from lawvm.finland.fi_substitutions_occurrence import (
+                    FiOccurrenceRejection,
                 )
 
-                pilot_sink.append(
-                    FiPilotOccurrenceRejection(
+                draft_sink.append(
+                    FiOccurrenceRejection(
                         code="fi_pilot_staged_source_verification_failed",
                         source_ref=amendment_id,
                         source_root=(
@@ -1421,13 +1421,13 @@ def process_muutoslaki_resolved(
                         ),
                     )
                 )
-            if pilot_cue_sink is not None and pilot_sink_requested:
-                from lawvm.finland.pilot_target_cue_account import (
-                    FiPilotCueAccountRejection,
+            if draft_cue_sink is not None and draft_sink_requested:
+                from lawvm.finland.fi_machine_cue_account import (
+                    FiCueAccountRejection,
                 )
 
-                pilot_cue_sink.append(
-                    FiPilotCueAccountRejection(
+                draft_cue_sink.append(
+                    FiCueAccountRejection(
                         code="fi_pilot_cue_staged_source_verification_failed",
                         source_ref=amendment_id,
                         source_root=(
@@ -1450,7 +1450,7 @@ def process_muutoslaki_resolved(
                         ),
                     )
                 )
-            append_pilot_candidate_rejection(
+            append_draft_candidate_rejection(
                 "fi_pilot_candidate_staged_source_verification_failed",
                 "staged pilot source failed before the candidate join",
                 source_root=(
@@ -1464,7 +1464,7 @@ def process_muutoslaki_resolved(
                     else f"staged source value type={type(diagnostic_source_value).__name__}"
                 ),
             )
-            append_pilot_closed_label_rejections(
+            append_draft_closed_label_rejections(
                 account_code=(
                     "fi_pilot_closed_label_staged_source_verification_failed"
                 ),
@@ -1487,83 +1487,83 @@ def process_muutoslaki_resolved(
             )
             raise
 
-        if pilot_sink_requested:
+        if draft_sink_requested:
             # The source-occurrence adapter runs before general XML acquisition.
             # It therefore owns a conservative result even when a later frontend
             # parser fails, and it consumes the exact already-validated carriers.
-            from lawvm.finland.pilot_text_occurrence import (
+            from lawvm.finland.fi_substitutions_occurrence import (
                 build_fi_2000_1021_occurrence_scope,
             )
 
-            pilot_occurrence_result = build_fi_2000_1021_occurrence_scope(
+            draft_occurrence_result = build_fi_2000_1021_occurrence_scope(
                 xml_bytes,
                 staged_source_witness=source_read_witness,
                 source_admission=source_admission,
             )
-            if pilot_sink is not None:
-                pilot_sink.append(pilot_occurrence_result)
+            if draft_sink is not None:
+                draft_sink.append(draft_occurrence_result)
             if (
-                pilot_cue_sink is not None
-                or pilot_closed_label_sink is not None
-                or pilot_label_verification_sink is not None
-                or pilot_qualification_sink is not None
+                draft_cue_sink is not None
+                or draft_closed_label_sink is not None
+                or draft_label_verification_sink is not None
+                or draft_qualification_sink is not None
             ):
-                from lawvm.finland.pilot_target_cue_account import (
+                from lawvm.finland.fi_machine_cue_account import (
                     build_fi_2000_1021_machine_cue_account,
                 )
 
-                pilot_cue_result = build_fi_2000_1021_machine_cue_account(
+                draft_cue_result = build_fi_2000_1021_machine_cue_account(
                     xml_bytes,
-                    pilot_occurrence_result,
+                    draft_occurrence_result,
                 )
-                if pilot_cue_sink is not None:
-                    pilot_cue_sink.append(pilot_cue_result)
+                if draft_cue_sink is not None:
+                    draft_cue_sink.append(draft_cue_result)
                 if (
-                    pilot_closed_label_sink is not None
-                    or pilot_label_verification_sink is not None
-                    or pilot_qualification_sink is not None
+                    draft_closed_label_sink is not None
+                    or draft_label_verification_sink is not None
+                    or draft_qualification_sink is not None
                 ):
-                    from lawvm.finland.pilot_closed_label_account import (
-                        FiPilotClosedLabelAccount,
-                        FiPilotClosedLabelAccountRejection,
+                    from lawvm.finland.fi_closed_label_account import (
+                        FiClosedLabelAccount,
+                        FiClosedLabelAccountRejection,
                         build_fi_2000_1021_closed_label_account,
-                        verify_fi_pilot_closed_label_attestation,
+                        verify_fi_draft_closed_label_attestation,
                     )
 
-                    pilot_closed_label_result = (
+                    draft_closed_label_result = (
                         build_fi_2000_1021_closed_label_account(
-                            pilot_occurrence_result,
-                            pilot_cue_result,
+                            draft_occurrence_result,
+                            draft_cue_result,
                         )
                     )
-                    if pilot_closed_label_sink is not None:
-                        pilot_closed_label_sink.append(
-                            pilot_closed_label_result
+                    if draft_closed_label_sink is not None:
+                        draft_closed_label_sink.append(
+                            draft_closed_label_result
                         )
                     if (
-                        pilot_label_verification_sink is not None
-                        or pilot_qualification_sink is not None
+                        draft_label_verification_sink is not None
+                        or draft_qualification_sink is not None
                     ):
-                        if type(pilot_closed_label_result) is FiPilotClosedLabelAccount:
-                            pilot_label_verification_result = (
-                                verify_fi_pilot_closed_label_attestation(
-                                    pilot_closed_label_result,
-                                    process_call.pilot_label_trust_policy,
-                                    process_call.pilot_closed_label_attestation,
+                        if type(draft_closed_label_result) is FiClosedLabelAccount:
+                            draft_label_verification_result = (
+                                verify_fi_draft_closed_label_attestation(
+                                    draft_closed_label_result,
+                                    process_call.draft_label_trust_policy,
+                                    process_call.draft_closed_label_attestation,
                                 )
                             )
-                            if pilot_label_verification_sink is not None:
-                                pilot_label_verification_sink.append(
-                                    pilot_label_verification_result
+                            if draft_label_verification_sink is not None:
+                                draft_label_verification_sink.append(
+                                    draft_label_verification_result
                                 )
                         elif (
-                            type(pilot_closed_label_result)
-                            is FiPilotClosedLabelAccountRejection
+                            type(draft_closed_label_result)
+                            is FiClosedLabelAccountRejection
                         ):
-                            pilot_label_verification_result = pilot_closed_label_result
-                            if pilot_label_verification_sink is not None:
-                                pilot_label_verification_sink.append(
-                                    pilot_closed_label_result
+                            draft_label_verification_result = draft_closed_label_result
+                            if draft_label_verification_sink is not None:
+                                draft_label_verification_sink.append(
+                                    draft_closed_label_result
                                 )
                         else:
                             raise TypeError(
@@ -1676,13 +1676,13 @@ def process_muutoslaki_resolved(
                     "the amendment route ended before a canonical operation stage existed",
                     (amendment_id, parent_id),
                 )
-                append_pilot_candidate_rejection(
+                append_draft_candidate_rejection(
                     "fi_pilot_candidate_route_rejected",
                     "pilot route ended before canonical candidate compilation",
                     source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
                     source_snippet=johto,
                 )
-                append_pilot_execution_terminal_if_unowned(
+                append_draft_execution_terminal_if_unowned(
                     "pilot process route rejected before execution verification"
                 )
                 return _finish_process_amendment(
@@ -1736,13 +1736,13 @@ def process_muutoslaki_resolved(
                     "the citation route ended before a canonical operation stage existed",
                     (amendment_id, parent_id),
                 )
-                append_pilot_candidate_rejection(
+                append_draft_candidate_rejection(
                     "fi_pilot_candidate_route_rejected",
                     "pilot route ended before canonical candidate compilation",
                     source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
                     source_snippet=johto,
                 )
-                append_pilot_execution_terminal_if_unowned(
+                append_draft_execution_terminal_if_unowned(
                     "pilot citation route rejected before execution verification"
                 )
                 return _finish_process_amendment(
@@ -1801,13 +1801,13 @@ def process_muutoslaki_resolved(
                 "precompile selection ended before a canonical operation stage existed",
                 (amendment_id, parent_id),
             )
-            append_pilot_candidate_rejection(
+            append_draft_candidate_rejection(
                 "fi_pilot_candidate_precompile_rejected",
                 "pilot precompile selection ended before the canonical candidate stage",
                 source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
                 source_snippet=johto,
             )
-            append_pilot_execution_terminal_if_unowned(
+            append_draft_execution_terminal_if_unowned(
                 "pilot precompile selection rejected before execution verification"
             )
             return _finish_process_amendment(
@@ -1829,11 +1829,11 @@ def process_muutoslaki_resolved(
         parse_totality_policy = (
             PARSE_TOTALITY_FULL
             if (
-                pilot_candidate_sink is not None
-                or pilot_qualification_sink is not None
-                or pilot_candidate_apply_join_sink is not None
+                draft_candidate_sink is not None
+                or draft_qualification_sink is not None
+                or draft_candidate_apply_join_sink is not None
             )
-            and pilot_sink_requested
+            and draft_sink_requested
             else PARSE_TOTALITY_SAMPLED
         )
         def _parse_operative_formula() -> "ClauseParseResult":
@@ -1898,7 +1898,7 @@ def process_muutoslaki_resolved(
                 selection=acquired.operative_clause_selection,
                 parser_evidence=canonical_parse_result.parser_evidence,
             )
-        pilot_parse_result = canonical_parse_result
+        draft_parse_result = canonical_parse_result
         target_version_recovery_bindings = build_target_version_recovery_binding_set(
             parse_result=canonical_parse_result,
             amendment_id=amendment_id,
@@ -2002,15 +2002,15 @@ def process_muutoslaki_resolved(
             []
             if (
                 (
-                    pilot_candidate_sink is not None
-                    or pilot_qualification_sink is not None
-                    or pilot_candidate_apply_join_sink is not None
+                    draft_candidate_sink is not None
+                    or draft_qualification_sink is not None
+                    or draft_candidate_apply_join_sink is not None
                 )
-                and pilot_sink_requested
+                and draft_sink_requested
             )
             or source_group_binding_requested
             or ordinary_candidate_dossier_requested
-            or fi_s2_member_account_requested
+            or fi_member_slot_account_requested
             else None
         )
         canonical_stage_sink = (
@@ -2146,9 +2146,9 @@ def process_muutoslaki_resolved(
                             target_unit_kind=blocked_op.target_unit_kind,
                         )
                     )
-        if fi_s2_member_account_requested and fi_s2_member_accounts_out is not None:
-            fi_s2_member_account_for_apply = (
-                build_fi_s2_member_slot_scope_account(
+        if fi_member_slot_account_requested and fi_member_slot_accounts_out is not None:
+            fi_member_slot_account_for_apply = (
+                build_fi_member_slot_scope_account(
                     canonical_parse_result,
                     tuple(canonical_stage_capture or ()),
                     source_artifact_hash=(
@@ -2156,7 +2156,7 @@ def process_muutoslaki_resolved(
                     ),
                 )
             )
-            fi_s2_member_accounts_out.append(fi_s2_member_account_for_apply)
+            fi_member_slot_accounts_out.append(fi_member_slot_account_for_apply)
         if source_group_binding_requested:
             source_group_binding_result = (
                 bind_fi_source_groups_to_canonical_stage(
@@ -2326,67 +2326,67 @@ def process_muutoslaki_resolved(
         ):
             canonical_op_stages.extend(canonical_stage_capture)
         if (
-            pilot_candidate_sink is not None
-            or pilot_qualification_sink is not None
-            or pilot_candidate_apply_join_sink is not None
-        ) and pilot_sink_requested:
-            from lawvm.finland.pilot_candidate_account import (
+            draft_candidate_sink is not None
+            or draft_qualification_sink is not None
+            or draft_candidate_apply_join_sink is not None
+        ) and draft_sink_requested:
+            from lawvm.finland.fi_candidate_account import (
                 build_fi_2000_1021_candidate_account,
             )
 
-            pilot_candidate_result = build_fi_2000_1021_candidate_account(
-                pilot_occurrence_result,
-                pilot_parse_result,
+            draft_candidate_result = build_fi_2000_1021_candidate_account(
+                draft_occurrence_result,
+                draft_parse_result,
                 tuple(canonical_stage_capture or ()),
                 temporal_authority,
             )
-            if pilot_candidate_sink is not None:
-                pilot_candidate_sink.append(pilot_candidate_result)
-            if pilot_qualification_sink is not None:
-                from lawvm.finland.pilot_candidate_population_qualification import (
+            if draft_candidate_sink is not None:
+                draft_candidate_sink.append(draft_candidate_result)
+            if draft_qualification_sink is not None:
+                from lawvm.finland.fi_candidate_qualification import (
                     qualify_fi_2000_1021_candidate_population,
                 )
 
                 qualification_result = (
                     qualify_fi_2000_1021_candidate_population(
-                        pilot_candidate_result,
-                        pilot_closed_label_result,
-                        pilot_label_verification_result,
-                        process_call.pilot_label_trust_policy,
-                        process_call.pilot_closed_label_attestation,
+                        draft_candidate_result,
+                        draft_closed_label_result,
+                        draft_label_verification_result,
+                        process_call.draft_label_trust_policy,
+                        process_call.draft_closed_label_attestation,
                     )
                 )
-                pilot_qualification_result = qualification_result
-                pilot_qualification_sink.append(qualification_result)
+                draft_qualification_result = qualification_result
+                draft_qualification_sink.append(qualification_result)
                 if (
-                    pilot_qualification_output_sink is not None
-                    and pilot_qualification_output_sink
-                    is not pilot_qualification_sink
+                    draft_qualification_output_sink is not None
+                    and draft_qualification_output_sink
+                    is not draft_qualification_sink
                 ):
-                    pilot_qualification_output_sink.append(qualification_result)
-                pilot_qualification_emitted = True
-                if pilot_authorization_assessment_sink is not None:
-                    from lawvm.finland.pilot_authorization_assessment import (
-                        assess_fi_pilot_dry_run_eligibility,
+                    draft_qualification_output_sink.append(qualification_result)
+                draft_qualification_emitted = True
+                if draft_authorization_assessment_sink is not None:
+                    from lawvm.finland.fi_dry_run_admission_assessment import (
+                        assess_fi_draft_dry_run_eligibility,
                     )
 
-                    assessment_result = assess_fi_pilot_dry_run_eligibility(
+                    assessment_result = assess_fi_draft_dry_run_eligibility(
                         qualification_result,
-                        process_call.pilot_promotion_assessment_policy,
+                        process_call.draft_promotion_assessment_policy,
                     )
-                    pilot_authorization_assessment_result = assessment_result
-                    pilot_authorization_assessment_sink.append(
+                    draft_authorization_assessment_result = assessment_result
+                    draft_authorization_assessment_sink.append(
                         assessment_result
                     )
                     if (
-                        pilot_authorization_assessment_output_sink is not None
-                        and pilot_authorization_assessment_output_sink
-                        is not pilot_authorization_assessment_sink
+                        draft_authorization_assessment_output_sink is not None
+                        and draft_authorization_assessment_output_sink
+                        is not draft_authorization_assessment_sink
                     ):
-                        pilot_authorization_assessment_output_sink.append(
+                        draft_authorization_assessment_output_sink.append(
                             assessment_result
                         )
-                    pilot_authorization_assessment_emitted = True
+                    draft_authorization_assessment_emitted = True
 
         _run_process_stage(
             "fi.process.compile_signals",
@@ -2436,36 +2436,36 @@ def process_muutoslaki_resolved(
         migration_event_start = len(migration_events_out or ())
         migration_ledger_apply_start = len(migration_ledger)
         before_apply_ir = state.ir
-        pilot_section_apply_observations: (
-            "list[FiPilotSectionApplyObservation] | None"
+        draft_section_apply_observations: (
+            "list[FiSectionApplyObservation] | None"
         ) = None
-        pilot_section_attempt_recorder = None
-        pilot_prewrite_commit_results = (
+        draft_section_attempt_recorder = None
+        draft_prewrite_commit_results = (
             []
             if (
-                pilot_main_fold_publications_out is not None
-                and pilot_sink_requested
+                draft_main_fold_publications_out is not None
+                and draft_sink_requested
             )
             else None
         )
-        pilot_main_fold_publications: (
-            "list[FiPilotMainFoldPublicationResult] | None"
+        draft_main_fold_publications: (
+            "list[FiMainFoldPublicationResult] | None"
         ) = (
             []
-            if pilot_prewrite_commit_results is not None
+            if draft_prewrite_commit_results is not None
             else None
         )
         if (
-            pilot_candidate_apply_join_sink is not None
-            and pilot_sink_requested
+            draft_candidate_apply_join_sink is not None
+            and draft_sink_requested
         ):
-            from lawvm.finland.pilot_apply_capture import (
-                FiPilotSectionApplyRecorder,
+            from lawvm.finland.fi_section_apply_capture import (
+                FiSectionApplyRecorder,
             )
 
-            pilot_section_apply_observations = []
-            pilot_section_attempt_recorder = FiPilotSectionApplyRecorder(
-                pilot_section_apply_observations
+            draft_section_apply_observations = []
+            draft_section_attempt_recorder = FiSectionApplyRecorder(
+                draft_section_apply_observations
             )
         apply_temporal_events = tuple(process_call.prior_temporal_events) + tuple(
             amendment_temporal_events
@@ -2554,25 +2554,25 @@ def process_muutoslaki_resolved(
                 replay_history_ops=lo_ops_out,
                 temporal_events=apply_temporal_events,
                 temporal_target_statute=process_call.parent_id,
-                pilot_prewrite_required=(
-                    pilot_prewrite_commit_results is not None
+                draft_prewrite_required=(
+                    draft_prewrite_commit_results is not None
                 ),
-                pilot_candidate_population_qualification=(
-                    pilot_qualification_result
+                draft_candidate_population_qualification=(
+                    draft_qualification_result
                 ),
-                pilot_authorization_assessment=(
-                    pilot_authorization_assessment_result
+                draft_authorization_assessment=(
+                    draft_authorization_assessment_result
                 ),
-                pilot_promotion_assessment_policy=(
-                    process_call.pilot_promotion_assessment_policy
+                draft_promotion_assessment_policy=(
+                    process_call.draft_promotion_assessment_policy
                 ),
-                pilot_transition_context=pilot_transition_context,
-                pilot_transition_selection=pilot_transition_selection,
-                pilot_local_namespace_owner=(
-                    process_call.pilot_local_namespace_owner
+                draft_transition_context=draft_transition_context,
+                draft_transition_selection=draft_transition_selection,
+                draft_local_namespace_owner=(
+                    process_call.draft_local_namespace_owner
                 ),
                 ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
-                fi_s2_member_account=fi_s2_member_account_for_apply,
+                fi_member_slot_account=fi_member_slot_account_for_apply,
                 target_version_recovery_bindings=target_version_recovery_bindings,
                 expression_source_gap=process_call.expression_source_gap,
             ),
@@ -2598,12 +2598,12 @@ def process_muutoslaki_resolved(
                 # cross-check covering-state transitions against them.
                 write_audits_out=apply_write_audits,
                 write_receipts_out=apply_write_receipts,
-                section_attempt_recorder=pilot_section_attempt_recorder,
-                pilot_prewrite_commit_results_out=(
-                    pilot_prewrite_commit_results
+                section_attempt_recorder=draft_section_attempt_recorder,
+                draft_prewrite_commit_results_out=(
+                    draft_prewrite_commit_results
                 ),
-                pilot_main_fold_publications_out=(
-                    pilot_main_fold_publications
+                draft_main_fold_publications_out=(
+                    draft_main_fold_publications
                 ),
                 promotion_apply_occurrences_out=(
                     promotion_apply_occurrences_out
@@ -2619,68 +2619,68 @@ def process_muutoslaki_resolved(
                 fi_creation_observations_out=fi_creation_observations_out,
             ),
             )
-        if pilot_main_fold_publications is not None:
-            if len(pilot_main_fold_publications) > 1:
+        if draft_main_fold_publications is not None:
+            if len(draft_main_fold_publications) > 1:
                 raise RuntimeError(
-                    "FI_PILOT_MAIN_FOLD_PUBLICATION_CARDINALITY: executor "
+                    "FI_DRAFT_MAIN_FOLD_PUBLICATION_CARDINALITY: executor "
                     "emitted more than one publication receipt"
                 )
-        if pilot_prewrite_commit_results is not None:
-            from lawvm.finland.pilot_execution_admission import (
-                FiPilotLocalAdmissionRejected,
-                FiPilotLocalCommitRejected,
-                FiPilotLocalNamespaceHeadSwapReceipt,
+        if draft_prewrite_commit_results is not None:
+            from lawvm.finland.fi_local_execution_admission import (
+                FiLocalAdmissionRejected,
+                FiLocalCommitRejected,
+                FiLocalNamespaceHeadSwapReceipt,
             )
 
-            if len(pilot_prewrite_commit_results) != 1:
+            if len(draft_prewrite_commit_results) != 1:
                 raise RuntimeError(
-                    "FI_PILOT_PREWRITE_TERMINAL_CARDINALITY: required "
+                    "FI_DRAFT_PREWRITE_TERMINAL_CARDINALITY: required "
                     "pre-write admission emitted anything other than one terminal"
                 )
-            prewrite_terminal = pilot_prewrite_commit_results[0]
-            if type(prewrite_terminal) is FiPilotLocalNamespaceHeadSwapReceipt:
+            prewrite_terminal = draft_prewrite_commit_results[0]
+            if type(prewrite_terminal) is FiLocalNamespaceHeadSwapReceipt:
                 verification = prewrite_terminal.admitted_attempt.verification
-                if pilot_candidate_apply_join_sink is not None:
-                    pilot_candidate_apply_join_sink.append(
+                if draft_candidate_apply_join_sink is not None:
+                    draft_candidate_apply_join_sink.append(
                         verification.agreement.upstream_join
                     )
-                append_pilot_repeated_shadow(verification)
-                append_pilot_admission_terminal(
+                append_draft_repeated_shadow(verification)
+                append_draft_admission_terminal(
                     prewrite_terminal.admitted_attempt
                 )
-                append_pilot_local_commit_terminal(prewrite_terminal)
-            elif type(prewrite_terminal) is FiPilotLocalCommitRejected:
-                append_pilot_admission_terminal(
+                append_draft_local_commit_terminal(prewrite_terminal)
+            elif type(prewrite_terminal) is FiLocalCommitRejected:
+                append_draft_admission_terminal(
                     prewrite_terminal.admitted_attempt
                 )
-                append_pilot_local_commit_terminal(prewrite_terminal)
-                if not pilot_main_fold_publications:
-                    append_pilot_main_fold_publication_terminal(prewrite_terminal)
+                append_draft_local_commit_terminal(prewrite_terminal)
+                if not draft_main_fold_publications:
+                    append_draft_main_fold_publication_terminal(prewrite_terminal)
             else:
-                assert type(prewrite_terminal) is FiPilotLocalAdmissionRejected
-                append_pilot_admission_terminal(prewrite_terminal)
-                append_pilot_local_commit_terminal(prewrite_terminal)
-                if not pilot_main_fold_publications:
-                    append_pilot_main_fold_publication_terminal(prewrite_terminal)
+                assert type(prewrite_terminal) is FiLocalAdmissionRejected
+                append_draft_admission_terminal(prewrite_terminal)
+                append_draft_local_commit_terminal(prewrite_terminal)
+                if not draft_main_fold_publications:
+                    append_draft_main_fold_publication_terminal(prewrite_terminal)
         if (
-            pilot_section_apply_observations is not None
-            and len(pilot_section_apply_observations) == 1
+            draft_section_apply_observations is not None
+            and len(draft_section_apply_observations) == 1
         ):
-            from lawvm.finland.pilot_apply_capture import (
-                FiPilotSectionApplyCaptureRejected,
-                FiPilotSectionApplyCaptureRejectionCode,
-                FiPilotSectionApplyExecutionInput,
+            from lawvm.finland.fi_section_apply_capture import (
+                FiSectionApplyCaptureRejected,
+                FiSectionApplyCaptureRejectionCode,
+                FiSectionApplyExecutionInput,
             )
 
-            observed_apply = pilot_section_apply_observations[0]
+            observed_apply = draft_section_apply_observations[0]
             if (
-                type(observed_apply) is FiPilotSectionApplyExecutionInput
+                type(observed_apply) is FiSectionApplyExecutionInput
                 and observed_apply.apply_result is None
             ):
-                pilot_section_apply_observations[0] = (
-                    FiPilotSectionApplyCaptureRejected(
+                draft_section_apply_observations[0] = (
+                    FiSectionApplyCaptureRejected(
                         code=(
-                            FiPilotSectionApplyCaptureRejectionCode.TERMINAL_RESULT_REJECTED
+                            FiSectionApplyCaptureRejectionCode.TERMINAL_RESULT_REJECTED
                         ),
                         diagnostic=(
                             "canonical section apply returned without one "
@@ -2689,44 +2689,44 @@ def process_muutoslaki_resolved(
                     )
                 )
         if (
-            pilot_candidate_apply_join_sink
-            is pilot_qualification_output_sink
-            or pilot_candidate_apply_join_sink
-            is pilot_authorization_assessment_output_sink
+            draft_candidate_apply_join_sink
+            is draft_qualification_output_sink
+            or draft_candidate_apply_join_sink
+            is draft_authorization_assessment_output_sink
         ):
-            pilot_candidate_apply_join_sink_start = len(
-                pilot_candidate_apply_join_sink or ()
+            draft_candidate_apply_join_sink_start = len(
+                draft_candidate_apply_join_sink or ()
             )
         if (
-            pilot_candidate_apply_join_sink is not None
-            and pilot_sink_requested
-            and len(pilot_candidate_apply_join_sink)
-            == pilot_candidate_apply_join_sink_start
+            draft_candidate_apply_join_sink is not None
+            and draft_sink_requested
+            and len(draft_candidate_apply_join_sink)
+            == draft_candidate_apply_join_sink_start
         ):
-            from lawvm.finland.pilot_apply_capture import (
-                FiPilotSectionApplyCaptureRejected,
-                FiPilotSectionApplyCaptureRejectionCode,
-                FiPilotSectionApplyExecutionInput,
+            from lawvm.finland.fi_section_apply_capture import (
+                FiSectionApplyCaptureRejected,
+                FiSectionApplyCaptureRejectionCode,
+                FiSectionApplyExecutionInput,
             )
-            from lawvm.finland.pilot_candidate_apply_join import (
-                build_fi_pilot_candidate_apply_join,
+            from lawvm.finland.fi_candidate_apply_join import (
+                build_fi_draft_candidate_apply_join,
             )
-            from lawvm.finland.pilot_candidate_account import (
-                FiPilotCandidateAccount,
+            from lawvm.finland.fi_candidate_account import (
+                FiCandidateAccount,
             )
-            from lawvm.finland.pilot_candidate_population_qualification import (
-                FiPilotCandidatePopulationQualification,
+            from lawvm.finland.fi_candidate_qualification import (
+                FiCandidatePopulationQualification,
             )
 
-            observations = pilot_section_apply_observations or []
-            qualifications = (pilot_qualification_sink or [])[
-                pilot_qualification_sink_start:
+            observations = draft_section_apply_observations or []
+            qualifications = (draft_qualification_sink or [])[
+                draft_qualification_sink_start:
             ]
             if len(observations) != 1:
-                pilot_candidate_apply_join_sink.append(
-                    FiPilotSectionApplyCaptureRejected(
+                draft_candidate_apply_join_sink.append(
+                    FiSectionApplyCaptureRejected(
                         code=(
-                            FiPilotSectionApplyCaptureRejectionCode.CAPTURE_CARDINALITY_REJECTED
+                            FiSectionApplyCaptureRejectionCode.CAPTURE_CARDINALITY_REJECTED
                         ),
                         diagnostic=(
                             "exact FI pilot requires one canonical section "
@@ -2734,13 +2734,13 @@ def process_muutoslaki_resolved(
                         ),
                     )
                 )
-            elif type(observations[0]) is FiPilotSectionApplyCaptureRejected:
-                pilot_candidate_apply_join_sink.append(observations[0])
-            elif type(pilot_candidate_result) is not FiPilotCandidateAccount:
-                pilot_candidate_apply_join_sink.append(
-                    FiPilotSectionApplyCaptureRejected(
+            elif type(observations[0]) is FiSectionApplyCaptureRejected:
+                draft_candidate_apply_join_sink.append(observations[0])
+            elif type(draft_candidate_result) is not FiCandidateAccount:
+                draft_candidate_apply_join_sink.append(
+                    FiSectionApplyCaptureRejected(
                         code=(
-                            FiPilotSectionApplyCaptureRejectionCode.CANDIDATE_JOIN_REJECTED
+                            FiSectionApplyCaptureRejectionCode.CANDIDATE_JOIN_REJECTED
                         ),
                         diagnostic=(
                             "candidate account or canonical section capture "
@@ -2751,12 +2751,12 @@ def process_muutoslaki_resolved(
             elif (
                 len(qualifications) != 1
                 or type(qualifications[0])
-                is not FiPilotCandidatePopulationQualification
+                is not FiCandidatePopulationQualification
             ):
-                pilot_candidate_apply_join_sink.append(
-                    FiPilotSectionApplyCaptureRejected(
+                draft_candidate_apply_join_sink.append(
+                    FiSectionApplyCaptureRejected(
                         code=(
-                            FiPilotSectionApplyCaptureRejectionCode.CANDIDATE_JOIN_REJECTED
+                            FiSectionApplyCaptureRejectionCode.CANDIDATE_JOIN_REJECTED
                         ),
                         diagnostic=(
                             "candidate/apply join requires exactly one fresh "
@@ -2765,66 +2765,66 @@ def process_muutoslaki_resolved(
                     )
                 )
             else:
-                assert type(observations[0]) is FiPilotSectionApplyExecutionInput
-                pilot_candidate_apply_join_sink.append(
-                    build_fi_pilot_candidate_apply_join(
+                assert type(observations[0]) is FiSectionApplyExecutionInput
+                draft_candidate_apply_join_sink.append(
+                    build_fi_draft_candidate_apply_join(
                         qualifications[0],
                         observations[0].capture,
                     )
                 )
         if (
-            pilot_repeated_shadows_out is not None
+            draft_repeated_shadows_out is not None
             and (
-                pilot_repeated_shadows_out
-                is pilot_qualification_output_sink
-                or pilot_repeated_shadows_out
-                is pilot_candidate_apply_joins_out
-                or pilot_repeated_shadows_out
-                is pilot_authorization_assessment_output_sink
+                draft_repeated_shadows_out
+                is draft_qualification_output_sink
+                or draft_repeated_shadows_out
+                is draft_candidate_apply_joins_out
+                or draft_repeated_shadows_out
+                is draft_authorization_assessment_output_sink
             )
         ):
-            pilot_repeated_shadow_sink_start = len(
-                pilot_repeated_shadows_out or ()
+            draft_repeated_shadow_sink_start = len(
+                draft_repeated_shadows_out or ()
             )
         if (
-            pilot_repeated_shadows_out is not None
-            and pilot_sink_requested
-            and len(pilot_repeated_shadows_out)
-            == pilot_repeated_shadow_sink_start
+            draft_repeated_shadows_out is not None
+            and draft_sink_requested
+            and len(draft_repeated_shadows_out)
+            == draft_repeated_shadow_sink_start
         ):
-            from lawvm.finland.pilot_apply_capture import (
-                FiPilotSectionApplyExecutionInput,
+            from lawvm.finland.fi_section_apply_capture import (
+                FiSectionApplyExecutionInput,
             )
-            from lawvm.finland.pilot_candidate_apply_join import (
-                FiPilotCandidateApplyJoin,
+            from lawvm.finland.fi_candidate_apply_join import (
+                FiCandidateApplyJoin,
             )
             from lawvm.core.promotion_chain_carriers.evidence import (
                 AuthorizationAssessment,
             )
-            from lawvm.finland.pilot_repeated_shadow import (
-                FiPilotRepeatedShadowRejected,
-                FiPilotRepeatedShadowRejectionCode,
-                verify_fi_pilot_dry_run_transition,
+            from lawvm.finland.fi_dry_run_shadow import (
+                FiRepeatedShadowRejected,
+                FiRepeatedShadowRejectionCode,
+                verify_fi_draft_dry_run_transition,
             )
 
-            observations = pilot_section_apply_observations or []
-            joined = (pilot_candidate_apply_join_sink or [])[
-                pilot_candidate_apply_join_sink_start:
+            observations = draft_section_apply_observations or []
+            joined = (draft_candidate_apply_join_sink or [])[
+                draft_candidate_apply_join_sink_start:
             ]
-            assessments = (pilot_authorization_assessment_sink or [])[
-                pilot_authorization_assessment_sink_start:
+            assessments = (draft_authorization_assessment_sink or [])[
+                draft_authorization_assessment_sink_start:
             ]
             if (
                 len(observations) != 1
-                or type(observations[0]) is not FiPilotSectionApplyExecutionInput
+                or type(observations[0]) is not FiSectionApplyExecutionInput
                 or len(joined) != 1
-                or type(joined[0]) is not FiPilotCandidateApplyJoin
+                or type(joined[0]) is not FiCandidateApplyJoin
                 or len(assessments) != 1
                 or type(assessments[0]) is not AuthorizationAssessment
             ):
-                append_pilot_repeated_shadow(
-                    FiPilotRepeatedShadowRejected(
-                        code=FiPilotRepeatedShadowRejectionCode.INPUT_MISMATCH,
+                append_draft_repeated_shadow(
+                    FiRepeatedShadowRejected(
+                        code=FiRepeatedShadowRejectionCode.INPUT_MISMATCH,
                         diagnostic=(
                             "exact FI pilot dry-run verifier requires one live "
                             "execution input, one candidate/apply join, and one "
@@ -2836,89 +2836,89 @@ def process_muutoslaki_resolved(
                     )
                 )
             else:
-                append_pilot_repeated_shadow(
-                    verify_fi_pilot_dry_run_transition(
+                append_draft_repeated_shadow(
+                    verify_fi_draft_dry_run_transition(
                         observed_input=observations[0],
                         join=joined[0],
                         authorization_assessment=assessments[0],
                         assessment_policy=(
-                            process_call.pilot_promotion_assessment_policy
+                            process_call.draft_promotion_assessment_policy
                         ),
                         context=ctx,
                         amendment_id=amendment_id,
                         replay_mode=replay_mode,
                         strict_profile=strict_profile,
-                        transition_context=pilot_transition_context,
-                        selection=pilot_transition_selection,
+                        transition_context=draft_transition_context,
+                        selection=draft_transition_selection,
                     )
                 )
         if (
             (
-                pilot_admitted_attempts_out is not None
-                or pilot_local_transition_commits_out is not None
+                draft_admitted_attempts_out is not None
+                or draft_local_transition_commits_out is not None
             )
-            and pilot_sink_requested
-            and not pilot_admission_terminal_emitted
-            and not pilot_local_commit_terminal_emitted
+            and draft_sink_requested
+            and not draft_admission_terminal_emitted
+            and not draft_local_commit_terminal_emitted
         ):
-            from lawvm.finland.pilot_execution_admission import (
-                FiPilotLocalAdmissionRejected,
-                FiPilotLocalAdmissionRejectionCode,
-                FiPilotLocalCommitRejected,
-                FiPilotLocalNamespaceHeadSwapReceipt,
+            from lawvm.finland.fi_local_execution_admission import (
+                FiLocalAdmissionRejected,
+                FiLocalAdmissionRejectionCode,
+                FiLocalCommitRejected,
+                FiLocalNamespaceHeadSwapReceipt,
                 try_admit_and_commit_fi_pilot_transition,
                 try_admit_fi_pilot_transition,
             )
-            from lawvm.finland.pilot_repeated_shadow import (
-                FiPilotDryRunTransitionVerified,
+            from lawvm.finland.fi_dry_run_shadow import (
+                FiDryRunTransitionVerified,
             )
 
-            verification_rows = (pilot_repeated_shadows_out or [])[
-                pilot_repeated_shadow_sink_start:
+            verification_rows = (draft_repeated_shadows_out or [])[
+                draft_repeated_shadow_sink_start:
             ]
             if (
                 len(verification_rows) != 1
                 or type(verification_rows[0])
-                is not FiPilotDryRunTransitionVerified
+                is not FiDryRunTransitionVerified
             ):
-                rejection = FiPilotLocalAdmissionRejected(
+                rejection = FiLocalAdmissionRejected(
                     code=(
-                        FiPilotLocalAdmissionRejectionCode.UPSTREAM_VERIFICATION_REJECTED
+                        FiLocalAdmissionRejectionCode.UPSTREAM_VERIFICATION_REJECTED
                     ),
                     diagnostic=(
                         "exact-head admission or isolated commit requires one "
                         "fresh verified FI dry-run transition"
                     ),
                 )
-                if pilot_admitted_attempts_out is not None:
-                    append_pilot_admission_terminal(rejection)
-                if pilot_local_transition_commits_out is not None:
-                    append_pilot_local_commit_terminal(rejection)
-            elif pilot_local_transition_commits_out is not None:
+                if draft_admitted_attempts_out is not None:
+                    append_draft_admission_terminal(rejection)
+                if draft_local_transition_commits_out is not None:
+                    append_draft_local_commit_terminal(rejection)
+            elif draft_local_transition_commits_out is not None:
                 committed = try_admit_and_commit_fi_pilot_transition(
-                    owner=process_call.pilot_local_namespace_owner,
+                    owner=process_call.draft_local_namespace_owner,
                     verification=verification_rows[0],
                     context=ctx,
                     strict_profile=strict_profile,
                 )
-                append_pilot_local_commit_terminal(committed)
-                if pilot_admitted_attempts_out is not None:
-                    if type(committed) is FiPilotLocalNamespaceHeadSwapReceipt:
-                        append_pilot_admission_terminal(
+                append_draft_local_commit_terminal(committed)
+                if draft_admitted_attempts_out is not None:
+                    if type(committed) is FiLocalNamespaceHeadSwapReceipt:
+                        append_draft_admission_terminal(
                             committed.admitted_attempt
                         )
-                    elif type(committed) is FiPilotLocalCommitRejected:
-                        append_pilot_admission_terminal(
+                    elif type(committed) is FiLocalCommitRejected:
+                        append_draft_admission_terminal(
                             committed.admitted_attempt
                         )
                     else:
-                        assert type(committed) is FiPilotLocalAdmissionRejected
-                        append_pilot_admission_terminal(committed)
+                        assert type(committed) is FiLocalAdmissionRejected
+                        append_draft_admission_terminal(committed)
             else:
-                assert pilot_admitted_attempts_out is not None
-                append_pilot_admission_terminal(
+                assert draft_admitted_attempts_out is not None
+                append_draft_admission_terminal(
                     try_admit_fi_pilot_transition(
-                        owner=process_call.pilot_local_namespace_owner,
+                        owner=process_call.draft_local_namespace_owner,
                         verification=verification_rows[0],
                         context=ctx,
                         strict_profile=strict_profile,
@@ -3153,24 +3153,24 @@ def process_muutoslaki_resolved(
             amendment_id=amendment_id,
         )
         if (
-            pilot_main_fold_publications is not None
-            and len(pilot_main_fold_publications) == 1
-            and pilot_main_fold_publications_out is not None
+            draft_main_fold_publications is not None
+            and len(draft_main_fold_publications) == 1
+            and draft_main_fold_publications_out is not None
         ):
-            from lawvm.finland.pilot_execution_admission import (
-                FiPilotLocalAdmissionRejected,
-                FiPilotLocalCommitRejected,
-                FiPilotLocalAdmissionRejectionCode,
-                FiPilotMainFoldPublicationReceipt,
+            from lawvm.finland.fi_local_execution_admission import (
+                FiLocalAdmissionRejected,
+                FiLocalCommitRejected,
+                FiLocalAdmissionRejectionCode,
+                FiMainFoldPublicationReceipt,
             )
 
-            publication = pilot_main_fold_publications[0]
+            publication = draft_main_fold_publications[0]
             if type(publication) in {
-                FiPilotLocalAdmissionRejected,
-                FiPilotLocalCommitRejected,
+                FiLocalAdmissionRejected,
+                FiLocalCommitRejected,
             }:
-                append_pilot_main_fold_publication_terminal(publication)
-            elif type(publication) is FiPilotMainFoldPublicationReceipt:
+                append_draft_main_fold_publication_terminal(publication)
+            elif type(publication) is FiMainFoldPublicationReceipt:
                 returned_snapshot = ImmutableIRStateSnapshot(
                     exclusively_owned_root=final_state.ir
                 )
@@ -3180,16 +3180,16 @@ def process_muutoslaki_resolved(
                     and final_state.revision
                     == publication.executor_after_revision
                 ):
-                    append_pilot_main_fold_publication_terminal(publication)
+                    append_draft_main_fold_publication_terminal(publication)
                 else:
                     # A sealed publication that no longer matches the returned
                     # fold is not a publication.  Preserve the terminal as a
                     # typed refusal instead of silently dropping the requested
                     # publication sink item (AGENTS.md §1.8).
-                    append_pilot_main_fold_publication_terminal(
-                        FiPilotLocalAdmissionRejected(
+                    append_draft_main_fold_publication_terminal(
+                        FiLocalAdmissionRejected(
                             code=(
-                                FiPilotLocalAdmissionRejectionCode
+                                FiLocalAdmissionRejectionCode
                                 .EXPECTED_ACTUAL_MISMATCH
                             ),
                             diagnostic=(
@@ -3203,7 +3203,7 @@ def process_muutoslaki_resolved(
                     )
             else:
                 raise TypeError(
-                    "FI_PILOT_PUBLICATION_RESULT_UNKNOWN: production "
+                    "FI_DRAFT_PUBLICATION_RESULT_UNKNOWN: production "
                     "publication returned an unregistered terminal type"
                 )
         projected_ir = strip_fi_projection_markers(final_state.ir).node
@@ -3232,7 +3232,7 @@ def process_muutoslaki_resolved(
                 ),
             )
         )
-        append_pilot_execution_terminal_if_unowned(
+        append_draft_execution_terminal_if_unowned(
             "pilot process completed without producing the requested execution terminal"
         )
         return _finish_process_amendment(
@@ -3250,19 +3250,19 @@ def process_muutoslaki_resolved(
                 f"process ended on a missing typed source key before the dossier terminal: {exc}",
                 (amendment_id,),
             )
-        from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+        from lawvm.finland.fi_substitutions_occurrence import FI_DRAFT_AMENDING_WORK_ID
 
         if (
-            pilot_candidate_accounts_out is not None
-            and len(pilot_candidate_accounts_out) == pilot_candidate_sink_start
+            draft_candidate_accounts_out is not None
+            and len(draft_candidate_accounts_out) == draft_candidate_sink_start
         ):
-            from lawvm.finland.pilot_candidate_account import (
-                FiPilotCandidateAccountRejection,
+            from lawvm.finland.fi_candidate_account import (
+                FiCandidateAccountRejection,
             )
 
-            if amendment_id == FI_PILOT_AMENDING_WORK_ID:
-                pilot_candidate_accounts_out.append(
-                    FiPilotCandidateAccountRejection(
+            if amendment_id == FI_DRAFT_AMENDING_WORK_ID:
+                draft_candidate_accounts_out.append(
+                    FiCandidateAccountRejection(
                         code="fi_pilot_candidate_key_error",
                         source_root="source_unavailable",
                         message=(
@@ -3270,18 +3270,18 @@ def process_muutoslaki_resolved(
                         ),
                     )
                 )
-        if amendment_id == FI_PILOT_AMENDING_WORK_ID:
-            from lawvm.finland.pilot_closed_label_account import (
-                FiPilotClosedLabelAccountRejection,
+        if amendment_id == FI_DRAFT_AMENDING_WORK_ID:
+            from lawvm.finland.fi_closed_label_account import (
+                FiClosedLabelAccountRejection,
             )
 
             if (
-                pilot_closed_label_accounts_out is not None
-                and len(pilot_closed_label_accounts_out)
-                == pilot_closed_label_sink_start
+                draft_closed_label_accounts_out is not None
+                and len(draft_closed_label_accounts_out)
+                == draft_closed_label_sink_start
             ):
-                pilot_closed_label_accounts_out.append(
-                    FiPilotClosedLabelAccountRejection(
+                draft_closed_label_accounts_out.append(
+                    FiClosedLabelAccountRejection(
                         code="fi_pilot_closed_label_key_error",
                         message=(
                             "pilot process ended on a missing source key before "
@@ -3291,12 +3291,12 @@ def process_muutoslaki_resolved(
                     )
                 )
             if (
-                pilot_label_attestation_verifications_out is not None
-                and len(pilot_label_attestation_verifications_out)
-                == pilot_label_verification_sink_start
+                draft_label_attestation_verifications_out is not None
+                and len(draft_label_attestation_verifications_out)
+                == draft_label_verification_sink_start
             ):
-                pilot_label_attestation_verifications_out.append(
-                    FiPilotClosedLabelAccountRejection(
+                draft_label_attestation_verifications_out.append(
+                    FiClosedLabelAccountRejection(
                         code="fi_pilot_label_attestation_key_error",
                         message=(
                             "pilot process ended on a missing source key before "
@@ -3305,7 +3305,7 @@ def process_muutoslaki_resolved(
                         source_snippet="",
                     )
                 )
-            append_pilot_qualification_rejection(
+            append_draft_qualification_rejection(
                 "fi_pilot_candidate_population_qualification_key_error",
                 (
                     "pilot process ended on a missing source key before "
@@ -3313,14 +3313,14 @@ def process_muutoslaki_resolved(
                 ),
             )
             if (
-                pilot_authorization_assessment_sink is not None
-                and not pilot_authorization_assessment_emitted
+                draft_authorization_assessment_sink is not None
+                and not draft_authorization_assessment_emitted
             ):
-                from lawvm.finland.pilot_authorization_assessment import (
-                    FiPilotAuthorizationAssessmentRejected,
+                from lawvm.finland.fi_dry_run_admission_assessment import (
+                    FiAuthorizationAssessmentRejected,
                 )
 
-                assessment_rejection = FiPilotAuthorizationAssessmentRejected(
+                assessment_rejection = FiAuthorizationAssessmentRejected(
                     rejection_code=(
                         "fi_pilot_authorization_assessment_key_error"
                     ),
@@ -3329,20 +3329,20 @@ def process_muutoslaki_resolved(
                         "authorization assessment"
                     ),
                 )
-                pilot_authorization_assessment_sink.append(
+                draft_authorization_assessment_sink.append(
                     assessment_rejection
                 )
                 if (
-                    pilot_authorization_assessment_output_sink is not None
-                    and pilot_authorization_assessment_output_sink
-                    is not pilot_authorization_assessment_sink
+                    draft_authorization_assessment_output_sink is not None
+                    and draft_authorization_assessment_output_sink
+                    is not draft_authorization_assessment_sink
                 ):
-                    pilot_authorization_assessment_output_sink.append(
+                    draft_authorization_assessment_output_sink.append(
                         assessment_rejection
                     )
-                pilot_authorization_assessment_emitted = True
+                draft_authorization_assessment_emitted = True
         _replay_print(f"  [{amendment_id}] SKIPPED — not found in zip")
-        append_pilot_execution_terminal_if_unowned(
+        append_draft_execution_terminal_if_unowned(
             "pilot process ended on a missing source key before execution verification"
         )
         return _finish_process_amendment(

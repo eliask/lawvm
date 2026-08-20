@@ -777,8 +777,7 @@ def attribute_statute(work_id: str, *, archive: Any = None) -> StatuteAttributio
 
 
 # ---------------------------------------------------------------------------
-# The REAL #183 touch-relation corpus — NEW ZEALAND (task #205, the RICHEST anchor
-# surface). Each is a real legislation.govt.nz act with a genuine dated-snapshot
+# The REAL #183 touch-relation corpus — NEW ZEALAND . Each is a real legislation.govt.nz act with a genuine dated-snapshot
 # amendment chain that replays 0-BILLABLE (no replay_bug/unknown) — the honest
 # steady state, mirroring FI/EE/UK. NZ acts whose chain replay surfaces a GENUINE
 # op-local wrong-op (an oracle-present produced unit the on-or-after oracle

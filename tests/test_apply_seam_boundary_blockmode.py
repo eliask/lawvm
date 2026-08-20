@@ -1,5 +1,5 @@
 """B-enforcement: LS-01 mutation-boundary block-mode promotion — the
-measure-then-flip safety gate for the tree frontends (task #102).
+measure-then-flip safety gate for the tree frontends .
 
 The universal apply seam (``core/apply_seam.apply_op``) is the always-on LS-01
 mutation-boundary OBSERVER for every ``boundary_mode="off"`` tree profile (inc 2):
@@ -193,7 +193,7 @@ def test_ee_representative_op_set_is_boundary_clean() -> None:
 
 def test_uk_representative_op_set_is_boundary_clean_after_recovery_declaration() -> None:
     """UK's representative op set is boundary-clean once the recovery retarget is
-    declared (task #108-UK closed the instrumentation gap).
+    declared .
 
     A REPLACE on a missing leaf (section "999") is RECOVERED as an INSERT at the
     body root. Previously UK's ``_uk_materialize_one`` did NOT thread that

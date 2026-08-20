@@ -232,7 +232,7 @@ def test_potential_operation_map_defaults_are_frozen_dicts() -> None:
 
 
 def test_potential_operation_maps_survive_caller_dict_mutation_after_construct() -> None:
-    """Potential-operation maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    """Potential-operation maps must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     source_anchor: dict[str, object] = {
         "span": "1:2",
         "nested": {"locator": "a"},

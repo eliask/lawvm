@@ -1,4 +1,4 @@
-"""UK presence-dimension comparison reconciliations (task #211).
+"""UK presence-dimension comparison reconciliations .
 
 Two comparison-only, monotone reconciliations on the UK compare-eId surface:
 

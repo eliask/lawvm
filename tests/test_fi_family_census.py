@@ -1,7 +1,7 @@
 """Unit tests for the family-agnostic differential-census engine.
 
 Exercises the generalized 4-bucket machinery (match/superset/miss/decline,
-partition, miss-shape ranking, totality counting) extracted from the Pilot-A
+partition, miss-shape ranking, totality counting) extracted from the citation-sentence
 citation census, on synthetic in-memory plug-points — no corpus.
 """
 from collections.abc import Iterable

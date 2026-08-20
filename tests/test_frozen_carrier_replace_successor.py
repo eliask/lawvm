@@ -1,6 +1,6 @@
 """Falsifiers for frozen-carrier replace vs named-successor semantics (PY-124).
 
-Evidence for TASK-100 / packet1 #1. Does not authorize replay.
+Evidence for . Does not authorize replay.
 """
 
 from dataclasses import dataclass, replace

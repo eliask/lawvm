@@ -1,4 +1,4 @@
-"""Unit falsifiers for ProofObligationCoverage map freezing (LP-1)."""
+"""Unit falsifiers for ProofObligationCoverage map freezing (deep-ownership)."""
 
 from typing import Any, cast
 

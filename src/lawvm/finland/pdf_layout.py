@@ -88,7 +88,7 @@ def _extract_footnote_marker(text: str) -> str:
     return ""
 
 
-# --- Regime-B "mojibake" cipher decoder (task #147) ----------------------
+# --- Regime-B "mojibake" cipher decoder  ----------------------
 #
 # The 2020s säädöskokoelma budget / lisätalousarvio PDFs (e.g. 2025/358,
 # 2026/154) embed subset TrueType fonts with *no ToUnicode CMap*. pdfplumber

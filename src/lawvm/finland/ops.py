@@ -1957,14 +1957,12 @@ class AmendmentOp:
     def target_cols(self) -> AmendmentOpV1Record:
         """The 8 legacy ``target_*`` columns projected from the stored selector.
 
-        W6 Phase C: the loosely-typed ``target_*`` columns are no longer stored —
-        the typed :attr:`target_selector` is the sole stored representation. This
-        accessor re-projects it back to the legacy 8-tuple via
+        The loosely-typed ``target_*`` columns are no longer stored — the typed
+        :attr:`target_selector` is the sole stored representation. This accessor
+        re-projects it back to the legacy 8-tuple via
         :meth:`TargetSelectorCodecV1.to_legacy`. The codec is lossless
-        (TARGET-03) and the corpus parity probe
-        (``scripts/w6_target_column_accessor_parity.py``) confirmed this
-        reproduces every former stored column byte-exactly on all compiled ops
-        across the full pinned corpus. Read sites use ``_amendment_target_view(op.target_selector).target_<col>``.
+        (TARGET-03). Read sites use
+        ``_amendment_target_view(op.target_selector).target_<col>``.
 
         Returns an :class:`AmendmentOpV1Record` (frozen): ``target_unit_kind``,
         ``target_section``, ``target_chapter``, ``target_part``,

@@ -1,4 +1,4 @@
-"""B-enforcement increment 2 (task #97): the seam as the SINGLE always-on
+"""B-enforcement increment 2 : the seam as the SINGLE always-on
 mutation-boundary (LS-01) producer.
 
 Increment 1 (``tests/test_apply_seam_authorization_gate.py``) added the universal

@@ -1,4 +1,4 @@
-"""Unit tests for the LP-1 deep-ownership AST inventory."""
+"""Unit tests for the deep-ownership deep-ownership AST inventory."""
 
 from pathlib import Path
 

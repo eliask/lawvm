@@ -324,8 +324,8 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossier,
     )
-    from lawvm.finland.fi_s2_member_account import (
-        FiS2MemberSlotScopeAccount,
+    from lawvm.finland.fi_member_slot_scope_account import (
+        FiMemberSlotScopeAccount,
     )
     from lawvm.finland.promotion_shadow_batch import (
         FiPromotionShadowRequest,
@@ -505,7 +505,7 @@ class ApplyResolvedOpRequest:
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
     ordinary_candidate_dossier: "FiOrdinaryCandidateDossier | None" = None
-    fi_s2_member_account: "FiS2MemberSlotScopeAccount | None" = None
+    fi_member_slot_account: "FiMemberSlotScopeAccount | None" = None
     ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
 
     def __post_init__(self) -> None:
@@ -599,7 +599,7 @@ class FiPreApplyOccupancyExpectationMismatch(ValueError):
     """The actual immediate-before-write assessment differs from its preview."""
 
 
-def _prepare_fi_s2_apply_subject_at_boundary(
+def _prepare_fi_member_slot_apply_subject_at_boundary(
     request: ApplyResolvedOpRequest,
 ) -> tuple[ApplyResolvedOpRequest, FiSectionResolverAttempt | None]:
     """Bind one fixed S2 member to the live apply resolver.
@@ -610,15 +610,15 @@ def _prepare_fi_s2_apply_subject_at_boundary(
     its exact attempt is threaded into the canonical dispatcher below.
     """
 
-    account = request.fi_s2_member_account
+    account = request.fi_member_slot_account
     if account is None:
         return request, None
-    from lawvm.finland.fi_s2_member_account import (
-        FiS2MemberSlotScopeAccount,
+    from lawvm.finland.fi_member_slot_scope_account import (
+        FiMemberSlotScopeAccount,
     )
 
-    if type(account) is not FiS2MemberSlotScopeAccount:
-        raise TypeError("S2 apply account must be exactly FiS2MemberSlotScopeAccount")
+    if type(account) is not FiMemberSlotScopeAccount:
+        raise TypeError("S2 apply account must be exactly FiMemberSlotScopeAccount")
     if request.rop.resolved_source_statute != "2022/526":
         return request, None
     group_source_member_ids = {
@@ -635,7 +635,7 @@ def _prepare_fi_s2_apply_subject_at_boundary(
     }
     if len(group_operation_ids) != 3:
         raise ValueError(
-            "FI_S2_APPLY_GROUP_CARDINALITY: registered INSERT group does not "
+            "FI_MEMBER_SLOT_APPLY_GROUP_CARDINALITY: registered INSERT group does not "
             f"have exactly three matched canonical operations ({len(group_operation_ids)})"
         )
     matching = tuple(
@@ -648,17 +648,17 @@ def _prepare_fi_s2_apply_subject_at_boundary(
         return request, None
     if len(matching) != 1:
         raise ValueError(
-            "FI_S2_APPLY_SUBJECT_MEMBER_CARDINALITY: live operation maps to "
+            "FI_MEMBER_SLOT_APPLY_SUBJECT_MEMBER_CARDINALITY: live operation maps to "
             f"{len(matching)} S2 canonical INSERT members"
         )
     from lawvm.finland.apply_typed_dispatch import prepare_section_resolution
-    from lawvm.finland.fi_s2_apply_subject import (
-        build_fi_s2_apply_subject_binding,
+    from lawvm.finland.fi_member_apply_subject import (
+        build_fi_member_slot_apply_subject_binding,
     )
 
     if request.rop.intent is None:
         raise ValueError(
-            "FI_S2_APPLY_SUBJECT_INTENT_MISSING: live operation has no typed intent"
+            "FI_MEMBER_SLOT_APPLY_SUBJECT_INTENT_MISSING: live operation has no typed intent"
         )
     preparation = prepare_section_resolution(
         request.state,
@@ -674,7 +674,7 @@ def _prepare_fi_s2_apply_subject_at_boundary(
     attempt = preparation.attempt
     if type(attempt) is not FiSectionResolverAttempt:
         raise ValueError(
-            "FI_S2_APPLY_SUBJECT_RESOLVER_ATTEMPT_MISSING: live apply did not "
+            "FI_MEMBER_SLOT_APPLY_SUBJECT_RESOLVER_ATTEMPT_MISSING: live apply did not "
             "produce one exact resolver attempt"
         )
     if attempt.binding is None or attempt.binding.target_path is None:
@@ -683,7 +683,7 @@ def _prepare_fi_s2_apply_subject_at_boundary(
         # apply path and let the group account retain a typed missing-terminal
         # row; never invent a resolver path or an occurrence here.
         return request, None
-    binding = build_fi_s2_apply_subject_binding(
+    binding = build_fi_member_slot_apply_subject_binding(
         account=account,
         canonical_member=matching[0],
         resolved_op=request.rop,
@@ -758,8 +758,8 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
         )
 
     if dossier is None:
-        if request.fi_s2_member_account is not None:
-            return _prepare_fi_s2_apply_subject_at_boundary(request)
+        if request.fi_member_slot_account is not None:
+            return _prepare_fi_member_slot_apply_subject_at_boundary(request)
         if request.ordinary_apply_subject_crosswalk is not None:
             crosswalk = request.ordinary_apply_subject_crosswalk
             if type(crosswalk) is not FiOrdinaryApplySubjectCrosswalk:

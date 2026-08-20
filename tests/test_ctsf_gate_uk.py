@@ -1,4 +1,4 @@
-"""Tests for the UNITED KINGDOM CTSF residual-set-diff gate corpus (task #205).
+"""Tests for the UNITED KINGDOM CTSF residual-set-diff gate corpus .
 
 The UK analogue of ``test_ctsf_gate_ee.py``: extends the now-PRIMARY CTSF gate to a
 third jurisdiction. Covers:

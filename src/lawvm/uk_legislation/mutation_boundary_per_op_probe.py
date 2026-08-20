@@ -47,7 +47,7 @@ WHAT IT DOES NOT PROMISE (honesty boundary):
   seam observer (and therefore this drain) runs.
 * It does NOT prove full §1.0 totality — only the storage mutation boundary
   subset (``operation_storage_boundary_prefixes``).
-* It carries declared_RECOVERY prefixes (task #108-UK) via the seam observer's
+* It carries declared_RECOVERY prefixes  via the seam observer's
   ``MaterializeResult.declared_recovery_prefixes``; declared_migration /
   declared_editorial prefixes are still empty at v0.
 """
@@ -75,7 +75,7 @@ UK_MUTATION_BOUNDARY_PER_OP_VIOLATION_KIND = (
     "uk_replay_mutation_boundary_per_op_violation_observed"
 )
 
-# The shared ``probe_base`` harness spec (task #65). D1 is the ONE per-op
+# The shared ``probe_base`` harness spec . D1 is the ONE per-op
 # apply-site consumer of the harness: it differs from the 8 fold-exit probes
 # only in ``phase="replay"`` + a ``blocking`` pass-through (both via the
 # ``make_probe_observed_adjudication`` overrides). The uniform envelope

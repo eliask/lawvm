@@ -793,7 +793,7 @@ def parse_ee_amendment_ops(
     # (estonia/peg.py::mint_ee_source_anchors, applied to the assembled op
     # stream below) can mint a TRUE byte-span SourceAnchor for every op whose
     # recorded clause text survives text-flattening as a verbatim, unique byte
-    # run of these bytes (task #89). The token is reset in the finally below so
+    # run of these bytes . The token is reset in the finally below so
     # the context never leaks across amendments or to other frontends. Setting
     # it here (not threaded through the ~10 extract_ee_ops call sites /
     # extract_ops= callback) keeps the change confined to estonia/ and

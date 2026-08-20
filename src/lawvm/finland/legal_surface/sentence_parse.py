@@ -1,4 +1,4 @@
-"""Citation-bearing-sentence construction parse — Pilot A of the SourceSyntaxGraph.
+"""Citation-bearing-sentence construction parse — first construction of the SourceSyntaxGraph.
 
 This is the FIRST proof that the johtolause strangle/census discipline works ONE
 LEVEL UP, at the sentence level, for the highest-base-rate body-text sentence

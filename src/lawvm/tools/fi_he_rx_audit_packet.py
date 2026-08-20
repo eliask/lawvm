@@ -1,4 +1,4 @@
-'``fi-he-rx-audit-packet`` — the RX blind-audit PACKET GENERATOR (task #22b, lawvm side).\n\nIt is the MACHINERY only — it consumes per-cell packet MATERIAL that lawvm\nmust produce. This tool is that producer. It renders the source pixels for the 44 reliance-grade\nREFERENCE_EXACT HE op-cells (:mod:`lawvm.tools.fi_he_op_census`) and assembles, per cell, the blind\nStageA packet + the StageB envelope material + the sealed unit map — so the blind audit becomes\nEXECUTABLE the moment an adjudicator is arranged. It generates MATERIAL only; no human executes it.\n\nTHE AUDITED PROPOSITION (the packet is framed around this)\n    "From the visibly RENDERED source locus ALONE, an independent Finnish legal editor derives this\n    SAME material operation tuple." Pixel-only, claim-hidden. So each blind StageA packet lets a human\n    READ THE PDF REGION and derive the operation WITHOUT seeing the XML reference, the RX status, the\n    census, the candidate op, or the cell\'s real identity.\n\nTHE FIREWALL (structural, not procedural)\n    LawVM does not import the downstream compiler. The packet material matches the compiler\'s schema BY SHAPE\n    (canonical JSON + PNG pixels); the downstream compiler constructs its own typed records from it. Blindness is\n    STRUCTURAL: the StageA packet exposes neither the candidate op nor the reference, and the real\n    claim id (which names the HE) lives ONLY in the sealed unit map. The candidate op tuple (StageB)\n    and the unit map are PRIVATE artifacts, revealed only after the StageA commitment.\n\nINDEPENDENT RENDERER (Sol: cut shared-library exposure)\n    The pixels are rasterized with **poppler** (``pdftocairo``), a renderer INDEPENDENT of the pdfium\n    text layer the lawvm reading path uses. pdfium is used ONLY to DERIVE the region locator (which\n    page + the provision\'s vertical band from the text-layer geometry) — a derivation, never the\n    rendered witness. The rendered witness is poppler pixels.\n\nOUTPUT (a gitignored artifact dir — NO real HE text ever committed)\n    The draft-HE / farchive PDFs are read IN-PLACE; the rendered pages + the candidate op tuples (which\n    carry real HE payload text) land in a gitignored output dir, never in the repo. A manifest JSON\n    records what was generated (locators + digests + counts, NO payload text).\n\n    ``<out>/``\n      ``manifest.json``                 locators + digests + counts (NO payload text)\n      ``stage_a/<audit_id>/``           the BLIND packet shown to the editor\n          ``packet.json``               audit_id, packet_root, region ids, blind access manifest,\n                                        renderer ids, render provenance, the 15-field StageA template\n          ``page-*.png`` / ``region-*.png``  the poppler pixels\n      ``private/stage_b/<audit_id>.json``  the neutral candidate operation tuple (revealed post-commit)\n      ``private/unit_map.json``         the SEALED opaque audit_id -> real claim id map + salts +\n                                        the post-seal presentation order (the ONLY place the mapping exists)\n\nDomain-neutral op tuple (matches the compiler\'s ``MATERIAL_FIELDS``): operation_present / action /\ngoverning_instrument / target_address_and_granularity / payload_or_null / qualifiers_and_scope.\n'
+'``fi-he-rx-audit-packet`` — the RX blind-audit PACKET GENERATOR .\n\nIt is the MACHINERY only — it consumes per-cell packet MATERIAL that lawvm\nmust produce. This tool is that producer. It renders the source pixels for the 44 reliance-grade\nREFERENCE_EXACT HE op-cells (:mod:`lawvm.tools.fi_he_op_census`) and assembles, per cell, the blind\nStageA packet + the StageB envelope material + the sealed unit map — so the blind audit becomes\nEXECUTABLE the moment an adjudicator is arranged. It generates MATERIAL only; no human executes it.\n\nTHE AUDITED PROPOSITION (the packet is framed around this)\n    "From the visibly RENDERED source locus ALONE, an independent Finnish legal editor derives this\n    SAME material operation tuple." Pixel-only, claim-hidden. So each blind StageA packet lets a human\n    READ THE PDF REGION and derive the operation WITHOUT seeing the XML reference, the RX status, the\n    census, the candidate op, or the cell\'s real identity.\n\nTHE FIREWALL (structural, not procedural)\n    LawVM does not import the downstream compiler. The packet material matches the compiler\'s schema BY SHAPE\n    (canonical JSON + PNG pixels); the downstream compiler constructs its own typed records from it. Blindness is\n    STRUCTURAL: the StageA packet exposes neither the candidate op nor the reference, and the real\n    claim id (which names the HE) lives ONLY in the sealed unit map. The candidate op tuple (StageB)\n    and the unit map are PRIVATE artifacts, revealed only after the StageA commitment.\n\nINDEPENDENT RENDERER (Sol: cut shared-library exposure)\n    The pixels are rasterized with **poppler** (``pdftocairo``), a renderer INDEPENDENT of the pdfium\n    text layer the lawvm reading path uses. pdfium is used ONLY to DERIVE the region locator (which\n    page + the provision\'s vertical band from the text-layer geometry) — a derivation, never the\n    rendered witness. The rendered witness is poppler pixels.\n\nOUTPUT (a gitignored artifact dir — NO real HE text ever committed)\n    The draft-HE / farchive PDFs are read IN-PLACE; the rendered pages + the candidate op tuples (which\n    carry real HE payload text) land in a gitignored output dir, never in the repo. A manifest JSON\n    records what was generated (locators + digests + counts, NO payload text).\n\n    ``<out>/``\n      ``manifest.json``                 locators + digests + counts (NO payload text)\n      ``stage_a/<audit_id>/``           the BLIND packet shown to the editor\n          ``packet.json``               audit_id, packet_root, region ids, blind access manifest,\n                                        renderer ids, render provenance, the 15-field StageA template\n          ``page-*.png`` / ``region-*.png``  the poppler pixels\n      ``private/stage_b/<audit_id>.json``  the neutral candidate operation tuple (revealed post-commit)\n      ``private/unit_map.json``         the SEALED opaque audit_id -> real claim id map + salts +\n                                        the post-seal presentation order (the ONLY place the mapping exists)\n\nDomain-neutral op tuple (matches the compiler\'s ``MATERIAL_FIELDS``): operation_present / action /\ngoverning_instrument / target_address_and_granularity / payload_or_null / qualifiers_and_scope.\n'
 import argparse
 import hashlib
 import json
@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lawvm.core.assessment_bundle import Occurrence, ReferenceExact
-from lawvm.finland import he_seqA_slice as slice_mod
+from lawvm.finland import he_op_equivalence_slice as slice_mod
 from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
 from lawvm.tools.fi_he_ir_compare import split_locus_key
 
@@ -235,7 +235,7 @@ def _frozen_source_region(
     *,
     failure_sink: list[RxAuditPacketFailure] | None = None,
 ) -> ProvisionLocation:
-    """Locate the Stage-A crop band from the FROZEN SOURCE occurrence ALONE (task #57).
+    """Locate the Stage-A crop band from the FROZEN SOURCE occurrence ALONE .
 
     The source :class:`~lawvm.core.assessment_bundle.Occurrence` is the op lowered from the PDF
     SOURCE reading BEFORE any candidate/reference comparison: its ``payload`` (the source-side op
@@ -248,12 +248,12 @@ def _frozen_source_region(
     source reading's material), so the region is genuinely recoverable from the source alone. When
     the frozen occurrence carries no independent body at all (no ``payload``), there is NO
     source-derived locus to bind and the ONLY remaining locator would be comparison-derived — we
-    REFUSE rather than fabricate independence (task #57 STOP condition).
+    REFUSE rather than fabricate independence .
     """
     if source_occ is None or not source_occ.payload:
         raise RxAuditPacketError(
             "frozen source occurrence carries no independent body — refusing to bind the blind "
-            "Stage-A crop to comparison-derived material (task #57: no fabricated independence)"
+            "Stage-A crop to comparison-derived material "
         )
     # The located band is derived purely from the SOURCE occurrence's own body text.
     return _locate_provision(
@@ -268,7 +268,7 @@ def _select_source_crop_location(
     *,
     failure_sink: list[RxAuditPacketFailure] | None = None,
 ) -> ProvisionLocation:
-    """The Stage-A crop locus for a matched unit — bound to its FROZEN SOURCE occurrence (task #57).
+    """The Stage-A crop locus for a matched unit — bound to its FROZEN SOURCE occurrence .
 
     This is the ONLY place the packet generator chooses the blind source crop. It consumes
     ``unit.source_occ`` (the source-side reading, frozen before comparison) and NEVER
@@ -659,7 +659,7 @@ def generate_packets(
                 audit_id = _audit_id(salt, claim_id)
 
                 # The blind Stage-A crop is bound to the FROZEN SOURCE occurrence's own region
-                # (task #57), NEVER to the candidate/reference comparison output — so mutating the
+                # , NEVER to the candidate/reference comparison output — so mutating the
                 # candidate op or the reference cannot move the source crop.
                 loc = _select_source_crop_location(
                     unit, pdf_bytes, dpi, failure_sink=failures

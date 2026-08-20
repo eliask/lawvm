@@ -326,7 +326,7 @@ _INV_BENCH_NOT_SOURCE_TRUTH = InvariantSpec(
     audit_registry_ref="",
 )
 
-# --- Claim: materialization / selection (UniverseSpec Wave-1) ------------ #
+# --- Claim: materialization / selection (UniverseSpec apply-seam) ------------ #
 _INV_MATERIALIZATION_NO_SILENT_DROP = InvariantSpec(
     id="LS-MAT-01",
     claim_id="lawvm.fi.provision_state.selected.v1",
@@ -408,7 +408,7 @@ _INV_REFERENCE_SURFACE_NOT_AUTHORITY = InvariantSpec(
     audit_registry_ref="SURF-05",
 )
 
-# --- Claim: source monotonicity (KNOW Wave-1) ---------------------------- #
+# --- Claim: source monotonicity (KNOW apply-seam) ---------------------------- #
 _INV_KNOW_MONOTONICITY = InvariantSpec(
     id="KNOW-01",
     claim_id="lawvm.know.source_monotonicity.v1",

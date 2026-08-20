@@ -12,9 +12,9 @@ if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.transition_account_validation import (
         TransitionSelectionCoordinates,
     )
-    from lawvm.finland.pilot_authorization_assessment import (
-        FiPilotAuthorizationAssessmentResult,
-        FiPilotPromotionAssessmentPolicy,
+    from lawvm.finland.fi_dry_run_admission_assessment import (
+        FiAuthorizationAssessmentResult,
+        FiPromotionAssessmentPolicy,
     )
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
@@ -22,33 +22,33 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
-    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
+    from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
-    from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
-    from lawvm.finland.pilot_candidate_population_qualification import (
-        FiPilotCandidatePopulationQualificationResult,
+    from lawvm.finland.fi_candidate_account import FiCandidateAccountResult
+    from lawvm.finland.fi_candidate_qualification import (
+        FiCandidatePopulationQualificationResult,
     )
-    from lawvm.finland.pilot_candidate_apply_join import (
-        FiPilotCandidateApplyJoinResult,
+    from lawvm.finland.fi_candidate_apply_join import (
+        FiCandidateApplyJoinResult,
     )
-    from lawvm.finland.pilot_repeated_shadow import (
-        FiPilotDryRunTransitionVerificationResult,
-        FiPilotPromotionDossierProjectionResult,
+    from lawvm.finland.fi_dry_run_shadow import (
+        FiDryRunTransitionVerificationResult,
+        FiPromotionDossierProjectionResult,
     )
-    from lawvm.finland.pilot_execution_admission import (
-        FiPilotLocalAdmissionResult,
-        FiPilotLocalCommitResult,
-        FiPilotLocalNamespaceHeadOwner,
-        FiPilotMainFoldPublicationResult,
+    from lawvm.finland.fi_local_execution_admission import (
+        FiLocalAdmissionResult,
+        FiLocalCommitResult,
+        FiLocalNamespaceHeadOwner,
+        FiMainFoldPublicationResult,
     )
-    from lawvm.finland.pilot_closed_label_account import (
-        FiPilotClosedLabelAccountResult,
-        FiPilotClosedLabelAttestation,
-        FiPilotLabelAttestationVerificationResult,
-        FiPilotLabelTrustPolicy,
+    from lawvm.finland.fi_closed_label_account import (
+        FiClosedLabelAccountResult,
+        FiClosedLabelAttestation,
+        FiLabelAttestationVerificationResult,
+        FiLabelTrustPolicy,
     )
-    from lawvm.finland.pilot_target_cue_account import FiPilotCueAccountResult
-    from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
+    from lawvm.finland.fi_machine_cue_account import FiCueAccountResult
+    from lawvm.finland.fi_substitutions_occurrence import FiOccurrenceResult
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
         FiPromotionApplyTerminalResidual,
@@ -137,29 +137,29 @@ class ResolvedProcessAmendmentCall:
     canonical_op_stages: list["StageResult[list[ResolvedOp]]"] | None
     source_group_binding_results_out: list["StageResult[tuple[FiSourceGroupBinding, ...]]"] | None
     ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None
-    fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None
+    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None
     # Private returned-owner carrier for the exact staged source-read account.
     source_read_results_out: list["SourceReadResult"] | None
-    pilot_occurrence_scopes_out: list["FiPilotOccurrenceResult"] | None
-    pilot_target_cue_accounts_out: list["FiPilotCueAccountResult"] | None
-    pilot_candidate_accounts_out: list["FiPilotCandidateAccountResult"] | None
-    pilot_label_trust_policy: "FiPilotLabelTrustPolicy | None"
-    pilot_closed_label_attestation: "FiPilotClosedLabelAttestation | None"
-    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy | None"
-    pilot_transition_context: "TransitionContextDescriptorV2 | None"
-    pilot_transition_selection: "TransitionSelectionCoordinates | None"
-    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner | None"
-    pilot_closed_label_accounts_out: list["FiPilotClosedLabelAccountResult"] | None
-    pilot_label_attestation_verifications_out: list["FiPilotLabelAttestationVerificationResult"] | None
-    pilot_candidate_population_qualifications_out: list["FiPilotCandidatePopulationQualificationResult"] | None
-    pilot_candidate_apply_joins_out: list["FiPilotCandidateApplyJoinResult"] | None
-    pilot_repeated_shadows_out: list["FiPilotDryRunTransitionVerificationResult"] | None
-    promotion_dossier_projection_results_out: list["FiPilotPromotionDossierProjectionResult"] | None
-    pilot_admitted_attempts_out: list["FiPilotLocalAdmissionResult"] | None
-    pilot_local_transition_commits_out: list["FiPilotLocalCommitResult"] | None
-    pilot_main_fold_publications_out: list["FiPilotMainFoldPublicationResult"] | None
-    pilot_authorization_assessments_out: list["FiPilotAuthorizationAssessmentResult"] | None
+    draft_occurrence_scopes_out: list["FiOccurrenceResult"] | None
+    draft_target_cue_accounts_out: list["FiCueAccountResult"] | None
+    draft_candidate_accounts_out: list["FiCandidateAccountResult"] | None
+    draft_label_trust_policy: "FiLabelTrustPolicy | None"
+    draft_closed_label_attestation: "FiClosedLabelAttestation | None"
+    draft_promotion_assessment_policy: "FiPromotionAssessmentPolicy | None"
+    draft_transition_context: "TransitionContextDescriptorV2 | None"
+    draft_transition_selection: "TransitionSelectionCoordinates | None"
+    draft_local_namespace_owner: "FiLocalNamespaceHeadOwner | None"
+    draft_closed_label_accounts_out: list["FiClosedLabelAccountResult"] | None
+    draft_label_attestation_verifications_out: list["FiLabelAttestationVerificationResult"] | None
+    draft_candidate_population_qualifications_out: list["FiCandidatePopulationQualificationResult"] | None
+    draft_candidate_apply_joins_out: list["FiCandidateApplyJoinResult"] | None
+    draft_repeated_shadows_out: list["FiDryRunTransitionVerificationResult"] | None
+    promotion_dossier_projection_results_out: list["FiPromotionDossierProjectionResult"] | None
+    draft_admitted_attempts_out: list["FiLocalAdmissionResult"] | None
+    draft_local_transition_commits_out: list["FiLocalCommitResult"] | None
+    draft_main_fold_publications_out: list["FiMainFoldPublicationResult"] | None
+    draft_authorization_assessments_out: list["FiAuthorizationAssessmentResult"] | None
     promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None
     ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None
     promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None
@@ -230,51 +230,51 @@ def resolve_process_amendment_call(
                 "ordinary_candidate_dossiers_out",
                 sinks.ordinary_candidate_dossiers_out,
             ),
-            ("fi_s2_member_accounts_out", sinks.fi_s2_member_accounts_out),
+            ("fi_member_slot_accounts_out", sinks.fi_member_slot_accounts_out),
             (
                 "source_witness_projections_out",
                 sinks.source_witness_projections_out,
             ),
             ("source_read_results_out", sinks.source_read_results_out),
-            ("pilot_occurrence_scopes_out", sinks.pilot_occurrence_scopes_out),
+            ("draft_occurrence_scopes_out", sinks.draft_occurrence_scopes_out),
             (
-                "pilot_target_cue_accounts_out",
-                sinks.pilot_target_cue_accounts_out,
+                "draft_target_cue_accounts_out",
+                sinks.draft_target_cue_accounts_out,
             ),
-            ("pilot_candidate_accounts_out", sinks.pilot_candidate_accounts_out),
+            ("draft_candidate_accounts_out", sinks.draft_candidate_accounts_out),
             (
-                "pilot_closed_label_accounts_out",
-                sinks.pilot_closed_label_accounts_out,
-            ),
-            (
-                "pilot_label_attestation_verifications_out",
-                sinks.pilot_label_attestation_verifications_out,
+                "draft_closed_label_accounts_out",
+                sinks.draft_closed_label_accounts_out,
             ),
             (
-                "pilot_candidate_population_qualifications_out",
-                sinks.pilot_candidate_population_qualifications_out,
+                "draft_label_attestation_verifications_out",
+                sinks.draft_label_attestation_verifications_out,
             ),
             (
-                "pilot_candidate_apply_joins_out",
-                sinks.pilot_candidate_apply_joins_out,
+                "draft_candidate_population_qualifications_out",
+                sinks.draft_candidate_population_qualifications_out,
             ),
-            ("pilot_repeated_shadows_out", sinks.pilot_repeated_shadows_out),
+            (
+                "draft_candidate_apply_joins_out",
+                sinks.draft_candidate_apply_joins_out,
+            ),
+            ("draft_repeated_shadows_out", sinks.draft_repeated_shadows_out),
             (
                 "promotion_dossier_projection_results_out",
                 sinks.promotion_dossier_projection_results_out,
             ),
-            ("pilot_admitted_attempts_out", sinks.pilot_admitted_attempts_out),
+            ("draft_admitted_attempts_out", sinks.draft_admitted_attempts_out),
             (
-                "pilot_local_transition_commits_out",
-                sinks.pilot_local_transition_commits_out,
+                "draft_local_transition_commits_out",
+                sinks.draft_local_transition_commits_out,
             ),
             (
-                "pilot_main_fold_publications_out",
-                sinks.pilot_main_fold_publications_out,
+                "draft_main_fold_publications_out",
+                sinks.draft_main_fold_publications_out,
             ),
             (
-                "pilot_authorization_assessments_out",
-                sinks.pilot_authorization_assessments_out,
+                "draft_authorization_assessments_out",
+                sinks.draft_authorization_assessments_out,
             ),
             (
                 "promotion_apply_occurrences_out",
@@ -360,41 +360,41 @@ def resolve_process_amendment_call(
             sinks.source_group_binding_results_out
         ),
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
-        fi_s2_member_accounts_out=sinks.fi_s2_member_accounts_out,
+        fi_member_slot_accounts_out=sinks.fi_member_slot_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         source_read_results_out=sinks.source_read_results_out,
-        pilot_occurrence_scopes_out=sinks.pilot_occurrence_scopes_out,
-        pilot_target_cue_accounts_out=sinks.pilot_target_cue_accounts_out,
-        pilot_candidate_accounts_out=sinks.pilot_candidate_accounts_out,
-        pilot_label_trust_policy=request.pilot_label_trust_policy,
-        pilot_closed_label_attestation=request.pilot_closed_label_attestation,
-        pilot_promotion_assessment_policy=(
-            request.pilot_promotion_assessment_policy
+        draft_occurrence_scopes_out=sinks.draft_occurrence_scopes_out,
+        draft_target_cue_accounts_out=sinks.draft_target_cue_accounts_out,
+        draft_candidate_accounts_out=sinks.draft_candidate_accounts_out,
+        draft_label_trust_policy=request.draft_label_trust_policy,
+        draft_closed_label_attestation=request.draft_closed_label_attestation,
+        draft_promotion_assessment_policy=(
+            request.draft_promotion_assessment_policy
         ),
-        pilot_transition_context=request.pilot_transition_context,
-        pilot_transition_selection=request.pilot_transition_selection,
-        pilot_local_namespace_owner=request.pilot_local_namespace_owner,
-        pilot_closed_label_accounts_out=sinks.pilot_closed_label_accounts_out,
-        pilot_label_attestation_verifications_out=(
-            sinks.pilot_label_attestation_verifications_out
+        draft_transition_context=request.draft_transition_context,
+        draft_transition_selection=request.draft_transition_selection,
+        draft_local_namespace_owner=request.draft_local_namespace_owner,
+        draft_closed_label_accounts_out=sinks.draft_closed_label_accounts_out,
+        draft_label_attestation_verifications_out=(
+            sinks.draft_label_attestation_verifications_out
         ),
-        pilot_candidate_population_qualifications_out=(
-            sinks.pilot_candidate_population_qualifications_out
+        draft_candidate_population_qualifications_out=(
+            sinks.draft_candidate_population_qualifications_out
         ),
-        pilot_candidate_apply_joins_out=sinks.pilot_candidate_apply_joins_out,
-        pilot_repeated_shadows_out=sinks.pilot_repeated_shadows_out,
+        draft_candidate_apply_joins_out=sinks.draft_candidate_apply_joins_out,
+        draft_repeated_shadows_out=sinks.draft_repeated_shadows_out,
         promotion_dossier_projection_results_out=(
             sinks.promotion_dossier_projection_results_out
         ),
-        pilot_admitted_attempts_out=sinks.pilot_admitted_attempts_out,
-        pilot_local_transition_commits_out=(
-            sinks.pilot_local_transition_commits_out
+        draft_admitted_attempts_out=sinks.draft_admitted_attempts_out,
+        draft_local_transition_commits_out=(
+            sinks.draft_local_transition_commits_out
         ),
-        pilot_main_fold_publications_out=(
-            sinks.pilot_main_fold_publications_out
+        draft_main_fold_publications_out=(
+            sinks.draft_main_fold_publications_out
         ),
-        pilot_authorization_assessments_out=(
-            sinks.pilot_authorization_assessments_out
+        draft_authorization_assessments_out=(
+            sinks.draft_authorization_assessments_out
         ),
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         ordinary_apply_subject_crosswalk_rejections_out=(

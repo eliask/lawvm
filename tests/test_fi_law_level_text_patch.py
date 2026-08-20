@@ -413,7 +413,7 @@ class TestExtractLawLevelTextPatchLos:
 
 
 # ---------------------------------------------------------------------------
-# Per-op raw_text source-anchor (task #50, Option C)
+# Per-op raw_text source-anchor 
 # ---------------------------------------------------------------------------
 #
 # extract_law_level_text_patch_los is the in-scope mint site for per-op

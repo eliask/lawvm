@@ -3270,7 +3270,7 @@ def _append_se_official_unclaimed_payload_adjudications(
 def _se_op_source_with_clause(source: OperationSource, clause_text: str) -> OperationSource:
     """Return a per-op ``OperationSource`` carrying this op's specific clause text.
 
-    The byte-span ``SourceAnchor`` program (task #93) anchors ``source.raw_text``
+    The byte-span ``SourceAnchor`` program  anchors ``source.raw_text``
     against the published UTF-8 anchor artifact. The act-level ``source`` (built
     once in :func:`_lower_se_official_effects_plan`) carries the whole enacting
     clause; replace/insert/heading/appendix/text-replace ops instead carry the
@@ -4093,7 +4093,7 @@ def mint_se_source_anchors(ops: list[LegalOperation]) -> list[LegalOperation]:
 def se_utf8_anchor_artifact(json_bytes: bytes, source_id: str) -> tuple[str, bytes]:
     """Derive the UTF-8 anchor artifact + its id from the canonical act JSON bytes.
 
-    The byte-span ``SourceAnchor`` program (task #93) anchors per-op clause text
+    The byte-span ``SourceAnchor`` program  anchors per-op clause text
     against a UTF-8 serialization of the act, NOT the canonical compile artifact.
     The canonical artifact is ``json.dumps(act).encode()`` with the default
     ``ensure_ascii=True`` (the SE sampler/compile path both build it that way);
@@ -4127,7 +4127,7 @@ def parse_se_amendment_ops(json_bytes: bytes, source_id: str) -> list[LegalOpera
     # so the final anchor pass (:func:`mint_se_source_anchors`, applied to the
     # assembled op stream below) can mint a TRUE byte-span SourceAnchor for every
     # op whose recorded clause text is a verbatim, unique byte run of the UTF-8
-    # act bytes (task #93). The canonical ``json_bytes`` are passed UNCHANGED to
+    # act bytes . The canonical ``json_bytes`` are passed UNCHANGED to
     # ``compile_se_official_act_ops`` — only the anchor source is re-serialized
     # UTF-8, sidestepping the JSON-ASCII-escaping blocker without touching any
     # canonical artifact byte / hash / cert root. The token is reset in the

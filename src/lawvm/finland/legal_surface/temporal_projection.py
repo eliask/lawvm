@@ -466,7 +466,7 @@ def classify_forest_temporal_gate_coverage(
     """Classify which temporal kinds the forest gate reproduces 0-delta vs misses.
 
     The GO/NO-GO characterisation for the "flip the non-shared temporal kinds to
-    the forest" hypothesis (standing task #27 Lane T): compares the FULL
+    the forest" hypothesis (standing task #27 filter-conservation audit): compares the FULL
     gate-reachable temporal node set (:func:`_gate_temporal_seed_fingerprints`,
     every kind) against the whole-unit golden scan
     (:func:`_golden_temporal_seed_fingerprints`). A kind is ``reproduced`` only

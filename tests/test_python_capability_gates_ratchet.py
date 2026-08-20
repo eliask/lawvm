@@ -47,7 +47,7 @@ class TestPythonCapabilityGatesScanIntegrity:
             "status_bool_dunder",
             "custom_eq_hash_dunder",
             "dataclass_order_true",
-            "inert_lp1_dunder",
+            "inert_deep_ownership_dunder",
             "permissive_xml_recovery",
             "docstring_runtime_parse",
             "docstring_missing_section",
@@ -207,18 +207,22 @@ def verify_artifact_metadata(metadata):
     """Verify metadata without Returns section."""
     return metadata
 '''
-        tmp_root = _REPO_ROOT / "tests" / "tmp_doc_section_gate"
+        # Scanner requires paths under repo_root; keep the fixture out of tracked tests/.
+        tmp_root = _REPO_ROOT / ".tmp" / "doc_section_gate_test"
         tmp_root.mkdir(parents=True, exist_ok=True)
         path = tmp_root / "compile_metadata_verify.py"
         path.write_text(text, encoding="utf-8")
-        hits, residuals = _scan_load_bearing_doc_sections(
-            _REPO_ROOT,
-            modules={
-                "lawvm.core.compile_metadata_verify": path,
-                "lawvm.core.xml_parse": _REPO_ROOT / "src/lawvm/core/xml_parse.py",
-                "lawvm.core.regex_safety": _REPO_ROOT / "src/lawvm/core/regex_safety.py",
-            },
-        )
+        try:
+            hits, residuals = _scan_load_bearing_doc_sections(
+                _REPO_ROOT,
+                modules={
+                    "lawvm.core.compile_metadata_verify": path,
+                    "lawvm.core.xml_parse": _REPO_ROOT / "src/lawvm/core/xml_parse.py",
+                    "lawvm.core.regex_safety": _REPO_ROOT / "src/lawvm/core/regex_safety.py",
+                },
+            )
+        finally:
+            path.unlink(missing_ok=True)
         assert residuals == []
         missing_returns = [
             hit for hit in hits if hit.label == "verify_artifact_metadata:Returns"

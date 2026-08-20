@@ -1470,7 +1470,7 @@ def parse_no_amendment_ops(
     # (:func:`mint_no_source_anchors`, applied to the assembled op stream below)
     # can mint a TRUE byte-span SourceAnchor for every op whose recorded clause
     # text survives text-flattening as a verbatim, unique byte run of these
-    # bytes (task #92). The token is reset in the finally below so the context
+    # bytes . The token is reset in the finally below so the context
     # never leaks across amendments or to other frontends.
     _raw_source_token = set_no_raw_source_context(source_id, html_bytes)
     try:
@@ -3863,7 +3863,7 @@ def apply_no_ops(
     # than a second argument so the universal seam interface stays op-only).
     _no_active_renumber_sources: set[tuple[tuple[str, str], ...]] = set()
 
-    # ── NO materializer (Wave 1, design §3.1/§3.5). ──────────────────────────
+    # ── NO materializer (apply-seam calculus, design §3.1/§3.5). ──────────────────────────
     # The per-op tree dispatch — NO's REPLACE/INSERT/REPEAL/RENUMBER/text_replace
     # apply with its inline sentence-materialization, container-chain and
     # occupied-target recovery transforms — IS the NO :class:`Materializer`. The
@@ -4734,7 +4734,7 @@ def apply_no_ops(
         )
         return candidate_state == expected
 
-    # ── NO apply profile (Wave 1, design §3.1). ──────────────────────────────
+    # ── NO apply profile (apply-seam calculus, design §3.1). ──────────────────────────────
     # ``boundary_mode="off"``: the seam's always-on observer is the SINGLE LS-01
     # producer; the in-fold probe is retired and the seam loop below drains the
     # observation into the env-gated ``no_replay_mutation_boundary_per_op_*``

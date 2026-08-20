@@ -11107,10 +11107,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     # --- fi-he-op-census ---
     he_census_p = sub.add_parser(
         "fi-he-op-census",
-        help="Sequence-A universal HE op-equivalence disposition census over a frozen slice",
+        help="equivalence-census universal HE op-equivalence disposition census over a frozen slice",
         description=(
-            "Iterate the FROZEN, pre-declared Sequence-A slice manifest "
-            "(lawvm.finland.he_seqA_slice: every 2023 government-proposal with BOTH main.pdf and "
+            "Iterate the FROZEN, pre-declared equivalence-census slice manifest "
+            "(lawvm.finland.he_op_equivalence_slice: every 2023 government-proposal with BOTH main.pdf and "
             "main.xml), run the #25 production assessment on EVERY HE, verify EVERY unit "
             "(universal), and aggregate the FULL disposition census. The headline is the census "
             "(R / C=0 / U by reason), never an RX percentage; the reliance-grade REFERENCE_EXACT "
@@ -11134,20 +11134,20 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
     )
 
-    # --- fi-pilot-scope-manifest ---
-    fi_pilot_scope_p = sub.add_parser(
-        "fi-pilot-scope-manifest",
+    # --- fi-draft-scope-manifest ---
+    fi_draft_scope_p = sub.add_parser(
+        "fi-draft-scope-manifest",
         help="print the FI pilot DRAFT source-instruction scope manifest (evidence-only)",
         description=(
             "Build and print the DRAFT pilot scope manifest for amending act 1021/2000 "
-            "targeting 283/1995 section 2 (lawvm.finland.fi_pilot_scope_manifest). Prints the "
+            "targeting 283/1995 section 2 (lawvm.finland.fi_draft_scope_manifest). Prints the "
             "source-owned SourceInstructionOccurrence identities, the omission-honest "
             "declared-universe/row-map reconciliation, and the per-axis scoped tally. READ-ONLY: "
             "mints no authority, freezes no schema; the counts are scoped accounting relative to a "
             "DRAFT curated slice, NEVER coverage or '% of law'."
         ),
     )
-    fi_pilot_scope_p.add_argument(
+    fi_draft_scope_p.add_argument(
         "--json", action="store_true", help="emit the manifest as JSON instead of the headline"
     )
 
@@ -11183,14 +11183,13 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="skip the per-cell reliance-grade re-proof during census (faster; not recommended)",
     )
 
-
     # --- fi-statute-ir-census ---
     statute_census_p = sub.add_parser(
         "fi-statute-ir-census",
-        help="Sequence-A universal STATUTE IR-equivalence census (independent PDF↔XML section lane)",
+        help="equivalence-census universal STATUTE IR-equivalence census (independent PDF↔XML section lane)",
         description=(
             "Iterate the FROZEN, pre-declared statute slice manifest "
-            "(lawvm.finland.statute_seqA_slice: statutes with BOTH an opendata full-text PDF and an "
+            "(lawvm.finland.statute_ir_equivalence_slice: statutes with BOTH an opendata full-text PDF and an "
             "sd original XML), run the INDEPENDENT PDF↔XML section assessment on EVERY statute "
             "(pdfium text-layer spine source vs lxml XML reference — disjoint engine lineages), "
             "verify EVERY section-unit (universal), and aggregate the FULL disposition census. The "
@@ -11608,7 +11607,6 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     fi_parallel_sv_generation_p.add_argument(
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
-
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -17302,10 +17300,10 @@ def _main_impl() -> None:
 
         fi_he_op_census_main(args)
 
-    elif args.command == "fi-pilot-scope-manifest":
-        from lawvm.tools.fi_pilot_scope_manifest import main as fi_pilot_scope_manifest_main
+    elif args.command == "fi-draft-scope-manifest":
+        from lawvm.tools.fi_draft_scope_manifest import main as fi_draft_scope_manifest_main
 
-        fi_pilot_scope_manifest_main(args)
+        fi_draft_scope_manifest_main(args)
 
     elif args.command == "fi-he-rx-audit-packet":
         from lawvm.tools.fi_he_rx_audit_packet import main as fi_he_rx_audit_packet_main

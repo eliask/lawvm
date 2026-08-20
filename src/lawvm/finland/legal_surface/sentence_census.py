@@ -1,4 +1,4 @@
-"""Differential census for the citation-bearing-sentence construction (Pilot A).
+"""Differential census for the citation-bearing-sentence construction (citation-sentence construction).
 
 Mirrors the johtolause full-accounting census
 (``lawvm.finland.johtolause.census_accounting``) ONE LEVEL UP: instead of
@@ -7,7 +7,7 @@ johtolause, it compares the citation-bearing-sentence CONSTRUCTION projection
 (:mod:`lawvm.finland.legal_surface.sentence_parse`) against the PRODUCTION
 reference-extraction oracle, per citation-bearing sentence/clause segment.
 
-As of Pilot B the 4-bucket differential MACHINERY (match/superset/miss/decline,
+As of the definition-entry construction the 4-bucket differential MACHINERY (match/superset/miss/decline,
 ``LAWVM_PARSE_TOTALITY`` totality counting, ranked miss-shape breakdown,
 ``parser_lane`` provenance, segment iteration over the :class:`SegmentationGraph`)
 lives in the family-agnostic engine :mod:`lawvm.finland.legal_surface.family_census`.
@@ -264,7 +264,7 @@ def format_sentence_census_report(result: SentenceCensusResult) -> str:
 
     lines: list[str] = []
     lines.append("=" * 72)
-    lines.append("FI CITATION-BEARING-SENTENCE DIFFERENTIAL CENSUS (Pilot A)")
+    lines.append("FI CITATION-BEARING-SENTENCE DIFFERENTIAL CENSUS (citation-sentence construction)")
     lines.append("=" * 72)
     lines.append(f"  statutes scanned                : {result.statutes_scanned}")
     lines.append(f"  in-scope citation segments      : {result.in_scope_segments}")

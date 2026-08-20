@@ -411,11 +411,11 @@ def replay_xml_for_test(parent_id: str, **kwargs):
                     "promotion_apply_terminal_residuals_out",
                 )
             ),
-            fi_s2_member_accounts=any(
+            fi_member_slot_accounts=any(
                 kwargs.get(name) is not None
                 for name in (
-                    "fi_s2_member_accounts_out",
-                    "fi_s2_group_apply_accounts_out",
+                    "fi_member_slot_accounts_out",
+                    "fi_member_slot_group_apply_accounts_out",
                 )
             ),
             fi_r4b_selection_accounts=(
@@ -457,12 +457,12 @@ def replay_xml_for_test(parent_id: str, **kwargs):
             "ordinary_candidate_dossiers_out",
             None,
         ),
-        fi_s2_member_accounts_out=kwargs.pop(
-            "fi_s2_member_accounts_out",
+        fi_member_slot_accounts_out=kwargs.pop(
+            "fi_member_slot_accounts_out",
             None,
         ),
-        fi_s2_group_apply_accounts_out=kwargs.pop(
-            "fi_s2_group_apply_accounts_out",
+        fi_member_slot_group_apply_accounts_out=kwargs.pop(
+            "fi_member_slot_group_apply_accounts_out",
             None,
         ),
         source_witness_projections_out=kwargs.pop(

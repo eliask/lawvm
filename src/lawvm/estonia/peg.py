@@ -4473,7 +4473,7 @@ def _ee_per_op_clause_text(op_text: str) -> str:
     return re.sub(r"^\(?\d+\)\s*", "", normalized.strip()).strip()
 
 
-# Raw-amendment-source context for the byte-span SourceAnchor pilot (task #89).
+# Raw-amendment-source context for the byte-span SourceAnchor pilot .
 #
 # ``extract_ee_ops`` is the single public lowering seam, but the per-op clause
 # text that reaches it has already been text-flattened (itertext() join,

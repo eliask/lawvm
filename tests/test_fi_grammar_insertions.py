@@ -1893,7 +1893,7 @@ def test_bare_uusi_recovery_declines_on_explicit_target_heading_fold() -> None:
         parse_text_with(text, new_parser.parse)
 
 
-# Scope-anchor-before-``uusi`` insertion collapse (task #41 parity bugs): a
+# Scope-anchor-before-``uusi`` insertion collapse : a
 # CHAPTER or CITATION authority/reinstatement preamble between the scope anchor
 # and ``uusi`` made the new parser collapse the whole insert group to a bare
 # chapter/section ref, DROPPING the inserted entity the old parser captures. The

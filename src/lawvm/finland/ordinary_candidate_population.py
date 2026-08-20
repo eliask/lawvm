@@ -183,7 +183,7 @@ _FI_CANONICAL_ACTION_FAMILY: dict[str, str] = {
     "renumber": "fi.relabel",
 }
 FI_ORDINARY_CANDIDATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
-    "pilot_source_group_binding_status",
+    "draft_source_group_binding_status",
     "canonical_list_position",
     "legacy_or_display_operation_id",
     "raw_text_reparse_after_typed_parse",

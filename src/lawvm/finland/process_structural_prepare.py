@@ -83,7 +83,7 @@ class ProcessStructuralPrepareContext:
     replay_print: ReplayPrint
 
     def prepare(self) -> list[AmendmentOp]:
-        # Conservation (Audit C): the seed-skip filter returns a conserving
+        # Conservation (Filter conservation audit): the seed-skip filter returns a conserving
         # PartitionResult — accepted (kept) ops + rejected (dropped) ops carrying
         # the typed ChapterSeedDroppedOp record + a typed Residual naming the
         # seeded chapters. This method is the production consumer: it reads

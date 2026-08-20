@@ -1,4 +1,4 @@
-"""acquire_corpus.py — EU full-corpus acquisition CLI driver (task #101, Inc 3).
+"""acquire_corpus.py — EU full-corpus acquisition CLI driver .
 
 A thin, robust CLI that COMPOSES the existing EU acquisition functions into a
 resumable, owned-truncation, typed-failure-witnessed full-corpus download:

@@ -426,7 +426,7 @@ def test_rc1_real_fi_blocker_path_wraps_without_authority() -> None:
         "2021/978",
         mode="legal_pit",
         quiet=True,
-        fi_s2_group_apply_accounts_out=groups,
+        fi_member_slot_group_apply_accounts_out=groups,
     )
 
     assert len(groups) == 1
@@ -434,7 +434,7 @@ def test_rc1_real_fi_blocker_path_wraps_without_authority() -> None:
     blocker_entries = tuple(
         BlockerEntry(
             code=code,
-            stage="fi.s2.group_apply",
+            stage="fi.member_slot.group_apply",
             subject_id=row.operation_id,
             detail=";".join(row.residual_codes),
         )
@@ -451,7 +451,7 @@ def test_rc1_real_fi_blocker_path_wraps_without_authority() -> None:
         ),
         state=replay.state.ir,
         transition_account=TransitionAccountReference(
-            owner_id="fi.s2.group_apply",
+            owner_id="fi.member_slot.group_apply",
             account_root=group.account_id,
         ),
         execution_policy_id="fi.replay.legal_pit.v1",

@@ -1,4 +1,4 @@
-"""Unit tests for the citation-bearing-sentence construction parse (Pilot A).
+"""Unit tests for the citation-bearing-sentence construction parse (citation-sentence construction).
 
 Covers the SentenceParse-lite IR, total-token-ownership (no silent drop), the
 projection to ReferenceMention, and the differential-census classification — on

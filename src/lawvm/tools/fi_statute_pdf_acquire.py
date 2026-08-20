@@ -1,10 +1,10 @@
-"""``fi-statute-pdf-acquire`` — the SPECIAL opendata full-text statute PDF ACQUISITION tool (task #51).
+"""``fi-statute-pdf-acquire`` — the SPECIAL opendata full-text statute PDF ACQUISITION tool .
 
 This is an ACQUISITION tool, **firewalled from the deterministic replay/reading pipeline**. It does
 NETWORK I/O (it fetches PDFs from the Finlex opendata API) and is therefore kept OUT of the replay
 import graph: no replay/reading module imports it (asserted by
 ``tests/test_fi_statute_pdf_acquire_firewall.py``). It exists solely to GROW the independent PDF↔XML
-statute census (:mod:`lawvm.finland.statute_seqA_slice`) by acquiring the SOURCE witnesses (full-text
+statute census (:mod:`lawvm.finland.statute_ir_equivalence_slice`) by acquiring the SOURCE witnesses (full-text
 original-statute PDFs) the farchive does not systematically hold.
 
 WHAT IT DOES
@@ -22,7 +22,7 @@ WHAT IT DOES
 
 3. For each sampled statute, fetch the opendata full-text PDF
    ``https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/{year}/{number}/fin@/main.pdf``
-   (this IS :func:`lawvm.finland.statute_seqA_slice.pdf_locator` — the census-enumerated locator ==
+   (this IS :func:`lawvm.finland.statute_ir_equivalence_slice.pdf_locator` — the census-enumerated locator ==
    the fetch URL). POLITE: sequential, inter-request delay, timeout, retry-with-backoff on
    5xx/transient, skip-if-already-present, ``%PDF`` magic validation. Outcomes are TYPED and counted,
    never silently dropped:
@@ -32,9 +32,9 @@ WHAT IT DOES
 
 4. STORE each acquired PDF into a DEDICATED, gitignored ``data/finlex_statute_pdf.farchive`` — NOT the
    shared ``data/finlex.farchive`` — under the EXACT locator the census enumerates
-   (:func:`lawvm.finland.statute_seqA_slice.pdf_locator`), AND copy the statute's ``sd`` reference XML
+   (:func:`lawvm.finland.statute_ir_equivalence_slice.pdf_locator`), AND copy the statute's ``sd`` reference XML
    (byte-identical, its digest recorded) into the same dedicated farchive under
-   :func:`lawvm.finland.statute_seqA_slice.xml_locator`. The dedicated farchive is thus SELF-CONTAINED
+   :func:`lawvm.finland.statute_ir_equivalence_slice.xml_locator`. The dedicated farchive is thus SELF-CONTAINED
    (both witnesses under the exact census locators), so the #48 census machinery runs over it with only
    a ``members=`` addition to :func:`lawvm.tools.fi_statute_ir_census.assess_slice` and ZERO change to
    the pairing / lowering / resolution.
@@ -69,7 +69,7 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.core.http_identity import LAWVM_USER_AGENT
-from lawvm.finland import statute_seqA_slice as slice_mod
+from lawvm.finland import statute_ir_equivalence_slice as slice_mod
 
 # --------------------------------------------------------------------------- #
 # PRE-DECLARED sample parameters (declared BEFORE any fetch result is known).  #
@@ -468,7 +468,7 @@ def run_acquisition(
 def acquired_slice_members(acquired_path: str) -> tuple[tuple[int, int], ...]:
     """Re-derive the census members from the dedicated farchive (the objective locator criterion).
 
-    Applies :func:`lawvm.finland.statute_seqA_slice.enumerate_slice_from_farchive` to the dedicated
+    Applies :func:`lawvm.finland.statute_ir_equivalence_slice.enumerate_slice_from_farchive` to the dedicated
     farchive: since it holds BOTH the acquired PDF and the copied XML under the exact census locators,
     this returns EXACTLY the acquired statutes — the census denominator over the acquired sample.
     """

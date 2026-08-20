@@ -209,7 +209,7 @@ class VtsSourceDiagnostic:
 
 @dataclass(frozen=True)
 class VtsRepealPartition(PartitionResult[AmendmentOp]):
-    """Conserving carrier for voimaantulosäännös repeal extraction (Audit C).
+    """Conserving carrier for voimaantulosäännös repeal extraction (Filter conservation audit).
 
     Composes the canonical :class:`PartitionResult` (accepted = minted REPEAL
     ``AmendmentOp`` records + typed core ``residuals``) and ADDS the two rich
@@ -954,7 +954,7 @@ def extract_voimaantulo_repeals_partition(
     This is a QUIRKS-mode feature: the caller should gate it behind
     ``strict_profile is None``.
 
-    Conservation (Audit C): unsupported or unsafe parsed targets are routed to
+    Conservation (Filter conservation audit): unsupported or unsafe parsed targets are routed to
     the partition's ``skipped_targets`` lane (typed ``VtsSkippedTarget``), and
     unreadable / structurally empty source shapes to ``source_diagnostics``
     (typed ``VtsSourceDiagnostic``), instead of disappearing silently. The

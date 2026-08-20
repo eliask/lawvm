@@ -1,6 +1,6 @@
 """Family-agnostic differential census engine for SourceSyntaxGraph islands.
 
-This is the reusable scaffolding extracted from the Pilot-A citation-sentence
+This is the reusable scaffolding extracted from the citation-sentence citation-sentence
 census (:mod:`lawvm.finland.legal_surface.sentence_census`). The 4-bucket
 differential machinery — match / superset / miss / decline, ``LAWVM_PARSE_TOTALITY``
 totality counting, ranked miss-shape breakdown, ``parser_lane`` provenance, and

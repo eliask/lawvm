@@ -1,6 +1,6 @@
-"""us_ordering.py — US federal enactment-order ordering profile (task #105).
+"""us_ordering.py — US federal enactment-order ordering profile .
 
-US joined the apply seam at char-span (task #86), but same-moment / ``order_ops``
+US joined the apply seam at char-span , but same-moment / ``order_ops``
 was explicitly DEFERRED: ``us_federal/dry_run.py`` sorted its lowered Public-Law
 reports by ``(enacted_date, statute_id)`` and applied them in that list order, so
 a same-moment cross-act collision (two acts amending the SAME section at the SAME
@@ -231,7 +231,7 @@ def us_same_moment_effective_date(op: LegalOperation) -> str:
 
 
 def us_ordering_profile() -> OrderingProfile:
-    """The US federal ordering profile fed to the unified kernel (task #105).
+    """The US federal ordering profile fed to the unified kernel .
 
     Encodes the prior ``dry_run.py`` enactment-order contract so
     ``order_ops(ops, us_ordering_profile())`` returns the ops in the SAME

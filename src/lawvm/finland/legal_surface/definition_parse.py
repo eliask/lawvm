@@ -1,4 +1,4 @@
-"""Definition-entry construction parse — Pilot B of the SourceSyntaxGraph.
+"""Definition-entry construction parse — second construction of the SourceSyntaxGraph.
 
 The FIRST net-new construction-grammar island after the citation-sentence pilot:
 the **definition family**. A definition is a formulaic Finnish construction that
@@ -12,7 +12,7 @@ introduces a local term and ties it to a definiens:
 
 Position in the stack
 ======================
-Same discipline as the Pilot-A citation-sentence parse, one family over: a
+Same discipline as the citation-sentence citation-sentence parse, one family over: a
 sentence/block-frame construction with TOTAL TOKEN OWNERSHIP (every char is a
 typed construction span, the binding cue, or an EXPLICIT residual; the invariant
 is "no silent drop", NOT "no residue"). It is purely ADDITIVE and surface-only —

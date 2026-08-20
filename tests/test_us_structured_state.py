@@ -1178,7 +1178,7 @@ def test_structured_batch_rejects_dependency_predecessor_outside_batch() -> None
         )
 
 
-def test_release_point_pilot_runs_parse_apply_and_after_parity() -> None:
+def test_release_point_pinned_runs_parse_apply_and_after_parity() -> None:
     def release_xml(text: str) -> bytes:
         return f'''<?xml version="1.0"?>
 <uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t10">
@@ -1254,7 +1254,7 @@ def test_release_point_pilot_runs_parse_apply_and_after_parity() -> None:
     assert pilot.to_jsonable()["replay_authorized"] is False
 
 
-def test_release_point_pilot_blocks_missing_straddle_and_rejects_after_as_base() -> None:
+def test_release_point_pinned_blocks_missing_straddle_and_rejects_after_as_base() -> None:
     xml = b'''<?xml version="1.0"?>
 <uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t10">
   <main><section identifier="/us/usc/t10/s1"><num value="1">1</num>

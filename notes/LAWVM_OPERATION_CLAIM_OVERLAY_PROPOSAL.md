@@ -1,4 +1,4 @@
-# LawVM operation-claim overlay — design proposal (task #53b)
+# LawVM operation-claim overlay — design proposal 
 
 Status: IMPLEMENTED (2026-07-15). It is built in
 `src/lawvm/finland/he_operation_claim_overlay.py` and emitted separately with

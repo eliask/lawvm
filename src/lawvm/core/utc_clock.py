@@ -17,7 +17,7 @@ Clock = Callable[[], datetime]
 def utc_now() -> datetime:
     """Default edge clock: current UTC time.
 
-    LP-4 boundary owner: semantic callers needing deterministic hashes must
+    injected-clock boundary owner: semantic callers needing deterministic hashes must
     inject an explicit ``clock=``; this is the sole intentional wall-clock
     read retained in semantic core.
     """

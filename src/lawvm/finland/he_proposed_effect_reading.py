@@ -1152,7 +1152,7 @@ def operation_locus_family(action: str) -> str:
 
 
 def operation_locus_key(action: str, target_ref: str, *, relocation_dest: str = "") -> str:
-    """The FULLY-SPECIFIED operation-locus key an op-occurrence is matched/grouped on (task #39).
+    """The FULLY-SPECIFIED operation-locus key an op-occurrence is matched/grouped on .
 
     The finest fully-specified structural position the lowering produces on each side's OWN reading:
     the ``target_provision_ref`` (statute id + chapter + section + subsection/momentti + point/kohta,

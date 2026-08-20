@@ -35,23 +35,23 @@ if TYPE_CHECKING:
     )
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.apply_group_replay import SameEffectiveTargetPartition
-    from lawvm.finland.pilot_authorization_assessment import (
-        FiPilotAuthorizationAssessmentResult,
-        FiPilotPromotionAssessmentPolicy,
+    from lawvm.finland.fi_dry_run_admission_assessment import (
+        FiAuthorizationAssessmentResult,
+        FiPromotionAssessmentPolicy,
     )
-    from lawvm.finland.pilot_candidate_population_qualification import (
-        FiPilotCandidatePopulationQualificationResult,
+    from lawvm.finland.fi_candidate_qualification import (
+        FiCandidatePopulationQualificationResult,
     )
-    from lawvm.finland.pilot_execution_admission import (
-        FiPilotLocalCommitResult,
-        FiPilotLocalNamespaceHeadOwner,
-        FiPilotMainFoldPublicationResult,
+    from lawvm.finland.fi_local_execution_admission import (
+        FiLocalCommitResult,
+        FiLocalNamespaceHeadOwner,
+        FiMainFoldPublicationResult,
     )
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossier,
     )
-    from lawvm.finland.fi_s2_member_account import (
-        FiS2MemberSlotScopeAccount,
+    from lawvm.finland.fi_member_slot_scope_account import (
+        FiMemberSlotScopeAccount,
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
@@ -91,20 +91,20 @@ class ApplyOpsRequest:
     # the core temporal selector.
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
-    pilot_prewrite_required: bool = False
-    pilot_candidate_population_qualification: "FiPilotCandidatePopulationQualificationResult | None" = None
-    pilot_authorization_assessment: "FiPilotAuthorizationAssessmentResult | None" = None
-    pilot_promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy | None" = None
-    pilot_transition_context: "TransitionContextDescriptorV2 | None" = None
-    pilot_transition_selection: "TransitionSelectionCoordinates | None" = None
-    pilot_local_namespace_owner: "FiPilotLocalNamespaceHeadOwner | None" = None
+    draft_prewrite_required: bool = False
+    draft_candidate_population_qualification: "FiCandidatePopulationQualificationResult | None" = None
+    draft_authorization_assessment: "FiAuthorizationAssessmentResult | None" = None
+    draft_promotion_assessment_policy: "FiPromotionAssessmentPolicy | None" = None
+    draft_transition_context: "TransitionContextDescriptorV2 | None" = None
+    draft_transition_selection: "TransitionSelectionCoordinates | None" = None
+    draft_local_namespace_owner: "FiLocalNamespaceHeadOwner | None" = None
     # Private process-owned A3 evidence used only to reconstruct an apply-local
     # A5 subject crosswalk. Callers cannot supply this carrier directly.
     ordinary_candidate_dossier: "FiOrdinaryCandidateDossier | None" = None
     # Private process-owned S2 denominator used only to reconstruct an
     # apply-local singleton evidence subject. It never selects or authorizes a
     # mutation; the live apply resolver still owns the binding.
-    fi_s2_member_account: "FiS2MemberSlotScopeAccount | None" = None
+    fi_member_slot_account: "FiMemberSlotScopeAccount | None" = None
     target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
         default_factory=TargetVersionRecoveryBindingSet,
     )
@@ -151,8 +151,8 @@ class ApplyOpsSinks:
         AmendmentOpIdPopulationAccount
     ] = field(default_factory=list)
     section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None
-    pilot_prewrite_commit_results_out: list["FiPilotLocalCommitResult"] | None = None
-    pilot_main_fold_publications_out: list["FiPilotMainFoldPublicationResult"] | None = None
+    draft_prewrite_commit_results_out: list["FiLocalCommitResult"] | None = None
+    draft_main_fold_publications_out: list["FiMainFoldPublicationResult"] | None = None
     # Evidence-only member-bound terminal apply occurrences.  The apply
     # boundary already owns these records; carrying the caller's list through
     # the ordinary replay fold keeps D5 no-write observations joinable without

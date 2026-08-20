@@ -1,4 +1,4 @@
-"""CTSF residual-set-diff GATE — pure core checker (task #186/#198).
+"""CTSF residual-set-diff GATE — pure core checker .
 
 Jurisdiction-specific corpus scoring, anchor manifests, and the PRIMARY CLI live in
 ``lawvm.tools.ctsf_gate_corpus`` (re-exported via ``lawvm.tools.ctsf_gate``).
@@ -35,7 +35,7 @@ CTSF_BASELINE_JSON_SHAPE_RULE_ID = "ctsf.baseline_json.shape"
 
 GATE_VERSION = "v0"
 
-# The gate is now PRIMARY / load-bearing (task #198): a NEW billable residual vs the
+# The gate is now PRIMARY / load-bearing : a NEW billable residual vs the
 # frozen baseline flips the exit code red. (Was "parallel/report" in Phase 3.)
 GATE_MODE = "PRIMARY"
 
@@ -44,7 +44,7 @@ GATE_MODE = "PRIMARY"
 # of the flip it is demoted to telemetry: still computable/reportable, no longer the
 # correctness authority (the CTSF residual verdict is).
 #
-# GATE-RETIREMENT ASSESSMENT (task #198 follow-up, completed): the scalar guard has NO
+# GATE-RETIREMENT ASSESSMENT : the scalar guard has NO
 # automatic GATE role to retire. It is invoked only by the operator-facing
 # ``lawvm bench-regression-guard`` CLI subcommand (its ``main`` does
 # ``raise SystemExit(run_guard(...))`` — an exit code returned to a human operator) and

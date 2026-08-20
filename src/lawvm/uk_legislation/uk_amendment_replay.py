@@ -389,7 +389,7 @@ def _classify_compiled_effect_source_pathology(
     )
 
 
-# ── Byte-span SourceAnchor program (task #92, UK arm) ───────────────────────
+# ── Byte-span SourceAnchor program  ───────────────────────
 #
 # Mirrors the Estonia pilot (estonia/peg.py), the Norway arm (norway/grafter.py),
 # and the Sweden arm (sweden/grafter.py). The shape is identical: publish the raw
@@ -419,7 +419,7 @@ def _classify_compiled_effect_source_pathology(
 # body in a sibling ``<P1para><Text>`` — so the FLATTENED WHOLE-CLAUSE string
 # (``"10 In this Act, omit …"``) is reconstructed ACROSS element boundaries and is
 # NEVER a contiguous verbatim byte run of the raw XML (anchoring it directly mints
-# 0/709 — the prior BLOCKED arm, task #92). The fix (task #95) RE-SCOPES the
+# 0/709 — the prior BLOCKED arm, task #92). The fix  RE-SCOPES the
 # anchored unit from the flattened whole clause to the operative BODY ELEMENT it
 # came from: the post-pass re-parses the affecting act once, collects every
 # descendant element whose ``_text_content`` IS a single verbatim, UNIQUE byte run
@@ -618,7 +618,7 @@ def mint_uk_source_anchors(
     :func:`set_uk_raw_source_context`). ``raw_by_artifact`` may be passed directly
     (tests); when omitted the published context is read.
 
-    PER-ELEMENT ANCHORING (task #95). The op's recorded clause text
+    PER-ELEMENT ANCHORING . The op's recorded clause text
     (``source.raw_text`` — the flattened whole clause from
     ``_text_content(extracted_el)``) is reconstructed across the affecting act's
     ``<Pnumber>``/``<Text>`` element boundaries, so it is NEVER a contiguous byte run
@@ -1499,7 +1499,7 @@ class UKReplayPipeline:
             _last_effect_idx[_e_j.affecting_act_id] = _j
 
         ops = []
-        # §source_anchor (task #92): per-affecting-act raw XML bytes for the
+        # §source_anchor : per-affecting-act raw XML bytes for the
         # byte-span SourceAnchor post-pass. Captured only for affecting acts that
         # actually produce ops (keyed by ``affecting_act_id == op.source.statute_id``),
         # so the marginal retention is the small op-producing-act watermark (9–56 per
@@ -2005,7 +2005,7 @@ class UKReplayPipeline:
             effect_diagnostics_out.extend(
                 collect_repeal_source_warrant_observations(ordered_ops)
             )
-        # §source_anchor (task #92): final uniform byte-span anchor post-pass over
+        # §source_anchor : final uniform byte-span anchor post-pass over
         # the WHOLE assembled, ordered op stream. Publishes the per-affecting-act
         # raw artifact map for the duration of the pass and resets it in finally so
         # the context never leaks across compiles. Additive metadata only

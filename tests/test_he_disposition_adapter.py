@@ -1,4 +1,4 @@
-"""Adversarial tests for the Integration-M1 HE op-disposition adapter (task #20).
+"""Adversarial tests for the Integration-M1 HE op-disposition adapter .
 
 Two layers:
 
@@ -101,7 +101,7 @@ def _emit(account):
         source_package_refs=["xml:x", "pdf:p"],
         source_signature_ref="sig:src",
         
-        # (task #21 hole #1) — non-empty + disjoint from the reference lane's classes.
+        #  — non-empty + disjoint from the reference lane's classes.
         source_signature_components=[(ENGINE_LINEAGE_KIND, cls) for cls in SOURCE_ENGINE_LINEAGE_CLASSES],
         reference_signature_ref="sig:ref",
         reference_signature_components=[(ENGINE_LINEAGE_KIND, cls) for cls in REFERENCE_ENGINE_LINEAGE_CLASSES],
@@ -154,7 +154,7 @@ class TestUniverseAccount:
         assert unit.disposition.reason is UnresolvedReason.CENSUS_INCOMPLETE
 
     def test_same_action_duplicate_poisons_the_whole_ambiguous_locus(self) -> None:
-        # CHANGED (task #21 hole #6): a same-action duplicate no longer keeps a FIRST-wins
+        # CHANGED : a same-action duplicate no longer keeps a FIRST-wins
         # representative that could silently mint a ReferenceExact. The whole ambiguous source
         # locus is poisoned: NO source representative, BOTH occurrences are OWNERSHIP_CONFLICT
         # duplicate units, and the reference side (with its own lone rep) becomes reference_only.
@@ -243,7 +243,7 @@ def _locus_occ(
     *,
     relocation_dest: str = "",
 ) -> Occurrence:
-    """An occurrence keyed on the REAL fully-specified operation-locus key (task #39)."""
+    """An occurrence keyed on the REAL fully-specified operation-locus key ."""
     return Occurrence(
         side=side,
         local_id=local,
@@ -413,7 +413,7 @@ class TestBundleEmission:
         # unresolved cells carry NO corroborated variant and no fabricated audit facts.
         assert bundle["audit_facts"] == []
         assert bundle["alignment_evidence"] == []
-        # CHANGED (task #21 hole #3): view_requirements is the NON-EMPTY exact-only view — one
+        # CHANGED : view_requirements is the NON-EMPTY exact-only view — one
         
         # accepted-basis evaluator). Here the sole RX cell (unit:5) is the sole requirement.
         assert bundle["view_requirements"] == [
@@ -421,7 +421,7 @@ class TestBundleEmission:
         ]
 
     def test_reference_exact_carries_both_equal_claim_values(self) -> None:
-        # (task #21 hole #2) BOTH independent claim values are present AND byte-equal, so the
+        #  BOTH independent claim values are present AND byte-equal, so the
         # validator can PERFORM the equality itself (a reference_exact whose values differ is
         # refused REFERENCE_VALUE_MISMATCH).
         bundle = _emit(self._mixed_account())
@@ -431,7 +431,7 @@ class TestBundleEmission:
         assert cand["value"]["codepoints"] == [ord(c) for c in _BODY5]
 
     def test_reference_exact_downgrades_fail_closed_when_values_absent(self) -> None:
-        # (task #21 hole #2 fail-closed) a ReferenceExact the wire cannot carry as reliance-grade
+        #  a ReferenceExact the wire cannot carry as reliance-grade
         # (a missing candidate/reference value) is DOWNGRADED to a typed Unresolved, NEVER emitted
         # as a reference_exact the validator would refuse.
         def _rx_without_values(s: Occurrence, r: Occurrence) -> MatchedOutcome:
@@ -566,7 +566,7 @@ class TestAdapterEndToEnd:
         assert "claims" not in report.bundle
 
     def test_broken_xml_is_blocking_incomplete_reference_enumeration(self) -> None:
-        # CHANGED (task #21 hole #5): an unparsable XML reference is a FAILED lowering lane, not an
+        # CHANGED : an unparsable XML reference is a FAILED lowering lane, not an
         # empty-success one. It must surface as a BLOCKING incomplete-enumeration condition: a typed
         # ``enumeration:reference`` sentinel unit + a coverage receipt marking the universe non-clean
         # — never an empty "total" that looks complete. The universe still stays total & conformant.

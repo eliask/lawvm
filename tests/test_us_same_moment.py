@@ -1,6 +1,6 @@
-"""US same-moment cross-act conflict detection + ordering parity (task #105).
+"""US same-moment cross-act conflict detection + ordering parity .
 
-US joined the apply seam at char-span (task #86) but ``order_ops`` / same-moment
+US joined the apply seam at char-span  but ``order_ops`` / same-moment
 detection was DEFERRED: ``us_federal/dry_run.py`` sorted lowered Public-Law
 reports by ``(enacted_date, statute_id)`` and applied them in that list order, so
 two acts amending the SAME section at the SAME applied moment with incompatible

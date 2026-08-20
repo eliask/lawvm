@@ -229,7 +229,7 @@ def test_proof_surface_map_defaults_are_frozen_dicts() -> None:
 
 
 def test_proof_surface_maps_survive_caller_dict_mutation_after_construct() -> None:
-    """Proof-surface maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    """Proof-surface maps must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     detail: dict[str, object] = {"witness": "source"}
     claim_flags: dict[str, object] = {
         "replay_claims": False,

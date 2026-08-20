@@ -704,7 +704,7 @@ def test_missing_member_guard_is_live_on_real_production_path(
     assert binding_results[0].has_blocking_residual
 
 
-def test_nearby_production_path_does_not_activate_pilot_binding() -> None:
+def test_nearby_production_path_does_not_activate_pinned_binding() -> None:
     binding_results: list[
         StageResult[tuple[FiSourceGroupBinding, ...]]
     ] = []

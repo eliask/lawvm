@@ -20119,7 +20119,7 @@ def _iter_instruction_units(
     )
 
 
-# ── Byte-span SourceAnchor program (task #92, US Federal arm) ───────────────
+# ── Byte-span SourceAnchor program  ───────────────
 #
 # Mirrors the Estonia pilot (estonia/peg.py), the Norway arm (norway/grafter.py),
 # the Sweden arm (sweden/grafter.py), and the UK arm
@@ -20137,8 +20137,7 @@ def _iter_instruction_units(
 # UK arm's ``{affecting_act_id -> bytes}`` mapping — the published context is the
 # EE/NO single-artifact pair ``(source_artifact_id, raw_bytes)``.
 #
-# FEASIBILITY VERDICT: REACHABLE (partial) via PER-ELEMENT anchoring (task #100;
-# the same fix the UK arm used in 570b1089). The op's recorded clause text
+# FEASIBILITY VERDICT: REACHABLE (partial) via PER-ELEMENT anchoring . The op's recorded clause text
 # (``source.raw_text = _text_of(unit)`` — the amendatory unit's descendant text,
 # itertext-collected across child nodes (sidenotes pruned) and whitespace-collapsed
 # (``re.sub(r"\s+", " ", …).strip()``), exactly the EE/NO flattening shape) is
@@ -20149,7 +20148,7 @@ def _iter_instruction_units(
 # (e.g. ``"(b) Reserve.—Section 8908 of title 40 … the following:“(c) …”."``) is
 # reconstructed ACROSS MANY element boundaries and is NEVER a contiguous verbatim
 # byte run of the raw XML (anchoring it directly mints 0/43 — the prior BLOCKED arm,
-# task #92). The fix (task #100) RE-SCOPES the anchored unit from the flattened whole
+# task #92). The fix  RE-SCOPES the anchored unit from the flattened whole
 # clause to the operative BODY ELEMENT it came from: the post-pass re-parses the
 # Public Law once, collects every descendant element whose ``_text_of`` IS a single
 # verbatim, UNIQUE byte run of the raw bytes (:func:`_unique_byte_run_bodies` — the
@@ -20368,7 +20367,7 @@ def _anchor_op(
 ) -> LegalOperation:
     """Return ``op`` with a TRUE per-element byte-span anchor stamped, or unchanged.
 
-    PER-ELEMENT ANCHORING (task #100). The op's recorded clause text
+    PER-ELEMENT ANCHORING . The op's recorded clause text
     (``source.raw_text`` — the flattened amendatory unit from :func:`_text_of`) is
     reconstructed across the Public Law's USLM ``<num>``/``<chapeau>``/``<ref>``/
     ``<quotedText>`` element boundaries, so it is almost NEVER a contiguous byte run
@@ -20662,7 +20661,7 @@ def lower_plaw_amendatory(
     if not enacted:
         enacted = approved
 
-    # §source_anchor (task #92): publish the raw PL USLM artifact so the final
+    # §source_anchor : publish the raw PL USLM artifact so the final
     # byte-span anchor pass (:func:`_anchor_instructions`, applied to the assembled
     # instruction op stream below) can mint a TRUE SourceAnchor for every op whose
     # recorded clause text survives text-flattening as a verbatim, unique byte run
@@ -21148,7 +21147,7 @@ def _lower_plaw_amendatory_body(
         if instr.target_address is not None and instr.target_address.path:
             title_targets.add(f"title {instr.target_address.path[0][1]}")
 
-    # §source_anchor (task #92): final uniform byte-span anchor pass over the WHOLE
+    # §source_anchor : final uniform byte-span anchor pass over the WHOLE
     # assembled op stream (every instruction's primary op + extra_operations), while
     # the raw artifact is still published in context. Additive provenance metadata
     # only (``source.source_anchor``); the materialized text and AGREE/RESIDUAL rows

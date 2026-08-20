@@ -719,7 +719,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Bounded structural-repeal state/root pilot: typed target binding,
         # occupancy transitions, sealed legal-state values, and independent
         # checker/release witnesses stay with replay semantics.
-        "test_ee_repeal_state_pilot.py",
+        "test_ee_repeal_state_bounded.py",
         # #108-EE: LS-01 per-op mutation-boundary BLOCK mode. The chapter-nesting
         # declaration fix (_ee_resolved_boundary_prefixes) drives the real-corpus
         # boundary-escape count to 0, then flips boundary_mode "off" -> "block".
@@ -833,7 +833,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # iter4 W1 C2: applies-raise scan-lane bucketing integration test (drives
         # apply_raise through scan_se_official_replay_act → asserts
         # BenchStatus.CRASH, not SOURCE_UNAVAILABLE).
-        "test_se_scan_lane_apply_raise_bucketing.py",
+        "test_se_apply_raise_bucketing.py",
         # SE conserved apply wrapper fire-drill tests (AGENTS.md §1.8, §2.9).
         "test_se_apply_conserved.py",
         # §1.7 same-moment cross-act ambiguity pre-pass wired into apply_se_ops
@@ -852,7 +852,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # the seam-synthesized WriteReceipts are byte-identical to SE's existing
         # se_replay_write_receipts production emitter (the Wave-2 deliverable).
         "test_se_apply_seam_parallel_run.py",
-        # Byte-span SourceAnchor arm for Sweden (task #93): REACHABLE via a
+        # Byte-span SourceAnchor arm for Sweden : REACHABLE via a
         # separate UTF-8 anchor artifact (json.dumps(act, ensure_ascii=False)) +
         # per-op clause raw_text. The canonical compile artifact is UNCHANGED;
         # only the anchor source is re-encoded. Pins per-op granularity, byte-exact
@@ -935,18 +935,18 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_coordinate_provenance.py",
         # P0 FI pilot DRAFT scope manifest (1021/2000 → 283/1995 §2): the
         # source-owned occurrence enumeration + honest pre-D2 per-axis statuses.
-        "test_fi_pilot_scope_manifest.py",
+        "test_fi_draft_scope_manifest.py",
         "test_fi_amendment_index.py",
         "test_fi_effective_date_authority.py",
-        "test_fi_pilot_candidate_account.py",
-        "test_fi_pilot_validation_traversal.py",
-        "test_fi_pilot_transition_account_reconstruction.py",
-        "test_fi_pilot_candidate_population_qualification.py",
-        "test_fi_pilot_closed_label_account.py",
-        "test_fi_pilot_target_cue_account.py",
-        "test_fi_pilot_text_occurrence.py",
+        "test_fi_candidate_account.py",
+        "test_fi_validation_traversal.py",
+        "test_fi_transition_reconstruction.py",
+        "test_fi_candidate_qualification.py",
+        "test_fi_closed_label_account.py",
+        "test_fi_machine_cue_account.py",
+        "test_fi_substitutions_occurrence.py",
         "test_fi_amendment_selection_residuals.py",
-        "test_fi_lane_c_filter_conservation.py",
+        "test_fi_filter_conservation.py",
         "test_fi_source_xml_label_policy_audit.py",
         "test_fi_audit_verified_finlex_yaml.py",
         "test_fi_backfill_finlex_consolidated_versions.py",
@@ -1024,16 +1024,15 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # farchive: production reader → assess → honest disposition census + poisoned-reference
         # invariance + independent re-enumeration cross-check (skips cleanly if farchive absent).
         "test_integration_m1_real_he.py",
-        # #37 Sequence-A UNIVERSAL HE op-equivalence census over a FROZEN pre-declared slice (every
+        # #37 equivalence-census UNIVERSAL HE op-equivalence census over a FROZEN pre-declared slice (every
         # 2023 government-proposal with both witnesses): iterate the manifest, assess every unit of
         # every HE, freeze the aggregate disposition census counts, and re-prove every reliance-grade
         # REFERENCE_EXACT cell (skips cleanly if the farchive is absent; marked slow).
-        "test_seqA_he_op_census.py",
-        # #41 Sequence-A UNIVERSAL cross-repo validation harness: rerun the frozen cohort, emit every
+        "test_he_op_equivalence_census.py",
+        # #41 equivalence-census UNIVERSAL cross-repo validation harness: rerun the frozen cohort, emit every
         
         # no lawvm import), and assert all-validate / DF-re-derived-census-equality / exactly-44-RX-
         
-        "test_seqA_cross_repo_universal.py",
         # #22b RX blind-audit PACKET GENERATOR: render each of the 44 frozen reliance-grade RX HE
         # op-cells to poppler pixels + emit the blind StageA packet / private StageB envelope / sealed
         # unit map; assert exactly-44 / structural blindness / unit-map round-trip / content-addressed
@@ -1043,16 +1042,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # locus binds to the FROZEN SOURCE occurrence, never to the candidate/reference comparison —
         # poisoned-candidate / wrong-locus / duplicate-text invariance (hermetic: no farchive/poppler).
         "test_fi_he_rx_audit_crop_independence.py",
-        # #48 Sequence-A UNIVERSAL STATUTE IR-equivalence census over a FROZEN statute slice: the
+        # #48 equivalence-census UNIVERSAL STATUTE IR-equivalence census over a FROZEN statute slice: the
         # INDEPENDENT PDF↔XML section lane (pdfium spine source vs lxml XML reference — disjoint
         # lineages), frozen census + occurrence conservation + the source-lowerer independence
         # firewall (skips cleanly if the farchive is absent; marked slow).
-        "test_seqA_statute_ir_census.py",
-        # #48 Sequence-A UNIVERSAL cross-repo STATUTE validation harness: emit every statute bundle,
-        
-        # assert all-validate / DF-census-equality / exactly-the-discovered-RX certified (RX=0 for the
-        
-        "test_seqA_statute_cross_repo_universal.py",
+        "test_statute_ir_equivalence_census.py",
         # Phase 0 FI↔SV parallel authentic-expression SOURCE census: offline per-(work,language)
         # cell availability + PIT version-set arithmetic + sampled neutral structural-topology
         # alignment over a fake farchive; corpus-gated @slow smoke for the real archive.
@@ -1279,7 +1273,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_apply_guard_envelope.py",
         "test_fi_apply_guard_mutation_witness.py",
         "test_fi_apply_guard_mutation_runner.py",
-        "test_fi_s2_member_account.py",
+        "test_fi_member_slot_scope_account.py",
         "test_filter_conservation_ratchet.py",
         "test_scope_source_ratchet.py",
         "test_fi_post_process_repeal_consolidation.py",
@@ -1484,8 +1478,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_frontier_work_item.py",
         "test_potential_operation.py",
         "test_proof_obligations.py",
-        "test_lp1_payload_replay_verification_maps.py",
-        "test_lp1_nested_mutation_falsifiers.py",
+        "test_frozen_detail_payload_replay_maps.py",
+        "test_frozen_detail_nested_mutation.py",
         "test_regex_recognition_coverage_metadata.py",
         "test_source_completeness_status.py",
         "test_source_locator.py",
@@ -1501,9 +1495,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "evidence_reports": (
         "test_fi_explain_facade.py",
         "test_fi_strict_report.py",
-        # Lane X source-account identity/census qualification remains an
-        # evidence-plane seam until a production consumer promotes it.
-        "test_lane_x_*.py",
+        # Source-history binding / use / review / corrigendum qualification.
+        "test_source_work_binding.py",
+        "test_source_use_declaration.py",
+        "test_extraction_correction_review.py",
+        "test_official_corrigendum_binding.py",
         # Source-history/correction account and the non-FI crosswalk remain
         # evidence-plane qualification, not replay authority.
         "test_source_account_checker.py",
@@ -1585,13 +1581,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_layer_import_graph_ratchet.py",
         # LP-0 half-quoted union fixtures (observation; not a repo BUDGET yet).
         "test_half_quoted_union_ratchet.py",
-        # LP-1 deep-ownership census + declining new-site ratchet.
+        # deep-ownership deep-ownership census + declining new-site ratchet.
         "test_inventory_deep_ownership.py",
-        "test_lp1_deep_ownership_ratchet.py",
-        # LP-3 population census observation fixtures.
-        "test_lp3_population_census.py",
-        # LP-4 injected-clock falsifiers for hash-affecting timestamps.
-        "test_lp4_injected_clock.py",
+        "test_deep_ownership_ratchet.py",
+        # population-multiplicity population census observation fixtures.
+        "test_population_multiplicity_census.py",
+        # injected-clock injected-clock falsifiers for hash-affecting timestamps.
+        "test_injected_clock_determinism.py",
 
         "test_core_eval_pickle_ratchet.py",
         "test_core_frontend_import_ratchet.py",
@@ -1609,7 +1605,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_identity_intrinsic_audit.py",
         "test_synthetic_label_leak.py",
         "test_replay_determinism.py",
-        # F REPLAY.NONDETERMINISM guard-liveness fire-drill (task #104): drives the
+        # F REPLAY.NONDETERMINISM guard-liveness fire-drill : drives the
         # replay-determinism audit into its firing state over the production
         # replay spine; sits next to its clean-corpus sibling above.
         "test_replay_determinism_firedrill.py",
@@ -1617,7 +1613,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # (projection re-derivability from committed matter) + row PROJ-02
         # (tree-wide no-author-set-effect_execution_authorization-at-projection sweep).
         "test_projection_rederivability.py",
-        # D9 PROJECTION.REDERIVATION_DRIFT guard-liveness fire-drill (task #104):
+        # D9 PROJECTION.REDERIVATION_DRIFT guard-liveness fire-drill :
         # drives the projection-rederivation audit into its firing state over the
         # production seam-projection producer (real committed bundle rows).
         "test_projection_rederivation_firedrill.py",
@@ -1689,6 +1685,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_icontract_curtain_ratchet.py",
         "test_core_exc_lazy_async_ratchet.py",
         "test_exception_doctrine_falsifiers.py",
+        "test_frozen_carrier_replace_successor.py",
         "test_python_capability_gates_ratchet.py",
         "test_inventory_ast_bindings.py",
         "test_semantic_effect_audit_harness.py",
@@ -1918,7 +1915,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_target_selector_codec.py",
         "test_target_selector_consistency.py",
         "test_target_selector_facades.py",
-        "test_w6_target_column_census.py",
         "test_unicode_folds.py",
         "test_fi_unit_registry.py",
     ),
@@ -2044,7 +2040,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Canonical-operation closure/outcome/account checks at the apply seam.
         "test_operation_account_checker.py",
         "test_operation_calculus_completion.py",
-        "test_operation_calculus_wave1.py",
+        "test_operation_calculus_apply_seam.py",
         # CO7 production family qualification matrix: real apply-owned
         # observations remain total while unsupported families stay typed
         # blockers.  This is evidence-plane coverage, not replay authority.
@@ -2850,9 +2846,6 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # A2 rule-restatement inventory is a read-only projection over the existing
     # FINDING_REGISTRY owner; keep its focused tests in the discipline shard.
     "scripts/inventory_rule_restatements.py": ("core_discipline_gates",),
-    # Lane X X0 manifests are discovery/evidence artifacts; changes must run
-    # the evidence-plane census tests rather than acquire replay authority.
-    "scripts/lane_x_census.py": ("evidence_reports",),
     # Observation-only FI E2 source-mutant runner and its saved campaign are
     # owned by the same semantic-matrix shard as the witness contract.
     "scripts/fi_semantic_mutation_runner.py": ("core_surface_semantic",),
@@ -2903,6 +2896,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_core_exc_lazy_async_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_exc_lazy_async.py": ("core_discipline_gates",),
     "scripts/inventory_exception_doctrine.py": ("core_discipline_gates",),
+    "scripts/inventory_frozen_carrier_successors.py": ("core_discipline_gates",),
+    "tests/test_frozen_carrier_replace_successor.py": ("core_discipline_gates",),
     "scripts/inventory_python_capability_gates.py": ("core_discipline_gates",),
     "scripts/inventory_ast_bindings.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_effect_audit.py": ("core_discipline_gates",),
@@ -2940,12 +2935,12 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/layer_import_graph_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/test_half_quoted_union_ratchet.py": ("core_discipline_gates",),
     "tests/test_inventory_deep_ownership.py": ("core_discipline_gates",),
-    "tests/test_lp1_deep_ownership_ratchet.py": ("core_discipline_gates",),
-    "tests/data/lp1_deep_ownership_baseline.json": ("core_discipline_gates",),
-    "tests/test_lp3_population_census.py": ("core_discipline_gates",),
-    "tests/test_lp4_injected_clock.py": ("core_discipline_gates",),
+    "tests/test_deep_ownership_ratchet.py": ("core_discipline_gates",),
+    "tests/data/deep_ownership_baseline.json": ("core_discipline_gates",),
+    "tests/test_population_multiplicity_census.py": ("core_discipline_gates",),
+    "tests/test_injected_clock_determinism.py": ("core_discipline_gates",),
     "scripts/inventory_deep_ownership.py": ("core_discipline_gates",),
-    "scripts/lp3_population_census.py": ("core_discipline_gates",),
+    "scripts/population_multiplicity_census.py": ("core_discipline_gates",),
     "src/lawvm/core/utc_clock.py": ("core_discipline_gates",),
     "src/lawvm/substrate/dataclass_mapping.py": ("core_discipline_gates",),
     "notes/QUOTED_ANNOTATION_PEP649_POLICY.md": ("core_discipline_gates",),
@@ -3079,9 +3074,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     ),
     # P0 FI pilot DRAFT scope manifest tool — a thin read-only printer over the
     # finland/core builder; exercised by the finland_sources shard's
-    # test_fi_pilot_scope_manifest.py.
+    # test_fi_draft_scope_manifest.py.
     ("finland_sources",): (
-        "src/lawvm/tools/fi_pilot_scope_manifest.py",
+        "src/lawvm/tools/fi_draft_scope_manifest.py",
     ),
     ("estonia", "tools_cli_debug"): (
         "src/lawvm/tools/ee_anchor_manifest.py",
@@ -3195,11 +3190,11 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_he_assessment_bundle.py",
         # Official-HE source-use authorization adapter: validates authored trust pins and
         # recomputed manifestation identity while remaining explicitly non-replay-authoritative.
-        # Sequence-A (#37) universal HE op-equivalence disposition census: iterate the frozen
-        # pre-declared slice manifest (lawvm.finland.he_seqA_slice), assess EVERY HE, aggregate
+        # equivalence-census (#37) universal HE op-equivalence disposition census: iterate the frozen
+        # pre-declared slice manifest (lawvm.finland.he_op_equivalence_slice), assess EVERY HE, aggregate
         # the full census, re-prove every reliance-grade REFERENCE_EXACT cell.
         "src/lawvm/tools/fi_he_op_census.py",
-        # Sequence-A (#41) UNIVERSAL cross-repo census publish gate: rerun the frozen cohort,
+        # equivalence-census (#41) UNIVERSAL cross-repo census publish gate: rerun the frozen cohort,
         
         # subprocess, no lawvm import), and publish the universal disposition census artifact.
         # #22b RX blind-audit PACKET GENERATOR: render the 44 frozen reliance-grade RX HE op-cells to
@@ -3207,8 +3202,8 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # packets / private StageB candidate-op envelopes / sealed opaque<->claim unit map for
         
         "src/lawvm/tools/fi_he_rx_audit_packet.py",
-        # Sequence-A (#48) universal STATUTE IR-equivalence disposition census: iterate the frozen
-        # statute slice manifest (lawvm.finland.statute_seqA_slice), assess EVERY statute's sections
+        # equivalence-census (#48) universal STATUTE IR-equivalence disposition census: iterate the frozen
+        # statute slice manifest (lawvm.finland.statute_ir_equivalence_slice), assess EVERY statute's sections
         # over the INDEPENDENT PDF↔XML lane, aggregate the full census, re-prove every RX cell.
         "src/lawvm/tools/fi_statute_ir_census.py",
         # Phase 0 FI↔SV parallel authentic-expression SOURCE census (offline, read-only):
@@ -3246,7 +3241,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # Consult-packet SV generation target census (offline, read-only): universe buckets +
         # per-work generation targets with amendment chains and SV payload availability.
         "src/lawvm/tools/fi_parallel_sv_generation.py",
-        # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
+        # equivalence-census (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
         
         # (read-only subprocess, no lawvm import), and publish the disposition census artifact.
         # #51 SPECIAL opendata full-text statute PDF ACQUISITION tool (network I/O, firewalled from

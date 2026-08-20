@@ -1,4 +1,4 @@
-"""Tests for the ESTONIA CTSF residual-set-diff gate corpus (task #205).
+"""Tests for the ESTONIA CTSF residual-set-diff gate corpus .
 
 The EE analogue of ``test_ctsf_gate.py``: extends the now-PRIMARY CTSF gate to a
 second jurisdiction. Covers:

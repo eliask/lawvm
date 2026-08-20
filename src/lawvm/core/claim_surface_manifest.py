@@ -223,7 +223,7 @@ def claim_surface_manifest_root(claims: Sequence[ClaimSpec]) -> str:
 #                                                                              #
 # Each ``public_sentence`` is the honest externally-consumable statement the   #
 # enumerated production code actually emits; nothing here is fabricated. The   #
-# Wave-1 objects (UniverseSpec / AssumptionRegister / KNOW) are wired in as    #
+# apply-seam objects (UniverseSpec / AssumptionRegister / KNOW) are wired in as    #
 # the first cited objects/roots/non-guarantees so the backbone UNIFIES them.   #
 # --------------------------------------------------------------------------- #
 
@@ -246,7 +246,7 @@ CLAIM_BENCH_AGREEMENT = ClaimSpec(
     required_roots=(),
     # The bench score's defining non-guarantees: it is not source truth, not
     # replay authorization. These map to declared AssumptionRegister entries
-    # (see DECLARED_NON_GUARANTEES below) — the bench Wave-1 boundary.
+    # (see DECLARED_NON_GUARANTEES below) — the bench apply-seam boundary.
     allowed_non_guarantees=(
         "bench_score_not_source_truth",
         "bench_score_not_replay_authorization",
@@ -254,7 +254,7 @@ CLAIM_BENCH_AGREEMENT = ClaimSpec(
     checker_level="L1",
 )
 
-# The materialization / selection claim. Bodied out by the Wave-1
+# The materialization / selection claim. Bodied out by the apply-seam
 # ``UniverseSpec`` (finland/materialization_totality.py): a declared universe of
 # expected section units checked against the materialized PIT tree, with a
 # root-committed universe so omission is detectable (the 1929/234 silent-drop
@@ -305,7 +305,7 @@ CLAIM_REFERENCE_CLASSIFICATION = ClaimSpec(
     checker_level="L1",
 )
 
-# The source-monotonicity claim. Wave-1 KNOW family
+# The source-monotonicity claim. apply-seam KNOW family
 # (core/know_invariants.py): KNOW-01 — no source locator silently swaps bytes;
 # KNOW-03 — an absent-bytes observation is UNCHECKABLE, never INVALID.
 CLAIM_SOURCE_MONOTONICITY = ClaimSpec(

@@ -144,7 +144,7 @@ def test_report_map_defaults_are_frozen_dicts() -> None:
 
 
 def test_report_maps_survive_caller_dict_mutation_after_construct() -> None:
-    """Report map fields must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    """Report map fields must not alias caller-owned mutable dicts (deep-ownership falsifier)."""
     caller_owned = {"count": 2, "nested": {"status": "open"}}
     report = replace(_report(), summary=caller_owned)
     expected = dict(report.summary)

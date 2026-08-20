@@ -161,7 +161,7 @@ class BranchProposedOp:
     relocation_dest_ref: str = ""
     """For a relabel/move (renumber) op, the DESTINATION provision ref the op relocates the target TO
     (statute-scoped, e.g. '654/1992/16'); '' for a non-relocation op or an unknown destination. The
-    destination is part of a relocation op's fully-specified LOCUS (task #39), so two DISTINCT
+    destination is part of a relocation op's fully-specified LOCUS , so two DISTINCT
     relocations of one source do not share a matching key."""
 
 

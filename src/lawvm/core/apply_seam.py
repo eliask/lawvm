@@ -1,8 +1,8 @@
-"""Unified core apply seam (Wave 1 of the pipeline-unification plan).
+"""Unified core apply seam (apply-seam calculus of the pipeline-unification plan).
 
 Design reference: ``notes/CORE_PIPELINE_UNIFICATION_DESIGN.md`` §3.1 (the
 ``apply_op`` seam signature), §3.4 (metric-agnostic boundary), §3.5 (core /
-frontend seam), §4 Wave 1 + §4.1 (why NO first).
+frontend seam), §4 apply-seam calculus + §4.1 (why NO first).
 
 WHAT THIS IS. The single per-op apply kernel every tree frontend will eventually
 route through. It generalizes FI's
@@ -33,7 +33,7 @@ GENERIC + PARAMETRIC. ``apply_op`` / :class:`AppliedOp` are generic over
 ``State`` (``IRStatute``/``IRNode`` for tree frontends; section text for a future
 US char-span lane) and parametric over a :class:`RegionMetric` (§3.4), so US can
 later plug a char-span metric with zero kernel changes. This module ships the
-IR-path metric + tree-CoW materializer pair (the only one Wave 1 needs).
+IR-path metric + tree-CoW materializer pair (the only one apply-seam calculus needs).
 
 THE FRONTEND SEAM (§3.5). The materializer (the per-op tree dispatch + the
 frontend's jurisdiction-specific recovery transforms) and the profile's recovery
@@ -2717,7 +2717,7 @@ def apply_op(
         ),
     )
 
-    # Wave-1 calculus projection.  This is deliberately built from the seam's
+    # apply-seam calculus projection.  This is deliberately built from the seam's
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
     # The closure seam is the first typed owner of the operation identity in

@@ -1,8 +1,8 @@
-"""Differential census for the definition-entry construction (Pilot B).
+"""Differential census for the definition-entry construction (definition-entry construction).
 
 The FIRST net-new construction-grammar island's census, built on the
 family-agnostic engine (:mod:`lawvm.finland.legal_surface.family_census`)
-generalized out of the Pilot-A citation census. It wires the definition family's
+generalized out of the citation-sentence citation census. It wires the definition family's
 FOUR engine plug-points:
 
   1. segment-selector — :func:`_definition_segment_selector` yields, per statute,
@@ -288,7 +288,7 @@ def main() -> None:
     result = run_definition_census(limit=limit, min_year=min_year)
     print(
         format_family_census_report(
-            result, title="FI DEFINITION-ENTRY DIFFERENTIAL CENSUS (Pilot B)"
+            result, title="FI DEFINITION-ENTRY DIFFERENTIAL CENSUS (definition-entry construction)"
         )
     )
     if not result.is_partition():

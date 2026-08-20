@@ -26,7 +26,7 @@ raw XML.
   ``SourceAnchor`` record before stamping.
 
 MEASURED on the canonical sample (3 Public Laws, 43 ops):
-``no_typed_anchor_rate`` drops from 100% (task #92) to a real majority of ops
+``no_typed_anchor_rate`` drops from 100%  to a real majority of ops
 carrying a TRUE, byte-re-verifiable per-element anchor. The remaining honest
 ``None`` cases are the operative text reconstructed across INLINE
 ``<quotedText>`` markup, where no descendant element body is a contiguous byte

@@ -41,7 +41,7 @@ the intrinsic effect/occurrence identities. Missing source anchors remain a
 row with `occurrence_id=None` and the original typed residual code. The row is
 evidence-only (`replay_authorized=False`) and does not ratify source identity
 or freeze a public schema. Guard-liveness is pinned by
-`tests/test_operation_calculus_wave1.py::test_identity_emits_explicit_legacy_crosswalk_without_granting_authority` and
+`tests/test_operation_calculus_apply_seam.py::test_identity_emits_explicit_legacy_crosswalk_without_granting_authority` and
 `test_identity_crosswalk_retains_unresolved_occurrence_as_a_typed_row` and
 `test_identity_crosswalk_retains_blank_legacy_id_as_a_residual`. Blank legacy
 IDs are retained as compatibility evidence with a named residual; they never

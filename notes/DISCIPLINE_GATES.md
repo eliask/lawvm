@@ -167,7 +167,7 @@ The "register X in two places" registries, with their tier after audit:
 | NZ rule catalog | `_NZ_RULE_CATALOG` (specs+confidence derived) | 1 | single source |
 | Recovery rule registry | `finland/recovery_rule_registry.py` | 1 | single tuple |
 | UK bucket proofs | `uk_legislation/execution_authorization.py` | 1 | single dicts |
-| US confidence split | `_US_RULE_SPECS` + `_US_RULE_CONFIDENCE` | 3 | guarded (Lane B completeness test) |
+| US confidence split | `_US_RULE_SPECS` + `_US_RULE_CONFIDENCE` | 3 | guarded (filter-conservation audit completeness test) |
 | EE / UK rule catalogs | `spec_ledger_{ee,uk}_catalog.py` | 3 | coverage + dead-entry tests |
 | **Bench comparators** | `_COMPARATORS` + per-jurisdiction `register_*` | 3 | **gate added this pass** |
 | **Projection detectors** | three registries + Finland `register_*` | 3 | **gate added this pass** |

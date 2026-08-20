@@ -18,26 +18,26 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
-    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
+    from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
-    from lawvm.finland.pilot_authorization_assessment import (
-        FiPilotAuthorizationAssessmentResult,
+    from lawvm.finland.fi_dry_run_admission_assessment import (
+        FiAuthorizationAssessmentResult,
     )
-    from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
-    from lawvm.finland.pilot_candidate_population_qualification import (
-        FiPilotCandidatePopulationQualificationResult,
+    from lawvm.finland.fi_candidate_account import FiCandidateAccountResult
+    from lawvm.finland.fi_candidate_qualification import (
+        FiCandidatePopulationQualificationResult,
     )
-    from lawvm.finland.pilot_candidate_apply_join import (
-        FiPilotCandidateApplyJoinResult,
+    from lawvm.finland.fi_candidate_apply_join import (
+        FiCandidateApplyJoinResult,
     )
-    from lawvm.finland.pilot_repeated_shadow import (
-        FiPilotDryRunTransitionVerificationResult,
-        FiPilotPromotionDossierProjectionResult,
+    from lawvm.finland.fi_dry_run_shadow import (
+        FiDryRunTransitionVerificationResult,
+        FiPromotionDossierProjectionResult,
     )
-    from lawvm.finland.pilot_execution_admission import (
-        FiPilotLocalAdmissionResult,
-        FiPilotLocalCommitResult,
-        FiPilotMainFoldPublicationResult,
+    from lawvm.finland.fi_local_execution_admission import (
+        FiLocalAdmissionResult,
+        FiLocalCommitResult,
+        FiMainFoldPublicationResult,
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
@@ -48,12 +48,12 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.fi_creation_population import FiCreationApplyObservation
     from lawvm.finland.fi_creation_population import FiCreationCanonicalMember
-    from lawvm.finland.pilot_closed_label_account import (
-        FiPilotClosedLabelAccountResult,
-        FiPilotLabelAttestationVerificationResult,
+    from lawvm.finland.fi_closed_label_account import (
+        FiClosedLabelAccountResult,
+        FiLabelAttestationVerificationResult,
     )
-    from lawvm.finland.pilot_target_cue_account import FiPilotCueAccountResult
-    from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
+    from lawvm.finland.fi_machine_cue_account import FiCueAccountResult
+    from lawvm.finland.fi_substitutions_occurrence import FiOccurrenceResult
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceResult,
     )
@@ -199,7 +199,7 @@ class ProcessAmendmentSinks:
     ordinary_candidate_dossiers_out: list["FiOrdinaryCandidateDossierResult"] | None = None
     # Evidence-only fixed 2022/526 member/slot/scope account.  Replay never
     # consumes it and it carries no candidate, subject, or mutation authority.
-    fi_s2_member_accounts_out: list["FiS2MemberSlotScopeAccount"] | None = None
+    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None
     # Evidence-only source-root projection from the real staged acquisition.
     # This is not consumed by replay or promotion admission.
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None
@@ -209,44 +209,44 @@ class ProcessAmendmentSinks:
     # Evidence-only source/promotion sidecar for the pinned FI vertical. The
     # production process coordinator appends the exact source-root account
     # immediately after its staged source read; replay never consumes this sink.
-    pilot_occurrence_scopes_out: list["FiPilotOccurrenceResult"] | None = None
+    draft_occurrence_scopes_out: list["FiOccurrenceResult"] | None = None
     # Evidence-only lexical/cue proposal derived from the reconciled pilot
     # occurrence. It is a process-local audit sink, never a replay input.
-    pilot_target_cue_accounts_out: list["FiPilotCueAccountResult"] | None = None
+    draft_target_cue_accounts_out: list["FiCueAccountResult"] | None = None
     # Evidence-only D2 sidecar for the same pinned vertical. It consumes the
     # live parse result and canonical resolved-op stage, but replay never reads it.
-    pilot_candidate_accounts_out: list["FiPilotCandidateAccountResult"] | None = None
+    draft_candidate_accounts_out: list["FiCandidateAccountResult"] | None = None
     # Exact human-review ledger and detached signature-verification result for
     # the pinned pilot. Both remain evidence-only and are never replay inputs.
-    pilot_closed_label_accounts_out: list["FiPilotClosedLabelAccountResult"] | None = None
-    pilot_label_attestation_verifications_out: list["FiPilotLabelAttestationVerificationResult"] | None = None
+    draft_closed_label_accounts_out: list["FiClosedLabelAccountResult"] | None = None
+    draft_label_attestation_verifications_out: list["FiLabelAttestationVerificationResult"] | None = None
     # Evidence-only join of the real candidate account and exact label account.
     # Its current carrier is deliberately incomplete and never read by replay.
-    pilot_candidate_population_qualifications_out: list["FiPilotCandidatePopulationQualificationResult"] | None = None
+    draft_candidate_population_qualifications_out: list["FiCandidatePopulationQualificationResult"] | None = None
     # Evidence-only join reconstructed from the exact production prefix-state
     # resolver attempt and the real pilot candidate account.
-    pilot_candidate_apply_joins_out: list["FiPilotCandidateApplyJoinResult"] | None = None
+    draft_candidate_apply_joins_out: list["FiCandidateApplyJoinResult"] | None = None
     # Process-local dry-run verification for the pinned FI profile.  The
     # production coordinator resolves caller-owned context/selection before
     # invoking two unpublished executions; the sink remains evidence-only.
-    pilot_repeated_shadows_out: list["FiPilotDryRunTransitionVerificationResult"] | None = None
+    draft_repeated_shadows_out: list["FiDryRunTransitionVerificationResult"] | None = None
     # Total projection result: a representable exact verified terminal becomes
     # the existing generic unresolved dossier; unrepresentable projections and
     # every upstream refusal remain typed and inspectable.
     # This sink never mints authority.
-    promotion_dossier_projection_results_out: list["FiPilotPromotionDossierProjectionResult"] | None = None
+    promotion_dossier_projection_results_out: list["FiPromotionDossierProjectionResult"] | None = None
     # Process-local exact-head admission plus one isolated checked attempt.
     # This remains unpublished and grants no reusable capability.
-    pilot_admitted_attempts_out: list["FiPilotLocalAdmissionResult"] | None = None
+    draft_admitted_attempts_out: list["FiLocalAdmissionResult"] | None = None
     # One isolated process-local namespace-head swap. This is not an
     # authorized/public replay commit and does not mutate the main fold.
-    pilot_local_transition_commits_out: list["FiPilotLocalCommitResult"] | None = None
+    draft_local_transition_commits_out: list["FiLocalCommitResult"] | None = None
     # Sealed postcondition that the executor published the exact admitted
     # terminal after ordinary group finalization and supplemental recovery.
-    pilot_main_fold_publications_out: list["FiPilotMainFoldPublicationResult"] | None = None
+    draft_main_fold_publications_out: list["FiMainFoldPublicationResult"] | None = None
     # Evidence-only policy assessment for entry into the pilot's isolated dry
     # run. It never grants replay authority or an execution permit.
-    pilot_authorization_assessments_out: list["FiPilotAuthorizationAssessmentResult"] | None = None
+    draft_authorization_assessments_out: list["FiAuthorizationAssessmentResult"] | None = None
     # Evidence-only occurrence stream from the typed apply boundary.  It is
     # threaded here solely so replay-level FI–FI attribution can consume the
     # original member-bound no-write observation.

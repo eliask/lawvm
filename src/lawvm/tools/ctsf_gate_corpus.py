@@ -1,4 +1,4 @@
-"""CTSF gate jurisdiction corpus scoring and PRIMARY CLI (task #186/#198).
+"""CTSF gate jurisdiction corpus scoring and PRIMARY CLI .
 
 Anchor-manifest glue for FI/EE/UK/EU/NZ/SE/NO/US corpora. Pure diff logic lives in
 ``lawvm.core.ctsf_gate``; this module wires real corpora and exposes :func:`main`.
@@ -127,7 +127,7 @@ REAL_ANCHOR_CORPUS_SIDS: tuple[str, ...] = (
 
 
 # ---------------------------------------------------------------------------
-# The REAL #183 touch-relation corpus — ESTONIA (task #205, the second jurisdiction).
+# The REAL #183 touch-relation corpus — ESTONIA .
 #
 # EE anchors are the published Riigi Teataja *terviktekst* versions of a statute
 # family (``grupi_id``): a content-addressed consolidated-text snapshot at one
@@ -177,7 +177,7 @@ GATE_EE_BASELINE_PATH = Path("tests/data/ctsf_gate_ee_residual_baseline.json")
 
 
 # ---------------------------------------------------------------------------
-# The REAL #183 touch-relation corpus — UNITED KINGDOM (task #205, THIRD jurisdiction).
+# The REAL #183 touch-relation corpus — UNITED KINGDOM .
 #
 # A UK anchor is the genuine content-addressed replay WINDOW published per act:
 # ``enacted`` (the statute as originally enacted — the replay base) → ``current`` (the
@@ -230,8 +230,7 @@ GATE_UK_BASELINE_PATH = Path("tests/data/ctsf_gate_uk_residual_baseline.json")
 
 
 # ---------------------------------------------------------------------------
-# The REAL touch-relation corpus — EUROPEAN UNION (task #204 → #221, FOURTH
-# jurisdiction).
+# The REAL touch-relation corpus — EUROPEAN UNION .
 #
 # EU joined the gate (#204) on a WEAKER surface than FI/EE/UK — the conserved
 # apply fold's own invariant over single (amender, base) windows — because the EU
@@ -609,7 +608,7 @@ def run_eu_gate_report(baseline_path: Path | None = None) -> GateResult:
 
 
 # ---------------------------------------------------------------------------
-# The REAL touch-relation corpus — NEW ZEALAND (task #205, FIFTH jurisdiction).
+# The REAL touch-relation corpus — NEW ZEALAND .
 #
 # The NZ analogue of EE/UK: ``nz_anchor_manifest`` replays NZ's dated PIT
 # archived-version chain and emits typed ``TouchObservation``s whose verdict projects
@@ -710,7 +709,7 @@ def write_nz_baseline(
 
 
 # ---------------------------------------------------------------------------
-# The REAL touch-relation corpus — SWEDEN (task #205, SIXTH jurisdiction).
+# The REAL touch-relation corpus — SWEDEN .
 #
 # The SE analogue of EE/UK: ``se_anchor_manifest`` replays SFS amendment windows and
 # emits typed ``TouchObservation``s projected into the shared CTSF residual family. The
@@ -743,7 +742,7 @@ def run_se_gate_report(baseline_path: Path | None = None) -> GateResult:
 
 
 # ---------------------------------------------------------------------------
-# The REAL touch-relation corpus — NORWAY (task #205, SEVENTH jurisdiction).
+# The REAL touch-relation corpus — NORWAY .
 #
 # The NO analogue of EE/UK: ``no_anchor_manifest`` replays Lovdata base→as_of windows
 # and emits typed ``TouchObservation``s projected into the shared CTSF residual family
@@ -764,8 +763,7 @@ from lawvm.tools.no_anchor_manifest import (  # noqa: E402
 )
 
 # ---------------------------------------------------------------------------
-# The REAL touch-relation corpus — UNITED STATES (task #205, EIGHTH + final
-# jurisdiction).
+# The REAL touch-relation corpus — UNITED STATES .
 #
 # The US analogue of NO/EE/UK: ``us_anchor_manifest`` replays OLRC adjacent-edition
 # USC windows and projects the per-window dry-run disposition partition into the shared
@@ -973,7 +971,7 @@ def write_baseline(
 
 
 # ---------------------------------------------------------------------------
-# Estonia baseline artifact (task #205) — a sibling of the FI one, same shape.
+# Estonia baseline artifact  — a sibling of the FI one, same shape.
 # ---------------------------------------------------------------------------
 
 
@@ -1042,7 +1040,7 @@ def run_ee_gate_report(baseline_path: Path | None = None) -> GateResult:
 
 
 # ---------------------------------------------------------------------------
-# United Kingdom corpus (task #205) — the third jurisdiction, same shape as EE.
+# United Kingdom corpus  — the third jurisdiction, same shape as EE.
 # ---------------------------------------------------------------------------
 
 
