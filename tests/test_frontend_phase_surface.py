@@ -11,6 +11,7 @@ from lawvm.core.frontend_phase_surface import (
     FrontendPhaseSurface,
     frontend_phase_surface_evidence_report,
 )
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.frontend_contract import (
     CapabilityAuthorityStatus,
     CapabilityCheckerLevel,
@@ -113,6 +114,50 @@ def test_frontend_phase_detail_freezes_nested_evidence_at_construction() -> None
     )
     with pytest.raises(TypeError):
         cast(Any, diagnostic.detail)["nested"] = ()
+
+
+def test_frontend_phase_map_defaults_are_frozen_dicts() -> None:
+    """Empty frontend-phase detail maps must start as FrozenDict, not shared mutable dicts."""
+    diagnostic = _diagnostic()
+    row = _phase_row()
+    surface = _surface()
+    assert type(diagnostic.detail) is FrozenDict
+    assert diagnostic.detail == FrozenDict()
+    assert type(row.detail) is FrozenDict
+    assert row.detail == FrozenDict()
+    assert type(surface.detail) is FrozenDict
+    assert surface.detail == FrozenDict()
+
+
+def test_frontend_phase_maps_survive_caller_dict_mutation_after_construct() -> None:
+    """Frontend-phase detail maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    diagnostic_detail: dict[str, object] = {"witness": "source", "nested": {"status": "open"}}
+    row_detail: dict[str, object] = {"count": 1, "nested": {"status": "open"}}
+    surface_detail: dict[str, object] = {"surface": "phase", "nested": {"status": "open"}}
+    diagnostic = replace(_diagnostic(), detail=cast(Any, diagnostic_detail))
+    row = replace(_phase_row(), detail=cast(Any, row_detail))
+    surface = replace(_surface(), detail=cast(Any, surface_detail))
+    expected_diagnostic = dict(diagnostic.detail)
+    expected_row = dict(row.detail)
+    expected_surface = dict(surface.detail)
+    diagnostic_detail["witness"] = "mutated"
+    cast(dict[str, object], diagnostic_detail["nested"])["status"] = "mutated"
+    row_detail["count"] = 99
+    cast(dict[str, object], row_detail["nested"])["status"] = "mutated"
+    surface_detail["surface"] = "mutated"
+    cast(dict[str, object], surface_detail["nested"])["status"] = "mutated"
+    assert dict(diagnostic.detail) == expected_diagnostic
+    assert dict(row.detail) == expected_row
+    assert dict(surface.detail) == expected_surface
+    assert isinstance(diagnostic.detail, FrozenDict)
+    assert isinstance(row.detail, FrozenDict)
+    assert isinstance(surface.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, diagnostic.detail)["blocked"] = 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, row.detail)["blocked"] = 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, surface.detail)["blocked"] = 1
 
 
 def test_frontend_phase_surface_rejects_blank_native_sequence_entries() -> None:

@@ -18,6 +18,7 @@ from lawvm.core.evidence_surface_report import (
     freeze_evidence_surface_detail,
 )
 from lawvm.core.frozen_values import (
+    FrozenDict,
     FrozenDiagnosticValue,
     require_frozen_diagnostic_mapping,
 )
@@ -108,7 +109,7 @@ class FrontendDiagnostic:
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
     safe_default: str = "record_without_replay_authority"
     forbidden_shortcuts: tuple[str, ...] = ()
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -198,7 +199,7 @@ class FrontendPhaseRow:
     input_artifacts: tuple[str, ...] = ()
     output_artifacts: tuple[str, ...] = ()
     diagnostic_ids: tuple[str, ...] = ()
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "phase", _required_string("FrontendPhaseRow.phase", self.phase))
@@ -280,7 +281,7 @@ class FrontendPhaseSurface:
     canonical_effect_claims: bool = False
     dry_run_claims: bool = False
     agreement_claims: bool = False
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(

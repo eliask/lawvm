@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
@@ -134,7 +134,7 @@ class FrontendCapability:
     compatibility_outputs: tuple[str, ...] = ()
     phase_names: tuple[str, ...] = ()
     caveats: tuple[str, ...] = ()
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -607,7 +607,7 @@ class SurfaceParseResult:
     enrichment_rule_ids: tuple[str, ...] = ()
     supplementary_surface_kinds: tuple[str, ...] = ()
     diagnostic_ids: tuple[str, ...] = ()
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -732,7 +732,7 @@ class DerivedCompatibilityArtifact:
         "compatibility_artifact_as_replay_authorization",
         "compatibility_projection_as_canonical_effect_proof",
     )
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(

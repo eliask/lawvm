@@ -5314,6 +5314,179 @@ def test_evidence_contracts_freeze_detail_lanes() -> None:
     assert finding_row.evidence["path"] == ("a", "b")
 
 
+def test_evidence_contract_map_defaults_are_frozen_dicts() -> None:
+    """Empty evidence-contract maps must start as FrozenDict, not shared mutable dicts."""
+    summary = EvidenceSummary(jurisdiction="fi", base_id="1991/1707")
+    op_row = CorpusOperationEvidenceRow(
+        row_id="row-1",
+        frontend_id="starter",
+        source_artifact_id="act.xml",
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+    )
+    finding_row = CorpusFindingEvidenceRow(
+        finding_id="row-1:finding",
+        frontend_id="starter",
+        family="unsupported",
+        rule_id="starter.rule",
+        phase="parse",
+        message="recorded",
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+    )
+    assert type(summary.detail) is FrozenDict
+    assert summary.detail == FrozenDict()
+    assert type(op_row.detail) is FrozenDict
+    assert op_row.detail == FrozenDict()
+    assert type(finding_row.evidence) is FrozenDict
+    assert finding_row.evidence == FrozenDict()
+
+
+def test_evidence_contract_maps_survive_caller_dict_mutation_after_construct() -> None:
+    """Evidence-contract maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    summary_detail: dict[str, object] = {"count": 1, "nested": {"status": "open"}}
+    op_detail: dict[str, object] = {"reason": "unsupported", "nested": {"ids": ["row-1"]}}
+    finding_evidence: dict[str, object] = {"path": ["a", "b"], "nested": {"status": "open"}}
+    summary = EvidenceSummary(
+        jurisdiction="fi",
+        base_id="1991/1707",
+        detail=cast(Any, summary_detail),
+    )
+    op_row = CorpusOperationEvidenceRow(
+        row_id="row-1",
+        frontend_id="starter",
+        source_artifact_id="act.xml",
+        evidence_status=CorpusRowStatus.UNSUPPORTED,
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+        detail=cast(Any, op_detail),
+    )
+    finding_row = CorpusFindingEvidenceRow(
+        finding_id="row-1:finding",
+        frontend_id="starter",
+        family="unsupported",
+        rule_id="starter.rule",
+        phase="parse",
+        message="recorded",
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        evidence=cast(Any, finding_evidence),
+    )
+    expected_summary = dict(summary.detail)
+    expected_op = dict(op_row.detail)
+    expected_finding = dict(finding_row.evidence)
+    summary_detail["count"] = 99
+    cast(dict[str, object], summary_detail["nested"])["status"] = "mutated"
+    op_detail["reason"] = "mutated"
+    cast(dict[str, object], op_detail["nested"])["ids"].append("late")
+    finding_evidence["path"].append("mutated")
+    cast(dict[str, object], finding_evidence["nested"])["status"] = "mutated"
+    assert dict(summary.detail) == expected_summary
+    assert dict(op_row.detail) == expected_op
+    assert dict(finding_row.evidence) == expected_finding
+    assert isinstance(summary.detail, FrozenDict)
+    assert isinstance(op_row.detail, FrozenDict)
+    assert isinstance(finding_row.evidence, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, summary.detail)["blocked"] = 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, op_row.detail)["blocked"] = 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, finding_row.evidence)["blocked"] = 1
+
+
+def test_frontend_contract_map_defaults_are_frozen_dicts() -> None:
+    """Empty frontend-contract detail maps must start as FrozenDict."""
+    capability = FrontendCapability(
+        frontend_id="fi.demo",
+        jurisdiction="fi",
+        scope="clause_compiler_spine",
+        capability_status="reference_clause_compiler",
+    )
+    result = SurfaceParseResult(
+        frontend_id="fi.demo",
+        jurisdiction="fi",
+        source_hash="abc123",
+        parse_status="parsed",
+        original_surface_kind="SurfaceClause",
+        original_produced=True,
+    )
+    artifact = DerivedCompatibilityArtifact(
+        artifact_id="fi:demo:parsed_ops",
+        jurisdiction="fi",
+        frontend_id="fi.demo",
+        artifact_kind="ParsedOp",
+        source_artifact_id="fi:demo:clause_ast",
+        source_artifact_kind="ClauseAST",
+        derivation_phase="parsed_ops_compat",
+        phase_status="derived_compatibility_projection",
+        lossy=True,
+    )
+    assert type(capability.detail) is FrozenDict
+    assert capability.detail == FrozenDict()
+    assert type(result.detail) is FrozenDict
+    assert result.detail == FrozenDict()
+    assert type(artifact.detail) is FrozenDict
+    assert artifact.detail == FrozenDict()
+
+
+def test_frontend_contract_maps_survive_caller_dict_mutation_after_construct() -> None:
+    """Frontend-contract detail maps must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    capability_detail: dict[str, object] = {"count": 1, "nested": {"status": "open"}}
+    parse_detail: dict[str, object] = {"witness": "source", "nested": {"status": "open"}}
+    artifact_detail: dict[str, object] = {"projection": "lossy", "nested": {"status": "open"}}
+    capability = FrontendCapability(
+        frontend_id="fi.demo",
+        jurisdiction="fi",
+        scope="clause_compiler_spine",
+        capability_status="reference_clause_compiler",
+        detail=cast(Any, capability_detail),
+    )
+    result = SurfaceParseResult(
+        frontend_id="fi.demo",
+        jurisdiction="fi",
+        source_hash="abc123",
+        parse_status="parsed",
+        original_surface_kind="SurfaceClause",
+        original_produced=True,
+        detail=cast(Any, parse_detail),
+    )
+    artifact = DerivedCompatibilityArtifact(
+        artifact_id="fi:demo:parsed_ops",
+        jurisdiction="fi",
+        frontend_id="fi.demo",
+        artifact_kind="ParsedOp",
+        source_artifact_id="fi:demo:clause_ast",
+        source_artifact_kind="ClauseAST",
+        derivation_phase="parsed_ops_compat",
+        phase_status="derived_compatibility_projection",
+        lossy=True,
+        detail=cast(Any, artifact_detail),
+    )
+    expected_capability = dict(capability.detail)
+    expected_result = dict(result.detail)
+    expected_artifact = dict(artifact.detail)
+    capability_detail["count"] = 99
+    cast(dict[str, object], capability_detail["nested"])["status"] = "mutated"
+    parse_detail["witness"] = "mutated"
+    cast(dict[str, object], parse_detail["nested"])["status"] = "mutated"
+    artifact_detail["projection"] = "mutated"
+    cast(dict[str, object], artifact_detail["nested"])["status"] = "mutated"
+    assert dict(capability.detail) == expected_capability
+    assert dict(result.detail) == expected_result
+    assert dict(artifact.detail) == expected_artifact
+    assert isinstance(capability.detail, FrozenDict)
+    assert isinstance(result.detail, FrozenDict)
+    assert isinstance(artifact.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, capability.detail)["blocked"] = 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, result.detail)["blocked"] = 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, artifact.detail)["blocked"] = 1
+
+
 def test_evidence_contracts_reject_untyped_sequence_values() -> None:
     with pytest.raises(TypeError, match=r"EvidenceSummary\.tiers\[0\] must be a string"):
         EvidenceSummary(

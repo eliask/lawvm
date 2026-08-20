@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import validate_blocking_disposition
 from lawvm.core.frozen_values import (
+    FrozenDict,
     FrozenDiagnosticValue,
     require_frozen_diagnostic_mapping,
 )
@@ -60,7 +61,7 @@ class EvidenceSummary:
     claim_kinds: tuple[str, ...] = ()
     trigger_sources: tuple[str, ...] = ()
     artifact_families: tuple[str, ...] = ()
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         _require_dataclass_string(self.jurisdiction, "EvidenceSummary.jurisdiction")
@@ -160,7 +161,7 @@ class CorpusOperationEvidenceRow:
     strict_disposition: str = ""
     quirks_disposition: QuirksDisposition = QuirksDisposition.UNSET
     finding_ids: tuple[str, ...] = ()
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.evidence_status, CorpusRowStatus):
@@ -233,7 +234,7 @@ class CorpusFindingEvidenceRow:
     blocking: bool = False
     strict_disposition: str = ""
     quirks_disposition: QuirksDisposition = QuirksDisposition.UNSET
-    evidence: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    evidence: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         evidence = require_string_key_mapping(
