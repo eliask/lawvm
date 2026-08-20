@@ -81,7 +81,7 @@ class TemporalResolutionEvidence:
     authority_layer: str = ""
     strict_disposition: str = ""
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (

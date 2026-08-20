@@ -24,9 +24,11 @@ Honesty boundary (see module docstring + notes/CROSS_JURISDICTION_GENERALITY.md)
 """
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.materialization_universe import (
@@ -108,6 +110,31 @@ def test_materialization_result_rejects_verdict_partition_drift() -> None:
             shortfalls=(_silent_drop_shortfall(),),
         )
 
+
+def test_materialization_result_dispositions_default_is_frozen_dict() -> None:
+    result = MaterializationTotalityResult(
+        verdict=MaterializationTotalityVerdict.NOT_COMPUTED,
+        universe_root="root",
+    )
+    assert type(result.dispositions) is FrozenDict
+    assert result.dispositions == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, result.dispositions)["injected"] = "present"
+
+
+def test_materialization_result_dispositions_survive_caller_dict_mutation() -> None:
+    dispositions = {"sec_1": UnitDisposition.PRESENT.value}
+    result = MaterializationTotalityResult(
+        verdict=MaterializationTotalityVerdict.TOTAL,
+        universe_root="root",
+        dispositions=dispositions,
+    )
+    dispositions["sec_1"] = UnitDisposition.VIOLATION.value
+    dispositions["injected"] = UnitDisposition.PRESENT.value
+    assert type(result.dispositions) is FrozenDict
+    assert dict(result.dispositions) == {"sec_1": UnitDisposition.PRESENT.value}
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, result.dispositions)["injected"] = UnitDisposition.PRESENT.value
 
 def test_materialization_result_requires_shortfall_for_each_violation() -> None:
     with pytest.raises(MaterializationTotalityError, match="shortfalls must name exactly"):

@@ -155,6 +155,19 @@ def test_subject_and_lens_run_snapshot_mapping_evidence() -> None:
         run.coverage["new"] = "blocked"
 
 
+def test_surface_lens_run_coverage_default_is_frozen_dict() -> None:
+    run = SurfaceLensRun(
+        lens_id="fi.test.v0",
+        schema_version="v0",
+        jurisdiction="fi",
+        produced_node_kinds=(),
+        produced_edge_kinds=(),
+    )
+    assert type(run.coverage) is FrozenDict
+    assert run.coverage == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, run.coverage)["injected"] = True
+
 def test_graph_node_index_is_a_snapshot() -> None:
     node = SurfaceNode(
         node_id="n1",

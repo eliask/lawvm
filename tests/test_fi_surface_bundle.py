@@ -148,6 +148,33 @@ def test_surface_lens_carriers_snapshot_mapping_views() -> None:
         result.coverage["new"] = "blocked"
 
 
+def test_surface_lens_map_defaults_are_frozen_dicts() -> None:
+    unit = SourceSurfaceUnit(
+        source_unit_id="u1",
+        work_id="w1",
+        address=None,
+        raw_text="x",
+        source_hash="source-hash",
+        source_ref=SourceSpanRef(
+            source_unit_id="u1",
+            source_hash="source-hash",
+            work_id="w1",
+            address=None,
+            char_start=0,
+            char_end=1,
+            text_hash="text-hash",
+        ),
+    )
+    context = SurfaceAnalysisContext()
+    assert type(unit.metadata) is FrozenDict
+    assert unit.metadata == FrozenDict()
+    assert type(context.options) is FrozenDict
+    assert context.options == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, unit.metadata)["injected"] = True
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, context.options)["injected"] = True
+
 def test_surface_lens_carriers_reject_non_string_mapping_keys() -> None:
     metadata = {"nested": {"values": [1]}}
     unit = SourceSurfaceUnit(

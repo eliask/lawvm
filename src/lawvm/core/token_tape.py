@@ -9,6 +9,7 @@ from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
+    FrozenDict,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.projection_rows import require_string_key_mapping
@@ -67,7 +68,7 @@ class TokenLexeme:
     semantic_code: str = ""
     char_start: int = -1
     char_end: int = -1
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "text", str(self.text or ""))
@@ -146,7 +147,7 @@ class TokenAnnotation:
     start: int
     end: int
     sentinel_kind: str = ""
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         object.__setattr__(

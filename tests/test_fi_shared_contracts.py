@@ -1956,6 +1956,20 @@ def test_token_tape_freezes_nested_detail_at_construction() -> None:
     assert annotation_detail["nested"]["labels"] == ("5", "6")
 
 
+
+def test_token_tape_detail_defaults_are_frozen_dicts() -> None:
+    lexeme = TokenLexeme("5", "5", "NUM")
+    annotation = TokenAnnotation("ann", "citation", 0, 1)
+    assert type(lexeme.detail) is FrozenDict
+    assert lexeme.detail == FrozenDict()
+    assert type(annotation.detail) is FrozenDict
+    assert annotation.detail == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, lexeme.detail)["injected"] = True
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, annotation.detail)["injected"] = True
+
+
 def test_annotated_token_view_builds_structural_view_without_mutating_tape() -> None:
     tape = TokenTape(
         source_text="a b c d",

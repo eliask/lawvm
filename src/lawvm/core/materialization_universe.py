@@ -50,7 +50,7 @@ import enum
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.ir import IRNode
 from lawvm.core import tree_ops as _tops
 from lawvm.substrate.roots import map_root
@@ -256,7 +256,7 @@ class MaterializationTotalityResult:
     verdict: MaterializationTotalityVerdict
     universe_root: str
     shortfalls: tuple[MaterializationTotalityShortfall, ...] = ()
-    dispositions: Mapping[str, str] = field(default_factory=dict)
+    dispositions: Mapping[str, str] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.verdict, MaterializationTotalityVerdict):

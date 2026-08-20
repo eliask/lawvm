@@ -21,6 +21,7 @@ bench code path.
 """
 
 from dataclasses import dataclass
+from collections.abc import Mapping
 
 from lawvm.contracts import WireValue
 
@@ -35,6 +36,7 @@ from lawvm.core.ctsf_state_index import (
     StateIndexResidual,
     commensurability_first,
 )
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.semantic.model import SemanticStructureNode
 
 # The residual-verdict families. ``state_index`` and ``cnf_unsupported`` are
@@ -66,7 +68,20 @@ class CTSFResidualReport:
     state_index_residuals: tuple[StateIndexResidual, ...]
     replay_cnf_residuals: tuple[CTSFResidual, ...]
     oracle_cnf_residuals: tuple[CTSFResidual, ...]
-    verdict: dict[str, int]
+    verdict: Mapping[str, int]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.verdict, Mapping):
+            raise TypeError("CTSFResidualReport.verdict must be a mapping")
+        frozen = freeze_mapping(self.verdict)
+        for family, count in frozen.items():
+            if type(family) is not str:
+                raise TypeError("CTSFResidualReport.verdict keys must be strings")
+            if type(count) is not int:
+                raise TypeError(
+                    f"CTSFResidualReport.verdict[{family!r}] must be an int"
+                )
+        object.__setattr__(self, "verdict", frozen)
 
     @property
     def has_replay_bug_or_unknown(self) -> bool:
@@ -81,7 +96,7 @@ class CTSFResidualReport:
             "sid": self.sid,
             "commensurable": self.commensurable,
             "ctsf_equal": self.ctsf_equal,
-            "verdict": self.verdict,
+            "verdict": dict(self.verdict),
             "state_index_residuals": [r.to_dict() for r in self.state_index_residuals],
             "replay_cnf_residuals": [r.to_dict() for r in self.replay_cnf_residuals],
             "oracle_cnf_residuals": [r.to_dict() for r in self.oracle_cnf_residuals],

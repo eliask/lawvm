@@ -23,7 +23,7 @@ from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.legal_surface_graph import (
     AuthorityRole,
     SourceSpanRef,
@@ -58,7 +58,7 @@ class SourceSurfaceUnit:
     source_hash: str
     source_ref: SourceSpanRef
     effective_interval: tuple[str | None, str | None] = (None, None)
-    metadata: Mapping[str, JsonValue] = field(default_factory=dict)
+    metadata: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     # Raw source bytes (e.g. the statute's AKN XML) — a TYPED view for the
     # adapter lenses that genuinely need to re-parse the original markup tree
@@ -134,7 +134,7 @@ class SurfaceAnalysisContext:
     """
 
     surface_time: str | None = None
-    options: Mapping[str, JsonValue] = field(default_factory=dict)
+    options: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         options = require_string_key_mapping(

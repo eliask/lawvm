@@ -15,6 +15,7 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import (
     IRNode,
     IRNodeKind,
@@ -340,6 +341,17 @@ class TestTriggerCoverageConstruction:
         frozen_detail = cast(Any, cert.detail)
         with pytest.raises(TypeError, match="immutable"):
             frozen_detail["extra"] = "blocked"
+
+    def test_detail_default_is_frozen_dict(self) -> None:
+        cert = TriggerCoverage(
+            certificate_id="coverage-default",
+            certificate_status=TRIGGER_COVERAGE_INCOMPLETE,
+            missing_sources=("decree-register",),
+        )
+        assert type(cert.detail) is FrozenDict
+        assert cert.detail == FrozenDict()
+        with pytest.raises(TypeError, match="FrozenDict is immutable"):
+            cast(Any, cert.detail)["injected"] = True
 
     def test_rejects_unsupported_detail_values_at_construction(self) -> None:
         with pytest.raises(TypeError, match="frozen_values.diagnostic_value"):

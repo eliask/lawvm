@@ -164,6 +164,20 @@ def test_temporal_resolution_evidence_freezes_detail_payload() -> None:
     )
 
 
+def test_temporal_resolution_evidence_detail_default_is_frozen_dict() -> None:
+    evidence = TemporalResolutionEvidence(
+        rule_id="test_temporal_default_detail",
+        phase="temporal",
+        reason="coverage certificate proves no trigger",
+        temporal_evidence_status=TEMPORAL_CERTIFIED_UNTRIGGERED,
+        as_of="2026-04-07",
+        source_locator="coverage://commencement-instruments",
+    )
+    assert type(evidence.detail) is FrozenDict
+    assert evidence.detail == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, evidence.detail)["injected"] = True
+
 def test_temporal_resolution_evidence_rejects_malformed_detail() -> None:
     with pytest.raises(TypeError, match="detail must be a mapping"):
         TemporalResolutionEvidence(

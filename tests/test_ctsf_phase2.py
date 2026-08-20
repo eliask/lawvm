@@ -29,6 +29,7 @@ from lawvm.core.ctsf_residual_report import (
     RESIDUAL_VERDICT_FAMILIES,
     residual_set_report,
 )
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 
 def _wf(text: str) -> tuple[SemanticStructureFacet, ...]:
@@ -249,6 +250,9 @@ def test_residual_report_verdict_zero_when_commensurable_and_ctsf_equal():
     assert set(rep.verdict) == set(RESIDUAL_VERDICT_FAMILIES)
     assert all(v == 0 for v in rep.verdict.values())
     assert rep.has_replay_bug_or_unknown is False
+    assert type(rep.verdict) is FrozenDict
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        rep.verdict["unknown"] = 1
 
 
 def test_residual_report_unknown_when_commensurable_and_ctsf_unequal():

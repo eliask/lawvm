@@ -11,6 +11,7 @@ from typing import Any, Literal, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -90,11 +91,24 @@ def test_timeline_invariant_violation_freezes_detail_recursively() -> None:
     )
     detail["selection"]["candidates"].append("mutated")
 
+    assert type(violation.detail) is FrozenDict
     assert violation.detail == {"selection": {"candidates": ("a",)}}
     frozen_detail = cast(Any, violation.detail)
     with pytest.raises(TypeError, match="immutable"):
         frozen_detail["extra"] = "blocked"
 
+
+def test_timeline_invariant_violation_detail_default_is_frozen_dict() -> None:
+    violation = TimelineInvariantViolation(
+        kind="content_mismatch",
+        section_label="1",
+        address_path="section:1",
+        message="content mismatch",
+    )
+    assert type(violation.detail) is FrozenDict
+    assert violation.detail == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, violation.detail)["injected"] = True
 
 def _forged_pv(
     effective: str,

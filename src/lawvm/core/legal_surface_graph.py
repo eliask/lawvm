@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 from collections.abc import Mapping
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -420,7 +420,7 @@ class SurfaceLensRun:
     jurisdiction: str
     produced_node_kinds: tuple[str, ...]
     produced_edge_kinds: tuple[str, ...]
-    coverage: Mapping[str, JsonValue] = field(default_factory=dict)
+    coverage: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         coverage = require_string_key_mapping(
