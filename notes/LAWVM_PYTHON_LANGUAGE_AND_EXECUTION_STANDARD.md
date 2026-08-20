@@ -494,6 +494,18 @@ typed closure outcome; once the type is closed, rooting/encoding/commitment
 is total over that type. Make illegal states unconstructible where practical
 rather than re-returning the same error from every downstream function.
 
+For closed, exhaustive allowlists (exact carrier type × exact field or key set)
+whose remainder must fail loud, prefer nested `match` (type, then field) over
+long `isinstance` + `if field_name == …` chains. Use keyword class patterns or
+`case ExactType() as typed:`; do not use subclass-admitting class patterns for
+`@final` semantic carriers. With `match_args=False`, do not unpack fields
+positionally — attribute reads after `as` are fine. Nesting stays clearer than
+one flat `(value, field_name)` match when many carriers share names such as
+`detail`. Long `if`/`elif` chains remain allowed when the set is intentionally
+open or not claimed exhaustive. This is elimination structure, not a new
+failure channel; Packet1 #3 / structural-pattern inventory is the exam surface
+for detector completeness.
+
 ### PY-143 — static narrowing is not semantic validation
 
 `NewType`, `TypeGuard`, `TypeIs`, `Literal`, `overload`, and `Protocol` improve
