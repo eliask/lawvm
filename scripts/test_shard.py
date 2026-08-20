@@ -1587,6 +1587,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_lp1_deep_ownership_ratchet.py",
         # LP-3 population census observation fixtures.
         "test_lp3_population_census.py",
+        # LP-4 injected-clock falsifiers for hash-affecting timestamps.
+        "test_lp4_injected_clock.py",
 
         "test_core_eval_pickle_ratchet.py",
         "test_core_frontend_import_ratchet.py",
@@ -2888,8 +2890,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_lp1_deep_ownership_ratchet.py": ("core_discipline_gates",),
     "tests/data/lp1_deep_ownership_baseline.json": ("core_discipline_gates",),
     "tests/test_lp3_population_census.py": ("core_discipline_gates",),
+    "tests/test_lp4_injected_clock.py": ("core_discipline_gates",),
     "scripts/inventory_deep_ownership.py": ("core_discipline_gates",),
     "scripts/lp3_population_census.py": ("core_discipline_gates",),
+    "src/lawvm/core/utc_clock.py": ("core_discipline_gates",),
+    "src/lawvm/substrate/dataclass_mapping.py": ("core_discipline_gates",),
     "notes/QUOTED_ANNOTATION_PEP649_POLICY.md": ("core_discipline_gates",),
     "tests/data/vocab02_bare_confidence_baseline.json": (
         "core_discipline_gates",

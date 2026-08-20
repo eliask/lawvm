@@ -58,7 +58,7 @@ import ast
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import JsonValue, freeze_mapping
@@ -337,7 +337,12 @@ def _scan_apply_profile_call(source_path: Path) -> _ProfileLiterals:
     return found
 
 
-_VALID_GATE_MODES: frozenset[str] = frozenset(("block", "observe", "off", "absent"))
+_GATE_MODE_BY_LITERAL: dict[str, GateMode] = {
+    "block": "block",
+    "observe": "observe",
+    "off": "off",
+    "absent": "absent",
+}
 
 
 def _as_mode(raw: str | None, default: GateMode) -> GateMode:
@@ -349,9 +354,9 @@ def _as_mode(raw: str | None, default: GateMode) -> GateMode:
     """
     if raw is None:
         return default
-    if raw not in _VALID_GATE_MODES:
+    if raw not in _GATE_MODE_BY_LITERAL:
         raise ValueError(f"unrecognized gate mode literal {raw!r} in an ApplyProfile registration")
-    return cast(GateMode, raw)
+    return _GATE_MODE_BY_LITERAL[raw]
 
 
 def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> dict[str, GateMode]:

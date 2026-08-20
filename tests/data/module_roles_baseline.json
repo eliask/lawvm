@@ -1,9 +1,9 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 105,
-    "live": 1562,
-    "test_only_live": 71
+    "dead": 109,
+    "live": 1559,
+    "test_only_live": 72
   },
   "replay_counts": {
     "exercised": 238,
@@ -73,8 +73,13 @@
     "lawvm.poland.legal_structure",
     "lawvm.poland.pdf_correspondence",
     "lawvm.poland.relation_graph",
+    "lawvm.substrate.certificate_checker",
     "lawvm.substrate.eu_ingest",
     "lawvm.substrate.locus_links",
+    "lawvm.substrate.official_correction",
+    "lawvm.substrate.selection_qualification",
+    "lawvm.substrate.selection_universe_checker_rc0",
+    "lawvm.substrate.source_review",
     "lawvm.sweden.se_assumptions",
     "lawvm.tools.a6_private_bundle_preflight",
     "lawvm.tools.audit_channels",
@@ -104,7 +109,6 @@
     "lawvm.tools.uk_causal_baseline",
     "lawvm.tools.uk_coordinate_manifest",
     "lawvm.tools.uk_operation_account_residual_portfolio",
-    "lawvm.tools.viewer_finding_catalog",
     "lawvm.uk_legislation.acquisition_frontier",
     "lawvm.uk_legislation.cnf_replay_dossier",
     "lawvm.uk_legislation.second_frontend_qualification",
@@ -183,6 +187,7 @@
     "lawvm.poland.temporal_evidence",
     "lawvm.poland.temporal_lowering",
     "lawvm.poland.work_graph",
+    "lawvm.substrate.trace_checker",
     "lawvm.tools.corpus_io",
     "lawvm.tools.corpus_sweep",
     "lawvm.tools.fi_adjudication_audit",

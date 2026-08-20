@@ -12,7 +12,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Literal, NamedTuple, Optional, cast
+from typing import Iterable, Literal, NamedTuple, Optional
 
 _LOG = logging.getLogger(__name__)
 
@@ -23,7 +23,7 @@ from lawvm.core.ctsf_residual_report import (
     residual_set_report,
 )
 from lawvm.core.ctsf_state_index import StateIndex
-from lawvm.core.frozen_values import JsonValue, freeze_mapping
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.contracts import WireValue
 from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 
@@ -281,10 +281,12 @@ def _freeze_residual_set(
     residual_set_map: Mapping[str, Mapping[str, int]],
 ) -> Mapping[str, Mapping[str, int]]:
     """Copy + freeze a ``{sid: {family: count}}`` report snapshot."""
-    normalized: dict[str, JsonValue] = {
-        sid: dict(families) for sid, families in residual_set_map.items()
-    }
-    return cast(Mapping[str, Mapping[str, int]], freeze_mapping(normalized))
+    frozen_rows: dict[str, Mapping[str, int]] = {}
+    for sid, families in residual_set_map.items():
+        frozen_rows[sid] = FrozenDict(
+            {family: int(count) for family, count in families.items()}
+        )
+    return FrozenDict(frozen_rows)
 
 
 def _residual_set_as_wire(

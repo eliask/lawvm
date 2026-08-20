@@ -292,6 +292,25 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
 
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     FrontierOwnership(
+        module="lawvm.substrate.trace_checker",
+        classification="test_only_live",
+        owner="substrate/certified-trace-checker",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending the L3 trace checker until a maintained certificate "
+            "bundle consumer owns checked admission over committed roots."
+        ),
+        banked_artifact="tests/substrate/test_trace_checker.py",
+        parity_or_replacement=(
+            "The checker folds declared patches over an explicitly supplied covering "
+            "state and never parses legal prose, lowers operations, or calls replay."
+        ),
+        deletion_trigger=(
+            "Delete or wire after a production certificate-verification consumer "
+            "preserves root, checkpoint, and residual parity without a second kernel."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.core.result_containment",
         classification="dead",
         owner="result-containment/rc1",
