@@ -38,7 +38,7 @@ def _make_minimal_compile_metadata():
 def test_export_fi_refs_raises_without_compile_metadata(tmp_path: Path) -> None:
     pytest.importorskip("pyarrow")
     from lawvm.tools.export_fi_refs import _try_write_parquet
-    from lawvm.core.manual_claims.primitive import ProfileTag
+    from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
 
     with pytest.raises(ValueError, match="CompileMetadata is required"):
         _try_write_parquet(tmp_path / "fi_refs.parquet", [], ProfileTag.DETERMINISTIC_ONLY, None)

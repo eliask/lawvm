@@ -13,8 +13,8 @@ Four separate records per claim:
 Enums follow § 4 exactly. ClaimKindSpec + the module-level registry live in
 kind_registry.py; this module has NO Finland-specific imports.
 
-ProfileTag is DELETED per v3 design (§10: use StrictProfile + fingerprint).
-It remains importable to produce a deprecation warning; remove by Step 3.
+The deprecated profile enum is private; no public ``ProfileTag`` import is
+provided.  New composition uses ``StrictProfile`` and its fingerprint.
 
 Design discipline (AGENTS.md §1.9, feedback_frozen_for_fp_not_serialization,
 feedback_no_pydantic_until_serialization, feedback_no_phrase_registries):
@@ -26,11 +26,10 @@ feedback_no_pydantic_until_serialization, feedback_no_phrase_registries):
 """
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
-from typing import TYPE_CHECKING, Optional, Tuple, TypeAlias
+from typing import Optional, Tuple
 
 
 # ---------------------------------------------------------------------------
@@ -96,30 +95,13 @@ class ClaimConfidence(Enum):
 class _ProfileTagDeprecated(Enum):
     """DEPRECATED. Use StrictProfile + profile fingerprint (v3 design §10).
 
-    ProfileTag is deleted from the v3 design.  This alias remains importable
-    to emit a deprecation warning during the transition release.  Remove by Step 3.
+    This private enum is retained only for the v2.2 transition records.  It is
+    not exported as ``ProfileTag``.
     """
     DETERMINISTIC_ONLY = "deterministic_only"
     STRICT_WITH_ATTESTED_CLAIMS = "strict_with_attested_claims"
     NON_STRICT_WITH_CLAIMS = "non_strict_with_claims"
     EXPLORATORY = "exploratory"
-
-
-def __getattr__(name: str) -> "type[_ProfileTagDeprecated]":
-    if name == "ProfileTag":
-        warnings.warn(
-            "ProfileTag is deprecated and will be removed in a future release. "
-            "Use StrictProfile + profile fingerprint instead (v3 design §10).",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return _ProfileTagDeprecated
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-if TYPE_CHECKING:
-    ProfileTag: TypeAlias = _ProfileTagDeprecated
-
 
 # ---------------------------------------------------------------------------
 # Supporting value types
@@ -216,7 +198,7 @@ class ManualCompilationClaim:
     disputes: Tuple[str, ...]
     """claim_ids this claim disputes."""
 
-    requested_profiles: Tuple[ProfileTag, ...]
+    requested_profiles: Tuple[_ProfileTagDeprecated, ...]
     """Profile membership request — NOT assertion. Composer decides eligibility."""
     rationale: str
 
@@ -274,7 +256,7 @@ class ClaimCompositionDecision:
 
     claim_id: str
     build_id: str
-    profile: ProfileTag
+    profile: _ProfileTagDeprecated
     authorized: bool
     reason_code: str
     """e.g. 'extraction_layer_null_slot_filled' | 'rejected_effect_execution_authorization_false'"""

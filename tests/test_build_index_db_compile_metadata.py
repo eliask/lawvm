@@ -38,7 +38,7 @@ def test_duckdb_emit_includes_compile_metadata(tmp_path: Path) -> None:
     pytest.importorskip("pyarrow")
 
     from lawvm.tools.build_index_db import build_index_db
-    from lawvm.core.manual_claims.primitive import ProfileTag
+    from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
 
     meta = _make_minimal_compile_metadata()
 
@@ -91,7 +91,7 @@ def test_duckdb_emit_with_default_compile_metadata(tmp_path: Path) -> None:
     pytest.importorskip("pyarrow")
 
     from lawvm.tools.build_index_db import build_index_db
-    from lawvm.core.manual_claims.primitive import ProfileTag
+    from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
 
     tier2_dir = tmp_path / "fi" / "v1"
     tier2_dir.mkdir(parents=True)

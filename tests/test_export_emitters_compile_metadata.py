@@ -65,7 +65,7 @@ def test_parquet_emit_includes_compile_metadata_when_provided(tmp_path: Path) ->
     import pyarrow.parquet as pq
 
     from lawvm.tools.export_fi_refs import _try_write_parquet
-    from lawvm.core.manual_claims.primitive import ProfileTag
+    from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
 
     meta = _make_minimal_compile_metadata()
     out_path = tmp_path / "fi_refs__deterministic_only.parquet"
@@ -86,7 +86,7 @@ def test_parquet_emit_raises_when_compile_metadata_absent(tmp_path: Path) -> Non
     pytest.importorskip("pyarrow")
 
     from lawvm.tools.export_fi_refs import _try_write_parquet
-    from lawvm.core.manual_claims.primitive import ProfileTag
+    from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
 
     out_path = tmp_path / "fi_refs__deterministic_only.parquet"
 
@@ -175,7 +175,7 @@ def test_real_corpus_regression_fi_refs_parquet_compile_metadata_roundtrip(
     import pyarrow.parquet as pq
 
     from lawvm.tools.export_fi_refs import _try_write_parquet
-    from lawvm.core.manual_claims.primitive import ProfileTag
+    from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
     from lawvm.core.compile_metadata import CompileMetadata
 
     meta = _make_real_compile_metadata()

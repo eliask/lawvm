@@ -25,7 +25,7 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.manual_claims.primitive import ProfileTag
+from lawvm.core.manual_claims.primitive import _ProfileTagDeprecated as ProfileTag
 from lawvm.tools.tier2_state import (
     DEFAULT_SCHEMA_VERSION,
     IncrementalState,

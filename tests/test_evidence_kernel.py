@@ -595,15 +595,11 @@ def test_authorization_result_policy_id_and_profile_name():
 
 
 def test_profile_tag_enum_deleted():
-    """ProfileTag is no longer directly importable from core.manual_claims without warning."""
-    import warnings
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        from lawvm.core.manual_claims import primitive
-        pt = primitive.ProfileTag
-        assert len(w) >= 1
-        assert any(issubclass(warning.category, DeprecationWarning) for warning in w)
-    # Verify it still works (returns the deprecated enum)
+    """The deprecated profile enum has no public ``ProfileTag`` alias."""
+    from lawvm.core.manual_claims import primitive
+
+    pt = primitive._ProfileTagDeprecated
+    assert not hasattr(primitive, "ProfileTag")
     assert pt.DETERMINISTIC_ONLY.value == "deterministic_only"
 
 

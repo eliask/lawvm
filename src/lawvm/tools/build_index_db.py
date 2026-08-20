@@ -181,8 +181,9 @@ def build_index_db(
         build_fts:      If True, build DuckDB FTS indexes on text columns.
         schema_version: Parquet namespace version.
         verbose:        Print per-table progress.
-        profile:        REQUIRED. ProfileTag for the build. Refuses to emit
-                        without a profile tag (§14 adversary defense).
+        profile:        REQUIRED. Private transition profile enum for the build.
+                        Refuses to emit without a profile tag (§14 adversary
+                        defense).
 
     Returns:
         Summary dict: {out_db, views_created, fts_indexed, elapsed}.

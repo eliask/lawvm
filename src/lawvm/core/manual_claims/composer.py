@@ -5,7 +5,7 @@ Claims cannot self-authorize. The composer reads:
   - ManualCompilationClaim  (immutable claim content)
   - ClaimState              (current lifecycle state)
   - StrictProfile           (authoritative profile for new callers)
-  - ProfileTag              (deprecated compatibility profile label)
+  - private transition profile enum (deprecated compatibility label)
   - build_id                (stable build identifier)
   - PrecedenceRegistry      (operator-authored precedence rules)
 
@@ -213,9 +213,10 @@ def derive_composition_decision_for_strict_profile(
 ) -> tuple[ClaimCompositionDecision, ClaimStateEvent]:
     """Composer decision where StrictProfile is the source of authority.
 
-    The returned compatibility decision still contains a deprecated ProfileTag
-    because ``ClaimCompositionDecision`` is a v2.2 transition record. The tag is
-    derived from StrictProfile channel policy, not chosen by the caller.
+    The returned compatibility decision still contains the private deprecated
+    profile enum because ``ClaimCompositionDecision`` is a v2.2 transition
+    record. The enum is derived from StrictProfile channel policy, not chosen
+    by the caller.
     """
 
     producer = Producer(

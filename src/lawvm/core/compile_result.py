@@ -170,7 +170,7 @@ class StrictProfile:
     allows_attested_oracle_adjudication: bool = False
     # When False, attested LLM claims still need human review even if the
     # relevant attested channel is enabled. This keeps strict review policy in
-    # StrictProfile instead of the legacy manual-claim ProfileTag.
+    # StrictProfile instead of the legacy manual-claim profile label.
     allows_unreviewed_llm_attestations: bool = False
 
     def __post_init__(self):

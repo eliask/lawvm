@@ -39,7 +39,7 @@ from lawvm.core.manual_claims.primitive import (
     ClaimStatus,
     ManualCompilationClaim,
     Producer,
-    ProfileTag,
+    _ProfileTagDeprecated as ProfileTag,
     ReviewStatus,
     SourceLocator,
     SourceWitnessType,
@@ -236,4 +236,3 @@ def test_strict_rebuild_refuses_retracted_claim(tmp_path: Path):
         [(claim, state)],
         ProfileTag.NON_STRICT_WITH_CLAIMS,
     )  # must not raise
-

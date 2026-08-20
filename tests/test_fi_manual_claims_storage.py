@@ -23,7 +23,7 @@ from lawvm.core.manual_claims.primitive import (
     ClaimStatus,
     ManualCompilationClaim,
     Producer,
-    ProfileTag,
+    _ProfileTagDeprecated as ProfileTag,
     ReviewStatus,
     SourceLocator,
     SourceWitnessType,
