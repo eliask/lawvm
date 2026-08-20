@@ -97,7 +97,7 @@ import importlib
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import Callable, NamedTuple, Protocol, TypedDict, override
 from types import ModuleType
 
@@ -448,9 +448,13 @@ def build_regex_prefilter(
 
 # Per-literal IGNORECASE regex cache, bounded so the wrapper stays well-behaved
 # if extracted from LawVM's finite owned-pattern corpus into a general library.
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=4096, typed=True)
 def _get_ic_pattern(text: str, flags: int) -> re.Pattern[str]:
-    """Return a cached tiny regex for IGNORECASE literal search."""
+    """Return a cached tiny regex for IGNORECASE literal search.
+
+    ``typed=True`` keeps ``True``/``1`` from colliding as cache keys (Packet1 #6
+    / PY-320 key-species rule for int-bearing decorator caches).
+    """
     return re.compile(re.escape(text), flags & re.IGNORECASE)
 
 

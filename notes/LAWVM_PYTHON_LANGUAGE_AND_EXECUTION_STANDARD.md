@@ -830,8 +830,12 @@ A semantic cache:
 - produces cold/warm value-and-account parity.
 
 Decorator caches are forbidden in the semantic profile unless a specific pure,
-finite-domain function is registered as an exception. Corpus/source-root caches
-use explicit service/session scope rather than ambient global state.
+finite-domain function is registered as an exception. Day-one registration is the
+shrink-only bank in ``tests/data/semantic_decorator_caches_baseline.json`` (Packet1
+#7), not a ``lawvm_python_exception_register`` entry. Decorator caches whose key
+domain includes ``int`` / ``float`` / ``bool`` must use ``typed=True`` so
+equality-colliding species cannot share a slot (Packet1 #6). Corpus/source-root
+caches use explicit service/session scope rather than ambient global state.
 
 ### PY-321 — registries are closed and deterministic
 
