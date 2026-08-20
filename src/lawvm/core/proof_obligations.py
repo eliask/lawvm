@@ -5,7 +5,7 @@ from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.substrate.canonical_json import JsonValue
 
 ProofObligationStatus = Literal["complete", "blocked", "unavailable"]
@@ -55,10 +55,10 @@ class ProofObligationCoverage:
     proof_status: ProofObligationStatus
     proved_proofs: tuple[str, ...] = ()
     missing_proofs: tuple[str, ...] = ()
-    blocker_counts: Mapping[str, int] = field(default_factory=dict)
+    blocker_counts: Mapping[str, int] = field(default_factory=FrozenDict)
     next_promotion_allowed: bool = False
     next_promotion_requires: tuple[str, ...] = ()
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         scope_id = _required_string("scope_id", self.scope_id)

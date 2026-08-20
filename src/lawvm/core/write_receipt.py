@@ -24,11 +24,10 @@ receipts. This module carries only the producer-side record.
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.mutation_boundary import (
     RenumberedTreePaths,
     TreePath,
@@ -264,8 +263,8 @@ class WriteReceipt:
     migration_rule_ids: tuple[str, ...] = ()
     fallback_rule_ids: tuple[str, ...] = ()
 
-    pre_hashes: Mapping[str, str] = field(default_factory=dict)
-    post_hashes: Mapping[str, str] = field(default_factory=dict)
+    pre_hashes: Mapping[str, str] = field(default_factory=FrozenDict)
+    post_hashes: Mapping[str, str] = field(default_factory=FrozenDict)
 
     # PR2 receipt-prefix-equivalence (BOUND_TARGET_PATH_NORMALIZATION_DESIGN §3):
     # typed witness for HOW the bound→landed relation was resolved. Set at the

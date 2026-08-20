@@ -8,11 +8,11 @@ They are passive evidence. They do not authorize replay.
 import hashlib
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_typed_rows
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -78,12 +78,12 @@ class RegexRecognitionCoverage:
     source_text_hash: str
     matched_span: tuple[int, int]
     coverage_status: RegexRecognitionCoverageStatus
-    semantic_slots: Mapping[str, JsonValue] = field(default_factory=dict)
+    semantic_slots: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
     ignored_spans: tuple[Mapping[str, JsonValue], ...] = ()
     required_proofs: tuple[str, ...] = ()
     safe_default: str = "treat_regex_recognition_as_parse_evidence_not_replay_authority"
     forbidden_shortcuts: tuple[str, ...] = _REGEX_RECOGNITION_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (

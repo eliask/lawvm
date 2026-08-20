@@ -4,6 +4,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.contracts import WireEncodingError
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.regex_recognition_coverage import (
     REGEX_RECOGNITION_FULLY_CLASSIFIED,
     RegexRecognitionCoverage,
@@ -174,3 +175,43 @@ def test_regex_coverage_keeps_empty_optional_source_artifact_typed() -> None:
     coverage = replace(_coverage(), source_artifact_id="")
 
     assert coverage.source_artifact_id == ""
+
+
+def test_regex_coverage_map_defaults_are_frozen_dicts() -> None:
+    coverage = _coverage()
+    assert type(coverage.semantic_slots) is FrozenDict
+    assert coverage.semantic_slots == FrozenDict()
+    assert type(coverage.detail) is FrozenDict
+    assert coverage.detail == FrozenDict()
+
+
+def test_regex_coverage_maps_survive_caller_dict_mutation_after_construct() -> None:
+    caller_slots = {"label": "a"}
+    caller_detail = {"witness": "source"}
+    coverage = replace(
+        _coverage(),
+        semantic_slots=caller_slots,
+        detail=caller_detail,
+    )
+    expected_slots = dict(coverage.semantic_slots)
+    expected_detail = dict(coverage.detail)
+    caller_slots["label"] = "mutated"
+    caller_slots["injected"] = True
+    caller_detail["witness"] = "mutated"
+    caller_detail["injected"] = True
+    assert dict(coverage.semantic_slots) == expected_slots
+    assert dict(coverage.detail) == expected_detail
+    assert isinstance(coverage.semantic_slots, FrozenDict)
+    assert isinstance(coverage.detail, FrozenDict)
+
+
+def test_regex_coverage_map_nested_mutation_is_blocked() -> None:
+    coverage = replace(
+        _coverage(),
+        semantic_slots={"label": "a"},
+        detail={"witness": "source"},
+    )
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, coverage.semantic_slots)["label"] = "mutated"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, coverage.detail)["witness"] = "mutated"
