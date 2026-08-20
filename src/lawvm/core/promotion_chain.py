@@ -5,6 +5,7 @@ This module intentionally owns no second compiler, integrity checker, or replay
 authority; it preserves the adjudicated import seam for downstream callers.
 """
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.promotion_chain_carriers import (
     LEGACY_EXECUTION_PERMIT_SCHEMA,
     AdjudicationDecision,

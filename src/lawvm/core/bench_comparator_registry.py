@@ -14,10 +14,10 @@ A comparator's signature is jurisdiction-defined (its inputs differ); the only
 contract is its **return type** — a :class:`BenchUnitResult`.
 """
 
-from typing import Any
 from collections.abc import Callable
 
 from lawvm.core.bench_contract import BenchUnitResult
+from lawvm.substrate.canonical_json import JsonValue
 
 BenchComparator = Callable[..., BenchUnitResult]
 
@@ -56,7 +56,7 @@ def registered_jurisdictions() -> tuple[str, ...]:
     return tuple(sorted(_COMPARATORS))
 
 
-def run_bench_comparator(jurisdiction: str, *args: Any, **kwargs: Any) -> BenchUnitResult:
+def run_bench_comparator(jurisdiction: str, *args, **kwargs: JsonValue) -> BenchUnitResult:
     """Dispatch to the registered comparator and validate its return type."""
     result = get_bench_comparator(jurisdiction)(*args, **kwargs)
     if not isinstance(result, BenchUnitResult):

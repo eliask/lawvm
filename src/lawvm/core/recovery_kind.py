@@ -19,7 +19,7 @@ detail stays byte-compatible.
 """
 
 from enum import StrEnum
-from typing import Any
+from lawvm.substrate.canonical_json import JsonValue
 
 class RecoveryKind(StrEnum):
     """Closed set of replay-time recovery/rebound discriminants.
@@ -134,7 +134,7 @@ class UnregisteredRecoveryKind(ValueError):
 class InvalidRecoveryKindType(TypeError):
     """A stored recovery value is not a string or registered enum member."""
 
-    def __init__(self, value: Any) -> None:
+    def __init__(self, value: JsonValue) -> None:
         self.value_type = type(value).__name__
         super().__init__(
             "recovery_kind/rebound_kind must be a string or RecoveryKind; "

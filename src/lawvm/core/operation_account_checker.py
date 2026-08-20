@@ -14,7 +14,7 @@ phase-local admission owner, never replay authority or a portable capability.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Literal, cast, final
+from typing import ClassVar, Literal, final
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_boundary import path_has_prefix, paths_related
@@ -130,11 +130,11 @@ class ObservationPathFrame:
     replay_authorized: ClassVar[bool] = False
 
     @classmethod
-    def operation_relative(cls) -> "ObservationPathFrame":
+    def operation_relative(cls) -> "ObservationPathFrame":  # pep649-forward-ref: runtime-name / icontract
         return cls()
 
     @classmethod
-    def ir_statute_rooted(cls, root: str | None) -> "ObservationPathFrame":
+    def ir_statute_rooted(cls, root: str | None) -> "ObservationPathFrame":  # pep649-forward-ref: runtime-name / icontract
         return cls(kind=ObservationPathFrameKind.IR_STATUTE_ROOTED, root=root)
 
     def __post_init__(self) -> None:
@@ -930,9 +930,7 @@ def check_operation_observations(
         observation=observation,
     )
     expected_root = semantic_hash(
-        cast(
-            JsonValue,
-            _observation_account_projection(
+        _observation_account_projection(
                 operation=operation,
                 identity=identity,
                 observation=observation,
@@ -941,8 +939,7 @@ def check_operation_observations(
                 comparison=comparison,
                 outcome=outcome,
                 residual_codes=residual_codes,
-            ),
-        )
+            )
     )
     if value.supplied_account_root is not None and value.supplied_account_root != expected_root:
         residuals.append(
@@ -1123,7 +1120,7 @@ def check_operation_account(value: OperationAccountCheckInput) -> OperationAccou
             )
         )
 
-    expected_root = semantic_hash(cast(JsonValue, _independent_account_projection(account)))
+    expected_root = semantic_hash(_independent_account_projection(account))
     supplied_root = account.account_root
     if expected_root != supplied_root:
         residuals.append(

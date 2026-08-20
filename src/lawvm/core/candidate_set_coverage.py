@@ -1,8 +1,9 @@
 """Shared evidence contract for bounded candidate sets."""
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
-from collections.abc import Mapping
+from lawvm.substrate.canonical_json import JsonValue
+from typing import Literal
+from collections.abc import Mapping, Iterable
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -168,8 +169,8 @@ class CandidateSetCoverage:
 def candidate_set_evidence_report(
     certificates: (
         CandidateSetCoverage
-        | Mapping[str, Any]
-        | tuple[CandidateSetCoverage | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[CandidateSetCoverage | Mapping[str, JsonValue], ...]
     ),
     *,
     jurisdiction: str,
@@ -236,10 +237,10 @@ def candidate_set_evidence_report(
 def _candidate_set_sequence(
     value: (
         CandidateSetCoverage
-        | Mapping[str, Any]
-        | tuple[CandidateSetCoverage | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[CandidateSetCoverage | Mapping[str, JsonValue], ...]
     ),
-) -> tuple[CandidateSetCoverage | Mapping[str, Any], ...]:
+) -> tuple[CandidateSetCoverage | Mapping[str, JsonValue], ...]:
     return require_typed_rows(
         value,
         owner="CandidateSetCoverage",
@@ -250,7 +251,7 @@ def _candidate_set_sequence(
     )
 
 
-def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> Mapping[str, Any]:
+def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     if isinstance(value, CandidateSetCoverage):
         return value.to_dict()
     # Rehydrate through the dataclass so mapping rows get the same validation.
@@ -262,7 +263,7 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
         phase=_required_string("phase", value.get("phase")),
         rule_id=_required_string("rule_id", value.get("rule_id")),
         reason=_required_string("reason", value.get("reason")),
-        completeness_status=cast(CandidateSetCompletenessStatus, value.get("completeness_status")),
+        completeness_status=value.get("completeness_status"),
         candidate_count=_required_nonnegative_int_value("candidate_count", value.get("candidate_count")),
         candidate_ids=require_string_sequence(
             value.get("candidate_ids"),
@@ -297,7 +298,7 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
     ).to_dict()
 
 
-def _candidate_set_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
+def _candidate_set_report_row(row: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     return {
         **dict(row),
         "surface": "candidate_set_coverage",
@@ -309,7 +310,7 @@ def _candidate_set_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     }
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"CandidateSetCoverage.{field_name} must be a string")
     text = value.strip()
@@ -318,14 +319,14 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _require_nonnegative_int(field_name: str, value: Any) -> None:
+def _require_nonnegative_int(field_name: str, value: JsonValue | None) -> None:
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError(f"CandidateSetCoverage.{field_name} must be an integer")
     if value < 0:
         raise ValueError(f"CandidateSetCoverage.{field_name} must be non-negative")
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue | None) -> tuple[str, ...]:
     return require_string_tuple(
         values,
         subject=f"CandidateSetCoverage.{field_name}",
@@ -333,7 +334,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
+def _int_mapping(field_name: str, value: JsonValue | None) -> Mapping[str, int]:
     if not isinstance(value, Mapping):
         raise ValueError(f"CandidateSetCoverage.{field_name} must be a mapping")
     normalized: dict[str, int] = {}
@@ -348,13 +349,13 @@ def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
     return freeze_mapping(normalized)
 
 
-def _mapping_str_int(value: Any) -> Mapping[str, int]:
+def _mapping_str_int(value: JsonValue | None) -> Mapping[str, int]:
     if value is None:
         return {}
     return _int_mapping("blocker_counts", value)
 
 
-def _mapping_bool(field_name: str, value: Any) -> bool:
+def _mapping_bool(field_name: str, value: JsonValue | None) -> bool:
     if value is None:
         return False
     if not isinstance(value, bool):
@@ -362,7 +363,7 @@ def _mapping_bool(field_name: str, value: Any) -> bool:
     return value
 
 
-def _mapping_detail_without_certificate_keys(value: Mapping[str, Any]) -> Mapping[str, Any]:
+def _mapping_detail_without_certificate_keys(value: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     _reject_detail_key_types(value)
     return {
         key: item
@@ -371,7 +372,7 @@ def _mapping_detail_without_certificate_keys(value: Mapping[str, Any]) -> Mappin
     }
 
 
-def _required_nonnegative_int_value(field_name: str, value: Any) -> int:
+def _required_nonnegative_int_value(field_name: str, value: JsonValue | None) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError(f"CandidateSetCoverage.{field_name} must be an integer")
     if value < 0:
@@ -379,7 +380,7 @@ def _required_nonnegative_int_value(field_name: str, value: Any) -> int:
     return value
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
+def _sequence(value: JsonValue | None) -> tuple[JsonValue, ...]:
     if isinstance(value, str):
         return (value,) if value else ()
     if isinstance(value, list | tuple):
@@ -387,7 +388,7 @@ def _sequence(value: Any) -> tuple[Any, ...]:
     return ()
 
 
-def _counts(values: Any) -> dict[str, int]:
+def _counts(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
@@ -395,7 +396,7 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _reject_reserved_detail_keys(values: Mapping[str, Any]) -> None:
+def _reject_reserved_detail_keys(values: Mapping[str, JsonValue]) -> None:
     if not isinstance(values, Mapping):
         raise ValueError("CandidateSetCoverage.detail must be a mapping")
     _reject_detail_key_types(values)
@@ -405,7 +406,7 @@ def _reject_reserved_detail_keys(values: Mapping[str, Any]) -> None:
         raise ValueError(f"candidate set detail must not override certificate keys: {joined}")
 
 
-def _reject_detail_key_types(values: Mapping[str, Any]) -> None:
+def _reject_detail_key_types(values: Mapping[str, JsonValue]) -> None:
     if not isinstance(values, Mapping):
         raise ValueError("CandidateSetCoverage.detail must be a mapping")
     non_string_keys = tuple(key for key in values if not isinstance(key, str))
@@ -416,7 +417,7 @@ def _reject_detail_key_types(values: Mapping[str, Any]) -> None:
         )
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project candidate-set detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

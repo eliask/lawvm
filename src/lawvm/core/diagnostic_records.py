@@ -5,9 +5,9 @@ source-pathology, and audit records. It deliberately does not replace
 frontend-local finding/adjudication classes.
 """
 
-from typing import Any
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, register_wire_codec
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.frozen_values import (
@@ -30,7 +30,7 @@ DIAGNOSTIC_DETAIL_ENVELOPE_KEYS = frozenset(
 DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID = "diagnostic_records.required_string"
 
 
-class DiagnosticDetail(dict[str, Any]):
+class DiagnosticDetail(dict[str, JsonValue]):
     """Legacy mutable diagnostic envelope with a validated initial payload.
 
     The shared builder freezes and validates every value it creates, but a few
@@ -42,7 +42,7 @@ class DiagnosticDetail(dict[str, Any]):
     """
 
 
-def _diagnostic_detail_wire_codec(value: Any) -> WireValue:
+def _diagnostic_detail_wire_codec(value) -> WireValue:
     """Project the named compatibility carrier through the exact wire waist."""
 
     if type(value) is not DiagnosticDetail:
@@ -60,8 +60,8 @@ def diagnostic_detail(
     message: str = "",
     strict_disposition: str | None = None,
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
-    detail: Mapping[str, Any] | None = None,
-    **extra: Any,
+    detail: Mapping[str, JsonValue] | None = None,
+    **extra: JsonValue,
 ) -> DiagnosticDetail:
     """Build a standard diagnostic detail dictionary.
 
@@ -74,7 +74,7 @@ def diagnostic_detail(
         _require_builder_string(strict_disposition, "strict_disposition")
     _reject_envelope_overrides("detail", detail or {})
     _reject_envelope_overrides("extra", extra)
-    payload: dict[str, Any] = {
+    payload: dict[str, JsonValue] = {
         "rule_id": rule_id_text,
         "phase": phase_text,
         "blocking": bool(blocking),
@@ -103,14 +103,14 @@ def diagnostic_detail(
     return DiagnosticDetail(frozen)
 
 
-def _reject_envelope_overrides(source: str, values: Mapping[str, Any]) -> None:
+def _reject_envelope_overrides(source: str, values: Mapping[str, JsonValue]) -> None:
     overlaps = sorted(DIAGNOSTIC_DETAIL_ENVELOPE_KEYS.intersection(values.keys()))
     if overlaps:
         joined = ", ".join(overlaps)
         raise ValueError(f"diagnostic_detail {source} must not override envelope keys: {joined}")
 
 
-def validate_diagnostic_detail(row: Mapping[str, Any]) -> tuple[str, ...]:
+def validate_diagnostic_detail(row: Mapping[str, JsonValue]) -> tuple[str, ...]:
     """Return validation issues for the shared diagnostic detail envelope.
 
     This validates only the common projection fields. Frontend-local payload
@@ -134,7 +134,7 @@ def validate_diagnostic_detail(row: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(issues)
 
 
-def validate_blocking_disposition(row: Mapping[str, Any], *, subject: str) -> tuple[str, ...]:
+def validate_blocking_disposition(row: Mapping[str, JsonValue], *, subject: str) -> tuple[str, ...]:
     """Validate the shared blocking/strict-disposition invariant."""
 
     blocking = row.get("blocking")
@@ -145,7 +145,7 @@ def validate_blocking_disposition(row: Mapping[str, Any], *, subject: str) -> tu
     return ()
 
 
-def _require_non_empty_string(row: Mapping[str, Any], key: str, issues: list[str]) -> None:
+def _require_non_empty_string(row: Mapping[str, JsonValue], key: str, issues: list[str]) -> None:
     value = row.get(key)
     if not isinstance(value, str) or not value.strip():
         # Preserve the established issue text while emitting a stable rule
@@ -154,7 +154,7 @@ def _require_non_empty_string(row: Mapping[str, Any], key: str, issues: list[str
         issues.append(f"{key} violates rule_id={DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID}")
 
 
-def _require_builder_string(value: Any, field_name: str) -> str:
+def _require_builder_string(value, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(
             f"diagnostic_detail {field_name} requires a non-blank string; "

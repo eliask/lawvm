@@ -473,7 +473,7 @@ class ParallelAddressBindingRelation(StrEnum):
 class AddressBindingScope:
     """Temporal scope of a binding: an exact pair of snapshot claims OR a legal interval."""
 
-    kind: str  # "snapshot_pair" | "legal_time_interval"
+    kind: str  # "snapshot_pair | legal_time_interval"
     snapshot_claim_ids: tuple[str, ...] = ()
     legal_interval: tuple[_dt.date, _dt.date | None] | None = None
 

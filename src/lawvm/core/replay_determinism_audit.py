@@ -59,10 +59,10 @@ proven leak.
 import ast
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from lawvm.core.phase_result import Observation
 from lawvm.core.certificate_hashing import _sha256_rendered, leaf_hash
+from lawvm.substrate.canonical_json import JsonValue
 
 # Public finding code, also registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.
@@ -88,7 +88,7 @@ class ReplayDeterminismInputError(ValueError):
     """
 
 
-def _content_hash(output: Any) -> str:
+def _content_hash(output: JsonValue) -> str:
     """Stable content hash of one run's output, reusing the §3.1.1 vocabulary.
 
     ``bytes`` / ``str`` outputs are hashed directly under the rendered SHA-256
@@ -105,7 +105,7 @@ def _content_hash(output: Any) -> str:
     return leaf_hash(_REPLAY_OUTPUT_HASH_DOMAIN, output)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RunObservation:
     """One materialization run's observable surface (hash + reported hash).
 
@@ -121,7 +121,7 @@ class RunObservation:
     reported_hash: str | None
 
 
-def _extract_reported_hash(output: Any) -> str | None:
+def _extract_reported_hash(output: JsonValue) -> str | None:
     """Best-effort pull of a frontend's own content/certificate hash from output.
 
     If the materialize callable's output is a mapping carrying a recognized hash
@@ -139,7 +139,7 @@ def _extract_reported_hash(output: Any) -> str | None:
     return None
 
 
-def _first_divergence(output_a: Any, output_b: Any, *, path: str = "") -> str:
+def _first_divergence(output_a: JsonValue, output_b: JsonValue, *, path: str = "") -> str:
     """Address of the first member at which two run outputs structurally diverge.
 
     A deterministic descent into the two outputs returning a dotted/indexed
@@ -173,8 +173,8 @@ def _first_divergence(output_a: Any, output_b: Any, *, path: str = "") -> str:
 
 
 def assert_replay_deterministic(
-    materialize_fn: Callable[[], Any],
-    inputs: Any,
+    materialize_fn: Callable[[], JsonValue],
+    inputs: JsonValue,
     *,
     runs: int = 2,
     source_statute: str = "",
@@ -230,7 +230,7 @@ def assert_replay_deterministic(
             f"assert_replay_deterministic needs runs >= 2 to compare, got {runs}"
         )
 
-    outputs: list[Any] = []
+    outputs: list[JsonValue] = []
     observations: list[RunObservation] = []
     for run_index in range(runs):
         output = materialize_fn()
@@ -253,7 +253,7 @@ def assert_replay_deterministic(
         # evidence and stop (one divergence proves nondeterminism; the address is
         # the lead a triager follows).
         divergence_address = _first_divergence(outputs[0], outputs[current.run_index])
-        detail: dict[str, Any] = {
+        detail: dict[str, JsonValue] = {
             "inputs": inputs,
             "runs": runs,
             "diverging_run_a": baseline.run_index,
@@ -289,7 +289,7 @@ def assert_replay_deterministic(
 # LEAD a human confirms, not a proven leak the registry should gate on.
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LeakageCandidate:
     """One flagged nondeterminism-source site in a scanned module.
 

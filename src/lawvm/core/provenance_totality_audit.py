@@ -57,10 +57,10 @@ authority. Corpus selection and reporting are not owned here.
 """
 
 from collections.abc import Sequence
-from typing import Any
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Observation
+from lawvm.substrate.canonical_json import JsonValue
 
 # Public finding code, registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.
@@ -116,7 +116,7 @@ def _build_observation(op: LegalOperation, source_statute: str) -> Observation:
     were empty" without re-running compilation.
     """
     present = _provenance_fields(op)
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "op_id": op.op_id,
         "action": str(op.action),
         "target": _format_address(op.target),

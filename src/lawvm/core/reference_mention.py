@@ -540,7 +540,7 @@ class ReferenceExpression:
         surface_text: str,
         source_span: SourceSpan | None,
         expression_kind: str,
-    ) -> "ReferenceExpression":
+    ) -> ReferenceExpression:
         """Build a ``ReferenceExpression`` with the content-addressed id filled in."""
         return cls(
             surface_text=surface_text,
@@ -566,7 +566,7 @@ def compute_surface_expr_id(
     same literal text get distinct ids while a re-run over the same source is
     stable.
     """
-    span_key: list[object] | None
+    span_key: list[str | int] | None
     if source_span is None:
         span_key = None
     else:

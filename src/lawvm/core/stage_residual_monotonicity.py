@@ -59,10 +59,10 @@ The sweep is PURE: it reads the already-committed ``stage_account_rows`` and
 returns typed finding records; no production behavior changes.
 """
 from dataclasses import dataclass
-from typing import Any
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.projection_rows import require_string_key_mapping
+from lawvm.substrate.canonical_json import JsonValue
 
 # ---------------------------------------------------------------------------
 # Finding code (registered in core/observation_registry.py)
@@ -100,7 +100,7 @@ class ResidualLedgerMonotonicityFinding:
     detail: str
 
 
-def _blocking_residual_count(residual_rows: Sequence[Mapping[str, Any]]) -> int:
+def _blocking_residual_count(residual_rows: Sequence[Mapping[str, JsonValue]]) -> int:
     """Count BLOCKING residual records in one stage's committed residual ledger.
 
     Reads the committed ``residual_rows`` (the projection
@@ -113,8 +113,8 @@ def _blocking_residual_count(residual_rows: Sequence[Mapping[str, Any]]) -> int:
 
 
 def _validated_account_rows(
-    account_rows: Sequence[Mapping[str, Any]],
-) -> tuple[Mapping[str, Any], ...]:
+    account_rows: Sequence[Mapping[str, JsonValue]],
+) -> tuple[Mapping[str, JsonValue], ...]:
     """Validate the minimal committed shape consumed by EV-03.
 
     The monotonicity sweep is a read-only invariant, but it still sits at a
@@ -135,7 +135,7 @@ def _validated_account_rows(
             f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: account_rows must be a sequence"
         ) from exc
 
-    validated: list[Mapping[str, Any]] = []
+    validated: list[Mapping[str, JsonValue]] = []
     for index, account_row in enumerate(rows):
         row = require_string_key_mapping(
             account_row,
@@ -224,7 +224,7 @@ def _validated_account_rows(
 
 
 def sweep_stage_residual_ledger(
-    account_rows: Sequence[Mapping[str, Any]],
+    account_rows: Sequence[Mapping[str, JsonValue]],
 ) -> tuple[ResidualLedgerMonotonicityFinding, ...]:
     """Assert residual-ledger conservation over the committed stage accounts (EV-03).
 

@@ -28,9 +28,10 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 import re
-from typing import Literal, NamedTuple, Protocol, TYPE_CHECKING, TypeAlias, cast, Any
+from typing import Literal, NamedTuple, Protocol, TYPE_CHECKING, TypeAlias
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import _kind_str, structural_subtree_hash
@@ -57,8 +58,7 @@ from lawvm.core.stage_result import (
 )
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 
-if TYPE_CHECKING:
-    from lawvm.core.provenance import SourceAnchor
+from lawvm.core.provenance import SourceAnchor
 
 # ---------------------------------------------------------------------------
 # Label matching and sort keys
@@ -114,10 +114,10 @@ class DefaultLabelSortKey:
         return 3
 
     def __getitem__(self, index: int | slice) -> int | str | tuple[int, str, int]:
-        return cast(int | str | tuple[int, str, int], self._as_tuple()[index])
+        return self._as_tuple()[index]
 
     @staticmethod
-    def _coerce(other: Any) -> tuple[int, str, int] | None:
+    def _coerce(other) -> tuple[int, str, int] | None:
         if isinstance(other, DefaultLabelSortKey):
             return other._as_tuple()
         if (
@@ -130,38 +130,35 @@ class DefaultLabelSortKey:
             return (other[0], other[1], other[2])
         return None
 
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other) -> bool:
         other_tuple = self._coerce(other)
         return other_tuple is not None and self._as_tuple() == other_tuple
 
     def __hash__(self) -> int:
         return hash(self._as_tuple())
 
-    def __lt__(self, other: Any) -> bool:
+    def __lt__(self, other) -> bool | type[NotImplemented]:
         other_tuple = self._coerce(other)
         if other_tuple is None:
-            # ``NotImplemented`` is the runtime comparison protocol; the
-            # cast keeps the method aligned with Python's rich-comparison
-            # typing contract while preserving that protocol exactly.
-            return cast(bool, NotImplemented)
+            return NotImplemented
         return self._as_tuple() < other_tuple
 
-    def __le__(self, other: Any) -> bool:
+    def __le__(self, other) -> bool | type[NotImplemented]:
         other_tuple = self._coerce(other)
         if other_tuple is None:
-            return cast(bool, NotImplemented)
+            return NotImplemented
         return self._as_tuple() <= other_tuple
 
-    def __gt__(self, other: Any) -> bool:
+    def __gt__(self, other) -> bool | type[NotImplemented]:
         other_tuple = self._coerce(other)
         if other_tuple is None:
-            return cast(bool, NotImplemented)
+            return NotImplemented
         return self._as_tuple() > other_tuple
 
-    def __ge__(self, other: Any) -> bool:
+    def __ge__(self, other) -> bool | type[NotImplemented]:
         other_tuple = self._coerce(other)
         if other_tuple is None:
-            return cast(bool, NotImplemented)
+            return NotImplemented
         return self._as_tuple() >= other_tuple
 
 
@@ -633,10 +630,18 @@ def find_all(
     if label_index is not None:
         norm_label = _norm(label)
         kind_key = _kind_str(kind)
-        target_paths = list(label_index.get((kind_key, norm_label), []))
+        target_paths = list(
+            label_index[(kind_key, norm_label)]
+            if (kind_key, norm_label) in label_index
+            else []
+        )
         if scope_kind and scope_label:
             scope_kind_key = _kind_str(scope_kind)
-            scope_paths = list(label_index.get((scope_kind_key, _norm(scope_label)), []))
+            scope_paths = list(
+                label_index[(scope_kind_key, _norm(scope_label))]
+                if (scope_kind_key, _norm(scope_label)) in label_index
+                else []
+            )
             if not scope_paths:
                 return []
             return [
@@ -1433,7 +1438,7 @@ def receipt_from_diff(
     recovery_rule_ids: tuple[str, ...] = (),
     migration_rule_ids: tuple[str, ...] = (),
     fallback_rule_ids: tuple[str, ...] = (),
-    source_anchor: "SourceAnchor | None" = None,
+    source_anchor: SourceAnchor | None = None,
     observed_paths: TreePaths | None = None,
     compute_hashes: bool = True,
 ) -> WriteReceipt:
@@ -2697,14 +2702,14 @@ def find_text_duplication_warnings(
     min_token_run: int = 12,
     min_char_run: int = 80,
     excerpt_chars: int = 160,
-) -> list[dict[str, object]]:
+) -> list[dict[str, JsonValue]]:
     """Return heuristic warnings for large duplicated text tracts.
 
     These are lint-style warnings, not hard structural invariants. The goal is
     to catch suspicious exact duplicates or large shared tails/heads across
     sibling labeled provisions, which often signals a replay/apply bug.
     """
-    warnings: list[dict[str, object]] = []
+    warnings: list[dict[str, JsonValue]] = []
     skip_hcontainer_names = {"attachments", "signatures", "conclusions", "omission"}
 
     def _substantive_text(node: IRNode) -> str:
@@ -2927,7 +2932,7 @@ def find_flattened_sublist_warnings(
     *,
     min_children: int = 4,
     definition_introducer_predicate: Callable[[IRNode], bool] | None = None,
-) -> list[dict[str, object]]:
+) -> list[dict[str, JsonValue]]:
     """Return heuristic warnings for flattened sublist families.
 
     Detects when same-kind labeled siblings contain label sequences suggesting
@@ -2965,7 +2970,7 @@ def find_flattened_sublist_warnings(
     and get the suffix-colon-only default (AGENTS.md §2.3 — core does not
     interpret frontend-local values).
     """
-    warnings: list[dict[str, object]] = []
+    warnings: list[dict[str, JsonValue]] = []
 
     def _walk(node: IRNode, path: str) -> None:
         skip_mixed_family_lint = _has_definition_list_introducer(
@@ -3192,7 +3197,7 @@ def find_label_sequence_gap_warnings(
     tree: IRNode,
     *,
     max_missing_labels: int = 12,
-) -> list[dict[str, object]]:
+) -> list[dict[str, JsonValue]]:
     """Return warnings for suspicious gaps in same-kind sibling label sequences.
 
     This is a lint, not a hard invariant.  It catches shapes like a local list
@@ -3201,7 +3206,7 @@ def find_label_sequence_gap_warnings(
     count as occupied labels, so a repealed slot represented in the tree does
     not trigger a gap warning.
     """
-    warnings: list[dict[str, object]] = []
+    warnings: list[dict[str, JsonValue]] = []
 
     def _gap_summary(
         family: str,
@@ -3276,7 +3281,11 @@ def find_label_sequence_gap_warnings(
             labels = [label for _child, _family, label, _ordinal in entries]
             ordinals = [ordinal for _child, _family, _label, ordinal in entries]
             present_ordinals = set(ordinals)
-            tombstone_labels = tombstone_labels_by_kind.get(child_kind, [])
+            tombstone_labels = (
+                tombstone_labels_by_kind[child_kind]
+                if child_kind in tombstone_labels_by_kind
+                else []
+            )
             for tombstone_label in tombstone_labels:
                 parsed_tombstone = _label_sequence_family_and_ordinal(tombstone_label)
                 if parsed_tombstone is not None and parsed_tombstone[0] == family:

@@ -26,7 +26,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
@@ -53,13 +53,13 @@ KNOWN_OPS: frozenset[str] = frozenset({
 EVIDENCE_POLICY_JSON_SHAPE_RULE_ID = "evidence_policy.registry_json.shape"
 EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID = "evidence_policy.carrier_shape"
 
-def _policy_mapping(value: Any, *, field_name: str) -> dict[str, JsonValue]:
+def _policy_mapping(value, *, field_name: str) -> dict[str, JsonValue]:
     if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
         raise TypeError(
             f"{field_name} must be a string-key mapping; "
             f"rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
         )
-    return dict(cast(Mapping[str, JsonValue], value))
+    return dict(value)
 
 
 def _policy_required_mapping(
@@ -86,7 +86,7 @@ def _policy_sequence(
             f"{field_name} must be a JSON array; "
             f"rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
         )
-    return cast(tuple[JsonValue, ...], tuple(value))
+    return tuple(value)
 
 
 def _policy_string(payload: Mapping[str, JsonValue], field_name: str) -> str:
@@ -103,7 +103,7 @@ def _policy_string(payload: Mapping[str, JsonValue], field_name: str) -> str:
     return value
 
 
-def _carrier_string(field_name: str, value: Any) -> str:
+def _carrier_string(field_name: str, value) -> str:
     """Validate one native policy identity without coercion."""
 
     if not isinstance(value, str):
@@ -119,7 +119,7 @@ def _carrier_string(field_name: str, value: Any) -> str:
     return value
 
 
-def _carrier_args(value: Any) -> Mapping[str, JsonValue]:
+def _carrier_args(value) -> Mapping[str, JsonValue]:
     """Validate and snapshot a native ``PolicyExpr.args`` mapping."""
 
     if not isinstance(value, Mapping):
@@ -129,10 +129,10 @@ def _carrier_args(value: Any) -> Mapping[str, JsonValue]:
             "PolicyExpr.args keys must be strings; "
             f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
         )
-    return freeze_mapping(cast(Mapping[str, JsonValue], value))
+    return freeze_mapping(value)
 
 
-def _carrier_expr_tuple(field_name: str, value: Any) -> tuple["PolicyExpr", ...]:
+def _carrier_expr_tuple(field_name: str, value) -> tuple["PolicyExpr", ...]:
     """Validate one native tuple of policy expressions."""
 
     if isinstance(value, str) or not isinstance(value, tuple):
@@ -146,10 +146,10 @@ def _carrier_expr_tuple(field_name: str, value: Any) -> tuple["PolicyExpr", ...]
                 f"{field_name}[{index}] must be a PolicyExpr; "
                 f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
             )
-    return cast(tuple["PolicyExpr", ...], value)
+    return value
 
 
-def _carrier_predicate_tuple(value: Any) -> tuple["EvidenceGraphPredicate", ...]:
+def _carrier_predicate_tuple(value) -> tuple["EvidenceGraphPredicate", ...]:
     """Validate the registry's native predicate tuple."""
 
     if isinstance(value, str) or not isinstance(value, tuple):
@@ -165,7 +165,7 @@ def _carrier_predicate_tuple(value: Any) -> tuple["EvidenceGraphPredicate", ...]
                     index, EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID
                 )
             )
-    return cast(tuple["EvidenceGraphPredicate", ...], value)
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -194,10 +194,7 @@ class PolicyExpr:
 
     def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
         """Return a canonical JSON-encodable dict for hashing."""
-        return cast(
-            dict[str, FrozenDiagnosticValue],
-            {"op": self.op, "args": dict(sorted(self.args.items()))},
-        )
+        return {"op": self.op, "args": dict(sorted(self.args.items()))}
 
 
 # ---------------------------------------------------------------------------
@@ -256,15 +253,12 @@ class EvidenceGraphPredicate:
         )
 
     def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
-        return cast(
-            dict[str, FrozenDiagnosticValue],
-            {
+        return {
                 "predicate_id": self.predicate_id,
                 "claim_kind": self.claim_kind,
                 "required": [e.canonical_dict() for e in self.required],
                 "forbidden": [e.canonical_dict() for e in self.forbidden],
-            },
-        )
+            }
 
 
 # ---------------------------------------------------------------------------
@@ -321,7 +315,7 @@ class EvidencePolicyRegistry:
         registry_id: str,
         registry_version: str,
         predicates: tuple[EvidenceGraphPredicate, ...],
-    ) -> "EvidencePolicyRegistry":
+    ) -> EvidencePolicyRegistry:
         """Construct a registry with computed hash."""
         h = _compute_registry_hash(registry_id, registry_version, predicates)
         return cls(
@@ -373,16 +367,16 @@ def _compute_registry_hash(
 # ---------------------------------------------------------------------------
 
 
-def exists(attestation_kind: str, **filters: Any) -> PolicyExpr:
+def exists(attestation_kind: str, **filters: JsonValue) -> PolicyExpr:
     """Require that at least one attestation of ``attestation_kind`` exists."""
-    args: dict[str, Any] = {"attestation_kind": attestation_kind}
+    args: dict[str, JsonValue] = {"attestation_kind": attestation_kind}
     args.update(filters)
     return PolicyExpr(op="exists", args=args)
 
 
-def none(attestation_kind: str, **filters: Any) -> PolicyExpr:
+def none(attestation_kind: str, **filters: JsonValue) -> PolicyExpr:
     """Require that no attestation of ``attestation_kind`` (matching filters) exists."""
-    args: dict[str, Any] = {"attestation_kind": attestation_kind}
+    args: dict[str, JsonValue] = {"attestation_kind": attestation_kind}
     args.update(filters)
     return PolicyExpr(op="none", args=args)
 
@@ -481,15 +475,12 @@ def _extract_dimension_value(a: ProvenanceAttestation, dim: IndependenceDimensio
 
 
 def registry_to_dict(reg: EvidencePolicyRegistry) -> dict[str, FrozenDiagnosticValue]:
-    return cast(
-        dict[str, FrozenDiagnosticValue],
-        {
+    return {
             "registry_id": reg.registry_id,
             "registry_version": reg.registry_version,
             "registry_hash": reg.registry_hash,
             "predicates": [_predicate_to_dict(p) for p in reg.predicates],
-        },
-    )
+        }
 
 
 def _predicate_to_dict(p: EvidenceGraphPredicate) -> dict[str, JsonValue]:
@@ -625,7 +616,7 @@ def known_predicate_ids(registry: EvidencePolicyRegistry) -> frozenset[str]:
     return frozenset(p.predicate_id for p in registry.predicates)
 
 
-def _extract_cite_location(row: Mapping[str, Any]) -> str:
+def _extract_cite_location(row: Mapping[str, JsonValue]) -> str:
     """Locate the cite in one row so the gap record carries provenance.
 
     Prefers an explicit ``row_id`` field; falls back to a synthesized
@@ -642,7 +633,7 @@ def _extract_cite_location(row: Mapping[str, Any]) -> str:
 
 
 def collect_cited_attestation_policy_ids(
-    proof_rows: Sequence[Mapping[str, Any]],
+    proof_rows: Sequence[Mapping[str, JsonValue]],
 ) -> frozenset[str]:
     """Extract every policy id cited across the proof/certification surface.
 
@@ -664,7 +655,7 @@ def collect_cited_attestation_policy_ids(
         if auth_rule:
             cited.add(auth_rule)
         # Walk the nested EvidenceKernel.policy_id path.
-        cursor: Any = row
+        cursor = row
         for key in _EVID_ATTESTATION_PROOF_KERNEL_PATH:
             if not isinstance(cursor, Mapping):
                 cursor = None
@@ -677,7 +668,7 @@ def collect_cited_attestation_policy_ids(
 
 def audit_attestation_policy_gap(
     registry: EvidencePolicyRegistry,
-    proof_rows: Sequence[Mapping[str, Any]],
+    proof_rows: Sequence[Mapping[str, JsonValue]],
 ) -> tuple[AttestationPolicyGap, ...]:
     """Return one :class:`AttestationPolicyGap` per cited policy id NOT in the registry.
 
@@ -700,7 +691,7 @@ def audit_attestation_policy_gap(
                 )
             )
         # Nested detail.evidence_kernel.policy_id cite path
-        cursor: Any = row
+        cursor = row
         for key in _EVID_ATTESTATION_PROOF_KERNEL_PATH:
             if not isinstance(cursor, Mapping):
                 cursor = None
@@ -735,12 +726,12 @@ def attestation_policy_gap_findings(
     from lawvm.core.observation_registry import get_finding_spec  # noqa: PLC0415
     from lawvm.core.phase_result import Finding, VIOLATION_ROLE  # noqa: PLC0415
 
-    findings: "list[Finding]" = []
+    findings: list[Finding] = []
     for gap in gaps:
         spec = get_finding_spec(EVID_UNKNOWN_ATTESTATION_POLICY_FINDING_CODE)
         if spec is None:  # pragma: no cover - defensive: registry-row present
             continue
-        detail: dict[str, Any] = {
+        detail: dict[str, JsonValue] = {
             "cited_policy_id": gap.cited_policy_id,
             "cite_source": gap.cite_source,
             "cite_location": gap.cite_location,

@@ -38,8 +38,9 @@ authority.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from typing import TYPE_CHECKING, Literal, get_args
 from collections.abc import Sequence
+from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
     from lawvm.core.phase_result import Finding
@@ -101,7 +102,7 @@ FindingRegistryRole = Literal[
 _VALID_FINDING_REGISTRY_ROLES = frozenset(get_args(FindingRegistryRole))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class FindingSpec:
     """Unified metadata for one pipeline finding.
 
@@ -2387,7 +2388,7 @@ def make_bound_prefix_observation(
     landed_path: Sequence[tuple[str, str]],
     rule_ids: Sequence[str] = (),
     source_statute: str = "",
-) -> "Finding":
+) -> Finding:  # pep649-forward-ref: import cycle with phase_result
     """Construct the typed ``Finding`` witnessing one receipt-prefix-equivalence case.
 
     PR2 of ``BOUND_TARGET_PATH_NORMALIZATION_DESIGN``: when a receipt's
@@ -2431,7 +2432,7 @@ def make_bound_prefix_observation(
             f"'barrier' but the construction helper builds a runtime Finding, which "
             f"cannot be a barrier-kind."
         )
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "message": (
             "Receipt boundary authorized under the receipt_prefix_equivalence rule "
             "(family presentation_cleanup): bound_target_path is a strict prefix of "

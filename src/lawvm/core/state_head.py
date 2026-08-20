@@ -9,10 +9,9 @@ state objects, so it cannot retain an entire replay history.
 """
 
 from dataclasses import dataclass, field
-from typing import cast
 
 from lawvm.core.ir import IRNode, IRStatute
-from lawvm.substrate.canonical_json import JsonValue, semantic_hash
+from lawvm.substrate.canonical_json import semantic_hash
 
 StateHeadState = IRNode | IRStatute
 
@@ -22,7 +21,7 @@ def canonical_state_head(state: StateHeadState) -> str:
 
     if type(state) not in {IRNode, IRStatute}:
         raise TypeError("state head requires exactly IRNode or IRStatute")
-    return semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
+    return semantic_hash(state.to_jsonable_dict())
 
 
 @dataclass(slots=True)

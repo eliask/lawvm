@@ -21,7 +21,6 @@ bench code path.
 """
 
 from dataclasses import dataclass
-from typing import cast
 
 from lawvm.contracts import WireValue
 
@@ -82,19 +81,10 @@ class CTSFResidualReport:
             "sid": self.sid,
             "commensurable": self.commensurable,
             "ctsf_equal": self.ctsf_equal,
-            "verdict": cast(WireValue, self.verdict),
-            "state_index_residuals": cast(
-                WireValue,
-                [r.to_dict() for r in self.state_index_residuals],
-            ),
-            "replay_cnf_residuals": cast(
-                WireValue,
-                [r.to_dict() for r in self.replay_cnf_residuals],
-            ),
-            "oracle_cnf_residuals": cast(
-                WireValue,
-                [r.to_dict() for r in self.oracle_cnf_residuals],
-            ),
+            "verdict": self.verdict,
+            "state_index_residuals": [r.to_dict() for r in self.state_index_residuals],
+            "replay_cnf_residuals": [r.to_dict() for r in self.replay_cnf_residuals],
+            "oracle_cnf_residuals": [r.to_dict() for r in self.oracle_cnf_residuals],
         }
 
 

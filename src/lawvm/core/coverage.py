@@ -23,7 +23,10 @@ shared carrier and the common partition helpers.
 """
 
 from dataclasses import dataclass, field
-from typing import Literal, Protocol, final
+from typing import TYPE_CHECKING, Literal, Protocol, final
+
+if TYPE_CHECKING:
+    from lawvm.core.ir import LegalAddress
 
 CoverageClaimKind = Literal[
     "explicit",
@@ -180,7 +183,7 @@ class CoverageClaim:
     """
 
     claim_kind: CoverageClaimKind
-    target: object
+    target: "LegalAddress"  # pep649-forward-ref: ir cycle
     covered_unit_ids: frozenset[str]
     evidence: tuple[str, ...] = ()
 
@@ -226,7 +229,7 @@ class CoverageGap:
 
     unit: CoverageUnit
     disposition: CoverageDisposition
-    suggested_target: object | None
+    suggested_target: "LegalAddress | None"  # pep649-forward-ref: ir cycle
     evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -282,7 +285,7 @@ class CoverageRejectedClaim:
     """A compiled op that coverage claim collection intentionally skipped."""
 
     reason: str
-    target: object
+    target: "LegalAddress"  # pep649-forward-ref: ir cycle
     evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:

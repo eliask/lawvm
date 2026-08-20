@@ -2,12 +2,13 @@
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import TypeAlias, cast, Any
+from typing import TypeAlias
 from collections.abc import Callable, Iterable, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.substrate.canonical_json import JsonValue
 
 TreePathStep: TypeAlias = tuple[str, str]
 TreePath: TypeAlias = tuple[TreePathStep, ...]
@@ -21,7 +22,7 @@ class NodeShapeSignature:
     kind: str
     label: str | None
     text: str
-    attrs: tuple[tuple[str, object], ...]
+    attrs: tuple[tuple[str, JsonValue], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +68,7 @@ class TreePathPrefixProjection:
 
 
 def _exact_tree_path_issues(
-    path: Any,
+    path,
     *,
     field_name: str,
 ) -> tuple[str, ...]:
@@ -85,7 +86,7 @@ def _exact_tree_path_issues(
                 f"{field_name}[{index}] must be an exact pair of strings"
             )
             continue
-        kind, label = cast("tuple[str, str]", step)
+        kind, label = step
         if not kind or kind != kind.strip():
             issues.append(f"{field_name}[{index}] kind must be canonical")
         if label != label.strip():
@@ -124,7 +125,7 @@ def tree_path_from_legal_address(address: LegalAddress) -> TreePath:
     return tuple((str(kind), str(label)) for kind, label in address.path)
 
 
-def tree_path_to_diagnostic_string(path: TreePath | object) -> str:
+def tree_path_to_diagnostic_string(path: TreePath | str | Iterable[TreePathStep | str]) -> str:
     """Render a mutation-boundary tree path for human and JSON diagnostics."""
     if isinstance(path, str):
         return path
@@ -226,7 +227,7 @@ def build_operation_mutation_boundary_report(
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ChangedPathPartition:
     """Changed paths split by whether a declared boundary covers them."""
 
@@ -275,7 +276,7 @@ def partition_changed_paths(
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MutationBoundaryReport:
     """Changed-path accounting against declared legal mutation regions."""
 

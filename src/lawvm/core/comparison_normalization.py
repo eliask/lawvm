@@ -6,7 +6,7 @@ used to repair source text, replay payloads, or legal tree state silently.
 
 from dataclasses import dataclass
 import re
-from typing import Any, Literal, cast
+from typing import Literal
 from collections.abc import Callable, Mapping
 
 from lawvm.core.ir import IRNode
@@ -92,7 +92,7 @@ def normalize_comparison_text(
         if rule.kind == "translation":
             translation = rule.translation
             assert translation is not None
-            normalized = normalized.translate(cast(Any, translation))
+            normalized = normalized.translate(translation)
         elif rule.kind == "literal":
             normalized = normalized.replace(rule.old_text, rule.new_text)
         elif rule.kind == "regex":
@@ -103,7 +103,7 @@ def normalize_comparison_text(
             pattern = rule.pattern
             assert pattern is not None
             if pattern.fullmatch(normalized.strip()):
-                normalized = cast(str, rule.replacement)
+                normalized = rule.replacement
         elif rule.kind == "callable":
             transform = rule.transform
             assert transform is not None

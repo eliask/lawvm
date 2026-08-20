@@ -38,9 +38,10 @@ See also
 import datetime as dt
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Literal
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
@@ -89,7 +90,7 @@ def _validate_required_iso_date(value: str, *, field: str) -> None:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ActivationRule:
     """Typed activation rule for a legal temporal effect."""
 
@@ -156,7 +157,7 @@ _TRIGGER_COVERAGE_STATUSES = frozenset({
 })
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TriggerCoverage:
     """Epistemic coverage record for contingent trigger source searches."""
 
@@ -217,7 +218,7 @@ class TriggerCoverage:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ResolutionFact:
     """Resolution state for a contingent activation rule.
 
@@ -272,7 +273,7 @@ class ResolutionFact:
         return self.resolution_status == SUPERSEDED_STATUS
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project temporal coverage detail through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)
@@ -410,7 +411,7 @@ def project_temporal_status(
     return "inactive"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TemporalScope:
     """Operational scope for a temporal event.
 
@@ -422,7 +423,7 @@ class TemporalScope:
     target_statute: str = ""
     exact_addresses: tuple["LegalAddress", ...] = ()
     address_prefixes: tuple["LegalAddress", ...] = ()
-    predicates: tuple[Any, ...] = ()
+    predicates: tuple[JsonValue, ...] = ()
     include_future_descendants: bool = False
 
     def __post_init__(self) -> None:
@@ -486,7 +487,7 @@ class TemporalEventBindingMode(StrEnum):
     SCOPE_STANDALONE = "scope_standalone"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TemporalEvent:
     """Operational temporal carrier for executable timeline/PIT selection."""
 

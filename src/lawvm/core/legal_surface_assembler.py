@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.legal_surface_graph import (
     AUTHORITY_ROLES,
     EDGE_ID_SCHEMA_TAG,
@@ -77,7 +78,7 @@ class AuthorityFirewallError(SurfaceAssemblyError):
 # ── Canonical hashing helpers ────────────────────────────────────────────────
 
 
-def _canonical_json(payload: Mapping[str, object]) -> str:
+def _canonical_json(payload: Mapping[str, JsonValue]) -> str:
     """Deterministic JSON of a payload (sorted keys, compact, ASCII)."""
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
@@ -90,7 +91,7 @@ def _sha256(parts: tuple[str, ...]) -> str:
     return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()
 
 
-def compute_payload_hash(payload: Mapping[str, object]) -> str:
+def compute_payload_hash(payload: Mapping[str, JsonValue]) -> str:
     """Hash of the exact current payload (§D1 ``payload_hash``)."""
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
@@ -137,7 +138,7 @@ def mint_edge_id(
     src_node_id: str,
     dst_node_id: str,
     rule_id: str,
-    canonical_payload_subset: Mapping[str, object],
+    canonical_payload_subset: Mapping[str, JsonValue],
 ) -> str:
     """Stable edge identity (§D1)."""
     return _sha256(
@@ -278,7 +279,7 @@ def _mint_node_from_seed(
 
 def _residual_to_node_seed(seed: SurfaceResidualSeed) -> SurfaceNodeSeed:
     """A residual materializes into a ``surface_residual`` node (§D2/§D8)."""
-    payload: dict[str, object] = {
+    payload: dict[str, JsonValue] = {
         "residual_kind": seed.residual_kind,
         "reason_code": seed.reason_code,
         **dict(seed.payload),

@@ -1,9 +1,10 @@
 """Shared agreement residual projection contract."""
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Literal
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import (
     EvidenceSurfaceReport,
@@ -61,7 +62,7 @@ AGREEMENT_RESIDUAL_STRING_TUPLE_RULE_ID = "agreement_residual.string_tuple"
 
 
 def freeze_agreement_residual_detail(
-    detail: Mapping[str, Any],
+    detail: Mapping[str, JsonValue],
 ) -> Mapping[str, FrozenDiagnosticValue]:
     """Validate and freeze a producer detail map at the residual waist."""
 
@@ -289,13 +290,13 @@ class AgreementSurface:
             "profile_id": self.profile_id,
             "exact_ratio": self.exact_ratio,
             "residuals": [
-                cast(WireValue, residual.to_dict()) for residual in self.residuals
+                residual.to_dict() for residual in self.residuals
             ],
         }
 
 
 def agreement_surface_from_residuals(
-    residuals: tuple[AgreementResidual | Mapping[str, Any], ...],
+    residuals: tuple[AgreementResidual | Mapping[str, JsonValue], ...],
     *,
     jurisdiction: str,
     agreement_surface: str,
@@ -331,7 +332,7 @@ def agreement_surface_from_residuals(
 
 
 def agreement_surface_evidence_report(
-    surface: AgreementSurface | Mapping[str, Any],
+    surface: AgreementSurface | Mapping[str, JsonValue],
     *,
     report_kind: str = "agreement_surface",
 ) -> EvidenceSurfaceReport:
@@ -390,10 +391,12 @@ def agreement_surface_evidence_report(
     )
 
 
-def _agreement_surface(surface: AgreementSurface | Mapping[str, Any]) -> AgreementSurface:
+def _agreement_surface(surface: AgreementSurface | Mapping[str, JsonValue]) -> AgreementSurface:
     if isinstance(surface, AgreementSurface):
         return surface
-    residual_rows = _agreement_residual_rows(surface.get("residuals", ()))
+    residual_rows = _agreement_residual_rows(
+        surface["residuals"] if "residuals" in surface else ()
+    )
     return agreement_surface_from_residuals(
         residual_rows,
         jurisdiction=require_mapping_string(
@@ -426,26 +429,20 @@ def _agreement_surface(surface: AgreementSurface | Mapping[str, Any]) -> Agreeme
             field_name="comparison_kind",
             required=True,
         ),
-        materialization_kind=cast(
-            MaterializationKind,
-            require_mapping_string(
+        materialization_kind=require_mapping_string(
                 surface.get("materialization_kind"),
                 owner="AgreementSurface",
                 field_name="materialization_kind",
                 required=False,
             )
             or "legal_text_state",
-        ),
-        comparison_materialization_kind=cast(
-            MaterializationKind,
-            require_mapping_string(
+        comparison_materialization_kind=require_mapping_string(
                 surface.get("comparison_materialization_kind"),
                 owner="AgreementSurface",
                 field_name="comparison_materialization_kind",
                 required=False,
             )
             or "unknown",
-        ),
         surface_id=require_mapping_string(
             surface.get("surface_id"),
             owner="AgreementSurface",
@@ -463,8 +460,8 @@ def _agreement_surface(surface: AgreementSurface | Mapping[str, Any]) -> Agreeme
 
 
 def _agreement_residual_rows(
-    value: Any,
-) -> tuple[AgreementResidual | Mapping[str, Any], ...]:
+    value,
+) -> tuple[AgreementResidual | Mapping[str, JsonValue], ...]:
     """Validate mapping-backed residual rows without silently dropping them."""
 
     if value is None:
@@ -474,18 +471,18 @@ def _agreement_residual_rows(
             "AgreementSurface.residuals must be a list/tuple of "
             "AgreementResidual or mappings"
         )
-    rows: list[AgreementResidual | Mapping[str, Any]] = []
+    rows: list[AgreementResidual | Mapping[str, JsonValue]] = []
     for index, row in enumerate(value):
         if not isinstance(row, (AgreementResidual, Mapping)):
             raise TypeError(
                 "AgreementSurface.residuals["
                 f"{index}] must be an AgreementResidual or mapping"
             )
-        rows.append(cast(AgreementResidual | Mapping[str, Any], row))
+        rows.append(row)
     return tuple(rows)
 
 
-def _residual(row: AgreementResidual | Mapping[str, Any]) -> AgreementResidual:
+def _residual(row: AgreementResidual | Mapping[str, JsonValue]) -> AgreementResidual:
     if isinstance(row, AgreementResidual):
         return row
     detail_mapping = require_string_key_mapping(
@@ -513,24 +510,18 @@ def _residual(row: AgreementResidual | Mapping[str, Any]) -> AgreementResidual:
             field_name="agreement_surface",
             required=True,
         ),
-        family=cast(
-            AgreementResidualFamily,
-            require_mapping_string(
+        family=require_mapping_string(
                 row.get("family"),
                 owner="AgreementResidual",
                 field_name="family",
                 required=True,
             ),
-        ),
-        agreement_residual_status=cast(
-            AgreementResidualStatus,
-            require_mapping_string(
+        agreement_residual_status=require_mapping_string(
                 row.get("agreement_residual_status"),
                 owner="AgreementResidual",
                 field_name="agreement_residual_status",
                 required=True,
             ),
-        ),
         owner_phase=require_mapping_string(
             row.get("owner_phase"),
             owner="AgreementResidual",
@@ -571,7 +562,7 @@ def _residual(row: AgreementResidual | Mapping[str, Any]) -> AgreementResidual:
     )
 
 
-def _agreement_residual_report_row(residual: AgreementResidual) -> Mapping[str, Any]:
+def _agreement_residual_report_row(residual: AgreementResidual) -> Mapping[str, JsonValue]:
     data = residual.to_dict()
     return {
         "surface": "agreement_residual",
@@ -585,7 +576,7 @@ def _agreement_residual_report_row(residual: AgreementResidual) -> Mapping[str, 
 
 def _required_string(
     field_name: str,
-    value: Any,
+    value,
     *,
     owner: str = "AgreementResidual",
 ) -> str:
@@ -599,7 +590,7 @@ def _required_string(
 
 def _optional_string(
     field_name: str,
-    value: Any,
+    value,
     *,
     owner: str = "AgreementResidual",
 ) -> str:
@@ -608,24 +599,24 @@ def _optional_string(
     return value
 
 
-def _materialization_kind(field_name: str, value: Any) -> MaterializationKind:
+def _materialization_kind(field_name: str, value) -> MaterializationKind:
     text = _required_string(field_name, value, owner="AgreementSurface")
     if text not in _VALID_MATERIALIZATION_KINDS:
         raise ValueError(
             "AgreementSurface.materialization kind must be one of "
             f"{sorted(_VALID_MATERIALIZATION_KINDS)}"
         )
-    return cast(MaterializationKind, text)
+    return text
 
 
-def _require_nonnegative_int(field_name: str, value: Any) -> None:
+def _require_nonnegative_int(field_name: str, value) -> None:
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError(f"AgreementResidual.{field_name} must be an integer")
     if value < 0:
         raise ValueError(f"AgreementResidual.{field_name} must be non-negative")
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values) -> tuple[str, ...]:
     return require_string_tuple(
         values,
         subject=f"AgreementResidual.{field_name}",
@@ -633,7 +624,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _mapping_int(row: Mapping[str, Any], field_name: str) -> int:
+def _mapping_int(row: Mapping[str, JsonValue], field_name: str) -> int:
     value = row.get(field_name)
     if value is None:
         return 0
@@ -642,7 +633,7 @@ def _mapping_int(row: Mapping[str, Any], field_name: str) -> int:
     return value
 
 
-def _counts(values: Any) -> dict[str, int]:
+def _counts(values) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
@@ -650,7 +641,7 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value, *, path: str) -> dict[str, WireValue]:
     """Project adjudication detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

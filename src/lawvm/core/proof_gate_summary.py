@@ -5,9 +5,9 @@ authorize replay and it does not prove that a frontier has been closed.
 """
 
 from collections import Counter
-from collections.abc import Sequence
+from lawvm.substrate.canonical_json import JsonValue
+from collections.abc import Sequence, Iterable
 from dataclasses import dataclass, field
-from typing import Any, cast
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue
@@ -227,9 +227,7 @@ class ProofGateSummary:
             raise ValueError("ProofGateSummary.does_not_claim must include replay_authorization")
 
     def to_dict(self) -> dict[str, WireValue]:
-        return cast(
-            dict[str, WireValue],
-            {
+        return {
             "schema": self.schema,
             "scope": self.scope,
             "closed": self.closed,
@@ -318,8 +316,7 @@ class ProofGateSummary:
             ),
             "safe_default": self.safe_default,
             "does_not_claim": list(self.does_not_claim),
-            },
-        )
+            }
 
 
 def proof_gate_summary_from_surfaces(
@@ -328,12 +325,12 @@ def proof_gate_summary_from_surfaces(
     scope: str,
     closed: bool,
     failed_gates: Sequence[str] | None,
-    unowned_counts: Mapping[str, Any] | None = None,
-    manual_or_other_frontier_work_items: Any = (),
-    coverage_frontier_work_items: Any = (),
-    frontier_claim_closure_rows: Any = (),
-    candidate_set_coverages: Any = (),
-    evidence_summary: Mapping[str, Any] | None = None,
+    unowned_counts: Mapping[str, int] | None = None,
+    manual_or_other_frontier_work_items: JsonValue | Sequence[Mapping[str, JsonValue]] | Mapping[str, JsonValue] = (),
+    coverage_frontier_work_items: JsonValue | Sequence[Mapping[str, JsonValue]] | Mapping[str, JsonValue] = (),
+    frontier_claim_closure_rows: JsonValue | Sequence[Mapping[str, JsonValue]] | Mapping[str, JsonValue] = (),
+    candidate_set_coverages: JsonValue | Sequence[Mapping[str, JsonValue]] | Mapping[str, JsonValue] = (),
+    evidence_summary: Mapping[str, JsonValue] | None = None,
     manual_claim_kind_prefixes: tuple[str, ...] = (),
     safe_default: str = "treat_open_proof_gates_as_non_executable_frontier_accounting",
     does_not_claim: tuple[str, ...] = (
@@ -566,7 +563,7 @@ def proof_gate_summary_from_surfaces(
     )
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"ProofGateSummary.{field_name} must be a string")
     text = value.strip()
@@ -575,7 +572,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue | None) -> tuple[str, ...]:
     return require_string_tuple(
         values,
         subject=f"ProofGateSummary.{field_name}",
@@ -583,12 +580,12 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _require_nonnegative_int(field_name: str, value: Any) -> None:
+def _require_nonnegative_int(field_name: str, value: JsonValue | None) -> None:
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ValueError(f"ProofGateSummary.{field_name} must be a non-negative integer")
 
 
-def _summary_count(evidence: Mapping[str, Any], field_name: str) -> int:
+def _summary_count(evidence: Mapping[str, JsonValue], field_name: str) -> int:
     if field_name not in evidence:
         return 0
     value = evidence[field_name]
@@ -598,7 +595,7 @@ def _summary_count(evidence: Mapping[str, Any], field_name: str) -> int:
 
 
 def _summary_optional_count(
-    evidence: Mapping[str, Any],
+    evidence: Mapping[str, JsonValue],
     field_name: str,
     *,
     default: int,
@@ -608,7 +605,7 @@ def _summary_optional_count(
     return _summary_count(evidence, field_name)
 
 
-def _summary_count_mapping(evidence: Mapping[str, Any], field_name: str) -> dict[str, int]:
+def _summary_count_mapping(evidence: Mapping[str, JsonValue], field_name: str) -> dict[str, int]:
     value = evidence.get(field_name)
     if value is None:
         return {}
@@ -621,7 +618,7 @@ def _summary_count_mapping(evidence: Mapping[str, Any], field_name: str) -> dict
 
 
 def _count_mapping(
-    value: Mapping[str, Any],
+    value: Mapping[str, JsonValue],
     *,
     strict_keys: bool = False,
 ) -> dict[str, int]:
@@ -631,7 +628,7 @@ def _count_mapping(
 
 
 def _nonzero_count_mapping(
-    value: Mapping[str, Any],
+    value: Mapping[str, JsonValue],
     *,
     strict_keys: bool = False,
 ) -> dict[str, int]:
@@ -663,7 +660,7 @@ def _nonzero_count_mapping(
     return counts
 
 
-def _count_values(values: Any) -> dict[str, int]:
+def _count_values(values: Iterable[str]) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for value in values:
         text = str(value or "")
@@ -672,13 +669,10 @@ def _count_values(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _mapping_rows(value: Any, *, field_name: str) -> tuple[dict[str, Any], ...]:
+def _mapping_rows(value: JsonValue | Sequence[Mapping[str, JsonValue]] | Mapping[str, JsonValue] | None, *, field_name: str) -> tuple[dict[str, JsonValue], ...]:
     """Normalize one projection row collection without dropping input."""
 
-    rows_value = cast(
-        Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
-        value,
-    )
+    rows_value = value
     return tuple(
         dict(row)
         for row in require_mapping_rows(
@@ -690,7 +684,7 @@ def _mapping_rows(value: Any, *, field_name: str) -> tuple[dict[str, Any], ...]:
     )
 
 
-def _failed_gate_sequence(value: Any) -> tuple[str, ...]:
+def _failed_gate_sequence(value: JsonValue | None) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
@@ -712,6 +706,6 @@ def _failed_gate_sequence(value: Any) -> tuple[str, ...]:
     return tuple(normalized)
 
 
-def _matches_prefix(value: Any, prefixes: tuple[str, ...]) -> bool:
+def _matches_prefix(value: JsonValue | None, prefixes: tuple[str, ...]) -> bool:
     text = str(value or "")
     return bool(text) and any(text.startswith(prefix) for prefix in prefixes)

@@ -23,7 +23,7 @@ import json
 from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Literal
 
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -77,7 +77,7 @@ _ProducerKind = Literal["human", "llm", "service", "script", "institution"]
 # ---------------------------------------------------------------------------
 
 
-def _required_json_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
+def _required_json_mapping(value: JsonValue, *, owner: str) -> dict[str, JsonValue]:
     """Admit one persisted JSON object with string keys at a storage waist."""
 
     if not isinstance(value, Mapping):
@@ -90,7 +90,7 @@ def _required_json_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
             f"{owner} must use string keys; "
             f"rule_id={PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID}"
         )
-    return dict(cast(Mapping[str, JsonValue], value))
+    return dict(value)
 
 
 def _required_json_field(
@@ -99,7 +99,7 @@ def _required_json_field(
     *,
     owner: str,
     rule_id: str,
-) -> Any:
+) -> JsonValue:
     if field_name not in payload:
         raise ValueError(
             f"{owner} is missing required field {field_name!r}; "
@@ -178,7 +178,7 @@ def _required_producer_kind(
             f"{owner}.{field_name} has unsupported producer kind {value!r}; "
             f"rule_id={rule_id}"
         )
-    return cast(_ProducerKind, value)
+    return value
 
 
 def _required_json_int_pair(
@@ -214,7 +214,7 @@ def _required_json_int_pair(
 
 
 def _parse_json_iso_date(
-    value: Any,
+    value: JsonValue,
     *,
     owner: str,
     field_name: str,
@@ -282,7 +282,7 @@ def _required_json_iso_datetime(
 
 
 def _deserialize_artifact_ref(
-    value: Any,
+    value: JsonValue,
     *,
     owner: str,
     rule_id: str,
@@ -311,7 +311,7 @@ def _deserialize_artifact_ref(
 
 
 def _deserialize_source_ref(
-    value: Any,
+    value: JsonValue,
     *,
     owner: str,
     rule_id: str,
@@ -405,13 +405,13 @@ def _required_assertion_mapping(
             f"got {type(value).__name__}; "
             f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
         )
-    return cast(dict[str, JsonValue], value)
+    return value
 
 
 def _required_assertion_list(
     payload: dict[str, JsonValue],
     field_name: str,
-) -> list[Any]:
+) -> list[JsonValue]:
     if field_name not in payload:
         raise ValueError(
             f"ProvenanceAssertion payload is missing required field {field_name!r}; "
@@ -470,7 +470,7 @@ def _required_attestation_mapping(
 def _required_attestation_list(
     payload: dict[str, JsonValue],
     field_name: str,
-) -> list[Any]:
+) -> list[JsonValue]:
     if field_name not in payload:
         raise ValueError(
             f"ProvenanceAttestation payload is missing required field {field_name!r}; "
@@ -623,7 +623,7 @@ def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, JsonValue]:
 
 def _deserialize_attestation(d: Mapping[str, JsonValue]) -> ProvenanceAttestation:
     d = _required_json_mapping(d, owner="ProvenanceAttestation payload")
-    def _deser_material(index: int, raw_material: Any) -> ArtifactRef | SourceRef:
+    def _deser_material(index: int, raw_material: JsonValue) -> ArtifactRef | SourceRef:
         owner = f"ProvenanceAttestation.materials[{index}]"
         m = _required_json_mapping(raw_material, owner=owner)
         material_type = m.get("_type")
@@ -653,7 +653,7 @@ def _deserialize_attestation(d: Mapping[str, JsonValue]) -> ProvenanceAttestatio
             f"got {type(producer_public_key).__name__}; "
             f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
         )
-    producer_metadata = producer_d.get("metadata", {})
+    producer_metadata = producer_d["metadata"] if "metadata" in producer_d else {}
     producer_metadata = _required_json_mapping(
         producer_metadata,
         owner="ProvenanceAttestation.producer.metadata",
@@ -834,7 +834,7 @@ def _serialize_edge(e: GraphEdge) -> dict[str, JsonValue]:
 
 def _deserialize_edge(d: Mapping[str, JsonValue]) -> GraphEdge:
     d = _required_json_mapping(d, owner="GraphEdge payload")
-    payload = d.get("payload", {})
+    payload = d["payload"] if "payload" in d else {}
     if not isinstance(payload, Mapping):
         raise TypeError(
             "GraphEdge.payload must be a JSON object; "
@@ -901,13 +901,13 @@ class GraphStore:
     def _registry_dir(self) -> Path:
         return self._root / "registry"
 
-    def _write_json(self, path: Path, data: Any) -> None:
+    def _write_json(self, path: Path, data: JsonValue) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps(data, indent=2, ensure_ascii=True)
         if not path.exists():
             path.write_text(text, encoding="utf-8")
 
-    def _read_json(self, path: Path) -> Any:
+    def _read_json(self, path: Path) -> JsonValue:
         if not path.exists():
             raise FileNotFoundError(f"GraphStore: file not found: {path}")
         return json.loads(path.read_text(encoding="utf-8"))

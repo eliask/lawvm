@@ -1,9 +1,10 @@
 """Shared projection from replay adjudications to corpus evidence rows."""
 import hashlib
+from lawvm.substrate.canonical_json import JsonValue
 import json
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, cast, overload
+from typing import overload
 from collections.abc import Iterable, Mapping
 
 from lawvm.core.diagnostic_records import (
@@ -27,14 +28,14 @@ ADJUDICATION_DETAIL_RULE_ID = "adjudication_evidence.typed_detail_mapping"
 ADJUDICATION_FINDING_ID_RULE_ID = "adjudication_evidence.finding_identity"
 
 
-def text_or_none(value: Any) -> str | None:
+def text_or_none(value: JsonValue | None) -> str | None:
     if value is None:
         return None
     text = str(value)
     return text if text else None
 
 
-def _mapping_text(row: Mapping[str, Any], field_name: str) -> str | None:
+def _mapping_text(row: Mapping[str, JsonValue], field_name: str) -> str | None:
     """Read a legacy mapping text field without stringifying malformed evidence."""
 
     value = require_mapping_string(
@@ -49,7 +50,7 @@ def _mapping_text(row: Mapping[str, Any], field_name: str) -> str | None:
 @dataclass(frozen=True, slots=True)
 class AdjudicationEvidenceInput:
     kind: str
-    detail: Mapping[str, Any]
+    detail: Mapping[str, JsonValue]
     blocking: bool
     phase: str
     op_id: str = ""
@@ -57,7 +58,7 @@ class AdjudicationEvidenceInput:
     message: str = ""
 
 
-def _require_blocking(adjudication: Any, raw_blocking: Any, *, kind: str) -> bool:
+def _require_blocking(adjudication: CompileAdjudicationProtocol | Mapping[str, JsonValue], raw_blocking: JsonValue | None, *, kind: str) -> bool:
     if not isinstance(raw_blocking, bool):
         raise TypeError(
             "adjudication carrier must supply a typed bool 'blocking'; "
@@ -67,7 +68,7 @@ def _require_blocking(adjudication: Any, raw_blocking: Any, *, kind: str) -> boo
     return raw_blocking
 
 
-def _require_phase(raw_phase: Any, *, kind: str) -> str:
+def _require_phase(raw_phase: JsonValue | None, *, kind: str) -> str:
     phase = text_or_none(raw_phase)
     if phase is None:
         raise ValueError(
@@ -80,7 +81,7 @@ def _require_phase(raw_phase: Any, *, kind: str) -> str:
 
 @overload
 def _adjudication_input(
-    adjudication: Mapping[str, Any],
+    adjudication: Mapping[str, JsonValue],
     *,
     default_kind: str,
 ) -> AdjudicationEvidenceInput: ...
@@ -95,7 +96,7 @@ def _adjudication_input(
 
 
 def _adjudication_input(
-    adjudication: CompileAdjudicationProtocol | Mapping[str, Any],
+    adjudication: CompileAdjudicationProtocol | Mapping[str, JsonValue],
     *,
     default_kind: str,
 ) -> AdjudicationEvidenceInput:
@@ -104,7 +105,7 @@ def _adjudication_input(
         # ``@overload`` pair above gives ty the explicit case split for the
         # ``Mapping`` vs typed-instance branches at the function boundary; the
         # local helper ``_mapping_view`` below isolates the one residual
-        # ``cast`` workaround for the ``Protocol | Mapping[str, Any]`` union
+        # ``cast`` workaround for the ``Protocol | Mapping[str, JsonValue]`` union
         # narrowing quirk documented in ``typed_carrier_protocols`` (after a
         # bare ``isinstance(.., Mapping)`` narrowing, ty emits a spurious
         # ``Never`` overload variant on ``Mapping.get`` because the Protocol
@@ -142,7 +143,7 @@ def _adjudication_input(
 
 @overload
 def _adjudication_kind(
-    adjudication: Mapping[str, Any],
+    adjudication: Mapping[str, JsonValue],
     *,
     default_kind: str,
 ) -> str: ...
@@ -157,7 +158,7 @@ def _adjudication_kind(
 
 
 def _adjudication_kind(
-    adjudication: CompileAdjudicationProtocol | Mapping[str, Any],
+    adjudication: CompileAdjudicationProtocol | Mapping[str, JsonValue],
     *,
     default_kind: str,
 ) -> str:
@@ -174,18 +175,18 @@ def _adjudication_kind(
 
 
 def _mapping_view(
-    adjudication: CompileAdjudicationProtocol | Mapping[str, Any],
-) -> Mapping[str, Any]:
-    """Isolate the ``cast(Mapping[str, Any], adjudication)`` workaround.
+    adjudication: CompileAdjudicationProtocol | Mapping[str, JsonValue],
+) -> Mapping[str, JsonValue]:
+    """Isolate the ``cast(Mapping[str, JsonValue], adjudication)`` workaround.
 
     Per DEFERRED_ROADMAP.md D4: ty emits a spurious ``Never`` overload variant
     on ``Mapping.get`` resolution after a bare ``isinstance(.., Mapping)``
-    narrowing of ``CompileAdjudicationProtocol | Mapping[str, Any]`` — the
+    narrowing of ``CompileAdjudicationProtocol | Mapping[str, JsonValue]`` — the
     union narrows to ``CompileAdjudicationProtocol & Top[Mapping]`` whose
     data attributes (``kind: str`` etc. from the Protocol) shadow ``Mapping.get``
     resolution (see the module docstring of ``typed_carrier_protocols`` for
     the longer note). The cleanest local fix is the typed local-variable
-    annotation ``mapping_view: Mapping[str, Any] = adjudication``; however, ty
+    annotation ``mapping_view: Mapping[str, JsonValue] = adjudication``; however, ty
     rejects that annotation for the same intersection reason. The remaining
     options were ``typing.overload`` at the function boundary (declared above
     on both ``_adjudication_input`` and ``_adjudication_kind`` for call-site
@@ -202,10 +203,10 @@ def _mapping_view(
     and are deferred per the D4 STOP-and-report guard.
     """
     assert isinstance(adjudication, Mapping)
-    return cast(Mapping[str, Any], adjudication)
+    return adjudication
 
 
-def adjudication_kind_counts(adjudications: Iterable[Any]) -> dict[str, int]:
+def adjudication_kind_counts(adjudications: Iterable[CompileAdjudicationProtocol | Mapping[str, JsonValue]]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for adjudication in adjudications:
         kind = _adjudication_kind(adjudication, default_kind="unknown")
@@ -213,7 +214,7 @@ def adjudication_kind_counts(adjudications: Iterable[Any]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
+def _mapping_or_empty(value: JsonValue | None) -> Mapping[str, JsonValue]:
     return require_string_key_mapping(
         value,
         owner="AdjudicationEvidence",
@@ -248,8 +249,8 @@ def _build_diagnostic_detail(
     kind: str,
     blocking: bool,
     phase: str,
-    detail: Mapping[str, Any],
-) -> Mapping[str, Any]:
+    detail: Mapping[str, JsonValue],
+) -> Mapping[str, JsonValue]:
     raw_strict = _mapping_text(detail, "strict_disposition")
     strict_disposition = _resolve_disposition(
         blocking=blocking, kind=kind, raw_strict=raw_strict
@@ -274,7 +275,7 @@ def _build_diagnostic_detail(
     )
 
 
-def _canonical_identity_value(value: Any, *, path: str) -> Any:
+def _canonical_identity_value(value: JsonValue, *, path: str) -> JsonValue:
     """Convert detail payload values to a deterministic identity shape.
 
     Finding identity cannot depend on mapping insertion order or collection
@@ -323,7 +324,7 @@ def _canonical_identity_value(value: Any, *, path: str) -> Any:
     )
 
 
-def _canonical_wire_detail(value: Any, *, path: str) -> Any:
+def _canonical_wire_detail(value: JsonValue, *, path: str) -> JsonValue:
     """Project diagnostic detail into the exact evidence-row wire shape.
 
     Adjudication identity deliberately admits immutable unordered detail
@@ -359,7 +360,7 @@ def _adjudication_identity_digest(record: AdjudicationEvidenceInput) -> str:
 
 
 def adjudication_record_diagnostic_detail(
-    record: Mapping[str, Any],
+    record: Mapping[str, JsonValue],
 ) -> dict[str, FrozenDiagnosticValue]:
     """Build the shared diagnostic envelope for a replay adjudication record.
 
@@ -376,29 +377,23 @@ def adjudication_record_diagnostic_detail(
     detail = _mapping_or_empty(record["detail"] if "detail" in record else {})
     blocking = _require_blocking(record, record.get("blocking"), kind=kind)
     phase = _require_phase(record.get("phase"), kind=kind)
-    return cast(
-        dict[str, FrozenDiagnosticValue],
-        _build_diagnostic_detail(
+    return _build_diagnostic_detail(
             kind=kind, blocking=blocking, phase=phase, detail=detail
-        ),
-    )
+        )
 
 
 def adjudication_diagnostic_detail(
-    adjudication: CompileAdjudicationProtocol | Mapping[str, Any],
+    adjudication: CompileAdjudicationProtocol | Mapping[str, JsonValue],
 ) -> dict[str, FrozenDiagnosticValue]:
     """Build the shared diagnostic envelope for a CompileAdjudication-like object."""
 
     record = _adjudication_input(adjudication, default_kind="compile_adjudication")
-    return cast(
-        dict[str, FrozenDiagnosticValue],
-        _build_diagnostic_detail(
+    return _build_diagnostic_detail(
             kind=record.kind,
             blocking=record.blocking,
             phase=record.phase,
             detail=record.detail,
-        ),
-    )
+        )
 
 
 def _adjudication_finding_id(
@@ -424,7 +419,7 @@ def _adjudication_finding_id(
 
 
 def adjudication_finding_evidence_rows(
-    adjudications: Iterable[CompileAdjudicationProtocol | Mapping[str, Any]],
+    adjudications: Iterable[CompileAdjudicationProtocol | Mapping[str, JsonValue]],
     *,
     frontend_id: str,
     base_id: str,

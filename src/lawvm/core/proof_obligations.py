@@ -1,11 +1,12 @@
 """Shared evidence contract for proof obligations at promotion boundaries."""
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.substrate.canonical_json import JsonValue
 
 ProofObligationStatus = Literal["complete", "blocked", "unavailable"]
 
@@ -57,7 +58,7 @@ class ProofObligationCoverage:
     blocker_counts: Mapping[str, int] = field(default_factory=dict)
     next_promotion_allowed: bool = False
     next_promotion_requires: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         scope_id = _required_string("scope_id", self.scope_id)
@@ -118,7 +119,7 @@ class ProofObligationCoverage:
         return payload
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(
             f"ProofObligationCoverage.{field_name} must be a string; "
@@ -130,7 +131,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise TypeError(
             f"ProofObligationCoverage.{field_name} must be a tuple of strings; "
@@ -149,7 +150,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     return values
 
 
-def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
+def _int_mapping(field_name: str, value: JsonValue) -> Mapping[str, int]:
     if not isinstance(value, Mapping):
         raise TypeError(
             f"ProofObligationCoverage.{field_name} must be a mapping; "
@@ -181,7 +182,7 @@ def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
     return freeze_mapping(normalized)
 
 
-def _reject_reserved_detail_keys(values: Mapping[str, Any]) -> None:
+def _reject_reserved_detail_keys(values: Mapping[str, JsonValue]) -> None:
     if not isinstance(values, Mapping):
         raise ValueError("ProofObligationCoverage.detail must be a mapping")
     overlaps = sorted(_RESERVED_DETAIL_KEYS.intersection(values.keys()))
@@ -192,7 +193,7 @@ def _reject_reserved_detail_keys(values: Mapping[str, Any]) -> None:
         )
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project proof-detail evidence through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

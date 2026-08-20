@@ -17,14 +17,21 @@ removed; top-level dossier consumers should use ``lawvm.core.compile_facade``.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Literal
 from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
     require_frozen_diagnostic_mapping,
 )
-from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir import (
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    ProvisionTimeline,
+    ProvisionVersion,
+)
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -56,6 +63,7 @@ from lawvm.core.projection_rows import (
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_results import (
     MaterializationLineagePlan,
+    MaterializationResult,
     TimelineAbsenceAdmissionContext,
 )
 from lawvm.core.timeline import (
@@ -63,10 +71,8 @@ from lawvm.core.timeline import (
     materialize_pit_ex as _materialize_pit_ex,
     provision_lineage as _provision_lineage,
 )
-
-if TYPE_CHECKING:
-    from lawvm.core.ir import IRStatute, ProvisionTimeline, ProvisionVersion
-    from lawvm.core.timeline_results import MaterializationResult
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.ir import LegalAddress
 
 StrictMode = Literal["strict", "quirks"]
 
@@ -80,7 +86,7 @@ def _require_bool_field(carrier_name: str, field_name: str, value: bool) -> None
         raise ValueError(f"{carrier_name}.{field_name} must be a bool")
 
 
-def _required_text(carrier_name: str, field_name: str, value: Any) -> str:
+def _required_text(carrier_name: str, field_name: str, value) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{carrier_name}.{field_name} must be a string")
     if not value.strip():
@@ -88,14 +94,14 @@ def _required_text(carrier_name: str, field_name: str, value: Any) -> str:
     return value
 
 
-def _optional_text(carrier_name: str, field_name: str, value: Any, *, strip: bool = False) -> str:
+def _optional_text(carrier_name: str, field_name: str, value, *, strip: bool = False) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{carrier_name}.{field_name} must be a string")
     return value.strip() if strip else value
 
 
 def _source_pathology_internal_string(
-    detail: Mapping[str, Any],
+    detail: Mapping[str, JsonValue],
     field_name: str,
     *,
     required: bool,
@@ -129,20 +135,20 @@ def _require_nonnegative_int(carrier_name: str, field_name: str, value: int) -> 
         raise ValueError(f"{carrier_name}.{field_name} must be a non-negative int")
 
 
-def _string_frozenset(carrier_name: str, field_name: str, values: Iterable[object]) -> frozenset[str]:
+def _string_frozenset(carrier_name: str, field_name: str, values: Iterable[str]) -> frozenset[str]:
     if isinstance(values, str):
         raise ValueError(f"{carrier_name}.{field_name} must be an iterable of strings, not a string")
     normalized = frozenset(values)
     if not all(isinstance(value, str) for value in normalized):
         raise ValueError(f"{carrier_name}.{field_name} must contain strings")
-    return cast(frozenset[str], normalized)
+    return normalized
 
 
-def _canonical_migration_events(events: Iterable["MigrationEvent"]) -> tuple["MigrationEvent", ...]:
+def _canonical_migration_events(events: Iterable["MigrationEvent"]) -> tuple["MigrationEvent", ...]:  # pep649-forward-ref: runtime-name / icontract
     """Return migration events in deterministic canonical order."""
     return tuple(sorted(tuple(events), key=migration_event_sort_key))
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StrictProfile:
     """A jurisdiction- or pipeline-specific strictness contract."""
 
@@ -237,7 +243,7 @@ class StrictProfile:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SourceCompletenessInfo:
     """Factual triplet: how complete is the amendment chain?
 
@@ -258,7 +264,7 @@ class SourceCompletenessInfo:
             raise ValueError("SourceCompletenessInfo.dates_available cannot exceed chain_length")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SourcePathology:
     """Typed replay-time source-pathology finding."""
 
@@ -329,8 +335,8 @@ class SourcePathology:
         cls,
         *,
         source_statute: str,
-        detail: Mapping[str, Any],
-    ) -> "SourcePathology":
+        detail: Mapping[str, JsonValue],
+    ) -> SourcePathology:
         if not isinstance(source_statute, str):
             raise TypeError(
                 "SourcePathology.from_internal_detail.source_statute must be a string; "
@@ -390,8 +396,8 @@ class SourcePathology:
         source_statute: str = "",
         target_unit_kind: str,
         target_label: str = "",
-        detail: Mapping[str, Any] | None = None,
-    ) -> "SourcePathology":
+        detail: Mapping[str, JsonValue] | None = None,
+    ) -> SourcePathology:
         """Build a source pathology from neutral structural scope."""
         normalized_target_unit_kind = normalize_target_unit_kind(target_unit_kind) if target_unit_kind else ""
         normalized_target_unit_kind_text = str(normalized_target_unit_kind) if normalized_target_unit_kind else ""
@@ -404,13 +410,13 @@ class SourcePathology:
             code=code,
             message=message,
             source_statute=source_statute,
-            target_unit_kind=cast(TargetUnitKind | Literal[""], normalized_target_unit_kind_text),
+            target_unit_kind=normalized_target_unit_kind_text,
             target_label=target_label,
             detail=dict(detail or {}),
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompiledOpProvenanceTags:
     """Immutable provenance tag bundle extracted from compiled-op rows."""
 
@@ -487,7 +493,7 @@ _COMPILED_OP_SCOPE_WITNESS_KIND_BY_SOURCE: Mapping[
 }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompiledOpScopeWitness:
     """Normalized scope witness derived from a compiled-op transport row."""
 
@@ -513,7 +519,7 @@ class CompiledOpScopeWitness:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompiledOpEvidenceRow:
     """Typed strict-check evidence normalized from a compiled-op transport row."""
 
@@ -533,7 +539,7 @@ class CompiledOpEvidenceRow:
             raise ValueError("CompiledOpEvidenceRow.scope_witness must be CompiledOpScopeWitness when provided")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class AdmissibleBindingCoverage:
     """Certificate that a subsection slot binding was deterministic."""
 
@@ -553,7 +559,7 @@ class AdmissibleBindingCoverage:
             raise ValueError("AdmissibleBindingCoverage ambiguous admissibility requires candidate_count > 1")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompileFailure:
     """Frontend-agnostic failure record."""
 
@@ -577,16 +583,13 @@ class CompileFailure:
         }
 
     def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
-        return cast(
-            dict[str, FrozenDiagnosticValue],
-            {
+        return {
                 "source_statute": self.source_statute,
                 "description": self.description,
                 "reason": self.reason,
                 "reason_code": self.reason_code,
                 **self.scope_detail(),
-            },
-        )
+            }
 
     @classmethod
     def from_scope(
@@ -599,7 +602,7 @@ class CompileFailure:
         target_unit_kind: TargetUnitKind,
         reason_code: str = "",
         target_chapter: str = "",
-    ) -> "CompileFailure":
+    ) -> CompileFailure:
         """Build a compile failure from neutral structural scope."""
         return cls(
             source_statute=source_statute,
@@ -702,7 +705,7 @@ TextAction = Literal["text_patch"]
 LifecycleAction = Literal["commence", "expire", "suspend", "revive", "applicability"]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CanonicalEffect:
     """One typed effect in the canonical bundle.
 
@@ -716,9 +719,9 @@ class CanonicalEffect:
     effect_id: str
     family: EffectFamily
     action: StructuralAction | TextAction | LifecycleAction
-    target: "LegalAddress"
+    target: LegalAddress
     group_id: str = ""  # groups related effects from one clause
-    payload: Any | None = None  # IRNode for structural, patch spec for text
+    payload: JsonValue | None = None  # IRNode for structural, patch spec for text
     witness_ref: str = ""  # construction rule or source span
     source: OperationSource | None = None
 
@@ -744,7 +747,7 @@ class CanonicalEffect:
             raise TypeError("CanonicalEffect.target must be a LegalAddress")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class EffectGroup:
     """A group of related effects from one amendment clause."""
 
@@ -754,7 +757,7 @@ class EffectGroup:
 
 
 def _validate_bundle_purity(
-    structural_ops: tuple[object, ...],
+    structural_ops: tuple[JsonValue, ...],
     *,
     caller: str = "CanonicalBundle",
 ) -> list[str]:
@@ -795,7 +798,7 @@ def _merge_executable_temporal_events(
     return tuple(events_by_id.values())
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CanonicalBundle:
     """The semantic output of compilation.
 
@@ -810,9 +813,9 @@ class CanonicalBundle:
 
     source_statute: str = ""  # the amendment act
     target_statute: str = ""  # the statute being amended
-    structural_ops: tuple["LegalOperation", ...] = ()
+    structural_ops: tuple[LegalOperation, ...] = ()
     temporal_events: tuple[TemporalEvent, ...] = ()
-    migration_events: tuple["MigrationEvent", ...] = ()
+    migration_events: tuple[MigrationEvent, ...] = ()
     source_effects: tuple[EffectRef, ...] = ()
     effect_relations: tuple[EffectRelation, ...] = ()
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = ()
@@ -911,11 +914,11 @@ class CanonicalBundle:
 
     def provision_lineage(
         self,
-        timelines: "dict[LegalAddress, ProvisionTimeline]",
-        address: "LegalAddress",
+        timelines: dict[LegalAddress, ProvisionTimeline],
+        address: LegalAddress,
         *,
         as_of_date: str = "",
-    ) -> list["ProvisionVersion"]:
+    ) -> list[ProvisionVersion]:
         """Return lineage using the bundle's emitted migration chain.
 
         Core consumes the emitted chain; producer frontends remain the
@@ -930,16 +933,16 @@ class CanonicalBundle:
 
     def materialize_pit(
         self,
-        timelines: "dict[LegalAddress, ProvisionTimeline]",
+        timelines: dict[LegalAddress, ProvisionTimeline],
         as_of: str,
         *,
-        base: "IRStatute | None" = None,
+        base: IRStatute | None = None,
         territory: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
         label_norm: Callable[[str], str] | None = None,
         expires_as_of: str = "",
         admission_context: TimelineAbsenceAdmissionContext | None = None,
-    ) -> "IRStatute":
+    ) -> IRStatute:
         """Materialize PIT using the bundle's emitted lineage migrations."""
         return _materialize_pit(
             timelines,
@@ -958,16 +961,16 @@ class CanonicalBundle:
 
     def materialize_pit_ex(
         self,
-        timelines: "dict[LegalAddress, ProvisionTimeline]",
+        timelines: dict[LegalAddress, ProvisionTimeline],
         as_of: str,
         *,
-        base: "IRStatute | None" = None,
+        base: IRStatute | None = None,
         territory: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
         label_norm: Callable[[str], str] | None = None,
         expires_as_of: str = "",
         admission_context: TimelineAbsenceAdmissionContext | None = None,
-    ) -> "MaterializationResult":
+    ) -> MaterializationResult:
         """Materialize PIT with explicit degradation metadata and lineage migrations."""
         return _materialize_pit_ex(
             timelines,
@@ -997,7 +1000,7 @@ CompileStatus = Literal[
 ]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompileVerdict:
     """Strict-mode verdict computed from the compile audit.
 
@@ -1048,7 +1051,7 @@ class CompileVerdict:
 
 
 def _compiled_op_provenance_tag_sets(
-    compiled_ops: Iterable[CompiledOpEvidenceRow | Mapping[str, Any]],
+    compiled_ops: Iterable[CompiledOpEvidenceRow | Mapping[str, JsonValue]],
 ) -> CompiledOpProvenanceTags:
     """Collect normalized typed provenance tags from compiled-op rows.
 
@@ -1080,7 +1083,7 @@ def _compiled_op_provenance_tag_sets(
     )
 
 
-def _compiled_op_source_statute(op: Mapping[str, Any]) -> str:
+def _compiled_op_source_statute(op: Mapping[str, JsonValue]) -> str:
     """Return the amendment id associated with a compiled-op row, if any."""
 
     for key in ("source_statute", "amendment_id", "source"):
@@ -1093,14 +1096,14 @@ def _compiled_op_source_statute(op: Mapping[str, Any]) -> str:
     return ""
 
 
-def _string_set_from_row_list(row: Mapping[str, Any], key: str) -> frozenset[str]:
+def _string_set_from_row_list(row: Mapping[str, JsonValue], key: str) -> frozenset[str]:
     value = row.get(key)
     if not isinstance(value, list):
         return frozenset()
     return frozenset(str(part).strip() for part in value if str(part).strip())
 
 
-def _provenance_bag_view(row: Mapping[str, Any], bag_key: str) -> list[str]:
+def _provenance_bag_view(row: Mapping[str, JsonValue], bag_key: str) -> list[str]:
     """Return a compiled-op row's per-bag provenance tag view.
 
     The serialized schema carries a single typed ``provenance`` field instead of
@@ -1134,11 +1137,11 @@ def _provenance_bag_view(row: Mapping[str, Any], bag_key: str) -> list[str]:
     )
 
 
-def _provenance_bag_set(row: Mapping[str, Any], bag_key: str) -> frozenset[str]:
+def _provenance_bag_set(row: Mapping[str, JsonValue], bag_key: str) -> frozenset[str]:
     return frozenset(_provenance_bag_view(row, bag_key))
 
 
-def _compiled_op_evidence_row(row: Mapping[str, Any]) -> CompiledOpEvidenceRow:
+def _compiled_op_evidence_row(row: Mapping[str, JsonValue]) -> CompiledOpEvidenceRow:
     scope_source = row.get("scope_source")
     scope_confidence = row.get("scope_confidence")
     return CompiledOpEvidenceRow(
@@ -1162,7 +1165,7 @@ def _compiled_op_evidence_row(row: Mapping[str, Any]) -> CompiledOpEvidenceRow:
     )
 
 
-def _compiled_op_scope_witness(row: Mapping[str, Any]) -> CompiledOpScopeWitness | None:
+def _compiled_op_scope_witness(row: Mapping[str, JsonValue]) -> CompiledOpScopeWitness | None:
     """Return the normalized scope witness carried by a compiled-op row.
 
     Structured `scope_source` / `scope_confidence` is authoritative. Raw
@@ -1276,7 +1279,7 @@ def _operation_scope_from_address(address: LegalAddress) -> dict[str, str]:
     return scope
 
 
-def _compiled_op_matches_section(op: Mapping[str, Any], section_label: str) -> bool:
+def _compiled_op_matches_section(op: Mapping[str, JsonValue], section_label: str) -> bool:
     if section_label in matching_sections_for_scope(
         scope=resolve_internal_target_scope(op),
         section_labels=[section_label],
@@ -1411,7 +1414,7 @@ def _profile_allows(profile: StrictProfile, code: str) -> bool:
 def strict_fail_reasons_from_finding_ledger(
     profile: StrictProfile,
     *,
-    compiled_ops: Iterable[dict[str, Any]],
+    compiled_ops: Iterable[dict[str, JsonValue]],
     canonical_ops: Iterable[LegalOperation],
     failures: Iterable[CompileFailure],
     findings: Iterable[Finding],
@@ -1595,7 +1598,7 @@ def compute_verdict_from_registry(
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SectionStrictVerdict:
     """Per-section strict lineage from a specific amendment (C1).
 
@@ -1643,7 +1646,7 @@ class SectionStrictVerdict:
 def compute_section_strict_verdicts(
     profile: StrictProfile,
     *,
-    compiled_ops: list[dict[str, Any]],
+    compiled_ops: list[dict[str, JsonValue]],
     canonical_ops: list[LegalOperation],
     failed_ops: list[CompileFailure],
     findings: list[Finding],

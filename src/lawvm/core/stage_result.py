@@ -42,13 +42,13 @@ no authorization at all). This is the authority firewall in the type defaults
 """
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "Residual",
@@ -66,26 +66,26 @@ __all__ = [
 # their own validation. New witness kinds extend this alias as they land.
 TypedWitness = SourceWitness | DigestWitness
 
-def _require_non_empty_string(field_name: str, value: Any) -> None:
+def _require_non_empty_string(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value.strip():
         raise ValueError(f"{field_name} must be non-empty")
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
 
 
-def _optional_int(field_name: str, value: Any) -> int | None:
+def _optional_int(field_name: str, value: JsonValue) -> int | None:
     if value is not None and (not isinstance(value, int) or isinstance(value, bool)):
         raise TypeError(f"{field_name} must be an integer or None")
     return value
 
 
-def _require_bool(field_name: str, value: Any) -> None:
+def _require_bool(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, bool):
         raise TypeError(f"{field_name} must be a boolean")
 

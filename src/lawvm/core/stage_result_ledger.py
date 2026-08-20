@@ -42,11 +42,11 @@ forbidden by ``set_root`` (spec §3.1.1), which is the correct invariant for a
 stage account (no two identical residual records).
 """
 
-from typing import Any
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "residual_row",
@@ -57,7 +57,7 @@ __all__ = [
     "stage_coverage_row",
 ]
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if type(encoded) is not dict:
         raise TypeError(f"{path} must encode as a mapping")
@@ -144,16 +144,16 @@ def coverage_row(coverage: CoverageCertificate) -> dict[str, WireValue]:
     )
 
 
-def stage_residual_rows(stage: StageResult[Any]) -> list[dict[str, WireValue]]:
+def stage_residual_rows(stage: StageResult[JsonValue]) -> list[dict[str, WireValue]]:
     """The canonical residual rows for one stage account (producer order)."""
     return [residual_row(residual) for residual in stage.residuals]
 
 
-def stage_finding_rows(stage: StageResult[Any]) -> list[dict[str, WireValue]]:
+def stage_finding_rows(stage: StageResult[JsonValue]) -> list[dict[str, WireValue]]:
     """The canonical finding rows for one stage account (producer order)."""
     return [finding_row(finding) for finding in stage.findings]
 
 
-def stage_coverage_row(stage: StageResult[Any]) -> dict[str, WireValue]:
+def stage_coverage_row(stage: StageResult[JsonValue]) -> dict[str, WireValue]:
     """The canonical coverage row for one stage account."""
     return coverage_row(stage.coverage)

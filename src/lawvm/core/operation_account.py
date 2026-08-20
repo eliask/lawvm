@@ -203,7 +203,7 @@ class DeclaredFootprint:
         editorial_paths: TreePaths = (),
         complete: bool = True,
         rule_ids: tuple[str, ...] = (),
-    ) -> "DeclaredFootprint":
+    ) -> DeclaredFootprint:
         """Derive target storage regions from typed operation fields only."""
 
         if type(operation) is not LegalOperation:
@@ -307,7 +307,7 @@ class ObservedFootprint:
     rule_id: ClassVar[str] = OPERATION_FOOTPRINT_RULE_ID
 
     @classmethod
-    def from_audit(cls, audit: ObservedWriteAudit) -> "ObservedFootprint":
+    def from_audit(cls, audit: ObservedWriteAudit) -> "ObservedFootprint":  # pep649-forward-ref: runtime-name / icontract
         if type(audit) is not ObservedWriteAudit:
             raise TypeError("audit must be exactly ObservedWriteAudit")
         return cls(
@@ -317,7 +317,7 @@ class ObservedFootprint:
         )
 
     @classmethod
-    def from_receipt(cls, receipt: WriteReceipt) -> "ObservedFootprint":
+    def from_receipt(cls, receipt: WriteReceipt) -> "ObservedFootprint":  # pep649-forward-ref: runtime-name / icontract
         if type(receipt) is not WriteReceipt:
             raise TypeError("receipt must be exactly WriteReceipt")
         return cls(changed_paths=receipt.declared_footprint, source="receipt")

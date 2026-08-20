@@ -11,7 +11,7 @@ import datetime as dt
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Any
+from typing import Literal
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -58,7 +58,7 @@ class TemporaryExpiryPresenceSubject:
             _require_text(self.territory, "TemporaryExpiryPresenceSubject.territory")
 
 
-def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: JsonValue, name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise TypeError(f"{name} must be an exact str")
     if not allow_empty and not value.strip():
@@ -252,7 +252,7 @@ class TemporaryExpiryPresenceResidual:
         }
 
 
-def _row_sort_key(row: TemporaryExpiryPresenceRow) -> tuple[object, ...]:
+def _row_sort_key(row: TemporaryExpiryPresenceRow) -> tuple[str | int, ...]:
     address_key = legal_address_sort_key(row.address)
     source_key = legal_address_sort_key(row.source_address)
     return (address_key, source_key, row.version_discriminator, row.row_id)
@@ -260,7 +260,7 @@ def _row_sort_key(row: TemporaryExpiryPresenceRow) -> tuple[object, ...]:
 
 def _residual_sort_key(
     residual: TemporaryExpiryPresenceResidual,
-) -> tuple[object, ...]:
+) -> tuple[str | int, ...]:
     return (
         residual.code.value,
         legal_address_identity_token(residual.address) if residual.address else "",
@@ -301,7 +301,7 @@ def _account_root_for_parts(
     )
 
 
-def _recomputed_account_root(account: "TemporaryExpiryPresenceAccount") -> str:
+def _recomputed_account_root(account: "TemporaryExpiryPresenceAccount") -> str:  # pep649-forward-ref: runtime-name / icontract
     return _account_root_for_parts(
         schema=account.schema,
         work_id=account.work_id,
@@ -400,7 +400,7 @@ class TemporaryExpiryPresenceAccount:
         )
 
 
-def _candidate_version_sort_key(candidate: TemporaryExpiryCandidate) -> tuple[object, ...]:
+def _candidate_version_sort_key(candidate: TemporaryExpiryCandidate) -> tuple[str | int, ...]:
     version = candidate.version
     return (
         version.expires,

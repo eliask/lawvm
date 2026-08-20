@@ -37,7 +37,7 @@ generic account carriers when that owner arrives.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, TypeVar, Any
+from typing import ClassVar, TypeVar
 
 from lawvm.core.apply_seam import (
     PhaseLocalAdmissionDecision,
@@ -53,6 +53,7 @@ from lawvm.substrate.canonical_json import (
     semantic_hash,
 )
 from lawvm.substrate.roots import leaf_hash, map_root, seq_root, set_root
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "ACCOUNT_CATEGORIES_SUPPORTED",
@@ -286,7 +287,7 @@ class AuthorityAdmissionIssueCode(StrEnum):
     MODEL_ONLY_BRIDGE_BLOCKED = "MODEL_ONLY_BRIDGE_BLOCKED"
 
 
-def _text(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
+def _text(value, field_name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise TypeError(f"{field_name} must be exactly str")
     if value != nfc(value) or value != value.strip():
@@ -298,14 +299,14 @@ def _text(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _hash(value: Any, field_name: str) -> str:
+def _hash(value, field_name: str) -> str:
     text = _text(value, field_name)
     if not is_content_hash(text):
         raise ValueError(f"{field_name} must be a lowercase sha256 content hash")
     return text
 
 
-def _token(value: Any, field_name: str) -> str:
+def _token(value, field_name: str) -> str:
     text = _text(value, field_name)
     if any(char.isspace() for char in text):
         raise ValueError(f"{field_name} must not contain whitespace")
@@ -320,7 +321,7 @@ def _json_hash(value: JsonValue, field_name: str) -> str:
     return semantic_hash(value)
 
 
-def _tuple_of_exact_strings(value: Any, field_name: str) -> tuple[str, ...]:
+def _tuple_of_exact_strings(value, field_name: str) -> tuple[str, ...]:
     if type(value) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple[str, ...]")
     if len(value) > _MAX_ITEMS:
@@ -328,7 +329,7 @@ def _tuple_of_exact_strings(value: Any, field_name: str) -> tuple[str, ...]:
     return tuple(_text(item, f"{field_name}[{index}]") for index, item in enumerate(value))
 
 
-def _tuple_of_hashes(value: Any, field_name: str) -> tuple[str, ...]:
+def _tuple_of_hashes(value, field_name: str) -> tuple[str, ...]:
     if type(value) is not tuple:
         raise TypeError(f"{field_name} must be exactly tuple[str, ...]")
     if len(value) > _MAX_ITEMS:

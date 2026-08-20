@@ -10,6 +10,7 @@ import datetime as dt
 import hashlib
 import json
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.statute_validity import (
     VALIDITY_ACCOUNT_CONFLICT,
     VALIDITY_ACCOUNT_INVALID,
@@ -22,7 +23,7 @@ from lawvm.core.statute_validity import (
     ValidityDisposition,
 )
 from lawvm.core.regex_safety import compile_classifier_regex
-from typing import Any, NamedTuple
+from typing import NamedTuple
 from collections.abc import Mapping
 
 _ISO_DATE_RE = compile_classifier_regex(
@@ -225,7 +226,7 @@ def _decision(
     )
 
 
-def _bound_payload(bound: StatuteValidityBound) -> Mapping[str, Any]:
+def _bound_payload(bound: StatuteValidityBound) -> Mapping[str, JsonValue]:
     return {
         "key": {
             "statute_id": bound.statute_id,
@@ -254,7 +255,7 @@ def _bound_payload(bound: StatuteValidityBound) -> Mapping[str, Any]:
     }
 
 
-def _residual_payload(residual: StatuteValidityResidual) -> Mapping[str, Any]:
+def _residual_payload(residual: StatuteValidityResidual) -> Mapping[str, JsonValue]:
     return {
         "statute_id": residual.statute_id,
         "code": residual.code,

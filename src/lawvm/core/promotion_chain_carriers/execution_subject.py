@@ -69,7 +69,7 @@ independent verifier (OLD minter stays `VERIFIER_ABSENT`).
 import json
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import cast, Any
+from typing import Any, TypeGuard
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import (
@@ -423,9 +423,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
 
     execution_authorization: JsonValue = None
     if operation.execution_authorization is not None:
-        execution_authorization = cast(
-            "JsonValue", operation.execution_authorization.to_dict()
-        )
+        execution_authorization = operation.execution_authorization.to_dict()
 
     target_version_dependency: JsonValue = None
     if operation.target_version_dependency is not None:
@@ -500,7 +498,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
                 "LegalOperation.range_migration must be an exact "
                 "RangeMigrationSpec"
             )
-        range_migration = cast("JsonValue", operation.range_migration.as_dict())
+        range_migration = operation.range_migration.as_dict()
 
     projection = {
         "op_id": operation.op_id,
@@ -566,10 +564,24 @@ def applicability_extent_commitment(applicability: JsonValue) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _is_json_dict(value: JsonValue) -> TypeGuard[dict[str, JsonValue]]:
+    return type(value) is dict
+
+
+def _is_json_list(value: JsonValue) -> TypeGuard[list[JsonValue]]:
+    return type(value) is list
+
+
 def _as_mapping(value: JsonValue, where: str) -> dict[str, JsonValue]:
-    if type(value) is not dict:
+    if not _is_json_dict(value):
         raise _reject(_UNREPRESENTABLE, f"{where} must be an exact plain mapping")
-    return cast("dict[str, JsonValue]", value)
+    return value
+
+
+def _as_list(value: JsonValue, where: str) -> list[JsonValue]:
+    if not _is_json_list(value):
+        raise _reject(_UNREPRESENTABLE, f"{where} must be an exact plain list")
+    return value
 
 
 def _require_exact_keys(mapping: dict[str, JsonValue], keys: frozenset[str], where: str) -> None:
@@ -620,11 +632,11 @@ def _validate_exact_json_tree(value: JsonValue, where: str = "closed_executable_
     if value is None or value_type in (str, int, bool):
         return
     if value_type is list:
-        for index, inner in enumerate(cast("list[JsonValue]", value)):
+        for index, inner in enumerate(_as_list(value, where)):
             _validate_exact_json_tree(inner, f"{where}[{index}]")
         return
     if value_type is dict:
-        mapping = cast("dict[object, JsonValue]", value)
+        mapping = _as_mapping(value, where)
         for key, inner in mapping.items():
             if type(key) is not str:
                 raise _reject(_UNREPRESENTABLE, f"{where} carries a non-exact-string key")
@@ -724,16 +736,16 @@ def _validate_ir(value: JsonValue, where: str) -> None:
     _require_str(mapping["text"], f"{where}.text")
     _as_mapping(mapping["attrs"], f"{where}.attrs")
     children = mapping["children"]
-    if type(children) is not list:
+    if not _is_json_list(children):
         raise _reject(_UNREPRESENTABLE, f"{where}.children must be an exact list")
-    for index, child in enumerate(cast("list[JsonValue]", children)):
+    for index, child in enumerate(children):
         _validate_ir(child, f"{where}.children[{index}]")
 
 
 def _validate_applicability(value: JsonValue) -> None:
     if type(value) is not list:
         raise _reject(_UNREPRESENTABLE, "applicability must be an exact list")
-    for index, predicate in enumerate(cast("list[JsonValue]", value)):
+    for index, predicate in enumerate(_as_list(value, "applicability")):
         where = f"applicability[{index}]"
         mapping = _as_mapping(predicate, where)
         _require_exact_keys(mapping, frozenset({"dimension", "includes"}), where)
@@ -785,7 +797,7 @@ def _validate_range_migration(value: JsonValue) -> None:
             _UNREPRESENTABLE,
             "range_migration.steps must be a non-empty list",
         )
-    for index, step in enumerate(cast("list[JsonValue]", steps)):
+    for index, step in enumerate(_as_list(steps, "range_migration.steps")):
         where = f"range_migration.steps[{index}]"
         row = _as_mapping(step, where)
         _require_exact_keys(row, frozenset({"source", "destination", "replay_authorized"}), where)
@@ -882,7 +894,7 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
             _UNREPRESENTABLE,
             "mutation_boundary_binding.strip_root_prefix must be an exact list",
         )
-    for index, step in enumerate(cast("list[JsonValue]", strip_root_prefix)):
+    for index, step in enumerate(_as_list(strip_root_prefix, "mutation_boundary_binding.strip_root_prefix")):
         if (
             type(step) is not list
             or len(step) != 2
@@ -945,7 +957,7 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
             _UNREPRESENTABLE,
             "elaboration_bundle.sparse_slot_bindings must be an exact list",
         )
-    for index, binding in enumerate(cast("list[JsonValue]", sparse)):
+    for index, binding in enumerate(_as_list(sparse, "elaboration_bundle.sparse_slot_bindings")):
         _as_mapping(binding, f"elaboration_bundle.sparse_slot_bindings[{index}]")
     if bundle["payload_completeness"] is not None:
         _as_mapping(bundle["payload_completeness"], "elaboration_bundle.payload_completeness")
@@ -1000,7 +1012,7 @@ def _address_is_plain_representable(address: JsonValue) -> bool:
     `LegalAddress` distinguishes (sol reconcile §4 / pass-3).
     """
 
-    mapping = cast("dict[str, JsonValue]", address)
+    mapping = _as_mapping(address, "address")
     if mapping.get("special") is not None:
         return False
     if mapping.get("ordinals"):
@@ -1018,9 +1030,9 @@ def _check_addresses_representable(projection: dict[str, JsonValue]) -> None:
     unrepresentable. Facet/leaf routing mirrors must equal the canonical address.
     """
 
-    target = cast("dict[str, JsonValue]", projection["resolved_target"])
+    target = _as_mapping(projection["resolved_target"], "resolved_target")
     target_address = target["address"]
-    routing = cast("dict[str, JsonValue]", projection["routing_intent"])
+    routing = _as_mapping(projection["routing_intent"], "routing_intent")
     family = routing["target_family"]
     facet = routing["target_facet"]
     # Family ⟷ facet-mirror COHERENCE is checked FIRST — BEFORE any v1-richness
@@ -1070,9 +1082,15 @@ def _check_addresses_representable(projection: dict[str, JsonValue]) -> None:
             f"routing_intent.target_family {family!r} is a facet/text target; CandidateClaim "
             "v1 carries only a path tuple and cannot represent it",
         )
-    address_map = cast("dict[str, JsonValue]", target_address)
-    path = cast("list[JsonValue]", address_map["path"])
-    leaf_kind = cast("list[JsonValue]", path[-1])[0]
+    address_map = _as_mapping(target_address, "resolved_target.address")
+    path = _as_list(address_map["path"], "resolved_target.address.path")
+    leaf_pair = path[-1]
+    if type(leaf_pair) is not list or not leaf_pair:
+        raise _reject(
+            _INTERNAL_INCONSISTENT,
+            "resolved_target.address.path leaf must be a non-empty [kind, label] pair",
+        )
+    leaf_kind = leaf_pair[0]
     # Node target: the leaf mirror must be present and equal the canonical address
     # leaf, and the declared target_unit_kind must appear in the canonical path (FI
     # keeps a coarse unit while appending descendant levels, so containment — not leaf
@@ -1083,7 +1101,11 @@ def _check_addresses_representable(projection: dict[str, JsonValue]) -> None:
             f"routing_intent.target_leaf_kind {routing['target_leaf_kind']!r} != "
             f"canonical target leaf kind {leaf_kind!r} (null mirror is not accepted)",
         )
-    path_kinds = {cast("list[JsonValue]", element)[0] for element in path}
+    path_kinds = {
+        element[0]
+        for element in path
+        if type(element) is list and element
+    }
     if target["target_unit_kind"] not in path_kinds:
         raise _reject(
             _INTERNAL_INCONSISTENT,
@@ -1091,7 +1113,7 @@ def _check_addresses_representable(projection: dict[str, JsonValue]) -> None:
             f"appear in the canonical path kinds {sorted(str(kind) for kind in path_kinds)}",
         )
     # Relocation + relabel/move lanes: any populated address must be plain too.
-    relocation = cast("dict[str, JsonValue]", projection["resolved_relocation"])
+    relocation = _as_mapping(projection["resolved_relocation"], "resolved_relocation")
     lanes: list[tuple[str, JsonValue]] = [
         ("resolved_relocation.destination_address", relocation["destination_address"]),
         ("resolved_relocation.move_destination", relocation["move_destination"]),
@@ -1203,9 +1225,11 @@ class ExecutionSubjectMember:
         trusting a caller-maintained duplicate.
         """
 
-        parsed = cast("dict[str, JsonValue]", self._parsed_operation())
-        identity = cast("dict[str, JsonValue]", parsed["operation_identity"])
-        return cast("str", identity["op_id"])
+        parsed = self._parsed_operation()
+        if not _is_json_dict(parsed):
+            raise TypeError("closed executable operation must decode to an exact dict")
+        identity = _as_mapping(parsed["operation_identity"], "operation_identity")
+        return _require_str(identity["op_id"], "operation_identity.op_id")
 
     def _check_claim_denoted(self, projection: dict[str, JsonValue]) -> None:
         """sol HIGH 3: prove the executable projection DENOTES the bound claim."""
@@ -1217,12 +1241,16 @@ class ExecutionSubjectMember:
 
         # Plain target path equality. The frozen projection stores the path as a
         # tuple-of-tuples; normalize both sides so the comparison is form-agnostic.
-        target_address = cast(
-            "dict[str, JsonValue]", cast("dict[str, JsonValue]", projection["resolved_target"])["address"]
+        resolved_target = _as_mapping(projection["resolved_target"], "resolved_target")
+        target_address = _as_mapping(
+            resolved_target["address"],
+            "resolved_target.address",
         )
+        path = _as_list(target_address["path"], "resolved_target.address.path")
         projected_path = tuple(
-            tuple(cast("list[JsonValue]", pair))
-            for pair in cast("list[JsonValue]", target_address["path"])
+            tuple(pair)
+            for pair in path
+            if type(pair) is list
         )
         claim_path = tuple((kind, label) for kind, label in claim.target_address)
         if projected_path != claim_path:
@@ -1242,7 +1270,7 @@ class ExecutionSubjectMember:
         # would both over- and under-bind, so it is intentionally not enforced.
 
         # Payload materiality kind + commitment recomputed from the elaborated bundle.
-        bundle = cast("dict[str, JsonValue]", projection["elaboration_bundle"])
+        bundle = _as_mapping(projection["elaboration_bundle"], "elaboration_bundle")
         if claim.payload_materiality_kind.value != bundle["payload_materiality_kind"]:
             raise _reject(
                 _CLAIM_MISMATCH,
@@ -1441,7 +1469,7 @@ def execution_subject_root_from_canonical_projection(
 
     if type(projection) is not dict:
         raise TypeError("execution-subject projection must be exactly dict")
-    mapping = cast("dict[str, JsonValue]", projection)
+    mapping = _as_mapping(projection, "execution-subject projection")
     if frozenset(mapping) != _EXECUTION_SUBJECT_PROJECTION_KEYS:
         raise ValueError("execution-subject projection has missing or unknown keys")
     members_value = mapping["members"]
@@ -1452,7 +1480,7 @@ def execution_subject_root_from_canonical_projection(
     for index, member_value in enumerate(members_value):
         if type(member_value) is not dict:
             raise TypeError(f"execution-subject members[{index}] must be exactly dict")
-        member = cast("dict[str, JsonValue]", member_value)
+        member = _as_mapping(member_value, f"execution-subject members[{index}]")
         if frozenset(member) != _EXECUTION_SUBJECT_MEMBER_PROJECTION_KEYS:
             raise ValueError(
                 f"execution-subject members[{index}] has missing or unknown keys"
@@ -1477,7 +1505,7 @@ def execution_subject_root_from_canonical_projection(
         }
         computed_leaf = leaf_hash(
             _DOMAIN_EXECUTION_SUBJECT_MEMBER,
-            cast("dict[str, JsonValue]", member_body),
+            member_body,
         )
         if carried_leaf != computed_leaf:
             raise ValueError(
@@ -1501,7 +1529,7 @@ def execution_subject_root_from_canonical_projection(
     }
     computed_root = leaf_hash(
         _DOMAIN_EXECUTION_SUBJECT,
-        cast("dict[str, JsonValue]", subject_body),
+        subject_body,
     )
     if mapping["execution_subject_root"] != computed_root:
         raise ValueError("execution-subject root is stale")

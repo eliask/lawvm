@@ -2,7 +2,7 @@
 
 The central authority predicate here decides whether a compile/evidence row
 *blocks* strict replay. That decision is an authority-boundary act, so its input
-is a typed carrier (`CompileRecord`) rather than an untyped ``dict[str, Any]``:
+is a typed carrier (`CompileRecord`) rather than an untyped ``dict[str, JsonValue]``:
 the two fields the decision actually consumes — an explicit ``blocking`` flag and
 the ``strict_disposition`` — are made canonical and self-evidencing.
 
@@ -14,7 +14,7 @@ path).
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from lawvm.substrate.canonical_json import JsonValue
 
 class BlockingDisposition(StrEnum):
     """How a compile/evidence record relates to strict-replay authority.
@@ -50,7 +50,7 @@ class CompileRecord:
 
     blocking: bool | None = None
     strict_disposition: str | None = None
-    extra: Mapping[str, Any] | None = None
+    extra: Mapping[str, JsonValue] | None = None
 
     def __post_init__(self) -> None:
         if self.blocking is not None and not isinstance(self.blocking, bool):
@@ -61,7 +61,7 @@ class CompileRecord:
             raise TypeError("CompileRecord.extra must be a mapping or None")
 
     @classmethod
-    def from_mapping(cls, record: Mapping[str, Any]) -> CompileRecord:
+    def from_mapping(cls, record: Mapping[str, JsonValue]) -> CompileRecord:
         """Adapt a raw compile/evidence row into the typed carrier."""
 
         if not isinstance(record, Mapping):
@@ -107,7 +107,7 @@ class CompileRecord:
         return BlockingDisposition.BLOCK if self.is_blocking else BlockingDisposition.RECORD
 
 
-def is_blocking_compile_record(record: CompileRecord | Mapping[str, Any]) -> bool:
+def is_blocking_compile_record(record: CompileRecord | Mapping[str, JsonValue]) -> bool:
     """Return whether a compile/evidence record blocks strict replay.
 
     The typed ``CompileRecord`` carrier is the canonical input. A ``Mapping`` is

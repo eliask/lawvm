@@ -90,7 +90,7 @@ class OperationOrderRecord:
         ordinal: int | None = None,
         predecessor_ids: tuple[str, ...] = (),
         footprint: DeclaredFootprint | None = None,
-    ) -> "OperationOrderRecord":
+    ) -> OperationOrderRecord:
         if type(closed) is not ClosedOperation:
             raise TypeError("closed must be exactly ClosedOperation")
         source = closed.operation.source
@@ -350,7 +350,7 @@ class OperationDependencyEvidence:
     def from_closed_operations(
         cls,
         inputs: tuple[ClosedOperationDependencyInput, ...],
-    ) -> "OperationDependencyEvidence":
+    ) -> OperationDependencyEvidence:
         if type(inputs) is not tuple or not inputs:
             raise ValueError(
                 "inputs must be a non-empty exact tuple of "

@@ -28,6 +28,7 @@ Design:
 """
 import json
 from datetime import datetime, UTC
+from typing import assert_never
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.manual_claims.kind_registry import get_claim_kind_spec
@@ -385,6 +386,8 @@ def _derive(
                     return _reject("rejected_unreviewed_llm")
         elif not is_attested:
             return _reject("rejected_non_attested_witness")
+    else:
+        assert_never(profile)
 
     # --- semantic compilation claims need effect_execution_authorization ---
     is_sem = _is_semantic_compilation(claim.claim_kind)

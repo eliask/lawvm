@@ -10,22 +10,23 @@ import contextvars
 from dataclasses import dataclass, replace
 from functools import wraps
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
+from typing import TYPE_CHECKING, ParamSpec, TypeVar
 from collections.abc import Callable, Iterator
 
 import icontract
 
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode, IRStatute
 
 IR_JSON_MAPPING_RULE_ID = "core.ir_json.mapping_shape"
 
-def _ir_mapping(value: Any, *, owner: str) -> Mapping[str, Any]:
+def _ir_mapping(value, *, owner: str) -> Mapping[str, JsonValue]:
     """Admit only string-key mappings at the IR JSON boundary.
 
-    ``json.loads`` normally gives us ``dict[str, object]`` values, but these
+    ``json.loads`` normally gives us ``dict[str, JsonValue]`` values, but these
     helpers are also called by migration and artifact-recovery paths that may
     hand us arbitrary Python objects.  A root list/string used to fail later
     with an opaque ``.get`` error, and non-string attribute keys only failed
@@ -43,7 +44,7 @@ def _ir_mapping(value: Any, *, owner: str) -> Mapping[str, Any]:
             f"{owner} must be a mapping with string keys; "
             f"rule_id={IR_JSON_MAPPING_RULE_ID}"
         )
-    return dict(cast(Mapping[str, Any], value))
+    return dict(value)
 
 
 _P = ParamSpec("_P")
@@ -63,9 +64,9 @@ class _StructuralHashScope:
     """
 
     max_entries: int
-    entries: OrderedDict[int, tuple["IRNode", str]]
+    entries: OrderedDict[int, tuple[IRNode, str]]
     max_fragment_bytes: int
-    fragments: OrderedDict[int, tuple["IRNode", bytes]]
+    fragments: OrderedDict[int, tuple[IRNode, bytes]]
     fragment_bytes: int
 
     @classmethod
@@ -73,7 +74,7 @@ class _StructuralHashScope:
         cls,
         max_entries: int,
         max_fragment_bytes: int,
-    ) -> "_StructuralHashScope":
+    ) -> _StructuralHashScope:
         if max_entries <= 0:
             raise ValueError("structural hash cache max_entries must be positive")
         if max_fragment_bytes <= 0:
@@ -88,7 +89,7 @@ class _StructuralHashScope:
             fragment_bytes=0,
         )
 
-    def get(self, node: "IRNode") -> str | None:
+    def get(self, node: "IRNode") -> str | None:  # pep649-forward-ref: runtime-name / icontract
         entry = self.entries.get(id(node))
         if entry is None:
             return None
@@ -100,14 +101,14 @@ class _StructuralHashScope:
         self.entries.move_to_end(id(node))
         return entry[1]
 
-    def put(self, node: "IRNode", digest: str) -> None:
+    def put(self, node: "IRNode", digest: str) -> None:  # pep649-forward-ref: runtime-name / icontract
         key = id(node)
         self.entries[key] = (node, digest)
         self.entries.move_to_end(key)
         while len(self.entries) > self.max_entries:
             self.entries.popitem(last=False)
 
-    def get_fragment(self, node: "IRNode") -> bytes | None:
+    def get_fragment(self, node: "IRNode") -> bytes | None:  # pep649-forward-ref: runtime-name / icontract
         entry = self.fragments.get(id(node))
         if entry is None:
             return None
@@ -117,7 +118,7 @@ class _StructuralHashScope:
         self.fragments.move_to_end(id(node))
         return entry[1]
 
-    def put_fragment(self, node: "IRNode", fragment: bytes) -> None:
+    def put_fragment(self, node: "IRNode", fragment: bytes) -> None:  # pep649-forward-ref: runtime-name / icontract
         if len(fragment) > self.max_fragment_bytes:
             return
         key = id(node)
@@ -231,7 +232,7 @@ def kind_str(kind: IRNodeKind | str) -> str:
     return kind.value if isinstance(kind, IRNodeKind) else str(kind)
 
 
-def is_zombie(node: "IRNode", pit_date: str | None = None) -> bool:
+def is_zombie(node: "IRNode", pit_date: str | None = None) -> bool:  # pep649-forward-ref: runtime-name / icontract
     """Return True when an IRNode is effectively repealed or inactive."""
     import re
 
@@ -276,7 +277,7 @@ def _validate_restriction_date(value: str, *, field_name: str) -> str:
     return value
 
 
-def _restriction_date(node: "IRNode", field_name: str) -> str:
+def _restriction_date(node: "IRNode", field_name: str) -> str:  # pep649-forward-ref: runtime-name / icontract
     """Read one optional sortable restriction date without coercion."""
     value = node.attrs.get(field_name)
     if value is None:
@@ -292,8 +293,8 @@ def _restriction_date(node: "IRNode", field_name: str) -> str:
 
 
 def _materialize_irnode_as_of_validated(
-    node: "IRNode", as_of: str
-) -> "IRNode | None":
+    node: IRNode, as_of: str
+) -> IRNode | None:
     """Recursive restriction filter after the public argument checks."""
     start = _restriction_date(node, "RestrictStartDate")
     end = _restriction_date(node, "RestrictEndDate")
@@ -318,7 +319,7 @@ def _materialize_irnode_as_of_validated(
     return replace(node, children=children)
 
 
-def materialize_irnode_as_of(node: "IRNode", as_of: str) -> "IRNode | None":
+def materialize_irnode_as_of(node: "IRNode", as_of: str) -> "IRNode | None":  # pep649-forward-ref: runtime-name / icontract
     """Materialize an IR subtree using its neutral restriction-date attrs.
 
     This is the shared, value-preserving primitive for current-text surfaces
@@ -346,7 +347,7 @@ def materialize_irnode_as_of(node: "IRNode", as_of: str) -> "IRNode | None":
     return _materialize_irnode_as_of_validated(node, as_of)
 
 
-def materialize_ir_statute_as_of(statute: "IRStatute", as_of: str) -> "IRStatute":
+def materialize_ir_statute_as_of(statute: "IRStatute", as_of: str) -> "IRStatute":  # pep649-forward-ref: runtime-name / icontract
     """Materialize an IR statute whose nodes carry restriction-date attrs."""
     from lawvm.core.ir import IRNode, IRStatute
 
@@ -372,7 +373,7 @@ def materialize_ir_statute_as_of(statute: "IRStatute", as_of: str) -> "IRStatute
     )
 
 
-def irnode_to_text(node: "IRNode") -> str:
+def irnode_to_text(node: "IRNode") -> str:  # pep649-forward-ref: runtime-name / icontract
     """Recursively collect all text content from an IRNode tree."""
     # Most calls in replay are on already-isolated content/heading leaves.  The
     # iterative walker below is still the canonical path for descendants, but
@@ -395,7 +396,7 @@ def irnode_to_text(node: "IRNode") -> str:
     lambda node, result: (node is None and result == "") or (node is not None and len(result) == 64),
     "hash is empty for tombstone, 64 hex chars for live content",
 )
-def irnode_content_hash(node: "IRNode | None") -> str:
+def irnode_content_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: runtime-name / icontract
     """Return SHA-256 hex digest of irnode_to_text(node), or '' for None."""
     if node is None:
         return ""
@@ -403,7 +404,7 @@ def irnode_content_hash(node: "IRNode | None") -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def structural_subtree_hash(node: "IRNode | None") -> str:
+def structural_subtree_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: runtime-name / icontract
     """Return the canonical structural hash of an IRNode subtree.
 
     Frozen recipe (CERTIFIED_TREE_TRANSITION_TRACE_V0.md §2.2): sha256 over a
@@ -428,7 +429,7 @@ def structural_subtree_hash(node: "IRNode | None") -> str:
             return digest
     h = hashlib.sha256()
 
-    def _rec(n: "IRNode") -> bytes | None:
+    def _rec(n: "IRNode") -> bytes | None:  # pep649-forward-ref: runtime-name / icontract
         if scope is not None:
             cached_fragment = scope.get_fragment(n)
             if cached_fragment is not None:
@@ -473,7 +474,7 @@ def structural_subtree_hash(node: "IRNode | None") -> str:
     return digest
 
 
-def irnode_from_dict(data: Mapping[str, Any]) -> "IRNode":
+def irnode_from_dict(data: Mapping[str, JsonValue]) -> IRNode:
     """Deserialize a bare IRNode payload into an IRNode."""
     from lawvm.core.ir import FrozenDict, IRNode
 
@@ -501,9 +502,10 @@ def irnode_from_dict(data: Mapping[str, Any]) -> "IRNode":
             "IRNode payload field 'text' must be a string, "
             f"got {type(text).__name__}"
         )
-    attrs = data.get("attrs", {})
-    attrs = _ir_mapping(attrs, owner="IRNode payload field 'attrs'")
-    children = data.get("children", [])
+    attrs = _ir_mapping(
+        data["attrs"] if "attrs" in data else {}, owner="IRNode payload field 'attrs'"
+    )
+    children = data["children"] if "children" in data else []
     if not isinstance(children, (list, tuple)):
         raise TypeError(
             "IRNode payload field 'children' must be a sequence, "
@@ -520,7 +522,7 @@ def irnode_from_dict(data: Mapping[str, Any]) -> "IRNode":
     )
 
 
-def ir_statute_from_dict(data: Mapping[str, Any]) -> "IRStatute":
+def ir_statute_from_dict(data: Mapping[str, JsonValue]) -> IRStatute:
     """Deserialize a bare IRStatute payload into an IRStatute."""
     from lawvm.core.ir import IRStatute
 
@@ -546,7 +548,7 @@ def ir_statute_from_dict(data: Mapping[str, Any]) -> "IRStatute":
             f"got {type(title).__name__}"
         )
     body = _ir_mapping(body, owner="IRStatute payload field 'body'")
-    serialized_supplements = data.get("supplements", [])
+    serialized_supplements = data["supplements"] if "supplements" in data else []
     if not isinstance(serialized_supplements, (list, tuple)):
         raise TypeError(
             "IRStatute payload field 'supplements' must be a sequence, "
@@ -556,8 +558,10 @@ def ir_statute_from_dict(data: Mapping[str, Any]) -> "IRStatute":
         _ir_mapping(supplement, owner=f"IRStatute payload field 'supplements[{index}]'")
         for index, supplement in enumerate(serialized_supplements)
     )
-    metadata = data.get("metadata", {})
-    metadata = _ir_mapping(metadata, owner="IRStatute payload field 'metadata'")
+    metadata = _ir_mapping(
+        data["metadata"] if "metadata" in data else {},
+        owner="IRStatute payload field 'metadata'",
+    )
     return IRStatute(
         statute_id=statute_id,
         title=title,

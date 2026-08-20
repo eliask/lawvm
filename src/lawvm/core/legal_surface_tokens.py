@@ -225,7 +225,7 @@ class ClauseIndex:
                     f"[{sent.char_start},{sent.char_end}]"
                 )
 
-    def sentence_at(self, char_start: int, char_end: int) -> "SentenceSpan | _Ambiguous":
+    def sentence_at(self, char_start: int, char_end: int) -> "SentenceSpan | _Ambiguous":  # pep649-forward-ref: runtime-name / icontract
         """Return the enclosing :class:`SentenceSpan` for a char span.
 
         A span fully inside one sentence returns that sentence. A span that
@@ -235,7 +235,7 @@ class ClauseIndex:
         """
         return self._locate(char_start, char_end, self.sentences)
 
-    def clause_at(self, char_start: int, char_end: int) -> "ClauseSpan | _Ambiguous":
+    def clause_at(self, char_start: int, char_end: int) -> "ClauseSpan | _Ambiguous":  # pep649-forward-ref: runtime-name / icontract
         """Return the enclosing :class:`ClauseSpan` for a char span.
 
         Same contract as :meth:`sentence_at`: a span that crosses a clause
@@ -340,7 +340,7 @@ class StructuralSegment:
     char_end: int
     kind: str
     role: str = ""
-    parent_index: "int | None" = None
+    parent_index: int | None = None
     residual_reason: str = ""
 
     def __post_init__(self) -> None:
@@ -443,7 +443,7 @@ class SegmentationGraph:
 
     def segment_at(
         self, char_start: int, char_end: int
-    ) -> "StructuralSegment | _Ambiguous":
+    ) -> StructuralSegment | _Ambiguous:
         """Return the enclosing :class:`StructuralSegment` for a char span.
 
         Mirrors :meth:`ClauseIndex.clause_at`: a span fully inside one segment
@@ -467,8 +467,8 @@ class SegmentationGraph:
         return enclosing
 
     def chapeau_of(
-        self, segment: "StructuralSegment"
-    ) -> "StructuralSegment | None":
+        self, segment: StructuralSegment
+    ) -> StructuralSegment | None:
         """The governing chapeau of a ``list_item`` (its ``parent_index``), or None.
 
         This is the LIST-INHERITANCE accessor: given a list item, return the
@@ -480,7 +480,7 @@ class SegmentationGraph:
         parent = self.segments[segment.parent_index]
         return parent if parent.kind == "chapeau" else None
 
-    def coverage(self) -> "SegmentationCoverage":
+    def coverage(self) -> SegmentationCoverage:
         """Token-ownership census over the partition (the no-silent-drop report).
 
         Returns the char totals owned by interpreted segments vs explicit
@@ -578,7 +578,7 @@ class ProvisionSpan:
     eid: str = ""
     chapter_label: str = ""
     section_label: str = ""
-    subsection_num: "int | None" = None
+    subsection_num: int | None = None
     item_label: str = ""
     mapped: bool = True
     unmapped_reason: str = ""
@@ -667,7 +667,7 @@ class ProvisionIndex:
 
     def provision_at(
         self, char_start: int, char_end: int
-    ) -> "ProvisionSpan | _Ambiguous":
+    ) -> ProvisionSpan | _Ambiguous:
         """Return the enclosing :class:`ProvisionSpan` for a char span.
 
         Mirrors :meth:`ClauseIndex.clause_at`: a span fully inside one provision
@@ -690,7 +690,7 @@ class ProvisionIndex:
             return AMBIGUOUS
         return enclosing
 
-    def coverage(self) -> "ProvisionCoverage":
+    def coverage(self) -> ProvisionCoverage:
         """Census over the provision spans (the recovery / fail-loud report).
 
         Reports how many provision spans (and how many chars) were mapped to a
@@ -937,7 +937,7 @@ class MorphOverlay:
         """
         return token_index in self.analyzed_token_indices
 
-    def coverage(self) -> "MorphCoverage":
+    def coverage(self) -> "MorphCoverage":  # pep649-forward-ref: runtime-name / icontract
         """Analyzed-vs-annotated census (the honest-by-accounting report)."""
         return MorphCoverage(
             total_tokens=self.total_tokens,

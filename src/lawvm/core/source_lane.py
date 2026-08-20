@@ -6,9 +6,9 @@ authority or fallback policy.
 """
 
 from dataclasses import dataclass, field
-from typing import Any
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import (
@@ -195,7 +195,7 @@ class SourceLaneSelectionEvidence:
         )
 
 
-def source_lane_attempt_from_mapping(row: Mapping[str, Any]) -> SourceLaneAttempt:
+def source_lane_attempt_from_mapping(row: Mapping[str, JsonValue]) -> SourceLaneAttempt:
     if not isinstance(row, Mapping):
         raise TypeError("source_lane_attempt row must be a mapping")
     detail = {key: value for key, value in row.items() if key not in {"lane", "url", "locator", "lane_attempt_status"}}
@@ -215,38 +215,38 @@ def source_lane_attempt_from_mapping(row: Mapping[str, Any]) -> SourceLaneAttemp
     )
 
 
-def _reject_source_lane_overrides(source: str, values: Mapping[str, Any], reserved: set[str]) -> None:
+def _reject_source_lane_overrides(source: str, values: Mapping[str, JsonValue], reserved: set[str]) -> None:
     overlaps = sorted(reserved.intersection(values.keys()))
     if overlaps:
         joined = ", ".join(overlaps)
         raise ValueError(f"{source} must not override source-lane keys: {joined}")
 
 
-def _frozen_source_lane_detail(source: str, values: Mapping[str, Any]) -> FrozenDict:
+def _frozen_source_lane_detail(source: str, values: Mapping[str, JsonValue]) -> FrozenDict:
     if not isinstance(values, Mapping):
         raise ValueError(f"{source} must be a mapping")
     return require_frozen_diagnostic_mapping(values, path=source)
 
 
-def _require_non_empty_string(field_name: str, value: Any) -> None:
+def _require_non_empty_string(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value.strip():
         raise ValueError(f"{field_name} must be non-empty")
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
 
 
-def _require_bool(field_name: str, value: Any) -> None:
+def _require_bool(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, bool):
         raise TypeError(f"{field_name} must be a boolean")
 
 
-def _mapping_required_string(row: Mapping[str, Any], key: str, field_name: str) -> str:
+def _mapping_required_string(row: Mapping[str, JsonValue], key: str, field_name: str) -> str:
     value = row.get(key)
     if value is None:
         value = ""
@@ -256,7 +256,7 @@ def _mapping_required_string(row: Mapping[str, Any], key: str, field_name: str) 
 
 
 def _mapping_optional_alias_string(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     keys: tuple[str, ...],
     field_name: str,
 ) -> str:
@@ -271,7 +271,7 @@ def _mapping_optional_alias_string(
     return ""
 
 
-def _validate_source_lane_route_detail(values: Mapping[str, Any]) -> None:
+def _validate_source_lane_route_detail(values: Mapping[str, JsonValue]) -> None:
     for key in ("selected_lane_route_from", "selected_lane_routing_rule"):
         if key in values and not isinstance(values[key], str):
             raise TypeError(f"SourceLaneSelectionEvidence.detail[{key!r}] must be a string")

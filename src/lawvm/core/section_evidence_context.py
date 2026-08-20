@@ -8,8 +8,9 @@ API tier
 Internal evidence/compiler helper.
 """
 from dataclasses import dataclass, field
+from lawvm.substrate.canonical_json import JsonValue
 import math
-from typing import Any, TypedDict, cast
+from typing import TypedDict
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.chain_completeness import ChainCompletenessStatus
@@ -109,8 +110,8 @@ def _section_bisect_shape_error(index: int, field_name: str, expected: str) -> T
 
 
 def validate_section_bisect_rows(
-    rows: Sequence[Mapping[str, Any]] | None,
-) -> list[dict[str, Any]]:
+    rows: Sequence[Mapping[str, JsonValue]] | None,
+) -> list[dict[str, JsonValue]]:
     """Validate and copy section-bisect evidence rows at the raw-data waist.
 
     Unknown fields are preserved for forward-compatible evidence projections,
@@ -126,7 +127,7 @@ def validate_section_bisect_rows(
             f"rule_id={SECTION_BISECT_SUPPORT_SHAPE_RULE_ID}"
         )
 
-    normalized: list[dict[str, Any]] = []
+    normalized: list[dict[str, JsonValue]] = []
     for index, raw_row in enumerate(rows):
         if not isinstance(raw_row, Mapping):
             raise TypeError(
@@ -189,7 +190,7 @@ def validate_section_bisect_rows(
     return normalized
 
 
-def _row_mapping(value: Any, *, field_name: str) -> Mapping[str, Any]:
+def _row_mapping(value: JsonValue, *, field_name: str) -> Mapping[str, JsonValue]:
     """Require a mapping at the raw report-to-context boundary.
 
     The section evidence factory is a typed waist.  Accepting an arbitrary
@@ -205,7 +206,7 @@ def _row_mapping(value: Any, *, field_name: str) -> Mapping[str, Any]:
     return value
 
 
-def _row_string(row: Mapping[str, Any], field_name: str) -> str:
+def _row_string(row: Mapping[str, JsonValue], field_name: str) -> str:
     """Read an optional string field without stringifying malformed values."""
     value = row.get(field_name)
     if value is None:
@@ -217,7 +218,7 @@ def _row_string(row: Mapping[str, Any], field_name: str) -> str:
     return value
 
 
-def _row_bool(row: Mapping[str, Any], field_name: str, *, default: bool = False) -> bool:
+def _row_bool(row: Mapping[str, JsonValue], field_name: str, *, default: bool = False) -> bool:
     """Read an optional boolean field without Python truthiness coercion."""
     value = row.get(field_name)
     if value is None:
@@ -229,7 +230,7 @@ def _row_bool(row: Mapping[str, Any], field_name: str, *, default: bool = False)
     return value
 
 
-def _row_similarity(row: Mapping[str, Any]) -> float | None:
+def _row_similarity(row: Mapping[str, JsonValue]) -> float | None:
     """Read a precomputed similarity score with an explicit numeric contract."""
     value = row.get("similarity")
     if value is None:
@@ -282,14 +283,14 @@ class SectionEvidenceContext:
     oracle_content_absent: bool = False
 
     # --- From section_bisect ---
-    bisect_support: Mapping[str, Any] = field(default_factory=dict)
+    bisect_support: Mapping[str, JsonValue] = field(default_factory=dict)
 
     # --- From section_strict_verdicts (C1) ---
     strict_verdict: SectionStrictVerdict | None = None
     strict_payload_confidence: str = "unknown"
 
     # --- From section_invariant_violations (C3) ---
-    invariant_violations: list[dict[str, Any]] = field(default_factory=list)
+    invariant_violations: list[dict[str, JsonValue]] = field(default_factory=list)
 
     # Apply-phase same-source shadow paths (REPLAY.TRANSITION_DETECTOR witnesses).
     apply_phase_shadow_paths: frozenset[str] = field(default_factory=frozenset)
@@ -363,7 +364,7 @@ class SectionEvidenceContext:
         return bool(families & {"recovery", "resolution", "temporal", "text_level"})
 
     @property
-    def baseline_alternative_match(self) -> Mapping[str, Any]:
+    def baseline_alternative_match(self) -> Mapping[str, JsonValue]:
         """Baseline alternative replay match from bisect support."""
         val = self.bisect_support.get("baseline_alternative_replay_match")
         if isinstance(val, dict):
@@ -371,7 +372,7 @@ class SectionEvidenceContext:
         return {}
 
     @property
-    def baseline_same_section_structure_drift(self) -> Mapping[str, Any]:
+    def baseline_same_section_structure_drift(self) -> Mapping[str, JsonValue]:
         """Baseline unmatched oracle subsections from bisect support."""
         val = self.bisect_support.get("baseline_unmatched_oracle_subsections")
         if isinstance(val, dict):
@@ -433,7 +434,7 @@ class SectionEvidenceContext:
 
 def _scoped_html_noncommensurable_reason(
     section: str,
-    html_topology: dict[str, Any] | None,
+    html_topology: dict[str, JsonValue] | None,
 ) -> str:
     """Project a statute-wide HTML noncommensurability reason to one section.
 
@@ -498,16 +499,16 @@ def build_section_contexts(
     *,
     section_results: list[dict],
     section_bisect: list[dict] | None = None,
-    alternative_replay_matches: Mapping[str, Mapping[str, Any]] | None = None,
-    oracle_range_matches: Mapping[str, Mapping[str, Any]] | None = None,
-    cross_chapter_oracle_matches: Mapping[str, Mapping[str, Any]] | None = None,
-    cross_chapter_replay_matches: Mapping[str, Mapping[str, Any]] | None = None,
-    html_topology: dict[str, Any] | None = None,
+    alternative_replay_matches: Mapping[str, Mapping[str, JsonValue]] | None = None,
+    oracle_range_matches: Mapping[str, Mapping[str, JsonValue]] | None = None,
+    cross_chapter_oracle_matches: Mapping[str, Mapping[str, JsonValue]] | None = None,
+    cross_chapter_replay_matches: Mapping[str, Mapping[str, JsonValue]] | None = None,
+    html_topology: dict[str, JsonValue] | None = None,
     strict_fail_reasons: Sequence[str] | None = None,
     timeline_addresses: set[str] | None = None,
     oracle_suspect_detail: str = "",
     section_strict_verdicts: dict[str, SectionStrictVerdict] | None = None,
-    section_invariant_violations: dict[str, list[dict[str, Any]]] | None = None,
+    section_invariant_violations: dict[str, list[dict[str, JsonValue]]] | None = None,
     chain_completeness_by_section: dict[str, ChainCompletenessStatus] | None = None,
     apply_phase_shadow_paths: frozenset[str] | None = None,
 ) -> dict[str, SectionEvidenceContext]:
@@ -590,10 +591,10 @@ def build_section_contexts(
             strict_payload_confidence=payload_confidence,
             invariant_violations=inv_violations,
             apply_phase_shadow_paths=apply_phase_shadow_paths or frozenset(),
-            alternative_replay_match=cast(AlternativeReplayMatch | None, alt_match if alt_match else None),
-            oracle_range_match=cast(OracleRangeMatch | None, range_match if range_match else None),
-            cross_chapter_oracle_match=cast(CrossChapterOracleMatch | None, cc_match if cc_match else None),
-            cross_chapter_replay_match=cast(CrossChapterReplayMatch | None, cr_match if cr_match else None),
+            alternative_replay_match=alt_match if alt_match else None,
+            oracle_range_match=range_match if range_match else None,
+            cross_chapter_oracle_match=cc_match if cc_match else None,
+            cross_chapter_replay_match=cr_match if cr_match else None,
             has_timeline_entry=tl_entry,
             html_noncommensurable_reason=_scoped_html_noncommensurable_reason(
                 section, html_topology

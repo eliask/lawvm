@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from collections.abc import Mapping
 
 from lawvm.core.ir import IRNode, IRNodeKind, TextSelector, TextSplitSpec
+from lawvm.substrate.canonical_json import JsonValue
 
 @dataclass(frozen=True, slots=True)
 class TextSplitResult:
@@ -74,7 +75,7 @@ def apply_text_split(
     *,
     destination_kind: IRNodeKind,
     destination_label: str,
-    destination_attrs: Mapping[str, object] | None = None,
+    destination_attrs: Mapping[str, JsonValue] | None = None,
 ) -> TextSplitResult:
     """Apply ``spec`` to ``node`` and return a rebuilt parent subtree.
 

@@ -27,7 +27,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from enum import StrEnum
 import unicodedata
-from typing import ClassVar, Final, cast, Any
+from typing import ClassVar, Final, Any, TypeGuard
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
@@ -175,8 +175,8 @@ def _closed_value(
     """Accept only a registered enum value at an emitted semantic waist."""
 
     if isinstance(value, enum_type):
-        return cast(str, value.value)
-    allowed = tuple(cast(str, item.value) for item in enum_type)
+        return value.value
+    allowed = tuple(item.value for item in enum_type)
     if type(value) is str and value in allowed:
         return value
     raise CNFError(
@@ -211,7 +211,13 @@ def _json(value: JsonValue, field_name: str) -> JsonValue:
         raise CNFError(f"{field_name} is not canonical JSON: {exc}") from exc
     # JSON round-tripping is intentionally avoided here.  The substrate has
     # already validated the complete value and the input carriers are frozen.
-    return cast(JsonValue, value)
+    return value
+
+
+def _is_json_mapping(
+    values: Mapping[str, JsonValue] | Sequence["CNFAttribute"] | None,
+) -> TypeGuard[Mapping[str, JsonValue]]:
+    return isinstance(values, Mapping)
 
 
 def _tuple_attributes(
@@ -219,8 +225,8 @@ def _tuple_attributes(
 ) -> tuple["CNFAttribute", ...]:
     if values is None:
         return ()
-    if isinstance(values, Mapping):
-        mapping = cast(Mapping[str, JsonValue], values)
+    if _is_json_mapping(values):
+        mapping = values
         if any(type(name) is not str for name in mapping):
             raise CNFError("attribute mapping keys must be exact strings")
         # Attribute mappings are an unordered convenience input.  Sort their
@@ -313,7 +319,7 @@ class CNFFacet:
         kind: str,
         text_payload: str = "",
         attributes: Mapping[str, JsonValue] | Sequence[CNFAttribute] | None = None,
-    ) -> "CNFFacet":
+    ) -> CNFFacet:
         return cls(kind=kind, text_payload=text_payload, attributes=_tuple_attributes(attributes))
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
@@ -396,7 +402,7 @@ class CNFStateUnit:
         extensions: Sequence[CNFExtension] = (),
         requested_disposition: str | None = None,
         disposition_rule_id: str = "",
-    ) -> "CNFStateUnit":
+    ) -> CNFStateUnit:
         return cls(
             identity=identity,
             kind=kind,
@@ -512,7 +518,7 @@ class CNFProfile:
             raise CNFError("profile text-normalization flags must be bool")
 
     @classmethod
-    def conservative(cls, *, profile_id: str = "lawvm.cnf.foundation.conservative.v0") -> "CNFProfile":
+    def conservative(cls, *, profile_id: str = "lawvm.cnf.foundation.conservative.v0") -> "CNFProfile":  # pep649-forward-ref: runtime-name / icontract
         return cls(
             profile_id=profile_id,
             version="0",
@@ -539,7 +545,7 @@ class CNFProfile:
             supported_attributes=("colspan", "column_key", "language", "row_key", "rowspan"),
         )
 
-    def with_admitted_directives(self) -> "CNFProfile":
+    def with_admitted_directives(self) -> "CNFProfile":  # pep649-forward-ref: runtime-name / icontract
         """Return an explicit opt-in profile for typed empty directives.
 
         This helper does not make a legal rule safe.  The caller still has to
@@ -826,7 +832,7 @@ def _population_root(domain: str, hashes: Iterable[str]) -> str:
     """Commit a population while retaining duplicate rows for diagnostics."""
 
     ordered = sorted(_hash(value, "population member") for value in hashes)
-    return leaf_hash(domain, cast(JsonValue, {"members": ordered}))
+    return leaf_hash(domain, {"members": ordered})
 
 
 @dataclass(frozen=True, slots=True)
@@ -1140,7 +1146,7 @@ def _expected_disposition_proof(
             unit.input_unit_hash,
             rule_id,
             "unit",
-            cast(JsonValue, unit.to_canonical_dict()),
+            unit.to_canonical_dict(),
             None,
         )
         return rule_id, (witness.witness_id,)
@@ -1150,7 +1156,7 @@ def _expected_disposition_proof(
             unit.input_unit_hash,
             rule_id,
             "unit",
-            cast(JsonValue, unit.to_canonical_dict()),
+            unit.to_canonical_dict(),
             None,
         )
         return rule_id, (witness.witness_id,)
@@ -1163,8 +1169,8 @@ def _expected_disposition_proof(
             unit.input_unit_hash,
             rule_id,
             "text_payload",
-            cast(JsonValue, unit.to_canonical_dict()),
-            cast(JsonValue, projected.to_canonical_dict()),
+            unit.to_canonical_dict(),
+            projected.to_canonical_dict(),
         )
         return rule_id, (witness.witness_id,)
     return unit.disposition_rule_id or "cnf.foundation.retain_input.v0", ()
@@ -1390,7 +1396,7 @@ def project_selected_state(
                 elif any(child.parent_identity == identity_key for child in units if identity_key is not None):
                     residual_ids.append(add_unit_residual(unit, CNFResidualCode.DIRECTIVE_HAS_CHILDREN, "collapse/elision would hide active descendants"))
                 else:
-                    witness = _witness(unit_hash, rule_id, "unit", cast(JsonValue, unit.to_canonical_dict()), None)
+                    witness = _witness(unit_hash, rule_id, "unit", unit.to_canonical_dict(), None)
                     witnesses.append(witness)
                     witness_ids = (witness.witness_id,)
                     disposition = requested
@@ -1404,7 +1410,7 @@ def project_selected_state(
                     if not changed:
                         residual_ids.append(add_unit_residual(unit, CNFResidualCode.DISPOSITION_CONFLICT, "normalized directive changed no typed text field"))
                     else:
-                        witness = _witness(unit_hash, rule_id, "text_payload", cast(JsonValue, unit.to_canonical_dict()), cast(JsonValue, projected.to_canonical_dict()))
+                        witness = _witness(unit_hash, rule_id, "text_payload", unit.to_canonical_dict(), projected.to_canonical_dict())
                         witnesses.append(witness)
                         witness_ids = (witness.witness_id,)
                         disposition = CNFDisposition.NORMALIZED.value
@@ -1418,7 +1424,7 @@ def project_selected_state(
                 projected, changed = _project_unit(unit, unit_hash, profile)
                 if changed:
                     rule_id = _RULE_TEXT_ENCODING
-                    witness = _witness(unit_hash, rule_id, "text_payload", cast(JsonValue, unit.to_canonical_dict()), cast(JsonValue, projected.to_canonical_dict()))
+                    witness = _witness(unit_hash, rule_id, "text_payload", unit.to_canonical_dict(), projected.to_canonical_dict())
                     witnesses.append(witness)
                     witness_ids = (witness.witness_id,)
                     disposition = CNFDisposition.NORMALIZED.value
@@ -1445,7 +1451,11 @@ def project_selected_state(
             if decision.disposition == CNFDisposition.BLOCKED.value or unit.parent_identity is None:
                 refreshed.append(decision)
                 continue
-            parents = decision_by_identity.get(unit.parent_identity, [])
+            parents = (
+                decision_by_identity[unit.parent_identity]
+                if unit.parent_identity in decision_by_identity
+                else []
+            )
             if len(parents) != 1:
                 refreshed.append(decision)
                 continue
@@ -1690,7 +1700,11 @@ def check_cnf_projection(
                 )
             )
             continue
-        candidates = selected_by_input.get(record.input_unit_hash, [])
+        candidates = (
+            selected_by_input[record.input_unit_hash]
+            if record.input_unit_hash in selected_by_input
+            else []
+        )
         if len(candidates) != 1:
             issues.append(
                 account_issue(
@@ -1765,7 +1779,11 @@ def check_cnf_projection(
     for record in projection.dispositions:
         for witness_id in record.witness_ids:
             witness_references[witness_id] += 1
-            owned = witnesses_by_id.get(witness_id, [])
+            owned = (
+                witnesses_by_id[witness_id]
+                if witness_id in witnesses_by_id
+                else []
+            )
             if not owned:
                 issues.append(
                     account_issue(
@@ -1810,7 +1828,11 @@ def check_cnf_projection(
     for record in projection.dispositions:
         for residual_id in record.residual_ids:
             residual_references[residual_id] += 1
-            owned = residuals_by_id.get(residual_id, [])
+            owned = (
+                residuals_by_id[residual_id]
+                if residual_id in residuals_by_id
+                else []
+            )
             if not owned:
                 issues.append(
                     account_issue(
@@ -1853,7 +1875,11 @@ def check_cnf_projection(
                         )
                     )
                 continue
-            candidates = selected_by_input.get(residual.input_unit_hash, [])
+            candidates = (
+                selected_by_input[residual.input_unit_hash]
+                if residual.input_unit_hash in selected_by_input
+                else []
+            )
             expected_identity = (
                 candidates[0].identity.key
                 if len(candidates) == 1 and candidates[0].identity is not None
@@ -1895,7 +1921,11 @@ def check_cnf_projection(
         unit.identity.key for unit in projection.projected_units
     }
     for source_unit_hash, outputs in output_by_source.items():
-        owners = dispositions_by_input.get(source_unit_hash, [])
+        owners = (
+            dispositions_by_input[source_unit_hash]
+            if source_unit_hash in dispositions_by_input
+            else []
+        )
         if len(outputs) != 1 or len(owners) != 1:
             issues.append(
                 account_issue(
@@ -1916,7 +1946,11 @@ def check_cnf_projection(
                         f"actual={outputs[0].identity.key}",
                     )
                 )
-        selected_candidates = selected_by_input.get(source_unit_hash, [])
+        selected_candidates = (
+            selected_by_input[source_unit_hash]
+            if source_unit_hash in selected_by_input
+            else []
+        )
         if len(selected_candidates) == 1 and len(outputs) == 1:
             selected_unit = selected_candidates[0]
             if selected_unit.identity is not None:
@@ -1953,7 +1987,11 @@ def check_cnf_projection(
                         )
                     )
     for input_unit_hash, owners in dispositions_by_input.items():
-        outputs = output_by_source.get(input_unit_hash, [])
+        outputs = (
+            output_by_source[input_unit_hash]
+            if input_unit_hash in output_by_source
+            else []
+        )
         for owner in owners:
             expects_output = owner.disposition in {
                 CNFDisposition.RETAINED.value,

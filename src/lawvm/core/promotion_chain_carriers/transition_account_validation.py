@@ -15,7 +15,7 @@ from datetime import date
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, cast, Any
+from typing import ClassVar, Any
 
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.ir import IRNode, LegalOperation
@@ -48,6 +48,9 @@ from .execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
     SubjectKind,
+    _as_list,
+    _as_mapping,
+    _require_str,
     closed_legal_operation_projection,
 )
 from .hashing import (
@@ -1817,24 +1820,28 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 resolver_binding_id=resolver_binding_id,
                 closed_executable_operation=member._parsed_operation(),
             )
-            parsed_operation = cast(
-                "dict[str, JsonValue]",
-                owned_member._parsed_operation(),
+            parsed_operation_raw = owned_member._parsed_operation()
+            if type(parsed_operation_raw) is not dict:
+                raise TypeError("closed executable operation must decode to an exact dict")
+            parsed_operation = _as_mapping(
+                parsed_operation_raw,
+                f"{path}.closed_executable_operation",
             )
-            mutation_boundary_binding = cast(
-                "dict[str, JsonValue]",
+            mutation_boundary_binding = _as_mapping(
                 parsed_operation["mutation_boundary_binding"],
+                f"{path}.mutation_boundary_binding",
             )
-            raw_strip_root_prefix = cast(
-                "list[JsonValue]",
+            raw_strip_root_prefix = _as_list(
                 mutation_boundary_binding["strip_root_prefix"],
+                f"{path}.mutation_boundary_binding.strip_root_prefix",
             )
             mutation_boundary_strip_root_prefix: TreePath = tuple(
                 (
-                    cast("str", cast("list[JsonValue]", step)[0]),
-                    cast("str", cast("list[JsonValue]", step)[1]),
+                    _require_str(step[0], f"{path}.mutation_boundary_binding.strip_root_prefix.kind"),
+                    _require_str(step[1], f"{path}.mutation_boundary_binding.strip_root_prefix.label"),
                 )
                 for step in raw_strip_root_prefix
+                if type(step) is list and len(step) == 2
             )
             live_claim_id = owned_claim.candidate_claim_id
             live_member_leaf = owned_member.member_leaf_hash
@@ -1889,11 +1896,9 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 operation_commitment=canonical_json_hash(
                     owned_member._parsed_operation()
                 ),
-                mutation_boundary_operation_projection_hash=cast(
-                    "str",
-                    mutation_boundary_binding[
-                        "legal_operation_projection_hash"
-                    ],
+                mutation_boundary_operation_projection_hash=_require_str(
+                    mutation_boundary_binding["legal_operation_projection_hash"],
+                    f"{path}.mutation_boundary_binding.legal_operation_projection_hash",
                 ),
                 mutation_boundary_strip_root_prefix=(
                     mutation_boundary_strip_root_prefix
@@ -4147,10 +4152,9 @@ def preflight_transition_account_inputs(
         for frame in landed_frames:
             landed_by_member.setdefault(frame.subject_leaf_hash, []).append(frame)
         for index, boundary_frame in enumerate(boundary_frames):
-            member_landed = landed_by_member.get(
-                boundary_frame.subject_leaf_hash,
-                [],
-            )
+            member_landed = landed_by_member[
+                boundary_frame.subject_leaf_hash
+            ] if boundary_frame.subject_leaf_hash in landed_by_member else []
             if member_landed:
                 landed_member_before = member_landed[0].before_state_root
                 landed_member_after = member_landed[-1].after_state_root

@@ -29,8 +29,7 @@ mix — every leaf string in an identity-bearing slot is checked.
 """
 
 import re
-from dataclasses import asdict, dataclass, field, is_dataclass
-from typing import Any
+from dataclasses import dataclass, field, is_dataclass
 from collections.abc import Iterable, Mapping, Sequence
 
 # ── Allowed exception ──────────────────────────────────────────────────────────
@@ -39,6 +38,16 @@ from collections.abc import Iterable, Mapping, Sequence
 # synthetic marker appearing under ``attrs.source_rule_id`` is sanctioned (§2.9);
 # anywhere else it is a leak. Positional ids are never sanctioned, not even here.
 SOURCE_RULE_ID_KEY = "source_rule_id"
+IDENTITY_AUDIT_REPORT_FINDINGS_RULE_ID = "identity_intrinsic_audit.report_findings"
+
+
+def _audit_dataclass_mapping(value: object) -> Mapping[str, object]:
+    """Build a nested mapping for audit walking without dataclass reflection."""
+    slots = getattr(type(value), "__slots__", None)
+    if slots is not None:
+        return {name: getattr(value, name) for name in slots}
+    instance_dict = object.__getattribute__(value, "__dict__")
+    return dict(instance_dict)
 
 
 # ── Positional-id vocabulary (LS-12 / §2.8) ─────────────────────────────────────
@@ -105,6 +114,15 @@ class IdentityAuditReport:
 
     findings: tuple[IdentityLeakFinding, ...] = field(default_factory=tuple)
 
+    def __post_init__(self) -> None:
+        owned = tuple(self.findings)
+        if any(type(finding) is not IdentityLeakFinding for finding in owned):
+            raise TypeError(
+                "IdentityAuditReport.findings must contain exact "
+                f"IdentityLeakFinding carriers; rule_id={IDENTITY_AUDIT_REPORT_FINDINGS_RULE_ID}"
+            )
+        object.__setattr__(self, "findings", owned)
+
     @property
     def clean(self) -> bool:
         return not self.findings
@@ -145,7 +163,7 @@ def _is_source_rule_id_slot(location: str) -> bool:
     return location.endswith(f".{SOURCE_RULE_ID_KEY}") or location.endswith(f"[{SOURCE_RULE_ID_KEY!r}]")
 
 
-def _iter_string_leaves(value: Any, location: str) -> Iterable[tuple[str, str]]:
+def _iter_string_leaves(value, location: str) -> Iterable[tuple[str, str]]:
     """Yield ``(location, string_value)`` for every string leaf reachable from ``value``.
 
     Dataclasses, mappings, and sequences are walked recursively; mapping keys
@@ -169,14 +187,9 @@ def _iter_string_leaves(value: Any, location: str) -> Iterable[tuple[str, str]]:
             yield f"{location}.<key>", key_str
             yield from _iter_string_leaves(sub, f"{location}.{key_str}")
         return
-    # Dataclass instance: walk its fields.
+    # Dataclass instance: walk its stored slots/fields as an explicit mapping.
     if is_dataclass(value) and not isinstance(value, type):
-        # ``astuple`` recursively converts nested dataclasses to positional
-        # tuples, which loses field names and can turn a nested
-        # ``attrs.source_rule_id`` witness into an apparent synthetic-label
-        # leak. ``asdict`` keeps every nested dataclass field named, while
-        # avoiding a dynamic attribute read in this core audit.
-        yield from _iter_string_leaves(asdict(value), location)
+        yield from _iter_string_leaves(_audit_dataclass_mapping(value), location)
         return
     if isinstance(value, Sequence) and not isinstance(value, _PRIMITIVE):
         for idx, sub in enumerate(value):
@@ -194,7 +207,7 @@ def _iter_string_leaves(value: Any, location: str) -> Iterable[tuple[str, str]]:
 
 
 def sweep_positional_id_leaks(
-    surfaces: Any,
+    surfaces,
     *,
     root_name: str = "dossier",
 ) -> IdentityAuditReport:
@@ -223,7 +236,7 @@ def sweep_positional_id_leaks(
 
 
 def sweep_synthetic_label_leaks(
-    surfaces: Any,
+    surfaces,
     *,
     root_name: str = "dossier",
 ) -> IdentityAuditReport:
@@ -253,7 +266,7 @@ def sweep_synthetic_label_leaks(
 
 
 def sweep_identity_intrinsic(
-    surfaces: Any,
+    surfaces,
     *,
     root_name: str = "dossier",
 ) -> IdentityAuditReport:

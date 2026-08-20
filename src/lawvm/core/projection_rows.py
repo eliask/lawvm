@@ -8,7 +8,8 @@ grant replay authority.
 """
 
 from collections.abc import Mapping, Sequence
-from typing import TypeVar, cast, overload, Any
+from typing import TypeVar, overload
+from lawvm.substrate.canonical_json import JsonValue
 
 _RowT = TypeVar("_RowT")
 _ProjectionValueT = TypeVar("_ProjectionValueT")
@@ -125,7 +126,7 @@ def require_mapping_rows(
     if allow_single_mapping and isinstance(value, Mapping):
         return (
             _require_row_mapping(
-                cast(Mapping[str, _ProjectionValueT], value),
+                value,
                 subject=subject,
                 rule_id=mapping_key_rule_id,
             ),
@@ -140,7 +141,7 @@ def require_mapping_rows(
             raise TypeError(f"{subject}[{index}] must be a mapping")
         rows.append(
             _require_row_mapping(
-                cast(Mapping[str, _ProjectionValueT], row),
+                row,
                 subject=f"{subject}[{index}]",
                 rule_id=mapping_key_rule_id,
             )
@@ -170,19 +171,19 @@ def require_typed_rows(
 
     subject = f"{owner}.{field_name}"
 
-    def _is_typed_row(row: Any) -> bool:
+    def _is_typed_row(row: JsonValue) -> bool:
         return isinstance(row, row_types)
 
     if _is_typed_row(value) or isinstance(value, Mapping):
         if isinstance(value, Mapping):
             return (
                 _require_row_mapping(
-                    cast(Mapping[str, _ProjectionValueT], value),
+                    value,
                     subject=subject,
                     rule_id=mapping_key_rule_id,
                 ),
             )
-        return (cast(_RowT, value),)
+        return (value,)
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
         raise TypeError(
             f"{subject} must be a {row_description}, mapping, "
@@ -197,13 +198,13 @@ def require_typed_rows(
         if isinstance(row, Mapping):
             rows.append(
                 _require_row_mapping(
-                    cast(Mapping[str, _ProjectionValueT], row),
+                    row,
                     subject=f"{subject}[{index}]",
                     rule_id=mapping_key_rule_id,
                 )
             )
         else:
-            rows.append(cast(_RowT, row))
+            rows.append(row)
     return tuple(rows)
 
 

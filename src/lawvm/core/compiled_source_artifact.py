@@ -17,18 +17,18 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast, Any
+from typing import TYPE_CHECKING
 
 from lawvm.contracts import WireValue
 
-if TYPE_CHECKING:
-    from lawvm.core.stage_artifact_store import StageArtifact
+from lawvm.core.stage_artifact_store import StageArtifact
+from lawvm.substrate.canonical_json import JsonValue
 
 COMPILED_SOURCE_ARTIFACT_SCHEMA = "lawvm.compiled_source_artifact.v0"
 COMPILED_SOURCE_LAYER_SCHEMA = "lawvm.compiled_source_layer.v0"
 
 
-def _canonical_json(value: Any) -> bytes:
+def _canonical_json(value) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -38,8 +38,8 @@ def _canonical_json(value: Any) -> bytes:
     ).encode("utf-8")
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
-    result: dict[str, object] = {}
+def _reject_duplicate_keys(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
+    result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
             raise ValueError(f"duplicate JSON key: {key!r}")
@@ -51,7 +51,7 @@ def _reject_nonfinite_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON constant is not allowed: {value!r}")
 
 
-def _required_text(name: str, value: Any) -> str:
+def _required_text(name: str, value) -> str:
     if type(value) is not str or not value.strip():
         raise ValueError(f"{name} must be a non-empty string")
     if value != value.strip():
@@ -59,7 +59,7 @@ def _required_text(name: str, value: Any) -> str:
     return value
 
 
-def _required_sha256(name: str, value: Any) -> str:
+def _required_sha256(name: str, value) -> str:
     text = _required_text(name, value)
     if not text.startswith("sha256:"):
         raise ValueError(f"{name} must use sha256: prefix")
@@ -69,22 +69,22 @@ def _required_sha256(name: str, value: Any) -> str:
     return text
 
 
-def _required_non_negative_int(name: str, value: Any) -> int:
+def _required_non_negative_int(name: str, value) -> int:
     if type(value) is not int or value < 0:
         raise ValueError(f"{name} must be a non-negative integer")
     return value
 
 
-def _required_mapping(value: Any, *, name: str) -> Mapping[str, Any]:
+def _required_mapping(value, *, name: str) -> Mapping[str, JsonValue]:
     if type(value) is not dict:
         raise ValueError(f"{name} must be an object")
-    return cast(dict[str, object], value)
+    return value
 
 
-def _required_string_list(value: Any, *, name: str) -> tuple[str, ...]:
+def _required_string_list(value, *, name: str) -> tuple[str, ...]:
     if type(value) is not list or not all(type(item) is str for item in value):
         raise ValueError(f"{name} must be a string array")
-    return tuple(cast(str, item) for item in value)
+    return tuple(item for item in value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,10 +137,10 @@ class CompiledSourceLayerRef:
         *,
         layer_id: str,
         source_sha256: str,
-        artifact: "StageArtifact",
+        artifact: StageArtifact,
         depends_on: Iterable[str] = (),
         complete: bool = True,
-    ) -> "CompiledSourceLayerRef":
+    ) -> CompiledSourceLayerRef:
         """Adapt one verified StageArtifact without decoding its payload.
 
         The stage runtime has already validated the payload and six-plane
@@ -168,7 +168,7 @@ class CompiledSourceLayerRef:
             complete=complete,
         )
 
-    def to_wire(self) -> Mapping[str, object]:
+    def to_wire(self) -> Mapping[str, JsonValue]:
         return {
             "schema": self.schema,
             "layer_id": self.layer_id,
@@ -186,7 +186,7 @@ class CompiledSourceLayerRef:
         }
 
     @classmethod
-    def from_wire(cls, value: WireValue) -> "CompiledSourceLayerRef":
+    def from_wire(cls, value: WireValue) -> "CompiledSourceLayerRef":  # pep649-forward-ref: runtime-name / icontract
         row = _required_mapping(value, name="source layer")
         expected = {
             "schema",
@@ -305,7 +305,7 @@ class CompiledSourceArtifactV0:
                 return layer
         raise KeyError(f"compiled source layer is not present: {layer_id!r}")
 
-    def to_wire(self) -> Mapping[str, object]:
+    def to_wire(self) -> Mapping[str, JsonValue]:
         return {
             "schema": self.schema,
             "source_ref": self.source_ref,
@@ -321,7 +321,7 @@ class CompiledSourceArtifactV0:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "CompiledSourceArtifactV0":
+    def from_bytes(cls, raw: bytes) -> "CompiledSourceArtifactV0":  # pep649-forward-ref: runtime-name / icontract
         if type(raw) is not bytes:
             raise TypeError("CompiledSourceArtifactV0.from_bytes expects bytes")
         try:
@@ -353,7 +353,7 @@ class CompiledSourceArtifactV0:
         if type(row["layers"]) is not list:
             raise ValueError("compiled source artifact layers must be an array")
         layers = tuple(
-            CompiledSourceLayerRef.from_wire(cast(WireValue, item))
+            CompiledSourceLayerRef.from_wire(item)
             for item in row["layers"]
         )
         required = _required_string_list(

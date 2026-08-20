@@ -19,7 +19,7 @@ byte-compatible (``StrEnum`` members serialize and compare as their bare string)
 """
 
 from enum import StrEnum
-from typing import Any
+from lawvm.substrate.canonical_json import JsonValue
 
 class QuirksDisposition(StrEnum):
     """Closed set of quirk-handling dispositions.
@@ -83,7 +83,7 @@ class UnregisteredQuirksDisposition(ValueError):
 class InvalidQuirksDispositionType(TypeError):
     """A stored quirks value is not a string or registered enum member."""
 
-    def __init__(self, value: Any) -> None:
+    def __init__(self, value: JsonValue) -> None:
         self.value_type = type(value).__name__
         super().__init__(
             "quirks_disposition must be a string or QuirksDisposition; "

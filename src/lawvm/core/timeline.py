@@ -18,7 +18,7 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Literal, NamedTuple, cast
+from typing import Literal, NamedTuple
 from collections.abc import Callable
 
 from lawvm.core.ir import (
@@ -573,7 +573,7 @@ def _timeline_input_address_projection(address: LegalAddress | None) -> JsonValu
         closed_address_projection,
     )
 
-    return cast(JsonValue, closed_address_projection(address))
+    return closed_address_projection(address)
 
 
 def _timeline_input_source_projection(source: OperationSource) -> JsonValue:
@@ -600,7 +600,7 @@ def _timeline_input_source_projection(source: OperationSource) -> JsonValue:
         "expiry_chain": expiry_chain,
         "raw_text": source.raw_text,
         "source_anchor": (
-            cast(JsonValue, source.source_anchor.as_jsonable())
+            source.source_anchor.as_jsonable()
             if source.source_anchor is not None
             else None
         ),
@@ -695,13 +695,10 @@ def _timeline_input_rows_root(schema: str, rows: list[JsonValue]) -> str:
     """Commit an order-independent, complete row population root."""
 
     return semantic_hash(
-        cast(
-            JsonValue,
-            {
-                "schema": schema,
-                "rows": sorted(rows, key=semantic_hash),
-            },
-        )
+        {
+            "schema": schema,
+            "rows": sorted(rows, key=semantic_hash),
+        }
     )
 
 
@@ -722,7 +719,7 @@ def _build_timeline_compilation_input_account(
 
     residuals: list[TimelineCompilationInputResidual] = []
     try:
-        base_projection = cast(JsonValue, base.to_jsonable_dict())
+        base_projection = base.to_jsonable_dict()
     except (TypeError, ValueError) as exc:
         residuals.append(
             TimelineCompilationInputResidual(
@@ -748,7 +745,7 @@ def _build_timeline_compilation_input_account(
                 closed_legal_operation_projection,
             )
 
-            projection = cast(JsonValue, closed_legal_operation_projection(operation))
+            projection = closed_legal_operation_projection(operation)
         except (TypeError, ValueError) as exc:
             residuals.append(
                 TimelineCompilationInputResidual(
@@ -844,7 +841,7 @@ def _build_timeline_compilation_input_account(
             )
             continue
         try:
-            authorization_rows.append(cast(JsonValue, authorization.to_dict()))
+            authorization_rows.append(authorization.to_dict())
         except (TypeError, ValueError) as exc:
             residuals.append(
                 TimelineCompilationInputResidual(
@@ -2024,7 +2021,7 @@ def compile_timelines(
         )
         compile_operation_rows.append(
             {
-                "operation": cast(JsonValue, closed_legal_operation_projection(core_operation)),
+                "operation": closed_legal_operation_projection(core_operation),
                 "effective": row.resolution.effective,
                 "selected_event_ids": list(row.selected_event_ids),
             }
@@ -2046,11 +2043,11 @@ def compile_timelines(
             },
             "operations": compile_operation_rows,
             "temporal_events": [
-                cast(JsonValue, _timeline_input_temporal_event_projection(event))
+                _timeline_input_temporal_event_projection(event)
                 for event in executable_temporal_events
             ],
             "migration_events": [
-                cast(JsonValue, _timeline_input_migration_projection(event))
+                _timeline_input_migration_projection(event)
                 for event in migration_events
             ],
         }
@@ -2302,9 +2299,10 @@ def compile_timelines(
             )
             cited_region_rows = tuple(
                 cited_row
-                for cited_row in dependency_source_rows.get(
-                    dependency.source_statute_id,
-                    (),
+                for cited_row in (
+                    dependency_source_rows[dependency.source_statute_id]
+                    if dependency.source_statute_id in dependency_source_rows
+                    else ()
                 )
                 if _dependency_region_contains(
                     normalized_dependency_target,
@@ -2866,7 +2864,11 @@ def compile_timelines(
             else:
                 dependency_target = dependency.target
                 dependency_rule_id = dependency.rule_id
-                cited_refs = dependency_cited_refs.get(reference, ())
+                cited_refs = (
+                    dependency_cited_refs[reference]
+                    if reference in dependency_cited_refs
+                    else ()
+                )
                 if occurrence_index in independent_new_insert_dependencies:
                     dependency_disposition = "independent_new_insert"
                 elif reference in dependency_withheld_refs:
@@ -4152,7 +4154,7 @@ def compile_timelines(
             for issue in execution.issues:
                 _record_timeline_issue(
                     issue_sink,
-                    kind=cast(TimelineIssueKind, issue.kind),
+                    kind=issue.kind,
                     message=issue.message,
                     address=issue.address,
                     source_statute=issue.source_statute,
@@ -5556,7 +5558,7 @@ def materialize_pit_ex(
     )
 
     statute_id = base.statute_id if base else "unknown/unknown"
-    metadata: dict[str, Any] = dict(base.metadata) if base else {}
+    metadata: dict[str, JsonValue] = dict(base.metadata) if base else {}
     metadata["materialized_as_of"] = as_of
     materialization_status: MaterializationStatus = "materialized"
     if degraded_dimensions:

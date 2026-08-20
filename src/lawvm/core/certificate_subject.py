@@ -55,7 +55,7 @@ class CertificateSubjectExpression:
             raise ValueError("CertificateSubjectExpression.expression_id must be non-empty")
 
     @classmethod
-    def from_expression_ref(cls, ref: LegalExpressionRef) -> "CertificateSubjectExpression":
+    def from_expression_ref(cls, ref: LegalExpressionRef) -> "CertificateSubjectExpression":  # pep649-forward-ref: runtime-name / icontract
         """Derive the subject expression block from a core expression ref.
 
         The expression id is derived, never authored: ``ref.derived_id()``
@@ -99,7 +99,7 @@ class CertificateSubjectV1:
         cls,
         work: LegalWorkRef,
         expression: LegalExpressionRef | None = None,
-    ) -> "CertificateSubjectV1":
+    ) -> CertificateSubjectV1:
         """Build the v1 subject from the unified work ref (and optional expression)."""
         subject_expression = (
             CertificateSubjectExpression.from_expression_ref(expression)

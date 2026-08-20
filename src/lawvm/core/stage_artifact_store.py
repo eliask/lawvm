@@ -7,6 +7,7 @@ determinism.  A loaded artifact is reusable computation, never replay
 authority or a portable permit.
 """
 
+from lawvm.substrate.canonical_json import JsonValue
 import base64
 import fcntl
 import hashlib
@@ -30,8 +31,6 @@ from typing import (
 from collections.abc import Callable, Mapping
 
 from lawvm.core.performance_manifest import PerformanceRunManifest
-from typing import Any
-
 if TYPE_CHECKING:
     from lawvm.core.stage_artifact_compare import StageArtifactComparison
 
@@ -63,7 +62,7 @@ def _require_root(name: str, value: str) -> str:
     return value
 
 
-def _canonical_json(value: Any) -> bytes:
+def _canonical_json(value: JsonValue) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -117,7 +116,7 @@ class StageArtifactIdentity:
             )
         object.__setattr__(self, "dependency_roots", tuple(sorted(normalized)))
 
-    def to_wire(self) -> Mapping[str, object]:
+    def to_wire(self) -> Mapping[str, JsonValue]:
         # This is a fresh JSON-boundary value on every call.  The dataclass
         # itself remains frozen; returning a plain mapping avoids leaking a
         # ``MappingProxyType`` into the JSON encoder.
@@ -203,7 +202,7 @@ class StageArtifact:
     def key(self) -> str:
         return self.identity.digest
 
-    def to_wire(self) -> Mapping[str, object]:
+    def to_wire(self) -> Mapping[str, JsonValue]:
         return {
             "store_schema": STORE_SCHEMA,
             "artifact_schema": self.artifact_schema,
@@ -219,7 +218,7 @@ class StageArtifact:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "StageArtifact":
+    def from_bytes(cls, raw: bytes) -> "StageArtifact":  # pep649-forward-ref: runtime-name / icontract
         """Decode and verify one stored artifact, failing closed on mismatch."""
 
         if not isinstance(raw, bytes):
@@ -232,7 +231,11 @@ class StageArtifact:
         identity_row = decoded.get("identity")
         if not isinstance(identity_row, dict):
             raise ValueError("stage artifact identity is missing")
-        dependency_rows = identity_row.get("dependency_roots", [])
+        dependency_rows = (
+            identity_row["dependency_roots"]
+            if "dependency_roots" in identity_row
+            else []
+        )
         if not isinstance(dependency_rows, list):
             raise ValueError("stage artifact dependency_roots must be a list")
         dependencies: list[tuple[str, str]] = []
@@ -320,7 +323,7 @@ class StageArtifactDeterminismError(RuntimeError):
     """Raised when one exact key produces different complete artifacts."""
 
 
-def _wire_string(row: Mapping[str, object], key: str) -> str:
+def _wire_string(row: Mapping[str, JsonValue], key: str) -> str:
     value = row.get(key)
     if not isinstance(value, str):
         raise ValueError(f"stage artifact field {key!r} must be a string")
@@ -437,7 +440,7 @@ class LocalStageArtifactStore:
     def repair_rejected(
         self,
         artifact: StageArtifact,
-        observed: "CacheExplanation",
+        observed: CacheExplanation,
     ) -> Path:
         """Repair a semantically rejected record without hiding races."""
 
@@ -489,11 +492,11 @@ class StagePayloadCodec(Protocol[PayloadT]):
 class StageArtifactComparator(Protocol):
     """Complete-envelope comparator supplied by the owning phase."""
 
-    def __call__(
+    def __call__(  # pep649-forward-ref: import cycle with stage_artifact_compare
         self,
         expected: StageArtifact,
         actual: StageArtifact,
-    ) -> "StageArtifactComparison":
+    ) -> "StageArtifactComparison":  # pep649-forward-ref: import cycle with stage_artifact_compare
         """Return every parity difference, not only the first one."""
 
 
@@ -769,7 +772,7 @@ class StageRunResult:
     identity: StageArtifactIdentity
     artifact: StageArtifact
     cache_explanation: CacheExplanation | None
-    comparison: "StageArtifactComparison | None"
+    comparison: "StageArtifactComparison | None"  # pep649-forward-ref: import cycle with stage_artifact_compare
     metrics: StageRunMetrics
     served_result: ServedResult = "reference"
 
@@ -1012,7 +1015,7 @@ class StageRuntime(Generic[PayloadT]):
         self._validate_artifact(reference)
         self._authority_check(reference, authority_revalidator)
 
-        comparison: "StageArtifactComparison | None" = None
+        comparison: "StageArtifactComparison | None" = None  # pep649-forward-ref: import cycle with stage_artifact_compare
         parity_status: ParityStatus = "not_checked"
         if cached is not None:
             comparison = self.spec.comparator(cached, reference)

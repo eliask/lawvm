@@ -10,7 +10,6 @@ does not decide a cause, target, operation, or oracle disposition.
 """
 
 from dataclasses import dataclass
-from typing import cast
 
 from rapidfuzz.distance import Indel
 
@@ -48,7 +47,7 @@ class SemanticEventAccount:
     rule_id: str = SEMANTIC_EVENT_ACCOUNT_RULE_ID
 
     @classmethod
-    def from_event(cls, event: SemanticDiffEvent) -> "SemanticEventAccount":
+    def from_event(cls, event: SemanticDiffEvent) -> "SemanticEventAccount":  # pep649-forward-ref: runtime-name / icontract
         """Measure a typed event through the shared CTSF text waist."""
 
         if type(event) is not SemanticDiffEvent:
@@ -161,7 +160,7 @@ class SemanticEventAccount:
         return {
             "rule_id": self.rule_id,
             "event_kind": self.event_kind,
-            "semantic_path": cast(list[WireValue], self.semantic_path.to_tokens()),
+            "semantic_path": self.semantic_path.to_tokens(),
             "match_basis": self.match_basis,
             "unit_kind": self.unit_kind,
             "unit_label": self.unit_label,

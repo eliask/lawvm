@@ -13,7 +13,7 @@ owner.  Until that owner is independently qualified, a result is
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, cast, Any
+from typing import ClassVar, Final, Any
 
 from lawvm.core.cnf_foundation import CNFProjection, CNFStatus
 from lawvm.core.ir import LegalOperation
@@ -218,7 +218,7 @@ def _footprint_root(domain: str, paths: TreePaths) -> str:
 def _neutral_account_root(account: NeutralTransitionAccount) -> str:
     """Re-derive the neutral account commitment without trusting its root."""
 
-    return semantic_hash(cast(JsonValue, account._root_projection()))
+    return semantic_hash(account._root_projection())
 
 
 def _cnf_transition_account_root(account: CNFTransitionAccount) -> str:

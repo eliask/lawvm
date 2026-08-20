@@ -42,7 +42,7 @@ from lawvm.core.target_scope import TargetUnitKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, PathStep
 
-_REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE: dict[int, tuple[object, "ReplayLookups"]] = {}
+_REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE: dict[int, tuple[Mapping[tuple[str, str], Sequence[Path]], "ReplayLookups"]] = {}
 
 def clear_replay_lookup_caches() -> None:
     """Release indexes derived from one amendment's live replay state.
@@ -97,7 +97,7 @@ def _identity_row_anchor_normalizer(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LiveSubsectionSlot:
     """One subsection position in the live target section.
 
@@ -123,7 +123,7 @@ class LiveSubsectionSlot:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TargetContext:
     """Typed snapshot of the live replay state for one amendment group's target.
 
@@ -189,7 +189,7 @@ class TargetContext:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ReplayLookups:
     """Immutable global indexes from the current replay state.
 
@@ -531,7 +531,7 @@ def snapshot_target_context(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PayloadElaborationContext:
     """Typed context for payload normalization — replaces raw master access.
 

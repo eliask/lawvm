@@ -16,12 +16,13 @@ invariant is enforced in ``__post_init__``, not merely documented.
 """
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import cast, override, Any
+from typing import override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
+from lawvm.substrate.canonical_json import JsonValue
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value:
@@ -29,21 +30,21 @@ def _required_string(field_name: str, value: Any) -> str:
     return value
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise TypeError(f"{field_name} must be a tuple of strings")
     if not all(isinstance(value, str) for value in values):
         raise TypeError(f"{field_name} must contain strings")
-    return cast(tuple[str, ...], values)
+    return values
 
 
-def _exact_bool(field_name: str, value: Any) -> bool:
+def _exact_bool(field_name: str, value: JsonValue) -> bool:
     if type(value) is not bool:
         raise TypeError(f"{field_name} must be a bool")
     return value

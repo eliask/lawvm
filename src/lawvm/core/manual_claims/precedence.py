@@ -15,10 +15,8 @@ When multiple competing claims target the same projection slot:
 
 Design: fail loud on missing or malformed file (AGENTS.md §1.10: no broad try/except).
 """
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
 from collections.abc import Sequence
 
 import yaml  # operator-authored config boundary
@@ -127,7 +125,7 @@ def resolve_precedence(
     Args:
         claims_with_values: Competing claim values. Tuple inputs are accepted for
             the transition API, but new callers should pass ClaimPrecedenceInput.
-        layer: "extraction" | "substrate" | "correction" | "adjudication".
+        layer: "extraction | substrate" | "correction | adjudication".
         registry: Loaded PrecedenceRegistry.
 
     Returns:
@@ -238,7 +236,7 @@ def load_precedence_registry(yaml_path: Path) -> PrecedenceRegistry:
     for i, item in enumerate(parsed):
         if not isinstance(item, dict):
             raise ValueError(f"Rule at index {i} must be a YAML dict, got {type(item).__name__!r}")
-        rule_item = cast(Mapping[object, object], item)
+        rule_item = item
         required = ("layer", "rule", "rationale")
         missing = [k for k in required if k not in rule_item]
         if missing:

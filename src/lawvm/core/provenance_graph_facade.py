@@ -24,9 +24,9 @@ API tier
 Step 1 conversion boundary.
 """
 from datetime import date
-from typing import Any, cast
 
-from lawvm.core.phase_result import Finding, FindingRole, PhaseResult
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.provenance_graph import (
     ATTESTATION_KIND_REGISTRY_V0_HASH,
     ArtifactRef,
@@ -81,11 +81,11 @@ _OPEN_INTERVAL = Interval(start=date(2000, 1, 1), end=None)
 
 
 def graph_from_phase_result(
-    pr: "PhaseResult[Any]",
+    pr: PhaseResult[JsonValue],
     *,
     phase_ref: ArtifactRef,
     source_bundle_hash: str,
-) -> "tuple[ProvenanceGraph, dict[str, ProvenanceAssertion]]":
+) -> tuple[ProvenanceGraph, dict[str, ProvenanceAssertion]]:
     """Convert a PhaseResult's finding ledger to a ProvenanceGraph.
 
     Returns (graph, assertion_index) where assertion_index maps each
@@ -136,8 +136,8 @@ def findings_from_graph(
     graph: ProvenanceGraph,
     *,
     build_id: str,
-    assertion_index: "dict[str, ProvenanceAssertion] | None" = None,
-) -> "tuple[Finding, ...]":
+    assertion_index: dict[str, ProvenanceAssertion] | None = None,
+) -> tuple[Finding, ...]:
     """Project facade-namespaced assertion nodes back to Finding rows.
 
     assertion_index: mapping from assertion_id → ProvenanceAssertion, as
@@ -180,9 +180,9 @@ def _finding_to_assertion(finding: Finding) -> ProvenanceAssertion:
     layer = _ROLE_TO_LAYER.get(finding.role, _LAYER_OBSERVATION)
     kind = _ROLE_TO_KIND.get(finding.role, _KIND_OBSERVATION)
 
-    scope: dict[str, Any] = {"stage": finding.stage}
-    target: dict[str, Any] = {"kind": finding.kind}
-    value: dict[str, Any] = {
+    scope: dict[str, JsonValue] = {"stage": finding.stage}
+    target: dict[str, JsonValue] = {"kind": finding.kind}
+    value: dict[str, JsonValue] = {
         "original_kind": finding.kind,
         "original_role": finding.role,
         "original_stage": finding.stage,
@@ -228,7 +228,7 @@ def _finding_to_assertion(finding: Finding) -> ProvenanceAssertion:
     )
 
 
-def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":
+def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":  # pep649-forward-ref: runtime-name / icontract
     """Reconstruct a Finding from the value mapping of a facade assertion."""
     value = assertion.value
     if not isinstance(value, dict):
@@ -237,7 +237,7 @@ def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":
     original_kind = value.get("original_kind")
     original_role = value.get("original_role")
     original_stage = value.get("original_stage")
-    original_detail = value.get("original_detail", {})
+    original_detail = value["original_detail"] if "original_detail" in value else {}
     original_blocking = bool(value.get("original_blocking"))
     original_source_statute = value.get("original_source_statute") or ""
 
@@ -246,7 +246,7 @@ def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":
 
     return Finding(
         kind=str(original_kind),
-        role=cast(FindingRole, str(original_role)),
+        role=str(original_role),
         stage=str(original_stage),
         detail=original_detail if isinstance(original_detail, dict) else {},
         blocking=bool(original_blocking),

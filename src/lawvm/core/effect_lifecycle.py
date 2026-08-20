@@ -7,9 +7,10 @@ They sit above replay: executable parent-statute projection still happens via
 
 import datetime as dt
 from dataclasses import dataclass, field
-from typing import Any, Literal, get_args
+from typing import Literal, get_args
 from collections.abc import Callable, Iterable, Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import LegalAddress
@@ -50,16 +51,16 @@ EffectRelationTargetResolutionKind = Literal[
     "target_instrument_only",
     "ambiguous_multiple_effects",
 ]
-EffectDetailWireConverter = Callable[[Mapping[str, Any]], object]
+EffectDetailWireConverter = Callable[[Mapping[str, JsonValue]], JsonValue]
 
 
-def _normalized_source_ref_string(subject: str, value: Any) -> str:
+def _normalized_source_ref_string(subject: str, value) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{subject} must be a string")
     return value.strip()
 
 
-def _validate_string_mapping_keys(subject: str, value: Any) -> None:
+def _validate_string_mapping_keys(subject: str, value) -> None:
     if isinstance(value, Mapping):
         for key, inner in value.items():
             if not isinstance(key, str):
@@ -70,30 +71,30 @@ def _validate_string_mapping_keys(subject: str, value: Any) -> None:
             _validate_string_mapping_keys(subject, inner)
 
 
-def _freeze_effect_detail(subject: str, detail: Mapping[str, Any]) -> Mapping[str, Any]:
+def _freeze_effect_detail(subject: str, detail: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     if not isinstance(detail, Mapping):
         raise TypeError(f"{subject} must be a mapping")
     _validate_string_mapping_keys(subject, detail)
     return freeze_mapping(detail)
 
 
-def _default_effect_detail_wire(detail: Mapping[str, Any]) -> Any:
+def _default_effect_detail_wire(detail: Mapping[str, JsonValue]) -> WireValue:
     return dict(detail)
 
 
-def _require_effect_ref(subject: str, value: Any) -> "EffectRef":
+def _require_effect_ref(subject: str, value) -> EffectRef:
     if not isinstance(value, EffectRef):
         raise TypeError(f"{subject} must contain EffectRef records")
     return value
 
 
-def _require_effect_relation(subject: str, value: Any) -> "EffectRelation":
+def _require_effect_relation(subject: str, value) -> EffectRelation:
     if not isinstance(value, EffectRelation):
         raise TypeError(f"{subject} must contain EffectRelation records")
     return value
 
 
-def _require_effect_lifecycle_event(subject: str, value: Any) -> "EffectLifecycleEvent":
+def _require_effect_lifecycle_event(subject: str, value) -> EffectLifecycleEvent:
     if not isinstance(value, EffectLifecycleEvent):
         raise TypeError(f"{subject} must contain EffectLifecycleEvent records")
     return value
@@ -163,7 +164,7 @@ class SourceInstrumentRef:
         )
 
     @classmethod
-    def from_operation_source(cls, source: OperationSource) -> "SourceInstrumentRef":
+    def from_operation_source(cls, source: OperationSource) -> "SourceInstrumentRef":  # pep649-forward-ref: runtime-name / icontract
         return cls(
             instrument_id=source.statute_id,
             title=source.title,
@@ -312,7 +313,7 @@ class EffectRelation:
     target_instrument: SourceInstrumentRef | None = None
     source_effect: EffectRef | None = None
     target_resolution: EffectRelationTargetResolution | None = None
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         relation_id = _normalized_source_ref_string(
@@ -391,7 +392,7 @@ class EffectLifecycleEvent:
     executable: bool = True
     intended_lifecycle_kind: EffectLifecycleEventKind | None = None
     intended_relation_kind: EffectRelationKind | None = None
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         lifecycle_event_id = _normalized_source_ref_string(
@@ -758,7 +759,7 @@ def legal_address_wire(address: LegalAddress | None) -> dict[str, WireValue] | N
 
     if address is None:
         return None
-    payload: dict[str, object] = {
+    payload: dict[str, JsonValue] = {
         "path": [{"kind": kind, "label": label} for kind, label in address.path],
     }
     if address.special:
@@ -857,7 +858,7 @@ def temporal_event_ref_wire(event: TemporalEvent | None) -> dict[str, WireValue]
 
     if event is None:
         return None
-    payload: dict[str, object] = {
+    payload: dict[str, JsonValue] = {
         "event_id": event.event_id,
         "kind": event.kind,
         "effective": event.effective,
@@ -927,7 +928,7 @@ def effect_graph_wire(
     }, path="effect_graph_wire")
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

@@ -38,9 +38,10 @@ emission sidecar.
 """
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Literal
 from collections.abc import Callable, Mapping, Sequence
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_kernel import BuildTaintFinding, query_retraction_taint
 from lawvm.core.frozen_values import freeze_mapping
@@ -115,7 +116,7 @@ class BuildRef:
         schema: str,
         content_hash: str,
         artifact_ref: ArtifactRef,
-    ) -> "BuildRef":
+    ) -> BuildRef:
         if build_kind not in _BUILD_KINDS:
             raise BuildConsumptionError(
                 f"BuildRef.mint: build_kind {build_kind!r} not in {sorted(_BUILD_KINDS)!r}"
@@ -194,7 +195,7 @@ class BuildRecord:
             )
 
 
-def _record_nonempty_string(field_name: str, value: Any) -> str:
+def _record_nonempty_string(field_name: str, value) -> str:
     if type(value) is not str or not value:
         raise BuildConsumptionError(
             f"BuildRecord.{field_name} must be an exact non-empty string "
@@ -228,7 +229,7 @@ def build_record_to_dict(record: BuildRecord) -> dict[str, WireValue]:
     }
 
 
-def build_record_from_dict(d: Mapping[str, Any]) -> BuildRecord:
+def build_record_from_dict(d: Mapping[str, JsonValue]) -> BuildRecord:
     if not isinstance(d, Mapping):
         raise BuildConsumptionError(
             "BuildRecord JSON must be a mapping "
@@ -291,7 +292,7 @@ def build_node_for_record(record: BuildRecord) -> GraphNode:
     )
 
 
-def _manifest_subject_ids(value: Any) -> tuple[str, ...]:
+def _manifest_subject_ids(value) -> tuple[str, ...]:
     """Validate the manifest's declared consumed-subject sequence.
 
     JSON arrays arrive as lists, while in-process callers historically use
@@ -316,7 +317,7 @@ def _manifest_subject_ids(value: Any) -> tuple[str, ...]:
     return tuple(values)
 
 
-def _manifest_allows_dependency_expansion(value: Any) -> bool:
+def _manifest_allows_dependency_expansion(value) -> bool:
     """Validate the optional dependency-expansion policy flag.
 
     The flag is a policy input, not display metadata: truthiness coercion would
@@ -359,8 +360,8 @@ class BuildConsumptionEdgePayload:
     policy_ids: tuple[str, ...] = ()
     profile_fingerprint: str = ""
     source_bundle_hash: str = ""
-    scope: Mapping[str, object] = field(default_factory=dict)
-    time_scope: Mapping[str, object] = field(default_factory=dict)
+    scope: Mapping[str, JsonValue] = field(default_factory=dict)
+    time_scope: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -457,7 +458,7 @@ def edge_payload_to_mapping(payload: BuildConsumptionEdgePayload) -> dict[str, W
     }
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value, *, path: str) -> dict[str, WireValue]:
     """Project build-consumption evidence through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)
@@ -520,8 +521,8 @@ def persist_taintable_build_artifact(
     policy_ids: Sequence[str] = (),
     profile_fingerprint: str = "",
     source_bundle_hash: str = "",
-    scope: Mapping[str, object] | None = None,
-    time_scope: Mapping[str, object] | None = None,
+    scope: Mapping[str, JsonValue] | None = None,
+    time_scope: Mapping[str, JsonValue] | None = None,
     record_sink: Callable[[BuildRecord], None] | None = None,
 ) -> BuildRef:
     """Register a persisted artifact as a taint-checkable build.
@@ -597,7 +598,7 @@ def persist_taintable_build_artifact(
 
 
 def record_build_in_store(
-    store: "GraphStore",
+    store: "GraphStore",  # pep649-forward-ref: import cycle with provenance_graph_storage
     *,
     artifact_ref: ArtifactRef,
     build_kind: BuildKind,
@@ -609,8 +610,8 @@ def record_build_in_store(
     policy_ids: Sequence[str] = (),
     profile_fingerprint: str = "",
     source_bundle_hash: str = "",
-    scope: Mapping[str, object] | None = None,
-    time_scope: Mapping[str, object] | None = None,
+    scope: Mapping[str, JsonValue] | None = None,
+    time_scope: Mapping[str, JsonValue] | None = None,
 ) -> BuildRef:
     """Persist a build node + consumption edges into a GraphStore.
 
@@ -761,7 +762,7 @@ def build_consumption_status(
             findings=(),
             detail="emitter did not instrument consumption (not clean)",
         )
-    edge_count = len(edges_by_build.get(build_id, []))
+    edge_count = len(edges_by_build[build_id] if build_id in edges_by_build else [])
     if edge_count != record.consumed_subject_count:
         return BuildTaintStatusFinding(
             build_id=build_id,
@@ -823,7 +824,7 @@ def query_retraction_taint_for_build_refs(
 def validate_build_consumption(
     graph: ProvenanceGraph,
     build_ref: BuildRef,
-    artifact_manifest: Mapping[str, Any],
+    artifact_manifest: Mapping[str, JsonValue],
     *,
     build_record: BuildRecord,
 ) -> None:
@@ -879,7 +880,8 @@ def validate_build_consumption(
             f"BuildRecord.consumed_subject_root {build_record.consumed_subject_root}"
         )
 
-    edges = _consumption_edges_by_build(graph).get(build_ref.build_id, [])
+    edges_by_build = _consumption_edges_by_build(graph)
+    edges = edges_by_build[build_ref.build_id] if build_ref.build_id in edges_by_build else []
     if len(edges) != build_record.consumed_subject_count:
         raise BuildConsumptionError(
             f"BuildRecord.consumed_subject_count={build_record.consumed_subject_count} "
@@ -897,7 +899,7 @@ def validate_build_consumption(
     for subject_id, edge in edge_subjects.items():
         if subject_id in declared:
             continue
-        role = cast(str, edge.payload["consumption_role"])
+        role = edge.payload["consumption_role"]
         if allows_expansion and role == "dependency_assertion":
             continue
         raise BuildConsumptionError(

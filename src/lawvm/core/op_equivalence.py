@@ -480,7 +480,7 @@ MASKING_RISK_FOLDS: frozenset[EncodingFold] = frozenset(EncodingFold)
 NON_MASKING_FOLDS: frozenset[EncodingFold] = frozenset(EncodingFold) - MASKING_RISK_FOLDS
 
 
-def masking_risk_folds_fired(equivalence: "TextEquivalence") -> tuple[EncodingFold, ...]:
+def masking_risk_folds_fired(equivalence: "TextEquivalence") -> tuple[EncodingFold, ...]:  # pep649-forward-ref: runtime-name / icontract
     """The masking-risk folds (:data:`MASKING_RISK_FOLDS`) that FIRED on this verdict, sorted.
 
     Empty iff the equality (if any) fired NO fold at all — i.e. the payloads were byte-identical.
@@ -491,7 +491,7 @@ def masking_risk_folds_fired(equivalence: "TextEquivalence") -> tuple[EncodingFo
     return tuple(sorted(f for f in equivalence.folds if f in MASKING_RISK_FOLDS))
 
 
-def non_masking_equivalence(equivalence: "TextEquivalence") -> bool:
+def non_masking_equivalence(equivalence: "TextEquivalence") -> bool:  # pep649-forward-ref: runtime-name / icontract
     """True iff this verdict is EQUAL and reached WITHOUT any masking-risk fold (certification-safe).
 
     The reliance-grade gate over a :func:`text_equivalence` verdict: an equality that required ANY

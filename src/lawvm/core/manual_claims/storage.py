@@ -26,7 +26,7 @@ from dataclasses import is_dataclass
 from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import TypeVar
 from collections.abc import Iterator, Sequence
 
 from lawvm.core.manual_claims.hashing import verify_claim_id
@@ -69,7 +69,7 @@ _EnumT = TypeVar("_EnumT", bound=Enum)
 # ---------------------------------------------------------------------------
 
 
-def _to_json_value(v: Any) -> JsonValue:
+def _to_json_value(v: JsonValue) -> JsonValue:
     """Convert a Python value to a JSON-serializable form."""
     if isinstance(v, (str, int, float, bool, type(None))):
         return v
@@ -182,7 +182,7 @@ def _required_field(
     return payload[field_name]
 
 
-def _required_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
+def _required_mapping(value: JsonValue, *, owner: str) -> dict[str, JsonValue]:
     if not isinstance(value, Mapping):
         raise TypeError(
             f"{owner} must be a JSON object; got {type(value).__name__}; "
@@ -193,7 +193,7 @@ def _required_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
             f"{owner} must use string keys; "
             f"rule_id={MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID}"
         )
-    return dict(cast(Mapping[str, JsonValue], value))
+    return dict(value)
 
 
 def _required_string(
@@ -242,7 +242,7 @@ def _optional_string(
 
 
 def _parse_enum(
-    value: Any,
+    value: JsonValue,
     enum_type: type[_EnumT],
     *,
     field_name: str,
@@ -261,7 +261,7 @@ def _parse_enum(
         ) from exc
 
 
-def _parse_optional_date(v: Any, *, field_name: str) -> date | None:
+def _parse_optional_date(v: JsonValue, *, field_name: str) -> date | None:
     """Parse an optional date without truthiness-based absence coercion."""
     if v is None:
         return None
@@ -279,7 +279,7 @@ def _parse_optional_date(v: Any, *, field_name: str) -> date | None:
         ) from exc
 
 
-def _parse_valid_at(v: Any) -> tuple[date, date | None]:
+def _parse_valid_at(v: JsonValue) -> tuple[date, date | None]:
     """Parse the claim validity pair with an explicit two-slot shape."""
     if isinstance(v, (str, bytes, bytearray)) or not isinstance(v, Sequence):
         raise TypeError(
@@ -305,7 +305,7 @@ def _parse_valid_at(v: Any) -> tuple[date, date | None]:
     return start, end
 
 
-def _parse_datetime(v: Any, *, field_name: str) -> datetime:
+def _parse_datetime(v: JsonValue, *, field_name: str) -> datetime:
     if not isinstance(v, str) or not v.strip():
         raise TypeError(
             f"{field_name} must be a non-empty ISO datetime string; "
@@ -320,7 +320,7 @@ def _parse_datetime(v: Any, *, field_name: str) -> datetime:
         ) from exc
 
 
-def _parse_producer(d: Any) -> Producer:
+def _parse_producer(d: JsonValue) -> Producer:
     d = _required_mapping(d, owner="ManualCompilationClaim.producer")
     return Producer(
         producer_kind=_required_string(
@@ -354,7 +354,7 @@ def _parse_producer(d: Any) -> Producer:
     )
 
 
-def _parse_source_locator(d: Any) -> SourceLocator:
+def _parse_source_locator(d: JsonValue) -> SourceLocator:
     d = _required_mapping(d, owner="ManualCompilationClaim.cited_source_locator")
     return SourceLocator(
         artifact_kind=_required_string(
@@ -380,7 +380,7 @@ def _parse_source_locator(d: Any) -> SourceLocator:
     )
 
 
-def _parse_claim_scope(d: Any) -> ClaimScope:
+def _parse_claim_scope(d: JsonValue) -> ClaimScope:
     d = _required_mapping(d, owner="ManualCompilationClaim.claim_scope")
     return ClaimScope(
         statute_id=_required_string(
@@ -402,12 +402,12 @@ def _parse_claim_scope(d: Any) -> ClaimScope:
     )
 
 
-def _parse_tuple_pairs(v: Any) -> tuple[tuple[str, JsonValue], ...]:
+def _parse_tuple_pairs(v: JsonValue) -> tuple[tuple[str, JsonValue], ...]:
     """Parse [[k,v], ...] or [[k,v]] list into tuple of (k,v) pairs."""
     return tuple(_parse_pair_sequence(v))
 
 
-def _parse_str_pairs(v: Any) -> tuple[tuple[str, str], ...]:
+def _parse_str_pairs(v: JsonValue) -> tuple[tuple[str, str], ...]:
     """Parse [[k,v], ...] into string-valued tuple pairs."""
     pairs = _parse_pair_sequence(v)
     out: list[tuple[str, str]] = []
@@ -421,7 +421,7 @@ def _parse_str_pairs(v: Any) -> tuple[tuple[str, str], ...]:
     return tuple(out)
 
 
-def _parse_pair_sequence(v: Any) -> list[tuple[str, JsonValue]]:
+def _parse_pair_sequence(v: JsonValue) -> list[tuple[str, JsonValue]]:
     if not isinstance(v, Sequence) or isinstance(v, (str, bytes, bytearray)):
         raise TypeError(
             "tuple-pair field must be a sequence; "
@@ -449,7 +449,7 @@ def _parse_pair_sequence(v: Any) -> list[tuple[str, JsonValue]]:
     return out
 
 
-def _parse_int_pair(v: Any, *, field_name: str) -> tuple[int, int]:
+def _parse_int_pair(v: JsonValue, *, field_name: str) -> tuple[int, int]:
     if not isinstance(v, Sequence) or isinstance(v, (str, bytes, bytearray)):
         raise TypeError(
             f"{field_name} must be a two-item integer sequence; "
@@ -502,7 +502,7 @@ def _parse_optional_string_tuple(d: dict, field_name: str) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _dict_to_claim(d: Any) -> ManualCompilationClaim:
+def _dict_to_claim(d: JsonValue) -> ManualCompilationClaim:
     d = _required_mapping(d, owner="ManualCompilationClaim payload")
     valid_at = _parse_valid_at(
         _required_field(d, "valid_at", owner="ManualCompilationClaim payload")
@@ -602,7 +602,7 @@ def _dict_to_claim(d: Any) -> ManualCompilationClaim:
     )
 
 
-def _dict_to_state(d: Any) -> ClaimState:
+def _dict_to_state(d: JsonValue) -> ClaimState:
     d = _required_mapping(d, owner="ClaimState payload")
     return ClaimState(
         claim_id=_required_string(d, "claim_id", owner="ClaimState payload"),
@@ -633,7 +633,7 @@ def _dict_to_state(d: Any) -> ClaimState:
     )
 
 
-def _dict_to_event(d: Any) -> ClaimStateEvent:
+def _dict_to_event(d: JsonValue) -> ClaimStateEvent:
     d = _required_mapping(d, owner="ClaimStateEvent payload")
     return ClaimStateEvent(
         claim_id=_required_string(d, "claim_id", owner="ClaimStateEvent payload"),
@@ -723,7 +723,7 @@ class ManualClaimStorageCodec:
         ).encode("utf-8")
 
     @staticmethod
-    def _codec_value(value: Any) -> JsonValue:
+    def _codec_value(value: JsonValue) -> JsonValue:
         """Encode frozen tuple shape without changing legacy JSON readers."""
 
         if isinstance(value, (str, int, float, bool, type(None))):
@@ -826,12 +826,12 @@ class ManualClaimStorageCodec:
         )
 
     @staticmethod
-    def _restore_codec_value(value: Any) -> JsonValue:
+    def _restore_codec_value(value: JsonValue) -> JsonValue:
         if isinstance(value, list):
             return [ManualClaimStorageCodec._restore_codec_value(item) for item in value]
         if isinstance(value, Mapping):
             if set(value) == {"__lawvm_tuple__"}:
-                tuple_mapping = cast(Mapping[str, JsonValue], value)
+                tuple_mapping = value
                 items = tuple_mapping["__lawvm_tuple__"]
                 if not isinstance(items, list):
                     raise TypeError(
@@ -849,7 +849,7 @@ class ManualClaimStorageCodec:
         return value
 
     @classmethod
-    def _record_payload(cls, record: Any) -> dict[str, JsonValue]:
+    def _record_payload(cls, record: JsonValue) -> dict[str, JsonValue]:
         if not is_dataclass(record) or isinstance(record, type):
             raise TypeError(
                 "manual-claims codec records must be dataclasses; "
@@ -861,7 +861,7 @@ class ManualClaimStorageCodec:
                 "manual-claims codec record payload must be an object; "
                 f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
             )
-        return cast(dict[str, JsonValue], payload)
+        return payload
 
     @classmethod
     def _envelope(cls, kind: str, payload: Mapping[str, JsonValue]) -> bytes:

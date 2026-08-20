@@ -10,12 +10,13 @@ API tier
 Stable reporting contract. Keep additive where possible.
 """
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypedDict, cast
+from typing import Literal, TypedDict
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
+from lawvm.substrate.canonical_json import JsonValue
 
 VerifySeverity = Literal["error", "warning", "info"]
 VERIFY_SEVERITIES = frozenset({"error", "warning", "info"})
@@ -127,7 +128,7 @@ class CurrentTextVerificationMatrix:
     same_territorial_extent: CurrentTextGateStatus
     no_later_reinsertion_revival_or_replacement_found: CurrentTextGateStatus
     target_phrase_in_operative_text_not_commentary: CurrentTextGateStatus
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -248,7 +249,7 @@ class CurrentTextVerificationMatrix:
 
 
 def current_text_verification_matrix_from_mapping(
-    matrix: Mapping[str, Any],
+    matrix: Mapping[str, JsonValue],
 ) -> CurrentTextVerificationMatrix:
     """Build a typed current-text verification matrix from report rows."""
 
@@ -291,7 +292,7 @@ class VerifyIssue:
     stage: str = ""
     severity: VerifySeverity = "error"
     context: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _require_field(self.code, "VerifyIssue.code")
@@ -328,7 +329,7 @@ class DivergenceRecord:
     score: float | None = None
     touched: bool | None = None
     source_signal: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _require_field(self.address, "DivergenceRecord.address")
@@ -360,7 +361,7 @@ class DivergenceRecord:
 class FilteredDivergenceRecord:
     """A divergence intentionally removed from the primary mismatch lane."""
 
-    divergence: Any
+    divergence: JsonValue
     rule_id: str
     reason: str
 
@@ -373,7 +374,7 @@ class FilteredDivergenceRecord:
 class DivergencePartition:
     """Primary divergences plus filtered divergences with explicit rule IDs."""
 
-    primary: tuple[Any, ...]
+    primary: tuple[JsonValue, ...]
     filtered: tuple[FilteredDivergenceRecord, ...]
 
     def __post_init__(self) -> None:
@@ -393,7 +394,7 @@ class CoverageAttribution:
     touched_op_count: int = 0
     touched_divergence_count: int = 0
     untouched_divergence_count: int = 0
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         count_fields = (
@@ -444,7 +445,7 @@ class VerifySummary:
     issues: tuple[VerifyIssue, ...] = ()
     divergences: tuple[DivergenceRecord, ...] = ()
     coverage: CoverageAttribution | None = None
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _require_field(self.jurisdiction, "VerifySummary.jurisdiction")
@@ -510,7 +511,7 @@ class VerifySummary:
         }
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")
@@ -524,7 +525,7 @@ def _require_field(value: str, name: str) -> None:
         raise ValueError(f"{name} must be non-empty")
 
 
-def _current_text_gate_status(field_name: str, value: Any) -> CurrentTextGateStatus:
+def _current_text_gate_status(field_name: str, value: JsonValue) -> CurrentTextGateStatus:
     if not isinstance(value, str):
         raise TypeError(f"CurrentTextVerificationMatrix.{field_name} must be a string")
     text = value.strip()
@@ -535,4 +536,4 @@ def _current_text_gate_status(field_name: str, value: Any) -> CurrentTextGateSta
             f"CurrentTextVerificationMatrix.{field_name} must be one of "
             f"{sorted(CURRENT_TEXT_GATE_STATUSES)}"
         )
-    return cast(CurrentTextGateStatus, text)
+    return text

@@ -98,11 +98,12 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from collections.abc import Iterable, Mapping
-from typing import Any, NamedTuple, cast, override
+from typing import Callable, NamedTuple, TypedDict, override
+from types import ModuleType
 
 # Private CPython regex AST modules (LawVM floor is Python >= 3.14).
-_sre: Any = importlib.import_module("re._parser")
-_sre_constants: Any = importlib.import_module("re._constants")
+_sre: ModuleType = importlib.import_module("re._parser")
+_sre_constants: ModuleType = importlib.import_module("re._constants")
 
 _MISSING_OPCODE = object()
 try:
@@ -132,25 +133,25 @@ class _PrefilterOkResult(NamedTuple):
 class _FirstCharsResult(NamedTuple):
     nullable: bool
     charset: set[int] | None
-    testers: set[Any]
+    testers: set[re.Pattern[str]]
 
 
-def _subpattern_data(value: Any) -> Iterable[tuple[Any, Any]]:
+def _subpattern_data(value: list[tuple[int, object]] | object) -> Iterable[tuple[int, object]]:
     """Return parser tokens from a ``SubPattern`` or its list-shaped child.
 
     The parser adapter is the sole owner of this private CPython representation
     boundary; callers operate on the typed token iterable it exposes.
     """
     if isinstance(value, list):
-        return cast(Iterable[tuple[Any, Any]], value)
-    return cast(Iterable[tuple[Any, Any]], value.data)
+        return value
+    return value.data
 
 # ---------------------------------------------------------------------------
 # Prefilter plan nodes — AND / OR / Lit predicate tree.
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _True:
     """Plan node meaning "no required literal" — always passes."""
 
@@ -158,7 +159,7 @@ class _True:
 TRUE: _True = _True()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Lit:
     """Plan node: the given literal substring must be present in the text."""
 
@@ -180,18 +181,30 @@ class _FlatLiteralCheck:
     ignore_case: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class And:
     """Plan node: all children must pass."""
 
-    parts: tuple[Any, ...]
+    parts: tuple["_PlanNode", ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Or:
     """Plan node: at least one child must pass."""
 
-    parts: tuple[Any, ...]
+    parts: tuple["_PlanNode", ...]
+
+
+type _PlanNode = _True | Lit | And | Or
+type _RegexRepl = str | Callable[[re.Match[str]], str]
+type _FindallResult = str | tuple[str, ...]
+
+
+class _RepeatSig(TypedDict):
+    lo: int
+    hi: int
+    first: set[int] | None
+    testers: set[re.Pattern[str]]
 
 
 # Mask for flags that affect literal matching (only IGNORECASE changes substring
@@ -199,7 +212,7 @@ class Or:
 _FLAG_MASK: int = re.IGNORECASE | re.ASCII | re.LOCALE
 
 
-def _is_true(x: Any) -> bool:
+def _is_true(x: _PlanNode) -> bool:
     return x is TRUE or isinstance(x, _True)
 
 
@@ -217,9 +230,9 @@ def _lit_implies(a: Lit, b: Lit) -> bool:
     )
 
 
-def _dedupe(parts: Iterable[Any]) -> list[Any]:
-    out: list[Any] = []
-    seen: set[Any] = set()
+def _dedupe(parts: Iterable[_PlanNode]) -> list[_PlanNode]:
+    out: list[_PlanNode] = []
+    seen: set[_PlanNode] = set()
     for p in parts:
         if p in seen:
             continue
@@ -228,12 +241,12 @@ def _dedupe(parts: Iterable[Any]) -> list[Any]:
     return out
 
 
-def _simplify(node: Any, *, max_or: int = 12) -> Any:
+def _simplify(node: _PlanNode, *, max_or: int = 12) -> _PlanNode:
     """Simplify a prefilter plan node."""
     if _is_true(node) or isinstance(node, Lit):
         return node
     if isinstance(node, And):
-        parts: list[Any] = []
+        parts: list[_PlanNode] = []
         for p in node.parts:
             sp = _simplify(p, max_or=max_or)
             if _is_true(sp):
@@ -283,7 +296,7 @@ def _simplify(node: Any, *, max_or: int = 12) -> Any:
     raise TypeError(f"unexpected prefilter node: {node!r}")
 
 
-def _count_literals(node: Any) -> int:
+def _count_literals(node: _PlanNode) -> int:
     if _is_true(node):
         return 0
     if isinstance(node, Lit):
@@ -330,7 +343,7 @@ def build_regex_prefilter(
     if _POSSESSIVE_REPEAT is not None:
         repeat_ops.add(_POSSESSIVE_REPEAT)
 
-    def make_lit(chars: list[int], cur_flags: int) -> Any:
+    def make_lit(chars: list[int], cur_flags: int) -> _PlanNode:
         if len(chars) < min_literal_len:
             return TRUE
         text = "".join(chr(c) for c in chars)
@@ -340,8 +353,8 @@ def build_regex_prefilter(
         lit_flags &= ~re.LOCALE  # LOCALE is bytes-only; strip for str patterns
         return Lit(text, int(lit_flags))
 
-    def _build_seq(sub: Any, cur_flags: int) -> Any:
-        parts: list[Any] = []
+    def _build_seq(sub: object, cur_flags: int) -> _PlanNode:
+        parts: list[_PlanNode] = []
         run: list[int] = []
         run_flags: int | None = None
 
@@ -364,7 +377,7 @@ def build_regex_prefilter(
         flush()
         return _simplify(And(tuple(parts)), max_or=max_or)
 
-    def _build_token(op: Any, arg: Any, cur_flags: int) -> Any:
+    def _build_token(op: int, arg: object, cur_flags: int) -> _PlanNode:
         if op == _sre.LITERAL:
             return make_lit([arg], cur_flags)
         if op == _sre.SUBPATTERN:
@@ -397,7 +410,7 @@ def build_regex_prefilter(
         return None
     if _count_literals(plan) > max_literals:
         return None
-    return cast(And | Or | Lit, plan)
+    return plan
 
 
 # ---------------------------------------------------------------------------
@@ -413,7 +426,7 @@ def _get_ic_pattern(text: str, flags: int) -> re.Pattern[str]:
 
 
 def _flat_literal_clauses(
-    plan: Any,
+    plan: _PlanNode,
 ) -> tuple[tuple[Lit, ...], ...] | None:
     """Return a flat conjunction of literal clauses when the plan permits it.
 
@@ -432,17 +445,17 @@ def _flat_literal_clauses(
         if isinstance(part, Lit):
             clauses.append((part,))
         elif isinstance(part, Or) and all(isinstance(child, Lit) for child in part.parts):
-            clauses.append(cast(tuple[Lit, ...], part.parts))
+            clauses.append(part.parts)
         else:
             return None
     return tuple(clauses) if clauses else None
 
 
-def _flat_literal_alternatives(plan: Any) -> tuple[Lit, ...] | None:
+def _flat_literal_alternatives(plan: _PlanNode) -> tuple[Lit, ...] | None:
     """Return a flat literal disjunction when the plan is an ``OR`` of literals."""
     if not isinstance(plan, Or) or not all(isinstance(child, Lit) for child in plan.parts):
         return None
-    return cast(tuple[Lit, ...], plan.parts)
+    return plan.parts
 
 
 def _flat_literal_check(lit: Lit) -> _FlatLiteralCheck:
@@ -493,9 +506,9 @@ class PrefilteredPattern:
 
     def __init__(
         self,
-        rx: "re.Pattern[str]",
-        plan: Any,
-        stats: "RegexPrefilterStats | None" = None,
+        rx: re.Pattern[str],
+        plan: _PlanNode,
+        stats: RegexPrefilterStats | None = None,
     ) -> None:
         self._rx = rx
         self._plan = plan
@@ -548,7 +561,7 @@ class PrefilteredPattern:
             return _get_ic_pattern(lit.text, lit.flags).search(text, pos, endpos) is not None
         return text.find(lit.text, pos, endpos) != -1
 
-    def _plan_passes(self, plan: Any, text: str, pos: int, endpos: int) -> bool:
+    def _plan_passes(self, plan: _PlanNode, text: str, pos: int, endpos: int) -> bool:
         """Evaluate the plan against text[pos:endpos]."""
         if _is_true(plan):
             return True
@@ -613,7 +626,7 @@ class PrefilteredPattern:
         string: str,
         pos: int = 0,
         endpos: int | None = None,
-    ) -> "re.Match[str] | None":
+    ) -> re.Match[str] | None:
         ok, pos, ep = self._prefilter_ok(string, pos, endpos)
         if not ok:
             return None
@@ -624,7 +637,7 @@ class PrefilteredPattern:
         string: str,
         pos: int = 0,
         endpos: int | None = None,
-    ) -> "re.Match[str] | None":
+    ) -> re.Match[str] | None:
         ok, pos, ep = self._prefilter_ok(string, pos, endpos)
         if not ok:
             return None
@@ -635,7 +648,7 @@ class PrefilteredPattern:
         string: str,
         pos: int = 0,
         endpos: int | None = None,
-    ) -> "re.Match[str] | None":
+    ) -> re.Match[str] | None:
         ok, pos, ep = self._prefilter_ok(string, pos, endpos)
         if not ok:
             return None
@@ -646,7 +659,7 @@ class PrefilteredPattern:
         string: str,
         pos: int = 0,
         endpos: int | None = None,
-    ) -> "Iterable[re.Match[str]]":
+    ) -> Iterable[re.Match[str]]:
         ok, pos, ep = self._prefilter_ok(string, pos, endpos)
         if not ok:
             return iter([])
@@ -657,16 +670,16 @@ class PrefilteredPattern:
         string: str,
         pos: int = 0,
         endpos: int | None = None,
-    ) -> list[Any]:
+    ) -> list[_FindallResult]:
         ok, pos, ep = self._prefilter_ok(string, pos, endpos)
         if not ok:
             return []
         return self._rx.findall(string, pos, ep)
 
-    def sub(self, repl: Any, string: str, count: int = 0) -> str:
+    def sub(self, repl: _RegexRepl, string: str, count: int = 0) -> str:
         return self._rx.sub(repl, string, count)
 
-    def subn(self, repl: Any, string: str, count: int = 0) -> tuple[str, int]:
+    def subn(self, repl: _RegexRepl, string: str, count: int = 0) -> tuple[str, int]:
         return self._rx.subn(repl, string, count)
 
     def split(self, string: str, maxsplit: int = 0) -> list[str]:
@@ -731,7 +744,7 @@ def compile_classifier_regex(
     classifier_id: str,
     enable_prefilter: bool = True,
     required_literals: tuple[str, ...] = (),
-) -> "re.Pattern[str] | PrefilteredPattern":
+) -> re.Pattern[str] | PrefilteredPattern:
     """Compile a classifier regex with safety lint and an optional prefilter.
 
     Steps:
@@ -793,11 +806,11 @@ def compile_classifier_regex(
         return rx
     plan = build_regex_prefilter(pattern, flags)
     if explicit_parts:
-        explicit_plan: Any = _simplify(And(tuple(explicit_parts)))
+        explicit_plan: _PlanNode = _simplify(And(tuple(explicit_parts)))
         if plan is None:
-            plan = cast(And | Or | Lit, explicit_plan)
+            plan = explicit_plan
         else:
-            plan = cast(And | Or | Lit, _simplify(And((plan, explicit_plan))))
+            plan = _simplify(And((plan, explicit_plan)))
     if plan is None:
         return rx
     stats = _PREFILTER_TELEMETRY.setdefault(classifier_id, RegexPrefilterStats())
@@ -1037,7 +1050,7 @@ def _case_expand(chars: set[int], flags: int) -> set[int]:
     return out
 
 
-def _resolve_category(const: Any, flags: int) -> tuple[set[int] | None, "re.Pattern[str] | None"]:
+def _resolve_category(const: int, flags: int) -> tuple[set[int] | None, re.Pattern[str] | None]:
     """Resolve a CATEGORY constant to (ascii_charset, unicode_membership_tester).
 
     The ASCII charset is the slice of the category within ASCII.  Without
@@ -1091,7 +1104,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
     if _POSSESSIVE_REPEAT is not None:
         ALL_REPEATS.add(_POSSESSIVE_REPEAT)
 
-    def _walk(sub: Any) -> Iterable[tuple[Any, Any]]:
+    def _walk(sub: object) -> Iterable[tuple[int, object]]:
         for op, arg in _subpattern_data(sub):
             yield op, arg
             if op == SUBPATTERN:
@@ -1110,7 +1123,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                 if arg[2] is not None:
                     yield from _walk(arg[2])
 
-    def _nullable(sub: Any) -> bool:
+    def _nullable(sub: object) -> bool:
         for op, arg in _subpattern_data(sub):
             if op == AT:
                 continue
@@ -1137,10 +1150,10 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                 return False
         return True
 
-    def _has_backtracking_repeat(sub: Any) -> bool:
+    def _has_backtracking_repeat(sub: object) -> bool:
         # Do NOT descend into ATOMIC_GROUP: an atomic group discards its inner
         # backtracking points, so (?>a+)+ is not a nested-backtracking risk.
-        def _walk_no_atomic(s: Any) -> Iterable[tuple[Any, Any]]:
+        def _walk_no_atomic(s: object) -> Iterable[tuple[int, object]]:
             for op, arg in _subpattern_data(s):
                 if op == _ATOMIC_GROUP:
                     continue
@@ -1161,10 +1174,10 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
 
         return any(op in BACKTRACKING_REPEATS for op, _ in _walk_no_atomic(sub))
 
-    def _first_chars(sub: Any, cur_flags: int) -> _FirstCharsResult:
+    def _first_chars(sub: object, cur_flags: int) -> _FirstCharsResult:
         """Return (nullable, charset_or_None, testers) — see adjacent_repeat_risks."""
         out: set[int] = set()
-        testers: set[Any] = set()
+        testers: set[re.Pattern[str]] = set()
         for op, arg in _subpattern_data(sub):
             if op == AT or op in (ASSERT, ASSERT_NOT):
                 continue
@@ -1185,7 +1198,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
             if op == IN:
                 chars: set[int] = set()
                 known = True
-                in_testers: set[Any] = set()
+                in_testers: set[re.Pattern[str]] = set()
                 for iop, iarg in arg:
                     if iop == LITERAL:
                         chars.update(_case_expand({iarg}, cur_flags))
@@ -1213,7 +1226,7 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
                 nullable_any = False
                 chars2: set[int] = set()
                 known2 = True
-                br_testers: set[Any] = set()
+                br_testers: set[re.Pattern[str]] = set()
                 for branch in arg[1]:
                     bn, bs, bt = _first_chars(branch, cur_flags)
                     nullable_any = nullable_any or bn
@@ -1243,9 +1256,9 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
 
     def _branch_overlap(
         seen: set[int],
-        seen_testers: set[Any],
+        seen_testers: set[re.Pattern[str]],
         s: set[int],
-        s_testers: set[Any],
+        s_testers: set[re.Pattern[str]],
     ) -> bool:
         if seen & s:
             return True
@@ -1255,11 +1268,11 @@ def regex_risks(pattern: str, flags: int = 0) -> list[str]:
             return True
         return False
 
-    def ambiguous_branch_inside_repeat(sub: Any, cur_flags: int) -> bool:
+    def ambiguous_branch_inside_repeat(sub: object, cur_flags: int) -> bool:
         for op, arg in _walk(sub):
             if op == BRANCH:
                 seen: set[int] = set()
-                seen_testers: set[Any] = set()
+                seen_testers: set[re.Pattern[str]] = set()
                 for branch in arg[1]:
                     _n, s, t = _first_chars(branch, cur_flags)
                     if _n or s is None or _branch_overlap(seen, seen_testers, s, t):
@@ -1318,7 +1331,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
     if _POSSESSIVE_REPEAT is not None:
         ALL_REPEAT.add(_POSSESSIVE_REPEAT)
 
-    def _first_chars(sub: Any, cur_flags: int) -> _FirstCharsResult:
+    def _first_chars(sub: object, cur_flags: int) -> _FirstCharsResult:
         """Return (nullable, charset_or_None, testers).
 
         ``testers`` is a set of Unicode membership testers for any categories in
@@ -1326,7 +1339,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
         whether a specific non-ASCII char belongs (\\w matches ``ä``, \\d does not).
         """
         out: set[int] = set()
-        testers: set[Any] = set()
+        testers: set[re.Pattern[str]] = set()
         for op, arg in _subpattern_data(sub):
             if op in (_sre.AT, _sre.ASSERT, _sre.ASSERT_NOT):
                 continue
@@ -1349,7 +1362,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
             if op == _sre.IN:
                 chars: set[int] = set()
                 known = True
-                in_testers: set[Any] = set()
+                in_testers: set[re.Pattern[str]] = set()
                 for iop, iarg in arg:
                     if iop == _sre.NEGATE:
                         return _FirstCharsResult(False, None, set())
@@ -1378,7 +1391,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
             elif op == _sre.BRANCH:
                 nullable_any = False
                 chars3: set[int] = set()
-                br_testers: set[Any] = set()
+                br_testers: set[re.Pattern[str]] = set()
                 for branch in arg[1]:
                     b_nullable, b_chars, b_testers = _first_chars(branch, cur_flags)
                     nullable_any = nullable_any or b_nullable
@@ -1403,7 +1416,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 return _FirstCharsResult(False, out, testers)
         return _FirstCharsResult(True, out, testers)
 
-    def _flatten_concat(sub: Any, cur_flags: int) -> list[tuple[Any, Any, int]]:
+    def _flatten_concat(sub: object, cur_flags: int) -> list[tuple[int, object, int]]:
         """Flatten bare subpatterns into a token list, carrying effective flags.
 
         Carrying per-token flags is what lets ``(?i:a+)A+`` resolve each repeat
@@ -1418,10 +1431,10 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
                 flat.append((op, arg, cur_flags))
         return flat
 
-    def _is_zero_width(tok: tuple[Any, Any, int]) -> bool:
+    def _is_zero_width(tok: tuple[int, object, int]) -> bool:
         return tok[0] in (_sre.AT, _sre.ASSERT, _sre.ASSERT_NOT)
 
-    def _nullable_token(tok: tuple[Any, Any, int]) -> bool:
+    def _nullable_token(tok: tuple[int, object, int]) -> bool:
         """Conservatively, only ``lo == 0`` repeats can match empty.
 
         Returning False for anything else stops the look-ahead at the first
@@ -1430,7 +1443,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
         op, arg, _flags = tok
         return op in ALL_REPEAT and arg[0] == 0
 
-    def _repeat_sig(tok: tuple[Any, Any, int]) -> dict[str, Any] | None:
+    def _repeat_sig(tok: tuple[int, object, int]) -> _RepeatSig | None:
         op, arg, tflags = tok
         if op not in BACKTRACKING_REPEAT:
             return None
@@ -1440,7 +1453,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
         _nullable, chars, testers = _first_chars(body, tflags)
         return {"lo": lo, "hi": hi, "first": chars, "testers": testers}
 
-    def _overlaps(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    def _overlaps(a: _RepeatSig, b: _RepeatSig) -> bool:
         ca, cb = a["first"], b["first"]
         if ca is None or cb is None:
             return True
@@ -1458,7 +1471,7 @@ def adjacent_repeat_risks(pattern: str, flags: int = 0) -> list[str]:
     tree = _sre.parse(pattern, flags)
     risks: list[str] = []
 
-    def _scan(sub: Any, cur_flags: int, where: str = "$") -> None:
+    def _scan(sub: object, cur_flags: int, where: str = "$") -> None:
         flat = [tok for tok in _flatten_concat(sub, cur_flags) if not _is_zero_width(tok)]
         n = len(flat)
         for i in range(n):

@@ -18,8 +18,9 @@ mutation remains forbidden.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, TypeVar, Any
+from typing import TYPE_CHECKING, TypeVar
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (
     IRNode,
@@ -35,8 +36,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, is_text_patc
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
-if TYPE_CHECKING:
-    from lawvm.core.timeline_plan import TimelineCompilationPlan
+from lawvm.core.timeline_plan import TimelineCompilationPlan
 
 class TimelineInputPopulationKind(StrEnum):
     """Which input-account population an occurrence belongs to."""
@@ -49,7 +49,7 @@ class TimelineInputPopulationKind(StrEnum):
 _T = TypeVar("_T")
 
 
-def _require_account_root(value: Any) -> str:
+def _require_account_root(value: JsonValue) -> str:
     if type(value) is not str or not value.startswith("sha256:"):
         raise TypeError("input_account_root must be an exact sha256: root")
     digest = value.removeprefix("sha256:")
@@ -180,7 +180,7 @@ class TimelineBindingSeedInput:
     authorize mutation.
     """
 
-    prewrite_plan: "TimelineCompilationPlan"
+    prewrite_plan: TimelineCompilationPlan
     input_account_root: str
     accepted_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
     withheld_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
@@ -667,7 +667,7 @@ class TimelineTargetBindingAccount:
 def bind_timeline_named_source_target(
     named_source_target: LegalAddress,
     *,
-    owned_addresses: Mapping[LegalAddress, object],
+    owned_addresses: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
     normalize: Callable[[LegalAddress], LegalAddress] | None = None,
     schedule_root_alias: LegalAddress | None = None,
 ) -> TimelineNamedTargetBinding:
@@ -722,7 +722,7 @@ def bind_timeline_named_source_target(
 def bind_timeline_binding_work_account(
     work_account: TimelineBindingWorkAccount,
     *,
-    owned_addresses: Mapping[LegalAddress, object],
+    owned_addresses: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
     normalize: Callable[[LegalAddress], LegalAddress] | None = None,
     schedule_root_alias_for: Callable[[LegalAddress], LegalAddress | None] | None = None,
 ) -> TimelineTargetBindingAccount:
@@ -899,7 +899,7 @@ class TimelineBoundVersionSeedAccount:
 
 
 def _timeline_versions_at(
-    versions_by_address: Mapping[LegalAddress, object],
+    versions_by_address: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
     address: LegalAddress,
 ) -> tuple[ProvisionVersion, ...]:
     if address not in versions_by_address:
@@ -921,7 +921,7 @@ def _timeline_versions_at(
 def seed_timeline_target_binding_account(
     binding_account: TimelineTargetBindingAccount,
     *,
-    versions_by_address: Mapping[LegalAddress, object],
+    versions_by_address: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
 ) -> TimelineBoundVersionSeedAccount:
     """Seed the current ProvisionVersion at each accepted bound address."""
 
@@ -1472,7 +1472,7 @@ class TimelineSnapshotOwnership(StrEnum):
 
 def name_timeline_snapshot_ownership(
     *,
-    content: Any,
+    content: IRNode | None,
     completeness_kind: str = "",
     tail_policy: str = "",
     named_ownership: str = "unresolved",
@@ -1689,7 +1689,7 @@ class TimelineVersionIndexAccount:
 def assemble_timeline_version_index(
     execution_account: TimelineVersionExecutionAccount,
     *,
-    versions_by_address: Mapping[LegalAddress, object],
+    versions_by_address: Mapping[LegalAddress, ProvisionVersion | IRNode | None],
 ) -> TimelineVersionIndexAccount:
     """Index each executed bound version against the completed address map."""
 
@@ -1742,7 +1742,7 @@ def assemble_timeline_version_index(
 def timeline_snapshot_ownership_key(
     address: LegalAddress,
     version: ProvisionVersion,
-) -> tuple[object, ...]:
+) -> tuple[str | int, ...]:
     """Stable selected-version key for snapshot-ownership lookup."""
 
     if type(address) is not LegalAddress:
@@ -1772,7 +1772,7 @@ def selected_timeline_snapshot_ownership(
     ``lawvm_*`` attrs.
     """
 
-    facts: dict[tuple[object, ...], TimelineSnapshotOwnership] = {}
+    facts: dict[tuple[str | int, ...], TimelineSnapshotOwnership] = {}
     if version_index_account is not None:
         if type(version_index_account) is not TimelineVersionIndexAccount:
             raise TypeError(

@@ -52,7 +52,7 @@ materialized state or findings changing.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Protocol, TypeVar, cast, Any
+from typing import Generic, Literal, Protocol, TypeVar
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -357,9 +357,19 @@ STRUCTURAL_ACTION_TO_OCCUPANCY_ACTION: dict[str, OccupancyAction] = {
 # the frontend has no occupancy model at all) — the gate is then a no-op,
 # matching FI's per-op skip conditions (``action_value is None`` / not a
 # whole-section target). The default kernel resolver models no occupancy at all.
-OccupancyResolver = Callable[
-    [LegalOperation, object, object], OccupancyClass | None
+State = TypeVar("State")
+
+OccupancyResolver = Callable[[LegalOperation, State, State], OccupancyClass | None
 ]
+
+
+def _operation_state_carrier(state: State) -> OperationStateCarrier:
+    if isinstance(state, (IRNode, IRStatute, CharSpanState)):
+        return state
+    raise TypeError(
+        "apply seam state must be IRNode, IRStatute, or CharSpanState; "
+        f"got {type(state).__name__}"
+    )
 
 
 def no_op_occupancy(
@@ -437,7 +447,7 @@ class OpAcceptance:
     admitted: bool
     acceptance_mode: str = ""
     provenance_kind: str = ""
-    detail: Mapping[str, object] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
 
 # A provenance resolver answers: under THIS profile's acceptance mode, is the op's
@@ -466,7 +476,6 @@ def no_op_provenance(_op: LegalOperation) -> OpAcceptance | None:
 # (NO/SE/EE/EU/UK/FI) it is the frozen ``IRNode`` body; a future US lane would
 # bind a section-text blob. The kernel never inspects ``State`` internals — it
 # only hands it to the materializer and the metric.
-State = TypeVar("State")
 
 
 class RegionMetricInput(Protocol):
@@ -770,7 +779,7 @@ class MaterializeResult(Generic[State]):
     """
 
     new_state: State
-    findings: tuple[object, ...] = ()
+    findings: tuple[Finding, ...] = ()
     applied: bool = True
     failure: ApplyFailure | None = None
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
@@ -817,7 +826,7 @@ class ApplyFailure:
     op: LegalOperation
     reason_code: str
     message: str
-    state: object
+    state: State
 
     def __post_init__(self) -> None:
         if not isinstance(self.op, LegalOperation):
@@ -1536,7 +1545,7 @@ class AppliedOp(Generic[State]):
 
     new_state: State
     write_receipt: WriteReceipt | None
-    findings: tuple[object, ...]
+    findings: tuple[Finding, ...]
     coverage_delta: CoverageDelta
     applied: bool
     invariant_account: ApplyInvariantAccount
@@ -1843,7 +1852,7 @@ def _blocked_before_replay(
     profile: ApplyProfile[State],
     source_statute: str,
     closure: OperationClosureResult,
-    extra_findings: tuple[object, ...] = (),
+    extra_findings: tuple[Finding, ...] = (),
     state_head_cache: StateHeadCache | None = None,
     state_head_memo: StateHeadMemo | None = None,
 ) -> AppliedOp[State]:
@@ -1863,8 +1872,8 @@ def _blocked_before_replay(
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=identity,
-        before_state=cast(OperationStateCarrier, base_state),
-        after_state=cast(OperationStateCarrier, base_state),
+        before_state=_operation_state_carrier(base_state),
+        after_state=_operation_state_carrier(base_state),
         candidate_write=False,
         landed_write=False,
         materializer_claimed_applied=False,
@@ -1937,7 +1946,7 @@ def _blocked_before_replay(
         source_statute=source_statute,
         mode="block",
     )
-    findings: tuple[object, ...] = (
+    findings: tuple[Finding, ...] = (
         *extra_findings,
         *((finding,) if finding is not None else ()),
         *receipt_report.findings,
@@ -2042,7 +2051,7 @@ def apply_op(
     recovery_disposition: RecoveryDisposition = "not_invoked"
     recovery_reason_code = ""
     failed_candidate_write = False
-    failed_candidate_region: object = ()
+    failed_candidate_region: JsonValue = ()
 
     # Recovery disposition (design §3.1 step 5). The materializer signals a
     # failure only when it wants the kernel's mechanism to decide; the common
@@ -2144,7 +2153,7 @@ def apply_op(
 
     new_state = result.new_state
     materializer_claimed_applied = result.applied
-    findings: list[object] = list(result.findings)
+    findings: list[Finding] = list(result.findings)
     recovery_observations: list[Finding] = []
     if failed_candidate_write:
         findings.append(
@@ -2275,8 +2284,8 @@ def apply_op(
         and type(base_state) is IRStatute
         and type(new_state) is IRStatute
     ):
-        statute_base = cast(IRStatute, base_state)
-        statute_new = cast(IRStatute, new_state)
+        statute_base = base_state
+        statute_new = new_state
         observed_paths = diff_ir_statute_paths_identity_pruned(
             statute_base,
             statute_new,
@@ -2719,8 +2728,8 @@ def apply_op(
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,
-        before_state=cast(OperationStateCarrier, base_state),
-        after_state=cast(OperationStateCarrier, new_state),
+        before_state=_operation_state_carrier(base_state),
+        after_state=_operation_state_carrier(new_state),
         candidate_write=candidate_write,
         landed_write=landed,
         materializer_claimed_applied=materializer_claimed_applied,
@@ -2744,12 +2753,10 @@ def apply_op(
     if isinstance(base_state, (IRNode, IRStatute)) and type(new_state) is type(
         base_state
     ):
-        observation_before = cast(IRNode | IRStatute, base_state)
-        observation_after = cast(IRNode | IRStatute, new_state)
         operation_observation = capture_operation_observation(
             typed_op,
-            observation_before,
-            observation_after,
+            base_state,
+            new_state,
             receipt=write_receipt,
             no_op_record=outcome.no_op_record,
             outcome_residuals=outcome.residuals,
@@ -2768,11 +2775,9 @@ def apply_op(
         and isinstance(base_state, (IRNode, IRStatute))
         and type(new_state) is type(base_state)
     ):
-        audit_before = cast(IRNode | IRStatute, base_state)
-        audit_after = cast(IRNode | IRStatute, new_state)
         observed_audit = build_observed_write_audit(
-            audit_before,
-            audit_after,
+            base_state,
+            new_state,
             write_receipt,
             observed_paths=observed_paths,
         )
@@ -2841,8 +2846,8 @@ class _BoundaryInvariantEvaluation:
 
 
 def _evaluate_mutation_boundary(
-    before_state: Any,
-    after_state: Any,
+    before_state: State,
+    after_state: State,
     op: LegalOperation,
     *,
     profile: ApplyProfile[State],
@@ -2895,8 +2900,8 @@ def _evaluate_mutation_boundary(
 
 
 def _tree_mutation_boundary_audit(
-    before_state: Any,
-    after_state: Any,
+    before_state: State,
+    after_state: State,
     op: LegalOperation,
     *,
     profile: ApplyProfile[State],
@@ -3198,7 +3203,7 @@ def _provenance_acceptance_observe(
         # (a Parsed/grammar-recognized op, or a recovery surface the profile
         # allows): closure met, nothing observed.
         return ()
-    detail: dict[str, object] = {
+    detail: dict[str, JsonValue] = {
         "message": (
             "A state-mutating op landed through the universal apply seam whose "
             "typed provenance is not admitted under its profile's acceptance mode "

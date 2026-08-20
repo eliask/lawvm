@@ -191,7 +191,7 @@ def append_history(
     """
     write_header = not history_path.exists()
     history_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(history_path, "a", newline="") as f:
+    with open(history_path, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if write_header:
             w.writerow(HISTORY_HEADER)
@@ -213,7 +213,7 @@ def load_history(history_path: Path) -> list[dict[str, str]]:
     """Load a history CSV as a list of dict rows (empty if absent)."""
     if not history_path.exists():
         return []
-    with open(history_path, newline="") as f:
+    with open(history_path, newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 

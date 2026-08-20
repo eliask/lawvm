@@ -19,7 +19,7 @@ Design
   - Producer identity is metadata, never a precedence input (§12.4).
 """
 from datetime import datetime, UTC
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 from collections.abc import Iterable, Mapping
 
 from lawvm.core.compile_result import StrictProfile
@@ -348,16 +348,13 @@ def manual_claim_authorization_evidence_report(
     stringly authorization envelope.
     """
 
-    result_rows = cast(
-        tuple[AuthorizationResult, ...],
-        require_typed_sequence(
+    result_rows = require_typed_sequence(
             results,
             owner="manual_claim_authorization_evidence_report",
             field_name="results",
             row_type=AuthorizationResult,
             row_description="valid authorization result",
-        ),
-    )
+        )
     authorizations = tuple(
         manual_claim_authorization_projection(
             result,
@@ -402,8 +399,8 @@ def manual_claim_authorization_evidence_report(
 
 def manual_claim_frontier_closure_report(
     *,
-    frontier_work_item: FrontierWorkItem | Mapping[str, object],
-    assertion: "ClaimAssertion | Mapping[str, Any]",
+    frontier_work_item: FrontierWorkItem | Mapping[str, JsonValue],
+    assertion: ClaimAssertion | Mapping[str, JsonValue],
     authorization_result: AuthorizationResult,
     phase_replay_gate: PhaseLocalReplayGate | None = None,
     jurisdiction: str = "",

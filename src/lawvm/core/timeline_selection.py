@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -586,7 +587,7 @@ def _operation_source_sort_key(source: OperationSource | None) -> str:
     if source is None:
         return "null"
     # Local JSON projection only: the typed OperationSource remains the carrier.
-    payload: dict[str, object] = {
+    payload: dict[str, JsonValue] = {
         "statute_id": source.statute_id,
         "title": source.title,
         "enacted": source.enacted,
@@ -648,7 +649,7 @@ def _candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateStat
 
 def _replay_origin_sort_key(
     origin: ProvisionWriteOrigin | None,
-) -> tuple[object, ...]:
+) -> tuple[str | int, ...]:
     if origin is None:
         return ("", "", "", (), (), "", (), ())
     return (
@@ -686,7 +687,7 @@ class _CandidateStateSortKey(NamedTuple):
     expires: str
     applicability: tuple[tuple[str, tuple[str, ...]], ...]
     operation_source: str
-    replay_origin: tuple[object, ...]
+    replay_origin: tuple[str | int, ...]
 
 
 def _candidate_state_sort_key(

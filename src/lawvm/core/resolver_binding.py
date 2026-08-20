@@ -17,12 +17,13 @@ the rung vocabulary below; rung ids are stable serialized values.
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Literal, cast, Any
+from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.tree_ops import TreePath
+from lawvm.substrate.canonical_json import JsonValue
 
 ResolverBindingStatus = Literal[
     "resolved",
@@ -65,9 +66,9 @@ WIDENING_RUNG_IDS = frozenset(
 
 RESOLVER_BINDING_DETAIL_RULE_ID = "resolver_binding.detail_mapping"
 
-def _binding_detail(value: Any) -> Mapping[str, str]:
+def _binding_detail(value: JsonValue) -> Mapping[str, str]:
     detail = require_string_key_mapping(
-        cast(Mapping[str, object], value),
+        value,
         owner="ResolverBinding",
         field_name="detail",
         rule_id=RESOLVER_BINDING_DETAIL_RULE_ID,
@@ -77,7 +78,7 @@ def _binding_detail(value: Any) -> Mapping[str, str]:
             "ResolverBinding.detail values must be strings; "
             f"rule_id={RESOLVER_BINDING_DETAIL_RULE_ID}"
         )
-    return cast(Mapping[str, str], detail)
+    return detail
 
 
 @dataclass(frozen=True, slots=True)

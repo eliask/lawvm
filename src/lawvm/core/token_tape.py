@@ -2,9 +2,10 @@
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, TypedDict, cast
+from typing import TypedDict
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
@@ -291,25 +292,25 @@ def _sentinel_lexeme(annotation: TokenAnnotation) -> TokenLexeme:
             # ``TokenAnnotation`` validates and stores this as a FrozenDict;
             # keep the public field Mapping-shaped while carrying the frozen
             # diagnostic value into the nested lexeme detail waist.
-            "annotation_detail": cast(FrozenDiagnosticValue, annotation.detail),
+            "annotation_detail": annotation.detail,
             "source_preserving_sentinel": True,
         },
     )
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     text = str(value or "")
     if not text:
         raise ValueError(f"{field_name} is required")
     return text
 
 
-def _require_int(field_name: str, value: Any) -> None:
+def _require_int(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, int):
         raise ValueError(f"{field_name} must be an integer")
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

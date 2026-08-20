@@ -55,8 +55,8 @@ construction).
 """
 
 from dataclasses import dataclass, field
-from typing import Any
 from collections.abc import Callable, Sequence
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "LabelComponent",
@@ -103,7 +103,7 @@ class ParsedLabel:
     #: ``Any`` element so ``order`` can compare it (a homogeneous ``object``
     #: tuple is not orderable); the frontend guarantees a total order over the
     #: keys it produces (EE's is total by ``default_label_sort_key``).
-    sort_key: tuple[Any, ...]
+    sort_key: tuple[JsonValue, ...]
     collision_key: str
 
 
@@ -133,7 +133,7 @@ class LabelAlgebra:
 
     jurisdiction: str
     parse_fn: Callable[[str], ParsedLabel]
-    successor_fn: Callable[[Sequence[ParsedLabel], object | None], ParsedLabel] = field(
+    successor_fn: Callable[[Sequence[ParsedLabel], ParsedLabel | None], ParsedLabel] = field(
         repr=False
     )
 
@@ -167,7 +167,7 @@ class LabelAlgebra:
         return 0
 
     def successor_set(
-        self, existing: Sequence[ParsedLabel], anchor: object | None = None
+        self, existing: Sequence[ParsedLabel], anchor: ParsedLabel | None = None
     ) -> ParsedLabel:
         """The admissible fresh sibling label given the ``existing`` siblings.
 

@@ -25,10 +25,11 @@ import json
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, NamedTuple, Any
+from typing import Literal, NamedTuple
 from collections.abc import Sequence, Mapping
 
 from lawvm.core.ir import LegalAddress
+from lawvm.substrate.canonical_json import JsonValue
 
 # v1 supports whole-statute bounds only. Scoped (chapter/section) bounds are
 # detected and diagnosed but not lifted into a bound.
@@ -409,7 +410,7 @@ class StatuteValidityRowKey:
     rule_id: str
 
     @classmethod
-    def from_bound(cls, bound: StatuteValidityBound) -> "StatuteValidityRowKey":
+    def from_bound(cls, bound: StatuteValidityBound) -> "StatuteValidityRowKey":  # pep649-forward-ref: runtime-name / icontract
         return cls(
             statute_id=bound.statute_id,
             source_provision=str(bound.source_provision),
@@ -513,7 +514,7 @@ def _residual_temporal_fields_valid(residual: StatuteValidityResidual) -> bool:
     return _validity_date_is_valid(residual.effective, allow_sentinel=True)
 
 
-def _bound_account_payload(bound: StatuteValidityBound) -> Mapping[str, Any]:
+def _bound_account_payload(bound: StatuteValidityBound) -> Mapping[str, JsonValue]:
     """Canonical evidence projection; source_sequence is intentionally absent."""
 
     return {
@@ -544,7 +545,7 @@ def _bound_account_payload(bound: StatuteValidityBound) -> Mapping[str, Any]:
     }
 
 
-def _residual_account_payload(residual: StatuteValidityResidual) -> Mapping[str, Any]:
+def _residual_account_payload(residual: StatuteValidityResidual) -> Mapping[str, JsonValue]:
     return {
         "statute_id": residual.statute_id,
         "code": residual.code,
@@ -569,7 +570,7 @@ def _account_root_payload(
     diagnostic_code: str,
     governing_row_id: str | None,
     late_extension_gap_value: bool,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     return {
         "domain": VALIDITY_ACCOUNT_RULE_ID,
         "statute_id": statute_id,
@@ -588,7 +589,7 @@ def _account_root_payload(
     }
 
 
-def _root_from_payload(payload: Mapping[str, Any]) -> str:
+def _root_from_payload(payload: Mapping[str, JsonValue]) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 

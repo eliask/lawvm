@@ -261,7 +261,7 @@ def build_payload_surface(
     cross_ir: IRNode | None = None,
     *,
     source_statute: str = "",
-) -> "PayloadSurface":
+) -> PayloadSurface:
     """Build a ``PayloadSurface`` from a source-normalized ``section_ir``.
 
     This factory derives direct-child structural facts that downstream

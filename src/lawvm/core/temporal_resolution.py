@@ -7,13 +7,14 @@ temporal fact.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDiagnosticValue, FrozenDict, require_frozen_diagnostic_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.canonical_json import JsonValue
 
 TemporalResolutionStatus = Literal[
     "fixed_date",
@@ -64,7 +65,7 @@ _RESERVED_TEMPORAL_KEYS = frozenset(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TemporalResolutionEvidence:
     """Evidence envelope for frontend-owned temporal resolution decisions."""
 
@@ -80,7 +81,7 @@ class TemporalResolutionEvidence:
     authority_layer: str = ""
     strict_disposition: str = ""
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -197,16 +198,16 @@ class TemporalResolutionEvidence:
         )
 
 
-def _reject_temporal_overrides(values: Mapping[str, Any]) -> None:
+def _reject_temporal_overrides(values: Mapping[str, JsonValue]) -> None:
     overlaps = sorted(_RESERVED_TEMPORAL_KEYS.intersection(values.keys()))
     if overlaps:
         joined = ", ".join(overlaps)
         raise ValueError(f"TemporalResolutionEvidence.detail must not override temporal keys: {joined}")
 
 
-def _frozen_temporal_resolution_detail(values: Any) -> FrozenDict:
+def _frozen_temporal_resolution_detail(values: Mapping[str, JsonValue]) -> FrozenDict:
     detail = require_string_key_mapping(
-        cast(Mapping[str, Any], values),
+        values,
         owner="TemporalResolutionEvidence",
         field_name="detail",
         rule_id=TEMPORAL_RESOLUTION_DETAIL_RULE_ID,
@@ -217,24 +218,24 @@ def _frozen_temporal_resolution_detail(values: Any) -> FrozenDict:
     )
 
 
-def _require_non_empty_string(field_name: str, value: Any) -> None:
+def _require_non_empty_string(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value.strip():
         raise ValueError(f"{field_name} must be non-empty")
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     _require_non_empty_string(field_name, value)
     return value
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
 
 
-def _require_bool(field_name: str, value: Any) -> None:
+def _require_bool(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, bool):
         raise TypeError(f"{field_name} must be a boolean")

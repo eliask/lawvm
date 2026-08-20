@@ -76,7 +76,7 @@ class SnapshotLookup:
     @staticmethod
     def from_candidates(
         candidates: Iterable[SnapshotEntry],
-    ) -> "SnapshotLookup":
+    ) -> SnapshotLookup:
         """Construct the status from an ordered candidate sequence."""
 
         values = tuple(candidates)
@@ -219,8 +219,8 @@ class SnapshotChangeFrontier:
 
     def assert_complete_against(
         self,
-        before: "IndexedTreeSnapshot",
-        after: "IndexedTreeSnapshot",
+        before: IndexedTreeSnapshot,
+        after: IndexedTreeSnapshot,
     ) -> None:
         """Fail closed if the conservative frontier misses a full-snapshot fact."""
 
@@ -456,7 +456,7 @@ class IndexedTreeSnapshot:
         }
         if dict(self.by_path) != expected_path_map or any(
             tuple(actual_entry is expected_entry for actual_entry, expected_entry in zip(
-                self.by_path.get(path, ()), expected_entries, strict=True
+                self.by_path[path] if path in self.by_path else (), expected_entries, strict=True
             )) != tuple(True for _ in expected_entries)
             for path, expected_entries in expected_path_map.items()
         ):
@@ -466,7 +466,7 @@ class IndexedTreeSnapshot:
         }
         if dict(self.by_kind_label) != expected_kind_label_map or any(
             tuple(actual_entry is expected_entry for actual_entry, expected_entry in zip(
-                self.by_kind_label.get(key, ()), expected_entries, strict=True
+                self.by_kind_label[key] if key in self.by_kind_label else (), expected_entries, strict=True
             )) != tuple(True for _ in expected_entries)
             for key, expected_entries in expected_kind_label_map.items()
         ):
@@ -528,7 +528,7 @@ class IndexedTreeSnapshot:
         root: IRNode,
         *,
         root_selector: str | None = None,
-    ) -> "IndexedTreeSnapshot":
+    ) -> IndexedTreeSnapshot:
         """Build all indexes in deterministic depth-first/source order."""
 
         entries: list[SnapshotEntry] = []
@@ -635,7 +635,9 @@ class IndexedTreeSnapshot:
         if address.ordinals:
             entry = self.by_address.get(address)
             return SnapshotLookup("missing" if entry is None else "unique", () if entry is None else (entry,))
-        return SnapshotLookup.from_candidates(self.by_path.get(address.path, ()))
+        return SnapshotLookup.from_candidates(
+            self.by_path[address.path] if address.path in self.by_path else ()
+        )
 
     def find_all(
         self,
@@ -648,7 +650,9 @@ class IndexedTreeSnapshot:
 
         normalized_kind = _kind_str(kind)
         normalized_label = normalized_label_key(label)
-        candidates = self.by_kind_label.get((normalized_kind, normalized_label), ())
+        candidates = self.by_kind_label[
+            (normalized_kind, normalized_label)
+        ] if (normalized_kind, normalized_label) in self.by_kind_label else ()
         if parent is not None:
             candidates = tuple(entry for entry in candidates if entry.parent == parent)
         return candidates
@@ -665,7 +669,7 @@ class IndexedTreeSnapshot:
         entry = self.lookup(address).entry
         return self.subtree_node_counts[entry.address]
 
-    def refreshed(self, root: IRNode) -> "IndexedTreeSnapshot":
+    def refreshed(self, root: IRNode) -> "IndexedTreeSnapshot":  # pep649-forward-ref: runtime-name / icontract
         """Build a new snapshot for a new immutable root.
 
         This intentionally rebuilds in v1.  It is the reference/shadow path for
@@ -681,7 +685,7 @@ class IndexedTreeSnapshot:
         self,
         root: IRNode,
         frontier: SnapshotChangeFrontier,
-    ) -> "IndexedTreeSnapshot":
+    ) -> IndexedTreeSnapshot:
         """Construct a snapshot by reusing the frontier's immutable subtrees.
 
         This is the first changed-frontier updater, and is intentionally still

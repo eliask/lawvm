@@ -11,7 +11,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Any
+from typing import Literal
 from collections.abc import Iterable, Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -45,7 +45,7 @@ class DossierPartName(StrEnum):
 _PART_ORDER = tuple(DossierPartName)
 
 
-def _canonical_json(value: Any) -> bytes:
+def _canonical_json(value: JsonValue) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -61,7 +61,7 @@ def canonical_json_bytes(value: JsonValue) -> bytes:
     return _canonical_json(value)
 
 
-def canonical_multiset_json_bytes(values: Iterable[object]) -> bytes:
+def canonical_multiset_json_bytes(values: Iterable[JsonValue]) -> bytes:
     """Encode an order-independent JSON row collection as sorted bytes.
 
     The owning phase decides whether a stream is order-bearing.  This helper is
@@ -73,14 +73,14 @@ def canonical_multiset_json_bytes(values: Iterable[object]) -> bytes:
     return _canonical_json([item.decode("utf-8") for item in encoded])
 
 
-def _required_text(name: str, value: Any) -> str:
+def _required_text(name: str, value: JsonValue) -> str:
     if type(value) is not str or not value.strip():
         raise ValueError(f"{name} must be non-empty text")
     return value
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
-    result: dict[str, object] = {}
+def _reject_duplicate_keys(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
+    result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
             raise ValueError(f"duplicate JSON key: {key!r}")
@@ -149,7 +149,7 @@ class PerformanceDossier:
         subject_id: str,
         semantic_input_root: str,
         payloads: Mapping[DossierPartName, tuple[bytes, OrderSemantics]],
-    ) -> "PerformanceDossier":
+    ) -> PerformanceDossier:
         """Build the complete carrier while rejecting missing/extra subjects."""
 
         if set(payloads) != set(_PART_ORDER):
@@ -163,7 +163,7 @@ class PerformanceDossier:
             ),
         )
 
-    def to_wire(self) -> Mapping[str, object]:
+    def to_wire(self) -> Mapping[str, JsonValue]:
         return {
             "schema": self.schema,
             "subject_id": self.subject_id,
@@ -186,7 +186,7 @@ class PerformanceDossier:
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "PerformanceDossier":
+    def from_bytes(cls, raw: bytes) -> "PerformanceDossier":  # pep649-forward-ref: runtime-name / icontract
         if type(raw) is not bytes:
             raise TypeError("PerformanceDossier.from_bytes expects bytes")
         try:

@@ -17,12 +17,13 @@ Stable data/query surface. Build orchestration and jurisdiction-specific graph
 construction policy are intentionally outside this module.
 """
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, Protocol, TypedDict
+from typing import NamedTuple, Protocol, TypedDict
 from collections.abc import Sequence, Mapping
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, BranchLifecycleEvent, LegalBranch
 from lawvm.core.timeline import Timelines
+from lawvm.substrate.canonical_json import JsonValue
 
 class DelegationEdgeLike(Protocol):
     statute_id: str
@@ -52,18 +53,18 @@ class CorpusGraphWire(TypedDict):
     projection API and are converted to arrays only at serialization.
     """
 
-    build_meta: dict[str, Any] | None
-    processing_status: dict[str, Any]
+    build_meta: dict[str, JsonValue] | None
+    processing_status: dict[str, JsonValue]
     counts: dict[str, int]
     loaded_statutes: tuple[str, ...]
     amendment_index_statutes: tuple[str, ...]
-    branches: tuple[Any, ...]
-    branch_edges: tuple[Any, ...]
-    branch_lifecycle_events: tuple[Any, ...]
-    build_failures: tuple[Any, ...]
+    branches: tuple[JsonValue, ...]
+    branch_edges: tuple[JsonValue, ...]
+    branch_lifecycle_events: tuple[JsonValue, ...]
+    build_failures: tuple[JsonValue, ...]
 
 
-def _delegation_sort_key(edge: DelegationEdgeLike) -> tuple[object, ...]:
+def _delegation_sort_key(edge: DelegationEdgeLike) -> tuple[str | int | float | None, ...]:
     """Canonical sort key for delegation-like edge rows."""
     return (
         edge.statute_id,
@@ -75,7 +76,7 @@ def _delegation_sort_key(edge: DelegationEdgeLike) -> tuple[object, ...]:
     )
 
 
-def _citation_sort_key(edge: CitationEdgeLike) -> tuple[object, ...]:
+def _citation_sort_key(edge: CitationEdgeLike) -> tuple[str | int | float | None, ...]:
     """Canonical sort key for citation-like edge rows."""
     return (
         edge.source_statute_id,
@@ -142,8 +143,8 @@ class CorpusGraph:
     branch_edges: list[BranchGraphEdge] = field(default_factory=list)
     branch_lifecycle_events: list[BranchLifecycleEvent] = field(default_factory=list)
     amendment_index: dict[str, list[str]] = field(default_factory=dict)
-    statute_meta: dict[str, dict[str, object]] = field(default_factory=dict)
-    build_failures: list[dict[str, object]] = field(default_factory=list)
+    statute_meta: dict[str, dict[str, JsonValue]] = field(default_factory=dict)
+    build_failures: list[dict[str, JsonValue]] = field(default_factory=list)
     build_meta: BuildMeta | None = None
     processing_status: ProcessingStatus = field(
         default_factory=lambda: ProcessingStatus(kind="complete")
@@ -275,10 +276,10 @@ class CorpusGraph:
         """Return a StatuteGraph view for one statute, or None if not loaded."""
         if sid not in self.timelines and sid not in self.statute_meta:
             return None
-        meta = self.statute_meta.get(sid, {})
+        meta = self.statute_meta[sid] if sid in self.statute_meta else {}
         return StatuteGraph(
             statute_id=sid,
-            timelines=self.timelines.get(sid, {}),
+            timelines=self.timelines[sid] if sid in self.timelines else {},
             delegations=sorted(
                 [d for d in self.delegations if d.statute_id == sid],
                 key=_delegation_sort_key,
@@ -298,7 +299,9 @@ class CorpusGraph:
             ),
             branch_edges=self.branch_edges_for_statute(sid),
             branch_lifecycle_events=self.branch_lifecycle_events_for_statute(sid),
-            amendment_chain=sorted(self.amendment_index.get(sid, [])),
+            amendment_chain=sorted(
+                self.amendment_index[sid] if sid in self.amendment_index else []
+            ),
             title=str(meta.get("title") or ""),
             statute_type=str(meta.get("statute_type") or ""),
         )
@@ -317,7 +320,9 @@ class CorpusGraph:
 
     def affecting_acts(self, sid: str) -> list[str]:
         """Return statute IDs that have amended sid."""
-        return sorted(self.amendment_index.get(sid, []))
+        return sorted(
+            self.amendment_index[sid] if sid in self.amendment_index else []
+        )
 
     def delegation_chain(self, sid: str, section: str = "") -> list[DelegationEdgeLike]:
         """Return DelegationEdges from sid, optionally filtered to a source section."""
@@ -371,7 +376,7 @@ class CorpusGraph:
         sid: str,
         target_section: str = "",
         as_of: str = "",
-    ) -> list[dict[str, object]]:
+    ) -> list[dict[str, JsonValue]]:
         """Return provisions that cite sid and may have been silently affected.
 
         Finds all CITES edges targeting sid (optionally filtered to provisions that
@@ -403,7 +408,7 @@ class CorpusGraph:
         if target_section:
             edges = [e for e in edges if target_section in (e.target_section or "")]
 
-        results: list[dict[str, object]] = []
+        results: list[dict[str, JsonValue]] = []
         for e in edges:
             active_at_date = None
             selection_status = "absent"
@@ -450,7 +455,7 @@ class CorpusGraph:
                 "selection_status": selection_status,
             })
 
-        def _row_count(row: Mapping[str, Any]) -> int:
+        def _row_count(row: Mapping[str, JsonValue]) -> int:
             value = row.get("count")
             if isinstance(value, int):
                 return value
@@ -465,7 +470,7 @@ class CorpusGraph:
             count: int
             active_at_date: str
 
-        def _breakage_sort_key(row: Mapping[str, Any]) -> _BreakageSortKey:
+        def _breakage_sort_key(row: Mapping[str, JsonValue]) -> _BreakageSortKey:
             return _BreakageSortKey(
                 str(row.get("citing_statute") or ""),
                 str(row.get("citing_section") or ""),
@@ -483,7 +488,7 @@ class CorpusGraph:
         self,
         changed_statutes: list[str],
         as_of: str = "",
-    ) -> list[dict[str, object]]:
+    ) -> list[dict[str, JsonValue]]:
         """Push-based breakage detection: given a set of recently-changed statutes,
         return all citation edges that may have been silently invalidated.
 
@@ -508,7 +513,7 @@ class CorpusGraph:
                 count            — number of cross-reference occurrences
                 active_at_date   — True/False if timelines loaded, None otherwise
         """
-        results: list[dict[str, object]] = []
+        results: list[dict[str, JsonValue]] = []
         for sid in changed_statutes:
             for row in self.silent_breakage(sid, as_of=as_of):
                 results.append({"changed_statute": sid, **row})
@@ -526,7 +531,7 @@ class CorpusGraph:
 
     def wire_projection(self) -> CorpusGraphWire:
         """Return a stable summary payload for persisted/reporting use."""
-        build_meta_payload: dict[str, object] | None = None
+        build_meta_payload: dict[str, JsonValue] | None = None
         if self.build_meta is not None:
             build_meta_payload = {
                 "built_at": self.build_meta.built_at,

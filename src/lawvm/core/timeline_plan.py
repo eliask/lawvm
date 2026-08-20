@@ -8,12 +8,13 @@ diagnostic surface only (TM-1B).
 """
 
 from dataclasses import dataclass, field
-from typing import Literal, cast, Any
+from typing import Literal
 
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
 from lawvm.core.ir import LegalAddress
 from lawvm.substrate.canonical_json import semantic_hash
+from lawvm.substrate.canonical_json import JsonValue
 
 TIMELINE_PLAN_SCHEMA = "timeline_compilation_plan_observation.v1"
 TIMELINE_PLAN_RULE_ID = "timeline.compilation_plan_observation.v1"
@@ -36,7 +37,7 @@ TIMELINE_DIAGNOSTIC_MATERIALIZATION_STATUSES = frozenset(
 )
 
 
-def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: JsonValue, name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise TypeError(f"{name} must be a string")
     if not allow_empty and not value.strip():
@@ -49,7 +50,7 @@ def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
 def _address_wire(address: LegalAddress | None) -> WireValue:
     if address is None:
         return None
-    return cast(WireValue, {
+    return {
         "path": [
             {"kind": kind, "label": label}
             for kind, label in address.path
@@ -60,7 +61,7 @@ def _address_wire(address: LegalAddress | None) -> WireValue:
         ],
         "root": address.root,
         "special": address.special,
-    })
+    }
 
 
 TimelinePlanStatus = Literal["complete", "degraded", "unavailable"]

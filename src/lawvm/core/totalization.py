@@ -41,7 +41,7 @@ frontends). Typed, frozen, deterministic; fail-loud on shape-invalid input
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, cast, final
+from typing import final
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict
@@ -278,16 +278,16 @@ class TotalizationTable:
         # maps used elsewhere in core; θ cells deliberately use a typed enum
         # pair as their key.  The cast documents that this local immutable
         # wrapper preserves the non-string cell key rather than serializing it.
-        frozen_rows = FrozenDict(cast(Mapping[str, Any], rows_snapshot))
+        frozen_rows = FrozenDict(rows_snapshot)
         object.__setattr__(
             self,
             "rows",
-            cast(Mapping[tuple[StructuralAction, FailureClass], Disposition], frozen_rows),
+            frozen_rows,
         )
         self._validate_disposition(None, self.default)
 
     @staticmethod
-    def _validate_cell(cell: Any) -> tuple[StructuralAction, FailureClass]:
+    def _validate_cell(cell: tuple[StructuralAction, FailureClass] | Sequence[StructuralAction | FailureClass]) -> tuple[StructuralAction, FailureClass]:
         if not isinstance(cell, tuple) or len(cell) != 2:
             raise TypeError(
                 "TotalizationTable.rows keys must be (StructuralAction, FailureClass) tuples"

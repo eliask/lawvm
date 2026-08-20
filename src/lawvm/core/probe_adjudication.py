@@ -37,12 +37,12 @@ Each probe module instantiates a :class:`ProbeSpec` at module scope once
 """
 import os
 from dataclasses import dataclass
-from typing import Any
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.substrate.canonical_json import JsonValue
 
 # Standard owner phase for env-gated observation-only probes wired at the
 # ``uk_amendment_replay.apply_ops`` fold-exit. Hard-coded so a future
@@ -207,7 +207,7 @@ def make_probe_observed_adjudication(
     *,
     statute_id: str,
     message: str,
-    extra_detail: Mapping[str, Any] | None = None,
+    extra_detail: Mapping[str, JsonValue] | None = None,
     op_id: str = "",
     phase: str = _PROBE_PHASE,
     blocking: bool = False,
@@ -232,7 +232,7 @@ def make_probe_observed_adjudication(
     pass-through is ``False`` — but ready for a future strict lane). A
     caller that overrides neither gets exactly the prior behaviour.
     """
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "rule_id": spec.kind,
         "family": spec.family,
         "probe_mode": _PROBE_MODE,
@@ -257,7 +257,7 @@ def make_probe_observed_adjudication(
     )
 
 
-def detail_mapping_to_json_safe_dict(detail: Mapping[str, Any] | None) -> dict[str, WireValue]:
+def detail_mapping_to_json_safe_dict(detail: Mapping[str, JsonValue] | None) -> dict[str, WireValue]:
     """Project evidence detail through the exact public wire codec.
 
     ``Observation.detail``, ``Finding.detail``, and

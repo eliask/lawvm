@@ -48,7 +48,7 @@ proof; see ``tests/test_se_order_ops_parallel_run.py``.
 """
 from collections.abc import Sequence as AbcSequence
 from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple
+from typing import Literal, NamedTuple
 from collections.abc import Callable, Sequence
 
 from lawvm.core.cross_act_same_moment import (
@@ -97,7 +97,7 @@ DUPLICATE_RENUMBER_TARGET_REASON_CODE = "duplicate_renumber_target_ambiguous"
 
 # The opaque key the temporal sort orders by. It must be a stable, comparable
 # value (any tuple of comparables). The kernel never interprets its internals.
-TemporalKey = Any
+TemporalKey = str | int | tuple[str | int, ...]
 ProspectiveGate = Callable[
     [tuple[LegalOperation, ...], str], FilterResult[LegalOperation]
 ]
@@ -176,13 +176,13 @@ class OrderingProfile:
     # ordered. ``None`` => one group (all ops). NO supplies
     # ``(effective, enacted, source_id)``. Only consulted when
     # ``renumber_vacate`` is set.
-    renumber_group_key: Callable[[LegalOperation], Any] | None = None
+    renumber_group_key: Callable[[LegalOperation], TemporalKey] | None = None
     # Initial (tiebreak) sort key for *independent* RENUMBER ops inside the
     # topological vacate sort — it only orders renumbers with no vacate
     # dependency between them; the topological DFS enforces vacate-before-occupy
     # regardless. ``None`` => ``op.sequence``. NO supplies its label-aware key.
     # Only consulted when ``renumber_vacate`` is set.
-    renumber_tiebreak_key: Callable[[LegalOperation], Any] | None = None
+    renumber_tiebreak_key: Callable[[LegalOperation], TemporalKey] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -658,7 +658,7 @@ def _affecting_act_id(op: LegalOperation) -> str:
 def _adjacent_equal_key_op_id_groups(
     ordered: Sequence[LegalOperation],
     *,
-    key: Callable[[LegalOperation], Any],
+    key: Callable[[LegalOperation], TemporalKey],
 ) -> tuple[tuple[str, ...], ...]:
     """Witness stable-sort ties without inventing a legal tiebreak.
 
@@ -685,7 +685,7 @@ def _adjacent_equal_key_op_id_groups(
 
 def _ordered_renumber_group(
     group: Sequence[LegalOperation],
-    tiebreak_key: Callable[[LegalOperation], Any],
+    tiebreak_key: Callable[[LegalOperation], TemporalKey],
 ) -> list[LegalOperation]:
     """Order renumber chains so occupied destinations are vacated first.
 
@@ -724,7 +724,9 @@ def _ordered_renumber_group(
             return
         visiting.add(key)
         dep_candidates = (
-            by_target.get(op.destination, ()) if op.destination is not None else ()
+            (by_target[op.destination] if op.destination in by_target else ())
+            if op.destination is not None
+            else ()
         )
         # A unique full-address candidate proves the vacate dependency.  A
         # duplicate destination is itself ambiguous and is deliberately left
@@ -750,14 +752,14 @@ class _AmbiguousRenumberTarget:
 
 def _partition_structural_vacate_groups(
     ops: Sequence[LegalOperation],
-    group_key: Callable[[LegalOperation], Any] | None,
+    group_key: Callable[[LegalOperation], TemporalKey] | None,
 ) -> list[list[LegalOperation]]:
     """Partition already-temporal ops without changing first-seen group order."""
 
     if group_key is None:
         return [list(ops)] if ops else []
     groups: list[list[LegalOperation]] = []
-    order_of_key: dict[Any, int] = {}
+    order_of_key: dict[TemporalKey, int] = {}
     for op in ops:
         k = group_key(op)
         idx = order_of_key.get(k)
@@ -771,7 +773,7 @@ def _partition_structural_vacate_groups(
 
 def _ambiguous_renumber_targets(
     ops: Sequence[LegalOperation],
-    group_key: Callable[[LegalOperation], Any] | None,
+    group_key: Callable[[LegalOperation], TemporalKey] | None,
 ) -> tuple[_AmbiguousRenumberTarget, ...]:
     """Find duplicate RENUMBER source addresses within each vacate group."""
 
@@ -849,8 +851,8 @@ def _renumber_ambiguity_receipts(
 
 def _structural_vacate_order(
     ops: Sequence[LegalOperation],
-    group_key: Callable[[LegalOperation], Any] | None,
-    tiebreak_key: Callable[[LegalOperation], Any] | None,
+    group_key: Callable[[LegalOperation], TemporalKey] | None,
+    tiebreak_key: Callable[[LegalOperation], TemporalKey] | None,
 ) -> list[LegalOperation]:
     """Group-wise REPEAL-first / topological-RENUMBER / rest-by-sequence order.
 
@@ -867,7 +869,7 @@ def _structural_vacate_order(
     ``group_key=None`` => a single group (all ops). ``tiebreak_key=None`` =>
     ``op.sequence`` for the independent-renumber tiebreak.
     """
-    effective_tiebreak: Callable[[LegalOperation], Any] = (
+    effective_tiebreak: Callable[[LegalOperation], TemporalKey] = (
         tiebreak_key if tiebreak_key is not None else (lambda op: op.sequence)
     )
     # Partition into contiguous groups preserving the (already temporal) input

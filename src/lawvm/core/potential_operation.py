@@ -6,9 +6,10 @@ does not authorize replay and does not prove source-text cue exhaustiveness.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypedDict, cast
+from typing import Literal, TypedDict
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
@@ -65,7 +66,7 @@ class PotentialOperationWire(TypedDict):
     jurisdiction: str
     source_artifact_id: str
     source_unit_id: str
-    source_anchor: dict[str, Any]
+    source_anchor: dict[str, JsonValue]
     owner_phase: str
     classification: PotentialOperationClassification
     operation_family: str
@@ -75,7 +76,7 @@ class PotentialOperationWire(TypedDict):
     required_proofs: list[str]
     safe_default: str
     forbidden_shortcuts: list[str]
-    detail: dict[str, Any]
+    detail: dict[str, JsonValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,12 +92,12 @@ class PotentialOperation:
     operation_family: str
     action: str = ""
     target: str = ""
-    source_anchor: Mapping[str, Any] = field(default_factory=dict)
+    source_anchor: Mapping[str, JsonValue] = field(default_factory=dict)
     refs: tuple[str, ...] = ()
     required_proofs: tuple[str, ...] = ()
     safe_default: str = ""
     forbidden_shortcuts: tuple[str, ...] = _POTENTIAL_OPERATION_REPORT_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -200,8 +201,8 @@ class PotentialOperation:
 def potential_operation_evidence_report(
     operations: (
         PotentialOperation
-        | Mapping[str, Any]
-        | tuple[PotentialOperation | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[PotentialOperation | Mapping[str, JsonValue], ...]
     ),
     *,
     jurisdiction: str,
@@ -254,10 +255,10 @@ def potential_operation_evidence_report(
 def _operation_sequence(
     value: (
         PotentialOperation
-        | Mapping[str, Any]
-        | tuple[PotentialOperation | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[PotentialOperation | Mapping[str, JsonValue], ...]
     ),
-) -> tuple[PotentialOperation | Mapping[str, Any], ...]:
+) -> tuple[PotentialOperation | Mapping[str, JsonValue], ...]:
     return require_typed_rows(
         value,
         owner="PotentialOperation",
@@ -268,8 +269,8 @@ def _operation_sequence(
 
 
 def _potential_operation_mapping(
-    value: PotentialOperation | Mapping[str, Any],
-) -> Mapping[str, Any]:
+    value: PotentialOperation | Mapping[str, JsonValue],
+) -> Mapping[str, JsonValue]:
     if isinstance(value, PotentialOperation):
         return value.to_dict()
     return PotentialOperation(
@@ -300,15 +301,12 @@ def _potential_operation_mapping(
         owner_phase=require_mapping_string(
             value.get("owner_phase"), owner="PotentialOperation", field_name="owner_phase", required=True
         ),
-        classification=cast(
-            PotentialOperationClassification,
-            require_mapping_string(
+        classification=require_mapping_string(
                 value.get("classification"),
                 owner="PotentialOperation",
                 field_name="classification",
                 required=True,
             ),
-        ),
         operation_family=require_mapping_string(
             value.get("operation_family"),
             owner="PotentialOperation",
@@ -322,12 +320,12 @@ def _potential_operation_mapping(
             value.get("target"), owner="PotentialOperation", field_name="target", required=False
         ),
         refs=require_string_sequence(
-            value.get("refs", ()),
+            value["refs"] if "refs" in value else (),
             owner="PotentialOperation",
             field_name="refs",
         ),
         required_proofs=require_string_sequence(
-            value.get("required_proofs", ()),
+            value["required_proofs"] if "required_proofs" in value else (),
             owner="PotentialOperation",
             field_name="required_proofs",
         ),
@@ -348,7 +346,7 @@ def _potential_operation_mapping(
     ).to_dict()
 
 
-def _potential_operation_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
+def _potential_operation_report_row(row: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     operation_id = str(row.get("potential_operation_id") or "")
     return {
         **dict(row),
@@ -360,7 +358,7 @@ def _potential_operation_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]
     }
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"PotentialOperation.{field_name} must be a string")
     text = value.strip()
@@ -369,13 +367,13 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"PotentialOperation.{field_name} must be a string")
     return value
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise TypeError(f"PotentialOperation.{field_name} must be a tuple of strings")
     if not all(isinstance(value, str) for value in values):
@@ -383,7 +381,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     return values
 
 
-def _counts(values: Any) -> dict[str, int]:
+def _counts(values: JsonValue) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value)
@@ -392,7 +390,7 @@ def _counts(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project potential-operation witness metadata through the wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

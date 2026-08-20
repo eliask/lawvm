@@ -3,9 +3,10 @@
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Literal, NamedTuple
+from typing import Literal, NamedTuple
 from collections.abc import Callable, Sequence
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.duplicate_child_classification import (
     DuplicateChildClassification,
     classify_duplicate_child_family,
@@ -312,7 +313,7 @@ def _merge_sparse_overlay_over_base(
     active: dict[LegalAddress, IRNode | None],
     label_norm: Callable[[str], str] | None,
     active_prefixes: set[TreePath] | None,
-    issue_sink: Any,
+    issue_sink: list[dict[str, JsonValue]] | None,
     emit_warnings: bool,
     *,
     record_issue: Callable[..., None],
@@ -366,7 +367,11 @@ def _merge_sparse_overlay_over_base(
     active_direct_child_overrides = {
         address.path[-1]: content
         for address, content in (
-            active_child_overrides.by_parent.get(parent_address, {})
+            (
+                active_child_overrides.by_parent[parent_address]
+                if parent_address in active_child_overrides.by_parent
+                else {}
+            )
             if active_child_overrides is not None
             else {}
         ).items()
@@ -490,7 +495,7 @@ def _content_is_whole_node_repeal_tombstone(content: IRNode) -> bool:
 
 
 def _record_duplicate_child_classifications(
-    issue_sink: Any,
+    issue_sink: list[dict[str, JsonValue]] | None,
     *,
     node: IRNode,
     parent_address: LegalAddress,
@@ -518,7 +523,7 @@ def _record_duplicate_child_classifications(
 
 
 def _record_duplicate_child_family_classification(
-    issue_sink: Any,
+    issue_sink: list[dict[str, JsonValue]] | None,
     *,
     parent_address: LegalAddress,
     children: Sequence[IRNode],
@@ -869,7 +874,7 @@ def apply_overlays(
     active: dict[LegalAddress, IRNode | None],
     label_norm: Callable[[str], str] | None = None,
     active_prefixes: set[TreePath] | None = None,
-    issue_sink: Any = None,
+    issue_sink: list[dict[str, JsonValue]] | None = None,
     emit_warnings: bool = True,
     *,
     record_issue: Callable[..., None],
@@ -891,7 +896,11 @@ def apply_overlays(
         )
     else:
         direct_child_items = tuple(
-            active_child_overrides.by_parent.get(parent_address, {}).items()
+            (
+                active_child_overrides.by_parent[parent_address]
+                if parent_address in active_child_overrides.by_parent
+                else {}
+            ).items()
         )
     child_overrides = {
         addr.path[-1]: child_content
@@ -1247,7 +1256,7 @@ def overlay_on_container(
     active_prefixes: set[TreePath] | None = None,
     seen_keys: set[LegalAddress] | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: Any = None,
+    issue_sink: list[dict[str, JsonValue]] | None = None,
     emit_warnings: bool = True,
     *,
     record_issue: Callable[..., None],
@@ -1585,7 +1594,11 @@ def overlay_on_container(
     else:
         direct_child_items = [
             (addr.path[-1], addr)
-            for addr in active_child_overrides.by_parent.get(parent_address, {})
+            for addr in (
+                active_child_overrides.by_parent[parent_address]
+                if parent_address in active_child_overrides.by_parent
+                else {}
+            )
         ]
     for _key, addr in sorted(
         direct_child_items,
@@ -1626,7 +1639,7 @@ def materialize_body(
     base: IRStatute | None,
     *,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: Any = None,
+    issue_sink: list[dict[str, JsonValue]] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
     snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
@@ -1655,7 +1668,7 @@ def _materialize_body_with_ownership(
     base: IRStatute | None,
     *,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: Any = None,
+    issue_sink: list[dict[str, JsonValue]] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
 ) -> IRNode:
@@ -1764,7 +1777,7 @@ def materialize_root_nodes(
     *,
     root: str | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: Any = None,
+    issue_sink: list[dict[str, JsonValue]] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
     snapshot_ownership: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
@@ -1801,7 +1814,7 @@ def _materialize_root_nodes_with_ownership(
     *,
     root: str | None = None,
     label_norm: Callable[[str], str] | None = None,
-    issue_sink: Any = None,
+    issue_sink: list[dict[str, JsonValue]] | None = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
 ) -> tuple[IRNode, ...]:
@@ -2396,8 +2409,8 @@ def admit_replay_bound_absences(
 
 
 def collect_tombstones(
-    active: "Mapping[LegalAddress, IRNode | None]",
-    active_versions: "Mapping[LegalAddress, ProvisionVersion]",
+    active: Mapping[LegalAddress, IRNode | None],
+    active_versions: Mapping[LegalAddress, ProvisionVersion],
 ) -> tuple[TombstoneRecord, ...]:
     """Return a typed tombstone per sourced-repeal address selected at materialization.
 

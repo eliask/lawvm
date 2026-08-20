@@ -9,7 +9,7 @@ diagnostics.
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
-from typing import Any, ClassVar, Final, Literal, TypedDict, cast
+from typing import ClassVar, Final, Literal, TypedDict
 from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -134,7 +134,7 @@ class FrontendCapability:
     compatibility_outputs: tuple[str, ...] = ()
     phase_names: tuple[str, ...] = ()
     caveats: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -498,7 +498,7 @@ class CapabilityProfileRegistry:
             None,
         )
 
-    def with_profile(self, profile: CapabilityProfile) -> "CapabilityProfileRegistry":
+    def with_profile(self, profile: CapabilityProfile) -> "CapabilityProfileRegistry":  # pep649-forward-ref: runtime-name / icontract
         if type(profile) is not CapabilityProfile:
             raise CapabilityRegistryError("profile must be exactly CapabilityProfile")
         if self.profile_for(profile.jurisdiction, profile.capability_profile_id) is not None:
@@ -534,7 +534,7 @@ class CapabilityProfileRegistry:
             )
 
 
-def _capability_text(value: Any, field_name: str) -> str:
+def _capability_text(value: JsonValue | None, field_name: str) -> str:
     if type(value) is not str or not value.strip() or value != nfc(value):
         raise CapabilityRegistryError(
             f"{field_name} must be non-empty canonical NFC text"
@@ -545,7 +545,7 @@ def _capability_text(value: Any, field_name: str) -> str:
 
 
 def _capability_text_tuple(
-    values: Any, field_name: str, *, required: bool = False
+    values: JsonValue | None, field_name: str, *, required: bool = False
 ) -> tuple[str, ...]:
     if type(values) is not tuple:
         raise CapabilityRegistryError(f"{field_name} must be an exact tuple")
@@ -560,7 +560,7 @@ def _capability_text_tuple(
     return normalized
 
 
-def _capability_hash(value: Any, field_name: str) -> str:
+def _capability_hash(value: JsonValue | None, field_name: str) -> str:
     text = _capability_text(value, field_name)
     if len(text) != 71 or not text.startswith("sha256:"):
         raise CapabilityRegistryError(f"{field_name} must be a sha256 content hash")
@@ -573,7 +573,7 @@ def _capability_hash(value: Any, field_name: str) -> str:
     return text
 
 
-def _capability_date(value: Any, field_name: str) -> str:
+def _capability_date(value: JsonValue | None, field_name: str) -> str:
     text = _capability_text(value, field_name)
     try:
         parsed = date.fromisoformat(text)
@@ -607,7 +607,7 @@ class SurfaceParseResult:
     enrichment_rule_ids: tuple[str, ...] = ()
     supplementary_surface_kinds: tuple[str, ...] = ()
     diagnostic_ids: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -732,7 +732,7 @@ class DerivedCompatibilityArtifact:
         "compatibility_artifact_as_replay_authorization",
         "compatibility_projection_as_canonical_effect_proof",
     )
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -870,7 +870,7 @@ class DerivedCompatibilityArtifact:
 
 
 def frontend_capability_evidence_report(
-    capability: FrontendCapability | Mapping[str, Any],
+    capability: FrontendCapability | Mapping[str, JsonValue],
     *,
     report_kind: str = "frontend_capability",
 ) -> EvidenceSurfaceReport:
@@ -886,8 +886,14 @@ def frontend_capability_evidence_report(
         "capability_status": str(data.get("capability_status") or ""),
         "supported_waists": supported_waists,
         "supported_waist_count": len(supported_waists),
-        "compatibility_outputs": tuple(str(item) for item in data.get("compatibility_outputs", ())),
-        "phase_names": tuple(str(item) for item in data.get("phase_names", ())),
+        "compatibility_outputs": tuple(
+            str(item) for item in (
+                data["compatibility_outputs"] if "compatibility_outputs" in data else ()
+            )
+        ),
+        "phase_names": tuple(
+            str(item) for item in (data["phase_names"] if "phase_names" in data else ())
+        ),
         "claim_flags": {
             "replay_claims": False,
             "canonical_effect_claims": False,
@@ -922,23 +928,20 @@ def frontend_capability_evidence_report(
 
 
 def frontend_capability_matrix_evidence_report(
-    capabilities: tuple[FrontendCapability | Mapping[str, Any], ...],
+    capabilities: tuple[FrontendCapability | Mapping[str, JsonValue], ...],
     *,
     jurisdiction: str = "multi",
     report_kind: str = "frontend_capability_matrix",
 ) -> EvidenceSurfaceReport:
     """Project multiple frontend declarations into one passive status matrix."""
 
-    capability_rows = cast(
-        tuple[FrontendCapability | Mapping[str, Any], ...],
-        require_typed_rows(
+    capability_rows = require_typed_rows(
             capabilities,
             owner="frontend_capability_matrix_evidence_report",
             field_name="capabilities",
             row_types=(FrontendCapability,),
             row_description="frontend capability",
-        ),
-    )
+        )
     rows = tuple(
         _frontend_capability_row(_frontend_capability_mapping(capability))
         for capability in capability_rows
@@ -983,7 +986,7 @@ def frontend_capability_matrix_evidence_report(
     )
 
 
-def _frontend_capability_row(data: Mapping[str, Any]) -> Mapping[str, Any]:
+def _frontend_capability_row(data: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     supported_waists = tuple(
         field_name
         for field_name in (
@@ -1016,8 +1019,8 @@ def _frontend_capability_row(data: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _frontend_capability_mapping(
-    capability: FrontendCapability | Mapping[str, Any],
-) -> Mapping[str, Any]:
+    capability: FrontendCapability | Mapping[str, JsonValue],
+) -> Mapping[str, JsonValue]:
     if isinstance(capability, FrontendCapability):
         return capability.to_dict()
     if not isinstance(capability, Mapping):
@@ -1092,7 +1095,7 @@ def _frontend_capability_mapping(
     ).to_dict()
 
 
-def _mapping_bool(capability: Mapping[str, Any], field_name: str) -> bool:
+def _mapping_bool(capability: Mapping[str, JsonValue], field_name: str) -> bool:
     value = capability.get(field_name)
     if value is None:
         return False
@@ -1101,7 +1104,7 @@ def _mapping_bool(capability: Mapping[str, Any], field_name: str) -> bool:
     return value
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value.strip():
@@ -1109,7 +1112,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return value
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
@@ -1127,7 +1130,7 @@ def _string_tuple(field_name: str, values: tuple[str, ...]) -> tuple[str, ...]:
     return normalized
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
+def _sequence(value: JsonValue | None) -> tuple[JsonValue, ...]:
     if isinstance(value, str):
         return (value,) if value else ()
     if isinstance(value, list | tuple):
@@ -1144,7 +1147,7 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     return counts
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

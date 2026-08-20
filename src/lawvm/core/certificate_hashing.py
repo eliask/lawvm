@@ -8,11 +8,11 @@ hash vocabulary the certificate spec §3.1.1 / §3.4 defines.
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any
+from lawvm.substrate.canonical_json import JsonValue
 
 D_PROJECTION_PAYLOAD = "lawvm.projection_payload.v0"
 
-def canonical_json_bytes(obj: Any) -> bytes:
+def canonical_json_bytes(obj) -> bytes:
     """UTF-8 bytes of the canonical JSON encoding (§3.1 frozen profile)."""
     return json.dumps(obj, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -21,7 +21,7 @@ def _rendered(digest: hashlib._Hash) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def leaf_hash(domain: str, obj: Any) -> str:
+def leaf_hash(domain: str, obj) -> str:
     """``LeafHash(domain, obj)`` per certificate spec §3.1.1."""
     h = hashlib.sha256()
     h.update(b"lawvm:" + domain.encode("utf-8") + b"\x00")
@@ -34,15 +34,15 @@ def _sha256_rendered(data: bytes) -> str:
 
 
 def projection_hash_view(
-    payload: Mapping[str, Any], excluded_members: Sequence[str]
-) -> Mapping[str, Any]:
+    payload: Mapping[str, JsonValue], excluded_members: Sequence[str]
+) -> Mapping[str, JsonValue]:
     """Certificate spec §3.4 hash view: payload minus declared run-provenance."""
     excluded = set(excluded_members)
     return {k: v for k, v in payload.items() if k not in excluded}
 
 
 def projection_payload_hash(
-    payload: Mapping[str, Any], excluded_members: Sequence[str]
+    payload: Mapping[str, JsonValue], excluded_members: Sequence[str]
 ) -> str:
     """``projection_hash`` per certificate spec §3.4 (hash-view normalized)."""
     return leaf_hash(D_PROJECTION_PAYLOAD, projection_hash_view(payload, excluded_members))

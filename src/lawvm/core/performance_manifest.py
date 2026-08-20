@@ -14,7 +14,7 @@ import json
 from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Iterable, Mapping
-from typing import Any
+from lawvm.substrate.canonical_json import JsonValue
 
 MANIFEST_SCHEMA = "lawvm.performance_run_manifest.v1"
 
@@ -33,7 +33,7 @@ class PerformanceRunMode(StrEnum):
     DEVELOPER_LOOP = "developer_loop"
 
 
-def _canonical_json(value: Any) -> bytes:
+def _canonical_json(value: JsonValue) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -43,8 +43,8 @@ def _canonical_json(value: Any) -> bytes:
     ).encode("utf-8")
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
-    result: dict[str, object] = {}
+def _reject_duplicate_keys(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
+    result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
             raise ValueError(f"duplicate JSON key: {key!r}")
@@ -52,7 +52,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]
     return result
 
 
-def _required_text(name: str, value: Any) -> str:
+def _required_text(name: str, value: JsonValue) -> str:
     if type(value) is not str or not value.strip():
         raise ValueError(f"{name} must be non-empty text")
     return value
@@ -179,7 +179,7 @@ class PerformanceRunManifest:
         object.__setattr__(self, "policy_roots", _root_pairs("policy_roots", self.policy_roots))
         object.__setattr__(self, "registry_roots", _root_pairs("registry_roots", self.registry_roots))
 
-    def to_wire(self) -> Mapping[str, object]:
+    def to_wire(self) -> Mapping[str, JsonValue]:
         return {
             "schema": self.schema,
             "workload_id": self.workload_id,
@@ -214,7 +214,7 @@ class PerformanceRunManifest:
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "PerformanceRunManifest":
+    def from_bytes(cls, raw: bytes) -> "PerformanceRunManifest":  # pep649-forward-ref: runtime-name / icontract
         if type(raw) is not bytes:
             raise TypeError("PerformanceRunManifest.from_bytes expects bytes")
         try:

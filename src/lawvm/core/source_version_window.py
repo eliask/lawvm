@@ -7,12 +7,13 @@ oracle authority.
 
 import re
 from dataclasses import dataclass
-from typing import Any, Protocol, TypeVar
+from typing import Protocol, TypeVar
 from collections.abc import Callable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.canonical_json import JsonValue
 
 T = TypeVar("T")
 
@@ -22,7 +23,7 @@ SOURCE_VERSION_DATE_WINDOW_TRUTH_CLAIM = "source_version_date_window_not_effecti
 SOURCE_VERSION_CHANGE_WINDOW_TRUTH_CLAIM = "source_change_window_not_effective_date"
 SOURCE_VERSION_WINDOW_FAMILY = "source_version_window"
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SourceVersionDateWindow[T]:
     requested_version_date: str
     on_or_before: T | None
@@ -39,7 +40,7 @@ class SourceVersionDateWindow[T]:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SourceVersionChangeWindow[T]:
     requested_version_date: str
     before: T | None
@@ -119,7 +120,7 @@ def select_source_version_change_window(
 def source_version_date_window_diagnostic_detail(
     window: SourceVersionDateWindowLike[T],
     *,
-    witness_detail: Callable[[T], Mapping[str, Any]],
+    witness_detail: Callable[[T], Mapping[str, JsonValue]],
     phase: str = "source_version_window",
     reason: str = "source_version_date_window_source_only",
 ) -> dict[str, WireValue]:
@@ -154,7 +155,7 @@ def source_version_date_window_diagnostic_detail(
 def source_version_change_window_diagnostic_detail(
     window: SourceVersionChangeWindowLike[T],
     *,
-    witness_detail: Callable[[T], Mapping[str, Any]],
+    witness_detail: Callable[[T], Mapping[str, JsonValue]],
     phase: str = "source_version_window",
     reason: str = "source_version_change_window_source_only",
 ) -> dict[str, WireValue]:
@@ -184,7 +185,7 @@ def source_version_change_window_diagnostic_detail(
 
 def _source_version_witness_detail(
     witness: T | None,
-    witness_detail: Callable[[T], Mapping[str, Any]],
+    witness_detail: Callable[[T], Mapping[str, JsonValue]],
 ) -> dict[str, WireValue] | None:
     if witness is None:
         return None
@@ -219,7 +220,7 @@ def _requested_source_version_date(value: str) -> str:
 
 
 def _validate_source_version_window_contract(
-    window: SourceVersionDateWindowLike[Any] | SourceVersionChangeWindowLike[Any],
+    window: SourceVersionDateWindowLike[JsonValue] | SourceVersionChangeWindowLike[JsonValue],
     *,
     expected_truth_claim: str,
     subject: str,
@@ -238,7 +239,7 @@ def _validate_source_version_window_contract(
 _ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

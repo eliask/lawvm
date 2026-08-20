@@ -18,8 +18,9 @@ from enum import StrEnum
 import hashlib
 from pathlib import Path
 import sqlite3
-from typing import ClassVar, Protocol, TypeVar, Any
+from typing import ClassVar, Protocol, TypeVar
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.promotion_chain_carriers.hashing import (
     JsonValue,
     canonical_json_hash,
@@ -103,7 +104,7 @@ class SemanticStoreIdempotencyConflict(SemanticStoreError):
 class SemanticStoreLostResponse(SemanticStoreError):
     """The CAS committed, but the caller lost its response."""
 
-    def __init__(self, receipt: "SemanticStreamCommitReceipt") -> None:
+    def __init__(self, receipt: "SemanticStreamCommitReceipt") -> None:  # pep649-forward-ref: runtime-name / icontract
         self.receipt = receipt
         super().__init__(
             SemanticStoreErrorCode.DURABILITY_FAILURE,
@@ -125,7 +126,7 @@ class SemanticStoreFault(RuntimeError):
     phase: SemanticStoreFaultPhase
 
 
-def _text(value: Any, field_name: str, *, max_length: int = 400) -> str:
+def _text(value: JsonValue, field_name: str, *, max_length: int = 400) -> str:
     if type(value) is not str or value != value.strip() or value != nfc(value):
         raise ValueError(f"{field_name} must be canonical NFC text")
     if not value:
@@ -135,7 +136,7 @@ def _text(value: Any, field_name: str, *, max_length: int = 400) -> str:
     return value
 
 
-def _hash(value: Any, field_name: str) -> str:
+def _hash(value: JsonValue, field_name: str) -> str:
     text = _text(value, field_name)
     if not is_content_hash(text):
         raise ValueError(f"{field_name} must be a sha256 content hash")
@@ -150,7 +151,7 @@ def _timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
-def _generation(value: Any, field_name: str) -> int:
+def _generation(value: JsonValue, field_name: str) -> int:
     if type(value) is not int or value < 0:
         raise ValueError(f"{field_name} must be a non-negative integer")
     return value
@@ -373,7 +374,7 @@ class SemanticObjectCodec(Protocol[CodecValueT]):
     def decode(self, payload: bytes) -> CodecValueT: ...
 
 
-def _sqlite_text(value: Any, field_name: str) -> str:
+def _sqlite_text(value: JsonValue, field_name: str) -> str:
     if type(value) is not str:
         raise SemanticStoreError(
             SemanticStoreErrorCode.CORRUPT_STREAM,
@@ -382,7 +383,7 @@ def _sqlite_text(value: Any, field_name: str) -> str:
     return value
 
 
-def _sqlite_bytes(value: Any, field_name: str) -> bytes:
+def _sqlite_bytes(value: JsonValue, field_name: str) -> bytes:
     if isinstance(value, memoryview):
         value = value.tobytes()
     if type(value) is not bytes:
@@ -474,14 +475,14 @@ class SemanticStreamStore:
             connection.close()
 
     @staticmethod
-    def _validate_stream_id(stream_id: Any) -> str:
+    def _validate_stream_id(stream_id: JsonValue) -> str:
         value = _text(stream_id, "stream_id")
         if ":" not in value:
             raise ValueError("stream_id must include an explicit namespace")
         return value
 
     @staticmethod
-    def _validate_object_id(object_id: Any) -> str:
+    def _validate_object_id(object_id: JsonValue) -> str:
         return _hash(object_id, "object_id")
 
     def put_object(

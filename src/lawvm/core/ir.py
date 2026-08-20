@@ -3,7 +3,7 @@
 import datetime as dt
 import re
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast, override
+from typing import Literal, override
 from collections.abc import Mapping, Sequence
 
 from typing import TYPE_CHECKING
@@ -14,6 +14,7 @@ from lawvm.core.insert_order import InsertOrder
 from lawvm.core.provenance import OperationSource
 from lawvm.core.scope_confidence import ScopeConfidence, coerce_scope_confidence
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
     # ``execution_authorization`` transitively imports ``core.ir`` (via
@@ -202,7 +203,7 @@ class LegalAddress:
         # compartment. ``None`` (body) is preserved as ``None`` → byte-identical.
         return LegalAddress(path=self.path[:-1], ordinals=parent_ordinals, root=self.root)
 
-    def has_prefix(self, prefix: "LegalAddress") -> bool:
+    def has_prefix(self, prefix: "LegalAddress") -> bool:  # pep649-forward-ref: runtime-name / icontract
         """Return True when ``prefix`` matches this address path and facet."""
 
         if self.root != prefix.root:
@@ -217,7 +218,7 @@ class LegalAddress:
             for index in range(len(prefix.path))
         )
 
-    def has_path_prefix(self, prefix: "LegalAddress | tuple[tuple[str, str], ...]") -> bool:
+    def has_path_prefix(self, prefix: "LegalAddress | tuple[tuple[str, str], ...]") -> bool:  # pep649-forward-ref: runtime-name / icontract
         """Return True when ``prefix`` matches this address path, ignoring facets."""
 
         prefix_path = prefix.path if isinstance(prefix, LegalAddress) else tuple(prefix)
@@ -499,7 +500,7 @@ class LegalOperation:
     text_patch: TextPatchSpec | None = None
     group_id: str | None = None
     witness_rule_id: str | None = None
-    parse_witness: "ParseWitness | None" = None
+    parse_witness: "ParseWitness | None" = None  # pep649-forward-ref: import cycle with execution_authorization via phase_result
     # Frontend-owned typed riders. Core stores these carriers but does not
     # interpret jurisdiction-local values; ``scope_confidence`` is typed as
     # ``Optional[ScopeConfidence]`` (a marker protocol, see
@@ -555,7 +556,7 @@ class LegalOperation:
     # (``executable``/``effect_execution_authorization`` + ``forbidden_shortcuts``); core
     # never branches on this rider's contents beyond resolving its presence +
     # ``authorization_rule_id`` at the apply seam (§2.10 evidence-is-not-authority).
-    execution_authorization: "ExecutionAuthorization | None" = None
+    execution_authorization: "ExecutionAuthorization | None" = None  # pep649-forward-ref: import cycle with execution_authorization via phase_result
     target_version_dependency: TargetVersionDependency | None = None
     # A source-owned structural split carried by a RENUMBER operation.  The
     # core stores and validates the neutral carrier; jurisdiction frontends
@@ -576,7 +577,7 @@ class LegalOperation:
     # proof; core validates/stores the typed carrier and never derives it from
     # raw text.  It follows existing optional riders so positional legacy
     # constructors retain their pre-range field order.
-    range_migration: "RangeMigrationSpec | None" = None
+    range_migration: "RangeMigrationSpec | None" = None  # pep649-forward-ref: range_migration module imports core.ir
     # Compile-owned snapshot ownership for timeline/PIT.  Frontends set this
     # from a typed completeness witness; core does not reread payload attrs.
     snapshot_ownership: str = "unresolved"
@@ -800,7 +801,7 @@ class ProvisionWriteOrigin:
         original_target: LegalAddress | None = None,
         declared_destination: LegalAddress | None = None,
         resolved_effective: str = "",
-    ) -> "ProvisionWriteOrigin":
+    ) -> ProvisionWriteOrigin:
         """Carry caller evidence without minting a compile-owned seal.
 
         The public constructor is intentionally non-authoritative.  Only the
@@ -838,7 +839,7 @@ class ProvisionWriteOrigin:
         resolved_effective: str = "",
         compile_context_root: str,
         accepted_operation_root: str,
-    ) -> "ProvisionWriteOrigin":
+    ) -> ProvisionWriteOrigin:
         """Create the immutable origin stamped by one compile invocation."""
 
         if not compile_context_root:
@@ -882,7 +883,7 @@ class ProvisionWriteOrigin:
     def _retarget_for_compilation(
         self,
         landed_target: LegalAddress,
-    ) -> "ProvisionWriteOrigin":
+    ) -> ProvisionWriteOrigin:
         """Copy an origin onto a projected address without granting authority.
 
         A post-fold retarget is only an observation of where a version was
@@ -1083,7 +1084,7 @@ class IRNode:
     kind: IRNodeKind
     label: str | None = None
     text: str = ""
-    attrs: Mapping[str, Any] = field(default_factory=FrozenDict)
+    attrs: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
     children: tuple["IRNode", ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
@@ -1099,7 +1100,7 @@ class IRNode:
             "kind": str(self.kind),
             "label": self.label,
             "text": self.text,
-            "attrs": cast(WireValue, _jsonable_value(self.attrs, path="IRNode.attrs")),
+            "attrs": _jsonable_value(self.attrs, path="IRNode.attrs"),
             "children": [child.to_jsonable_dict() for child in self.children],
         }
 
@@ -1112,7 +1113,7 @@ class IRStatute:
     title: str
     body: IRNode
     supplements: tuple[IRNode, ...] = field(default_factory=tuple)
-    metadata: Mapping[str, Any] = field(default_factory=FrozenDict)
+    metadata: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __init__(
         self,
@@ -1121,7 +1122,7 @@ class IRStatute:
         title: str,
         body: IRNode,
         supplements: list[IRNode] | tuple[IRNode, ...] | None = None,
-        metadata: dict[str, Any] | Mapping[str, Any] | None = None,
+        metadata: dict[str, JsonValue] | Mapping[str, JsonValue] | None = None,
     ) -> None:
         object.__setattr__(self, "statute_id", statute_id)
         object.__setattr__(self, "title", title)
@@ -1139,5 +1140,5 @@ class IRStatute:
             "title": self.title,
             "body": self.body.to_jsonable_dict(),
             "supplements": [s.to_jsonable_dict() for s in self.supplements],
-            "metadata": cast(WireValue, _jsonable_value(self.metadata, path="IRStatute.metadata")),
+            "metadata": _jsonable_value(self.metadata, path="IRStatute.metadata"),
         }

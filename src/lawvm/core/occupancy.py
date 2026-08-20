@@ -138,12 +138,12 @@ class OccupancyPolicy:
     second policy type.
     """
 
-    primary_expected_from: frozenset["OccupancyClass"]
+    primary_expected_from: frozenset[OccupancyClass]
     allowed_from: frozenset["OccupancyClass"]
-    result: "OccupancyClass"
+    result: OccupancyClass
 
     @staticmethod
-    def fresh_insert() -> "OccupancyPolicy":
+    def fresh_insert() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name / icontract
         """New content in a slot that has never existed."""
         return OccupancyPolicy(
             primary_expected_from=frozenset({OccupancyClass.ABSENT}),
@@ -152,7 +152,7 @@ class OccupancyPolicy:
         )
 
     @staticmethod
-    def reenact_insert() -> "OccupancyPolicy":
+    def reenact_insert() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name / icontract
         """Reinstatement of a repealed slot (or cleanup of a scaffold)."""
         return OccupancyPolicy(
             primary_expected_from=frozenset({OccupancyClass.TOMBSTONE}),
@@ -167,7 +167,7 @@ class OccupancyPolicy:
         )
 
     @staticmethod
-    def same_slot_replace() -> "OccupancyPolicy":
+    def same_slot_replace() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name / icontract
         """Ordinary content update of a live node."""
         return OccupancyPolicy(
             primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
@@ -176,7 +176,7 @@ class OccupancyPolicy:
         )
 
     @staticmethod
-    def repeal_to_tombstone() -> "OccupancyPolicy":
+    def repeal_to_tombstone() -> "OccupancyPolicy":  # pep649-forward-ref: runtime-name / icontract
         """Repeal a live slot, retaining an addressable tombstone."""
         return OccupancyPolicy(
             primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),

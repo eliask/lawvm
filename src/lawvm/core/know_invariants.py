@@ -61,9 +61,10 @@ from enum import StrEnum
 from typing import TypeAlias
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.substrate.canonical_json import JsonValue
 
 # A canonical-JSON value — a NAMED carrier so ``to_dict`` boundaries are typed
-# (not an untyped ``dict[str, object]`` phase-boundary carrier; FW-09).
+# (not an untyped ``dict[str, JsonValue]`` phase-boundary carrier; FW-09).
 JsonValue: TypeAlias = str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
 JsonDict: TypeAlias = dict[str, JsonValue]
 
@@ -101,7 +102,7 @@ class SourceObservation:
     locator: str
     digest: str | None = None
     digest_algorithm: str = "sha256"
-    metadata: Mapping[str, object] = field(default_factory=dict)
+    metadata: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "locator", str(self.locator or ""))
@@ -134,7 +135,7 @@ class KnowFinding:
 
     code: str
     locator: str
-    detail: Mapping[str, object]
+    detail: Mapping[str, JsonValue]
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "detail", freeze_mapping(dict(self.detail)))
@@ -206,7 +207,7 @@ def check_source_monotonicity(
     obs = list(observations)
 
     digests_by_locator: dict[str, set[str]] = defaultdict(set)
-    metadata_by_locator: dict[str, dict[str, object]] = defaultdict(dict)
+    metadata_by_locator: dict[str, dict[str, JsonValue]] = defaultdict(dict)
     available_count = 0
     uncheckable_findings: list[KnowFinding] = []
 
@@ -240,7 +241,11 @@ def check_source_monotonicity(
                     detail={
                         "conflicting_digests": sorted(digests),
                         "distinct_digest_count": len(digests),
-                        **metadata_by_locator.get(locator, {}),
+                        **(
+                            metadata_by_locator[locator]
+                            if locator in metadata_by_locator
+                            else {}
+                        ),
                     },
                 )
             )
@@ -260,7 +265,7 @@ def check_source_monotonicity(
 
 
 def source_observations_from_records(
-    records: Sequence[Mapping[str, object]],
+    records: Sequence[Mapping[str, JsonValue]],
     *,
     locator_field: str = "source_pdf",
     digest_field: str = "sha256",

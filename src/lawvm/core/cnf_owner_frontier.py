@@ -16,7 +16,7 @@ identity or occupancy.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, TypeGuard, Any
+from typing import ClassVar, Final, TypeGuard, Any, assert_never
 
 from lawvm.core.cnf_replay_dossier import CNFReplayContextEvidence
 from lawvm.core.cnf_foundation import CNF_OCCUPANCY_VALUES
@@ -445,6 +445,10 @@ def qualify_cnf_replay_owner_frontier(
                 "owner identity rows do not form a complete one-to-one materialized-node join",
             )
         )
+    elif identity_status is CNFOwnerBindingStatus.BOUND:
+        pass
+    else:
+        assert_never(identity_status)
     if occupancy_status is CNFOwnerBindingStatus.MISSING:
         blockers.append(
             _blocker(
@@ -463,6 +467,10 @@ def qualify_cnf_replay_owner_frontier(
                 "occupancy rows do not cover the complete materialized-node join",
             )
         )
+    elif occupancy_status is CNFOwnerBindingStatus.BOUND:
+        pass
+    else:
+        assert_never(occupancy_status)
     if selected_state_root_value is None:
         blockers.append(
             _blocker(
@@ -502,6 +510,10 @@ def qualify_cnf_replay_owner_frontier(
                 "account-head owner supplied only a partial exact-head binding",
             )
         )
+    elif account_head_status is CNFOwnerBindingStatus.BOUND:
+        pass
+    else:
+        assert_never(account_head_status)
     non_head_missing = tuple(
         field_name
         for field_name in context.missing_fields

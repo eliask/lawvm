@@ -78,7 +78,7 @@ from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from itertools import islice
 import json
-from typing import ClassVar, cast, Any
+from typing import ClassVar, Any
 
 from lawvm.core.canonical_intent import (
     CoverageMode,
@@ -461,7 +461,7 @@ def _capture_detail_value(value: Any, field_name: str) -> JsonValue:
     if type(value) is bool:
         return value
     if type(value) is int:
-        return cast(int, value)
+        return value
     if type(value) is float:
         return "float:" + repr(value)
     if type(value) is bytes:
@@ -505,8 +505,9 @@ def _capture_detail_value(value: Any, field_name: str) -> JsonValue:
 
 def _capture_detail_mapping(values: FrozenDict, field_name: str) -> dict[str, JsonValue]:
     captured = _capture_detail_value(values, field_name)
-    assert isinstance(captured, dict)
-    return cast(dict[str, JsonValue], captured)
+    if type(captured) is not dict:
+        raise TypeError(f"{field_name} must capture to an exact dict")
+    return captured
 
 
 def _validate_source_anchor(anchor: SourceAnchor) -> None:
@@ -1090,14 +1091,14 @@ def capture_finding_account_projection(
     if type(finding.detail) is not FrozenDict:
         raise TypeError("Finding.detail must be exactly FrozenDict")
     _finding_detail_size(finding.detail, depth=0)
+    owned_detail = _own_finding_detail_value(finding.detail)
+    if type(owned_detail) is not FrozenDict:
+        raise TypeError("Finding.detail must own to exactly FrozenDict")
     owned = Finding(
         kind=finding.kind,
         role=finding.role,
         stage=finding.stage,
-        detail=cast(
-            FrozenDict,
-            _own_finding_detail_value(finding.detail),
-        ),
+        detail=owned_detail,
         source_statute=finding.source_statute,
         blocking=finding.blocking,
     )
@@ -3200,7 +3201,7 @@ def _rc0_record_leaf_hash(record: Any) -> str:
 
 def _rc0_sequence_root(
     kind: TransitionAccountLeafKind,
-    records: tuple[object, ...],
+    records: Sequence[object],
 ) -> str:
     return seq_root(
         _rc0_category_domain(kind, "sequence"),
@@ -3330,7 +3331,7 @@ class _TransitionAccountRC0:
     def from_canonical_bytes(
         cls,
         payload: bytes,
-    ) -> "_TransitionAccountRC0":
+    ) -> _TransitionAccountRC0:
         if cls is not _TransitionAccountRC0:
             raise _TransitionAccountContentCodecError(
                 "RC0 account decoder requires the exact RC0 value type"
@@ -3374,7 +3375,7 @@ class _TransitionAccountRC0:
             raise _TransitionAccountContentCodecError(
                 "RC0 account payload must be an exact object"
             )
-        mapping = cast(dict[str, object], decoded)
+        mapping = decoded
         category_keys = tuple(kind.value for kind in TransitionAccountLeafKind)
         expected_keys = {
             "schema",
@@ -3509,10 +3510,11 @@ class _ReconstructedTransitionAccountLanesRC0:
             ),
         )
         for field_name, lane, item_type in exact_lanes:
-            if type(lane) is not tuple or any(
-                type(item) is not item_type
-                for item in cast("tuple[object, ...]", lane)
-            ):
+            if type(lane) is not tuple:
+                raise TypeError(
+                    f"{field_name} must be an exact tuple of {item_type.__name__}"
+                )
+            if any(type(item) is not item_type for item in lane):
                 raise TypeError(
                     f"{field_name} must be an exact tuple of {item_type.__name__}"
                 )
@@ -3564,49 +3566,49 @@ def _build_transition_account_rc0_from_reconstructed_lanes(
             TransitionAccountLeafKind.CLOSED_OPERATION_SUBJECT.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.CLOSED_OPERATION_SUBJECT,
-                cast(tuple[object, ...], lanes.closed_operation_subjects),
+                lanes.closed_operation_subjects,
             ),
         ),
         (
             TransitionAccountLeafKind.RESOLVER_BINDING.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.RESOLVER_BINDING,
-                cast(tuple[object, ...], lanes.resolver_bindings),
+                lanes.resolver_bindings,
             ),
         ),
         (
             TransitionAccountLeafKind.WRITE_RECEIPT.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.WRITE_RECEIPT,
-                cast(tuple[object, ...], lanes.write_receipts),
+                lanes.write_receipts,
             ),
         ),
         (
             TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT,
-                cast(tuple[object, ...], lanes.observed_write_audits),
+                lanes.observed_write_audits,
             ),
         ),
         (
             TransitionAccountLeafKind.MUTATION_BOUNDARY_PROOF.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.MUTATION_BOUNDARY_PROOF,
-                cast(tuple[object, ...], lanes.mutation_boundary_proofs),
+                lanes.mutation_boundary_proofs,
             ),
         ),
         (
             TransitionAccountLeafKind.OCCUPANCY_PROOF.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.OCCUPANCY_PROOF,
-                cast(tuple[object, ...], lanes.occupancy_proofs),
+                lanes.occupancy_proofs,
             ),
         ),
         (
             TransitionAccountLeafKind.MIGRATION_LINEAGE_EVENT.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.MIGRATION_LINEAGE_EVENT,
-                cast(tuple[object, ...], lanes.migrations),
+                lanes.migrations,
             ),
         ),
         (
@@ -3617,7 +3619,7 @@ def _build_transition_account_rc0_from_reconstructed_lanes(
             TransitionAccountLeafKind.ACCEPTED_ITEM.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.ACCEPTED_ITEM,
-                cast(tuple[object, ...], lanes.accepted_items),
+                lanes.accepted_items,
             ),
         ),
         (
@@ -3640,7 +3642,7 @@ def _build_transition_account_rc0_from_reconstructed_lanes(
             TransitionAccountLeafKind.AUTHORIZED_NOOP_DISPOSITION.value,
             _rc0_sequence_root(
                 TransitionAccountLeafKind.AUTHORIZED_NOOP_DISPOSITION,
-                cast(tuple[object, ...], lanes.authorized_noops),
+                lanes.authorized_noops,
             ),
         ),
     )

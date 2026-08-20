@@ -8,7 +8,6 @@ that a legal-state mutation is safe to execute.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, cast
 from collections.abc import Mapping
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -16,6 +15,7 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
+from lawvm.substrate.canonical_json import JsonValue
 
 _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "manual_claim_as_phase_replay_gate",
@@ -118,7 +118,7 @@ class PhaseLocalReplayGate:
             rule_id=PHASE_REPLAY_GATE_DETAIL_RULE_ID,
         )
         try:
-            canonical_json_bytes(cast(JsonValue, detail))
+            canonical_json_bytes(detail)
         except CanonicalJsonError as exc:
             raise ValueError(
                 "PhaseLocalReplayGate.detail must be canonical JSON evidence"
@@ -221,25 +221,25 @@ class PhaseLocalReplayGate:
             "frontier_ref": self.frontier_ref,
             "owner_phase": self.owner_phase,
             "authorization_rule_id": self.authorization_rule_id,
-            "required_proofs": cast(JsonValue, list(self.required_proofs)),
-            "satisfied_proofs": cast(JsonValue, list(self.satisfied_proofs)),
-            "missing_proofs": cast(JsonValue, list(self.missing_proofs)),
-            "blocked_proofs": cast(JsonValue, list(self.blocked_proofs)),
-            "forbidden_present": cast(JsonValue, list(self.forbidden_present)),
+            "required_proofs": list(self.required_proofs),
+            "satisfied_proofs": list(self.satisfied_proofs),
+            "missing_proofs": list(self.missing_proofs),
+            "blocked_proofs": list(self.blocked_proofs),
+            "forbidden_present": list(self.forbidden_present),
             "candidate_operation_family": self.candidate_operation_family,
-            "candidate_targets": cast(JsonValue, list(self.candidate_targets)),
+            "candidate_targets": list(self.candidate_targets),
             "executable": self.executable,
             "effect_execution_authorization": self.effect_execution_authorization,
             "strict_disposition": self.strict_disposition,
             "quirks_disposition": self.quirks_disposition,
             "validator_status": self.validator_status,
             "safe_default": self.safe_default,
-            "forbidden_shortcuts": cast(JsonValue, list(self.forbidden_shortcuts)),
-            "detail": cast(JsonValue, _plain_jsonable(self.detail)),
+            "forbidden_shortcuts": list(self.forbidden_shortcuts),
+            "detail": _plain_jsonable(self.detail),
         }
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"PhaseLocalReplayGate.{field_name} must be a string")
     text = value.strip()
@@ -248,7 +248,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _string_tuple(field_name: str, values: Any, *, allow_empty: bool = False) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue, *, allow_empty: bool = False) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise TypeError(f"PhaseLocalReplayGate.{field_name} must be a tuple of strings")
     if not all(isinstance(value, str) for value in values):
@@ -258,7 +258,7 @@ def _string_tuple(field_name: str, values: Any, *, allow_empty: bool = False) ->
     return values
 
 
-def _plain_jsonable(value: Any) -> Any:
+def _plain_jsonable(value: JsonValue) -> JsonValue:
     if isinstance(value, Mapping):
         return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
     if isinstance(value, list | tuple):

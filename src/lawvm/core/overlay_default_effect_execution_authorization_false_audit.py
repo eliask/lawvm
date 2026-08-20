@@ -31,12 +31,12 @@ WHAT THIS DOES **NOT** YET DO (honest scope):
 """
 
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Any
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
+from lawvm.substrate.canonical_json import JsonValue
 
 OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID = (
     "overlay_default_effect_execution_authorization_false"
@@ -266,7 +266,7 @@ def _build_unauthorized_promotion_finding(
     node: IRNode,
 ) -> Finding:
     kind_token = node.kind.value
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "rule_id": OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID,
         "owner": _OVERLAY_AUDIT_OWNER,
         "node_label": str(node.label or ""),

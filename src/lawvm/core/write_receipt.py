@@ -24,9 +24,10 @@ receipts. This module carries only the producer-side record.
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, cast, Any
+from typing import TYPE_CHECKING
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.mutation_boundary import (
     RenumberedTreePaths,
@@ -36,8 +37,7 @@ from lawvm.core.mutation_boundary import (
 )
 from lawvm.core.projection_rows import require_string_key_mapping
 
-if TYPE_CHECKING:
-    from lawvm.core.provenance import SourceAnchor
+from lawvm.core.provenance import SourceAnchor
 
 def receipt_address_string(path: TreePath) -> str:
     """Slash-joined ``kind:label`` address grammar for receipt hash keys.
@@ -155,7 +155,7 @@ def _paths_consistent_under_prefix(
     return False
 
 
-def _receipt_path(value: Any, *, field_name: str) -> TreePath:
+def _receipt_path(value: JsonValue, *, field_name: str) -> TreePath:
     """Validate one receipt path and return its canonical tuple shape."""
 
     if type(value) is not tuple:
@@ -179,13 +179,13 @@ def _receipt_path(value: Any, *, field_name: str) -> TreePath:
     return path
 
 
-def _receipt_optional_path(value: Any, *, field_name: str) -> TreePath | None:
+def _receipt_optional_path(value: JsonValue, *, field_name: str) -> TreePath | None:
     if value is None:
         return None
     return _receipt_path(value, field_name=field_name)
 
 
-def _receipt_paths(value: Any, *, field_name: str) -> TreePaths:
+def _receipt_paths(value: JsonValue, *, field_name: str) -> TreePaths:
     if type(value) is not tuple:
         raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple")
     return tuple(
@@ -194,7 +194,7 @@ def _receipt_paths(value: Any, *, field_name: str) -> TreePaths:
     )
 
 
-def _receipt_renumbered_paths(value: Any) -> RenumberedTreePaths:
+def _receipt_renumbered_paths(value: JsonValue) -> RenumberedTreePaths:
     if type(value) is not tuple:
         raise TypeError("WriteReceipt.renumbered_paths must be exactly tuple")
     normalized: list[tuple[TreePath, TreePath]] = []
@@ -214,7 +214,7 @@ def _receipt_renumbered_paths(value: Any) -> RenumberedTreePaths:
 
 
 def _receipt_hashes(
-    value: Any,
+    value: JsonValue,
     *,
     field_name: str,
     rule_id: str,
@@ -222,7 +222,7 @@ def _receipt_hashes(
     """Validate one receipt hash map at the evidence-bearing write boundary."""
 
     hashes = require_string_key_mapping(
-        cast(Mapping[str, object], value),
+        value,
         owner="WriteReceipt",
         field_name=field_name,
         rule_id=rule_id,
@@ -231,7 +231,7 @@ def _receipt_hashes(
         raise TypeError(
             f"WriteReceipt.{field_name} values must be strings; rule_id={rule_id}"
         )
-    return cast(Mapping[str, str], hashes)
+    return hashes
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,7 +280,7 @@ class WriteReceipt:
     # in the raw amendment source bytes. Present only when the parse captured a
     # genuine verbatim contiguous span; None (fail-loud) otherwise. Carries the
     # source provenance the certificate's source_anchor needs (trace spec §7).
-    source_anchor: "SourceAnchor | None" = None
+    source_anchor: SourceAnchor | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(

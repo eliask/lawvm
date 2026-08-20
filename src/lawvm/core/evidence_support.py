@@ -10,10 +10,10 @@ not treat it as a public stable product contract.
 """
 import math
 import re
-from typing import Any
 from collections.abc import Iterable, Mapping
 
 import Levenshtein
+from lawvm.substrate.canonical_json import JsonValue
 
 # Status: internal shared diagnostic vocabulary, not a persisted public
 # contract.
@@ -138,7 +138,7 @@ def best_section_similarity(
     return best_section_similarity_cleaned(cleaned_replay, cleaned_oracle)
 
 
-def has_negligible_blame_drop_on_preexisting_residue(support: Mapping[str, Any]) -> bool:
+def has_negligible_blame_drop_on_preexisting_residue(support: Mapping[str, JsonValue]) -> bool:
     """Return whether a typed bisect witness supports negligible blame drop.
 
     Missing optional witness fields mean that the support is unavailable and
@@ -164,7 +164,7 @@ def has_negligible_blame_drop_on_preexisting_residue(support: Mapping[str, Any])
     return 0.0 <= delta <= _NEGLIGIBLE_BLAME_DROP_EPS
 
 
-def _optional_string(support: Mapping[str, Any], field_name: str) -> str:
+def _optional_string(support: Mapping[str, JsonValue], field_name: str) -> str:
     value = support.get(field_name)
     if value is None:
         return ""
@@ -173,7 +173,7 @@ def _optional_string(support: Mapping[str, Any], field_name: str) -> str:
     return value
 
 
-def _optional_score(support: Mapping[str, Any], field_name: str) -> float | None:
+def _optional_score(support: Mapping[str, JsonValue], field_name: str) -> float | None:
     value = support.get(field_name)
     if value is None:
         return None

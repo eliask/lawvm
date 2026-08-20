@@ -32,8 +32,7 @@ from typing import Literal, TYPE_CHECKING
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import FacetKind
 
-if TYPE_CHECKING:
-    from lawvm.core.canonical_intent import CanonicalTarget
+from lawvm.core.canonical_intent import CanonicalTarget
 
 _log = logging.getLogger("lawvm.core.unit_registry")
 
@@ -167,7 +166,7 @@ class UnitRegistry:
     def is_valid_unit_kind(self, unit_kind: str) -> bool:
         return unit_kind in self.unit_specs
 
-    def is_valid_facet(self, facet: "FacetKind") -> bool:
+    def is_valid_facet(self, facet: "FacetKind") -> bool:  # pep649-forward-ref: runtime-name / icontract
         """Return True when a typed FacetKind is accepted by the registry."""
         return facet.value in self.valid_facets
 
@@ -224,7 +223,7 @@ class UnitRegistry:
 # validate_intent_target
 # ---------------------------------------------------------------------------
 
-def validate_intent_target(target: "CanonicalTarget", registry: UnitRegistry) -> None:
+def validate_intent_target(target: "CanonicalTarget", registry: UnitRegistry) -> None:  # pep649-forward-ref: runtime-name / icontract
     """Validate the unit_kind and/or typed facet of a CanonicalTarget.
 
     Raises ``IntentTargetValidationError`` when the target violates the

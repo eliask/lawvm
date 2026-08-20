@@ -15,8 +15,9 @@ grant a permit, authorize mutation, or publish state.
 import hashlib
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, ClassVar, cast
+from typing import ClassVar
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.frozen_values import FrozenDict, require_frozen_diagnostic_mapping
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue, content_address, is_content_hash
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
@@ -54,7 +55,7 @@ class TextInstructionScopeError(ValueError):
     """A text-instruction scope carrier is malformed."""
 
 
-def _text(value: Any, name: str, *, max_len: int = _MAX_TEXT_FIELD) -> str:
+def _text(value: JsonValue, name: str, *, max_len: int = _MAX_TEXT_FIELD) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise TextInstructionScopeError(f"{name} must be exact non-empty stripped text")
     if len(value) > max_len:
@@ -62,7 +63,7 @@ def _text(value: Any, name: str, *, max_len: int = _MAX_TEXT_FIELD) -> str:
     return value
 
 
-def _hash(value: Any, name: str) -> str:
+def _hash(value: JsonValue, name: str) -> str:
     text = _text(value, name, max_len=80)
     if not is_content_hash(text):
         raise TextInstructionScopeError(f"{name} must be a sha256 content hash")
@@ -217,7 +218,7 @@ class ObservedTextInstructionPopulation:
         )
 
 
-def _fresh_population(value: Any, name: str) -> tuple[TextSourceInstructionOccurrence, ...]:
+def _fresh_population(value: JsonValue, name: str) -> tuple[TextSourceInstructionOccurrence, ...]:
     if type(value) is not tuple:
         raise TextInstructionScopeError(f"{name} must be exactly tuple")
     if len(value) > _MAX_POPULATION:
@@ -430,7 +431,7 @@ class TextInstructionScopeValidation:
         return content_address(_DOMAIN_SCOPE_RESULT, self._identity_body())
 
 
-def _exact_string(value: Any, name: str, *, allow_empty: bool = False) -> str:
+def _exact_string(value: JsonValue, name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str or (not allow_empty and not value):
         raise TextInstructionScopeError(
             f"{name} must be an exact{'' if allow_empty else ' non-empty'} str"
@@ -438,13 +439,13 @@ def _exact_string(value: Any, name: str, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _optional_string(value: Any, name: str) -> str | None:
+def _optional_string(value: JsonValue, name: str) -> str | None:
     if value is None:
         return None
     return _exact_string(value, name, allow_empty=True)
 
 
-def _enum_or_string(value: Any, enum_type: type[Enum], name: str) -> str:
+def _enum_or_string(value: JsonValue, enum_type: type[Enum], name: str) -> str:
     if type(value) is str:
         return value
     if type(value) is enum_type:
@@ -467,7 +468,7 @@ class _JsonTraversalBudget:
                 f"{name} exceeds the aggregate JSON traversal bound"
             )
 
-    def _enter_container(self, value: Any, name: str) -> None:
+    def _enter_container(self, value: JsonValue, name: str) -> None:
         container_id = id(value)
         if container_id in self.seen_container_ids:
             raise TextInstructionScopeError(
@@ -477,7 +478,7 @@ class _JsonTraversalBudget:
 
 
 def _fresh_json_value(
-    value: Any,
+    value: JsonValue,
     name: str,
     *,
     _active_container_ids: frozenset[int] = frozenset(),
@@ -492,13 +493,13 @@ def _fresh_json_value(
     if value is None:
         return None
     if value_type is str:
-        return cast(str, value)
+        return value
     if value_type is bool:
-        return cast(bool, value)
+        return value
     if value_type is int:
-        return cast(int, value)
+        return value
     if value_type is list or value_type is tuple:
-        sequence = cast(list[object] | tuple[object, ...], value)
+        sequence = value
         if len(sequence) > _MAX_JSON_CONTAINER_ITEMS:
             raise TextInstructionScopeError(f"{name} exceeds the JSON container bound")
         container_id = id(value)
@@ -517,7 +518,7 @@ def _fresh_json_value(
             for item in sequence
         ]
     if value_type is dict or value_type is FrozenDict:
-        mapping = cast(dict[object, object] | FrozenDict, value)
+        mapping = value
         if len(mapping) > _MAX_JSON_CONTAINER_ITEMS:
             raise TextInstructionScopeError(f"{name} exceeds the JSON container bound")
         container_id = id(value)
@@ -639,7 +640,7 @@ def _fresh_source_unit(value: SourceUnit) -> SourceUnit:
         metadata_value = _fresh_json_value(value.semantic_metadata, "source_unit.semantic_metadata")
         if type(metadata_value) is not dict:
             raise TextInstructionScopeError("source_unit.semantic_metadata must be a JSON object")
-        metadata = cast(dict[str, JsonValue], metadata_value)
+        metadata = metadata_value
     else:
         raise TextInstructionScopeError("source_unit.semantic_metadata must be an exact mapping or None")
     if type(value.normalization_facts) is not tuple or any(
@@ -701,7 +702,7 @@ def _fresh_lane_attempt(value: SourceLaneAttempt) -> SourceLaneAttempt:
     if type(detail) is not dict:
         raise TextInstructionScopeError("lane attempt detail must be a JSON object")
     frozen_detail = require_frozen_diagnostic_mapping(
-        cast(dict[str, Any], detail),
+        detail,
         path="lane_attempt.detail",
     )
     return SourceLaneAttempt(
@@ -725,7 +726,7 @@ def _fresh_lane_selection(value: SourceLaneSelectionEvidence) -> SourceLaneSelec
     if type(detail) is not dict:
         raise TextInstructionScopeError("lane selection detail must be a JSON object")
     frozen_detail = require_frozen_diagnostic_mapping(
-        cast(dict[str, Any], detail),
+        detail,
         path="lane_selection.detail",
     )
     if type(value.blocking) is not bool:
@@ -923,7 +924,11 @@ def validate_text_instruction_scope(
         if binding.enumeration_rule_id != fresh_observed.enumeration_rule_id or binding.enumeration_rule_version != fresh_observed.enumeration_rule_version:
             issue("occurrence_binding_enumerator_mismatch", occurrence_id, "binding names a different enumeration rule")
     for occurrence_id in observed_set:
-        count = len(binding_by_occurrence.get(occurrence_id, ()))
+        count = len(
+            binding_by_occurrence[occurrence_id]
+            if occurrence_id in binding_by_occurrence
+            else ()
+        )
         if count != 1:
             issue("occurrence_binding_cardinality", occurrence_id, f"observed occurrence has {count} source bindings; expected exactly one")
     for occurrence_id in set(binding_by_occurrence) - observed_set:

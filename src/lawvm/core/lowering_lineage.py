@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import TypedDict
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "IndependenceFailureReason",
@@ -124,7 +125,7 @@ class LoweringLineage:
         }
 
     @classmethod
-    def from_record(cls, record: Mapping[str, object]) -> LoweringLineage:
+    def from_record(cls, record: Mapping[str, JsonValue]) -> LoweringLineage:
         """Reconstruct a lineage from its :meth:`to_record` form (producer-free replay)."""
         label = record.get("path_label")
         tokens = record.get("components")
@@ -168,7 +169,7 @@ class LineageIndependent:
         }
 
     @classmethod
-    def from_record(cls, record: Mapping[str, object]) -> LineageIndependent:
+    def from_record(cls, record: Mapping[str, JsonValue]) -> LineageIndependent:
         """Reconstruct a PASSING verdict from its :meth:`to_record` form.
 
         Refuses any record that is not a well-formed ``verdict == "independent"`` payload — a

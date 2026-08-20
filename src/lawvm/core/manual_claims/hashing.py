@@ -16,7 +16,6 @@ import hashlib
 import json
 from datetime import date, datetime
 from enum import Enum
-from typing import cast, Any
 
 from lawvm.core.manual_claims.primitive import (
     ClaimScope,
@@ -35,14 +34,14 @@ type LegacyCanonicalValue = (
     | dict[str, "LegacyCanonicalValue"]
 )
 
-def _json_default(obj: Any) -> Any:
+def _json_default(obj) -> LegacyCanonicalValue:
     """JSON serializer for types not natively supported."""
     if isinstance(obj, (date, datetime)):
         return obj.isoformat()
     raise TypeError(f"Object of type {type(obj).__name__!r} is not JSON serializable")
 
 
-def _encode_value(v: Any) -> LegacyCanonicalValue:
+def _encode_value(v) -> LegacyCanonicalValue:
     """Recursively convert frozen structures to JSON-encodable form."""
     if isinstance(v, (tuple, list)):
         return [_encode_value(x) for x in v]
@@ -84,9 +83,7 @@ def canonical_payload(claim: ManualCompilationClaim) -> dict[str, LegacyCanonica
     All fields are included and sorted deterministically.
     schema_version and jurisdiction are part of the domain.
     """
-    return cast(
-        dict[str, LegacyCanonicalValue],
-        {
+    return {
             "claim_kind": claim.claim_kind,
             "claim_layer": claim.claim_layer.value,
             "claim_scope": _encode_value(claim.claim_scope),
@@ -106,8 +103,7 @@ def canonical_payload(claim: ManualCompilationClaim) -> dict[str, LegacyCanonica
             "target": _encode_value(claim.target),
             "valid_at": _encode_value(claim.valid_at),
             "value": _encode_value(claim.value),
-        },
-    )
+        }
 
 
 def compute_claim_id(claim: ManualCompilationClaim) -> str:

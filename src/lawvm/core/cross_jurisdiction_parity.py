@@ -57,7 +57,7 @@ import ``finland/`` or any frontend module (the AST scan reads source text).
 import ast
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 from collections.abc import Mapping
 
 # ── Vocabulary ────────────────────────────────────────────────────────────────
@@ -144,7 +144,7 @@ _APPLY_PROFILE_FRONTENDS: tuple[FrontendId, ...] = ("no", "se", "ee", "eu", "uk"
 # ── The matrix model (frozen typed) ───────────────────────────────────────────
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class FrontendGates:
     """The five per-unit gate dispositions for one frontend (real registrations).
 
@@ -164,7 +164,7 @@ class FrontendGates:
         return self.modes[invariant]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ParityMatrix:
     """The frozen invariant × frontend parity matrix built from real code.
 
@@ -222,7 +222,7 @@ DivergenceKind = Literal[
 ]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class InvariantCoverageDivergence:
     """One typed XP-06 ``INVARIANT_COVERAGE_DIVERGENCE`` finding.
 
@@ -326,7 +326,7 @@ def _as_mode(raw: str | None, default: GateMode) -> GateMode:
         return default
     if raw not in _VALID_GATE_MODES:
         raise ValueError(f"unrecognized gate mode literal {raw!r} in an ApplyProfile registration")
-    return cast("GateMode", raw)
+    return raw
 
 
 def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> dict[str, GateMode]:
@@ -804,8 +804,8 @@ def classify_divergences(matrix: ParityMatrix) -> tuple[InvariantCoverageDiverge
             if _MODE_STRENGTH[sibling_modes[fe]] < _MODE_STRENGTH[baseline]
         )
         for kind, outliers in (
-            (cast(DivergenceKind, "enforced-here"), stronger),
-            (cast(DivergenceKind, "absent-here"), weaker),
+            ("enforced-here", stronger),
+            ("absent-here", weaker),
         ):
             if not outliers:
                 continue

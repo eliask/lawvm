@@ -44,8 +44,8 @@ from lawvm.core.semantic_types import IRNodeKind
 # Spec
 # ---------------------------------------------------------------------------
 
-AddressRole = str  # "container" | "leaf" | "neither"
-ProjectionRule = str  # "block" | "inline" | "omit" | "label_prefix"
+AddressRole = str  # "container | leaf" | "neither"
+ProjectionRule = str  # "block | inline" | "omit | label_prefix"
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,7 +386,7 @@ class NodeKindViolation:
     every node end up *owned* (conforms, or carries typed violation records).
     """
 
-    kind: str  # "missing_required_attr" | "unknown_attr" | "text_not_allowed" | "children_not_allowed" | "unknown_kind"
+    kind: str  # "missing_required_attr | unknown_attr" | "text_not_allowed | children_not_allowed" | "unknown_kind"
     node_kind: str
     node_label: str | None
     detail: str
@@ -396,7 +396,7 @@ class NodeKindViolation:
 
 def _walk(
     node: IRNode, path: tuple[str, ...]
-) -> "Iterator[tuple[IRNode, tuple[str, ...]]]":
+) -> Iterator[tuple[IRNode, tuple[str, ...]]]:
     yield node, path
     for idx, child in enumerate(node.children):
         yield from _walk(

@@ -38,38 +38,35 @@ module over ``compile_result`` for top-level compile products.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Literal
 from collections.abc import Callable, Mapping
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
-from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
-from lawvm.core.compile_metadata import build_compile_metadata
+from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable, WireValue
+from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
+from lawvm.core.compile_metadata import CompileMetadata, build_compile_metadata
 from lawvm.core.compile_result import (
     CanonicalBundle,
+    CompileVerdict,
+    StrictProfile,
     strict_fail_reasons_from_findings_and_verdict,
 )
 from lawvm.core.effect_lifecycle import effect_graph_wire
-from lawvm.core.ir import IRStatute
+from lawvm.core.evidence_policy import EvidencePolicyRegistry
+from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.provenance_graph import ProvenanceGraph
 from lawvm.core.timeline import (
     compile_timelines_ex as _compile_timelines_ex,
     materialize_pit_ex as _materialize_pit_ex,
 )
 from lawvm.core.timeline_results import (
     MaterializationResult,
+    TimelineCompilationResult,
     timeline_issues_to_findings,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
-if TYPE_CHECKING:
-    from lawvm.core.branch_authority import BranchContext
-    from lawvm.core.compile_metadata import CompileMetadata
-    from lawvm.core.compile_result import CompileVerdict, StrictProfile
-    from lawvm.core.evidence_policy import EvidencePolicyRegistry
-    from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
-    from lawvm.core.provenance_graph import ProvenanceGraph
-    from lawvm.core.timeline_results import TimelineCompilationResult
-
-def _finding_sort_key(finding: Finding) -> tuple[object, ...]:
+def _finding_sort_key(finding: Finding) -> tuple[str | bool | tuple[tuple[str, str], ...], ...]:
     """Canonical ordering key for persisted/projected findings."""
     return (
         finding.role,
@@ -85,7 +82,7 @@ def _distinct(values: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(value for value in values if value))
 
 
-def _effect_detail_wire(detail: Mapping[str, Any]) -> Any:
+def _effect_detail_wire(detail: Mapping[str, JsonValue]) -> WireValue:
     return to_wire_jsonable(dict(detail))
 
 
@@ -93,7 +90,7 @@ def _effect_detail_wire(detail: Mapping[str, Any]) -> Any:
 # CompileFacade
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompileFacade:
     """Public top-level aggregate of a completed compilation.
 
@@ -135,9 +132,9 @@ class CompileFacade:
     bundle: CanonicalBundle
     finding_ledger: tuple[Finding, ...]
     replay_mode: str
-    verdict: "CompileVerdict | None" = None
+    verdict: CompileVerdict | None = None
     strict_profile_name: str | None = None
-    compile_metadata: "CompileMetadata | None" = None
+    compile_metadata: CompileMetadata | None = None
 
     def __post_init__(self) -> None:
         if not self.replay_mode:
@@ -209,14 +206,14 @@ class CompileFacade:
 
     def compile_timelines_ex(
         self,
-        base: "IRStatute",
+        base: IRStatute,
         *,
         base_date: str = "",
         base_enacted_date: str = "",
         label_norm: Callable[[str], str] | None = None,
         label_normalization_policy_id: str | None = None,
-        authority_context: "BranchContext | None" = None,
-    ) -> "TimelineCompilationResult":
+        authority_context: BranchContext | None = None,
+    ) -> TimelineCompilationResult:
         """Compile timelines and preserve typed timeline issues on the facade."""
         return _compile_timelines_ex(
             base,
@@ -232,7 +229,7 @@ class CompileFacade:
 
     def compile_timeline_findings(
         self,
-        base: "IRStatute",
+        base: IRStatute,
         *,
         base_date: str = "",
         base_enacted_date: str = "",
@@ -257,7 +254,7 @@ class CompileFacade:
 
     def materialize_pit_ex(
         self,
-        base: "IRStatute",
+        base: IRStatute,
         as_of: str,
         *,
         base_date: str = "",
@@ -266,7 +263,7 @@ class CompileFacade:
         label_normalization_policy_id: str | None = None,
         query_type: Literal["governing", "in_force"] = "governing",
         territory: str | None = None,
-    ) -> "MaterializationResult":
+    ) -> MaterializationResult:
         """Materialize a PIT view from the authoritative bundle.
 
         This keeps structural and temporal execution on the façade boundary:
@@ -323,7 +320,7 @@ class CompileFacade:
 
     def materialize_pit_findings(
         self,
-        base: "IRStatute",
+        base: IRStatute,
         as_of: str,
         *,
         base_date: str = "",
@@ -349,11 +346,11 @@ class CompileFacade:
 
     def provision_lineage(
         self,
-        timelines: dict["LegalAddress", "ProvisionTimeline"],
-        address: "LegalAddress",
+        timelines: dict[LegalAddress, ProvisionTimeline],
+        address: LegalAddress,
         *,
         as_of_date: str = "",
-    ) -> list["ProvisionVersion"]:
+    ) -> list[ProvisionVersion]:
         """Return lineage using the bundle's emitted migration chain."""
         return self.bundle.provision_lineage(
             timelines,
@@ -366,9 +363,9 @@ class CompileFacade:
         *,
         producer: str = "lawvm.core.compile_facade",
         version: str = "1",
-    ) -> ArtifactEnvelope[dict[str, object]]:
+    ) -> ArtifactEnvelope[dict[str, JsonValue]]:
         """Wrap the facade wire projection in a versioned artifact envelope."""
-        verdict_payload: dict[str, object] | None = None
+        verdict_payload: dict[str, JsonValue] | None = None
         if self.verdict is not None:
             verdict_payload = {
                 "mode": self.verdict.mode,
@@ -460,12 +457,12 @@ class CompileFacade:
     @classmethod
     def from_phase_result(
         cls,
-        pr: PhaseResult[Any],
+        pr: PhaseResult[CanonicalBundle | None],
         replay_mode: str,
         *,
         strict_profile_name: str | None = None,
-        verdict: "CompileVerdict | None" = None,
-    ) -> "CompileFacade":
+        verdict: CompileVerdict | None = None,
+    ) -> CompileFacade:
         """Build a CompileFacade from a top-level PhaseResult.
 
         The PhaseResult's ``output`` must be either:
@@ -552,15 +549,15 @@ class CompileFacade:
         bundle: CanonicalBundle,
         finding_ledger: tuple[Finding, ...],
         replay_mode: str,
-        verdict: "CompileVerdict | None" = None,
+        verdict: CompileVerdict | None = None,
         strict_profile_name: str | None = None,
-        graph: "ProvenanceGraph",
-        strict_profile: "StrictProfile",
-        evidence_policy: "EvidencePolicyRegistry",
+        graph: ProvenanceGraph,
+        strict_profile: StrictProfile,
+        evidence_policy: EvidencePolicyRegistry,
         source_bundle_hash: str,
         build_id: str = "",
         build_timestamp: datetime | None = None,
-    ) -> "CompileFacade":
+    ) -> CompileFacade:
         """Build a CompileFacade with CompileMetadata derived from graph + profile + policy.
 
         Timestamps are caller-provided per the reproducibility contract: do NOT

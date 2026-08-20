@@ -35,7 +35,7 @@ wrong.
 """
 
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal
 from collections.abc import Callable
 
 from lawvm.contracts import WireValue
@@ -301,10 +301,7 @@ class CommensurabilityOutcome:
             "commensurable": self.commensurable,
             "content_compared": self.content_compared,
             "content_equal": self.content_equal,
-            "state_index_residuals": cast(
-                WireValue,
-                [r.to_dict() for r in self.state_index_residuals],
-            ),
+            "state_index_residuals": [r.to_dict() for r in self.state_index_residuals],
         }
 
 

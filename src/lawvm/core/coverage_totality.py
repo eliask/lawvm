@@ -85,7 +85,6 @@ real producer.
 """
 
 from collections.abc import Callable, Sequence
-from typing import Any
 
 from lawvm.core.coverage import (
     CoverageDisposition,
@@ -97,6 +96,7 @@ from lawvm.core.coverage import (
 from lawvm.core.coverage import CoverageClaim
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Observation
+from lawvm.substrate.canonical_json import JsonValue
 
 # Public finding codes, registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.
@@ -224,7 +224,7 @@ def _claim_reference_is_accounted(
     return len(unit_id.split("_")) == 2 and unit_id in label_only_keys
 
 
-def _format_address(target: Any) -> str:
+def _format_address(target) -> str:
     """Best-effort human-readable target string for the observation surface.
 
     Claims carry an opaque ``target`` (a ``LegalAddress``, an op, or a frontend
@@ -248,7 +248,7 @@ def _build_observation(unit: CoverageUnit, source_statute: str) -> Observation:
     (no XML handles, no payload bodies) — mirrors the D7/C
     load-bearing-fields-only discipline.
     """
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "unit_id": unit.unit_id,
         "kind": unit.kind,
         "observed_label": unit.observed_label,
@@ -283,7 +283,7 @@ def _build_claim_observation(
         if covered_unit_id is None
         else _COVERAGE_CLAIM_REASON
     )
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "claim_kind": claim.claim_kind,
         "covered_unit_id": covered_unit_id,
         "covered_unit_ids": tuple(sorted(claim.covered_unit_ids)),

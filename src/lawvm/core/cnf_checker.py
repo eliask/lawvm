@@ -104,7 +104,7 @@ def _population_root(domain: str, values: Iterable[str]) -> str:
     return leaf_hash(domain, {"members": ordered})
 
 
-def _expected_universe_body(expected: "CNFExpectedUniverse") -> dict[str, JsonValue]:
+def _expected_universe_body(expected: "CNFExpectedUniverse") -> dict[str, JsonValue]:  # pep649-forward-ref: runtime-name / icontract
     return {
         "schema": "lawvm.cnf.independent_expected_universe.v1",
         "context_root": expected.context_root,

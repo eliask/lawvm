@@ -15,8 +15,8 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast, Any
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.replay_contracts import (
@@ -29,7 +29,7 @@ TRANSITION_ARTIFACT_SCHEMA = "lawvm.transition_artifact.v0"
 TRANSITION_KEY_SCHEMA = "lawvm.transition_key.v0"
 
 
-def _canonical_json(value: Any) -> bytes:
+def _canonical_json(value: JsonValue) -> bytes:
     return json.dumps(
         value,
         ensure_ascii=False,
@@ -39,8 +39,8 @@ def _canonical_json(value: Any) -> bytes:
     ).encode("utf-8")
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> Mapping[str, Any]:
-    result: dict[str, object] = {}
+def _reject_duplicate_keys(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
+    result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
             raise ValueError(f"duplicate JSON key: {key!r}")
@@ -52,7 +52,7 @@ def _reject_nonfinite_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON constant is not allowed: {value!r}")
 
 
-def _required_text(name: str, value: Any, *, allow_empty: bool = False) -> str:
+def _required_text(name: str, value: JsonValue, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise TypeError(f"{name} must be exactly str")
     if not allow_empty and not value:
@@ -62,7 +62,7 @@ def _required_text(name: str, value: Any, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _required_hash(name: str, value: Any) -> str:
+def _required_hash(name: str, value: JsonValue) -> str:
     text = _required_text(name, value)
     if not text.startswith("sha256:"):
         raise ValueError(f"{name} must use sha256: prefix")
@@ -72,16 +72,16 @@ def _required_hash(name: str, value: Any) -> str:
     return text
 
 
-def _required_mapping(value: Any, *, name: str) -> Mapping[str, Any]:
+def _required_mapping(value: JsonValue, *, name: str) -> Mapping[str, JsonValue]:
     if type(value) is not dict:
         raise ValueError(f"{name} must be an object")
-    return cast(dict[str, object], value)
+    return value
 
 
-def _required_string_list(value: Any, *, name: str) -> tuple[str, ...]:
+def _required_string_list(value: JsonValue, *, name: str) -> tuple[str, ...]:
     if type(value) is not list or not all(type(item) is str for item in value):
         raise ValueError(f"{name} must be a string array")
-    result = tuple(cast(str, item) for item in value)
+    result = tuple(item for item in value)
     if any(not item or item != item.strip() for item in result):
         raise ValueError(f"{name} must contain canonical non-empty strings")
     if result != tuple(sorted(set(result))):
@@ -264,7 +264,7 @@ class ReplayTransitionArtifactV0:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "ReplayTransitionArtifactV0":
+    def from_bytes(cls, raw: bytes) -> "ReplayTransitionArtifactV0":  # pep649-forward-ref: runtime-name / icontract
         if type(raw) is not bytes:
             raise TypeError("ReplayTransitionArtifactV0.from_bytes expects bytes")
         try:
@@ -350,7 +350,7 @@ class ReplayTransitionArtifactV0:
 TRANSITION_JOURNAL_RULE_ID = "lawvm.replay_transition_artifact_journal.v1"
 
 
-def _signal_range_to_wire(value: Any, *, path: str) -> dict[str, WireValue]:
+def _signal_range_to_wire(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project one exact checkpoint signal range at the wire boundary."""
 
     if type(value) is not ReplaySignalRange:
@@ -652,7 +652,7 @@ class ReplayTransitionJournal:
         checkpoints: tuple[ReplayCheckpoint, ...],
         artifacts: tuple[ReplayTransitionArtifactV0, ...],
         residuals: tuple[ReplayTransitionJournalResidual, ...] = (),
-    ) -> "ReplayTransitionJournal":
+    ) -> ReplayTransitionJournal:
         """Join existing checkpoint and artifact owners without reinterpreting.
 
         The caller supplies the owner-produced immutable sequences.  This

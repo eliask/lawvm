@@ -7,9 +7,10 @@ quote-hash fields.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, final
+from typing import final
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
     require_frozen_diagnostic_mapping,
@@ -106,7 +107,7 @@ class SourceLocator:
 
 
 def source_locator_from_legacy_manual_locator(
-    legacy: Mapping[str, Any],
+    legacy: Mapping[str, JsonValue],
     *,
     jurisdiction: str,
     document_uri: str = "",
@@ -222,7 +223,7 @@ def _structural_locator(locator: SourceLocator) -> str:
     return locator.source_id
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"SourceLocator.{field_name} must be a string")
     text = value.strip()
@@ -231,7 +232,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"SourceLocator.{field_name} must be a string")
     return value
@@ -270,7 +271,7 @@ def _validate_sha256_digest(field_name: str, value: str) -> None:
         raise ValueError(f"SourceLocator.{field_name} must be a lowercase sha256 digest")
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

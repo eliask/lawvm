@@ -122,7 +122,7 @@ UK's ``same_moment_precedence_claim`` module).
 """
 from collections.abc import Iterable, Sequence as AbcSequence
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, TypeVar
+from typing import NamedTuple, TypeVar
 from collections.abc import Callable, Mapping, Sequence
 
 from enum import Enum
@@ -133,6 +133,8 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
 from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.ir import LegalAddress
 
 # Record-shape generic for the shared same-moment grouping algorithm. The op
 # path binds ``R = LegalOperation``; UK binds ``R = UKEffectRecord`` (effect
@@ -332,7 +334,7 @@ class SameMomentPrecedenceClaimValidation:
     validated: bool
     rule_id: str
     reason: str
-    detail: dict[str, Any] = field(default_factory=dict)
+    detail: dict[str, JsonValue] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -379,7 +381,7 @@ class SameMomentPrecedenceClaimValidationRecord:
     validated: bool
     rule_id: str
     reason: str
-    detail: dict[str, Any] = field(default_factory=dict)
+    detail: dict[str, JsonValue] = field(default_factory=dict)
 
 
 #─ Internal target key─────────────────────────────────────────────────────
@@ -900,9 +902,9 @@ def validate_same_moment_precedence_claim_record(
                 },
                 **base,
             )
-        winner_act_records = matched.record_ids_by_act.get(
-            claim.winner_affecting_act_id, ()
-        )
+        winner_act_records = matched.record_ids_by_act[
+            claim.winner_affecting_act_id
+        ] if claim.winner_affecting_act_id in matched.record_ids_by_act else ()
         if winner_act_records and claim.winner_record_id not in winner_act_records:
             return SameMomentPrecedenceClaimValidationRecord(
                 validated=False,
@@ -1080,9 +1082,9 @@ def detect_cross_act_same_moment_conflicts(
     fragment_action_allowlist: frozenset[StructuralAction] | None = None,
     unproven_resolution_label: str = DEFAULT_UNPROVEN_RESOLUTION_LABEL,
     adjudications_out: list[CompileAdjudication] | None = None,
-    lowering_observations_out: list[dict[str, Any]] | None = None,
+    lowering_observations_out: list[dict[str, JsonValue]] | None = None,
     effective_date_of: Callable[[LegalOperation], str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, JsonValue]]:
     """Emit blocking §1.7 ambiguity findings for same-moment cross-act conflicts.
 
     Evidence pre-pass form (runs BEFORE the apply fold). Detection itself is
@@ -1154,7 +1156,7 @@ def detect_cross_act_same_moment_conflicts(
         effective_date_of=effective_date_of,
     )
 
-    findings: list[dict[str, Any]] = []
+    findings: list[dict[str, JsonValue]] = []
     for key, conflicting_pairs in conflict_groups.items():
         # De-duplicate the conflict participation set by op_id. An op may pair
         # against multiple ops from the other act, but it must appear once.
@@ -1193,7 +1195,7 @@ def detect_cross_act_same_moment_conflicts(
             + unproven_reason_suffix
         )
 
-        detail: dict[str, Any] = {
+        detail: dict[str, JsonValue] = {
             "affected_target": key.affected_target,
             "effective_date": key.effective_date,
             "reason_code": SAME_MOMENT_CONFLICT_REASON_CODE,

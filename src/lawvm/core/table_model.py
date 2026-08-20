@@ -17,7 +17,7 @@ from typing import Literal
 _ROW_KEY_BASES = frozenset({"explicit_label", "named_anchor", "header_key", "ordinal"})
 _ROW_KEY_STRENGTHS = frozenset({"strong", "medium", "weak"})
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RowKey:
     """Identity key for a table row.
 
@@ -46,7 +46,7 @@ class RowKey:
             raise ValueError(f"unsupported RowKey.strength: {self.strength!r}")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TableCell:
     """A single cell in a table row."""
 
@@ -64,7 +64,7 @@ class TableCell:
             raise ValueError("TableCell.colspan must be >= 1")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TableRow:
     """A single row in a table, carrying its identity key and cell content."""
 
@@ -86,7 +86,7 @@ class TableRow:
             seen.add(cell.column_key)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TableBody:
     """Typed table surface projected from IR table subtrees.
 

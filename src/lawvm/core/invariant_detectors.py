@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
@@ -19,6 +19,7 @@ from lawvm.core.tree_ops import (
     normalized_label_key,
 )
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.ir import LegalAddress
 
 InvariantDetectorName = Literal[
     "duplicate_label",
@@ -136,7 +137,7 @@ class InvariantDetectorResult:
     kind: str
     path_text: str
     message: str
-    detail: Mapping[str, object]
+    detail: Mapping[str, JsonValue]
 
     def __post_init__(self) -> None:
         if not self.detector:
@@ -151,7 +152,7 @@ class InvariantDetectorResult:
             object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
 
-def _detail_sequence(value: Any) -> list[object]:
+def _detail_sequence(value) -> list[JsonValue]:
     if isinstance(value, Sequence) and not isinstance(value, str | bytes):
         return list(value)
     return []
@@ -468,7 +469,11 @@ def run_same_source_descendant_snapshot_shadow_detector(
         ancestor_payload = ancestor.payload
         if ancestor_payload is None:
             continue
-        for descendant in descendant_ops_by_source.get(ancestor_source, ()):
+        for descendant in (
+            descendant_ops_by_source[ancestor_source]
+            if ancestor_source in descendant_ops_by_source
+            else ()
+        ):
             if descendant is ancestor:
                 continue
             if len(descendant.target.path) <= len(ancestor.target.path):
@@ -514,7 +519,7 @@ def run_same_source_descendant_snapshot_shadow_detector(
 
 
 def run_invariant_detector(
-    ir: Any,
+    ir,
     detector: str,
     target_path: str = "",
     *,
@@ -675,7 +680,7 @@ def run_invariant_detector(
 
 
 def run_invariant_detector_messages(
-    ir: Any,
+    ir,
     detector: str,
     target_path: str = "",
     *,

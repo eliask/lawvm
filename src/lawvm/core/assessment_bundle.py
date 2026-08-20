@@ -2,7 +2,7 @@
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, cast, Any
+from typing import Final, TypeGuard
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.source_document.disposition import (
@@ -104,6 +104,15 @@ _GROUNDING_KIND_ARTIFACT: Final[str] = "artifact"
 REFERENCE_EXACT_BASIS: Final[str] = "reference_exact"
 
 
+def _is_mapping_row(value: JsonValue) -> TypeGuard[Mapping[str, JsonValue]]:
+    return isinstance(value, Mapping)
+
+
+def _is_int_mapping(value: JsonValue) -> TypeGuard[Mapping[str, int]]:
+    return isinstance(value, Mapping)
+
+
+
 #: on. A ``ReferenceExact``'s reference-independence is asserted on this axis ONLY (both lanes
 #: must consume the same source occurrence, so INPUT_REPRESENTATION is necessarily shared).
 ENGINE_LINEAGE_KIND: Final[str] = "engine_lineage"
@@ -190,7 +199,7 @@ class Occurrence:
     side — carried so a resolver can re-derive from this side's own reading).
     """
 
-    side: str  # "source" | "reference"
+    side: str  # "source | reference"
     local_id: str
     match_key: str
     action: str
@@ -512,7 +521,7 @@ def build_assessment_bundle(
     equivalence_implementation_digest: str,
     candidate_grounding_component_hex: str,
     reference_grounding_component_hex: str,
-) -> Mapping[str, object]:
+) -> Mapping[str, JsonValue]:
     "\n    Every field is populated FAITHFULLY to the hardened schema the downstream assessment consumer's validator\n    reconstructs (task #21 conformance), or HONESTLY MINIMAL where lawvm cannot yet produce a value\n    (``audit_facts`` empty pre-#22; no ``corroborated`` cell; ``alignment_evidence`` empty — op-key\n    alignment is implicit in the shared match key). The two dependency signatures carry\n    ``ENGINE_LINEAGE`` components (the only axis the downstream assessment consumer's reference-independence predicate\n    compares); the source vs reference engine-class sets must be NON-EMPTY and DISJOINT, so a\n    matched byte-identical cell mints a real (lineage-independent) ReferenceExact.\n\n    FAIL-CLOSED per ``reference_exact`` cell (reliance-critical): a cell is emitted as\n    ``reference_exact`` ONLY when it can carry BOTH independent claim values (candidate + reference\n    present AND byte-equal — the validator PERFORMS this equality itself) AND the source/reference\n    engine lineages are non-empty and disjoint. A cell that cannot is DOWNGRADED to a typed\n    ``Unresolved(CENSUS_INCOMPLETE)`` in the wire — never a ``reference_exact`` the validator would\n    refuse (``REFERENCE_VALUE_MISMATCH`` / ``MISSING_ENGINE_LINEAGE`` / ``SHARED_LINEAGE``).\n\n    ``view_requirements`` is the NON-EMPTY exact-only view: one ``reference_exact``-basis\n    requirement per emitted ``reference_exact`` cell (empty ``view_requirements`` is rejected by\n    the downstream assessment consumer's accepted-basis evaluator). With no ``reference_exact`` cell the view names the\n    first unit and is necessarily UNSATISFIED (fail-closed non-sealable), never silently absent.\n    "
     unit_universe: list[dict[str, JsonValue]] = []
     candidate_claims: list[dict[str, JsonValue]] = []
@@ -689,7 +698,7 @@ def build_assessment_bundle(
 
 
 def _exact_only_view_requirements(
-    reference_exact_units: Sequence[str], unit_universe: Sequence[Mapping[str, object]]
+    reference_exact_units: Sequence[str], unit_universe: Sequence[Mapping[str, JsonValue]]
 ) -> list[dict[str, object]]:
     """The NON-EMPTY exact-only view: one ``reference_exact``-basis requirement per RX cell.
 
@@ -774,12 +783,15 @@ def _coverage_receipts(account: UniverseAccount) -> list[dict[str, object]]:
     ]
 
 
-def _derive_census(ledger: Sequence[Mapping[str, object]]) -> Mapping[str, Any]:
+def _derive_census(ledger: Sequence[Mapping[str, JsonValue]]) -> Mapping[str, JsonValue]:
     ''
     by_class: dict[str, int] = {}
     by_reason: dict[str, int] = {}
     for row in ledger:
-        disp = cast(Mapping[str, object], row["disposition"])
+        disp_raw = row["disposition"]
+        if not _is_mapping_row(disp_raw):
+            raise AssessmentBundleShapeError("ledger row missing disposition object")
+        disp = disp_raw
         variant = str(disp["variant"])
         by_class[variant] = (by_class[variant] if variant in by_class else 0) + 1
         if variant == "unresolved":
@@ -797,12 +809,12 @@ class AssessmentBundleShapeError(ValueError):
     """A locally-detected structural non-conformance of an emitted bundle (fail-closed)."""
 
 
-def canonical_json(bundle: Mapping[str, object]) -> str:
+def canonical_json(bundle: Mapping[str, JsonValue]) -> str:
     """Deterministic canonical JSON (sorted keys, UTF-8, compact) — byte-stable across runs."""
     return json.dumps(bundle, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-def structural_check(bundle: Mapping[str, object]) -> None:
+def structural_check(bundle: Mapping[str, JsonValue]) -> None:
     """A lightweight LOCAL check that ``bundle`` conforms to the v1 field + row shape.
 
     Mirrors what the downstream assessment consumer's validator would enforce structurally (18 exact fields, field
@@ -838,9 +850,9 @@ def structural_check(bundle: Mapping[str, object]) -> None:
             raise AssessmentBundleShapeError("dependency_signatures.components must be an array")
         engine_values: set[str] = set()
         for c in comps:
-            if not isinstance(c, Mapping):
+            if not _is_mapping_row(c):
                 continue
-            crow = cast(Mapping[str, object], c)
+            crow = c
             if crow.get("kind") == ENGINE_LINEAGE_KIND:
                 engine_values.add(_req_str(crow, "value", "dependency_signatures.components"))
         sig_components[ref] = frozenset(engine_values)
@@ -855,8 +867,8 @@ def structural_check(bundle: Mapping[str, object]) -> None:
             for g in grounding:
                 if not isinstance(g, Mapping):
                     raise AssessmentBundleShapeError(f"{namespace}: grounding entry must be an object")
-                _req_str(cast(Mapping[str, object], g), "component_kind", f"{namespace}.grounding")
-                _req_str(cast(Mapping[str, object], g), "ref_hex", f"{namespace}.grounding")
+                _req_str(g, "component_kind", f"{namespace}.grounding")
+                _req_str(g, "ref_hex", f"{namespace}.grounding")
     cand_value: dict[str, object] = {
         _req_str(c, "claim_ref", "candidate_claims"): c.get("value") for c in _rows(bundle, "candidate_claims")
     }
@@ -902,9 +914,9 @@ def structural_check(bundle: Mapping[str, object]) -> None:
             raise AssessmentBundleShapeError(f"duplicate ledger cell {cell}")
         ledger_cells.add(cell)
         disp_raw = row.get("disposition")
-        if not isinstance(disp_raw, Mapping):
+        if not _is_mapping_row(disp_raw):
             raise AssessmentBundleShapeError("ledger row missing disposition object")
-        disp = cast(Mapping[str, object], disp_raw)
+        disp = disp_raw
         variant = disp.get("variant")
         if variant == "reference_exact":
             reference_claim_ref = _req_str(disp, "reference_claim_ref", "disposition")
@@ -966,13 +978,18 @@ def structural_check(bundle: Mapping[str, object]) -> None:
         )
 
     declared_raw = bundle["disposition_census"]
-    if not isinstance(declared_raw, Mapping):
+    if not _is_mapping_row(declared_raw):
         raise AssessmentBundleShapeError("disposition_census must be a JSON object")
-    declared = cast(Mapping[str, object], declared_raw)
+    declared = declared_raw
     rederived = _derive_census(_rows(bundle, "disposition_ledger"))
-    if dict(cast(Mapping[str, int], declared.get("by_class", {}))) != rederived["by_class"] or dict(
-        cast(Mapping[str, int], declared.get("by_reason", {}))
-    ) != rederived["by_reason"]:
+    declared_by_class = declared["by_class"] if "by_class" in declared else {}
+    declared_by_reason = declared["by_reason"] if "by_reason" in declared else {}
+    if (
+        not _is_int_mapping(declared_by_class)
+        or not _is_int_mapping(declared_by_reason)
+        or dict(declared_by_class) != rederived["by_class"]
+        or dict(declared_by_reason) != rederived["by_reason"]
+    ):
         raise AssessmentBundleShapeError(
             "declared disposition_census disagrees with the census re-derived from the ledger"
         )
@@ -1002,19 +1019,19 @@ def structural_check(bundle: Mapping[str, object]) -> None:
             )
 
 
-def _rows(bundle: Mapping[str, object], name: str) -> list[Mapping[str, object]]:
+def _rows(bundle: Mapping[str, JsonValue], name: str) -> list[Mapping[str, JsonValue]]:
     value = bundle[name]
     if not isinstance(value, list):
         raise AssessmentBundleShapeError(f"field {name!r} must be an array")
-    out: list[Mapping[str, object]] = []
+    out: list[Mapping[str, JsonValue]] = []
     for i, row in enumerate(value):
-        if not isinstance(row, Mapping):
+        if not _is_mapping_row(row):
             raise AssessmentBundleShapeError(f"{name}[{i}] must be an object")
-        out.append(cast(Mapping[str, object], row))
+        out.append(row)
     return out
 
 
-def _req_str(row: Mapping[str, object], key: str, ctx: str) -> str:
+def _req_str(row: Mapping[str, JsonValue], key: str, ctx: str) -> str:
     value = row.get(key)
     if not isinstance(value, str) or not value:
         raise AssessmentBundleShapeError(f"{ctx}: field {key!r} must be a non-empty string")

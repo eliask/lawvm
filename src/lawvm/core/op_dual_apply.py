@@ -116,8 +116,8 @@ class MutationReceipt:
 
     action: str
     target: str
-    precondition: str  # "occupied" | "empty"
-    postcondition: str  # "present" | "absent"
+    precondition: str  # "occupied | empty"
+    postcondition: str  # "present | absent"
 
     def render(self) -> str:
         return f"{self.action}|{self.target}|{self.precondition}->{self.postcondition}"
@@ -195,7 +195,7 @@ class DualApplyReceipt:
 _NULL_DIGEST = hashlib.sha256(b"\x00op_dual_apply::inapplicable").hexdigest()
 
 
-def apply_supported_op(op: SupportedOp) -> "AppliedOp | ResidualOutcome":
+def apply_supported_op(op: SupportedOp) -> "AppliedOp | ResidualOutcome":  # pep649-forward-ref: runtime-name / icontract
     """Apply ONE supported op to its canonical precondition sentinel.
 
     Returns an :class:`AppliedOp` on success, or a typed :class:`ResidualOutcome` when the op is

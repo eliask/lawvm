@@ -55,11 +55,12 @@ but not the preferred persisted/public dossier shape for downstream consumers.
 
 from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass, field
-from typing import Any, cast, final
+from typing import final
 from collections.abc import Iterable, Mapping
 
 import icontract
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -97,7 +98,7 @@ PHASE_RESULT_DETAIL_ACCESS_RULE_ID = "phase_result.typed_detail_access"
 
 def _phase_string(
     subject: str,
-    value: Any,
+    value: JsonValue,
     *,
     required: bool = True,
 ) -> str:
@@ -124,7 +125,7 @@ def _phase_string(
 
 def _freeze_phase_detail(
     subject: str,
-    detail: Mapping[str, Any],
+    detail: Mapping[str, JsonValue],
 ) -> Mapping[str, FrozenDiagnosticValue]:
     if not isinstance(detail, MappingABC):
         raise TypeError(f"{subject}.detail must be a mapping")
@@ -173,7 +174,7 @@ def phase_detail_mapping_or_none(
             f"PhaseResult.detail[{field_name!r}] must be a mapping; "
             f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
         )
-    return cast(Mapping[str, FrozenDiagnosticValue], value)
+    return value
 
 
 def phase_detail_nested_mapping(
@@ -210,7 +211,7 @@ def phase_detail_string_tuple(
             f"PhaseResult.detail[{field_name!r}] must be a string tuple; "
             f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
         )
-    return cast(tuple[str, ...], value)
+    return value
 
 
 def phase_detail_address_path(
@@ -238,16 +239,16 @@ def phase_detail_address_path(
                 f"PhaseResult.detail[{field_name!r}] contains an invalid path segment; "
                 f"rule_id={PHASE_RESULT_DETAIL_ACCESS_RULE_ID}"
             )
-        path.append((cast(str, segment[0]), cast(str, segment[1])))
+        path.append((segment[0], segment[1]))
     return tuple(path)
 
 
-def _checked_tuple[_C](subject: str, values: Iterable[object], item_type: type[_C]) -> tuple[_C, ...]:
+def _checked_tuple[_C](subject: str, values: Iterable[_C], item_type: type[_C]) -> tuple[_C, ...]:
     resolved = tuple(values)
     for value in resolved:
         if not isinstance(value, item_type):
             raise TypeError(f"{subject} must contain {item_type.__name__} instances")
-    return cast(tuple[_C, ...], resolved)
+    return resolved
 
 
 @final
@@ -274,7 +275,7 @@ class Observation:
     # frozen diagnostic mapping; legacy evidence projections still consume
     # heterogeneous values through this passive view.  Typed phase readers use
     # the named ``phase_detail_*`` adapters below.
-    detail: Mapping[str, Any]  # phase-specific payload
+    detail: Mapping[str, JsonValue]  # phase-specific payload
     source_statute: str = ""
 
     def __init__(
@@ -282,7 +283,7 @@ class Observation:
         *,
         kind: str,
         stage: str,
-        detail: Mapping[str, Any],
+        detail: Mapping[str, JsonValue],
         source_statute: str = "",
     ) -> None:
         object.__setattr__(self, "kind", kind)
@@ -323,7 +324,7 @@ class Obligation:
 
     kind: str          # e.g. "missing_payload", "unresolved_target"
     stage: str
-    detail: Mapping[str, Any]
+    detail: Mapping[str, JsonValue]
     blocking: bool = True  # if True, output is invalid until resolved
 
     def __init__(
@@ -331,7 +332,7 @@ class Obligation:
         *,
         kind: str,
         stage: str,
-        detail: Mapping[str, Any],
+        detail: Mapping[str, JsonValue],
         blocking: bool = True,
     ) -> None:
         object.__setattr__(self, "kind", kind)
@@ -359,7 +360,7 @@ class Violation:
 
     kind: str
     stage: str
-    detail: Mapping[str, Any]
+    detail: Mapping[str, JsonValue]
     source_statute: str = ""
 
     def __init__(
@@ -367,7 +368,7 @@ class Violation:
         *,
         kind: str,
         stage: str,
-        detail: Mapping[str, Any],
+        detail: Mapping[str, JsonValue],
         source_statute: str = "",
     ) -> None:
         object.__setattr__(self, "kind", kind)
@@ -398,7 +399,7 @@ class Finding:
     kind: str
     role: FindingRole
     stage: str
-    detail: Mapping[str, Any]
+    detail: Mapping[str, JsonValue]
     source_statute: str = ""
     blocking: bool = False
 
@@ -408,7 +409,7 @@ class Finding:
         kind: str,
         role: FindingRole,
         stage: str,
-        detail: Mapping[str, Any],
+        detail: Mapping[str, JsonValue],
         source_statute: str = "",
         blocking: bool = False,
     ) -> None:
@@ -588,7 +589,7 @@ class PhaseResult[T]:
         ),
         "merged result must accumulate at least as many signals as either input",
     )
-    def merge(self, other: "PhaseResult[T]") -> "PhaseResult[T]":
+    def merge(self, other: "PhaseResult[T]") -> "PhaseResult[T]":  # pep649-forward-ref: self-type under icontract
         """Combine two PhaseResults, accumulating observations, obligations, and violations.
 
         The *later* stage's output wins.  All observations, obligations,
@@ -622,7 +623,7 @@ class PhaseResult[T]:
             ),
         )
 
-    def findings(self) -> "tuple[Finding, ...]":
+    def findings(self) -> "tuple[Finding, ...]":  # pep649-forward-ref: runtime-name / icontract
         """Return the stored finding ledger."""
         return self.finding_ledger
 
@@ -668,7 +669,7 @@ class PhaseBuilder[T]:
         kind: str,
         role: FindingRole,
         stage: str,
-        detail: Mapping[str, Any],
+        detail: Mapping[str, JsonValue],
         blocking: bool,
         source_statute: str = "",
     ) -> None:
@@ -683,7 +684,7 @@ class PhaseBuilder[T]:
             )
         )
 
-    def observe(self, kind: str, stage: str, detail: Mapping[str, Any], source_statute: str = "") -> None:
+    def observe(self, kind: str, stage: str, detail: Mapping[str, JsonValue], source_statute: str = "") -> None:
         self._append_finding(
             kind=kind,
             role=OBSERVATION_ROLE,
@@ -693,7 +694,7 @@ class PhaseBuilder[T]:
             source_statute=source_statute,
         )
 
-    def oblige(self, kind: str, stage: str, detail: Mapping[str, Any], blocking: bool = True) -> None:
+    def oblige(self, kind: str, stage: str, detail: Mapping[str, JsonValue], blocking: bool = True) -> None:
         """Record a blocking requirement.
 
         Barrier-taxonomy registry codes are not a runtime endpoint.  They
@@ -713,7 +714,7 @@ class PhaseBuilder[T]:
             blocking=blocking,
         )
 
-    def violate(self, kind: str, stage: str, detail: Mapping[str, Any], source_statute: str = "") -> None:
+    def violate(self, kind: str, stage: str, detail: Mapping[str, JsonValue], source_statute: str = "") -> None:
         """Record a contract violation -- always blocking, never recoverable."""
         spec = get_finding_spec(kind)
         if spec is not None and spec.role == "barrier":
@@ -736,7 +737,7 @@ class PhaseBuilder[T]:
             validate_finding_projection(finding.kind, finding.role, finding.blocking)
             self._findings.append(finding)
 
-    def add_temporal_event(self, event: "TemporalEvent") -> None:
+    def add_temporal_event(self, event: "TemporalEvent") -> None:  # pep649-forward-ref: runtime-name / icontract
         if not isinstance(event, TemporalEvent):
             raise TypeError("PhaseBuilder.add_temporal_event requires TemporalEvent")
         self._temporal_events.append(event)
@@ -745,7 +746,7 @@ class PhaseBuilder[T]:
         for event in events:
             self.add_temporal_event(event)
 
-    def add_migration_event(self, event: "MigrationEvent") -> None:
+    def add_migration_event(self, event: "MigrationEvent") -> None:  # pep649-forward-ref: runtime-name / icontract
         if not isinstance(event, MigrationEvent):
             raise TypeError("PhaseBuilder.add_migration_event requires MigrationEvent")
         self._migration_events.append(event)
@@ -754,7 +755,7 @@ class PhaseBuilder[T]:
         for event in events:
             self.add_migration_event(event)
 
-    def add_source_effect(self, effect: "EffectRef") -> None:
+    def add_source_effect(self, effect: "EffectRef") -> None:  # pep649-forward-ref: runtime-name / icontract
         if not isinstance(effect, EffectRef):
             raise TypeError("PhaseBuilder.add_source_effect requires EffectRef")
         self._source_effects.append(effect)
@@ -763,7 +764,7 @@ class PhaseBuilder[T]:
         for effect in effects:
             self.add_source_effect(effect)
 
-    def add_effect_relation(self, relation: "EffectRelation") -> None:
+    def add_effect_relation(self, relation: "EffectRelation") -> None:  # pep649-forward-ref: runtime-name / icontract
         if not isinstance(relation, EffectRelation):
             raise TypeError("PhaseBuilder.add_effect_relation requires EffectRelation")
         self._effect_relations.append(relation)
@@ -772,7 +773,7 @@ class PhaseBuilder[T]:
         for relation in relations:
             self.add_effect_relation(relation)
 
-    def add_effect_lifecycle_event(self, event: "EffectLifecycleEvent") -> None:
+    def add_effect_lifecycle_event(self, event: "EffectLifecycleEvent") -> None:  # pep649-forward-ref: runtime-name / icontract
         if not isinstance(event, EffectLifecycleEvent):
             raise TypeError("PhaseBuilder.add_effect_lifecycle_event requires EffectLifecycleEvent")
         self._effect_lifecycle_events.append(event)

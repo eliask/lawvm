@@ -28,11 +28,12 @@ and remain the cross-cutting witness contract.
 """
 
 from dataclasses import dataclass
-from typing import Any, TypedDict
+from typing import TypedDict
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_mapping_string
+from lawvm.substrate.canonical_json import JsonValue
 
 def _normalized_token_span(span: tuple[int, int] | list[int] | None, *, field_name: str) -> tuple[int, int] | None:
     if span is None:
@@ -46,7 +47,7 @@ def _normalized_token_span(span: tuple[int, int] | list[int] | None, *, field_na
     return (start, end)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ParseWitness:
     """Provenance record for a single parsed operation.
 
@@ -74,7 +75,7 @@ class ParseWitness:
             raise ValueError("ParseWitness.resolution must be a ResolutionWitness when provided")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ResolutionWitness:
     """Records how a resolution rule produced an op.
 
@@ -86,7 +87,7 @@ class ResolutionWitness:
     """
     resolver_rule_id: str
     antecedent_span: tuple[int, int] | None = None
-    context: Mapping[str, Any] | None = None
+    context: Mapping[str, JsonValue] | None = None
 
     def __post_init__(self) -> None:
         if not self.resolver_rule_id:
@@ -106,7 +107,7 @@ class ResolutionWitness:
 class ResolutionWitnessProjection(TypedDict):
     resolver_rule_id: str
     antecedent_span: list[int] | None
-    context: dict[str, Any] | None
+    context: dict[str, JsonValue] | None
 
 
 class ParseWitnessProjection(TypedDict):

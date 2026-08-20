@@ -8,7 +8,7 @@ projection, and cross-frontend lineage queries without mutating replay state.
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import ClassVar, final, Any
+from typing import ClassVar, final
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.occupancy import OccupancyClass
@@ -60,7 +60,7 @@ class DuplicateMigrationEventIdentityError(IdentityLedgerError):
         )
 
 
-def _text(value: Any, field_name: str) -> str:
+def _text(value, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise IdentityLedgerError(
             f"{field_name} must be non-empty canonical text"

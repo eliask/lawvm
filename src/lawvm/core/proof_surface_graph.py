@@ -7,9 +7,9 @@ source-span verified claims, execution authorizations, or replay operations.
 
 import json
 from datetime import date
-from typing import Any
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.proof_surfaces import (
     ProofSurface,
@@ -41,7 +41,7 @@ _FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 )
 
 def graph_from_proof_surface(
-    surface: ProofSurface | EvidenceSurfaceReport | Mapping[str, Any],
+    surface: ProofSurface | EvidenceSurfaceReport | Mapping[str, JsonValue],
     *,
     surface_ref: ArtifactRef | None = None,
     source_bundle_hash: str = "",
@@ -74,7 +74,7 @@ def graph_from_proof_surface(
 
 
 def _coerce_proof_surface(
-    surface: ProofSurface | EvidenceSurfaceReport | Mapping[str, Any],
+    surface: ProofSurface | EvidenceSurfaceReport | Mapping[str, JsonValue],
 ) -> ProofSurface:
     if isinstance(surface, ProofSurface):
         return surface
@@ -99,7 +99,7 @@ def _row_to_assertion(
     surface_ref: ArtifactRef,
     source_bundle_hash: str,
 ) -> ProvenanceAssertion:
-    value: dict[str, Any] = {
+    value: dict[str, JsonValue] = {
         "row_id": row.row_id,
         "subject_id": row.subject_id,
         "row_kind": row.row_kind,
@@ -117,14 +117,14 @@ def _row_to_assertion(
         "effect_execution_authorization": False,
         "forbidden_shortcuts": list(_FORBIDDEN_SHORTCUTS),
     }
-    scope: dict[str, Any] = {
+    scope: dict[str, JsonValue] = {
         "surface_id": surface.surface_id,
         "surface_kind": surface.surface_kind,
         "source_bundle_hash": source_bundle_hash,
         "profile_id": surface.profile_id,
         "graph_snapshot_hash": surface.graph_snapshot_hash,
     }
-    target: dict[str, Any] = {
+    target: dict[str, JsonValue] = {
         "row_id": row.row_id,
         "subject_id": row.subject_id,
         "row_kind": row.row_kind,

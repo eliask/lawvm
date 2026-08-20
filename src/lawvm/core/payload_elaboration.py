@@ -1,7 +1,7 @@
 """Shared report-facing payload elaboration contracts."""
 
 from dataclasses import dataclass, field
-from typing import Any, TypedDict
+from typing import TypedDict
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -11,6 +11,7 @@ from lawvm.core.evidence_surface_report import (
 )
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_mapping_rows
+from lawvm.substrate.canonical_json import JsonValue
 
 _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "payload_elaboration_report_as_replay_authorization",
@@ -77,7 +78,7 @@ class PayloadCompletenessWitness:
     kind: str
     reasons: tuple[str, ...] = ()
     tail_policy: str = "preserve_unstated_tail"
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "kind", _required_string("PayloadCompletenessWitness.kind", self.kind))
@@ -114,7 +115,7 @@ class SlotBinding:
     binding_status: str
     operation_id: str = ""
     binding_rule_id: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "binding_id", _required_string("SlotBinding.binding_id", self.binding_id))
@@ -159,7 +160,7 @@ class SlotBindingReport:
     bindings: tuple[SlotBinding, ...] = ()
     unassigned_source_slots: tuple[str, ...] = ()
     unfilled_target_slots: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -241,7 +242,7 @@ class PayloadElaborationResult:
     authorization_status: str = "projection_only_not_replay_authority"
     safe_default: str = "record_without_replay_authority"
     forbidden_shortcuts: tuple[str, ...] = ("treat_payload_projection_as_replay_authorization",)
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -342,7 +343,7 @@ class PayloadElaborationResult:
 
 
 def payload_elaboration_evidence_report(
-    result: PayloadElaborationResult | Mapping[str, Any],
+    result: PayloadElaborationResult | Mapping[str, JsonValue],
     *,
     report_kind: str = "payload_elaboration",
 ) -> EvidenceSurfaceReport:
@@ -441,7 +442,7 @@ def payload_elaboration_evidence_report(
     )
 
 
-def _payload_result_report_row(data: Mapping[str, Any]) -> Mapping[str, Any]:
+def _payload_result_report_row(data: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     return {
         "surface": "payload_elaboration_result",
         "row_id": str(data.get("result_id") or ""),
@@ -486,10 +487,10 @@ def _payload_result_report_row(data: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _payload_completeness_report_row(
-    witness: Mapping[str, Any],
+    witness: Mapping[str, JsonValue],
     *,
-    data: Mapping[str, Any],
-) -> tuple[dict[str, Any], ...]:
+    data: Mapping[str, JsonValue],
+) -> tuple[dict[str, JsonValue], ...]:
     row = {
         "surface": "payload_completeness_witness",
         "row_id": f"{data.get('result_id')}:payload_completeness",
@@ -514,10 +515,10 @@ def _payload_completeness_report_row(
 
 
 def _slot_report_rows(
-    slot_report: Mapping[str, Any],
+    slot_report: Mapping[str, JsonValue],
     *,
-    data: Mapping[str, Any],
-) -> tuple[dict[str, Any], ...]:
+    data: Mapping[str, JsonValue],
+) -> tuple[dict[str, JsonValue], ...]:
     row = {
         "surface": "slot_binding_report",
         "row_id": _slot_report_id(slot_report, data=data),
@@ -549,11 +550,11 @@ def _slot_report_rows(
 
 
 def _slot_binding_report_row(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     *,
-    data: Mapping[str, Any],
+    data: Mapping[str, JsonValue],
     index: int,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     return {
         "surface": "slot_binding",
         "row_id": str(row.get("binding_id") or f"{data.get('result_id')}:slot:{index}"),
@@ -571,12 +572,12 @@ def _slot_binding_report_row(
     }
 
 
-def _slot_report_id(slot_report: Mapping[str, Any], *, data: Mapping[str, Any]) -> str:
+def _slot_report_id(slot_report: Mapping[str, JsonValue], *, data: Mapping[str, JsonValue]) -> str:
     subject_id = str(slot_report.get("subject_id") or data.get("result_id") or "payload")
     return f"{subject_id}:slot_binding_report"
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value.strip():
@@ -584,7 +585,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return value
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
@@ -602,7 +603,7 @@ def _string_tuple(field_name: str, values: tuple[str, ...]) -> tuple[str, ...]:
     return normalized
 
 
-def _mapping(field_name: str, value: Any) -> Mapping[str, Any]:
+def _mapping(field_name: str, value: JsonValue | None) -> Mapping[str, JsonValue]:
     if value is None:
         return {}
     if not isinstance(value, Mapping):
@@ -610,7 +611,7 @@ def _mapping(field_name: str, value: Any) -> Mapping[str, Any]:
     return value
 
 
-def _sequence(field_name: str, value: Any) -> tuple[str, ...]:
+def _sequence(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
     if value is None:
         return ()
     if not isinstance(value, list | tuple):
@@ -621,7 +622,7 @@ def _sequence(field_name: str, value: Any) -> tuple[str, ...]:
     return values
 
 
-def _nonnegative_int(field_name: str, value: Any) -> int:
+def _nonnegative_int(field_name: str, value: JsonValue | None) -> int:
     if value is None:
         return 0
     if not isinstance(value, int) or isinstance(value, bool):
@@ -631,7 +632,7 @@ def _nonnegative_int(field_name: str, value: Any) -> int:
     return value
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

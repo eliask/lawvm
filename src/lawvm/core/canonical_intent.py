@@ -42,7 +42,7 @@ intentionally outside this module, and a few interop helpers remain.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol, Any
+from typing import Literal, Protocol
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.insert_order import InsertOrder
@@ -106,7 +106,7 @@ class _TextSelector(Protocol):
 class _IRNodeLike(Protocol):
     """Minimal structural contract for tree payloads carried by Replace/Insert."""
 
-    kind: object
+    kind: str
     children: tuple["_IRNodeLike", ...]
     label: str | None
     text: str
@@ -115,7 +115,7 @@ class _IRNodeLike(Protocol):
 class _TextPatchLike(Protocol):
     """Minimal contract for text-level patch payloads."""
 
-    kind: object
+    kind: str
     selector: _TextSelector
     replacement: str | None
 
@@ -124,7 +124,7 @@ class _TextPatchLike(Protocol):
 # Axis 3 — ExecutionContract
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ExecutionContract:
     """Full execution contract for a legal operation.
 
@@ -188,7 +188,7 @@ class NodeTarget:
         object.__setattr__(self, "address", address)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class FacetTarget:
     """Address a named facet of a node rather than the node body as a whole.
 
@@ -214,7 +214,7 @@ class FacetTarget:
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TextTarget:
     """Address a word- or phrase-level span within a provision.
 
@@ -236,7 +236,7 @@ def _require_kind(actual: IntentKind, expected: IntentKind, cls_name: str) -> No
         )
 
 
-def _require_payload(payload: Any, cls_name: str) -> None:
+def _require_payload(payload, cls_name: str) -> None:
     if payload is None:
         raise ValueError(f"{cls_name} requires non-None payload")
 
@@ -245,7 +245,7 @@ def _require_payload(payload: Any, cls_name: str) -> None:
 # Axis 1 — Action family dataclasses
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Replace:
     """Replace the content of an existing node or facet with new payload.
 
@@ -274,7 +274,7 @@ class Replace:
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Insert:
     """Insert a new node at the target address.
 
@@ -320,7 +320,7 @@ class Insert:
                 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Repeal:
     """Repeal (remove or tombstone) the node at the target address.
 
@@ -343,7 +343,7 @@ class Repeal:
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TextPatch:
     """Apply a word-level patch to a text span (primarily UK).
 
@@ -371,7 +371,7 @@ class TextPatch:
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Relabel:
     """Change a node's legal address while preserving its structural kind.
 
@@ -404,7 +404,7 @@ class Relabel:
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Move:
     """Move a node from its current address to a new parent.
 

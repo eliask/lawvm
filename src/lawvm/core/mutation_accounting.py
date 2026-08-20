@@ -12,6 +12,7 @@ from collections.abc import Iterable
 
 from lawvm.core.mutation_boundary import (
     TreePath,
+    TreePathStep,
     TreePaths,
     dedupe_tree_paths,
     path_has_prefix,
@@ -108,7 +109,7 @@ def mutation_event_outcome_family(outcome: str) -> str:
     return "unknown"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MutationAccountingResult:
     code: str
     op_id: str
@@ -164,7 +165,7 @@ class MutationAccountingResult:
         return base
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MutationInvariantReport:
     op_id: str
     helper: str
@@ -255,7 +256,7 @@ class MutationInvariantReport:
         object.__setattr__(self, "results", results)
 
 
-def _normalize_tree_paths(field_name: str, paths: Iterable[Iterable[object]]) -> TreePaths:
+def _normalize_tree_paths(field_name: str, paths: Iterable[Iterable[TreePathStep | str]]) -> TreePaths:
     normalized: list[TreePath] = []
     for index, path in enumerate(paths):
         if isinstance(path, str):
@@ -283,7 +284,7 @@ def _normalize_tree_paths(field_name: str, paths: Iterable[Iterable[object]]) ->
     return tuple(normalized)
 
 
-def _normalize_rule_ids(field_name: str, rule_ids: Iterable[object]) -> tuple[str, ...]:
+def _normalize_rule_ids(field_name: str, rule_ids: Iterable[str]) -> tuple[str, ...]:
     if isinstance(rule_ids, str) or not isinstance(rule_ids, (list, tuple)):
         raise TypeError(
             f"{field_name} must be a list/tuple of strings; "

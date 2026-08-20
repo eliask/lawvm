@@ -16,7 +16,7 @@ instead of being collapsed into a generic ``valid``/``invalid`` top line.
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, TypeAlias, Any
+from typing import ClassVar, Final, TypeAlias
 
 from lawvm.core.public_claim_evaluation import (
     PublicClaimEvaluation,
@@ -110,7 +110,7 @@ LifecycleStatus = PublicClaimLifecycleStatus
 ClaimLifecycleStatus = PublicClaimLifecycleStatus
 
 
-def _require_text(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: JsonValue, field_name: str, *, allow_empty: bool = False) -> str:
     if type(value) is not str:
         raise PublicClaimLifecycleError(f"{field_name} must be exactly str")
     if value != nfc(value) or value != value.strip():
@@ -120,7 +120,7 @@ def _require_text(value: Any, field_name: str, *, allow_empty: bool = False) -> 
     return value
 
 
-def _require_hash(value: Any, field_name: str, *, allow_empty: bool = False) -> str:
+def _require_hash(value: JsonValue, field_name: str, *, allow_empty: bool = False) -> str:
     text = _require_text(value, field_name, allow_empty=allow_empty)
     if not text and allow_empty:
         return text
@@ -133,7 +133,7 @@ def _require_hash(value: Any, field_name: str, *, allow_empty: bool = False) -> 
     return text
 
 
-def _tuple_hashes(values: Any, field_name: str) -> tuple[str, ...]:
+def _tuple_hashes(values: JsonValue, field_name: str) -> tuple[str, ...]:
     if type(values) is not tuple:
         raise PublicClaimLifecycleError(f"{field_name} must be exactly tuple")
     result = tuple(sorted({_require_hash(value, field_name) for value in values}))

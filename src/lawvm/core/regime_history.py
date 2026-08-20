@@ -15,7 +15,6 @@ other non-linear relationships.
 import datetime as dt
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import cast
 from collections.abc import Iterable
 
 from lawvm.contracts import WireValue
@@ -687,7 +686,7 @@ def _reject_cycles(transitions: Iterable[RegimeTransition]) -> None:
         if work_id in visited:
             return
         visiting.add(work_id)
-        for successor in sorted(outgoing.get(work_id, ())):
+        for successor in sorted(outgoing[work_id] if work_id in outgoing else ()):
             visit(successor)
         visiting.remove(work_id)
         visited.add(work_id)
@@ -752,9 +751,7 @@ def regime_at_date_to_dict(result: RegimeAtDate) -> dict[str, WireValue]:
 
 
 def _transition_to_dict(transition: RegimeTransition) -> dict[str, WireValue]:
-    return cast(
-        dict[str, WireValue],
-        {
+    return {
             "transition_id": transition.transition_id,
             "predecessor_work_ids": list(transition.predecessor_work_ids),
             "successor_work_ids": list(transition.successor_work_ids),
@@ -785,8 +782,7 @@ def _transition_to_dict(transition: RegimeTransition) -> dict[str, WireValue]:
             ],
             "comparison": _comparison_to_dict(transition.comparison)
             if transition.comparison is not None else None,
-        },
-    )
+        }
 
 
 def _subject_to_dict(subject: TransitionSubject) -> dict[str, str | None]:
@@ -806,9 +802,7 @@ def _component_to_dict(component: ComponentSnapshotRef) -> dict[str, str | None]
 
 
 def _comparison_to_dict(comparison: CrossWorkComparison) -> dict[str, WireValue]:
-    return cast(
-        dict[str, WireValue],
-        {
+    return {
             "transition_id": comparison.transition_id,
             "comparison_profile": comparison.comparison_profile,
             "predecessor_snapshot_date": _date_text(comparison.predecessor_snapshot_date),
@@ -849,8 +843,7 @@ def _comparison_to_dict(comparison: CrossWorkComparison) -> dict[str, WireValue]
                 }
                 for assertion in comparison.assertions
             ],
-        },
-    )
+        }
 
 
 def _account_to_dict(account: ComparisonAccount) -> dict[str, int]:

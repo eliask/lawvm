@@ -31,9 +31,10 @@ tests/diagnostics, but not a primary public product API.
 
 from dataclasses import dataclass, field, replace as dc_replace
 from itertools import pairwise
-from typing import Any, Literal, NamedTuple, TypedDict, cast
+from typing import Literal, NamedTuple, TypedDict
 from collections.abc import Mapping, Sequence
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.invariant_profiles import TimelineInvariantFamily
@@ -968,7 +969,7 @@ class SelectionDetail(TypedDict):
     candidate_count: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TimelineInvariantViolation:
     """Typed timeline invariant violation with section attribution (C3).
 
@@ -980,7 +981,7 @@ class TimelineInvariantViolation:
     section_label: str  # extracted from LegalAddress (e.g., "12")
     address_path: str  # full address string for diagnostics
     message: str
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
@@ -1022,7 +1023,7 @@ def _typed_violation_from_address(
     kind: InvariantKind,
     address: LegalAddress,
     message: str,
-    detail: Mapping[str, Any] | None = None,
+    detail: Mapping[str, JsonValue] | None = None,
 ) -> TimelineInvariantViolation:
     """Build a typed violation from a concrete LegalAddress."""
     return TimelineInvariantViolation(
@@ -1856,7 +1857,7 @@ def timeline_invariant_violation_row(
     row is a persisted/projection surface, so encode the complete mapping
     rather than relying on a ``repr`` or leaking Python container shape.
     """
-    row: dict[str, object] = {
+    row: dict[str, JsonValue] = {
         "kind": violation.kind,
         "section_label": violation.section_label,
         "address_path": violation.address_path,
@@ -1870,13 +1871,13 @@ def timeline_invariant_violation_row(
 
 
 def collect_apply_phase_shadow_paths(
-    findings: Sequence[Mapping[str, Any] | Finding],
+    findings: Sequence[Mapping[str, JsonValue] | Finding],
 ) -> frozenset[str]:
     """Collect descendant paths already witnessed by apply-phase transition detectors."""
     paths: set[str] = set()
     for finding in findings:
         if isinstance(finding, Mapping):
-            mapping_finding = cast(Mapping[str, Any], finding)
+            mapping_finding = finding
             kind = str(mapping_finding.get("kind") or "")
             detail = mapping_finding.get("detail") or {}
         elif isinstance(finding, Finding):
@@ -1897,7 +1898,7 @@ def collect_apply_phase_shadow_paths(
 
 
 def is_promotable_timeline_invariant_row(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     *,
     apply_phase_shadow_paths: frozenset[str] | None = None,
 ) -> bool:
@@ -1920,10 +1921,10 @@ def is_promotable_timeline_invariant_row(
 
 
 def filter_promotable_timeline_invariant_rows(
-    rows: Sequence[Mapping[str, Any]],
+    rows: Sequence[Mapping[str, JsonValue]],
     *,
     apply_phase_shadow_paths: frozenset[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, JsonValue]]:
     """Keep only robust-tier timeline violations for evidence promotion."""
     return [
         dict(row)

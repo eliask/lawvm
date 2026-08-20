@@ -53,7 +53,11 @@ def _validate_transition(old_status: str | None, new_status: str) -> None:
                 f"First event must transition to 'proposed', got {new_status!r}"
             )
         return
-    allowed = _ALLOWED_TRANSITIONS.get(old_status, frozenset())
+    allowed = (
+        _ALLOWED_TRANSITIONS[old_status]
+        if old_status in _ALLOWED_TRANSITIONS
+        else frozenset()
+    )
     if new_status not in allowed:
         raise ValueError(
             f"Invalid status transition: {old_status!r} → {new_status!r}. "

@@ -310,11 +310,10 @@ def _ordered_tokens_in_bounded_window(
         return False
     first = chunk_tokens[0]
     max_window = max(len(chunk_tokens) * 4, len(chunk_tokens) + 80)
-    starts = (
-        token_positions.get(first, ())
-        if token_positions is not None
-        else (index for index, token in enumerate(after_tokens) if token == first)
-    )
+    if token_positions is not None:
+        starts = token_positions[first] if first in token_positions else ()
+    else:
+        starts = (index for index, token in enumerate(after_tokens) if token == first)
     for start in starts:
         index = 1
         end_limit = min(len(after_tokens), start + max_window)

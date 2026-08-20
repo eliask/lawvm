@@ -12,7 +12,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Literal, NamedTuple, Optional, cast
+from typing import Iterable, Literal, NamedTuple, Optional
 
 _LOG = logging.getLogger(__name__)
 
@@ -304,8 +304,8 @@ class GateResult:
             "new_billable": list(self.new_billable),
             "typed_moves": list(self.typed_moves),
             "resolved": list(self.resolved),
-            "current": cast(WireValue, self.current),
-            "baseline": cast(WireValue, self.baseline),
+            "current": self.current,
+            "baseline": self.baseline,
         }
 class _DiffLinesResult(NamedTuple):
     new_billable: list[str]
@@ -332,8 +332,8 @@ def _diff_lines(
 
     all_sids = sorted(set(current) | set(baseline))
     for sid in all_sids:
-        cur_fam = current.get(sid, {})
-        base_fam = baseline.get(sid, {})
+        cur_fam = current[sid] if sid in current else {}
+        base_fam = baseline[sid] if sid in baseline else {}
         families = sorted(set(cur_fam) | set(base_fam))
         for family in families:
             cur_raw = cur_fam.get(family)

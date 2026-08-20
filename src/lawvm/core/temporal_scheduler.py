@@ -10,14 +10,16 @@ timeline-integrity break.
 import hashlib
 import json
 from dataclasses import dataclass, replace
-from typing import Any, Protocol, TypeIs, runtime_checkable
+from typing import Protocol, TypeIs, runtime_checkable
 from collections.abc import Iterable, Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
     LegalOperation,
+    OperationSource,
     ProvisionTimeline,
     ProvisionVersion,
     ScopePredicate,
@@ -94,7 +96,7 @@ class TemporalScheduleResult:
 
     timelines: Mapping[LegalAddress, ProvisionTimeline]
     deltas: tuple[TemporalScheduleDelta, ...]
-    unresolved_breaks: tuple[Any, ...]
+    unresolved_breaks: tuple[_TimelineBreakLike, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,14 +122,14 @@ class _TimelineBreakLike(Protocol):
     rule_id: str
 
 
-def _is_timeline_break_like(item: Any) -> TypeIs[_TimelineBreakLike]:
+def _is_timeline_break_like(item) -> TypeIs[_TimelineBreakLike]:
     return isinstance(item, _TimelineBreakLike)
 
 
 def materialize_temporal_write_windows(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     ops: Iterable[LegalOperation],
-    timeline_breaks: Iterable[Any],
+    timeline_breaks: Iterable[_TimelineBreakLike],
 ) -> TemporalScheduleResult:
     """Splice proved temporary-twin windows into provision timelines.
 
@@ -140,7 +142,7 @@ def materialize_temporal_write_windows(
     op_list = tuple(ops)
     next_timelines: dict[LegalAddress, ProvisionTimeline] = dict(timelines)
     deltas: list[TemporalScheduleDelta] = []
-    unresolved: list[Any] = []
+    unresolved: list[JsonValue] = []
     for item in timeline_breaks:
         if not _is_timeline_break_like(item) or str(item.scope or "") != "window":
             unresolved.append(item)
@@ -296,7 +298,7 @@ def _timeline_already_has_interval(
     )
 
 
-def _matching_source(interval: TemporalWriteInterval, ops: tuple[LegalOperation, ...]) -> Any:
+def _matching_source(interval: TemporalWriteInterval, ops: tuple[LegalOperation, ...]) -> OperationSource | None:
     for op in ops:
         if op.op_id == interval.op_id and _op_source_id(op) == interval.source_work_id:
             return op.source
@@ -343,7 +345,7 @@ def _scheduled_version_id(interval: TemporalWriteInterval) -> str:
     )
 
 
-def _sha256(payload: Mapping[str, Any]) -> str:
+def _sha256(payload: Mapping[str, JsonValue]) -> str:
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()

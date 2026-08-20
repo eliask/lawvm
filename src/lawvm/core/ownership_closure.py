@@ -1,9 +1,9 @@
 """Shared ownership-closure certificate for bounded corpus slices."""
 
 from dataclasses import dataclass, field
-from typing import Any, cast
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import (
@@ -110,16 +110,13 @@ def ownership_closure_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project closure certificates into the shared passive report envelope."""
 
-    rows = cast(
-        tuple[OwnershipClosureCoverage, ...],
-        require_typed_sequence(
+    rows = require_typed_sequence(
             certificates,
             owner="OwnershipClosureCoverage",
             field_name="certificates",
             row_type=OwnershipClosureCoverage,
             row_description="ownership closure certificate",
-        ),
-    )
+        )
     closed_count = sum(1 for row in rows if row.closed)
     open_count = len(rows) - closed_count
     unowned_counts = _sum_count_maps(row.unowned_counts for row in rows)
@@ -160,7 +157,7 @@ def ownership_closure_evidence_report(
     )
 
 
-def _ownership_closure_report_row(certificate: OwnershipClosureCoverage) -> Mapping[str, Any]:
+def _ownership_closure_report_row(certificate: OwnershipClosureCoverage) -> Mapping[str, JsonValue]:
     row = certificate.to_dict()
     return {
         **row,
@@ -173,7 +170,7 @@ def _ownership_closure_report_row(certificate: OwnershipClosureCoverage) -> Mapp
     }
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"OwnershipClosureCoverage.{field_name} must be a string")
     text = value.strip()
@@ -182,7 +179,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise ValueError(f"OwnershipClosureCoverage.{field_name} must be a tuple")
     normalized: list[str] = []
@@ -200,7 +197,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     return tuple(normalized)
 
 
-def _string_mapping(field_name: str, value: Any) -> Mapping[str, str]:
+def _string_mapping(field_name: str, value: JsonValue) -> Mapping[str, str]:
     if not isinstance(value, Mapping):
         raise ValueError(f"OwnershipClosureCoverage.{field_name} must be a mapping")
     normalized: dict[str, str] = {}
@@ -223,7 +220,7 @@ def _string_mapping(field_name: str, value: Any) -> Mapping[str, str]:
     return freeze_mapping(normalized)
 
 
-def _string_sequence(value: Any) -> tuple[str, ...]:
+def _string_sequence(value: JsonValue) -> tuple[str, ...]:
     if isinstance(value, str):
         text = value.strip()
         return (text,) if text else ()
@@ -240,7 +237,7 @@ def _string_sequence(value: Any) -> tuple[str, ...]:
     return ()
 
 
-def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
+def _int_mapping(field_name: str, value: JsonValue) -> Mapping[str, int]:
     if not isinstance(value, Mapping):
         raise ValueError(f"OwnershipClosureCoverage.{field_name} must be a mapping")
     normalized: dict[str, int] = {}
@@ -262,7 +259,7 @@ def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
     return freeze_mapping(normalized)
 
 
-def _sum_count_maps(values: Any) -> dict[str, int]:
+def _sum_count_maps(values: JsonValue) -> dict[str, int]:
     totals: dict[str, int] = {}
     for mapping in values:
         for key, count in mapping.items():
@@ -273,7 +270,7 @@ def _sum_count_maps(values: Any) -> dict[str, int]:
     return dict(sorted(totals.items()))
 
 
-def _counts(values: Any) -> dict[str, int]:
+def _counts(values: JsonValue) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value)
@@ -282,7 +279,7 @@ def _counts(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project closure detail through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)
@@ -291,7 +288,7 @@ def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     return encoded
 
 
-def _plain_jsonable(value: Any) -> Any:
+def _plain_jsonable(value: JsonValue) -> JsonValue:
     if isinstance(value, Mapping):
         return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
     if isinstance(value, list | tuple):

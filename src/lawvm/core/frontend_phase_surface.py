@@ -8,7 +8,8 @@ residual collection.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, TypedDict
+from lawvm.substrate.canonical_json import JsonValue
+from typing import TypedDict
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -366,7 +367,7 @@ class FrontendPhaseSurface:
 
 
 def frontend_phase_surface_evidence_report(
-    surface: FrontendPhaseSurface | Mapping[str, Any],
+    surface: FrontendPhaseSurface | Mapping[str, JsonValue],
     *,
     report_kind: str = "frontend_phase_surface",
 ) -> EvidenceSurfaceReport:
@@ -503,7 +504,7 @@ def frontend_phase_surface_evidence_report(
 
 
 def frontend_diagnostic_findings(
-    diagnostics: tuple[FrontendDiagnostic, ...] | tuple[Mapping[str, Any], ...],
+    diagnostics: tuple[FrontendDiagnostic, ...] | tuple[Mapping[str, JsonValue], ...],
 ) -> tuple[Finding, ...]:
     """Project frontend diagnostics into governed findings.
 
@@ -515,7 +516,7 @@ def frontend_diagnostic_findings(
     return tuple(_frontend_diagnostic_finding(row) for row in diagnostics)
 
 
-def _frontend_diagnostic_finding(diagnostic: FrontendDiagnostic | Mapping[str, Any]) -> Finding:
+def _frontend_diagnostic_finding(diagnostic: FrontendDiagnostic | Mapping[str, JsonValue]) -> Finding:
     typed_diagnostic = _diagnostic_from_mapping(diagnostic)
     severity = typed_diagnostic.severity
     blocking = typed_diagnostic.blocking
@@ -557,7 +558,7 @@ def _phase_row_report_row(
     *,
     frontend: str,
     source_hash: str,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     return {
         "surface": "frontend_phase_row",
         "phase_status": row.phase_status,
@@ -582,7 +583,7 @@ def _diagnostic_report_row(
     *,
     frontend: str,
     source_hash: str,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     return {
         "surface": "frontend_diagnostic",
         "row_status": "blocking" if row.blocking else row.severity,
@@ -616,7 +617,7 @@ def _phase_subject_id(frontend: str, source_hash: str, phase: str) -> str:
     return f"{frontend}:{source_hash}:{phase_slug}"
 
 
-def _surface_mapping(surface: FrontendPhaseSurface | Mapping[str, Any]) -> Mapping[str, Any]:
+def _surface_mapping(surface: FrontendPhaseSurface | Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     if isinstance(surface, FrontendPhaseSurface):
         return surface.to_dict()
     if not isinstance(surface, Mapping):
@@ -624,7 +625,7 @@ def _surface_mapping(surface: FrontendPhaseSurface | Mapping[str, Any]) -> Mappi
     return dict(surface)
 
 
-def _phase_row_from_mapping(value: FrontendPhaseRow | Mapping[str, Any]) -> FrontendPhaseRow:
+def _phase_row_from_mapping(value: FrontendPhaseRow | Mapping[str, JsonValue]) -> FrontendPhaseRow:
     if isinstance(value, FrontendPhaseRow):
         return value
     if not isinstance(value, Mapping):
@@ -659,7 +660,7 @@ def _phase_row_from_mapping(value: FrontendPhaseRow | Mapping[str, Any]) -> Fron
 
 
 def _diagnostic_from_mapping(
-    value: FrontendDiagnostic | Mapping[str, Any],
+    value: FrontendDiagnostic | Mapping[str, JsonValue],
 ) -> FrontendDiagnostic:
     if isinstance(value, FrontendDiagnostic):
         return value
@@ -725,7 +726,7 @@ def _diagnostic_from_mapping(
 
 
 def _mapping_required_string(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -739,7 +740,7 @@ def _mapping_required_string(
 
 
 def _mapping_optional_string(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -756,7 +757,7 @@ def _mapping_optional_string(
 
 
 def _mapping_string_sequence(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -769,7 +770,7 @@ def _mapping_string_sequence(
 
 
 def _mapping_required_bool(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -783,7 +784,7 @@ def _mapping_required_bool(
 
 
 def _mapping_bool(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     field_name: str,
     *,
     owner: str,
@@ -797,7 +798,7 @@ def _mapping_bool(
     return value
 
 
-def _mapping_nonnegative_int(row: Mapping[str, Any], field_name: str) -> int:
+def _mapping_nonnegative_int(row: Mapping[str, JsonValue], field_name: str) -> int:
     if field_name not in row:
         raise ValueError(f"FrontendPhaseSurface.{field_name} is required")
     value = row[field_name]
@@ -809,7 +810,7 @@ def _mapping_nonnegative_int(row: Mapping[str, Any], field_name: str) -> int:
 
 
 def _mapping(
-    value: Any,
+    value: JsonValue | None,
     *,
     owner: str,
     rule_id: str,
@@ -823,7 +824,7 @@ def _mapping(
     return require_frozen_diagnostic_mapping(detail, path=f"{owner}.detail")
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     text = value.strip()
@@ -832,7 +833,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue | None) -> tuple[str, ...]:
     return require_string_tuple(
         values,
         subject=field_name,
@@ -840,7 +841,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

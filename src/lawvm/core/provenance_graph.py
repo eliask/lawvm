@@ -17,71 +17,71 @@ transition.
 import hashlib
 import json
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field, is_dataclass
+from dataclasses import dataclass, field, is_dataclass
 from datetime import date, datetime
 from collections.abc import Iterable
-from typing import Any, Literal, Self, SupportsIndex, cast
+from typing import Literal, Self, SupportsIndex
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict
+from lawvm.substrate.canonical_json import JsonValue
 
 # ---------------------------------------------------------------------------
 # JSON-compatible leaf type alias (for type hints only)
 # ---------------------------------------------------------------------------
 
-Json = Any
 PROVENANCE_CARRIER_MAPPING_RULE_ID = "provenance_graph.carrier_mapping_shape"
 
 
-class FrozenList(list[Any]):
+class FrozenList(list[JsonValue]):
     """List-shaped immutable payload for JSON-compatible provenance values."""
 
-    def __setitem__(self, index: Any, value: Any) -> None:
+    def __setitem__(self, index: SupportsIndex | slice, value: JsonValue) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def __delitem__(self, index: Any) -> None:
+    def __delitem__(self, index: SupportsIndex | slice) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def append(self, value: Any) -> None:
+    def append(self, value: JsonValue) -> None:
         raise TypeError("FrozenList is immutable")
 
     def clear(self) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def extend(self, values: Iterable[Any]) -> None:
+    def extend(self, values: Iterable[JsonValue]) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def insert(self, index: SupportsIndex, value: Any) -> None:
+    def insert(self, index: SupportsIndex, value: JsonValue) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def pop(self, index: SupportsIndex = -1) -> Any:
+    def pop(self, index: SupportsIndex = -1) -> JsonValue:
         raise TypeError("FrozenList is immutable")
 
-    def remove(self, value: Any) -> None:
+    def remove(self, value: JsonValue) -> None:
         raise TypeError("FrozenList is immutable")
 
     def reverse(self) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def sort(self, *, key: Any = None, reverse: bool = False) -> None:
+    def sort(self, *, key: None = None, reverse: bool = False) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def __iadd__(self, values: Any) -> "FrozenList":
+    def __iadd__(self, values: Iterable[JsonValue]) -> FrozenList:
         raise TypeError("FrozenList is immutable")
 
     def __imul__(self, count: SupportsIndex) -> Self:
         raise TypeError("FrozenList is immutable")
 
-    def copy(self) -> "FrozenList":
+    def copy(self) -> "FrozenList":  # pep649-forward-ref: runtime-name / icontract
         return FrozenList(self)
 
-    def __deepcopy__(self, memo: dict[int, Any]) -> "FrozenList":
+    def __deepcopy__(self, memo: dict[int, JsonValue]) -> FrozenList:
         frozen = FrozenList(deepcopy(value, memo) for value in self)
         memo[id(self)] = frozen
         return frozen
 
 
-def _freeze_provenance_value(value: Any, *, path: str) -> Any:
+def _freeze_provenance_value(value: JsonValue, *, path: str) -> JsonValue:
     """Normalize nested provenance payloads without changing their meaning.
 
     Provenance carriers are content-addressed and frozen.  A plain
@@ -91,7 +91,7 @@ def _freeze_provenance_value(value: Any, *, path: str) -> Any:
     """
 
     if isinstance(value, Mapping):
-        normalized: dict[str, Any] = {}
+        normalized: dict[str, JsonValue] = {}
         for key, inner in value.items():
             if not isinstance(key, str):
                 raise TypeError(
@@ -121,7 +121,7 @@ def _freeze_provenance_value(value: Any, *, path: str) -> Any:
     return value
 
 
-def _freeze_provenance_mapping(value: Any, *, owner: str) -> FrozenDict:
+def _freeze_provenance_mapping(value: JsonValue | None, *, owner: str) -> FrozenDict:
     if not isinstance(value, Mapping):
         raise TypeError(
             f"{owner} must be a mapping; "
@@ -691,7 +691,7 @@ _ATTESTATION_KIND_REGISTRY_V0_LOAD_TIME_CHECK: None = None
 
 def _compute_registry_hash(registry: dict[str, AttestationKindSpec]) -> str:
     """Deterministic hash of the registry: sorted by kind, stable field ordering."""
-    canonical: list[dict[str, Any]] = []
+    canonical: list[dict[str, JsonValue]] = []
     for kind_key in sorted(registry):
         spec = registry[kind_key]
         canonical.append({
@@ -727,7 +727,100 @@ def attestation_kind_registry_hash() -> str:
 # ---------------------------------------------------------------------------
 
 
-def _canonical_json(obj: Any) -> str:
+def _provenance_dataclass_wire(obj: object) -> dict[str, object]:
+    """Explicit wire map for provenance dataclasses (no dataclass reflection)."""
+    if isinstance(obj, Interval):
+        return {"start": obj.start, "end": obj.end}
+    if isinstance(obj, Signature):
+        return {
+            "algorithm": obj.algorithm,
+            "public_key": obj.public_key,
+            "signature_bytes": obj.signature_bytes,
+        }
+    if isinstance(obj, Producer):
+        return {
+            "producer_id": obj.producer_id,
+            "producer_kind": obj.producer_kind,
+            "public_key": obj.public_key,
+            "metadata": obj.metadata,
+        }
+    if isinstance(obj, SourceRef):
+        return {
+            "artifact_digest": obj.artifact_digest,
+            "structural_locator": obj.structural_locator,
+            "bounded_quote_hash": obj.bounded_quote_hash,
+            "normalization_policy_id": obj.normalization_policy_id,
+            "byte_range": obj.byte_range,
+        }
+    if isinstance(obj, ArtifactRef):
+        return {
+            "artifact_type": obj.artifact_type,
+            "artifact_id": obj.artifact_id,
+            "content_hash": obj.content_hash,
+        }
+    if isinstance(obj, ProvenanceAssertion):
+        return {
+            "assertion_id": obj.assertion_id,
+            "schema_version": obj.schema_version,
+            "jurisdiction": obj.jurisdiction,
+            "kind": obj.kind,
+            "layer": obj.layer,
+            "scope": obj.scope,
+            "target": obj.target,
+            "value": obj.value,
+            "source_refs": obj.source_refs,
+            "dependency_refs": obj.dependency_refs,
+            "valid_at": obj.valid_at,
+            "supersedes": obj.supersedes,
+            "disputes": obj.disputes,
+            "rationale": obj.rationale,
+        }
+    if isinstance(obj, ProvenanceAttestation):
+        return {
+            "attestation_id": obj.attestation_id,
+            "attestation_kind": obj.attestation_kind,
+            "subject": obj.subject,
+            "materials": obj.materials,
+            "producer": obj.producer,
+            "produced_at": obj.produced_at,
+            "payload": obj.payload,
+            "signature": obj.signature,
+        }
+    if isinstance(obj, GraphNode):
+        return {
+            "node_id": obj.node_id,
+            "node_type": obj.node_type,
+            "artifact_ref": obj.artifact_ref,
+            "payload_hash": obj.payload_hash,
+        }
+    if isinstance(obj, GraphEdge):
+        return {
+            "edge_id": obj.edge_id,
+            "edge_type": obj.edge_type,
+            "src_node_id": obj.src_node_id,
+            "dst_node_id": obj.dst_node_id,
+            "payload": obj.payload,
+        }
+    if isinstance(obj, ProvenanceGraph):
+        return {
+            "nodes": obj.nodes,
+            "edges": obj.edges,
+            "snapshot_hash": obj.snapshot_hash,
+            "attestation_kind_registry_hash": obj.attestation_kind_registry_hash,
+        }
+    if isinstance(obj, AttestationKindSpec):
+        return {
+            "kind": obj.kind,
+            "description": obj.description,
+            "payload_schema_summary": obj.payload_schema_summary,
+            "is_negative_evidence": obj.is_negative_evidence,
+        }
+    raise TypeError(
+        f"_provenance_dataclass_wire: unsupported type {type(obj).__qualname__!r}"
+    )
+
+
+def _canonical_json(obj: JsonValue) -> str:
     """Produce deterministic JSON for content-addressing.
 
     Mappings are sorted by key.  Tuples become arrays.  Dates/datetimes
@@ -745,7 +838,7 @@ def _canonical_json(obj: Any) -> str:
         items = ", ".join(_canonical_json(v) for v in obj)
         return f"[{items}]"
     if isinstance(obj, Mapping):
-        pairs_by_key: list[tuple[str, Any]] = []
+        pairs_by_key: list[tuple[str, JsonValue]] = []
         for key, value in obj.items():
             if not isinstance(key, str):
                 raise TypeError(
@@ -758,10 +851,9 @@ def _canonical_json(obj: Any) -> str:
             for key, value in sorted(pairs_by_key)
         )
         return "{" + pairs + "}"
-    # dataclasses: serialize as dict of fields
+    # dataclasses: serialize via explicit wire maps
     if is_dataclass(obj) and not isinstance(obj, type):
-        d = asdict(cast(Any, obj))
-        return _canonical_json(d)
+        return _canonical_json(_provenance_dataclass_wire(obj))
     raise TypeError(f"_canonical_json: unsupported type {type(obj).__qualname__!r}")
 
 
@@ -774,7 +866,7 @@ def assertion_canonical_payload(a: ProvenanceAssertion) -> str:
 
     Covers all semantic fields; assertion_id itself is excluded (it IS the hash).
     """
-    d: dict[str, Any] = {
+    d: dict[str, JsonValue] = {
         "schema_version": a.schema_version,
         "jurisdiction": a.jurisdiction,
         "kind": a.kind,
@@ -814,7 +906,7 @@ def assertion_canonical_payload(a: ProvenanceAssertion) -> str:
 def attestation_canonical_payload(a: ProvenanceAttestation) -> str:
     """Canonical JSON payload for hash computation."""
 
-    def _ref_to_dict(r: ArtifactRef | SourceRef) -> Mapping[str, Any]:
+    def _ref_to_dict(r: ArtifactRef | SourceRef) -> Mapping[str, JsonValue]:
         if isinstance(r, ArtifactRef):
             return {
                 "_type": "ArtifactRef",
@@ -831,7 +923,7 @@ def attestation_canonical_payload(a: ProvenanceAttestation) -> str:
             "byte_range": list(r.byte_range),
         }
 
-    d: dict[str, Any] = {
+    d: dict[str, JsonValue] = {
         "attestation_kind": a.attestation_kind,
         "subject": {
             "artifact_type": a.subject.artifact_type,

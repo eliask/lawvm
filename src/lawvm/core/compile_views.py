@@ -6,7 +6,6 @@ owns the semantic center (bundle, verdicts, strictness derivation).
 """
 
 from math import inf
-from typing import Any
 from collections.abc import Iterable, Mapping
 
 from lawvm.core.observation_registry import get_finding_spec
@@ -18,6 +17,7 @@ from lawvm.core.phase_result import (
     phase_detail_string_or_none,
 )
 from lawvm.core.projection_rows import require_mapping_string
+from lawvm.substrate.canonical_json import JsonValue
 
 _QUIRKS_OBS_KINDS: frozenset[str] = frozenset({
     "APPLY.LEGACY_DISPATCH_FALLBACK",
@@ -59,10 +59,10 @@ _FINDING_ROLE_ORDER: dict[str, int] = {
 
 def source_pathology_rows_from_findings(
     findings: Iterable[Finding],
-) -> tuple[dict[str, Any], ...]:
+) -> tuple[dict[str, JsonValue], ...]:
     """Project source-pathology finding details into a stable row summary."""
 
-    rows_by_key: dict[tuple[str, str, str, str, str], tuple[int, dict[str, Any]]] = {}
+    rows_by_key: dict[tuple[str, str, str, str, str], tuple[int, dict[str, JsonValue]]] = {}
 
     def _pathology_preference(kind: str) -> int:
         if kind == "APPLY.SOURCE_PATHOLOGY_DETECTED":
@@ -187,7 +187,7 @@ def source_pathology_rows_from_findings(
     )
 
 
-def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str, Any], ...]:
+def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str, JsonValue], ...]:
     """Project findings into the runtime row summary shape."""
 
     def _projected_kind(finding: Finding) -> str:
@@ -205,7 +205,7 @@ def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str
                 return barrier_code
         return str(finding.kind or "unknown")
 
-    rows: list[dict[str, Any]] = []
+    rows: list[dict[str, JsonValue]] = []
     for finding in findings:
         detail = dict(finding.detail)
         source_detail = require_mapping_string(
@@ -243,7 +243,7 @@ def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str
                 str(row.get("kind") or ""),
                 str(row.get("source") or ""),
                 bool(row.get("blocking")),
-                repr(row.get("detail", {})),
+                repr(row["detail"] if "detail" in row else {}),
             ),
         )
     )
@@ -286,7 +286,7 @@ def source_completeness_issues_from_findings(findings: Iterable[Finding]) -> tup
     )
 
 
-def _detail_mapping(value: Any) -> Mapping[str, Any]:
+def _detail_mapping(value) -> Mapping[str, JsonValue]:
     """Require nested pathology detail to retain its mapping shape."""
 
     if value is None:
@@ -309,12 +309,12 @@ _SOURCE_PATHOLOGY_HEADER_KEYS: frozenset[str] = frozenset(
 
 
 def _pathology_detail(
-    detail: Mapping[str, Any],
-    nested_detail: Any,
+    detail: Mapping[str, JsonValue],
+    nested_detail,
     *,
     kind: str,
     projected_kind: str,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     """Retain flattened ``SourcePathology.as_detail`` evidence in the view.
 
     ``SourcePathology.as_detail`` is intentionally a flat typed carrier, while

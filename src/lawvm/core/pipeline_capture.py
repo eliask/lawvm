@@ -32,9 +32,9 @@ import json
 import os
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import datetime, UTC
-from typing import Any, NamedTuple, TypedDict, cast
+from typing import NamedTuple, TypedDict
 
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -51,16 +51,16 @@ class AmendmentCapture:
     used_preamble_body_fallback: bool = False
 
     # Step 2: op extraction
-    peg_ops: list[dict[str, object]] = field(default_factory=list)  # from PEG
-    extraction_path: str = ""  # "grammar" | "fallback_heuristic" | "title_fallback" | "preamble_body"
+    peg_ops: list[dict[str, JsonValue]] = field(default_factory=list)  # from PEG
+    extraction_path: str = ""  # "grammar | fallback_heuristic" | "title_fallback | preamble_body"
 
     # Step 3: citation routing
     citation_match: bool = True    # did the preamble reference the parent?
-    citation_action: str = ""      # "pass" | "skip_num_collision" | "skip_citation_mismatch"
+    citation_action: str = ""      # "pass | skip_num_collision" | "skip_citation_mismatch"
 
     # Step 4: op normalization
-    resolved_ops: list[dict[str, object]] = field(default_factory=list)  # after compile_amendment_ops
-    failed_ops: list[dict[str, object]] = field(default_factory=list)
+    resolved_ops: list[dict[str, JsonValue]] = field(default_factory=list)  # after compile_amendment_ops
+    failed_ops: list[dict[str, JsonValue]] = field(default_factory=list)
 
     # Step 5: body content
     body_section_labels: list[str] = field(default_factory=list)
@@ -80,7 +80,7 @@ class CaptureStats(TypedDict):
 
     The capture store is a debugging/projection surface, but its two counters
     are a stable shape.  Keeping that shape explicit prevents a generic
-    ``dict[str, Any]`` from crossing the store boundary without changing the
+    ``dict[str, JsonValue]`` from crossing the store boundary without changing the
     established mapping API used by tooling.
     """
 
@@ -90,7 +90,28 @@ class CaptureStats(TypedDict):
 
 PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID = "pipeline_capture.json.shape"
 
-_CAPTURE_FIELD_NAMES = frozenset(item.name for item in fields(AmendmentCapture))
+_CAPTURE_FIELD_NAMES = frozenset(
+    {
+        "statute_id",
+        "amendment_id",
+        "preamble_raw",
+        "preamble_normalized",
+        "used_preamble_body_fallback",
+        "peg_ops",
+        "extraction_path",
+        "citation_match",
+        "citation_action",
+        "resolved_ops",
+        "failed_ops",
+        "body_section_labels",
+        "body_has_omissions",
+        "sections_modified",
+        "sections_inserted",
+        "sections_repealed",
+        "effective_date",
+        "source_title",
+    }
+)
 _CAPTURE_STRING_FIELDS = frozenset(
     {
         "statute_id",
@@ -119,7 +140,7 @@ _CAPTURE_MAPPING_LIST_FIELDS = frozenset(
 )
 
 
-def _capture_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
+def _capture_mapping(value: JsonValue, *, owner: str) -> dict[str, JsonValue]:
     if not isinstance(value, Mapping):
         raise TypeError(
             f"{owner} must be a JSON object; got {type(value).__name__}; "
@@ -130,10 +151,10 @@ def _capture_mapping(value: Any, *, owner: str) -> dict[str, JsonValue]:
             f"{owner} must use string keys; "
             f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
         )
-    return dict(cast(Mapping[str, JsonValue], value))
+    return dict(value)
 
 
-def _capture_string(value: Any, *, owner: str) -> str:
+def _capture_string(value: JsonValue, *, owner: str) -> str:
     if type(value) is not str:
         raise TypeError(
             f"{owner} must be a string; got {type(value).__name__}; "
@@ -142,7 +163,7 @@ def _capture_string(value: Any, *, owner: str) -> str:
     return value
 
 
-def _capture_bool(value: Any, *, owner: str) -> bool:
+def _capture_bool(value: JsonValue, *, owner: str) -> bool:
     if type(value) is not bool:
         raise TypeError(
             f"{owner} must be a boolean; got {type(value).__name__}; "
@@ -151,7 +172,7 @@ def _capture_bool(value: Any, *, owner: str) -> bool:
     return value
 
 
-def _capture_string_list(value: Any, *, owner: str) -> list[str]:
+def _capture_string_list(value: JsonValue, *, owner: str) -> list[str]:
     if type(value) is not list:
         raise TypeError(
             f"{owner} must be a JSON array; got {type(value).__name__}; "
@@ -163,7 +184,7 @@ def _capture_string_list(value: Any, *, owner: str) -> list[str]:
     return result
 
 
-def _capture_mapping_list(value: Any, *, owner: str) -> list[dict[str, JsonValue]]:
+def _capture_mapping_list(value: JsonValue, *, owner: str) -> list[dict[str, JsonValue]]:
     if type(value) is not list:
         raise TypeError(
             f"{owner} must be a JSON array; got {type(value).__name__}; "
@@ -175,12 +196,35 @@ def _capture_mapping_list(value: Any, *, owner: str) -> list[dict[str, JsonValue
     ]
 
 
-def _capture_omission_mapping(value: Any, *, owner: str) -> dict[str, bool]:
+def _capture_omission_mapping(value: JsonValue, *, owner: str) -> dict[str, bool]:
     mapping = _capture_mapping(value, owner=owner)
     result: dict[str, bool] = {}
     for key, item in mapping.items():
         result[key] = _capture_bool(item, owner=f"{owner}.{key}")
     return result
+
+
+def _amendment_capture_to_wire(capture: AmendmentCapture) -> dict[str, JsonValue]:
+    return {
+        "statute_id": capture.statute_id,
+        "amendment_id": capture.amendment_id,
+        "preamble_raw": capture.preamble_raw,
+        "preamble_normalized": capture.preamble_normalized,
+        "used_preamble_body_fallback": capture.used_preamble_body_fallback,
+        "peg_ops": capture.peg_ops,
+        "extraction_path": capture.extraction_path,
+        "citation_match": capture.citation_match,
+        "citation_action": capture.citation_action,
+        "resolved_ops": capture.resolved_ops,
+        "failed_ops": capture.failed_ops,
+        "body_section_labels": capture.body_section_labels,
+        "body_has_omissions": capture.body_has_omissions,
+        "sections_modified": capture.sections_modified,
+        "sections_inserted": capture.sections_inserted,
+        "sections_repealed": capture.sections_repealed,
+        "effective_date": capture.effective_date,
+        "source_title": capture.source_title,
+    }
 
 
 def _capture_from_json(data_json: str) -> AmendmentCapture:
@@ -229,7 +273,7 @@ def _capture_from_json(data_json: str) -> AmendmentCapture:
             data["body_has_omissions"],
             owner="pipeline capture field 'body_has_omissions'",
         )
-    return AmendmentCapture(**cast(Any, data))
+    return AmendmentCapture(**data)
 
 
 _CREATE_SQL = """
@@ -289,7 +333,7 @@ class CaptureStore:
             (
                 capture.statute_id,
                 capture.amendment_id,
-                json.dumps(asdict(capture), ensure_ascii=False),
+                json.dumps(_amendment_capture_to_wire(capture), ensure_ascii=False),
                 datetime.now(UTC).isoformat(),
             ),
         )
@@ -300,7 +344,7 @@ class CaptureStore:
             "INSERT OR REPLACE INTO pipeline_captures VALUES (?, ?, ?, ?)",
             [
                 (c.statute_id, c.amendment_id,
-                 json.dumps(asdict(c), ensure_ascii=False),
+                 json.dumps(_amendment_capture_to_wire(c), ensure_ascii=False),
                  datetime.now(UTC).isoformat())
                 for c in captures
             ],

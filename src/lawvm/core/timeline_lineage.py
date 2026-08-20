@@ -216,7 +216,7 @@ def replace_address_prefix(
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LineageSegment:
     from_address: LegalAddress
     to_address: LegalAddress
@@ -430,7 +430,7 @@ def check_lineage_acyclic(
         path.append(root)
         while stack:
             node, index = stack[-1]
-            successors = sorted(edges.get(node, ()), key=str)
+            successors = sorted(edges[node] if node in edges else (), key=str)
             if index < len(successors):
                 stack[-1] = (node, index + 1)
                 succ = successors[index]
@@ -467,7 +467,7 @@ def assert_acyclic(
         raise LineageCycleError(result.cycle)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ScopeMigrationClassification:
     active_scope_changing: bool
     noncolliding: bool
@@ -483,7 +483,7 @@ class ScopeMigrationClassification:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MaterializationLineageBridgeClassification:
     """Typed bridge-family classification for PIT lineage planning."""
 
@@ -526,9 +526,24 @@ class TimelineSplitBucket:
     """Version bucket after splitting a timeline at a native-renumber boundary."""
 
     address: LegalAddress
-    versions: list[ProvisionVersion]
+    versions: tuple[ProvisionVersion, ...]
     force_native: bool
     native_boundary: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.address, LegalAddress):
+            raise TypeError(
+                "TimelineSplitBucket.address must be a LegalAddress, got "
+                f"{type(self.address).__name__}"
+            )
+        versions = tuple(self.versions)
+        for index, version in enumerate(versions):
+            if not isinstance(version, ProvisionVersion):
+                raise TypeError(
+                    "TimelineSplitBucket.versions["
+                    f"{index}] must be ProvisionVersion, got {type(version).__name__}"
+                )
+        object.__setattr__(self, "versions", versions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1617,10 +1632,11 @@ def rekey_timelines_with_migration_events(
         candidates: list[MigrationEvent] = []
         for depth in range(len(address.path) + 1):
             candidates.extend(
-                renumber_events_by_source_path.get(
-                    (address.root, address.path[:depth]),
-                    (),
-                )
+                renumber_events_by_source_path[
+                    (address.root, address.path[:depth])
+                ]
+                if (address.root, address.path[:depth]) in renumber_events_by_source_path
+                else ()
             )
         return tuple(candidates)
 

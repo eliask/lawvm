@@ -17,10 +17,10 @@ Design constraints (§12 anti-patterns)
 AGENTS.md §1.10: no broad try/except.
 """
 import hashlib
+from lawvm.substrate.canonical_json import JsonValue
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TypeAlias, Any
 from collections.abc import Mapping
 
 from lawvm.core.compile_result import StrictProfile
@@ -43,9 +43,7 @@ from lawvm.core.provenance_graph import (
 # Recursive structural JSON type for proof-verdict inputs. Constraining this
 # (instead of the old ``Json = object`` escape hatch) keeps ``ty`` checking the
 # shapes that flow through the trusted evaluator.
-Json: TypeAlias = "None | bool | int | float | str | list[Json] | dict[str, Json]"
-
-def _producer_field_value(producer: Producer, field_name: str) -> object | None:
+def _producer_field_value(producer: Producer, field_name: str) -> JsonValue | None:
     match field_name:
         case "producer_id":
             return producer.producer_id
@@ -291,7 +289,7 @@ def _attestations_for_subject(ctx: _EvalContext) -> list[ProvenanceAttestation]:
 def _filter_attestations(
     attestations: list[ProvenanceAttestation],
     kind: str | None,
-    filters: Mapping[str, object],
+    filters: Mapping[str, JsonValue],
 ) -> list[ProvenanceAttestation]:
     """Filter attestations by kind and payload filter matches."""
     out = []
@@ -345,14 +343,14 @@ def _argument_error(
     return ValueError(message)
 
 
-def _required_argument(args: Mapping[str, object], op: str, name: str) -> Any:
+def _required_argument(args: Mapping[str, JsonValue], op: str, name: str) -> JsonValue:
     if name not in args:
         raise _argument_error(op, name, "argument is required")
     return args[name]
 
 
 def _string_argument(
-    args: Mapping[str, object], op: str, name: str, *, allow_empty: bool = False
+    args: Mapping[str, JsonValue], op: str, name: str, *, allow_empty: bool = False
 ) -> str:
     raw = _required_argument(args, op, name)
     if type(raw) is not str:
@@ -363,7 +361,7 @@ def _string_argument(
 
 
 def _optional_string_argument(
-    args: Mapping[str, object], op: str, name: str
+    args: Mapping[str, JsonValue], op: str, name: str
 ) -> str | None:
     if name not in args or args[name] is None:
         return None
@@ -376,7 +374,7 @@ def _optional_string_argument(
 
 
 def _string_sequence_argument(
-    args: Mapping[str, object], op: str, name: str, *, allow_empty: bool = False
+    args: Mapping[str, JsonValue], op: str, name: str, *, allow_empty: bool = False
 ) -> tuple[str, ...]:
     raw = _required_argument(args, op, name)
     if not isinstance(raw, (list, tuple)):
@@ -398,21 +396,21 @@ def _string_sequence_argument(
     return tuple(values)
 
 
-def _eval_exists(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_exists(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     kind = _string_argument(args, "exists", "attestation_kind")
     attestations = _attestations_for_subject(ctx)
     filtered = _filter_attestations(attestations, kind, args)
     return len(filtered) > 0
 
 
-def _eval_none(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_none(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     kind = _string_argument(args, "none", "attestation_kind")
     attestations = _attestations_for_subject(ctx)
     filtered = _filter_attestations(attestations, kind, args)
     return len(filtered) == 0
 
 
-def _eval_count_distinct_at_least(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_count_distinct_at_least(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     kind = _string_argument(args, "count_distinct_at_least", "attestation_kind")
     path = _string_argument(args, "count_distinct_at_least", "path")
     n = _int_arg(args, "count_distinct_at_least", "n")
@@ -426,7 +424,7 @@ def _eval_count_distinct_at_least(args: Mapping[str, object], ctx: _EvalContext)
     return len(values) >= n
 
 
-def _int_arg(args: Mapping[str, object], op: str, name: str) -> int:
+def _int_arg(args: Mapping[str, JsonValue], op: str, name: str) -> int:
     raw = _required_argument(args, op, name)
     if type(raw) is not int:
         raise _argument_error(op, name, "must be an integer", type_error=True)
@@ -435,7 +433,7 @@ def _int_arg(args: Mapping[str, object], op: str, name: str) -> int:
     return raw
 
 
-def _extract_path_value(a: ProvenanceAttestation, path: str) -> Any:
+def _extract_path_value(a: ProvenanceAttestation, path: str) -> JsonValue | None:
     if path.startswith("producer."):
         field = path[len("producer."):]
         return _producer_field_value(a.producer, field)
@@ -448,7 +446,7 @@ def _extract_path_value(a: ProvenanceAttestation, path: str) -> Any:
     return None
 
 
-def _eval_all(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_all(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     sub_op = _string_argument(args, "all", "sub_op")
     if sub_op == "materials_match_dependencies":
         return _eval_materials_match_dependencies_all(ctx)
@@ -459,7 +457,7 @@ def _eval_all(args: Mapping[str, object], ctx: _EvalContext) -> bool:
     )
 
 
-def _eval_within_time(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_within_time(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     interval_start_str = _string_argument(args, "within_time", "interval_start")
     interval_end_str = _optional_string_argument(args, "within_time", "interval_end")
     try:
@@ -490,7 +488,7 @@ def _eval_within_time(args: Mapping[str, object], ctx: _EvalContext) -> bool:
     return True
 
 
-def _eval_signed_by(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_signed_by(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     keyring = _string_argument(args, "signed_by", "keyring")
     attestations = _attestations_for_subject(ctx)
     for a in attestations:
@@ -499,7 +497,7 @@ def _eval_signed_by(args: Mapping[str, object], ctx: _EvalContext) -> bool:
     return False
 
 
-def _eval_not_retracted(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_not_retracted(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     subject_arg = _string_argument(args, "not_retracted", "subject")
     if subject_arg == "self":
         attestations = _attestations_for_subject(ctx)
@@ -516,7 +514,7 @@ def _eval_not_retracted(args: Mapping[str, object], ctx: _EvalContext) -> bool:
     return True
 
 
-def _eval_reachable(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_reachable(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     target_subject = _string_argument(args, "reachable", "subject")
     edge_types = frozenset(
         _string_sequence_argument(
@@ -541,7 +539,7 @@ def _eval_reachable(args: Mapping[str, object], ctx: _EvalContext) -> bool:
     return False
 
 
-def _eval_independent(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_independent(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     kind = _string_argument(args, "independent", "attestation_kind")
     by_strs = _string_sequence_argument(args, "independent", "by")
     attestations = _attestations_for_subject(ctx)
@@ -557,7 +555,7 @@ def _eval_independent(args: Mapping[str, object], ctx: _EvalContext) -> bool:
     return check_independence(tuple(filtered), tuple(dims))
 
 
-def _eval_materials_match_dependencies(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+def _eval_materials_match_dependencies(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
     if args:
         raise _argument_error(
             "materials_match_dependencies",
@@ -603,7 +601,7 @@ def _compute_bundle_hash(
         (e for e in graph.edges if e.edge_id in consulted_edge_ids),
         key=lambda e: e.edge_id,
     )
-    payload: dict[str, object] = {
+    payload: dict[str, JsonValue] = {
         "nodes": [
             {
                 "node_id": n.node_id,

@@ -25,7 +25,7 @@ exist yet; a landed write never mints authority.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import cast, Any
+from typing import Any
 
 from .hashing import (
     JsonValue,
@@ -483,13 +483,13 @@ def reject_legacy_execution_permit(
                 "the legacy shape); decode into an exact dict / closed typed carrier "
                 "before this check"
             )
-        _reject_legacy_shape_recursively(cast("dict[object, object]", candidate))
+        _reject_legacy_shape_recursively(candidate)
         return
     if type(candidate) is list:
         # A top-level exact-list envelope is IN contract: traverse each element
         # through the same container recursion so a legacy shape hidden in a list
         # (``[{"schema": legacy}]``) cannot slip past (P2-S0-04).
-        for element in cast("list[object]", candidate):
+        for element in candidate:
             _reject_legacy_in_nested_value(element)
         return
     # P5-S0-01 WHITELIST TAIL (top level). The exact-``dict`` (Mapping arm) and
@@ -516,7 +516,7 @@ def reject_legacy_execution_permit(
     )
 
 
-def _reject_legacy_shape_recursively(snapshot: dict[object, object]) -> None:
+def _reject_legacy_shape_recursively(snapshot: dict[str, object]) -> None:
     """Raise if an EXACT-dict snapshot carries the legacy permit shape (recursively).
 
     Reads the builtin (non-overridable) ``.get`` / membership of an exact ``dict``.
@@ -588,10 +588,10 @@ def _reject_legacy_in_nested_value(value: Any) -> None:
             "back a strict consolidated-law artifact"
         )
     if type(value) is dict:
-        _reject_legacy_shape_recursively(cast("dict[object, object]", value))
+        _reject_legacy_shape_recursively(value)
         return
     if type(value) is list:
-        for element in cast("list[object]", value):
+        for element in value:
             _reject_legacy_in_nested_value(element)
         return
     # P5-S0-01 WHITELIST TAIL (nested). Exact dict / exact list are traversed above; a

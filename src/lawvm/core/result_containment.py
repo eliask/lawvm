@@ -15,7 +15,7 @@ constructor.  Keeping that constructor unavailable is safer than accepting a
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final, NoReturn, cast, Any
+from typing import ClassVar, Final, NoReturn
 
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
@@ -53,26 +53,26 @@ class ResultContainmentError(ValueError):
         super().__init__(f"{code.value}: {detail}")
 
 
-def _token(value: Any, field_name: str) -> str:
+def _token(value: JsonValue, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip() or "\x00" in value:
         raise ValueError(f"{field_name} must be non-empty canonical text")
     return value
 
 
-def _bounded_text(value: Any, field_name: str, *, limit: int) -> str:
+def _bounded_text(value: JsonValue, field_name: str, *, limit: int) -> str:
     text = _token(value, field_name)
     if len(text) > limit:
         raise ValueError(f"{field_name} exceeds the {limit}-character evidence bound")
     return text
 
 
-def _hash(value: Any, field_name: str) -> str:
+def _hash(value: JsonValue, field_name: str) -> str:
     if type(value) is not str or not is_content_hash(value):
         raise ValueError(f"{field_name} must be a sha256:<64-lower-hex> content hash")
     return value
 
 
-def _optional_hash(value: Any, field_name: str) -> str | None:
+def _optional_hash(value: JsonValue, field_name: str) -> str | None:
     if value is None:
         return None
     return _hash(value, field_name)
@@ -109,7 +109,7 @@ class ResultContext:
         }
 
     def recompute_context_root(self) -> str:
-        return leaf_hash(_DOMAIN_CONTEXT, cast(JsonValue, self._body()))
+        return leaf_hash(_DOMAIN_CONTEXT, self._body())
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,7 +154,7 @@ class BlockerEntry:
         }
 
     def recompute_entry_id(self) -> str:
-        return leaf_hash(_DOMAIN_BLOCKER, cast(JsonValue, self._body()))
+        return leaf_hash(_DOMAIN_BLOCKER, self._body())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._body(), "entry_id": self.entry_id}
@@ -184,7 +184,7 @@ class BlockerLedger:
             "schema": RESULT_CONTAINMENT_SCHEMA,
             "entries": [entry.to_canonical_dict() for entry in self.entries],
         }
-        return leaf_hash(_DOMAIN_BLOCKER_LEDGER, cast(JsonValue, body))
+        return leaf_hash(_DOMAIN_BLOCKER_LEDGER, body)
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -210,14 +210,11 @@ class TransitionAccountReference:
     def recompute_reference_root(self) -> str:
         return leaf_hash(
             _DOMAIN_TRANSITION_ACCOUNT,
-            cast(
-                JsonValue,
-                {
+            {
                     "schema": RESULT_CONTAINMENT_SCHEMA,
                     "owner_id": self.owner_id,
                     "account_root": self.account_root,
                 },
-            ),
         )
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
@@ -270,7 +267,7 @@ class ProvisionalReplay:
     def recompute_state_root(self) -> str:
         return leaf_hash(
             f"{_DOMAIN_PROVISIONAL}.state",
-            cast(JsonValue, self.state.to_jsonable_dict()),
+            self.state.to_jsonable_dict(),
         )
 
     def recompute_execution_policy_root(self) -> str:
@@ -292,7 +289,7 @@ class ProvisionalReplay:
         }
 
     def recompute_artifact_root(self) -> str:
-        return leaf_hash(_DOMAIN_PROVISIONAL, cast(JsonValue, self._identity_body()))
+        return leaf_hash(_DOMAIN_PROVISIONAL, self._identity_body())
 
     @property
     def has_blockers(self) -> bool:
@@ -366,9 +363,7 @@ class CheckedReconstructionInput:
     def recompute_input_root(self) -> str:
         return leaf_hash(
             _DOMAIN_CHECKED_INPUT,
-            cast(
-                JsonValue,
-                {
+            {
                     "schema": CHECKED_INPUT_SCHEMA,
                     "state_root": self.state_root,
                     "source_bundle_root": self.source_bundle_root,
@@ -379,7 +374,6 @@ class CheckedReconstructionInput:
                     "residual_root": self.residual_root,
                     "coverage_root": self.coverage_root,
                 },
-            ),
         )
 
 

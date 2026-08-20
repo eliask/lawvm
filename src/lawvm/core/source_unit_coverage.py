@@ -1,9 +1,10 @@
 """Shared passive source-unit coverage accounting surface."""
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Literal
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import (
@@ -154,8 +155,8 @@ class SourceUnitCoverage:
 def source_unit_coverage_evidence_report(
     coverage_rows: (
         SourceUnitCoverage
-        | Mapping[str, Any]
-        | tuple[SourceUnitCoverage | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[SourceUnitCoverage | Mapping[str, JsonValue], ...]
     ),
     *,
     jurisdiction: str,
@@ -212,10 +213,10 @@ def source_unit_coverage_evidence_report(
 def _coverage_sequence(
     value: (
         SourceUnitCoverage
-        | Mapping[str, Any]
-        | tuple[SourceUnitCoverage | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[SourceUnitCoverage | Mapping[str, JsonValue], ...]
     ),
-) -> tuple[SourceUnitCoverage | Mapping[str, Any], ...]:
+) -> tuple[SourceUnitCoverage | Mapping[str, JsonValue], ...]:
     return require_typed_rows(
         value,
         owner="SourceUnitCoverage",
@@ -226,8 +227,8 @@ def _coverage_sequence(
 
 
 def _source_unit_coverage_mapping(
-    value: SourceUnitCoverage | Mapping[str, Any],
-) -> Mapping[str, Any]:
+    value: SourceUnitCoverage | Mapping[str, JsonValue],
+) -> Mapping[str, JsonValue]:
     if isinstance(value, SourceUnitCoverage):
         return value.to_dict()
     return SourceUnitCoverage(
@@ -249,15 +250,12 @@ def _source_unit_coverage_mapping(
         owner_phase=require_mapping_string(
             value.get("owner_phase"), owner="SourceUnitCoverage", field_name="owner_phase", required=True
         ),
-        coverage_status=cast(
-            SourceUnitCoverageStatus,
-            require_mapping_string(
+        coverage_status=require_mapping_string(
                 value.get("coverage_status"),
                 owner="SourceUnitCoverage",
                 field_name="coverage_status",
                 required=True,
             ),
-        ),
         unit_family=require_mapping_string(
             value.get("unit_family"), owner="SourceUnitCoverage", field_name="unit_family", required=True
         ),
@@ -268,12 +266,12 @@ def _source_unit_coverage_mapping(
             value.get("source_lane"), owner="SourceUnitCoverage", field_name="source_lane", required=False
         ),
         refs=require_string_sequence(
-            value.get("refs", ()),
+            value["refs"] if "refs" in value else (),
             owner="SourceUnitCoverage",
             field_name="refs",
         ),
         required_proofs=require_string_sequence(
-            value.get("required_proofs", ()),
+            value["required_proofs"] if "required_proofs" in value else (),
             owner="SourceUnitCoverage",
             field_name="required_proofs",
         ),
@@ -297,7 +295,7 @@ def _source_unit_coverage_mapping(
     ).to_dict()
 
 
-def _source_unit_coverage_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
+def _source_unit_coverage_report_row(row: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     coverage_id = str(row.get("coverage_id") or "")
     return {
         **dict(row),
@@ -309,7 +307,7 @@ def _source_unit_coverage_report_row(row: Mapping[str, Any]) -> Mapping[str, Any
     }
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"SourceUnitCoverage.{field_name} must be a string")
     text = value.strip()
@@ -318,13 +316,13 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"SourceUnitCoverage.{field_name} must be a string")
     return value
 
 
-def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, value: JsonValue) -> tuple[str, ...]:
     return require_string_tuple(
         value,
         subject=f"SourceUnitCoverage.{field_name}",
@@ -332,7 +330,7 @@ def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
     )
 
 
-def _counts(values: tuple[str, ...] | Any) -> dict[str, int]:
+def _counts(values: JsonValue) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
@@ -340,7 +338,7 @@ def _counts(values: tuple[str, ...] | Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project source-unit detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)

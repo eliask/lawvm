@@ -8,9 +8,9 @@ callbacks so this module stays cycle-free.
 
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import StrEnum
-from typing import Any
 from collections.abc import Callable
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.branch_authority import BranchContext, branch_context_from_source
 from lawvm.core.ir import (
     LegalAddress,
@@ -1175,10 +1175,18 @@ def build_temporal_event_selection_account(
     for selection_input in operation_inputs:
         selected_op = selection_input.operation
         selector_key = _operation_selector_key(selected_op)
-        exact_events = tuple(operation_events.get(selector_key, ()))
+        exact_events = tuple(
+            operation_events[selector_key]
+            if selector_key in operation_events
+            else ()
+        )
         grouped_for_op = tuple(
             event
-            for event in grouped_events.get(selected_op.group_id or "", ())
+            for event in (
+                grouped_events[selected_op.group_id or ""]
+                if (selected_op.group_id or "") in grouped_events
+                else ()
+            )
             if matches_temporal_scope(
                 event.scope,
                 target_statute=target_statute,
@@ -1470,7 +1478,7 @@ def _record_standalone_selection_conflicts(
     *,
     event: TemporalEvent,
     address: LegalAddress,
-    issue_sink: Any,
+    issue_sink: list[dict[str, JsonValue]] | None,
     emit_warnings: bool,
     record_issue: IssueRecorder,
 ) -> bool:
@@ -1511,7 +1519,7 @@ def apply_standalone_temporal_event(
     timelines: dict[LegalAddress, ProvisionTimeline],
     *,
     target_statute: str,
-    issue_sink: Any,
+    issue_sink: list[dict[str, JsonValue]] | None,
     emit_warnings: bool,
     record_issue: IssueRecorder,
     latest_eligible_version_without_scope: LatestEligibleVersionPicker,

@@ -87,7 +87,6 @@ for the machine-readable list.
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import cast
 from collections.abc import Mapping, Sequence
 
 from lawvm.contracts import WireValue
@@ -266,8 +265,8 @@ class BenchAnchorSet:
             "source_bundle_hash": self.source_bundle_hash,
             "oracle_manifestation_hash": self.oracle_manifestation_hash,
             "oracle_zip_id": self.oracle_zip_id,
-            "statute_ids": cast(list[WireValue], sorted(self.statute_ids)),
-            "pit_queries": cast(list[WireValue], sorted(self.pit_queries)),
+            "statute_ids": sorted(self.statute_ids),
+            "pit_queries": sorted(self.pit_queries),
             "scorer_profile": self.scorer_profile,
             "code_revision": self.code_revision,
             "source_snapshot": self.source_snapshot,
@@ -276,7 +275,7 @@ class BenchAnchorSet:
             "policy_fingerprint": self.policy_fingerprint,
             "profile_fingerprint": self.profile_fingerprint,
             "denominators": {k: int(v) for k, v in sorted(self.denominators.items())},
-            "exclusions": cast(list[WireValue], sorted(self.exclusions)),
+            "exclusions": sorted(self.exclusions),
             "diagnostic_registry_root": self.diagnostic_registry_root,
         }
 

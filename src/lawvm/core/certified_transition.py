@@ -7,7 +7,7 @@ these helpers project that receipt into CertifiedTreeTransition core rows
 """
 
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -46,7 +46,7 @@ class CertifiedTreeTransitionCore:
             "pre_hash": self.pre_hash,
             "post_hash": self.post_hash,
             "payload_hash": self.payload_hash,
-            "source_refs": cast(list[WireValue], list(self.source_refs)),
+            "source_refs": list(self.source_refs),
             "source_anchors": [
                 to_wire_jsonable(anchor, path="source_anchors")
                 for anchor in self.source_anchors

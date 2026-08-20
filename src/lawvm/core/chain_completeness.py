@@ -27,10 +27,11 @@ are the authoritative model.
 """
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Literal
 
 from lawvm.core.target_scope import matching_sections_for_scope, resolve_internal_target_scope
 from lawvm.core.projection_rows import require_string_sequence
+from lawvm.substrate.canonical_json import JsonValue
 
 SOURCE_INCOMPLETE_BLOCKER = "APPLY.SOURCE_INCOMPLETE"
 EXTRACTION_FALLBACK_BLOCKER = "PARSE.EXTRACTION_FALLBACK"
@@ -45,7 +46,7 @@ BOUNDARY_VIOLATION_BLOCKERS = (
 )
 MISSING_EFFECTIVE_DATE_BLOCKER = "TIME.MISSING_EFFECTIVE_DATE"
 
-def _row_extraction_provenance_tags(row: Any) -> set[str]:
+def _row_extraction_provenance_tags(row) -> set[str]:
     """Return a compiled-op row's extraction-bag provenance tag strings.
 
     The serialized schema carries a single typed ``provenance`` field instead of
@@ -106,7 +107,7 @@ _ALL_BLOCKER_KINDS = frozenset(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompletenessBlocker:
     """A scoped reason why negative proof is unsafe for a section."""
 
@@ -226,7 +227,7 @@ def _sources_to_blockers(
 
 def _matching_sections_for_row(
     *,
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     section_labels: list[str],
 ) -> list[str]:
     """Return section labels touched by one compiled/failed-op style row.
@@ -246,8 +247,8 @@ def compute_chain_completeness(
     *,
     section_labels: list[str],
     strict_fail_reasons: list[str],
-    failed_ops: list[dict[str, Any]],
-    compiled_ops: list[dict[str, Any]],
+    failed_ops: list[dict[str, JsonValue]],
+    compiled_ops: list[dict[str, JsonValue]],
 ) -> dict[str, ChainCompletenessStatus]:
     """Compute per-section chain completeness from compile artifacts.
 
@@ -420,7 +421,7 @@ def compute_chain_completeness(
         for kind, sources in boundary_violation_sources.items():
             blockers.extend(
                 _sources_to_blockers(
-                    kind=cast(CompletenessBlockerKind, kind),
+                    kind=kind,
                     section_label=label,
                     sources=sources,
                 )

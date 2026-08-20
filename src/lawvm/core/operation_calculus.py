@@ -22,8 +22,9 @@ import json
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Literal, TypeAlias, cast
+from typing import ClassVar, Literal, TypeAlias
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.char_span_metric import CharSpanState
 from lawvm.core.frozen_values import _jsonable_value
 from lawvm.core.ir import (
@@ -105,7 +106,7 @@ class _CanonicalNodeBytesCache:
             self.entries.pop(key)
             self.encoded_bytes -= len(cached[1])
 
-        attrs = cast(JsonValue, _jsonable_value(node.attrs, path="IRNode.attrs"))
+        attrs = _jsonable_value(node.attrs, path="IRNode.attrs")
         children = b",".join(self.bytes_for(child) for child in node.children)
         encoded = (
             b'{"attrs":'
@@ -144,10 +145,7 @@ class _CanonicalNodeBytesCache:
             or type(state.supplements) is not tuple
         ):
             raise TypeError("incremental state-head projection requires a canonical IRStatute shape")
-        metadata = cast(
-            JsonValue,
-            _jsonable_value(state.metadata, path="IRStatute.metadata"),
-        )
+        metadata = _jsonable_value(state.metadata, path="IRStatute.metadata")
         supplements = b",".join(self.bytes_for(item) for item in state.supplements)
         return (
             b'{"body":'
@@ -406,7 +404,7 @@ def _range_migration_projection(
 ) -> dict[str, JsonValue]:
     if type(migration) is not RangeMigrationSpec:
         raise TypeError("range_migration must be exactly RangeMigrationSpec")
-    return cast(dict[str, JsonValue], migration.as_dict())
+    return migration.as_dict()
 
 
 def _applicability_projection(
@@ -470,7 +468,7 @@ def _payload_digest(
     if payload is None:
         return "", ()
     try:
-        body = cast(JsonValue, payload.to_jsonable_dict())
+        body = payload.to_jsonable_dict()
         return semantic_hash(body), ()
     except (CanonicalJsonError, TypeError) as exc:
         return "", (
@@ -662,8 +660,8 @@ class OperationIdentityCrosswalk:
     @classmethod
     def from_projection(
         cls,
-        projection: "OperationIdentityProjection",
-    ) -> "OperationIdentityCrosswalk":
+        projection: OperationIdentityProjection,
+    ) -> OperationIdentityCrosswalk:
         if type(projection) is not OperationIdentityProjection:
             raise TypeError(
                 "projection must be exactly OperationIdentityProjection"
@@ -833,7 +831,7 @@ def project_operation_identity(operation: LegalOperation) -> OperationIdentityPr
     )
     effect_id = ""
     if not residuals:
-        effect_id = _domain_hash("effect", cast(JsonValue, effect_body.to_projection()))
+        effect_id = _domain_hash("effect", effect_body.to_projection())
 
     occurrence_body: OccurrenceIdentityBody | None = None
     occurrence_id: str | None = None
@@ -908,7 +906,7 @@ def project_operation_identity(operation: LegalOperation) -> OperationIdentityPr
             )
             occurrence_id = _domain_hash(
                 "occurrence",
-                cast(JsonValue, occurrence_body.to_projection()),
+                occurrence_body.to_projection(),
             )
 
     residuals.extend(occurrence_residuals)
@@ -957,7 +955,7 @@ def _state_head(
                 cached = cache.get(id(value))
                 if cached is not None and cached[0] is value:
                     return cached[1], None
-            body = cast(JsonValue, value.to_jsonable_dict())
+            body = value.to_jsonable_dict()
         except (CanonicalJsonError, TypeError) as exc:
             return "", OperationOutcomeResidual(
                 code="state_head_unavailable",
@@ -972,7 +970,7 @@ def _state_head(
                 cached = cache.get(id(value))
                 if cached is not None and cached[0] is value:
                     return cached[1], None
-            body = cast(JsonValue, value.to_jsonable_dict())
+            body = value.to_jsonable_dict()
         except (CanonicalJsonError, TypeError) as exc:
             return "", OperationOutcomeResidual(
                 code="state_head_unavailable",

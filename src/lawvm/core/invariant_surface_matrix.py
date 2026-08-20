@@ -5,10 +5,11 @@ and provides shared projection helpers for replay_fold and audit scripts.
 """
 
 from dataclasses import dataclass
-from collections.abc import Mapping, MutableMapping, Sequence
-from typing import Protocol, cast, Any
+from collections.abc import Mapping, Sequence
+from typing import Protocol
 from collections.abc import Callable, Iterable
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.invariant_detectors import (
     InvariantDetectorResult,
     run_descendant_sibling_loss_detector,
@@ -34,7 +35,6 @@ from lawvm.core.replay_lints import (
     build_label_sequence_gap_findings,
     build_text_duplication_findings,
 )
-from lawvm.substrate.canonical_json import JsonValue
 
 WarningBuilder = Callable[..., list[Finding]]
 
@@ -57,28 +57,28 @@ class _ReplayProfileMetaSink(Protocol):
 
     Metadata remains a phase-local compatibility surface whose heterogeneous
     rows are validated by each writer.  The named mapping protocol keeps that
-    seam out of public ``dict[str, object]`` signatures without changing its
+    seam out of public ``dict[str, JsonValue]`` signatures without changing its
     established in-memory shape.
     """
 
-    def __setitem__(self, key: str, value: Any, /) -> None: ...
+    def __setitem__(self, key: str, value, /) -> None: ...
 
 def _meta_setdefault(
     sink: _ReplayProfileMetaSink,
     key: str,
-    default: Any,
-) -> Any:
+    default,
+) -> JsonValue:
     """Use the mutable mapping operation at this local compatibility seam."""
 
-    return cast(MutableMapping[str, object], sink).setdefault(key, default)
+    return sink.setdefault(key, default)
 
-def _format_missing_labels(raw: Any) -> str:
+def _format_missing_labels(raw) -> str:
     if not isinstance(raw, list):
         return ""
     return ", ".join(str(item) for item in raw[:8])
 
 
-_WARNING_PRINTERS: dict[ReplayWarningFamily, Callable[[Mapping[str, object]], str]] = {
+_WARNING_PRINTERS: dict[ReplayWarningFamily, Callable[[Mapping[str, JsonValue]], str]] = {
     "text_duplication": lambda warning: (
         f"WARNING text duplication: {warning['kind']} {warning['left']} <-> {warning['right']}"
     ),
@@ -143,18 +143,15 @@ def record_replay_profile(
             "replay_invariant_profiles must be a list of mapping rows; "
             f"rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
         )
-    rows = cast(list[dict[str, JsonValue]], profiles)
+    rows = profiles
     profile_row = surface.replay_profile.to_dict()
     if profile_row not in rows:
         rows.append(profile_row)
 
 
-def _warning_detail_rows(findings: Sequence[Finding]) -> list[dict[str, object]]:
+def _warning_detail_rows(findings: Sequence[Finding]) -> list[dict[str, JsonValue]]:
     return [
-        cast(
-            dict[str, object],
-            {key: value for key, value in finding.detail.items() if key != "message"},
-        )
+        {key: value for key, value in finding.detail.items() if key != "message"}
         for finding in findings
     ]
 
@@ -162,7 +159,7 @@ def _warning_detail_rows(findings: Sequence[Finding]) -> list[dict[str, object]]
 def _warning_dedup_key(
     family: ReplayWarningFamily,
     phase: str,
-    warning: Mapping[str, object],
+    warning: Mapping[str, JsonValue],
 ) -> tuple[str, ...]:
     if family == "text_duplication":
         return (
@@ -233,14 +230,11 @@ def project_replay_warning_findings(
             _warning_dedup_key(
                 family,
                 phase_detail_string_or_none(finding.detail, "phase") or "",
-                cast(
-                    Mapping[str, object],
-                    {
+                {
                     key: value
                     for key, value in finding.detail.items()
                     if key != "message"
                     },
-                ),
             )
             for finding in replay_findings
             if finding.kind
@@ -252,10 +246,7 @@ def project_replay_warning_findings(
         }
         printer = _WARNING_PRINTERS[family]
         for finding in lint_findings:
-            warning = cast(
-                Mapping[str, object],
-                {key: value for key, value in finding.detail.items() if key != "message"},
-            )
+            warning = {key: value for key, value in finding.detail.items() if key != "message"}
             replay_print(printer(warning))
             key = _warning_dedup_key(family, phase, warning)
             if key not in seen:
@@ -308,24 +299,15 @@ def project_transition_detector_findings(
     if not profile.transition_detectors or not operations:
         return
 
-    rows: list[dict[str, object]] = []
+    rows: list[dict[str, JsonValue]] = []
     for detector in profile.transition_detectors:
         runner = _TRANSITION_DETECTOR_RUNNERS.get(detector)
         if runner is None:
             continue
         if detector == "descendant_sibling_loss":
-            results = cast(
-                Callable[
-                    [IRNode, Sequence[LegalOperation]],
-                    list[InvariantDetectorResult],
-                ],
-                runner,
-            )(before_ir, operations)
+            results = runner(before_ir, operations)
         else:
-            results = cast(
-                Callable[[Sequence[LegalOperation]], list[InvariantDetectorResult]],
-                runner,
-            )(operations)
+            results = runner(operations)
         for result in results:
             replay_print(f"WARNING transition detector: {result.message}")
             finding = _transition_detector_finding(
@@ -340,10 +322,7 @@ def project_transition_detector_findings(
             rows.append(dict(finding.detail))
 
     if replay_meta_out is not None and rows:
-        existing = cast(
-            list[dict[str, object]],
-            _meta_setdefault(replay_meta_out, "transition_detector_violations", []),
-        )
+        existing = _meta_setdefault(replay_meta_out, "transition_detector_violations", [])
         existing.extend(rows)
 
 

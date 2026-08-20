@@ -5,14 +5,15 @@ codes belong at narrow boundary ingress, not in the shared
 normalization contract itself.
 """
 from dataclasses import dataclass
-from typing import Literal, Any
+from typing import Literal
 from collections.abc import Mapping
+from lawvm.substrate.canonical_json import JsonValue
 
 TargetUnitKind = Literal["section", "chapter", "part"]
 NeutralTargetUnitKind = Literal["", "section", "chapter", "part"]
 TargetUnitKindInput = str | None
 
-def _scope_text(value: Any) -> str:
+def _scope_text(value: JsonValue) -> str:
     return str(value or "").strip()
 
 
@@ -89,7 +90,7 @@ def _infer_target_unit_kind_from_scope(scope: ResolvedTargetScope) -> NeutralTar
     return ""
 
 
-def resolve_internal_target_scope(mapping: Mapping[str, object]) -> ResolvedTargetScope:
+def resolve_internal_target_scope(mapping: Mapping[str, JsonValue]) -> ResolvedTargetScope:
     """Resolve strict-neutral scope from internal reporting inputs."""
     target_unit_kind = normalize_target_unit_kind(
         _target_unit_kind_input(mapping.get("target_unit_kind"))
@@ -122,7 +123,7 @@ def resolve_internal_target_scope(mapping: Mapping[str, object]) -> ResolvedTarg
     )
 
 
-def _target_unit_kind_input(value: Any) -> TargetUnitKindInput:
+def _target_unit_kind_input(value: JsonValue) -> TargetUnitKindInput:
     """Validate dynamic mapping ingress before neutral target normalization."""
 
     if value is None:

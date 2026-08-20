@@ -6,9 +6,9 @@ source identity proof, commencement proof, or replay authorization.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, cast
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import (
@@ -21,7 +21,6 @@ from lawvm.core.projection_rows import (
     require_typed_sequence,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-from lawvm.substrate.canonical_json import JsonValue
 
 _SOURCE_COMPLETENESS_REQUIRED_PROOFS: tuple[str, ...] = (
     "source_identity_proof",
@@ -199,7 +198,7 @@ class SourceCompletenessStatus:
             required_proofs=_SOURCE_COMPLETENESS_REQUIRED_PROOFS,
             safe_default=self.safe_default,
             forbidden_shortcuts=self.forbidden_shortcuts,
-            detail=cast(Mapping[str, JsonValue], detail_payload),
+            detail=detail_payload,
         )
 
     def to_dict(self) -> dict[str, WireValue]:
@@ -246,7 +245,7 @@ class SourceCompletenessStatus:
 
 
 def source_completeness_status_from_mapping(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, JsonValue],
     *,
     jurisdiction: str,
     owner_phase: str = "source_chain_elaboration",
@@ -322,16 +321,13 @@ def source_completeness_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project source-completeness statuses into a shared evidence report."""
 
-    status_rows = cast(
-        tuple[SourceCompletenessStatus, ...],
-        require_typed_sequence(
+    status_rows = require_typed_sequence(
             statuses,
             owner="SourceCompletenessStatus",
             field_name="statuses",
             row_type=SourceCompletenessStatus,
             row_description="source completeness status",
-        ),
-    )
+        )
     rows = tuple(
         {"surface": "source_completeness_status", **status.to_dict()}
         for status in status_rows
@@ -372,7 +368,7 @@ def source_completeness_evidence_report(
     )
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"SourceCompletenessStatus.{field_name} must be a string")
     text = value.strip()
@@ -381,13 +377,13 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"SourceCompletenessStatus.{field_name} must be a string")
     return value
 
 
-def _mapping_optional_string(field_name: str, value: Any, *, rule_id: str) -> str:
+def _mapping_optional_string(field_name: str, value: JsonValue, *, rule_id: str) -> str:
     """Require an optional string field at a report-mapping boundary.
 
     Missing fields are represented by the caller as the typed empty-string
@@ -403,13 +399,13 @@ def _mapping_optional_string(field_name: str, value: Any, *, rule_id: str) -> st
     return value
 
 
-def _nonnegative_int(field_name: str, value: Any) -> int:
+def _nonnegative_int(field_name: str, value: JsonValue) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ValueError(f"SourceCompletenessStatus.{field_name} must be a non-negative int")
     return value
 
 
-def _coerce_nonnegative(field_name: str, value: Any) -> int:
+def _coerce_nonnegative(field_name: str, value: JsonValue) -> int:
     if isinstance(value, bool):
         raise ValueError(
             f"SourceCompletenessStatus.source_completeness.{field_name} must be a "
@@ -433,7 +429,7 @@ def _coerce_nonnegative(field_name: str, value: Any) -> int:
     return numeric
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise TypeError(f"SourceCompletenessStatus.{field_name} must be a tuple of strings")
     if not all(isinstance(value, str) for value in values):
@@ -443,14 +439,14 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     return values
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")
     return encoded
 
 
-def _wire_list(value: Any, *, path: str) -> list[WireValue]:
+def _wire_list(value: JsonValue, *, path: str) -> list[WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, list):
         raise TypeError(f"{path} must encode as a list")

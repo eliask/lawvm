@@ -24,7 +24,7 @@ projection by silently dropping a field that the typed IR carries.
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import ClassVar, Final, NamedTuple, TypeGuard, cast, Any
+from typing import ClassVar, Final, NamedTuple, TypeGuard, Any
 
 from lawvm.core.cnf_foundation import (
     CNFAttribute,
@@ -449,7 +449,7 @@ def _attribute_rows(
                 )
             )
             continue
-        attributes.append(CNFAttribute(name=name, value=cast(JsonValue, value)))
+        attributes.append(CNFAttribute(name=name, value=value))
     return _AttributeRowsResult(
         tuple(attributes),
         tuple(consumptions),

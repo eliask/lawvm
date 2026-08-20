@@ -1,9 +1,10 @@
 """Shared source/digest witness projection contracts."""
 
 import hashlib
+from lawvm.substrate.canonical_json import JsonValue
 from dataclasses import dataclass, field
 from collections.abc import Iterable as IterableABC
-from typing import Any, cast, final
+from typing import final
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -62,7 +63,7 @@ class SourceWitness:
     bounded_preview: str = ""
     preview_digest: DigestWitness | None = None
     source_lane: str = ""
-    metadata: Mapping[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -117,7 +118,7 @@ class SourceWitness:
 
 
 def source_witness_from_mapping(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     *,
     default_role: str,
     default_artifact_id: str = "",
@@ -178,7 +179,7 @@ def source_witness_from_mapping(
     )
 
 
-def source_witness_role_key(row: Mapping[str, Any]) -> str:
+def source_witness_role_key(row: Mapping[str, JsonValue]) -> str:
     """Return a stable reporting key for a source witness role."""
 
     if not row:
@@ -194,7 +195,7 @@ def source_witness_role_key(row: Mapping[str, Any]) -> str:
     )
 
 
-def source_witness_digest_coverage(row: Mapping[str, Any]) -> str:
+def source_witness_digest_coverage(row: Mapping[str, JsonValue]) -> str:
     """Classify whether a source witness carries artifact and/or preview identity."""
 
     if not row:
@@ -217,7 +218,7 @@ def source_witness_digest_coverage(row: Mapping[str, Any]) -> str:
 
 
 def source_witness_digest_coverage_counts(
-    witnesses: Iterable[Mapping[str, Any]],
+    witnesses: Iterable[Mapping[str, JsonValue]],
 ) -> dict[str, int]:
     """Count digest coverage classes for direct source-witness mappings."""
     counts: dict[str, int] = {}
@@ -228,7 +229,7 @@ def source_witness_digest_coverage_counts(
 
 
 def nested_source_witness_digest_coverage_counts(
-    rows: Iterable[Mapping[str, Any]],
+    rows: Iterable[Mapping[str, JsonValue]],
     *,
     field: str = "source_witness",
 ) -> dict[str, int]:
@@ -246,7 +247,7 @@ def nested_source_witness_digest_coverage_counts(
 
 
 def source_witness_evidence_report(
-    witnesses: SourceWitness | Mapping[str, Any] | Sequence[SourceWitness | Mapping[str, Any]],
+    witnesses: SourceWitness | Mapping[str, JsonValue] | Sequence[SourceWitness | Mapping[str, JsonValue]],
     *,
     jurisdiction: str,
     report_kind: str = "source_witness",
@@ -306,7 +307,7 @@ def source_witness_evidence_report(
     )
 
 
-def _witness_sequence(value: Any) -> tuple[SourceWitness | Mapping[str, Any], ...]:
+def _witness_sequence(value: JsonValue | SourceWitness | Mapping[str, JsonValue] | Sequence[SourceWitness | Mapping[str, JsonValue]]) -> tuple[SourceWitness | Mapping[str, JsonValue], ...]:
     if isinstance(value, SourceWitness) or isinstance(value, Mapping):
         return (value,)
     if isinstance(value, str | bytes):
@@ -320,16 +321,16 @@ def _witness_sequence(value: Any) -> tuple[SourceWitness | Mapping[str, Any], ..
 
 
 def _source_witness_mapping(
-    value: SourceWitness | Mapping[str, Any],
+    value: SourceWitness | Mapping[str, JsonValue],
     *,
     default_role: str,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     if isinstance(value, SourceWitness):
         return value.to_dict()
     return source_witness_from_mapping(value, default_role=default_role).to_dict()
 
 
-def _source_witness_report_row(row: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
+def _source_witness_report_row(row: Mapping[str, JsonValue], *, index: int) -> Mapping[str, JsonValue]:
     row_id = _source_witness_row_id(row, index=index)
     return {
         **dict(row),
@@ -342,7 +343,7 @@ def _source_witness_report_row(row: Mapping[str, Any], *, index: int) -> Mapping
     }
 
 
-def _source_witness_row_id(row: Mapping[str, Any], *, index: int) -> str:
+def _source_witness_row_id(row: Mapping[str, JsonValue], *, index: int) -> str:
     parts = [
         str(row.get("source_role") or "source_witness"),
         str(row.get("artifact_id") or "unknown_artifact"),
@@ -355,7 +356,7 @@ def _source_witness_row_id(row: Mapping[str, Any], *, index: int) -> str:
     return ":".join(part.replace(":", "_").replace("/", "_") for part in parts if part)
 
 
-def _source_witness_fallback_identity(row: Mapping[str, Any]) -> str:
+def _source_witness_fallback_identity(row: Mapping[str, JsonValue]) -> str:
     preview_digest = _mapping_digest(
         row,
         ("preview_digest", "text_preview_sha256"),
@@ -378,7 +379,7 @@ def _source_witness_fallback_identity(row: Mapping[str, Any]) -> str:
     return ""
 
 
-def _digest_witness(row: Mapping[str, Any]) -> DigestWitness | None:
+def _digest_witness(row: Mapping[str, JsonValue]) -> DigestWitness | None:
     digest = _first_mapping_string(
         row,
         ("digest", "source_sha256"),
@@ -398,7 +399,7 @@ def _digest_witness(row: Mapping[str, Any]) -> DigestWitness | None:
 
 
 def _preview_digest_witness(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     *,
     preview: str,
 ) -> DigestWitness | None:
@@ -423,7 +424,7 @@ def _preview_digest_witness(
 
 
 def _mapping_digest(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     flat_fields: tuple[str, ...],
     witness_field: str,
 ) -> str:
@@ -449,7 +450,7 @@ def _mapping_digest(
 
 
 def _first_mapping_string(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     fields: tuple[str, ...],
     *,
     field_name: str,
@@ -466,7 +467,7 @@ def _first_mapping_string(
     return ""
 
 
-def _counts(values: Iterable[Any]) -> dict[str, int]:
+def _counts(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
@@ -474,7 +475,7 @@ def _counts(values: Iterable[Any]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project source metadata through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)
@@ -483,9 +484,9 @@ def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     return encoded
 
 
-def _freeze_metadata(value: Any) -> FrozenDict:
+def _freeze_metadata(value: JsonValue | None) -> FrozenDict:
     metadata = require_string_key_mapping(
-        cast(Mapping[str, Any], value),
+        value,
         owner="SourceWitness",
         field_name="metadata",
         rule_id=SOURCE_WITNESS_METADATA_RULE_ID,
@@ -494,7 +495,7 @@ def _freeze_metadata(value: Any) -> FrozenDict:
     return freeze_mapping(metadata)
 
 
-def _validate_metadata_keys(value: Any, *, path: str) -> None:
+def _validate_metadata_keys(value: JsonValue, *, path: str) -> None:
     if isinstance(value, Mapping):
         for key, inner in value.items():
             if not isinstance(key, str):

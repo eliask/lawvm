@@ -23,13 +23,8 @@ expand later, but the anchoring model itself is intended to remain shared.
 
 import hashlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
-
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind, SpanKind
-
-if TYPE_CHECKING:
-    from lawvm.core.ir import IRNode
 
 # Map IR node kinds to the governed span-anchor vocabulary.
 # Upper layers use these typed values to filter anchors
@@ -96,7 +91,7 @@ class UnmappedSpanAnchorKindError(ValueError):
     """
 
 
-def _span_kind_for(kind: "IRNodeKind | str") -> SpanKind | None:
+def _span_kind_for(kind: "IRNodeKind | str") -> SpanKind | None:  # pep649-forward-ref: runtime-name / icontract
     """Return the SpanKind for a node kind, or None when deliberately skipped.
 
     Fails loud (``UnmappedSpanAnchorKindError``) on any kind that is neither
@@ -132,7 +127,7 @@ def _span_kind_for(kind: "IRNodeKind | str") -> SpanKind | None:
 _NESTED_PARENT_KINDS = frozenset({IRNodeKind.SUBSECTION, IRNodeKind.PARAGRAPH})
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SpanAnchor:
     """A stable anchor to a sub-section text span.
 
@@ -169,7 +164,7 @@ class SpanAnchor:
         return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SectionAnchors:
     """All span anchors for one section."""
 
@@ -183,7 +178,7 @@ def _text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def extract_span_anchors(section_ir: "IRNode", section_address: LegalAddress) -> SectionAnchors:
+def extract_span_anchors(section_ir: "IRNode", section_address: LegalAddress) -> SectionAnchors:  # pep649-forward-ref: runtime-name / icontract
     """Extract all span-level anchors from a section IRNode.
 
     Walks the section's children (subsections, paragraphs, items)
@@ -241,7 +236,7 @@ def extract_span_anchors(section_ir: "IRNode", section_address: LegalAddress) ->
     )
 
 
-def extract_all_anchors(body_ir: "IRNode") -> dict[LegalAddress, SectionAnchors]:
+def extract_all_anchors(body_ir: "IRNode") -> dict[LegalAddress, SectionAnchors]:  # pep649-forward-ref: runtime-name / icontract
     """Extract span anchors for all sections in a statute body.
 
     Walks body_ir.children (chapters, parts, sections at body level).
@@ -252,11 +247,11 @@ def extract_all_anchors(body_ir: "IRNode") -> dict[LegalAddress, SectionAnchors]
     """
     result: dict[LegalAddress, SectionAnchors] = {}
 
-    def _append_path(path_prefix: tuple[tuple[str, str], ...], node: "IRNode") -> tuple[tuple[str, str], ...]:
+    def _append_path(path_prefix: tuple[tuple[str, str], ...], node: "IRNode") -> tuple[tuple[str, str], ...]:  # pep649-forward-ref: runtime-name / icontract
         label = node.label or "?"
         return path_prefix + ((node.kind.value, label),)
 
-    def _walk(node: "IRNode", path_prefix: tuple[tuple[str, str], ...]) -> None:
+    def _walk(node: "IRNode", path_prefix: tuple[tuple[str, str], ...]) -> None:  # pep649-forward-ref: runtime-name / icontract
         for child in node.children:
             if child.kind == IRNodeKind.SECTION:
                 addr = LegalAddress(path=_append_path(path_prefix, child))

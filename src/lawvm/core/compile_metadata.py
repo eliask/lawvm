@@ -19,22 +19,19 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
 from collections.abc import Mapping
 
-from lawvm.core.provenance_graph import attestation_kind_registry_hash
-
-if TYPE_CHECKING:
-    from lawvm.core.compile_result import StrictProfile
-    from lawvm.core.evidence_policy import EvidencePolicyRegistry
-    from lawvm.core.provenance_graph import ProvenanceGraph
+from lawvm.core.compile_result import StrictProfile
+from lawvm.core.evidence_policy import EvidencePolicyRegistry
+from lawvm.core.provenance_graph import ProvenanceGraph, attestation_kind_registry_hash
+from lawvm.substrate.canonical_json import JsonValue
 
 # ---------------------------------------------------------------------------
 # Canonical JSON helper (shared pattern with provenance_graph.py)
 # ---------------------------------------------------------------------------
 
 
-def _canonical_json_value(obj: Any) -> Any:
+def _canonical_json_value(obj) -> JsonValue:
     """Recursively normalize an object for deterministic JSON encoding."""
     if isinstance(obj, bool):
         return obj
@@ -48,7 +45,7 @@ def _canonical_json_value(obj: Any) -> Any:
     return str(obj)
 
 
-def _canonical_json(obj: Any) -> str:
+def _canonical_json(obj) -> str:
     return json.dumps(_canonical_json_value(obj), sort_keys=True, ensure_ascii=True)
 
 
@@ -139,7 +136,7 @@ class CompileMetadata:
         return d
 
     @classmethod
-    def from_metadata_dict(cls, d: Mapping[str, str]) -> "CompileMetadata":
+    def from_metadata_dict(cls, d: Mapping[str, str]) -> "CompileMetadata":  # pep649-forward-ref: runtime-name / icontract
         """Round-trip from metadata dict; validates required fields are present.
 
         Raises ValueError if any required key is missing or empty.
@@ -178,7 +175,7 @@ class CompileMetadata:
 # ---------------------------------------------------------------------------
 
 
-def compute_strict_profile_fingerprint(profile: "StrictProfile") -> str:
+def compute_strict_profile_fingerprint(profile: "StrictProfile") -> str:  # pep649-forward-ref: runtime-name / icontract
     """Return sha256 over canonical serialization of all StrictProfile fields.
 
     Deterministic field ordering: sorted by field name. Same profile object
@@ -194,9 +191,9 @@ def compute_strict_profile_fingerprint(profile: "StrictProfile") -> str:
 
 def build_compile_metadata(
     *,
-    graph: "ProvenanceGraph",
-    profile: "StrictProfile",
-    evidence_policy: "EvidencePolicyRegistry",
+    graph: ProvenanceGraph,
+    profile: StrictProfile,
+    evidence_policy: EvidencePolicyRegistry,
     source_bundle_hash: str,
     interpretation_policy_fingerprint: str | None = None,
     build_id: str = "",

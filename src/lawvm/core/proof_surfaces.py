@@ -7,10 +7,9 @@ compiler decisions.
 """
 
 import hashlib
+from lawvm.substrate.canonical_json import JsonValue
 import json
-from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -47,7 +46,7 @@ class ProofSurfaceRow:
     authorization_ref: str = ""
     residual_refs: tuple[str, ...] = ()
     frontier_ref: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "row_id", _required_string("row_id", self.row_id, owner="ProofSurfaceRow"))
@@ -109,7 +108,7 @@ class ProofSurface:
     graph_snapshot_hash: str = ""
     generated_at: str = ""
     claim_flags: Mapping[str, bool] = field(default_factory=dict)
-    summary: Mapping[str, Any] = field(default_factory=dict)
+    summary: Mapping[str, JsonValue] = field(default_factory=dict)
     rows: tuple[ProofSurfaceRow, ...] = ()
 
     def __post_init__(self) -> None:
@@ -182,7 +181,7 @@ class ProofSurface:
 
 
 def proof_surface_from_evidence_report(
-    report: EvidenceSurfaceReport | Mapping[str, Any],
+    report: EvidenceSurfaceReport | Mapping[str, JsonValue],
     *,
     surface_id: str = "",
     surface_kind: str = "",
@@ -197,10 +196,7 @@ def proof_surface_from_evidence_report(
     jurisdiction = _required_report_string(data, "jurisdiction")
     filters = _report_mapping(data, "filters")
     summary = _report_mapping(data, "summary")
-    rows_value = cast(
-        Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
-        data.get("rows"),
-    )
+    rows_value = data.get("rows")
     rows = tuple(
         _proof_surface_row_from_mapping(
             row,
@@ -232,7 +228,7 @@ def proof_surface_from_evidence_report(
 
 
 def _proof_surface_row_from_mapping(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     *,
     report_kind: str,
     index: int,
@@ -273,7 +269,7 @@ def _proof_surface_row_from_mapping(
     )
 
 
-def _row_subject_id(row: Mapping[str, Any], *, row_id: str) -> str:
+def _row_subject_id(row: Mapping[str, JsonValue], *, row_id: str) -> str:
     return _first_present(
         row,
         (
@@ -287,7 +283,7 @@ def _row_subject_id(row: Mapping[str, Any], *, row_id: str) -> str:
     ) or row_id
 
 
-def _row_status(row: Mapping[str, Any]) -> str:
+def _row_status(row: Mapping[str, JsonValue]) -> str:
     return _first_present(
         row,
         (
@@ -314,7 +310,7 @@ def _row_status(row: Mapping[str, Any]) -> str:
     ) or "reported"
 
 
-def _candidate_set_scoped_row_id(row: Mapping[str, Any]) -> str:
+def _candidate_set_scoped_row_id(row: Mapping[str, JsonValue]) -> str:
     candidate_set_kind = _row_string(row, "candidate_set_kind")
     scope_id = _row_string(row, "scope_id")
     if not candidate_set_kind or not scope_id:
@@ -331,7 +327,7 @@ def _candidate_set_scoped_row_id(row: Mapping[str, Any]) -> str:
     return f"candidate-set:{digest}"
 
 
-def _source_refs(row: Mapping[str, Any]) -> tuple[str, ...]:
+def _source_refs(row: Mapping[str, JsonValue]) -> tuple[str, ...]:
     refs = list(
         _refs(
             row,
@@ -346,10 +342,10 @@ def _source_refs(row: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(refs))
 
 
-def _nested_source_witnesses(row: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+def _nested_source_witnesses(row: Mapping[str, JsonValue]) -> tuple[Mapping[str, JsonValue], ...]:
     """Return nested source witnesses carried by common report-edge row shapes."""
 
-    witnesses: list[Mapping[str, Any]] = []
+    witnesses: list[Mapping[str, JsonValue]] = []
     for key, value in row.items():
         if key.endswith("source_witness") and isinstance(value, Mapping):
             witnesses.append(value)
@@ -371,7 +367,7 @@ def _nested_source_witnesses(row: Mapping[str, Any]) -> tuple[Mapping[str, Any],
     return tuple(witnesses)
 
 
-def _is_source_witness_mapping(row: Mapping[str, Any]) -> bool:
+def _is_source_witness_mapping(row: Mapping[str, JsonValue]) -> bool:
     """Identify rows that are already flattened ``SourceWitness`` mappings."""
 
     if _row_string(row, "source_role"):
@@ -380,7 +376,7 @@ def _is_source_witness_mapping(row: Mapping[str, Any]) -> bool:
     return surface.endswith("source_witness") or surface == "source_witness"
 
 
-def _source_witness_refs(witness: Mapping[str, Any]) -> tuple[str, ...]:
+def _source_witness_refs(witness: Mapping[str, JsonValue]) -> tuple[str, ...]:
     refs: list[str] = []
     for key in ("artifact_id", "source_unit_id", "locator", "source_path"):
         value = _row_string(witness, key)
@@ -390,7 +386,7 @@ def _source_witness_refs(witness: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def _refs(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     keys: tuple[str, ...],
     *,
     allow_mappings: tuple[str, ...] = (),
@@ -426,7 +422,7 @@ def _refs(
     return tuple(dict.fromkeys(refs))
 
 
-def _first_present(row: Mapping[str, Any], keys: tuple[str, ...]) -> str:
+def _first_present(row: Mapping[str, JsonValue], keys: tuple[str, ...]) -> str:
     for key in keys:
         value = _row_string(row, key, allow_mappings=("source",))
         if value:
@@ -435,7 +431,7 @@ def _first_present(row: Mapping[str, Any], keys: tuple[str, ...]) -> str:
 
 
 def _row_string(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     key: str,
     *,
     allow_mappings: tuple[str, ...] = (),
@@ -460,7 +456,7 @@ def _row_string(
     return value
 
 
-def _filter_string(filters: Mapping[str, Any], key: str) -> str:
+def _filter_string(filters: Mapping[str, JsonValue], key: str) -> str:
     """Read an optional report filter without stringifying malformed data."""
 
     value = filters.get(key)
@@ -479,7 +475,7 @@ def _filter_string(filters: Mapping[str, Any], key: str) -> str:
     return value
 
 
-def _default_surface_id(data: Mapping[str, Any]) -> str:
+def _default_surface_id(data: Mapping[str, JsonValue]) -> str:
     jurisdiction = str(data.get("jurisdiction") or "unknown")
     report_kind = str(data.get("report_kind") or "evidence_surface_report")
     filters = _mapping(data.get("filters"))
@@ -488,7 +484,7 @@ def _default_surface_id(data: Mapping[str, Any]) -> str:
     return f"{jurisdiction}:{report_kind}:{digest}"
 
 
-def _stable_row_id(report_kind: str, index: int, row: Mapping[str, Any]) -> str:
+def _stable_row_id(report_kind: str, index: int, row: Mapping[str, JsonValue]) -> str:
     payload = json.dumps(
         to_wire_jsonable(row, path="ProofSurface.row_identity"),
         sort_keys=True,
@@ -499,11 +495,11 @@ def _stable_row_id(report_kind: str, index: int, row: Mapping[str, Any]) -> str:
     return f"{report_kind}:row:{index}:{digest}"
 
 
-def _mapping(value: Any) -> Mapping[str, Any]:
+def _mapping(value: JsonValue | None) -> Mapping[str, JsonValue]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _required_report_string(data: Mapping[str, Any], field_name: str) -> str:
+def _required_report_string(data: Mapping[str, JsonValue], field_name: str) -> str:
     value = data.get(field_name)
     if not isinstance(value, str):
         raise TypeError(f"ProofSurface.report.{field_name} must be a string")
@@ -513,19 +509,19 @@ def _required_report_string(data: Mapping[str, Any], field_name: str) -> str:
     return text
 
 
-def _report_mapping(data: Mapping[str, Any], field_name: str) -> Mapping[str, Any]:
-    value = data.get(field_name, {})
+def _report_mapping(data: Mapping[str, JsonValue], field_name: str) -> Mapping[str, JsonValue]:
+    value = data[field_name] if field_name in data else {}
     if not isinstance(value, Mapping):
         raise TypeError(f"ProofSurface.report.{field_name} must be a mapping")
     return value
 
 
-def _report_claim_flags(data: Mapping[str, Any]) -> Mapping[str, bool]:
+def _report_claim_flags(data: Mapping[str, JsonValue]) -> Mapping[str, bool]:
     return _claim_flags(data, strict=True)
 
 
 def _claim_flags(
-    values: Mapping[str, Any],
+    values: Mapping[str, JsonValue],
     *,
     strict: bool = False,
 ) -> Mapping[str, bool]:
@@ -546,7 +542,7 @@ def _claim_flags(
     return flags
 
 
-def _duplicate_values(values: Any) -> tuple[str, ...]:
+def _duplicate_values(values: JsonValue | None) -> tuple[str, ...]:
     seen: set[str] = set()
     duplicates: set[str] = set()
     for value in values:
@@ -559,7 +555,7 @@ def _duplicate_values(values: Any) -> tuple[str, ...]:
 
 def _required_string(
     field_name: str,
-    value: Any,
+    value: JsonValue | None,
     *,
     owner: str = "ProofSurface",
 ) -> str:
@@ -573,7 +569,7 @@ def _required_string(
 
 def _optional_string(
     field_name: str,
-    value: Any,
+    value: JsonValue | None,
     *,
     owner: str = "ProofSurface",
 ) -> str:
@@ -582,7 +578,7 @@ def _optional_string(
     return value
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue | None) -> tuple[str, ...]:
     return require_string_tuple(
         values,
         subject=f"ProofSurfaceRow.{field_name}",
@@ -590,7 +586,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project proof-surface mappings through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

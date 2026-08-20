@@ -7,9 +7,9 @@ mutation.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, cast
 from collections.abc import Iterable, Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -23,7 +23,6 @@ from lawvm.core.projection_rows import (
 )
 from lawvm.core.source_witness import SourceWitness
 from lawvm.core.quirks_disposition import QuirksDisposition
-from lawvm.substrate.canonical_json import JsonValue
 
 _SOURCE_BUNDLE_REQUIRED_PROOFS: tuple[str, ...] = (
     "phase_local_replay_authorization",
@@ -224,9 +223,7 @@ class SourceBundleAdmission:
             forbidden_shortcuts=self.forbidden_shortcuts,
             # ExecutionAuthorization owns the stricter canonical-JSON detail
             # waist; its constructor validates this adapter's witness again.
-            detail=cast(
-                Mapping[str, JsonValue],
-                {
+            detail={
                     **dict(self.detail),
                     "assertion_id": self.assertion_id,
                     "policy_id": self.policy_id,
@@ -235,7 +232,6 @@ class SourceBundleAdmission:
                     "missing_attestation_kinds": self.missing_attestation_kinds,
                     "blocking_attestation_ids": self.blocking_attestation_ids,
                 },
-            ),
         )
 
 
@@ -346,7 +342,7 @@ class SourceBundlePolicy:
         admission_status: str,
         missing_attestation_kinds: tuple[str, ...] = (),
         blocking_attestation_ids: tuple[str, ...] = (),
-        detail: Mapping[str, Any] | None = None,
+        detail: Mapping[str, JsonValue] | None = None,
     ) -> SourceBundleAdmission:
         return SourceBundleAdmission(
             assertion_id=assertion.assertion_id,
@@ -374,7 +370,7 @@ def source_bundle_evidence_report(
     assertions: tuple[SourceAcquisitionAssertion, ...] = (),
     attestations: tuple[SourceAcquisitionAttestation, ...] = (),
     report_kind: str = "source_bundle_admission",
-    filters: Mapping[str, Any] | None = None,
+    filters: Mapping[str, JsonValue] | None = None,
     rows_truncated: bool = False,
 ) -> EvidenceSurfaceReport:
     """Project source-bundle policy results without granting replay authority."""
@@ -455,7 +451,7 @@ def source_bundle_evidence_report(
 
 def _source_acquisition_assertion_row(
     assertion: SourceAcquisitionAssertion,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     return {
         "surface": "source_acquisition_assertion",
         "row_id": assertion.assertion_id,
@@ -467,7 +463,7 @@ def _source_acquisition_assertion_row(
 
 def _source_acquisition_attestation_row(
     attestation: SourceAcquisitionAttestation,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     return {
         "surface": "source_acquisition_attestation",
         "row_id": attestation.attestation_id,
@@ -477,7 +473,7 @@ def _source_acquisition_attestation_row(
     }
 
 
-def _source_bundle_admission_row(admission: SourceBundleAdmission) -> Mapping[str, Any]:
+def _source_bundle_admission_row(admission: SourceBundleAdmission) -> Mapping[str, JsonValue]:
     authorization = admission.to_execution_authorization().to_dict()
     authorization_ref = str(authorization.get("authorization_rule_id") or "")
     return {
@@ -492,7 +488,7 @@ def _source_bundle_admission_row(admission: SourceBundleAdmission) -> Mapping[st
     }
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(
             f"{field_name} must be a string; rule_id={SOURCE_ACQUISITION_STRING_RULE_ID}"
@@ -528,7 +524,7 @@ def _string_tuple(values: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(normalized)
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project source-acquisition detail through the exact wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)
@@ -537,7 +533,7 @@ def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     return encoded
 
 
-def _count_by(values: Iterable[object]) -> dict[str, int]:
+def _count_by(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value)

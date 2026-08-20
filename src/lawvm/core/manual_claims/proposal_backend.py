@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Protocol, final
 
 from lawvm.core.manual_claims.primitive import ExtractionFrontierRow, GapDiscoveryRow
+from lawvm.substrate.canonical_json import JsonValue
 
 type ClaimProposalFrontierRow = ExtractionFrontierRow | GapDiscoveryRow
 CLAIM_PROPOSAL_FRONTIER_ROW_RULE_ID = "manual_claims.proposal_frontier_row_shape"
@@ -83,7 +84,7 @@ class ClaimSchema:
 
     claim_kind: str
     required_value_fields: tuple[str, ...]
-    json_schema_dict: dict[str, object] | None
+    json_schema_dict: dict[str, JsonValue] | None
     natural_language_description: str
 
 
@@ -96,8 +97,8 @@ class ProposedClaim:
     """
 
     claim_kind: str
-    target: tuple[tuple[str, object], ...]
-    value: tuple[tuple[str, object], ...]
+    target: tuple[tuple[str, JsonValue], ...]
+    value: tuple[tuple[str, JsonValue], ...]
     cited_source_span: tuple[int, int]
     cited_source_hash: str
     rationale: str

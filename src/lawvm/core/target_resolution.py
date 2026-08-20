@@ -7,9 +7,10 @@ was resolved, rejected, or left ambiguous.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Literal
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import (
@@ -104,7 +105,7 @@ class TargetResolutionCandidate:
     def to_dict(self) -> dict[str, WireValue]:
         """Return the exact JSON/storage projection for one candidate."""
 
-        row: dict[str, object] = {"target": self.target}
+        row: dict[str, JsonValue] = {"target": self.target}
         if self.reason:
             row["reason"] = self.reason
         row.update(dict(self.detail))
@@ -235,12 +236,9 @@ class TargetResolutionCoverage:
             "candidate_count": self.candidate_count,
         }
         if self.candidates:
-            target_fields["target_candidates"] = cast(
-                FrozenDiagnosticValue,
-                tuple(
+            target_fields["target_candidates"] = tuple(
                     candidate._to_diagnostic_dict() for candidate in self.candidates
-                ),
-            )
+                )
         if self.selected_target:
             target_fields["selected_target"] = self.selected_target
             target_fields["selected_target_differs_from_source"] = (
@@ -258,12 +256,12 @@ class TargetResolutionCoverage:
             quirks_disposition=self.quirks_disposition,
             # ``diagnostic_detail`` accepts the legacy keyword projection;
             # this typed target field map remains owned by this carrier.
-            **cast(dict[str, Any], target_fields),
+            **target_fields,
             detail=self.detail,
         )
 
 
-def target_resolution_candidate_from_mapping(row: Mapping[str, Any]) -> TargetResolutionCandidate:
+def target_resolution_candidate_from_mapping(row: Mapping[str, JsonValue]) -> TargetResolutionCandidate:
     """Build a candidate while preserving frontend-local fields."""
 
     detail = {key: value for key, value in row.items() if key not in {"target", "reason"}}
@@ -284,7 +282,7 @@ def target_resolution_candidate_from_mapping(row: Mapping[str, Any]) -> TargetRe
     )
 
 
-def _reject_target_resolution_overrides(values: Mapping[str, Any]) -> None:
+def _reject_target_resolution_overrides(values: Mapping[str, JsonValue]) -> None:
     overlaps = sorted(_RESERVED_TARGET_RESOLUTION_KEYS.intersection(values.keys()))
     if overlaps:
         joined = ", ".join(overlaps)
@@ -293,45 +291,45 @@ def _reject_target_resolution_overrides(values: Mapping[str, Any]) -> None:
         )
 
 
-def _reject_target_candidate_overrides(values: Mapping[str, Any]) -> None:
+def _reject_target_candidate_overrides(values: Mapping[str, JsonValue]) -> None:
     overlaps = sorted(_RESERVED_TARGET_CANDIDATE_KEYS.intersection(values.keys()))
     if overlaps:
         joined = ", ".join(overlaps)
         raise ValueError(f"target resolution candidate detail must not override candidate keys: {joined}")
 
 
-def _frozen_target_resolution_detail(source: str, values: Mapping[str, Any]) -> FrozenDict:
+def _frozen_target_resolution_detail(source: str, values: Mapping[str, JsonValue]) -> FrozenDict:
     if not isinstance(values, Mapping):
         raise ValueError(f"{source} must be a mapping")
     return require_frozen_diagnostic_mapping(values, path=source)
 
 
-def _require_non_empty_string(field_name: str, value: Any) -> None:
+def _require_non_empty_string(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     if not value.strip():
         raise ValueError(f"{field_name} must be non-empty")
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
 
 
-def _require_nonnegative_int(field_name: str, value: Any) -> None:
+def _require_nonnegative_int(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, int) or isinstance(value, bool):
         raise TypeError(f"{field_name} must be an integer")
     if value < 0:
         raise ValueError(f"{field_name} must be non-negative")
 
 
-def _require_bool(field_name: str, value: Any) -> None:
+def _require_bool(field_name: str, value: JsonValue) -> None:
     if not isinstance(value, bool):
         raise TypeError(f"{field_name} must be a boolean")
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

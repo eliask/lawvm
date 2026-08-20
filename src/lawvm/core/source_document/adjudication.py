@@ -21,7 +21,7 @@ Discipline (AGENTS.md §1.9): typed frozen carriers; tuple fields, never lists.
 """
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol, cast, override, Any
+from typing import Protocol, override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.extraction import ExtractionAssertion
@@ -74,7 +74,7 @@ def assurance_for(
     return AssuranceTier.UNADJUDICATED_PROPOSAL
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values) -> tuple[str, ...]:
     """Validate immutable provenance identifiers before they cross the waist."""
 
     if isinstance(values, str) or not isinstance(values, tuple):
@@ -83,7 +83,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
         raise TypeError(f"Adjudication.{field_name} must contain strings")
     if not all(values):
         raise ValueError(f"Adjudication.{field_name} must contain non-empty strings")
-    return cast(tuple[str, ...], values)
+    return values
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +149,6 @@ class Adjudicator(Protocol):
         candidates: tuple[ExtractionAssertion, ...],
         *,
         prior: Adjudication | None = None,
-    ) -> "Adjudication":
+    ) -> Adjudication:
         """Reconcile ``candidates`` (optionally atop ``prior``) into one ``Adjudication``."""
         ...

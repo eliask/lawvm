@@ -1,7 +1,7 @@
 """Root-committed promotion dossier."""
 
-from dataclasses import dataclass, field, fields, is_dataclass
-from typing import cast, Any
+from dataclasses import dataclass, field, is_dataclass
+from typing import Any
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
 from lawvm.core.filter_result import (
@@ -65,6 +65,265 @@ from collections.abc import Mapping
 
 _CANDIDATE_FIELD_INVALID_ACTUAL = "invalid_candidate_field_runtime_type"
 _UNEXPECTED_RUNTIME_TYPE = "unexpected_runtime_type"
+
+_DATACLASS_INIT_FIELD_NAMES: dict[type[object], frozenset[str]] = {
+    SourceRecord: frozenset(
+        {
+            "jurisdiction",
+            "keeper",
+            "logical_kind",
+            "logical_key",
+            "work_id_hint",
+            "schema",
+        }
+    ),
+    Locator: frozenset({"scheme", "value", "byte_count"}),
+    SourceManifestation: frozenset(
+        {
+            "source_record_id",
+            "raw_witness_hash",
+            "media_type",
+            "fetched_at",
+            "locator",
+            "availability",
+            "keeper_version_hints",
+            "supersedes_manifestation_id",
+            "schema",
+        }
+    ),
+    SourceLocatorRef: frozenset(
+        {
+            "jurisdiction",
+            "artifact_kind",
+            "source_id",
+            "quote_hash",
+            "normalization_policy",
+            "byte_span",
+        }
+    ),
+    SourceUnit: frozenset(
+        {
+            "manifestation_id",
+            "source_record_id",
+            "work_id",
+            "source_role",
+            "extraction_profile",
+            "canonical_text",
+            "source_locator",
+            "text_profile",
+            "semantic_metadata",
+            "normalization_facts",
+            "schema",
+        }
+    ),
+    KeeperVersionHints: frozenset(
+        {
+            "etag",
+            "last_modified",
+            "keeper_version_label",
+            "consolidation_date",
+        }
+    ),
+    SourceLaneAttempt: frozenset(
+        {"lane", "locator", "lane_attempt_status", "detail"}
+    ),
+    SourceLaneSelectionEvidence: frozenset(
+        {
+            "rule_id",
+            "phase",
+            "reason",
+            "selected_lane",
+            "attempts",
+            "selected_locator",
+            "blocking",
+            "strict_disposition",
+            "quirks_disposition",
+            "detail",
+        }
+    ),
+    SourceWitnessRecord: frozenset(
+        {"source_record", "source_unit", "manifestation", "lane_selection"}
+    ),
+    SourceWitnessSet: frozenset(
+        {"records", "source_policy_fingerprint", "residuals"}
+    ),
+    EffectiveTimeScope: frozenset({"valid_from", "valid_to", "recorded_at"}),
+    DependencyHead: frozenset(
+        {
+            "dependency_id",
+            "head_hash",
+            "dependency_status",
+            "superseded_by_head",
+        }
+    ),
+    PromotionResidual: frozenset(
+        {"code", "blocking", "open", "subject_id", "detail_hash"}
+    ),
+    CandidateRecord: frozenset(
+        {
+            "candidate_id",
+            "action_family",
+            "target_address",
+            "target_region",
+            "payload_materiality_kind",
+            "payload_materiality_commitment",
+            "effective_time_scope",
+            "extent_commitment",
+            "branch_id",
+            "authority_regime",
+            "jurisdiction",
+            "expected_migration_paths",
+            "expected_recovery_paths",
+            "expected_editorial_projection_paths",
+        }
+    ),
+    CandidateClaim: frozenset(
+        {
+            "source_witness_set_id",
+            "candidate_set_hash",
+            "candidate_id",
+            "action_family",
+            "target_address",
+            "target_region",
+            "payload_materiality_kind",
+            "payload_materiality_commitment",
+            "effective_time_scope",
+            "extent_commitment",
+            "branch_id",
+            "authority_regime",
+            "jurisdiction",
+            "parser_lineage_id",
+            "elaborator_lineage_id",
+            "lowerer_lineage_id",
+            "expected_migration_paths",
+            "expected_recovery_paths",
+            "expected_editorial_projection_paths",
+            "residual_ids",
+            "forbidden_shortcuts",
+        }
+    ),
+    AuthorizationAssessment: frozenset(
+        {
+            "candidate_claim_id",
+            "policy_id",
+            "profile_id",
+            "policy_profile_fingerprint",
+            "authorization_status",
+            "strict_disposition",
+            "permissive_disposition",
+            "safe_default",
+            "evidence_bundle_root",
+            "satisfied_clauses",
+            "unsatisfied_clauses",
+            "forbidden_proof_clauses",
+            "forbidden_shortcuts",
+        }
+    ),
+    DryRunTransitionProof: frozenset(
+        {
+            "candidate_claim_id",
+            "assessment_id",
+            "policy_id",
+            "profile_id",
+            "policy_profile_fingerprint",
+            "before_state_root",
+            "after_state_root",
+            "resolver_binding",
+            "candidate_resolution_proof_root",
+            "predicted_write_receipt_ids",
+            "observed_write_audit_root",
+            "mutation_boundary_status",
+            "occupancy_status",
+            "conservation_status",
+            "deterministic_runner_id",
+            "determinism_status",
+            "determinism_proof_root",
+            "determinism_execution_count",
+            "checker_equivalent_proof",
+            "phase_status",
+            "transition_account_root",
+            "transition_account_validation_root",
+            "transition_account_validation_profile_id",
+            "transition_account_validation_status",
+            "primitive_manifest_hash",
+            "reconstruction_verification_root",
+            "reconstruction_profile_id",
+            "reconstruction_status",
+            "transition_context_root",
+            "transition_selection_id",
+            "checkpoint_id",
+            "target_selection_proof_root",
+            "temporal_selection_proof_root",
+            "predicted_migration_ids",
+            "predicted_finding_ids",
+            "rejected_item_ids",
+        }
+    ),
+    AdjudicationDecision: frozenset(
+        {
+            "candidate_claim_id",
+            "dry_run_proof_id",
+            "policy_id",
+            "authority_regime",
+            "resolution_status",
+            "comparison_manifestation_ids",
+            "adjudicator_id",
+            "protocol_id",
+            "finding_ids",
+            "dependency_heads",
+            "revocation_heads",
+            "residual_disposition_ids",
+        }
+    ),
+    CandidateSet: frozenset(
+        {
+            "construction_family",
+            "scope_id",
+            "candidates",
+            "coverage",
+            "generator_fingerprint",
+            "residuals",
+        }
+    ),
+    CandidateSetCoverage: frozenset(
+        {
+            "scope_id",
+            "candidate_set_kind",
+            "phase",
+            "rule_id",
+            "reason",
+            "completeness_status",
+            "candidate_count",
+            "candidate_ids",
+            "missing_candidate_count",
+            "selected_candidate_ids",
+            "blocker_counts",
+            "blocker_families",
+            "next_promotion_allowed",
+            "next_promotion_requires",
+            "detail",
+        }
+    ),
+    FilterResult: frozenset(
+        {"accepted_items", "rejected_items", "pending_items"}
+    ),
+    PendingItem: frozenset({"item", "reason", "reason_code", "condition"}),
+    RejectedItem: frozenset({"item", "reason", "reason_code", "blocking"}),
+}
+
+
+def _init_field_names_for_type(carrier_type: type[object]) -> frozenset[str]:
+    try:
+        return _DATACLASS_INIT_FIELD_NAMES[carrier_type]
+    except KeyError:
+        raise TypeError(
+            f"unsupported dataclass carrier type: {carrier_type.__name__}"
+        ) from None
+
+
+def _init_field_names_for(value: object) -> frozenset[str]:
+    return _init_field_names_for_type(type(value))
+
 
 def _read_dataclass_init_field(value: Any, field_name: str) -> Any:
     if isinstance(value, PromotionDossier):
@@ -535,11 +794,9 @@ def _read_dataclass_init_field(value: Any, field_name: str) -> Any:
 def _dataclass_init_field_map(value: Any) -> Mapping[str, Any]:
     if not is_dataclass(value):
         raise TypeError(f'expected dataclass instance, got {type(value).__name__}')
-    carrier_type = type(value)
     return {
-        item.name: _read_dataclass_init_field(value, item.name)
-        for item in fields(carrier_type)
-        if item.init
+        name: _read_dataclass_init_field(value, name)
+        for name in _init_field_names_for(value)
     }
 
 @dataclass(frozen=True, slots=True)
@@ -814,7 +1071,7 @@ def _first_link_graph_type_mismatch(
         found = _mismatch(path, value, tuple)
         if found is not None:
             return found
-        for index, item in enumerate(cast(tuple[object, ...], value)):
+        for index, item in enumerate(value):
             found = _mismatch(f"{path}[{index}]", item, str)
             if found is not None:
                 return found
@@ -1035,7 +1292,7 @@ def _first_link_graph_type_mismatch(
             found = mismatch(f"{path}[{index}]", value, str)
             if found is not None:
                 return found
-    for key, value in dict.items(cast(dict[str, int], coverage.blocker_counts)):
+    for key, value in coverage.blocker_counts.items():
         found = mismatch("candidate_set.coverage.blocker_counts.key", key, str)
         if found is not None:
             return found
@@ -1269,7 +1526,7 @@ def _frozen_json_shape_mismatch(
                 children.append((f"{current_path}[{key}]", inner))
         else:
             children = [
-                (f"{current_path}[{index}]", inner) for index, inner in enumerate(cast(tuple[object, ...], current))
+                (f"{current_path}[{index}]", inner) for index, inner in enumerate(current)
             ]
         stack.extend((False, child_path, child) for child_path, child in reversed(children))
     return None
@@ -1303,7 +1560,7 @@ def _source_json_shape_mismatch(
                     return f"{current_path}.key", "str", _UNEXPECTED_RUNTIME_TYPE
                 children.append((f"{current_path}[{key}]", inner))
         else:
-            children = [(f"{current_path}[{index}]", inner) for index, inner in enumerate(cast(list[object], current))]
+            children = [(f"{current_path}[{index}]", inner) for index, inner in enumerate(current)]
         stack.extend((False, child_path, child) for child_path, child in reversed(children))
     return None
 
@@ -1535,7 +1792,7 @@ def _source_primitive_mismatch(
 def _normalized_carrier_mismatch(path: str, value: Any, carrier_type: type[object]) -> tuple[str, str, str] | None:
     """Reconstruct a carrier and compare every constructor field exactly."""
 
-    init_fields = tuple(item for item in fields(carrier_type) if item.init)
+    init_field_names = _init_field_names_for_type(carrier_type)
     try:
         field_map = _dataclass_init_field_map(value)
         rebuilt = carrier_type(**field_map)
@@ -1545,11 +1802,11 @@ def _normalized_carrier_mismatch(path: str, value: Any, carrier_type: type[objec
     except Exception:  # lawvm-failloud: constructor failure becomes a typed first-link carrier rejection
         return path, "constructor_normalized_carrier", "constructor_rejected_input"
     rebuilt_map = _dataclass_init_field_map(rebuilt)
-    for item in init_fields:
-        original = field_map[item.name]
-        normalized = rebuilt_map[item.name]
+    for field_name in init_field_names:
+        original = field_map[field_name]
+        normalized = rebuilt_map[field_name]
         if type(original) is not type(normalized) or original != normalized:
-            return f"{path}.{item.name}", "normalized_constructor_field", _UNEXPECTED_RUNTIME_TYPE
+            return f"{path}.{field_name}", "normalized_constructor_field", _UNEXPECTED_RUNTIME_TYPE
     return None
 
 
@@ -2524,3 +2781,34 @@ class PromotionDossier:
             **self._identity_body(),
             "promotion_dossier_root": self.promotion_dossier_root,
         }
+
+
+_DATACLASS_INIT_FIELD_NAMES[PromotionDossier] = frozenset(
+    {
+        "policy_id",
+        "profile_id",
+        "policy_profile_fingerprint",
+        "checker_id",
+        "code_id",
+        "authority_regime",
+        "jurisdiction",
+        "source_witness_set",
+        "candidate_set",
+        "candidate_claim",
+        "authorization_assessment",
+        "dry_run_transition_proof",
+        "adjudication_decision",
+        "source_witness_set_id",
+        "candidate_set_id",
+        "candidate_claim_id",
+        "assessment_id",
+        "dry_run_proof_id",
+        "adjudication_decision_id",
+        "residuals",
+        "finding_ids",
+        "dependencies",
+        "revocation_heads",
+        "residual_dispositions",
+        "allowed_adjudication_statuses",
+    }
+)

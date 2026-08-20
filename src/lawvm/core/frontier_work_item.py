@@ -1,8 +1,9 @@
 """Shared non-executable frontier work-item projection contract."""
 
-from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any, TypedDict
-from collections.abc import Mapping
+from dataclasses import dataclass, field
+from lawvm.substrate.canonical_json import JsonValue
+from typing import TYPE_CHECKING, TypedDict
+from collections.abc import Mapping, Iterable
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -14,17 +15,18 @@ from lawvm.core.projection_rows import (
     require_string_tuple,
     require_typed_rows,
 )
+if TYPE_CHECKING:
+    from lawvm.core.manual_claims.kind_registry import ClaimKindSpec
+
 from lawvm.core.typed_carrier_protocols import (
     coerce_assertion,
     coerce_authorization_result,
 )
 
-if TYPE_CHECKING:
-    from lawvm.core.manual_claims.kind_registry import ClaimKindSpec
-    from lawvm.core.typed_carrier_protocols import (
-        ClaimAssertion,
-        ExecutionAuthorizationResult,
-    )
+from lawvm.core.typed_carrier_protocols import (
+    ClaimAssertion,
+    ExecutionAuthorizationResult,
+)
 
 _FRONTIER_WORK_ITEM_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "frontier_work_item_as_replay_authorization",
@@ -104,6 +106,36 @@ class FrontierClaimTemplateWire(TypedDict):
     detail: dict[str, WireValue]
 
 
+_FRONTIER_WORK_ITEM_FIELD_NAMES = frozenset(
+    {
+        "work_item_id",
+        "jurisdiction",
+        "source_artifact_id",
+        "source_unit_id",
+        "owner_phase",
+        "frontier_family",
+        "frontier_status",
+        "required_claim_kind",
+        "safe_default",
+        "source_witness",
+        "target_witness",
+        "compare_witness",
+        "candidate_operation_family",
+        "candidate_targets",
+        "guidance_refs",
+        "required_validator_checks",
+        "required_proofs",
+        "forbidden_shortcuts",
+        "executable",
+        "effect_execution_authorization",
+        "authorization_status",
+        "suggested_claim_template_status",
+        "suggested_claim_template",
+        "detail",
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class FrontierWorkItem:
     """Describe useful non-executable work without promoting it to replay."""
@@ -117,9 +149,9 @@ class FrontierWorkItem:
     frontier_status: str
     required_claim_kind: str
     safe_default: str
-    source_witness: Mapping[str, Any] = field(default_factory=dict)
-    target_witness: Mapping[str, Any] = field(default_factory=dict)
-    compare_witness: Mapping[str, Any] = field(default_factory=dict)
+    source_witness: Mapping[str, JsonValue] = field(default_factory=dict)
+    target_witness: Mapping[str, JsonValue] = field(default_factory=dict)
+    compare_witness: Mapping[str, JsonValue] = field(default_factory=dict)
     candidate_operation_family: str = ""
     candidate_targets: tuple[str, ...] = ()
     guidance_refs: tuple[str, ...] = ()
@@ -130,8 +162,8 @@ class FrontierWorkItem:
     effect_execution_authorization: bool = False
     authorization_status: str = ""
     suggested_claim_template_status: str = ""
-    suggested_claim_template: Mapping[str, Any] = field(default_factory=dict)
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    suggested_claim_template: Mapping[str, JsonValue] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -264,7 +296,7 @@ class FrontierWorkItem:
         }
 
 
-def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
+def validate_frontier_work_item(row: Mapping[str, JsonValue]) -> tuple[str, ...]:
     """Validate the shared non-executable frontier work-item projection."""
     issues: list[str] = []
     for key in (
@@ -288,9 +320,15 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
     if row.get("effect_execution_authorization") is not False:
         issues.append("frontier work items must not be replay-authorized")
     for key in ("source_witness", "target_witness", "compare_witness"):
-        if not isinstance(row.get(key, {}), Mapping):
+        witness = row.get(key)
+        if witness is None:
+            witness = {}
+        if not isinstance(witness, Mapping):
             issues.append(f"{key} must be a mapping")
-    if not isinstance(row.get("suggested_claim_template", {}), Mapping):
+    suggested_claim_template = row.get("suggested_claim_template")
+    if suggested_claim_template is None:
+        suggested_claim_template = {}
+    if not isinstance(suggested_claim_template, Mapping):
         issues.append("suggested_claim_template must be a mapping")
     for key in (
         "candidate_operation_family",
@@ -316,7 +354,9 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         "required_proofs",
         "forbidden_shortcuts",
     ):
-        values = row.get(key, ())
+        values = row.get(key)
+        if values is None:
+            values = ()
         issues.extend(_string_sequence_issues(key, values))
     if not row.get("authorization_status"):
         issues.append("authorization_status is required")
@@ -324,12 +364,15 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         issues.append("required_proofs is required")
     if not row.get("forbidden_shortcuts"):
         issues.append("forbidden_shortcuts is required")
-    if not isinstance(row.get("detail", {}), Mapping):
+    detail = row.get("detail")
+    if detail is None:
+        detail = {}
+    if not isinstance(detail, Mapping):
         issues.append("detail must be a mapping")
     return tuple(issues)
 
 
-def _frontier_work_item_validation_row(work_item: FrontierWorkItem) -> Mapping[str, Any]:
+def _frontier_work_item_validation_row(work_item: FrontierWorkItem) -> Mapping[str, JsonValue]:
     return {
         "work_item_id": work_item.work_item_id,
         "jurisdiction": work_item.jurisdiction,
@@ -358,7 +401,7 @@ def _frontier_work_item_validation_row(work_item: FrontierWorkItem) -> Mapping[s
 
 
 def frontier_work_item_claim_template(
-    work_item: FrontierWorkItem | Mapping[str, Any],
+    work_item: FrontierWorkItem | Mapping[str, JsonValue],
 ) -> FrontierClaimTemplateWire:
     """Return a passive manual-claim template for a frontier work item.
 
@@ -437,7 +480,7 @@ def frontier_work_item_claim_template(
 
 
 def frontier_work_item_claim_template_status(
-    template: Mapping[str, Any],
+    template: Mapping[str, JsonValue],
 ) -> str:
     """Return availability status for a passive frontier claim template."""
 
@@ -449,7 +492,7 @@ def frontier_work_item_claim_template_status(
 
 
 def frontier_work_item_with_claim_template(
-    work_item: FrontierWorkItem | Mapping[str, Any],
+    work_item: FrontierWorkItem | Mapping[str, JsonValue],
 ) -> FrontierWorkItem:
     """Attach a passive claim template to a frontier work item."""
 
@@ -467,19 +510,22 @@ def frontier_work_item_with_claim_template(
     ):
         row[field_name] = _mapping_string_tuple(
             field_name,
-            row.get(field_name, ()),
+            row[field_name] if field_name in row else (),
         )
-    field_names = {item.name for item in fields(FrontierWorkItem)}
     return FrontierWorkItem(
-        **{key: value for key, value in row.items() if key in field_names}
+        **{
+            key: value
+            for key, value in row.items()
+            if key in _FRONTIER_WORK_ITEM_FIELD_NAMES
+        }
     )
 
 
 def frontier_work_item_evidence_report(
     work_items: (
         FrontierWorkItem
-        | Mapping[str, Any]
-        | tuple[FrontierWorkItem | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[FrontierWorkItem | Mapping[str, JsonValue], ...]
     ),
     *,
     jurisdiction: str = "",
@@ -567,10 +613,10 @@ def frontier_work_item_evidence_report(
 
 
 def frontier_work_item_claim_closure_report(
-    work_item: FrontierWorkItem | Mapping[str, Any],
+    work_item: FrontierWorkItem | Mapping[str, JsonValue],
     *,
-    assertion: "ClaimAssertion | Mapping[str, Any]",
-    authorization_result: "ExecutionAuthorizationResult | Mapping[str, Any]",
+    assertion: ClaimAssertion | Mapping[str, JsonValue],
+    authorization_result: ExecutionAuthorizationResult | Mapping[str, JsonValue],
     phase_replay_gate: PhaseLocalReplayGate | None = None,
     jurisdiction: str = "",
     report_kind: str = "frontier_work_item_claim_closure",
@@ -640,11 +686,11 @@ def frontier_work_item_claim_closure_report(
 
 def _frontier_claim_closure_row(
     *,
-    frontier: Mapping[str, Any],
-    claim: Mapping[str, Any],
-    authorization: Mapping[str, Any],
+    frontier: Mapping[str, JsonValue],
+    claim: Mapping[str, JsonValue],
+    authorization: Mapping[str, JsonValue],
     phase_replay_gate: PhaseLocalReplayGate | None = None,
-) -> Mapping[str, Any]:
+) -> Mapping[str, JsonValue]:
     frontier_ref = str(frontier.get("work_item_id") or "")
     required_claim_kind = str(frontier.get("required_claim_kind") or "")
     claim_kind = str(claim.get("kind") or "")
@@ -771,10 +817,10 @@ def _frontier_claim_closure_status(
 def _frontier_sequence(
     value: (
         FrontierWorkItem
-        | Mapping[str, Any]
-        | tuple[FrontierWorkItem | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[FrontierWorkItem | Mapping[str, JsonValue], ...]
     ),
-) -> tuple[FrontierWorkItem | Mapping[str, Any], ...]:
+) -> tuple[FrontierWorkItem | Mapping[str, JsonValue], ...]:
     return require_typed_rows(
         value,
         owner="FrontierWorkItem",
@@ -784,7 +830,7 @@ def _frontier_sequence(
     )
 
 
-def _frontier_mapping(value: FrontierWorkItem | Mapping[str, Any]) -> Mapping[str, Any]:
+def _frontier_mapping(value: FrontierWorkItem | Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     if isinstance(value, FrontierWorkItem):
         return value.to_dict()
     row = dict(value)
@@ -794,7 +840,7 @@ def _frontier_mapping(value: FrontierWorkItem | Mapping[str, Any]) -> Mapping[st
     return row
 
 
-def _frontier_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
+def _frontier_report_row(row: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     return {
         **dict(row),
         "surface": "frontier_work_item",
@@ -813,7 +859,7 @@ def _frontier_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     }
 
 
-def _report_jurisdiction(rows: tuple[Mapping[str, Any], ...]) -> str:
+def _report_jurisdiction(rows: tuple[Mapping[str, JsonValue], ...]) -> str:
     jurisdictions = tuple(
         dict.fromkeys(str(row.get("jurisdiction") or "") for row in rows if row.get("jurisdiction"))
     )
@@ -824,7 +870,7 @@ def _report_jurisdiction(rows: tuple[Mapping[str, Any], ...]) -> str:
     return ""
 
 
-def _template_claim_kind(row: Mapping[str, Any]) -> str:
+def _template_claim_kind(row: Mapping[str, JsonValue]) -> str:
     template = row.get("suggested_claim_template") or {}
     if isinstance(template, Mapping):
         return str(template.get("claim_kind") or "")
@@ -832,10 +878,10 @@ def _template_claim_kind(row: Mapping[str, Any]) -> str:
 
 
 def _claim_target_seed(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     target_fields: tuple[str, ...],
-) -> Mapping[str, Any]:
-    seed: dict[str, Any] = {"frontier_ref": str(row.get("work_item_id") or "")}
+) -> Mapping[str, JsonValue]:
+    seed: dict[str, JsonValue] = {"frontier_ref": str(row.get("work_item_id") or "")}
     for field_name in target_fields:
         value = _claim_target_seed_value(row, field_name)
         if value not in ("", None):
@@ -843,7 +889,7 @@ def _claim_target_seed(
     return seed
 
 
-def _claim_target_seed_value(row: Mapping[str, Any], field_name: str) -> Any:
+def _claim_target_seed_value(row: Mapping[str, JsonValue], field_name: str) -> JsonValue | None:
     source_witness = _mapping(row.get("source_witness"))
     target_witness = _mapping(row.get("target_witness"))
     detail = _mapping(row.get("detail"))
@@ -888,11 +934,11 @@ def _claim_target_seed_value(row: Mapping[str, Any], field_name: str) -> Any:
     return ""
 
 
-def _mapping(value: Any) -> Mapping[str, Any]:
+def _mapping(value: JsonValue | None) -> Mapping[str, JsonValue]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _claim_assertion_mapping(assertion: Any) -> Mapping[str, Any]:
+def _claim_assertion_mapping(assertion: JsonValue | Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     from lawvm.core.provenance_graph import ProvenanceAssertion
 
     typed_assertion = coerce_assertion(assertion)
@@ -934,7 +980,7 @@ def _claim_assertion_mapping(assertion: Any) -> Mapping[str, Any]:
     raise TypeError("assertion must be a ProvenanceAssertion or mapping")
 
 
-def _authorization_result_mapping(result: Any) -> Mapping[str, Any]:
+def _authorization_result_mapping(result: JsonValue | Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     from lawvm.core.evidence_kernel import AuthorizationResult
 
     typed_result = coerce_authorization_result(result)
@@ -986,7 +1032,7 @@ def _authorization_result_mapping(result: Any) -> Mapping[str, Any]:
     raise TypeError("authorization_result must be an AuthorizationResult or mapping")
 
 
-def _claim_frontier_ref(claim: Mapping[str, Any]) -> str:
+def _claim_frontier_ref(claim: Mapping[str, JsonValue]) -> str:
     for field_name in ("target", "scope", "value"):
         value = claim.get(field_name)
         if isinstance(value, Mapping):
@@ -1001,7 +1047,7 @@ def _claim_frontier_ref(claim: Mapping[str, Any]) -> str:
     return ""
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
+def _sequence(value: JsonValue | None) -> tuple[JsonValue, ...]:
     if isinstance(value, str):
         return (value,) if value else ()
     if isinstance(value, list | tuple):
@@ -1009,7 +1055,7 @@ def _sequence(value: Any) -> tuple[Any, ...]:
     return ()
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"FrontierWorkItem.{field_name} must be a string")
     text = value.strip()
@@ -1018,13 +1064,13 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"FrontierWorkItem.{field_name} must be a string")
     return value
 
 
-def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
     return require_string_tuple(
         value,
         subject=f"FrontierWorkItem.{field_name}",
@@ -1032,7 +1078,7 @@ def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
     )
 
 
-def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+def _mapping_string_tuple(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
     """Normalize mapping rows before they cross the typed frontier carrier."""
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
         raise ValueError(
@@ -1046,7 +1092,7 @@ def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
     )
 
 
-def _string_sequence_issues(field_name: str, value: Any) -> tuple[str, ...]:
+def _string_sequence_issues(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return (
             f"{field_name} must be a sequence; "
@@ -1068,7 +1114,7 @@ def _string_sequence_issues(field_name: str, value: Any) -> tuple[str, ...]:
     return tuple(issues)
 
 
-def _registered_claim_kind_spec(claim_kind: str) -> "ClaimKindSpec | None":
+def _registered_claim_kind_spec(claim_kind: str) -> "ClaimKindSpec | None":  # pep649-forward-ref: runtime-name / icontract
     if not claim_kind:
         return None
     from lawvm.core.manual_claims.kind_registry import get_claim_kind_spec
@@ -1076,7 +1122,7 @@ def _registered_claim_kind_spec(claim_kind: str) -> "ClaimKindSpec | None":
     return get_claim_kind_spec(claim_kind)
 
 
-def _counts(values: Any) -> dict[str, int]:
+def _counts(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
@@ -1084,7 +1130,7 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

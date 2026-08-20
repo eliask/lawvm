@@ -24,7 +24,8 @@ look it up by jurisdiction code.
 """
 import re
 from dataclasses import dataclass
-from typing import Any, Protocol, override
+from typing import Protocol, override
+from lawvm.substrate.canonical_json import JsonValue
 
 @dataclass(frozen=True, slots=True)
 class LocatorSegment:
@@ -84,11 +85,11 @@ class SectionResolver(Protocol):
       ...
     """
 
-    def resolve(self, root: Any, locator: HierarchicalLocator) -> Any | None:
+    def resolve(self, root, locator: HierarchicalLocator) -> JsonValue | None:
         """Resolve a parsed hierarchical locator. None when no element matches."""
         ...
 
-    def resolve_raw(self, root: Any, raw_locator: str) -> Any | None:
+    def resolve_raw(self, root, raw_locator: str) -> JsonValue | None:
         """Resolve a raw string for jurisdiction-specific fallback addressing
         (e.g. Finnish `'2 §'` num-text matching). None when no match."""
         ...

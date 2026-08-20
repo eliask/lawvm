@@ -54,8 +54,8 @@ WHAT THIS DOES **NOT** YET DO:
 """
 
 from collections.abc import Callable, Sequence
-from typing import Any
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Observation
 from lawvm.core.temporal import (
@@ -194,7 +194,7 @@ def _build_observation(
     which group_id, what was the source legal_status / provenance_tags)
     without re-running compilation.
     """
-    source_dict: dict[str, Any] = {}
+    source_dict: dict[str, JsonValue] = {}
     if op.source is not None:
         # Serialise only the load-bearing provenance fields; byte spans
         # (SourceAnchor) and full raw_text are intentionally NOT carried here
@@ -206,7 +206,7 @@ def _build_observation(
             "legal_status": op.source.legal_status,
             "commencement_source": op.source.commencement_source,
         }
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "op_id": op.op_id,
         "group_id": op.group_id,
         "target": _format_address(op.target),

@@ -8,9 +8,9 @@ assertion ids and renders it for ``lawvm claim retract`` /
 """
 import json
 from dataclasses import dataclass
-from typing import cast, Any
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.build_consumption import (
     BuildConsumptionStatus,
     BuildRecord,
@@ -38,7 +38,7 @@ class RetractionTaintProjection:
     builds: tuple[ConsumingBuildProjection, ...]
 
 
-def _compact(obj: Any) -> str:
+def _compact(obj: JsonValue) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
@@ -76,13 +76,19 @@ def project_retraction_taint(
             ConsumingBuildProjection(
                 status_finding=status_finding,
                 consumption_roles=tuple(
-                    cast(str, e.payload["consumption_role"]) for e in consuming
+                    e.payload["consumption_role"] for e in consuming
                 ),
                 scope_summaries=tuple(
-                    _compact(e.payload.get("scope", {})) for e in consuming
+                    _compact(
+                        e.payload["scope"] if "scope" in e.payload else {}
+                    )
+                    for e in consuming
                 ),
                 time_scope_summaries=tuple(
-                    _compact(e.payload.get("time_scope", {})) for e in consuming
+                    _compact(
+                        e.payload["time_scope"] if "time_scope" in e.payload else {}
+                    )
+                    for e in consuming
                 ),
             )
         )

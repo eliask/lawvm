@@ -3,9 +3,10 @@
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, final
+from typing import final
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -137,7 +138,7 @@ class SourcePathologyProjection:
 
 
 def source_pathology_projection(
-    pathology: SourcePathology | Mapping[str, Any],
+    pathology: SourcePathology | Mapping[str, JsonValue],
     *,
     jurisdiction: str,
     affected_phase: str,
@@ -172,8 +173,8 @@ def source_pathology_evidence_report(
     pathologies: (
         SourcePathologyProjection
         | SourcePathology
-        | Mapping[str, Any]
-        | tuple[SourcePathologyProjection | SourcePathology | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[SourcePathologyProjection | SourcePathology | Mapping[str, JsonValue], ...]
     ),
     *,
     jurisdiction: str,
@@ -241,7 +242,7 @@ def source_pathology_evidence_report(
 
 
 def _projection(
-    item: SourcePathologyProjection | SourcePathology | Mapping[str, Any],
+    item: SourcePathologyProjection | SourcePathology | Mapping[str, JsonValue],
     *,
     jurisdiction: str,
     affected_phase: str,
@@ -259,7 +260,7 @@ def _projection(
     )
 
 
-def _source_pathology_report_row(projection: SourcePathologyProjection) -> Mapping[str, Any]:
+def _source_pathology_report_row(projection: SourcePathologyProjection) -> Mapping[str, JsonValue]:
     data = projection.to_dict()
     return {
         "surface": "source_pathology",
@@ -275,10 +276,10 @@ def _pathology_sequence(
     value: (
         SourcePathologyProjection
         | SourcePathology
-        | Mapping[str, Any]
-        | tuple[SourcePathologyProjection | SourcePathology | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[SourcePathologyProjection | SourcePathology | Mapping[str, JsonValue], ...]
     ),
-) -> tuple[SourcePathologyProjection | SourcePathology | Mapping[str, Any], ...]:
+) -> tuple[SourcePathologyProjection | SourcePathology | Mapping[str, JsonValue], ...]:
     return require_typed_rows(
         value,
         owner="SourcePathology",
@@ -288,7 +289,7 @@ def _pathology_sequence(
     )
 
 
-def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> Mapping[str, Any]:
+def _pathology_row(pathology: SourcePathology | Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     if isinstance(pathology, SourcePathology):
         return {
             "code": pathology.code,
@@ -333,7 +334,7 @@ def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> Mapping[st
     }
 
 
-def _stable_pathology_id(row: Mapping[str, Any], *, jurisdiction: str) -> str:
+def _stable_pathology_id(row: Mapping[str, JsonValue], *, jurisdiction: str) -> str:
     payload = {
         "jurisdiction": jurisdiction,
         "code": str(row.get("code") or ""),
@@ -348,7 +349,7 @@ def _stable_pathology_id(row: Mapping[str, Any], *, jurisdiction: str) -> str:
     return f"{jurisdiction}:source-pathology:{source}:{code}:{digest}"
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     text = value.strip()
@@ -357,13 +358,13 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{field_name} must be a string")
     return value
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue) -> tuple[str, ...]:
     return require_string_tuple(
         values,
         subject=field_name,
@@ -371,7 +372,7 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _counts(values: Any) -> dict[str, int]:
+def _counts(values: JsonValue) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
@@ -379,7 +380,7 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project source-pathology detail through the exact wire boundary."""
 
     encoded = to_wire_jsonable(value, path=path)
@@ -388,7 +389,7 @@ def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
     return encoded
 
 
-def _plain_jsonable(value: Any) -> Any:
+def _plain_jsonable(value: JsonValue) -> JsonValue:
     if isinstance(value, Mapping):
         return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
     if isinstance(value, list | tuple):

@@ -6,7 +6,7 @@ previously accepted ``Any`` at the surface->evidence->authority waist.  Existing
 typed carriers (``core.provenance_graph.ProvenanceAssertion``,
 ``core.evidence_kernel.AuthorizationResult``,
 ``replay_adjudication.CompileAdjudication``) structurally conform;
-``Mapping[str, Any]`` is the §1.9 third-party-adapter exception explicitly
+``Mapping[str, JsonValue]`` is the §1.9 third-party-adapter exception explicitly
 preserved in the union.  ``coerce_*`` helpers fail loud with a named
 ``TypeError`` subclass on any other shape (AGENTS.md §1.10 -- never
 silent-fallback), replacing the previous ``isinstance(.., Mapping)`` vs
@@ -23,7 +23,7 @@ non-``Mapping`` carrier is the typed rebuttal to the historical ``Any``
 parameter justifying silently-defensive ``getattr(..., None)`` defaults.  They
 are NOT marked ``@runtime_checkable``: ``runtime_checkable`` Protocols with
 data-attribute members interfere with ty's narrowing of
-``Protocol | Mapping[str, Any]`` unions after an ``isinstance(x, Mapping)``
+``Protocol | Mapping[str, JsonValue]`` unions after an ``isinstance(x, Mapping)``
 hint (the dispatched ``Mapping.get`` overload surfaces a spurious
 ``key: Never`` variant from the Protocol branch's ``object`` fallback).  The
 ``coerce_*`` helpers fan out on ``Mapping`` membership plus an explicit
@@ -43,14 +43,15 @@ dataclass whose ``__post_init__`` validates non-empty ``artifact_type`` /
 string), and ``frontier_work_item._authorization_result_mapping`` reads
 ``result.subject.artifact_id`` via attribute access that raises
 ``AttributeError`` on a missing field rather than silently degrading.  It
-does NOT bypass the Protocol contract: ``Mapping[str, Any]`` adapters
+does NOT bypass the Protocol contract: ``Mapping[str, JsonValue]`` adapters
 still flow through ``isinstance(.., Mapping)`` unchanged, and the
 ``coerce_authorization_result`` reject-list fires on every common smuggle
 type exactly as it does for ``ClaimAssertion`` / ``CompileAdjudicationProtocol``.
 """
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 from collections.abc import Mapping
+from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
     # ``ArtifactRef`` is imported only under ``TYPE_CHECKING`` because
@@ -93,7 +94,7 @@ _SMUGGLE_TYPES: tuple[type, ...] = (
 _BOUND_REPR_MAX_CHARS = 400
 
 
-def _truncate_repr(value: Any, max_len: int = _BOUND_REPR_MAX_CHARS) -> str:
+def _truncate_repr(value: JsonValue, max_len: int = _BOUND_REPR_MAX_CHARS) -> str:
     """Truncate ``repr(value)`` to ``max_len`` chars with a marker when longer.
 
     Mirrors ``core/named_swallow._truncate_clause_text`` for the carrier
@@ -119,13 +120,13 @@ class ClaimAssertion(Protocol):
     """Typed claim-assertion carrier at the core boundary.
 
     Conforms: ``core.provenance_graph.ProvenanceAssertion`` and any
-    third-party mapping adapter (``Mapping[str, Any]`` per §1.9 exception).
+    third-party mapping adapter (``Mapping[str, JsonValue]`` per §1.9 exception).
     Core reads the listed fields via ``_claim_assertion_mapping`` in
     ``frontier_work_item`` -- if any field is missing on a typed carrier, the
     carrier is mis-shaped and the downstream ``AttributeError`` is the
     fail-loud receipt (no permissive ``getattr(..., None)`` fallback).
 
-    ``Mapping[str, Any]`` is the explicit union member at the boundary
+    ``Mapping[str, JsonValue]`` is the explicit union member at the boundary
     parameter site; the ``coerce_assertion`` helper accepts both shapes.
     Not marked ``@runtime_checkable`` (see module docstring).
     """
@@ -133,9 +134,9 @@ class ClaimAssertion(Protocol):
     assertion_id: str
     jurisdiction: str
     kind: str
-    scope: Mapping[str, Any]
-    target: Mapping[str, Any]
-    value: Mapping[str, Any]
+    scope: Mapping[str, JsonValue]
+    target: Mapping[str, JsonValue]
+    value: Mapping[str, JsonValue]
 
 
 class UnregisteredClaimAssertion(TypeError):
@@ -145,29 +146,29 @@ class UnregisteredClaimAssertion(TypeError):
     of silently accepting a bare ``str``/``None``/``int``/etc. alongside a
     frontend's typed ``ProvenanceAssertion`` carrier.  The fix is always
     "construct a ``ProvenanceAssertion`` (or any typed dataclass conforming to
-    ``ClaimAssertion``) or pass a ``Mapping[str, Any]`` adapter instead of a
+    ``ClaimAssertion``) or pass a ``Mapping[str, JsonValue]`` adapter instead of a
     free-form value" -- keeping the boundary waist typed (AGENTS.md §1.9) and
     the §1.10 fail-loud contract intact.
     """
 
-    def __init__(self, value: Any) -> None:
+    def __init__(self, value: JsonValue) -> None:
         self.value = value
         super().__init__(
             f"claim assertion must be a typed ClaimAssertion instance or a "
-            f"Mapping[str, Any] adapter; got {type(value).__name__}: "
+            f"Mapping[str, JsonValue] adapter; got {type(value).__name__}: "
             f"{_truncate_repr(value)}"
         )
 
 
 def coerce_assertion(
-    value: "ClaimAssertion | Mapping[str, Any]",
-) -> "ClaimAssertion | Mapping[str, Any]":
+    value: ClaimAssertion | Mapping[str, JsonValue],
+) -> ClaimAssertion | Mapping[str, JsonValue]:
     """Coerce a claim-assertion carrier, failing loud on common smuggle types.
 
     Used at the ``frontier_work_item_claim_closure_report`` boundary (the
     surface->evidence waist) so a bare ``str``/``None``/``int``/etc. cannot
     ride alongside a frontend's typed ``ProvenanceAssertion`` carrier.  A
-    ``Mapping[str, Any]`` is the §1.9 third-party-adapter exception: passed
+    ``Mapping[str, JsonValue]`` is the §1.9 third-party-adapter exception: passed
     through unchanged.  Any typed instance that structurally conforms to the
     marker Protocol is presumed conformant; core does NOT inspect its
     jurisdiction-local fields (AGENTS.md §2.3).  Common smuggle shapes
@@ -202,7 +203,7 @@ class ExecutionAuthorizationResult(Protocol):
     ``@runtime_checkable`` (see module docstring).
     """
 
-    subject: "ArtifactRef"  # consumer reads `.artifact_id`; nested attribute validated by AttributeError
+    subject: "ArtifactRef"  # pep649-forward-ref: runtime import pulls provenance_graph substrate cycle
     policy_id: str
     profile_name: str
     authorized: bool
@@ -220,26 +221,26 @@ class UnregisteredAuthorizationResult(TypeError):
     authorization miss alongside a frontend's typed
     ``AuthorizationResult`` carrier.  The fix is always "construct an
     ``AuthorizationResult`` (or conforming typed dataclass) or pass a
-    ``Mapping[str, Any]`` adapter instead of a free-form value" (AGENTS.md §1.9
+    ``Mapping[str, JsonValue]`` adapter instead of a free-form value" (AGENTS.md §1.9
     + §1.10).
     """
 
-    def __init__(self, value: Any) -> None:
+    def __init__(self, value: JsonValue) -> None:
         self.value = value
         super().__init__(
             f"authorization_result must be a typed ExecutionAuthorizationResult "
-            f"instance or a Mapping[str, Any] adapter; got {type(value).__name__}: "
+            f"instance or a Mapping[str, JsonValue] adapter; got {type(value).__name__}: "
             f"{_truncate_repr(value)}"
         )
 
 
 def coerce_authorization_result(
-    value: "ExecutionAuthorizationResult | Mapping[str, Any]",
-) -> "ExecutionAuthorizationResult | Mapping[str, Any]":
+    value: ExecutionAuthorizationResult | Mapping[str, JsonValue],
+) -> ExecutionAuthorizationResult | Mapping[str, JsonValue]:
     """Coerce an authorization-result carrier, failing loud on common smuggle types.
 
     Mirrors ``coerce_assertion`` for the ``authorization_result`` parameter
-    of ``frontier_work_item_claim_closure_report``.  A ``Mapping[str, Any]``
+    of ``frontier_work_item_claim_closure_report``.  A ``Mapping[str, JsonValue]``
     adapter is passed through (§1.9 third-party exception); common smuggle
     shapes (``str``/``None``/``int``/``tuple``/etc.) raise
     ``UnregisteredAuthorizationResult`` (AGENTS.md §1.10); anything else is
@@ -274,7 +275,7 @@ class CompileAdjudicationProtocol(Protocol):
     """
 
     kind: str
-    detail: Mapping[str, Any]
+    detail: Mapping[str, JsonValue]
     op_id: str
     source_statute: str
     message: str
@@ -291,27 +292,27 @@ class UnregisteredAdjudicationCarrier(TypeError):
     accepting a bare ``str``/``None``/``int`` alongside a frontend's typed
     ``CompileAdjudication``.  The fix is always "construct a
     ``CompileAdjudication`` (or conforming typed dataclass) or pass a
-    ``Mapping[str, Any]`` adapter instead of a free-form value" (AGENTS.md §1.9
+    ``Mapping[str, JsonValue]`` adapter instead of a free-form value" (AGENTS.md §1.9
     + §1.10).
     """
 
-    def __init__(self, value: Any) -> None:
+    def __init__(self, value: JsonValue) -> None:
         self.value = value
         super().__init__(
             f"adjudication must be a typed CompileAdjudicationProtocol instance "
-            f"or a Mapping[str, Any] adapter; got {type(value).__name__}: "
+            f"or a Mapping[str, JsonValue] adapter; got {type(value).__name__}: "
             f"{_truncate_repr(value)}"
         )
 
 
 def coerce_adjudication(
-    value: "CompileAdjudicationProtocol | Mapping[str, Any]",
-) -> "CompileAdjudicationProtocol | Mapping[str, Any]":
+    value: CompileAdjudicationProtocol | Mapping[str, JsonValue],
+) -> CompileAdjudicationProtocol | Mapping[str, JsonValue]:
     """Coerce an adjudication carrier, failing loud on common smuggle types.
 
     Mirrors ``coerce_assertion`` for the ``adjudication`` parameter of
     ``adjudication_evidence._adjudication_input`` /
-    ``adjudication_diagnostic_detail``.  A ``Mapping[str, Any]`` adapter is
+    ``adjudication_diagnostic_detail``.  A ``Mapping[str, JsonValue]`` adapter is
     passed through (§1.9 third-party exception); common smuggle shapes
     (``str``/``None``/``int``/``tuple``/etc.) raise
     ``UnregisteredAdjudicationCarrier`` (AGENTS.md §1.10); anything else is

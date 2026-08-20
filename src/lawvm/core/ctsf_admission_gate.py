@@ -198,7 +198,7 @@ def check_rule_admission(rule: CTSFEditorialRule) -> AdmissionResult:
 
 
 def run_admission_gate(
-    rules: "tuple[CTSFEditorialRule, ...] | None" = None,
+    rules: tuple[CTSFEditorialRule, ...] | None = None,
 ) -> tuple[AdmissionResult, ...]:
     """Run the admission gate over ``rules`` (default: the registered set).
 

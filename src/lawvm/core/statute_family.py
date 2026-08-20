@@ -263,7 +263,7 @@ class StatuteFamily:
             previous_effective_from: dt.date | None = None
             while current not in visited:
                 visited.add(current)
-                successors = outgoing.get(current, ())
+                successors = outgoing[current] if current in outgoing else ()
                 if not successors:
                     break
                 edge = edge_by_predecessor[current]
@@ -515,9 +515,10 @@ def compare_segment_nodes(
     content_ambiguity_successors: set[str] = set()
     text_ambiguity_successors: set[str] = set()
     for left in unmatched_pred:
+        content_matches = content_candidates.get(left.content_hash)
         candidates = [
             node
-            for node in content_candidates.get(left.content_hash, [])
+            for node in (content_matches if content_matches is not None else ())
             if node.address not in consumed_successors
         ]
         predecessor_count = len(predecessor_content_candidates[left.content_hash])
@@ -567,14 +568,22 @@ def compare_segment_nodes(
                 )
             )
             continue
-        text_matches = text_candidates.get(left.text_hash or "", []) if left.text_hash else []
+        text_matches = (
+            text_candidates[left.text_hash or ""]
+            if left.text_hash and (left.text_hash or "") in text_candidates
+            else []
+        ) if left.text_hash else []
         text_matches = [
             node
             for node in text_matches
             if node.address not in consumed_successors
             and node.address not in content_ambiguity_successors
         ]
-        predecessor_text_count = len(predecessor_text_candidates.get(left.text_hash or "", [])) if left.text_hash else 0
+        predecessor_text_count = (
+            len(predecessor_text_candidates[left.text_hash or ""])
+            if left.text_hash and (left.text_hash or "") in predecessor_text_candidates
+            else 0
+        ) if left.text_hash else 0
         if len(text_matches) == 1 and predecessor_text_count == 1:
             right = text_matches[0]
             consumed_successors.add(right.address)
@@ -722,7 +731,9 @@ def rank_cross_work_correspondence(
         left_tokens = _text_tokens(left_node.text)
         candidate_addresses: set[str] = set()
         for token in left_tokens:
-            candidate_addresses.update(token_index.get(token, ()))
+            candidate_addresses.update(
+                token_index[token] if token in token_index else ()
+            )
         # A same-coordinate pair is useful even when a short changed clause
         # shares no lexical token with its replacement.
         if left_address in right:

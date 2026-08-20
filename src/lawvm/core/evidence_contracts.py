@@ -10,9 +10,9 @@ API tier
 Shared evidence contract header. Stable enough for report/query consumers, but
 still deliberately small; frontends own their local semantics.
 """
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, override
+from typing import override
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -26,6 +26,7 @@ from lawvm.core.projection_rows import (
     require_string_sequence,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.canonical_json import JsonValue
 
 EVIDENCE_SUMMARY_DETAIL_RULE_ID = "evidence_contracts.summary_detail_mapping"
 CORPUS_OPERATION_EVIDENCE_DETAIL_RULE_ID = "evidence_contracts.operation_detail_mapping"
@@ -104,7 +105,25 @@ class EvidenceSummary:
         )
 
     def to_dict(self) -> dict[str, WireValue]:
-        return _wire_mapping(asdict(self), path="EvidenceSummary")
+        return _wire_mapping(
+            {
+                "jurisdiction": self.jurisdiction,
+                "base_id": self.base_id,
+                "primary_tier": self.primary_tier,
+                "evidence_status": self.evidence_status,
+                "error": self.error,
+                "claim_count": self.claim_count,
+                "divergence_count": self.divergence_count,
+                "actionable_count": self.actionable_count,
+                "unresolved_count": self.unresolved_count,
+                "tiers": self.tiers,
+                "claim_kinds": self.claim_kinds,
+                "trigger_sources": self.trigger_sources,
+                "artifact_families": self.artifact_families,
+                "detail": self.detail,
+            },
+            path="EvidenceSummary",
+        )
 
 
 class CorpusRowStatus(Enum):
@@ -176,9 +195,26 @@ class CorpusOperationEvidenceRow:
         )
 
     def to_dict(self) -> dict[str, WireValue]:
-        data = asdict(self)
-        data["evidence_status"] = self.evidence_status.value
-        return _wire_mapping(data, path="CorpusOperationEvidenceRow")
+        return _wire_mapping(
+            {
+                "row_id": self.row_id,
+                "frontend_id": self.frontend_id,
+                "source_artifact_id": self.source_artifact_id,
+                "source_unit_id": self.source_unit_id,
+                "source_locator": self.source_locator,
+                "effect_family": self.effect_family,
+                "canonical_family": self.canonical_family,
+                "original_target": self.original_target,
+                "resolved_target": self.resolved_target,
+                "evidence_status": self.evidence_status.value,
+                "blocking": self.blocking,
+                "strict_disposition": self.strict_disposition,
+                "quirks_disposition": self.quirks_disposition,
+                "finding_ids": self.finding_ids,
+                "detail": self.detail,
+            },
+            path="CorpusOperationEvidenceRow",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,8 +266,24 @@ class CorpusFindingEvidenceRow:
         )
 
     def to_dict(self) -> dict[str, WireValue]:
-        data = asdict(self)
-        return _wire_mapping(data, path="CorpusFindingEvidenceRow")
+        return _wire_mapping(
+            {
+                "finding_id": self.finding_id,
+                "frontend_id": self.frontend_id,
+                "family": self.family,
+                "rule_id": self.rule_id,
+                "phase": self.phase,
+                "message": self.message,
+                "source_artifact_id": self.source_artifact_id,
+                "source_unit_id": self.source_unit_id,
+                "related_row_ids": self.related_row_ids,
+                "blocking": self.blocking,
+                "strict_disposition": self.strict_disposition,
+                "quirks_disposition": self.quirks_disposition,
+                "evidence": self.evidence,
+            },
+            path="CorpusFindingEvidenceRow",
+        )
 
 
 _NON_CLAIM_STATUSES = frozenset({
@@ -242,7 +294,7 @@ _NON_CLAIM_STATUSES = frozenset({
 })
 
 
-def validate_corpus_operation_evidence_row(row: Mapping[str, Any]) -> tuple[str, ...]:
+def validate_corpus_operation_evidence_row(row: Mapping[str, JsonValue]) -> tuple[str, ...]:
     """Return validation issues for a shared corpus operation/effect row dict."""
 
     issues: list[str] = []
@@ -258,11 +310,11 @@ def validate_corpus_operation_evidence_row(row: Mapping[str, Any]) -> tuple[str,
     elif status not in valid_statuses:
         issues.append(f"evidence_status has unsupported value: {status}")
     finding_validation = _validate_string_sequence(
-        row.get("finding_ids", ()),
+        row["finding_ids"] if "finding_ids" in row else (),
         field_name="finding_ids",
     )
     issues.extend(finding_validation.issues)
-    detail = row.get("detail", {})
+    detail = row.get("detail")
     if detail is None:
         detail = {}
     if not isinstance(detail, Mapping):
@@ -282,7 +334,7 @@ def validate_corpus_operation_evidence_row(row: Mapping[str, Any]) -> tuple[str,
     return tuple(issues)
 
 
-def validate_corpus_finding_evidence_row(row: Mapping[str, Any]) -> tuple[str, ...]:
+def validate_corpus_finding_evidence_row(row: Mapping[str, JsonValue]) -> tuple[str, ...]:
     """Return validation issues for a shared corpus finding row dict."""
 
     issues: list[str] = []
@@ -293,11 +345,11 @@ def validate_corpus_finding_evidence_row(row: Mapping[str, Any]) -> tuple[str, .
     _require_non_empty_string(row, "message", issues)
     _require_non_empty_string(row, "strict_disposition", issues)
     _require_non_empty_string(row, "quirks_disposition", issues)
-    evidence = row.get("evidence", {})
+    evidence = row["evidence"] if "evidence" in row else {}
     if evidence is not None and not isinstance(evidence, Mapping):
         issues.append("evidence must be a mapping")
     related_validation = _validate_string_sequence(
-        row.get("related_row_ids", ()),
+        row["related_row_ids"] if "related_row_ids" in row else (),
         field_name="related_row_ids",
     )
     issues.extend(related_validation.issues)
@@ -305,7 +357,7 @@ def validate_corpus_finding_evidence_row(row: Mapping[str, Any]) -> tuple[str, .
     return tuple(issues)
 
 
-def evidence_rule_ids(row: Mapping[str, Any]) -> set[str]:
+def evidence_rule_ids(row: Mapping[str, JsonValue]) -> set[str]:
     """Extract stable rule ids referenced by a shared evidence-row dict."""
 
     values: set[str] = set()
@@ -313,7 +365,7 @@ def evidence_rule_ids(row: Mapping[str, Any]) -> set[str]:
     if isinstance(rule_id, str) and rule_id.strip():
         values.add(rule_id.strip())
     finding_ids = _validate_string_sequence(
-        row.get("finding_ids", ()),
+        row["finding_ids"] if "finding_ids" in row else (),
         field_name="finding_ids",
     )
     values.update(finding_ids.values)
@@ -333,7 +385,7 @@ def evidence_rule_ids(row: Mapping[str, Any]) -> set[str]:
     return values
 
 
-def evidence_row_kind(row: Mapping[str, Any]) -> str:
+def evidence_row_kind(row: Mapping[str, JsonValue]) -> str:
     """Classify a shared evidence row as a finding or operation row."""
 
     if "finding_id" in row or "rule_id" in row:
@@ -341,7 +393,7 @@ def evidence_row_kind(row: Mapping[str, Any]) -> str:
     return "operation"
 
 
-def _require_non_empty_string(row: Mapping[str, Any], key: str, issues: list[str]) -> None:
+def _require_non_empty_string(row: Mapping[str, JsonValue], key: str, issues: list[str]) -> None:
     value = row.get(key)
     if not isinstance(value, str) or not value.strip():
         # Keep the long-standing human-readable issue stable for projection
@@ -364,15 +416,15 @@ def _raise_if_issues(issues: tuple[str, ...], *, subject: str) -> None:
         raise ValueError(f"{subject} invalid: {joined}")
 
 
-def _has_reason_detail(detail: Mapping[str, Any]) -> bool:
+def _has_reason_detail(detail: Mapping[str, JsonValue]) -> bool:
     return any(detail.get(key) for key in ("reason", "error", "message", "finding", "status"))
 
 
-def _evidence_maps(row: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+def _evidence_maps(row: Mapping[str, JsonValue]) -> tuple[Mapping[str, JsonValue], ...]:
     return tuple(value for key in ("detail", "evidence") if isinstance((value := row.get(key)), Mapping))
 
 
-def _validate_string_sequence(value: Any, *, field_name: str) -> _StringSequenceValidation:
+def _validate_string_sequence(value, *, field_name: str) -> _StringSequenceValidation:
     """Validate a present evidence-row sequence without coercion or dropping."""
 
     if value is None:
@@ -405,7 +457,7 @@ def _validate_string_sequence(value: Any, *, field_name: str) -> _StringSequence
     return _StringSequenceValidation(values=tuple(values), issues=tuple(issues))
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")

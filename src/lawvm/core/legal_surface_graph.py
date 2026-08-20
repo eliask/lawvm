@@ -26,6 +26,7 @@ from collections.abc import Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
+from lawvm.substrate.canonical_json import JsonValue
 
 SURFACE_GRAPH_SUBJECT_SCOPE_RULE_ID = "legal_surface_graph.subject_scope_mapping"
 SURFACE_LENS_RUN_COVERAGE_RULE_ID = "legal_surface_graph.lens_run_coverage_mapping"
@@ -389,7 +390,7 @@ class SurfaceGraphSubject:
 
     jurisdiction: str
     work_id: str | None
-    scope: Mapping[str, object]
+    scope: Mapping[str, JsonValue]
     surface_time: str | None
     source_bundle_hash: str
     language: str
@@ -419,7 +420,7 @@ class SurfaceLensRun:
     jurisdiction: str
     produced_node_kinds: tuple[str, ...]
     produced_edge_kinds: tuple[str, ...]
-    coverage: Mapping[str, object] = field(default_factory=dict)
+    coverage: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         coverage = require_string_key_mapping(
@@ -473,7 +474,7 @@ class SurfaceNode:
     rule_id: str | None
     node_status: ResolutionStatus | str
     payload_hash: str
-    payload: Mapping[str, object]
+    payload: Mapping[str, JsonValue]
     surface_only: bool = True
     effect_execution_authorization: bool = False
 
@@ -492,7 +493,7 @@ class SurfaceEdge:
     rule_id: str
     surface_edge_status: str
     payload_hash: str
-    payload: Mapping[str, object]
+    payload: Mapping[str, JsonValue]
     surface_only: bool = True
     effect_execution_authorization: bool = False
 

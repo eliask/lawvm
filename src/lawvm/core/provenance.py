@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import AuthorityLayer, BranchContext, COMMENCED_STATUS, ENACTED_AUTHORITY, LegalStatus
+from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalAddress
@@ -101,7 +102,7 @@ def compute_source_anchor(
     source_artifact_id: str,
     raw_bytes: bytes,
     clause_text: str,
-) -> "SourceAnchor | None":
+) -> SourceAnchor | None:
     """Locate ``clause_text`` verbatim in ``raw_bytes`` and build a SourceAnchor.
 
     Returns ``None`` (fail-loud, never fabricate) when:
@@ -143,7 +144,7 @@ def compute_source_anchor_after_unique_context(
     raw_bytes: bytes,
     clause_text: str,
     preceding_context_text: str,
-) -> "SourceAnchor | None":
+) -> SourceAnchor | None:
     """Anchor a repeated clause after one unique preceding source unit.
 
     This is the fail-closed occurrence form of :func:`compute_source_anchor`.
@@ -320,7 +321,7 @@ class OperationSource:
     expires_original: str = ""  # original temporary-act expiry before extensions
     expiry_chain: tuple[ExpiryOverride, ...] = ()  # audit trail of expiry overrides
     raw_text: str = ""  # original amendment language
-    source_anchor: "SourceAnchor | None" = None  # byte span of the clause in raw source bytes
+    source_anchor: SourceAnchor | None = None  # byte span of the clause in raw source bytes
     corrected_by: str = ""  # corrigendum ID that patched this source (e.g. "corr/984/2018/1")
     # UK commencement provenance: text-writing act vs force-activating SI
     commencement_source: str = ""  # SI/order that brings this into force
@@ -360,11 +361,11 @@ class MigrationEvent:
 
     event_id: str
     kind: Literal["renumber", "move", "split", "merge"]
-    from_address: "LegalAddress"
-    to_address: "LegalAddress"
+    from_address: "LegalAddress"  # pep649-forward-ref: import cycle with core.ir
+    to_address: "LegalAddress"  # pep649-forward-ref: import cycle with core.ir
     effective: str = ""
     source_statute: str = ""
-    witness: object | None = None
+    witness: JsonValue | None = None
 
     def __post_init__(self) -> None:
         from lawvm.core.ir import LegalAddress
@@ -385,8 +386,8 @@ class MigrationEventSortKey:
 
     effective: str
     from_depth: int
-    from_path: "TreePath"
-    to_path: "TreePath"
+    from_path: "TreePath"  # pep649-forward-ref: import cycle with mutation_boundary via core.ir
+    to_path: "TreePath"  # pep649-forward-ref: import cycle with mutation_boundary via core.ir
     source_statute: str
     event_id: str
 

@@ -1,9 +1,9 @@
 """Shared report envelope for evidence surfaces."""
 
 from dataclasses import dataclass, field
-from typing import Any
 from collections.abc import Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
@@ -26,7 +26,7 @@ EVIDENCE_SURFACE_DETAIL_RULE_ID = "evidence_surface_report.detail_mapping"
 
 
 def freeze_evidence_surface_detail(
-    value: Mapping[str, Any],
+    value: Mapping[str, JsonValue],
 ) -> Mapping[str, FrozenDiagnosticValue]:
     """Admit a legacy report-detail mapping at the frozen evidence waist.
 
@@ -61,12 +61,12 @@ class EvidenceSurfaceReport:
     candidate_effect_claims: bool
     dry_run_claims: bool
     agreement_claims: bool
-    summary: Mapping[str, Any] = field(default_factory=dict)
-    filters: Mapping[str, Any] = field(default_factory=dict)
-    filtered_summary: Mapping[str, Any] = field(default_factory=dict)
-    rows: tuple[Mapping[str, Any], ...] = ()
+    summary: Mapping[str, JsonValue] = field(default_factory=dict)
+    filters: Mapping[str, JsonValue] = field(default_factory=dict)
+    filtered_summary: Mapping[str, JsonValue] = field(default_factory=dict)
+    rows: tuple[Mapping[str, JsonValue], ...] = ()
     rows_truncated: bool = False
-    evidence_jsonl: Mapping[str, Any] = field(default_factory=dict)
+    evidence_jsonl: Mapping[str, JsonValue] = field(default_factory=dict)
     written_paths: tuple[str, ...] = ()
     detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
 
@@ -181,7 +181,7 @@ class EvidenceSurfaceReport:
         return payload
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value) -> str:
     if not isinstance(value, str):
         raise TypeError(f"EvidenceSurfaceReport.{field_name} must be a string")
     text = value.strip()
@@ -190,12 +190,12 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _require_bool(field_name: str, value: Any) -> None:
+def _require_bool(field_name: str, value) -> None:
     if not isinstance(value, bool):
         raise ValueError(f"EvidenceSurfaceReport.{field_name} must be boolean")
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value, *, path: str) -> dict[str, WireValue]:
     """Project report mappings through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

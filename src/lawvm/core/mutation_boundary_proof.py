@@ -9,7 +9,7 @@ import os
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Literal, cast, final
+from typing import Literal, final
 from collections.abc import Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -21,7 +21,6 @@ from lawvm.core.mutation_accounting import (
 )
 from lawvm.core.parse_witness import (
     ParseWitness,
-    ParseWitnessProjection,
     parse_witness_from_dict,
     parse_witness_to_dict,
 )
@@ -120,7 +119,7 @@ class MutationBoundaryProof:
     path_set_invariant_holds: bool = True
     safe_default: str = ""
     forbidden_shortcuts: tuple[str, ...] = ()
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "proof_id", _required_string("proof_id", self.proof_id))
@@ -382,7 +381,7 @@ def _boundary_path_identity(paths: TreePaths) -> list[list[list[str]]]:
     ]
 
 
-def _required_content_hash(value: Any, field_name: str) -> str:
+def _required_content_hash(value: JsonValue | None, field_name: str) -> str:
     if (
         type(value) is not str
         or not value.startswith("sha256:")
@@ -393,13 +392,13 @@ def _required_content_hash(value: Any, field_name: str) -> str:
     return value
 
 
-def _factory_required_text(value: Any, field_name: str) -> str:
+def _factory_required_text(value: JsonValue | None, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise ValueError(f"{field_name} must be exact non-empty canonical text")
     return value
 
 
-def _factory_optional_text(value: Any, field_name: str) -> str:
+def _factory_optional_text(value: JsonValue | None, field_name: str) -> str:
     if type(value) is not str or value != value.strip():
         raise ValueError(f"{field_name} must be exact canonical text")
     return value
@@ -631,19 +630,19 @@ class PerOpMutationBoundaryAudit:
         return self.verdict.within_boundary
 
 
-def _finding_json_value(value: Any, *, path: str) -> JsonValue:
+def _finding_json_value(value: JsonValue, *, path: str) -> JsonValue:
     """Validate one exact JSON value used by a typed finding detail."""
     value_type = type(value)
     if value is None or value_type in (str, bool, int):
-        return cast(JsonValue, value)
+        return value
     if value_type is list or value_type is tuple:
-        sequence = cast(list[object] | tuple[object, ...], value)
+        sequence = value
         return [
             _finding_json_value(item, path=f"{path}[{index}]")
             for index, item in enumerate(sequence)
         ]
     if value_type is dict:
-        mapping = cast(dict[object, object], value)
+        mapping = value
         result: dict[str, JsonValue] = {}
         for key, item in mapping.items():
             if type(key) is not str:
@@ -666,7 +665,7 @@ class MutationBoundaryFindingDetail:
     The public ``Finding.detail`` projection remains the established mapping
     shape. This carrier owns the fields before projection, preventing the
     mutation-boundary producer from constructing authority-facing detail from
-    an untyped ``dict[str, Any]``.
+    an untyped ``dict[str, JsonValue]``.
     """
 
     message: str
@@ -917,8 +916,8 @@ def mutation_boundary_audit_enabled(env_var: str) -> bool:
 def mutation_boundary_evidence_report(
     proofs: (
         MutationBoundaryProof
-        | Mapping[str, Any]
-        | tuple[MutationBoundaryProof | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[MutationBoundaryProof | Mapping[str, JsonValue], ...]
     ),
     *,
     jurisdiction: str = "",
@@ -975,10 +974,10 @@ def mutation_boundary_evidence_report(
 def _proof_sequence(
     value: (
         MutationBoundaryProof
-        | Mapping[str, Any]
-        | tuple[MutationBoundaryProof | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[MutationBoundaryProof | Mapping[str, JsonValue], ...]
     ),
-) -> tuple[MutationBoundaryProof | Mapping[str, Any], ...]:
+) -> tuple[MutationBoundaryProof | Mapping[str, JsonValue], ...]:
     return require_typed_rows(
         value,
         owner="MutationBoundaryProof",
@@ -988,7 +987,7 @@ def _proof_sequence(
     )
 
 
-def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, Any]) -> MutationBoundaryProof:
+def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, JsonValue]) -> MutationBoundaryProof:
     if isinstance(value, MutationBoundaryProof):
         return value
     operation_parse_witness = _operation_parse_witness(value.get("operation_parse_witness"))
@@ -999,10 +998,7 @@ def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, Any]) -
         operation_id=_mapping_required_string(value, "operation_id"),
         owner_phase=_mapping_required_string(value, "owner_phase"),
         rule_id=_mapping_required_string(value, "rule_id"),
-        boundary_proof_status=cast(
-            MutationBoundaryProofStatus,
-            _mapping_required_string(value, "boundary_proof_status"),
-        ),
+        boundary_proof_status=_mapping_required_string(value, "boundary_proof_status"),
         source_artifact_id=_mapping_optional_string(value, "source_artifact_id"),
         action=_mapping_optional_string(value, "action"),
         intrinsic_operation_id=_mapping_optional_string(value, "intrinsic_operation_id"),
@@ -1063,7 +1059,7 @@ def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, Any]) -
     )
 
 
-def _mutation_boundary_report_row(proof: MutationBoundaryProof) -> Mapping[str, Any]:
+def _mutation_boundary_report_row(proof: MutationBoundaryProof) -> Mapping[str, JsonValue]:
     row = proof.to_dict()
     return {
         **row,
@@ -1107,7 +1103,7 @@ def _rule_id_for_report(report: MutationInvariantReport) -> str:
     return "mutation_boundary_path_set_violated"
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"MutationBoundaryProof.{field_name} must be a string")
     text = value.strip()
@@ -1116,7 +1112,7 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _validated_tree_paths(field_name: str, paths: Any) -> TreePaths:
+def _validated_tree_paths(field_name: str, paths: JsonValue | None) -> TreePaths:
     if isinstance(paths, str) or not isinstance(paths, IterableABC):
         raise ValueError(f"{field_name} must be a sequence of tree paths")
     normalized: list[tuple[tuple[str, str], ...]] = []
@@ -1129,7 +1125,7 @@ def _validated_tree_paths(field_name: str, paths: Any) -> TreePaths:
                 raise ValueError(
                     f"{field_name}[{index}] step {step_index} must be a path step"
                 )
-            step_tuple = tuple(cast(IterableABC[object], step))
+            step_tuple = tuple(step)
             if len(step_tuple) != 2:
                 raise ValueError(
                     f"{field_name}[{index}] step {step_index} must have kind and label"
@@ -1150,7 +1146,7 @@ def _validated_tree_paths(field_name: str, paths: Any) -> TreePaths:
     return tuple(normalized)
 
 
-def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, values: JsonValue | None) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise TypeError(
             f"{field_name} must be a tuple of strings; "
@@ -1179,7 +1175,7 @@ def _cached_tree_path_to_diagnostic_string(path: tuple[tuple[str, str], ...]) ->
     return tree_path_to_diagnostic_string(path)
 
 
-def _mapping_required_string(row: Mapping[str, Any], field_name: str) -> str:
+def _mapping_required_string(row: Mapping[str, JsonValue], field_name: str) -> str:
     return require_mapping_string(
         row.get(field_name),
         owner="MutationBoundaryProof",
@@ -1188,7 +1184,7 @@ def _mapping_required_string(row: Mapping[str, Any], field_name: str) -> str:
     )
 
 
-def _mapping_optional_string(row: Mapping[str, Any], field_name: str) -> str:
+def _mapping_optional_string(row: Mapping[str, JsonValue], field_name: str) -> str:
     return require_mapping_string(
         row.get(field_name),
         owner="MutationBoundaryProof",
@@ -1197,7 +1193,7 @@ def _mapping_optional_string(row: Mapping[str, Any], field_name: str) -> str:
     )
 
 
-def _mapping_string_sequence(row: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
+def _mapping_string_sequence(row: Mapping[str, JsonValue], field_name: str) -> tuple[str, ...]:
     return require_string_sequence(
         row.get(field_name),
         owner="MutationBoundaryProof",
@@ -1205,7 +1201,7 @@ def _mapping_string_sequence(row: Mapping[str, Any], field_name: str) -> tuple[s
     )
 
 
-def _mapping_bool(row: Mapping[str, Any], field_name: str, *, default: bool) -> bool:
+def _mapping_bool(row: Mapping[str, JsonValue], field_name: str, *, default: bool) -> bool:
     if field_name not in row:
         return default
     value = row[field_name]
@@ -1214,7 +1210,7 @@ def _mapping_bool(row: Mapping[str, Any], field_name: str, *, default: bool) -> 
     return value
 
 
-def _operation_parse_witness(value: Any) -> ParseWitness | None:
+def _operation_parse_witness(value: JsonValue | None) -> ParseWitness | None:
     if value is None:
         return None
     if isinstance(value, ParseWitness):
@@ -1223,10 +1219,10 @@ def _operation_parse_witness(value: Any) -> ParseWitness | None:
         raise TypeError(
             "MutationBoundaryProof.operation_parse_witness must be a mapping"
         )
-    return parse_witness_from_dict(cast(ParseWitnessProjection, value))
+    return parse_witness_from_dict(value)
 
 
-def _tree_paths_from_diagnostics(value: Any, *, field_name: str) -> TreePaths:
+def _tree_paths_from_diagnostics(value: JsonValue | None, *, field_name: str) -> TreePaths:
     paths: list[tuple[tuple[str, str], ...]] = []
     for text in require_string_sequence(
         value,
@@ -1253,7 +1249,7 @@ def _report_jurisdiction(rows: tuple[MutationBoundaryProof, ...]) -> str:
     return ""
 
 
-def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
+def _mapping_or_empty(value: JsonValue | None) -> Mapping[str, JsonValue]:
     return require_string_key_mapping(
         value,
         owner="MutationBoundaryProof",
@@ -1262,7 +1258,7 @@ def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
     )
 
 
-def _counts(values: Any) -> dict[str, int]:
+def _counts(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
@@ -1270,7 +1266,7 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _plain_jsonable(value: Any) -> Any:
+def _plain_jsonable(value: JsonValue) -> JsonValue:
     if isinstance(value, Mapping):
         return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
     if isinstance(value, list | tuple):

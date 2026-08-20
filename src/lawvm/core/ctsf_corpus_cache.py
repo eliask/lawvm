@@ -23,14 +23,15 @@ dict cannot poison the shared cache; the result is byte-identical to a fresh rep
 """
 import copy
 import functools
-from typing import Any, TypeVar
+from typing import TypeVar
 from collections.abc import Callable
+from lawvm.substrate.canonical_json import JsonValue
 
 _Result = TypeVar("_Result")
 
 # Shared memo of default-corpus results, keyed by the wrapped scorer function.
 # ``clear_all_corpus_caches()`` drops it for tests/tooling wanting a cold replay.
-_CACHE: dict[Callable[..., Any], Any] = {}
+_CACHE: dict[Callable[..., _Result], _Result] = {}
 
 def memoize_default_corpus(
     func: Callable[..., _Result],
@@ -44,7 +45,7 @@ def memoize_default_corpus(
     """
 
     @functools.wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> _Result:
+    def wrapper(*args: JsonValue, **kwargs: JsonValue) -> _Result:
         # Only the pure default call (no positional selector, no keyword overrides,
         # or an explicit ``None`` selector) is memoized. Any explicit argument —
         # a corpus subset or an alternate ``data_dir`` — bypasses the cache and

@@ -38,7 +38,7 @@ class TemporaryExpiryPresenceCheckResult:
     projectable_row_ids: tuple[str, ...] = ()
 
 
-def _version_key(version: ProvisionVersion) -> tuple[object, ...]:
+def _version_key(version: ProvisionVersion) -> tuple[str, ...]:
     return (
         version.expires,
         version.effective,
@@ -270,7 +270,11 @@ def _derive_expected_rows(
             candidate
             for candidate in expected_candidates
             if candidate[1] is None
-            or len(projected_sources.get(candidate[1], set())) == 1
+            or len(
+                projected_sources[candidate[1]]
+                if candidate[1] in projected_sources
+                else set()
+            ) == 1
         ]
         candidate_addresses = {
             projected

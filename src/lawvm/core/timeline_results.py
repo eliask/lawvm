@@ -3,9 +3,9 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace as dc_replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, cast, final, get_args, Any
+from typing import Literal, final, get_args
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue
+from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
@@ -28,10 +28,8 @@ from lawvm.core.stage_result import (
 )
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 
-if TYPE_CHECKING:
-    from lawvm.core.timeline_plan import TimelineCompilationPlan
-    from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
-    from lawvm.core.timeline_occurrence import TimelineVersionIndexAccount
+from lawvm.core.timeline_plan import TimelineCompilationPlan
+from lawvm.core.timeline_occurrence import TimelineVersionIndexAccount
 
 Timelines = dict[LegalAddress, ProvisionTimeline]
 _LINEAGE_PLAN_MODES = frozenset(
@@ -71,7 +69,7 @@ _TIMELINE_INPUT_RESIDUAL_CODES = frozenset(
     }
 )
 
-def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value: JsonValue, name: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     if not allow_empty and not value.strip():
@@ -81,14 +79,14 @@ def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _require_choice(value: Any, allowed: frozenset[str], name: str) -> str:
+def _require_choice(value: JsonValue, allowed: frozenset[str], name: str) -> str:
     typed_value = _require_text(value, name)
     if typed_value not in allowed:
         raise ValueError(f"unsupported {name}: {typed_value!r}")
     return typed_value
 
 
-def _require_sha256_root(value: Any, name: str) -> str:
+def _require_sha256_root(value: JsonValue, name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:"):
         raise TypeError(f"{name} must be an exact sha256: root")
     digest = value.removeprefix("sha256:")
@@ -100,7 +98,7 @@ def _require_sha256_root(value: Any, name: str) -> str:
 def _absence_address_wire(address: LegalAddress) -> dict[str, WireValue]:
     """Canonical address projection used by the private absence ledger."""
 
-    def _kind_wire(kind: Any) -> str:
+    def _kind_wire(kind: JsonValue) -> str:
         if isinstance(kind, str):
             return kind
         if isinstance(kind, IRNodeKind):
@@ -120,7 +118,7 @@ def _absence_address_wire(address: LegalAddress) -> dict[str, WireValue]:
 def _scope_predicate_projection(predicate: ScopePredicate) -> dict[str, WireValue]:
     return {
         "dimension": predicate.dimension,
-        "includes": cast(WireValue, sorted(predicate.includes)),
+        "includes": to_wire_jsonable(sorted(predicate.includes)),
     }
 
 
@@ -131,7 +129,7 @@ def _expiry_override_projection(override: ExpiryOverride) -> dict[str, WireValue
         "enacted": override.enacted,
         "effective": override.effective,
         "new_expires": override.new_expires,
-        "section_labels": cast(WireValue, sorted(override.section_labels)),
+        "section_labels": to_wire_jsonable(sorted(override.section_labels)),
     }
 
 
@@ -446,11 +444,11 @@ def _absence_operation_population_root(
             if operation.scope_confidence is not None
             else operation
         )
-        rows.append(cast(WireValue, closed_legal_operation_projection(core_operation)))
+        rows.append(to_wire_jsonable(closed_legal_operation_projection(core_operation)))
     return semantic_hash(
         {
             "schema": "lawvm.timeline_input.operations.v1",
-            "rows": sorted(rows, key=lambda row: semantic_hash(cast(JsonValue, row))),
+            "rows": sorted(rows, key=lambda row: semantic_hash(row)),
         }
     )
 
@@ -526,7 +524,7 @@ class TimelineAbsenceWriteBinding:
         cls,
         address: LegalAddress,
         version: ProvisionVersion,
-    ) -> "TimelineAbsenceWriteBinding | None":
+    ) -> TimelineAbsenceWriteBinding | None:
         origin = version.replay_origin
         if origin is None or not origin.compile_context_root:
             return None
@@ -645,7 +643,7 @@ class TimelineAbsenceAdmissionContext:
     write_bindings: tuple[TimelineAbsenceWriteBinding, ...] = ()
     schema: str = TIMELINE_ABSENCE_ADMISSION_SCHEMA
     replay_authorized: bool = False
-    _compile_token: object = field(
+    _compile_token: JsonValue = field(
         default=None,
         repr=False,
         compare=False,
@@ -665,7 +663,7 @@ class TimelineAbsenceAdmissionContext:
         compile_context_root: str,
         accepted_operation_root: str,
         write_bindings: tuple[TimelineAbsenceWriteBinding, ...],
-    ) -> "TimelineAbsenceAdmissionContext":
+    ) -> TimelineAbsenceAdmissionContext:
         ordered_bindings = tuple(
             sorted(
                 write_bindings,
@@ -938,7 +936,7 @@ class TimelinePreExecutionObservation:
 
     input_account: TimelineCompilationInputAccount
     base_seed_account: TimelineBaseSeedAccount
-    plan: "TimelineCompilationPlan"
+    plan: TimelineCompilationPlan
     capture_status: Literal["available", "degraded", "unavailable"]
     population_disposition_status: Literal["complete", "degraded", "unavailable"]
     identity_status: Literal["complete", "partial", "unavailable"]
@@ -1050,7 +1048,7 @@ class TimelinePreExecutionObservation:
         }
 
 
-def _normalize_string_tuple(field_name: str, value: Any, *, dedupe: bool = False) -> tuple[str, ...]:
+def _normalize_string_tuple(field_name: str, value: JsonValue, *, dedupe: bool = False) -> tuple[str, ...]:
     """Normalize witness collections without splitting scalar strings."""
     if isinstance(value, str) or not isinstance(value, Iterable):
         raise TypeError(
@@ -1167,7 +1165,7 @@ def assert_acyclic(migration_events: tuple[MigrationEvent, ...]) -> None:
         color[root] = GRAY
         while stack:
             node, idx = stack[-1]
-            edges = adjacency.get(node, [])
+            edges = adjacency[node] if node in adjacency else []
             if idx < len(edges):
                 stack[-1] = (node, idx + 1)
                 edge = edges[idx]
@@ -1487,11 +1485,11 @@ class TimelineIssue:
             "rule_id": self.rule_id,
             "phase": self.phase,
             "message": self.message,
-            "address": cast(WireValue, _address_wire_path(self.address)),
+            "address": to_wire_jsonable(_address_wire_path(self.address)),
             "source_statute": self.source_statute,
-            "witness_event_ids": cast(WireValue, self.witness_event_ids),
-            "witness_source_statutes": cast(WireValue, self.witness_source_statutes),
-            "witness_execution_dates": cast(WireValue, self.witness_execution_dates),
+            "witness_event_ids": to_wire_jsonable(self.witness_event_ids),
+            "witness_source_statutes": to_wire_jsonable(self.witness_source_statutes),
+            "witness_execution_dates": to_wire_jsonable(self.witness_execution_dates),
             "blocking": self.blocking,
             "strict_disposition": self.strict_disposition,
             "quirks_disposition": self.quirks_disposition,
@@ -1678,7 +1676,7 @@ class TombstoneRecord:
         unaccounted drop.
         """
         return {
-            "address": cast(WireValue, _address_wire_path(self.address)),
+            "address": to_wire_jsonable(_address_wire_path(self.address)),
             "kind": self.kind,
             "label": self.label,
             "source_statute": self.source_statute,
@@ -1710,7 +1708,7 @@ class MaterializationResult:
     tombstones: tuple["TombstoneRecord", ...] = ()
     # Internal typed evidence for temporary-expiry absences.  Optional keeps
     # the legacy wire shape unchanged when no candidate was selected.
-    temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None
+    temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None  # pep649-forward-ref: import cycle with temporary_expiry_presence
 
     def __post_init__(self) -> None:
         if self.materialization_status not in _MATERIALIZATION_STATUSES:
@@ -1793,7 +1791,7 @@ class MaterializationResult:
         *,
         producer: str = "lawvm.core.timeline",
         version: str = "1",
-    ) -> ArtifactEnvelope[dict[str, object]]:
+    ) -> ArtifactEnvelope[dict[str, JsonValue]]:
         """Wrap the complete PIT materialization account in a durable artifact."""
         blockers = tuple(issue.rule_id for issue in self.issues if issue.blocking)
         account_blockers: list[str] = []
@@ -1809,7 +1807,7 @@ class MaterializationResult:
             )
         blockers = (*account_blockers, *blockers)
         status = ProcessingStatus(kind="partial", blockers=blockers) if blockers else ProcessingStatus(kind="complete")
-        certificate_payload: dict[str, object] | None = None
+        certificate_payload: dict[str, JsonValue] | None = None
         if self.certificate is not None:
             certificate_payload = {
                 "as_of": self.certificate.as_of,
@@ -2000,8 +1998,8 @@ class TimelineCompilationResult:
     # the sole planner/executor; this carrier is populated only by an explicit
     # diagnostic observer and is intentionally absent from the durable result
     # artifact below.
-    timeline_plan: "TimelineCompilationPlan | None" = None
-    version_index_account: "TimelineVersionIndexAccount | None" = None
+    timeline_plan: TimelineCompilationPlan | None = None
+    version_index_account: TimelineVersionIndexAccount | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "timelines", _normalize_timelines(self.timelines))
@@ -2081,7 +2079,7 @@ class TimelineCompilationResult:
         *,
         producer: str = "lawvm.core.timeline",
         version: str = "1",
-    ) -> ArtifactEnvelope[dict[str, object]]:
+    ) -> ArtifactEnvelope[dict[str, JsonValue]]:
         """Wrap timeline compilation metadata and issues in a durable artifact."""
         blockers = tuple(issue.rule_id for issue in self.issues if issue.blocking)
         status = ProcessingStatus(kind="partial", blockers=blockers) if blockers else ProcessingStatus(kind="complete")

@@ -7,13 +7,14 @@ They are passive evidence. They do not authorize replay.
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypedDict, cast
+from typing import Literal, TypedDict
 from collections.abc import Iterable, Mapping
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_typed_rows
+from lawvm.substrate.canonical_json import JsonValue
 
 RegexRecognitionCoverageStatus = Literal[
     "fully_classified",
@@ -46,7 +47,7 @@ class RegexRecognitionCoverageWire(TypedDict):
     their keys vary by recognizer family, while ``to_dict`` still validates
     every nested value through :func:`to_wire_jsonable` before it crosses this
     boundary.  The explicit row carrier keeps that runtime-closed metadata
-    distinct from an untyped public ``dict[str, Any]`` return.
+    distinct from an untyped public ``dict[str, JsonValue]`` return.
     """
 
     coverage_id: str
@@ -57,12 +58,12 @@ class RegexRecognitionCoverageWire(TypedDict):
     source_text_hash: str
     matched_span: list[int]
     coverage_status: RegexRecognitionCoverageStatus
-    semantic_slots: dict[str, Any]
-    ignored_spans: list[dict[str, Any]]
+    semantic_slots: dict[str, JsonValue]
+    ignored_spans: list[dict[str, JsonValue]]
     required_proofs: list[str]
     safe_default: str
     forbidden_shortcuts: list[str]
-    detail: dict[str, Any]
+    detail: dict[str, JsonValue]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -77,12 +78,12 @@ class RegexRecognitionCoverage:
     source_text_hash: str
     matched_span: tuple[int, int]
     coverage_status: RegexRecognitionCoverageStatus
-    semantic_slots: Mapping[str, Any] = field(default_factory=dict)
-    ignored_spans: tuple[Mapping[str, Any], ...] = ()
+    semantic_slots: Mapping[str, JsonValue] = field(default_factory=dict)
+    ignored_spans: tuple[Mapping[str, JsonValue], ...] = ()
     required_proofs: tuple[str, ...] = ()
     safe_default: str = "treat_regex_recognition_as_parse_evidence_not_replay_authority"
     forbidden_shortcuts: tuple[str, ...] = _REGEX_RECOGNITION_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -173,8 +174,8 @@ class RegexRecognitionCoverage:
 def regex_recognition_coverage_evidence_report(
     coverage_rows: (
         RegexRecognitionCoverage
-        | Mapping[str, Any]
-        | tuple[RegexRecognitionCoverage | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[RegexRecognitionCoverage | Mapping[str, JsonValue], ...]
     ),
     *,
     jurisdiction: str,
@@ -226,10 +227,10 @@ def regex_source_text_hash(text: str) -> str:
 def _coverage_sequence(
     value: (
         RegexRecognitionCoverage
-        | Mapping[str, Any]
-        | tuple[RegexRecognitionCoverage | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[RegexRecognitionCoverage | Mapping[str, JsonValue], ...]
     ),
-) -> tuple[RegexRecognitionCoverage | Mapping[str, Any], ...]:
+) -> tuple[RegexRecognitionCoverage | Mapping[str, JsonValue], ...]:
     return require_typed_rows(
         value,
         owner="RegexRecognitionCoverage",
@@ -239,7 +240,7 @@ def _coverage_sequence(
     )
 
 
-def _coverage_mapping(value: RegexRecognitionCoverage | Mapping[str, Any]) -> Mapping[str, Any]:
+def _coverage_mapping(value: RegexRecognitionCoverage | Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     if isinstance(value, RegexRecognitionCoverage):
         return value.to_dict()
     row = dict(value)
@@ -270,17 +271,17 @@ def _coverage_mapping(value: RegexRecognitionCoverage | Mapping[str, Any]) -> Ma
     ).to_dict()
 
 
-def _coverage_status(value: Any) -> RegexRecognitionCoverageStatus:
+def _coverage_status(value: JsonValue | None) -> RegexRecognitionCoverageStatus:
     text = _required_string("coverage_status", value)
     if text not in _VALID_STATUSES:
         raise ValueError(
             "RegexRecognitionCoverage.coverage_status must be one of "
             f"{sorted(_VALID_STATUSES)}"
         )
-    return cast(RegexRecognitionCoverageStatus, text)
+    return text
 
 
-def _coverage_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
+def _coverage_report_row(row: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     return {
         "surface": "regex_recognition_coverage",
         "row_id": str(row.get("coverage_id") or ""),
@@ -320,11 +321,11 @@ def _coverage_report_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     }
 
 
-def _span_tuple(value: Any) -> tuple[int, int]:
+def _span_tuple(value: JsonValue | None) -> tuple[int, int]:
     return _ordered_span("matched_span", value)
 
 
-def _ordered_span(field_name: str, value: Any) -> tuple[int, int]:
+def _ordered_span(field_name: str, value: JsonValue | None) -> tuple[int, int]:
     seq = _sequence(value, field_name=field_name)
     if len(seq) != 2:
         raise ValueError(f"RegexRecognitionCoverage.{field_name} must contain exactly two offsets")
@@ -337,7 +338,7 @@ def _ordered_span(field_name: str, value: Any) -> tuple[int, int]:
     return (start, end)
 
 
-def _offset(field_name: str, value: Any) -> int:
+def _offset(field_name: str, value: JsonValue | None) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError(f"RegexRecognitionCoverage.{field_name} must be an integer offset")
     if value < 0:
@@ -346,10 +347,10 @@ def _offset(field_name: str, value: Any) -> int:
 
 
 def _validated_ignored_span_rows(
-    rows: Any,
+    rows: JsonValue | Sequence[Mapping[str, JsonValue]] | None,
     matched_span: tuple[int, int],
-) -> tuple[Mapping[str, Any], ...]:
-    validated: list[Mapping[str, Any]] = []
+) -> tuple[Mapping[str, JsonValue], ...]:
+    validated: list[Mapping[str, JsonValue]] = []
     for row in rows:
         if not isinstance(row, Mapping):
             raise ValueError("RegexRecognitionCoverage.ignored_spans rows must be mappings")
@@ -368,7 +369,7 @@ def _validated_ignored_span_rows(
 def _validate_gap_status(
     *,
     coverage_status: RegexRecognitionCoverageStatus,
-    ignored_spans: tuple[Mapping[str, Any], ...],
+    ignored_spans: tuple[Mapping[str, JsonValue], ...],
     required_proofs: tuple[str, ...],
 ) -> None:
     meaning_gap_count = sum(1 for row in ignored_spans if _ignored_span_needs_proof(row))
@@ -392,7 +393,7 @@ def _validate_gap_status(
         )
 
 
-def _ignored_span_needs_proof(row: Mapping[str, Any]) -> bool:
+def _ignored_span_needs_proof(row: Mapping[str, JsonValue]) -> bool:
     classification = row.get("classification")
     if classification is not None and not isinstance(classification, str):
         raise TypeError(
@@ -409,7 +410,7 @@ def _ignored_span_needs_proof(row: Mapping[str, Any]) -> bool:
     )
 
 
-def _sequence(value: Any, *, field_name: str) -> tuple[Any, ...]:
+def _sequence(value: JsonValue | None, *, field_name: str) -> tuple[JsonValue, ...]:
     if value is None:
         return ()
     if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
@@ -419,38 +420,38 @@ def _sequence(value: Any, *, field_name: str) -> tuple[Any, ...]:
     return tuple(value)
 
 
-def _mapping(field_name: str, value: Any) -> Mapping[str, Any]:
+def _mapping(field_name: str, value: JsonValue | None) -> Mapping[str, JsonValue]:
     if value is None:
         return {}
     if not isinstance(value, Mapping):
         raise TypeError(f"RegexRecognitionCoverage.{field_name} must be a mapping")
-    return cast(Mapping[str, Any], value)
+    return value
 
 
-def _mapping_sequence(field_name: str, value: Any) -> tuple[Mapping[str, Any], ...]:
+def _mapping_sequence(field_name: str, value: JsonValue | None) -> tuple[Mapping[str, JsonValue], ...]:
     if value is None:
         return ()
     if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
         raise TypeError(
             f"RegexRecognitionCoverage.{field_name} must be a list/tuple of mappings"
         )
-    rows: list[Mapping[str, Any]] = []
+    rows: list[Mapping[str, JsonValue]] = []
     for index, item in enumerate(value):
         if not isinstance(item, Mapping):
             raise TypeError(
                 f"RegexRecognitionCoverage.{field_name}[{index}] must be a mapping"
             )
-        rows.append(cast(Mapping[str, Any], item))
+        rows.append(item)
     return tuple(rows)
 
 
-def _mapping_optional_string(field_name: str, value: Any) -> str:
+def _mapping_optional_string(field_name: str, value: JsonValue | None) -> str:
     if value is None:
         return ""
     return _optional_string(field_name, value)
 
 
-def _strict_mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+def _strict_mapping_string_tuple(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
@@ -472,7 +473,7 @@ def _strict_mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]
     return tuple(normalized)
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"RegexRecognitionCoverage.{field_name} must be a string")
     text = value.strip()
@@ -481,13 +482,13 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"RegexRecognitionCoverage.{field_name} must be a string")
     return value
 
 
-def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
     if isinstance(value, str) or not isinstance(value, tuple):
         raise TypeError(f"RegexRecognitionCoverage.{field_name} must be a tuple of strings")
     if not all(isinstance(item, str) for item in value):
@@ -495,7 +496,7 @@ def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
     return value
 
 
-def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+def _mapping_string_tuple(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
     """Validate report-wire sequences before constructing the typed carrier."""
     return _strict_mapping_string_tuple(field_name, value)
 
@@ -508,7 +509,7 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> dict[str, WireValue]:
     """Project coverage metadata through the exact public/storage wire waist."""
 
     encoded = to_wire_jsonable(value, path=path)

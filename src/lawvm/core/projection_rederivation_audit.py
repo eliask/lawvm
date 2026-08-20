@@ -62,10 +62,10 @@ WHAT THIS DOES **NOT** YET DO:
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Any
 
 from lawvm.core.phase_result import Observation
 from lawvm.core.certificate_hashing import projection_payload_hash
+from lawvm.substrate.canonical_json import JsonValue
 
 # Public finding code, also registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.
@@ -87,7 +87,7 @@ class ProjectionRederivationInputError(ValueError):
     """
 
 
-def _committed_hash(row: Mapping[str, Any], *, row_index: int) -> str:
+def _committed_hash(row: Mapping[str, JsonValue], *, row_index: int) -> str:
     """Extract the committed ``projection_hash`` from a seam wrapper row.
 
     The seam dossier nests it under ``certificate.projection_hash`` (the
@@ -96,7 +96,7 @@ def _committed_hash(row: Mapping[str, Any], *, row_index: int) -> str:
     is auditable without a seam-specific shape. Fail-loud on absence/typing.
     """
     parentage = row.get("certificate")
-    committed: Any
+    committed: JsonValue
     if isinstance(parentage, Mapping) and "projection_hash" in parentage:
         committed = parentage["projection_hash"]
     elif "projection_hash" in row:
@@ -114,7 +114,7 @@ def _committed_hash(row: Mapping[str, Any], *, row_index: int) -> str:
     return committed
 
 
-def _committed_payload(row: Mapping[str, Any], *, row_index: int) -> Mapping[str, Any]:
+def _committed_payload(row: Mapping[str, JsonValue], *, row_index: int) -> Mapping[str, JsonValue]:
     """Extract the committed ``projection_payload`` to re-hash. Fail-loud."""
     payload = row.get("projection_payload")
     if not isinstance(payload, Mapping):
@@ -125,7 +125,7 @@ def _committed_payload(row: Mapping[str, Any], *, row_index: int) -> Mapping[str
     return payload
 
 
-def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> Mapping[str, Any]:
+def _row_identity(row: Mapping[str, JsonValue], *, committed_hash: str) -> Mapping[str, JsonValue]:
     """Stable row id for the observation detail (universe plus hash).
 
     The seam wrapper carries ``universe = {"address", "interval": [from, to]}``.
@@ -137,7 +137,7 @@ def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> Mapping[str
     universe = row.get("universe")
     if isinstance(universe, Mapping):
         interval = universe.get("interval")
-        interval_pair: tuple[Any, Any]
+        interval_pair: tuple[JsonValue, JsonValue]
         if isinstance(interval, Sequence) and not isinstance(interval, (str, bytes)) and len(interval) >= 2:
             interval_pair = (interval[0], interval[1])
         else:
@@ -157,7 +157,7 @@ def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> Mapping[str
 
 
 def _build_observation(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     *,
     row_index: int,
     expected_hash: str,
@@ -183,7 +183,7 @@ def _build_observation(
     if isinstance(parentage, Mapping):
         projection_schema = str(parentage.get("projection_schema") or "")
         projection_kind = str(parentage.get("projection_kind") or "")
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "row_id": identity,
         "projection_kind": projection_kind,
         "projection_schema": projection_schema,
@@ -203,7 +203,7 @@ def _build_observation(
 
 
 def assert_projection_rows_rederivable(
-    projection_rows: Sequence[Mapping[str, Any]],
+    projection_rows: Sequence[Mapping[str, JsonValue]],
     *,
     hash_excluded_members: Sequence[str] = (),
     source_statute: str = "",

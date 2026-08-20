@@ -56,8 +56,8 @@ receipt accounting (AGENTS.md §1.8).
 """
 
 from collections.abc import Sequence
-from typing import Any
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.phase_result import Observation
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -145,7 +145,7 @@ def _build_observation(
     """
     span = mention.source_span
     tgt = mention.target_provision_ref
-    detail: dict[str, Any] = {
+    detail: dict[str, JsonValue] = {
         "source_statute_id": mention.source_provision_ref.statute_id,
         "source_provision_ref": _format_source_address(mention),
         "raw_cite_text": mention.surface_text,

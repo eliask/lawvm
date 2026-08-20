@@ -6,9 +6,10 @@ Stable cross-jurisdiction reporting/transport contract for replay summaries and
 step records.
 """
 from dataclasses import dataclass, field
-from typing import Protocol, TypedDict, Any
+from typing import Protocol, TypedDict
 from collections.abc import Callable, Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
@@ -56,7 +57,7 @@ class ReplaySummaryWire(TypedDict):
     detail: dict[str, WireValue]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ReplayAmendmentStep:
     """One replay step in a jurisdiction-agnostic amendment chain."""
 
@@ -105,7 +106,7 @@ class ReplayAmendmentStep:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ReplayTextView:
     """Optional rendered text payload attached to a replay summary."""
 
@@ -120,7 +121,7 @@ class ReplayTextView:
         return {"format": self.format, "content": self.content}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ReplaySummary:
     """Shared top-level replay result contract."""
 
@@ -361,7 +362,7 @@ class ReplayCheckpointSignalOffsets:
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ReplayCheckpoint:
     """Snapshot emitted at the complete boundary of each amendment step.
 
@@ -471,20 +472,20 @@ class ReplayCheckpointCallback(Protocol):
     def __call__(self, checkpoint: ReplayCheckpoint) -> None: ...
 
 
-def _wire_mapping(value: Any, *, path: str) -> dict[str, WireValue]:
+def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:
     encoded = to_wire_jsonable(value, path=path)
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")
     return encoded
 
 
-def _require_string(value: Any, name: str) -> str:
+def _require_string(value: JsonValue, name: str) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     return value
 
 
-def _require_non_empty(value: Any, name: str) -> None:
+def _require_non_empty(value: JsonValue, name: str) -> None:
     typed_value = _require_string(value, name)
     if not typed_value.strip():
         raise ValueError(f"{name} must be non-empty")

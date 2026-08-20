@@ -4,8 +4,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
-from typing import Any, TypedDict, cast, final
+from typing import TYPE_CHECKING, TypedDict, final
 from collections.abc import Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -21,6 +20,7 @@ from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canoni
 
 if TYPE_CHECKING:
     from lawvm.core.evidence_kernel import AuthorizationResult
+
 
 _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "authorization_report_as_operation_payload",
@@ -131,7 +131,7 @@ class ExecutionAuthorization:
             rule_id=EXECUTION_AUTHORIZATION_DETAIL_RULE_ID,
         )
         try:
-            canonical_json_bytes(cast(JsonValue, detail))
+            canonical_json_bytes(detail)
         except CanonicalJsonError as exc:
             raise ValueError(
                 "ExecutionAuthorization.detail must be canonical JSON evidence"
@@ -158,7 +158,7 @@ class ExecutionAuthorization:
         }
 
 
-def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
+def validate_execution_authorization(row: Mapping[str, JsonValue]) -> tuple[str, ...]:
     """Validate the shared execution authorization projection."""
     issues: list[str] = []
     for key in (
@@ -179,7 +179,9 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
         issues.append("effect_execution_authorization must be a boolean")
     if effect_execution_authorization is True and executable is not True:
         issues.append("effect_execution_authorization requires executable")
-    required_proofs = row.get("required_proofs", ())
+    required_proofs = row.get("required_proofs")
+    if required_proofs is None:
+        required_proofs = ()
     issues.extend(
         _string_sequence_issues(
             "required_proofs",
@@ -192,7 +194,9 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
         and not required_proofs
     ):
         issues.append("non-authorized row must list required_proofs")
-    forbidden_shortcuts = row.get("forbidden_shortcuts", ())
+    forbidden_shortcuts = row.get("forbidden_shortcuts")
+    if forbidden_shortcuts is None:
+        forbidden_shortcuts = ()
     issues.extend(
         _string_sequence_issues(
             "forbidden_shortcuts",
@@ -205,7 +209,9 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
     safe_default = row.get("safe_default")
     if not isinstance(safe_default, str) or not safe_default:
         issues.append("safe_default is required")
-    detail = row.get("detail", {})
+    detail = row.get("detail")
+    if detail is None:
+        detail = {}
     if "detail" in row and detail is None:
         issues.append(
             "detail must be a mapping when present; "
@@ -224,13 +230,13 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
             )
         else:
             try:
-                canonical_json_bytes(cast(JsonValue, detail))
+                canonical_json_bytes(detail)
             except CanonicalJsonError as exc:
                 issues.append(f"detail must be canonical JSON evidence: {exc}")
     return tuple(issues)
 
 
-def _required_string(field_name: str, value: Any) -> str:
+def _required_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"ExecutionAuthorization.{field_name} must be a string")
     text = str(value).strip()
@@ -239,13 +245,13 @@ def _required_string(field_name: str, value: Any) -> str:
     return text
 
 
-def _optional_string(field_name: str, value: Any) -> str:
+def _optional_string(field_name: str, value: JsonValue | None) -> str:
     if not isinstance(value, str):
         raise TypeError(f"ExecutionAuthorization.{field_name} must be a string")
     return value
 
 
-def _require_boolean_flag(field_name: str, value: Any) -> bool:
+def _require_boolean_flag(field_name: str, value: JsonValue | None) -> bool:
     if not isinstance(value, bool):
         raise TypeError(
             f"ExecutionAuthorization.{field_name} must be a boolean; "
@@ -254,7 +260,7 @@ def _require_boolean_flag(field_name: str, value: Any) -> bool:
     return value
 
 
-def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+def _string_tuple(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
     if isinstance(value, str) or not isinstance(value, tuple):
         raise TypeError(
             f"ExecutionAuthorization.{field_name} must be a tuple of strings; "
@@ -279,7 +285,7 @@ def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
 
 def _string_sequence_issues(
     field_name: str,
-    value: Any,
+    value: JsonValue | None,
 ) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return (
@@ -389,8 +395,8 @@ def execution_authorization_from_kernel_result(
 def execution_authorization_evidence_report(
     authorizations: (
         ExecutionAuthorization
-        | Mapping[str, Any]
-        | tuple[ExecutionAuthorization | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[ExecutionAuthorization | Mapping[str, JsonValue], ...]
     ),
     *,
     jurisdiction: str,
@@ -490,7 +496,7 @@ def _kernel_authorization_status(
     return "evidence_policy_satisfied_replay_gate_required"
 
 
-def _kernel_required_proofs(result: "AuthorizationResult") -> tuple[str, ...]:
+def _kernel_required_proofs(result: "AuthorizationResult") -> tuple[str, ...]:  # pep649-forward-ref: runtime-name / icontract
     proofs = [
         f"evidence_policy_clause:{clause}"
         for clause in result.unsatisfied_clauses
@@ -519,10 +525,10 @@ def _kernel_safe_default(
 def _authorization_sequence(
     value: (
         ExecutionAuthorization
-        | Mapping[str, Any]
-        | tuple[ExecutionAuthorization | Mapping[str, Any], ...]
+        | Mapping[str, JsonValue]
+        | tuple[ExecutionAuthorization | Mapping[str, JsonValue], ...]
     ),
-) -> tuple[ExecutionAuthorization | Mapping[str, Any], ...]:
+) -> tuple[ExecutionAuthorization | Mapping[str, JsonValue], ...]:
     return require_typed_rows(
         value,
         owner="ExecutionAuthorization",
@@ -532,7 +538,7 @@ def _authorization_sequence(
     )
 
 
-def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, Any]) -> Mapping[str, Any]:
+def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     if isinstance(value, ExecutionAuthorization):
         return value.to_dict()
     row = dict(value)
@@ -542,8 +548,10 @@ def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, Any]) ->
     return row
 
 
-def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
-    detail_value = row.get("detail", {})
+def _authorization_report_row(row: Mapping[str, JsonValue], *, index: int) -> Mapping[str, JsonValue]:
+    detail_value = row.get("detail")
+    if detail_value is None:
+        detail_value = {}
     if not isinstance(detail_value, Mapping):
         raise ValueError(
             "ExecutionAuthorization.detail must be a mapping; "
@@ -588,9 +596,9 @@ def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> Mapping[
 
 
 def _authorization_subject_id(
-    row: Mapping[str, Any],
+    row: Mapping[str, JsonValue],
     *,
-    detail: Mapping[str, Any],
+    detail: Mapping[str, JsonValue],
     index: int,
 ) -> str:
     explicit_subject_id = str(row.get("subject_id") or "")
@@ -605,13 +613,13 @@ def _authorization_subject_id(
     return str(row.get("authorization_rule_id") or f"authorization:{index}")
 
 
-def _authorization_row_id(row: Mapping[str, Any], *, subject_id: str) -> str:
+def _authorization_row_id(row: Mapping[str, JsonValue], *, subject_id: str) -> str:
     authorization_rule_id = str(row.get("authorization_rule_id") or "authorization")
     digest = _authorization_row_digest(row)
     return f"{subject_id}:{authorization_rule_id}:{digest}"
 
 
-def _authorization_row_digest(row: Mapping[str, Any]) -> str:
+def _authorization_row_digest(row: Mapping[str, JsonValue]) -> str:
     payload = json.dumps(
         _plain_jsonable(row),
         sort_keys=True,
@@ -621,7 +629,7 @@ def _authorization_row_digest(row: Mapping[str, Any]) -> str:
     return hashlib.sha256(payload).hexdigest()[:16]
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
+def _sequence(value: JsonValue | None) -> tuple[JsonValue, ...]:
     if isinstance(value, str):
         return (value,) if value else ()
     if isinstance(value, list | tuple):
@@ -629,7 +637,7 @@ def _sequence(value: Any) -> tuple[Any, ...]:
     return ()
 
 
-def _counts(values: Any) -> dict[str, int]:
+def _counts(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "__blank__")
@@ -637,7 +645,7 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _counts_nonblank(values: Any) -> dict[str, int]:
+def _counts_nonblank(values: Iterable[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
         key = str(value or "")
@@ -647,7 +655,7 @@ def _counts_nonblank(values: Any) -> dict[str, int]:
     return counts
 
 
-def _plain_jsonable(value: Any) -> Any:
+def _plain_jsonable(value: JsonValue) -> JsonValue:
     if isinstance(value, Mapping):
         return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
     if isinstance(value, list | tuple):

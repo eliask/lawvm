@@ -14,7 +14,7 @@ transition-account builder.
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import ClassVar, NamedTuple, cast, Any
+from typing import ClassVar, NamedTuple, Any
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import IRNode
@@ -140,15 +140,14 @@ def _capture_attr(
         budget.reserve_encoded_bytes(5, path=path)
         return value
     if type(value) is int:
-        integer = cast(int, value)
-        if integer.bit_length() > _MAX_INTEGER_BITS:
+        if value.bit_length() > _MAX_INTEGER_BITS:
             raise IRStateSnapshotError(
                 f"integer exceeds {_MAX_INTEGER_BITS} bits at {path}"
             )
         # 2048 binary bits need fewer than 617 decimal digits, below Python's
         # minimum configurable int-to-decimal limit (640).
         budget.reserve_encoded_bytes(620, path=path)
-        return integer
+        return value
     if type(value) is FrozenDict:
         value_id = id(value)
         if value_id in active_ids:
@@ -158,7 +157,7 @@ def _capture_attr(
         try:
             # Call the base implementation directly: a per-instance/subclass
             # ``items`` override must never influence a state identity.
-            for key, inner in dict.items(cast(dict[str, object], value)):
+            for key, inner in dict(value).items():
                 budget.capture_attr_item(path=path)
                 if type(key) is not str:
                     raise TypeError(f"IRNode attr key at {path} must be exactly str")
@@ -420,7 +419,7 @@ class ImmutableIRStateSnapshot:
                     raise IRStateSnapshotError(
                         "owned canonical IR state projection is not an object"
                     )
-                root = irnode_from_dict(cast(dict[str, object], decoded))
+                root = irnode_from_dict(decoded)
             except IRStateSnapshotError:
                 raise
             except (AttributeError, KeyError, TypeError, ValueError, RecursionError) as exc:
@@ -514,7 +513,7 @@ class ImmutableIRStateSnapshot:
         if type(decoded) is not dict:
             raise IRStateSnapshotError("owned canonical IR state projection is not an object")
         try:
-            rebuilt_root = irnode_from_dict(cast(dict[str, object], decoded))
+            rebuilt_root = irnode_from_dict(decoded)
             rebuilt = ImmutableIRStateSnapshot(exclusively_owned_root=rebuilt_root)
         except (AttributeError, KeyError, TypeError, ValueError, RecursionError) as exc:
             if isinstance(exc, IRStateSnapshotError):
@@ -533,7 +532,7 @@ class ImmutableIRStateSnapshot:
         object.__setattr__(self, "_validated_snapshot_root", self.snapshot_root)
         return rebuilt_root, rebuilt
 
-    def _validated_snapshot(self) -> "ImmutableIRStateSnapshot":
+    def _validated_snapshot(self) -> "ImmutableIRStateSnapshot":  # pep649-forward-ref: runtime-name / icontract
         """Validate this carrier and return an owned snapshot without a tree copy.
 
         Checkpoint identity validation needs the detached snapshot commitment,
@@ -574,7 +573,11 @@ class ImmutableIRStateSnapshot:
 
         _root, rebuilt = self._validated_owned_state()
         decoded = json.loads(rebuilt._canonical_json)
-        return cast(dict[str, JsonValue], decoded)
+        if type(decoded) is not dict:
+            raise IRStateSnapshotError(
+                "owned canonical IR state projection is not an object"
+            )
+        return decoded
 
     def to_ir_node(self) -> IRNode:
         """Reconstruct a fresh ``IRNode`` tree from the owned snapshot."""

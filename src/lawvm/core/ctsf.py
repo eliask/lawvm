@@ -45,8 +45,9 @@ gating metric.
 from dataclasses import dataclass
 import hashlib
 import re
-from typing import Literal, cast
+from typing import Literal
 
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.diff import (
@@ -212,25 +213,16 @@ class CTSFNode:
         if self.normalized_text:
             item["normalized_text"] = self.normalized_text
         if self.child_order:
-            item["child_order"] = cast(
-                WireValue,
-                [c.to_dict() for c in self.child_order],
-            )
+            item["child_order"] = [c.to_dict() for c in self.child_order]
         if self.residuals:
-            item["residuals"] = cast(
-                WireValue,
-                [r.to_dict() for r in self.residuals],
-            )
+            item["residuals"] = [r.to_dict() for r in self.residuals]
         if self.elisions:
-            item["elisions"] = cast(
-                WireValue,
-                [e.to_dict() for e in self.elisions],
-            )
+            item["elisions"] = [e.to_dict() for e in self.elisions]
         return item
 
     # -- CTSF-equality: exactly the addressable fields; residuals/elisions are
     # audit metadata and never participate in the equality relation. --
-    def _equality_key(self) -> tuple[object, ...]:
+    def _equality_key(self) -> tuple[JsonValue, ...]:
         return (
             self.kind,
             self.label,
@@ -521,23 +513,11 @@ class CTSFTelemetry:
         return {
             "ctsf_version": CTSF_VERSION,
             "ctsf_equal": self.ctsf_equal,
-            "residual_inventory": cast(WireValue, self.residual_inventory()),
-            "replay_residuals": cast(
-                WireValue,
-                [r.to_dict() for r in self.replay_residuals],
-            ),
-            "oracle_residuals": cast(
-                WireValue,
-                [r.to_dict() for r in self.oracle_residuals],
-            ),
-            "replay_elisions": cast(
-                WireValue,
-                [e.to_dict() for e in self.replay_elisions],
-            ),
-            "oracle_elisions": cast(
-                WireValue,
-                [e.to_dict() for e in self.oracle_elisions],
-            ),
+            "residual_inventory": self.residual_inventory(),
+            "replay_residuals": [r.to_dict() for r in self.replay_residuals],
+            "oracle_residuals": [r.to_dict() for r in self.oracle_residuals],
+            "replay_elisions": [e.to_dict() for e in self.replay_elisions],
+            "oracle_elisions": [e.to_dict() for e in self.oracle_elisions],
             "disclaimer": self.disclaimer,
         }
 

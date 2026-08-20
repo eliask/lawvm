@@ -7,7 +7,7 @@ point-in-time materialization by accident.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Any
+from typing import TYPE_CHECKING, Literal
 from collections.abc import Sequence
 
 if TYPE_CHECKING:
@@ -131,7 +131,7 @@ _BRANCH_LIFECYCLE_VALUES = frozenset({
 })
 
 
-def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
+def _require_text(value, name: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     if not allow_empty and not value.strip():
@@ -141,14 +141,14 @@ def _require_text(value: Any, name: str, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _require_choice(value: Any, allowed: frozenset[str], name: str) -> str:
+def _require_choice(value, allowed: frozenset[str], name: str) -> str:
     typed_value = _require_text(value, name)
     if typed_value not in allowed:
         raise ValueError(f"unsupported {name}: {typed_value!r}")
     return typed_value
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BranchContext:
     """Authority/status selector for a legal graph or materialization query."""
 
@@ -182,7 +182,7 @@ class BranchContext:
 DEFAULT_ENACTED_CONTEXT = BranchContext()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LegalBranch:
     """Named non-default branch in the legal-state graph."""
 
@@ -239,7 +239,7 @@ class LegalBranch:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BranchGraphEdge:
     """Graph/export edge for branch-local or proposal-state claims."""
 
@@ -293,7 +293,7 @@ class BranchGraphEdge:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BranchLifecycleEvent:
     """Lifecycle fact for a branch/proposal, not an enacted-state mutation."""
 
@@ -356,7 +356,7 @@ class BranchLifecycleEvent:
             "resulting_status": self.resulting_status,
             "derived_enacted_source_id": self.derived_enacted_source_id,
         }
-def branch_context_from_source(source: "OperationSource | None") -> BranchContext:
+def branch_context_from_source(source: "OperationSource | None") -> BranchContext:  # pep649-forward-ref: import cycle with provenance
     if source is None:
         return DEFAULT_ENACTED_CONTEXT
     return BranchContext(
@@ -367,15 +367,15 @@ def branch_context_from_source(source: "OperationSource | None") -> BranchContex
     )
 
 
-def branch_context_from_operation(op: "LegalOperation") -> BranchContext:
+def branch_context_from_operation(op: "LegalOperation") -> BranchContext:  # pep649-forward-ref: import cycle with ir via provenance
     return branch_context_from_source(op.source)
 
 
-def operation_matches_branch_context(op: "LegalOperation", context: BranchContext) -> bool:
+def operation_matches_branch_context(op: "LegalOperation", context: BranchContext) -> bool:  # pep649-forward-ref: import cycle with ir via provenance
     return branch_context_from_operation(op) == context
 
 
-def source_matches_overlay_context(source: "OperationSource | None", context: BranchContext) -> bool:
+def source_matches_overlay_context(source: "OperationSource | None", context: BranchContext) -> bool:  # pep649-forward-ref: import cycle with provenance
     """Return True when a source belongs in the selected materialization lane."""
 
     source_context = branch_context_from_source(source)
@@ -384,29 +384,29 @@ def source_matches_overlay_context(source: "OperationSource | None", context: Br
     return source_context.is_enacted_default or source_context == context
 
 
-def operation_matches_overlay_context(op: "LegalOperation", context: BranchContext) -> bool:
+def operation_matches_overlay_context(op: "LegalOperation", context: BranchContext) -> bool:  # pep649-forward-ref: import cycle with ir via provenance
     return source_matches_overlay_context(op.source, context)
 
 
-def enacted_materialization_ops(ops: Sequence["LegalOperation"]) -> tuple["LegalOperation", ...]:
+def enacted_materialization_ops(ops: Sequence["LegalOperation"]) -> tuple["LegalOperation", ...]:  # pep649-forward-ref: import cycle with ir via provenance
     """Return operations eligible for ordinary enacted/current materialization."""
 
     return tuple(op for op in ops if branch_context_from_operation(op).is_enacted_default)
 
 
 def branch_materialization_ops(
-    ops: Sequence["LegalOperation"],
+    ops: Sequence["LegalOperation"],  # pep649-forward-ref: import cycle with ir via provenance
     context: BranchContext,
-) -> tuple["LegalOperation", ...]:
+) -> tuple["LegalOperation", ...]:  # pep649-forward-ref: import cycle with ir via provenance
     """Return operations belonging to the requested legal branch context."""
 
     return tuple(op for op in ops if operation_matches_branch_context(op, context))
 
 
 def branch_overlay_materialization_ops(
-    ops: Sequence["LegalOperation"],
+    ops: Sequence["LegalOperation"],  # pep649-forward-ref: import cycle with ir via provenance
     context: BranchContext,
-) -> tuple["LegalOperation", ...]:
+) -> tuple["LegalOperation", ...]:  # pep649-forward-ref: import cycle with ir via provenance
     """Return default enacted operations plus the selected branch context.
 
     This is a selector only. It does not promote proposal/draft claims into
@@ -417,7 +417,7 @@ def branch_overlay_materialization_ops(
 
 
 def branch_graph_edge_from_operation(
-    op: "LegalOperation",
+    op: "LegalOperation",  # pep649-forward-ref: import cycle with ir via provenance
     *,
     target_statute_id: str,
     source_unit_id: str = "",
@@ -460,7 +460,7 @@ def branch_graph_edge_from_operation(
 
 
 def branch_graph_edges_from_operations(
-    ops: Sequence["LegalOperation"],
+    ops: Sequence["LegalOperation"],  # pep649-forward-ref: import cycle with ir via provenance
     *,
     target_statute_id: str,
 ) -> tuple[BranchGraphEdge, ...]:
@@ -475,9 +475,9 @@ def branch_graph_edges_from_operations(
 
 
 def branch_edge_kind_for_action(
-    action: "StructuralAction",
+    action: StructuralAction,
     *,
-    text_patch: "TextPatchSpec | None" = None,
+    text_patch: "TextPatchSpec | None" = None,  # pep649-forward-ref: import cycle with ir via provenance
 ) -> BranchEdgeKind:
     """Map a core structural action to a conservative branch graph edge kind.
 
