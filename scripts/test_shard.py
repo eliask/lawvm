@@ -1682,6 +1682,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # PY-142 match_args discipline: shrink-only baseline for semantic-profile
         # @dataclass carriers missing explicit match_args=False (core + substrate).
         "test_match_args_discipline_ratchet.py",
+        # Packet1 #6: shrink-only baseline for bare isinstance(..., int) admission.
+        "test_isinstance_int_unguarded_ratchet.py",
         "test_python_profile_assignment_ratchet.py",
         "test_core_ambient_effects_ratchet.py",
         "test_icontract_curtain_ratchet.py",
@@ -2885,6 +2887,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_match_args_discipline.py": ("core_discipline_gates",),
     "tests/data/match_args_discipline_baseline.json": ("core_discipline_gates",),
     "tests/test_match_args_discipline_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_mapping_key_semantics.py": ("core_discipline_gates",),
+    "tests/data/isinstance_int_unguarded_baseline.json": ("core_discipline_gates",),
+    "tests/test_isinstance_int_unguarded_ratchet.py": ("core_discipline_gates",),
     "tests/data/python_profile_assignment_baseline.json": ("core_discipline_gates",),
     "tests/data/semantic_ambient_effects_baseline.json": ("core_discipline_gates",),
     "tests/test_python_profile_assignment_ratchet.py": ("core_discipline_gates",),

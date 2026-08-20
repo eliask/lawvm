@@ -42,7 +42,7 @@ def _normalized_token_span(span: tuple[int, int] | list[int] | None, *, field_na
     if len(normalized) != 2:
         raise ValueError(f"{field_name} must be a two-item half-open token span")
     start, end = normalized
-    if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end <= start:
+    if type(start) is not int or type(end) is not int or start < 0 or end <= start:
         raise ValueError(f"{field_name} must be a non-empty half-open token span")
     return (start, end)
 

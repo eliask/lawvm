@@ -457,7 +457,7 @@ class CorpusGraph:
 
         def _row_count(row: Mapping[str, JsonValue]) -> int:
             value = row.get("count")
-            if isinstance(value, int):
+            if type(value) is int:
                 return value
             if isinstance(value, str):
                 return int(value)

@@ -22,6 +22,7 @@ _DEFAULT_ROOTS = (
     _REPO_ROOT / "src" / "lawvm" / "core",
     _REPO_ROOT / "src" / "lawvm" / "substrate",
 )
+SEMANTIC_PROFILE_ROOTS = _DEFAULT_ROOTS
 
 SCHEMA_ID = "lawvm.mapping_key_semantics_inventory"
 SCHEMA_VERSION = 1
@@ -236,6 +237,36 @@ def _scan_file(path: Path, repo_root: Path) -> tuple[list[SiteRecord], str | Non
     visitor = _MappingVisitor(path=rel, source_lines=text.splitlines())
     visitor.visit(tree)
     return visitor.records, None
+
+
+def scan_isinstance_int_unguarded_sites(
+    repo_root: Path,
+    *,
+    roots: tuple[Path, ...] | None = None,
+) -> list[SiteRecord]:
+    """Return unguarded ``isinstance(..., int)`` sites under semantic-profile roots."""
+    scan_roots = roots or SEMANTIC_PROFILE_ROOTS
+    records: list[SiteRecord] = []
+    for root in scan_roots:
+        if not root.exists():
+            continue
+        for path in sorted(root.rglob("*.py")):
+            file_records, _residual = _scan_file(path, repo_root)
+            records.extend(
+                record for record in file_records if record.pattern == "isinstance_int"
+            )
+    return records
+
+
+def isinstance_int_unguarded_counts(
+    repo_root: Path,
+    *,
+    roots: tuple[Path, ...] | None = None,
+) -> dict[str, int]:
+    """Per-file counts of unguarded ``isinstance(..., int)`` admission sites."""
+    sites = scan_isinstance_int_unguarded_sites(repo_root, roots=roots)
+    counts = Counter(site.path for site in sites)
+    return dict(sorted(counts.items()))
 
 
 def _scan_roots(roots: tuple[Path, ...], repo_root: Path) -> dict[str, object]:

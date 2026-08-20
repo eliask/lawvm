@@ -384,7 +384,7 @@ class CrossWorkCorrespondence:
         value = self.token_overlap
         if not isinstance(value, float) or not 0.0 <= value <= 1.0:
             raise FamilyValidationError("correspondence token_overlap must be in [0, 1]")
-        if not isinstance(self.rank, int) or self.rank < 1:
+        if type(self.rank) is not int or self.rank < 1:
             raise FamilyValidationError("correspondence rank must be positive")
 
 
@@ -712,7 +712,7 @@ def rank_cross_work_correspondence(
     two projections do not duplicate their conservative evidence rows.
     """
 
-    if not isinstance(max_per_predecessor, int) or max_per_predecessor < 1:
+    if type(max_per_predecessor) is not int or max_per_predecessor < 1:
         raise FamilyValidationError("max_per_predecessor must be positive")
     if not isinstance(minimum_score, float) or not 0.0 <= minimum_score <= 1.0:
         raise FamilyValidationError("minimum_score must be in [0, 1]")

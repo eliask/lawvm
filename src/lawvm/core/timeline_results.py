@@ -1361,13 +1361,9 @@ class MaterializationCoverage:
         validate_selection_query(as_of=self.as_of, query_type=self.query_type)
         if self.territory is not None and not isinstance(self.territory, str):
             raise TypeError("MaterializationCoverage.territory must be a string or None")
-        if not isinstance(self.selected_address_count, int) or isinstance(
-            self.selected_address_count, bool
-        ):
+        if type(self.selected_address_count) is not int:
             raise TypeError("MaterializationCoverage.selected_address_count must be an integer")
-        if not isinstance(self.ambiguous_address_count, int) or isinstance(
-            self.ambiguous_address_count, bool
-        ):
+        if type(self.ambiguous_address_count) is not int:
             raise TypeError("MaterializationCoverage.ambiguous_address_count must be an integer")
         if self.selected_address_count < 0:
             raise ValueError("MaterializationCoverage.selected_address_count must be non-negative")

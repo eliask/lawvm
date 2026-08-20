@@ -45,7 +45,7 @@ def _encode_value(v) -> LegacyCanonicalValue:
     """Recursively convert frozen structures to JSON-encodable form."""
     if isinstance(v, (tuple, list)):
         return [_encode_value(x) for x in v]
-    if isinstance(v, (str, int, float, bool, type(None))):
+    if v is None or type(v) in (str, int, float, bool):
         return v
     if isinstance(v, (date, datetime)):
         return v.isoformat()

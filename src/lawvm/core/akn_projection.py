@@ -645,7 +645,7 @@ class _ProjectionContext:
             return
         for key in _LAYOUT_ATTRS:
             value = node.attrs.get(key)
-            if isinstance(value, (str, int)) and str(value):
+            if (type(value) is str or type(value) is int) and str(value):
                 element.set(key, str(value))
 
     def _record_unprojected_attrs(self, node: IRNode) -> None:

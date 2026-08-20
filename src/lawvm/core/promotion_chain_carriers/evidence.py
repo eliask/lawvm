@@ -362,9 +362,7 @@ class DryRunTransitionProof:
         object.__setattr__(self, "predicted_migration_ids", _normalize_set(self.predicted_migration_ids, "predicted_migration_ids"))
         object.__setattr__(self, "predicted_finding_ids", _normalize_set(self.predicted_finding_ids, "predicted_finding_ids"))
         object.__setattr__(self, "rejected_item_ids", _normalize_set(self.rejected_item_ids, "rejected_item_ids"))
-        if not isinstance(self.determinism_execution_count, int) or isinstance(
-            self.determinism_execution_count, bool
-        ):
+        if type(self.determinism_execution_count) is not int:
             raise TypeError("determinism_execution_count must be an integer")
         if self.determinism_execution_count < 0:
             raise ValueError("determinism_execution_count cannot be negative")

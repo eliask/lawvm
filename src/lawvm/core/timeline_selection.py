@@ -336,9 +336,7 @@ class VersionSelectionCandidateState:
             raise TypeError(
                 "VersionSelectionCandidateState.source must be OperationSource or None"
             )
-        if not isinstance(self.operation_sequence, int) or isinstance(
-            self.operation_sequence, bool
-        ):
+        if type(self.operation_sequence) is not int:
             raise TypeError(
                 "VersionSelectionCandidateState.operation_sequence must be an integer"
             )

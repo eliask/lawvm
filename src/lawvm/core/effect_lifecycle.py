@@ -285,7 +285,7 @@ class EffectRelationTargetResolution:
             "ambiguous_multiple_effects",
         }:
             raise ValueError(f"unsupported EffectRelationTargetResolution.kind: {self.kind!r}")
-        if not isinstance(self.matched_effect_count, int):
+        if type(self.matched_effect_count) is not int:
             raise TypeError("EffectRelationTargetResolution.matched_effect_count must be an int")
         if self.matched_effect_count < 0:
             raise ValueError("EffectRelationTargetResolution.matched_effect_count must be non-negative")

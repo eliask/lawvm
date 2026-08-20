@@ -167,7 +167,7 @@ def _iter_string_leaves(value, location: str) -> list[tuple[str, str]]:
     leaves: list[tuple[str, str]] = []
 
     def _collect(current, current_location: str) -> None:
-        if current is None or isinstance(current, (bool, int, float)):
+        if current is None or type(current) in (bool, int, float):
             return
         if isinstance(current, str):
             leaves.append((current_location, current))

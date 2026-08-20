@@ -123,9 +123,9 @@ class DefaultLabelSortKey:
         if (
             isinstance(other, tuple)
             and len(other) == 3
-            and isinstance(other[0], int)
+            and type(other[0]) is int
             and isinstance(other[1], str)
-            and isinstance(other[2], int)
+            and type(other[2]) is int
         ):
             return (other[0], other[1], other[2])
         return None

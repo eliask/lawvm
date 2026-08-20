@@ -485,7 +485,7 @@ def _nfc_detail_fields(fields: dict[str, JsonValue]) -> dict[str, JsonValue]:
         val = fields[key]
         if isinstance(val, str):
             out[key] = nfc(val)
-        elif isinstance(val, (bool, int, float)) or val is None:
+        elif val is None or type(val) in (bool, int, float):
             out[key] = val
         else:
             out[key] = nfc(str(val))

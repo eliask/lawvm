@@ -97,7 +97,7 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
             f"float is forbidden in a hashed object at {path} "
             f"(value {obj!r}); §1.4 — dates are ISO strings, no floats"
         )
-    if isinstance(obj, int):
+    if type(obj) is int:
         return
     if isinstance(obj, Mapping):
         for key, value in obj.items():

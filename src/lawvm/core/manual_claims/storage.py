@@ -71,7 +71,7 @@ _EnumT = TypeVar("_EnumT", bound=Enum)
 
 def _to_json_value(v: JsonValue) -> JsonValue:
     """Convert a Python value to a JSON-serializable form."""
-    if isinstance(v, (str, int, float, bool, type(None))):
+    if v is None or type(v) in (str, int, float, bool):
         return v
     if isinstance(v, (date, datetime)):
         return v.isoformat()
@@ -726,7 +726,7 @@ class ManualClaimStorageCodec:
     def _codec_value(value: JsonValue) -> JsonValue:
         """Encode frozen tuple shape without changing legacy JSON readers."""
 
-        if isinstance(value, (str, int, float, bool, type(None))):
+        if value is None or type(value) in (str, int, float, bool):
             return value
         if isinstance(value, (date, datetime)):
             return value.isoformat()

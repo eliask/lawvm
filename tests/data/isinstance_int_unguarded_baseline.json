@@ -1,0 +1,9 @@
+{
+  "_doc": "Monotone unguarded isinstance(..., int) ratchet for semantic-profile roots (core + substrate). Per-file counts may only FALL. Regenerate: uv run python tests/test_isinstance_int_unguarded_ratchet.py --update-baseline",
+  "scan_roots": [
+    "src/lawvm/core",
+    "src/lawvm/substrate"
+  ],
+  "total_unguarded_isinstance_int": 0,
+  "unguarded_isinstance_int_counts": {}
+}

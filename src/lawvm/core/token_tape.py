@@ -204,7 +204,7 @@ class AnnotatedTokenView:
         object.__setattr__(self, "annotations", annotations)
         visible_indices = tuple(self.visible_indices)
         for index in visible_indices:
-            if not isinstance(index, int):
+            if type(index) is not int:
                 raise ValueError("AnnotatedTokenView.visible_indices must contain integers")
             if index < 0 or index >= len(self.tape):
                 raise ValueError("AnnotatedTokenView.visible_indices must reference tape lexemes")
@@ -307,7 +307,7 @@ def _required_string(field_name: str, value: JsonValue) -> str:
 
 
 def _require_int(field_name: str, value: JsonValue) -> None:
-    if not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError(f"{field_name} must be an integer")
 
 
