@@ -391,7 +391,20 @@ def irnode_to_text(node: "IRNode") -> str:  # pep649-forward-ref: runtime-name /
 
 
 def irnode_content_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: runtime-name
-    """Return SHA-256 hex digest of irnode_to_text(node), or '' for None."""
+    """Return SHA-256 hex digest of irnode_to_text(node), or '' for None.
+
+    lawvm-contract: core.ir_helpers.irnode_content_hash@1
+    requires:
+      - owned_irnode_or_none
+    ensures:
+      - hash_deterministic_hex_or_empty
+    effects:
+      - pure
+      - deterministic
+    nonclaims:
+      - source_authority
+      - checker_independence
+    """
     if node is None:
         result = ""
     else:

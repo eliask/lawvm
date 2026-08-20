@@ -740,6 +740,18 @@ def resolve(tree: IRNode, path: Sequence[PathStep]) -> IRNode | None:
 
     The input path is normalized to an immutable tuple path so callers may
     pass either a tuple path or a list path.
+
+    lawvm-contract: core.tree_ops.resolve@1
+    requires:
+      - resolvable_exact_path
+    ensures:
+      - resolve_none_or_exact_node
+    effects:
+      - pure
+      - deterministic
+    nonclaims:
+      - legal_target_authority
+      - checker_independence
     """
     path = _as_path(path)
     if not path:
@@ -1033,6 +1045,18 @@ def find(
     helper that returns the first match in DFS/index order.
 
     Returns the full path from tree root, or None if not found.
+
+    lawvm-contract: core.tree_ops.find@1
+    requires:
+      - nonempty_kind_label
+    ensures:
+      - find_path_resolves_matching_kind_label
+    effects:
+      - pure
+      - deterministic
+    nonclaims:
+      - legal_target_authority
+      - checker_independence
     """
     if not kind:
         raise ValueError("kind must be non-empty")
@@ -1090,6 +1114,21 @@ def replace_at(tree: IRNode, path: Sequence[PathStep], content: IRNode) -> IRNod
     'new'
     >>> t.children[0].text  # original unchanged
     'old'
+
+    lawvm-contract: core.tree_ops.replace_at@1
+    requires:
+      - resolvable_exact_path
+    ensures:
+      - root_kind_preserved
+      - unaffected_subtrees_preserved
+      - replace_path_yields_content
+    effects:
+      - pure
+      - deterministic
+    nonclaims:
+      - legal_target_authority
+      - serving_cutover
+      - checker_independence
     """
     if not isinstance(path, (list, tuple)):
         raise TypeError("path must be a list or tuple")

@@ -1340,7 +1340,21 @@ def select_active_version(
     query_type: str = "governing",
     territory: str | None = None,
 ) -> ProvisionVersion | None:
-    """Return the most recent active ProvisionVersion at date as_of."""
+    """Return the most recent active ProvisionVersion at date as_of.
+
+    lawvm-contract: core.timeline_selection.select_active_version@1
+    requires:
+      - nonempty_as_of
+    ensures:
+      - active_version_effective_le_as_of
+    effects:
+      - pure
+      - deterministic
+    nonclaims:
+      - legal_target_authority
+      - publication_authority
+      - checker_independence
+    """
     if not as_of:
         raise ValueError("as_of must be non-empty")
     selection = select_active_version_ex(

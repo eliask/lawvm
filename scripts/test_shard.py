@@ -1690,6 +1690,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # PY-402 runtime qualification: bounded semantic import+pytest packet under
         # ``python -O`` (production asserts stripped; load-bearing asserts fail loud).
         "test_python_optimize_semantic_smoke.py",
+        "test_lawvm_python_contract_1.py",
         "test_strict_profile_registry.py",
     ),
     "core_ir_contracts": (
@@ -2782,6 +2783,9 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/us_federal/", ("us_federal",)),
     ("src/lawvm/api/", ("api",)),
     ("src/lawvm/core/", ("all",)),
+    # LAWVM-PY-CONTRACT-1 tooling package: static extraction only; gate on
+    # discipline shard (not the generic tools_cli_debug catch-all).
+    ("src/lawvm/tools/python_contract/", ("core_discipline_gates",)),
     ("src/lawvm/jurisdiction_starter/", ("starter",)),
     ("src/lawvm/substrate/", ("substrate",)),
     ("tests/fixtures/poland/", ("poland",)),
@@ -2897,6 +2901,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_semantic_effect_audit_harness.py": ("core_discipline_gates",),
     "scripts/python_optimize_semantic_smoke.py": ("core_discipline_gates",),
     "tests/test_python_optimize_semantic_smoke.py": ("core_discipline_gates",),
+    "tests/test_lawvm_python_contract_1.py": ("core_discipline_gates",),
+    "scripts/lawvm_python_contract_report.py": ("core_discipline_gates",),
     # Ladder step 3 core discipline ratchets — explicit affected-path ownership so
     # edits to the gate or its baseline cannot map to misc.
     "tests/test_core_reflection_ratchet.py": ("core_discipline_gates",),
