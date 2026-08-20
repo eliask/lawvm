@@ -131,7 +131,7 @@ def fi_ledger_inputs(sids: list[str], mode: Mode) -> Iterator[StatuteLedgerInput
     (``_blame_map_for_classify_result`` / ``_lookup_blame_op_for_classify_result``),
     including replay ``lo_ops`` lineage witnesses and migration-event predecessor lookup.
     """
-    from lawvm.tools.oracle_check import (
+    from lawvm.finland.oracle_classify_impl import (
         _classify_statute_sync,
         _lookup_blame_op_for_classify_result,
     )

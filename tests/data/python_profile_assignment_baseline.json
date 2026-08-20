@@ -1,39 +1,41 @@
 {
   "_doc": "Shrink-only banked residuals for LawVM Python profile assignment. Hard-zero kinds (unknown_profile, parse_failure, unresolved_semantic_cone_import) are never banked. Regenerate with `uv run python scripts/inventory_python_profile_assignment.py --update-baseline` after paying down edges. Does not authorize replay or prove deep ownership / ambient purity.",
   "production_imports_tooling": [
-    "lawvm.finland.fi_fi_attribution -> lawvm.tools.structural_review",
-    "lawvm.finland.he_disposition_adapter -> lawvm.tools.fi_he_ir_compare",
-    "lawvm.finland.interlink_targets -> lawvm.tools.export_fi_interlinks",
-    "lawvm.finland.interlink_targets -> lawvm.tools.transition_graph_interlinks",
-    "lawvm.finland.interlink_targets -> lawvm.tools.transition_graph_overlays",
-    "lawvm.finland.normalize_fallback_heuristic_census -> lawvm.tools.replay_all",
-    "lawvm.finland.spec_ledger_adapter -> lawvm.tools.oracle_check",
-    "lawvm.finland.statute_disposition_adapter -> lawvm.tools.fi_he_ir_compare"
+    "lawvm.finland.oracle_classify_impl -> lawvm.tools.audit"
   ],
   "schema_id": "lawvm.python_profile_assignment",
   "schema_version": 1,
   "semantic_imports_boundary": [
     "lawvm.core.op_equivalence -> lawvm.ingest.page_elements",
+    "lawvm.estonia.pair_planning -> lawvm.estonia.fetch",
+    "lawvm.estonia.replay -> lawvm.estonia.fetch",
+    "lawvm.estonia.snapshot_identity -> lawvm.estonia.fetch",
+    "lawvm.estonia.spec_ledger_adapter -> lawvm.estonia.fetch",
     "lawvm.finland.he_johtolause_tagger -> lawvm.ingest.llm_backends.prompt_fingerprint",
     "lawvm.finland.he_payload_adjudicator -> lawvm.ingest.llm_backends.prompt_fingerprint",
+    "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.page_elements",
+    "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.source_semantic_split",
+    "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.text_layer_repair",
+    "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.visual",
     "lawvm.finland.source_document -> lawvm.ingest.adjudicated_ingest",
     "lawvm.finland.source_document.he_draft -> lawvm.ingest.visual",
     "lawvm.finland.source_document.pdf_profiles -> lawvm.ingest.lowering"
   ],
   "site_notes": {
     "lawvm.core.op_equivalence -> lawvm.ingest.page_elements": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
-    "lawvm.finland.fi_fi_attribution -> lawvm.tools.structural_review": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.finland.he_disposition_adapter -> lawvm.tools.fi_he_ir_compare": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
+    "lawvm.estonia.pair_planning -> lawvm.estonia.fetch": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
+    "lawvm.estonia.replay -> lawvm.estonia.fetch": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
+    "lawvm.estonia.snapshot_identity -> lawvm.estonia.fetch": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
+    "lawvm.estonia.spec_ledger_adapter -> lawvm.estonia.fetch": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.finland.he_johtolause_tagger -> lawvm.ingest.llm_backends.prompt_fingerprint": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.finland.he_payload_adjudicator -> lawvm.ingest.llm_backends.prompt_fingerprint": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
-    "lawvm.finland.interlink_targets -> lawvm.tools.export_fi_interlinks": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.finland.interlink_targets -> lawvm.tools.transition_graph_interlinks": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.finland.interlink_targets -> lawvm.tools.transition_graph_overlays": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.finland.normalize_fallback_heuristic_census -> lawvm.tools.replay_all": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
+    "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.page_elements": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
+    "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.source_semantic_split": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
+    "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.text_layer_repair": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
+    "lawvm.finland.he_proposed_effect_reading -> lawvm.ingest.visual": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
+    "lawvm.finland.oracle_classify_impl -> lawvm.tools.audit": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.finland.source_document -> lawvm.ingest.adjudicated_ingest": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.finland.source_document.he_draft -> lawvm.ingest.visual": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
-    "lawvm.finland.source_document.pdf_profiles -> lawvm.ingest.lowering": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
-    "lawvm.finland.spec_ledger_adapter -> lawvm.tools.oracle_check": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.finland.statute_disposition_adapter -> lawvm.tools.fi_he_ir_compare": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests."
+    "lawvm.finland.source_document.pdf_profiles -> lawvm.ingest.lowering": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module."
   }
 }

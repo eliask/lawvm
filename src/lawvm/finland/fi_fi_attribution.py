@@ -81,7 +81,7 @@ from lawvm.semantic.model import (
     SemanticStructureNode,
     is_semantic_facet_kind,
 )
-from lawvm.tools.structural_review import StructuralSectionComparison
+from lawvm.finland.structural_section_comparison import StructuralSectionComparison
 
 FI_FI_ATTRIBUTION_RULE_ID = "fi.fi.difference_attribution.v1"
 FI_FI_EXPORT_VERSION = "fi-fi-ledger-v1"
@@ -5011,7 +5011,7 @@ def _build_fi_fi_statute_result(
 ) -> _FiFiStatuteWorkResult:
     """Build one statute's typed result without dropping any failure lane."""
 
-    from lawvm.tools.structural_review import (
+    from lawvm.finland.structural_section_comparison import (
         _selector_from_mode,
         compute_statute_section_comparisons,
     )

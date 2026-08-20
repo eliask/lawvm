@@ -279,7 +279,7 @@ def run_from_farchive(
     """
     from farchive import Farchive
 
-    from lawvm.tools.fi_he_ir_compare import _pdfium_text_layer
+    from lawvm.finland.he_proposed_effect_reading import _pdfium_text_layer
 
     fa = Farchive(farchive_path)
     try:

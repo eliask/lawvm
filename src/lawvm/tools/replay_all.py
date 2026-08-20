@@ -52,10 +52,9 @@ def _enumerate_statute_ids() -> list[str]:
     the measured scope is the full ~59,574-statute farchive including
     zero-amendment statutes.
     """
-    from lawvm.finland.corpus import get_corpus_store
+    from lawvm.finland.corpus import enumerate_statute_ids
 
-    store = get_corpus_store(readonly=True)
-    return list(store.list_statute_ids())
+    return enumerate_statute_ids()
 
 
 def _replay_one(statute_id: str, mode: str) -> tuple[str, bool, str]:

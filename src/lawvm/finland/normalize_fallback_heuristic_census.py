@@ -124,9 +124,9 @@ def _scan_one(sid: str) -> tuple[str, dict[str, int]] | None:
 
 
 def _enumerate_statute_ids() -> list[str]:
-    from lawvm.tools.replay_all import _enumerate_statute_ids as _enum
+    from lawvm.finland.corpus import enumerate_statute_ids
 
-    return _enum()
+    return enumerate_statute_ids()
 
 
 def census_heuristic_load_bearing(

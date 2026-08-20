@@ -41,7 +41,7 @@ from lawvm.finland.he_operation_claim_overlay import (
     canonical_overlay_json,
     operation_overlays,
 )
-from lawvm.tools.fi_he_ir_compare import (
+from lawvm.finland.he_proposed_effect_reading import (
     PARSER_ID,
     _pdf_proposed_bodies,
     _section_label_of,

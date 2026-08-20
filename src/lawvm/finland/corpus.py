@@ -1533,3 +1533,9 @@ def get_ground_truth_tree(
     root = body if body is not None else tree
     _strip_editorial_note_containers(root)
     return body if body is not None else tree
+
+
+def enumerate_statute_ids(*, readonly: bool = True) -> list[str]:
+    """Enumerate every statute id in the Finlex corpus archive."""
+    store = get_corpus_store(readonly=readonly)
+    return list(store.list_statute_ids())

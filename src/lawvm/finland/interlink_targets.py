@@ -18,7 +18,11 @@ from lawvm.finland.section_text_extractor import (
     extract_sections_text,
 )
 from lawvm.finland.statute_id import engine_statute_id
-from lawvm.tools.transition_graph_interlinks import (
+from lawvm.finland.interlink_projection import (
+    project_fi_interlinks_for_statute as _project_interlinks_for_statute,
+    project_fi_surface_overlays_for_statute as _project_overlays_for_statute,
+)
+from lawvm.substrate.transition_graph_interlinks import (
     InterlinkProjector,
     InterlinkTargetPreviewContext,
     LawvmInterlinkExportProvider,
@@ -27,7 +31,7 @@ from lawvm.tools.transition_graph_interlinks import (
     LawvmInterlinkTargetRow,
     default_interlink_target_row,
 )
-from lawvm.tools.transition_graph_overlays import (
+from lawvm.substrate.transition_graph_overlays import (
     LawvmSurfaceOverlayExportProvider,
     SurfaceOverlayProjector,
 )
@@ -126,8 +130,6 @@ def project_fi_interlinks_partition(
     account over rows + residuals, so the projection plane no longer silently
     drops its accounting.
     """
-    from lawvm.tools.export_fi_interlinks import _project_interlinks_for_statute
-
     projection = _project_interlinks_for_statute(statute_id, corpus)
     interlink_rows = tuple(
         LawvmInterlinkRow.from_mapping(row) for row in projection.rows
@@ -185,8 +187,6 @@ def project_fi_surface_overlays_for_transition_graph(
     transition-graph exporter then places these whole-body rows onto its per-date
     rendered segments.
     """
-    from lawvm.tools.export_fi_interlinks import _project_overlays_for_statute
-
     projection = _project_overlays_for_statute(statute_id, corpus)
     return list(projection.rows)
 
