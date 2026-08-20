@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from collections.abc import Mapping
 
 from lawvm.contracts import WireValue
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_mapping_rows, require_string_tuple
 from lawvm.core.temporal_resolution import (
     TEMPORAL_FUTURE_EFFECTIVE_DATE,
@@ -44,44 +44,60 @@ class ProofGateSummary:
     closed: bool
     open_gate_signal_count: int
     ownership_failed_gate_count: int
-    ownership_failed_gate_counts: Mapping[str, int] = field(default_factory=dict)
-    unowned_counts: Mapping[str, int] = field(default_factory=dict)
+    ownership_failed_gate_counts: Mapping[str, int] = field(default_factory=FrozenDict)
+    unowned_counts: Mapping[str, int] = field(default_factory=FrozenDict)
     frontier_work_item_count: int = 0
     manual_claim_frontier_count: int = 0
     coverage_frontier_count: int = 0
     other_frontier_count: int = 0
-    frontier_owner_phase_counts: Mapping[str, int] = field(default_factory=dict)
-    frontier_status_counts: Mapping[str, int] = field(default_factory=dict)
-    required_claim_kind_counts: Mapping[str, int] = field(default_factory=dict)
-    manual_frontier_required_claim_kind_counts: Mapping[str, int] = field(default_factory=dict)
-    manual_frontier_status_counts: Mapping[str, int] = field(default_factory=dict)
-    coverage_frontier_required_claim_kind_counts: Mapping[str, int] = field(default_factory=dict)
-    coverage_frontier_status_counts: Mapping[str, int] = field(default_factory=dict)
-    other_frontier_required_claim_kind_counts: Mapping[str, int] = field(default_factory=dict)
-    other_frontier_status_counts: Mapping[str, int] = field(default_factory=dict)
-    frontier_claim_closure_status_counts: Mapping[str, int] = field(default_factory=dict)
+    frontier_owner_phase_counts: Mapping[str, int] = field(default_factory=FrozenDict)
+    frontier_status_counts: Mapping[str, int] = field(default_factory=FrozenDict)
+    required_claim_kind_counts: Mapping[str, int] = field(default_factory=FrozenDict)
+    manual_frontier_required_claim_kind_counts: Mapping[str, int] = field(
+        default_factory=FrozenDict
+    )
+    manual_frontier_status_counts: Mapping[str, int] = field(default_factory=FrozenDict)
+    coverage_frontier_required_claim_kind_counts: Mapping[str, int] = field(
+        default_factory=FrozenDict
+    )
+    coverage_frontier_status_counts: Mapping[str, int] = field(default_factory=FrozenDict)
+    other_frontier_required_claim_kind_counts: Mapping[str, int] = field(
+        default_factory=FrozenDict
+    )
+    other_frontier_status_counts: Mapping[str, int] = field(default_factory=FrozenDict)
+    frontier_claim_closure_status_counts: Mapping[str, int] = field(default_factory=FrozenDict)
     frontier_claim_closure_phase_gate_required_count: int = 0
     frontier_claim_closure_phase_gate_authorized_count: int = 0
     frontier_claim_closure_effect_execution_authorization_count: int = 0
     incomplete_candidate_set_count: int = 0
-    candidate_set_completeness_counts: Mapping[str, int] = field(default_factory=dict)
-    source_completeness_counts: Mapping[str, int] = field(default_factory=dict)
+    candidate_set_completeness_counts: Mapping[str, int] = field(default_factory=FrozenDict)
+    source_completeness_counts: Mapping[str, int] = field(default_factory=FrozenDict)
     source_completeness_missing_count: int = 0
-    source_unit_coverage_status_counts: Mapping[str, int] = field(default_factory=dict)
+    source_unit_coverage_status_counts: Mapping[str, int] = field(default_factory=FrozenDict)
     source_unit_unresolved_count: int = 0
-    potential_operation_classification_counts: Mapping[str, int] = field(default_factory=dict)
+    potential_operation_classification_counts: Mapping[str, int] = field(
+        default_factory=FrozenDict
+    )
     potential_operation_unresolved_count: int = 0
-    regex_recognition_coverage_status_counts: Mapping[str, int] = field(default_factory=dict)
+    regex_recognition_coverage_status_counts: Mapping[str, int] = field(
+        default_factory=FrozenDict
+    )
     regex_recognition_unclassified_gap_count: int = 0
-    temporal_resolution_status_counts: Mapping[str, int] = field(default_factory=dict)
+    temporal_resolution_status_counts: Mapping[str, int] = field(default_factory=FrozenDict)
     temporal_resolution_unresolved_count: int = 0
-    source_pathology_authorization_status_counts: Mapping[str, int] = field(default_factory=dict)
+    source_pathology_authorization_status_counts: Mapping[str, int] = field(
+        default_factory=FrozenDict
+    )
     source_pathology_authorization_blocked_count: int = 0
-    failed_operation_authorization_status_counts: Mapping[str, int] = field(default_factory=dict)
+    failed_operation_authorization_status_counts: Mapping[str, int] = field(
+        default_factory=FrozenDict
+    )
     failed_operation_authorization_blocked_count: int = 0
-    candidate_set_authorization_status_counts: Mapping[str, int] = field(default_factory=dict)
+    candidate_set_authorization_status_counts: Mapping[str, int] = field(
+        default_factory=FrozenDict
+    )
     candidate_set_authorization_blocked_count: int = 0
-    recovery_authorization_status_counts: Mapping[str, int] = field(default_factory=dict)
+    recovery_authorization_status_counts: Mapping[str, int] = field(default_factory=FrozenDict)
     recovery_authorization_blocked_count: int = 0
     safe_default: str = "treat_open_proof_gates_as_non_executable_frontier_accounting"
     does_not_claim: tuple[str, ...] = (

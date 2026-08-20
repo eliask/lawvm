@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, LegalBranch, branch_graph_edges_from_operations
 from lawvm.core.frozen_values import (
-    FrozenDiagnosticValue,
+    FrozenDict,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.projection_rows import require_string_key_mapping
@@ -37,7 +37,7 @@ class BranchImpactRow:
     current_text: str = ""
     branch_text: str = ""
     projection_status: str = "projected"
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: FrozenDict = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -99,7 +99,7 @@ class BranchImpactProjection:
     rows: tuple[BranchImpactRow, ...] = ()
     projection_status: str = "ok"
     message: str = ""
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: FrozenDict = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.branch, LegalBranch):

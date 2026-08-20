@@ -537,6 +537,70 @@ def test_ownership_closure_coverage_freezes_nested_detail_at_construction() -> N
         detail["nested"]["labels"] = ("3",)
 
 
+def _minimal_ownership_closure_certificate(**overrides: Any) -> OwnershipClosureCoverage:
+    base = dict(
+        certificate_id="closure-fi-lp1",
+        corpus_slice_id="fi-demo-slice",
+        source_bundle_hash="sha256:source",
+        profile_id="strict",
+        interpretation_policy_id="fi-policy",
+        graph_snapshot_hash="sha256:graph",
+        phase_report_ids={"potential_operation_coverage": "report-potentials"},
+        closed=False,
+    )
+    base.update(overrides)
+    return OwnershipClosureCoverage(**base)
+
+
+def test_ownership_closure_coverage_count_maps_default_to_frozen_dict() -> None:
+    certificate = _minimal_ownership_closure_certificate()
+    assert type(certificate.unowned_counts) is FrozenDict
+    assert type(certificate.owned_counts) is FrozenDict
+    assert type(certificate.detail) is FrozenDict
+    assert certificate.unowned_counts == FrozenDict()
+    assert certificate.owned_counts == FrozenDict()
+    assert certificate.detail == FrozenDict()
+
+
+def test_ownership_closure_coverage_does_not_alias_caller_count_maps() -> None:
+    unowned = {"potential_ops_without_status": 1}
+    owned = {"failed_ops_visible": 2}
+    certificate = _minimal_ownership_closure_certificate(
+        unowned_counts=cast(Any, unowned),
+        owned_counts=cast(Any, owned),
+    )
+    assert certificate.unowned_counts is not unowned
+    assert certificate.owned_counts is not owned
+
+
+def test_ownership_closure_coverage_survives_caller_count_map_mutation_after_construct() -> None:
+    unowned: dict[str, int] = {"potential_ops_without_status": 1}
+    owned: dict[str, int] = {"failed_ops_visible": 2}
+    certificate = _minimal_ownership_closure_certificate(
+        unowned_counts=cast(Any, unowned),
+        owned_counts=cast(Any, owned),
+    )
+    expected_unowned = certificate.unowned_counts
+    expected_owned = certificate.owned_counts
+    unowned["potential_ops_without_status"] = 99
+    unowned["injected"] = 1
+    owned["failed_ops_visible"] = 99
+    assert certificate.unowned_counts == expected_unowned
+    assert certificate.owned_counts == expected_owned
+    assert certificate.unowned_counts["potential_ops_without_status"] == 1
+    assert certificate.owned_counts["failed_ops_visible"] == 2
+
+
+def test_ownership_closure_coverage_survives_caller_detail_mutation_after_construct() -> None:
+    caller_owned: dict[str, object] = {"closure_dimensions": ("source",)}
+    certificate = _minimal_ownership_closure_certificate(detail=cast(Any, caller_owned))
+    expected = certificate.detail
+    caller_owned["closure_dimensions"] = ("mutated",)
+    caller_owned["injected"] = "value"
+    assert certificate.detail == expected
+    assert certificate.detail["closure_dimensions"] == ("source",)
+
+
 def test_ownership_closure_report_summarizes_open_slices_without_replay_claims() -> None:
     certificate = OwnershipClosureCoverage(
         certificate_id="closure-fi-open",

@@ -42,6 +42,57 @@ def _operation(
     )
 
 
+def test_branch_impact_row_detail_default_is_frozen_dict() -> None:
+    row = BranchImpactRow(
+        row_id="row-default-detail",
+        branch_id="proposal:example:2026-1",
+        edge_kind="would_amend",
+        target_statute_id="base/1",
+    )
+    assert type(row.detail) is FrozenDict
+    assert row.detail == FrozenDict()
+
+
+def test_branch_impact_row_detail_does_not_alias_caller_dict() -> None:
+    caller_owned: dict[str, object] = {"witnesses": ["source"]}
+    row = BranchImpactRow(
+        row_id="row-alias",
+        branch_id="proposal:example:2026-1",
+        edge_kind="would_amend",
+        target_statute_id="base/1",
+        detail=cast(Any, caller_owned),
+    )
+    assert row.detail is not caller_owned
+
+
+def test_branch_impact_row_survives_caller_dict_mutation_after_construct() -> None:
+    caller_owned: dict[str, object] = {"witnesses": ["source"]}
+    row = BranchImpactRow(
+        row_id="row-mutation",
+        branch_id="proposal:example:2026-1",
+        edge_kind="would_amend",
+        target_statute_id="base/1",
+        detail=cast(Any, caller_owned),
+    )
+    expected = row.detail
+    caller_owned["extra"] = "injected"
+    caller_owned["witnesses"] = ["mutated"]
+    assert row.detail == expected
+    assert row.detail["witnesses"] == ("source",)
+
+
+def test_branch_impact_row_detail_nested_mutation_is_blocked() -> None:
+    row = BranchImpactRow(
+        row_id="row-immutable",
+        branch_id="proposal:example:2026-1",
+        edge_kind="would_amend",
+        target_statute_id="base/1",
+        detail=cast(Any, {"witnesses": ["source"]}),
+    )
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, row.detail)["witnesses"] = ("mutated",)
+
+
 def test_branch_impact_projection_from_edges_filters_and_orders_branch_rows() -> None:
     branch = LegalBranch(
         branch_id="proposal:example:2026-1",

@@ -3,6 +3,7 @@ from typing import Any, Callable, cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.proof_gate_summary import (
     PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID,
     ProofGateSummary,
@@ -17,6 +18,26 @@ def _summary() -> ProofGateSummary:
         open_gate_signal_count=0,
         ownership_failed_gate_count=0,
     )
+
+
+def test_proof_gate_summary_count_maps_survive_caller_dict_mutation() -> None:
+    """Count-map fields must not alias caller-owned mutable dicts (LP-1 falsifier)."""
+    caller_owned = {"unproved_mutation_boundary_proofs": 2}
+    summary = ProofGateSummary(
+        schema="lawvm.test.proof_gate_summary.v1",
+        scope="unit-test",
+        closed=False,
+        open_gate_signal_count=2,
+        ownership_failed_gate_count=0,
+        unowned_counts=caller_owned,
+    )
+    expected = dict(summary.unowned_counts)
+    caller_owned["unproved_mutation_boundary_proofs"] = 99
+    caller_owned["new_gate"] = 1
+    assert dict(summary.unowned_counts) == expected
+    assert isinstance(summary.unowned_counts, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        summary.unowned_counts["blocked"] = 1
 
 
 def test_proof_gate_summary_uses_non_positional_semantic_waist() -> None:

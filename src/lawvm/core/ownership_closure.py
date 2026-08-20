@@ -7,7 +7,7 @@ from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import (
-    FrozenDiagnosticValue,
+    FrozenDict,
     freeze_mapping,
     require_frozen_diagnostic_mapping,
 )
@@ -38,9 +38,9 @@ class OwnershipClosureCoverage:
     phase_report_ids: Mapping[str, str]
     closed: bool
     failed_gates: tuple[str, ...] = ()
-    unowned_counts: Mapping[str, int] = field(default_factory=dict)
-    owned_counts: Mapping[str, int] = field(default_factory=dict)
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    unowned_counts: FrozenDict = field(default_factory=FrozenDict)
+    owned_counts: FrozenDict = field(default_factory=FrozenDict)
+    detail: FrozenDict = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (
