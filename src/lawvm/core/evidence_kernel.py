@@ -82,7 +82,7 @@ EVIDENCE_KERNEL_EDGE_PAYLOAD_RULE_ID = (
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorizationResult:
     """Outcome of one authorization call.
 
@@ -188,7 +188,7 @@ def authorize(
 # ---------------------------------------------------------------------------
 
 
-@dataclass
+@dataclass(match_args=False)
 class _EvalContext:
     subject: ArtifactRef
     graph: ProvenanceGraph
@@ -629,7 +629,7 @@ def _compute_bundle_hash(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BuildTaintFinding:
     """One tainted build ID and the retracted assertion that taints it."""
 

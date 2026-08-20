@@ -109,7 +109,7 @@ def mutation_event_outcome_family(outcome: str) -> str:
     return "unknown"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MutationAccountingResult:
     code: str
     op_id: str
@@ -165,7 +165,7 @@ class MutationAccountingResult:
         return base
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MutationInvariantReport:
     op_id: str
     helper: str

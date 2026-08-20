@@ -20,7 +20,7 @@ from lawvm.semantic.model import SemanticDiffEvent, SemanticPath
 SEMANTIC_EVENT_ACCOUNT_RULE_ID = "core.semantic_event_account.ctsf.v1"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SemanticEventAccount:
     """Typed text-account witness for one semantic comparison event.
 

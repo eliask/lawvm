@@ -66,7 +66,7 @@ class ClaimSurfaceError(ValueError):
     """A claim-surface object violates a v0 schema invariant."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimSpec:
     """``lawvm.claim_spec.v0`` — one declared PUBLIC claim, root-committed.
 
@@ -146,7 +146,7 @@ class ClaimSpec:
         return leaf_hash(_DOMAIN_CLAIM_SPEC, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimSurfaceManifest:
     """``lawvm.claim_surface_manifest.v0`` — the declared SET of public claims.
 

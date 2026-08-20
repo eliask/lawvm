@@ -79,7 +79,7 @@ class PotentialOperationWire(TypedDict):
     detail: dict[str, JsonValue]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PotentialOperation:
     """Passive row for an operation cue/candidate in a declared coverage scope."""
 

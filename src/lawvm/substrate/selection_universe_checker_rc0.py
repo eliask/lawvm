@@ -63,7 +63,7 @@ class SelectionCandidateUniverseCheckCodeRC0(StrEnum):
     OWNERSHIP_MISMATCH = "SELECTION_RC0.OWNERSHIP_MISMATCH"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCandidateUniverseCheckIssueRC0:
     """One self-evidencing independent-checker issue."""
 
@@ -85,7 +85,7 @@ class SelectionCandidateUniverseCheckIssueRC0:
                 raise TypeError(f"selection RC0 checker issue {name} must be a string or None")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionAddressOwnershipRC0:
     """Typed address ownership derived by a separate checker-local adapter.
 
@@ -106,7 +106,7 @@ class SelectionAddressOwnershipRC0:
             raise ValueError("ownership address_id must be a non-empty string")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCandidateUniverseCheckInputRC0:
     """Typed input to the independent checker.
 
@@ -180,7 +180,7 @@ class SelectionCandidateUniverseCheckInputRC0:
         return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCandidateUniverseCheckResultRC0:
     """Independent RC0 result with no authority-bearing field.
 
@@ -879,7 +879,7 @@ class FiniteSelectionCheckCodeRC0(StrEnum):
     INPUT_MALFORMED = "FINITE_SELECTION.INPUT_MALFORMED"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionCheckIssueRC0:
     code: FiniteSelectionCheckCodeRC0
     subject: str
@@ -899,7 +899,7 @@ class FiniteSelectionCheckIssueRC0:
                 raise TypeError(f"finite selection issue {name} must be str or None")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionTrustAnchorRC0:
     """Expected roots supplied outside the finite index under check."""
 
@@ -963,7 +963,7 @@ class FiniteSelectionTrustAnchorRC0:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionCheckInputRC0:
     """Typed finite dossier, claim, expected universe, and trust anchor.
 
@@ -993,7 +993,7 @@ class FiniteSelectionCheckInputRC0:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionCheckResultRC0:
     status: FiniteSelectionVerificationStatusRC0
     issues: tuple[FiniteSelectionCheckIssueRC0, ...]

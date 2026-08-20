@@ -148,7 +148,7 @@ def _require_choice(value, allowed: frozenset[str], name: str) -> str:
     return typed_value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BranchContext:
     """Authority/status selector for a legal graph or materialization query."""
 
@@ -182,7 +182,7 @@ class BranchContext:
 DEFAULT_ENACTED_CONTEXT = BranchContext()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalBranch:
     """Named non-default branch in the legal-state graph."""
 
@@ -239,7 +239,7 @@ class LegalBranch:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BranchGraphEdge:
     """Graph/export edge for branch-local or proposal-state claims."""
 
@@ -293,7 +293,7 @@ class BranchGraphEdge:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BranchLifecycleEvent:
     """Lifecycle fact for a branch/proposal, not an enacted-state mutation."""
 

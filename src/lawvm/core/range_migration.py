@@ -17,7 +17,7 @@ RANGE_MIGRATION_RULE_ID = "core.range_migration.atomic_sibling_relabel.v1"
 RangeMigrationStatus = Literal["applied", "blocked"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RangeMigrationStep:
     """One exact source-address to destination-address relabel."""
 
@@ -60,7 +60,7 @@ class RangeMigrationStep:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RangeMigrationSpec:
     """An atomic set of exact same-parent relabel steps.
 
@@ -114,7 +114,7 @@ class RangeMigrationSpec:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RangeMigrationApplyResult:
     """Typed result of the core copy-on-write range operation."""
 

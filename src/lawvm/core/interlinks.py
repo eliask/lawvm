@@ -46,7 +46,7 @@ class InterlinkConfidence(Enum):
     LEGACY_UNKNOWN = "legacy_unknown"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalWorkRef:
     """Jurisdiction-neutral reference to a legal or legal-adjacent work."""
 
@@ -64,7 +64,7 @@ class LegalWorkRef:
             raise ValueError("LegalWorkRef.local_id must be non-empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalLocatorRef:
     """A work-local structural locator plus its unresolved source form."""
 
@@ -78,7 +78,7 @@ class LegalLocatorRef:
         return self.raw_locator
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class InterlinkSourceSpan:
     source_artifact_id: str
     byte_offset: int | None = None
@@ -93,7 +93,7 @@ class InterlinkSourceSpan:
             raise ValueError("InterlinkSourceSpan.byte_len must be >= 0")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RenderedTextSpan:
     """PIT/viewer placement of an already-resolved surface mention."""
 
@@ -120,7 +120,7 @@ class RenderedTextSpan:
             raise ValueError("RenderedTextSpan.surface_text must be non-empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class InterlinkTarget:
     work: LegalWorkRef | None
     locator: LegalLocatorRef | None = None
@@ -131,7 +131,7 @@ class InterlinkTarget:
         object.__setattr__(self, "candidate_work_ids", tuple(self.candidate_work_ids))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalInterlink:
     interlink_id: str
     source_work: LegalWorkRef

@@ -73,7 +73,7 @@ class SourceAccountCheckCode(StrEnum):
     SOURCE_HISTORY_BLOCKER = "source_account_checker_source_history_blocker"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccountExpectedEvent:
     """One independently supplied event-sequence expectation."""
 
@@ -94,7 +94,7 @@ class SourceAccountExpectedEvent:
         return {"sequence": self.sequence, "event_id": self.event_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccountExpectedUniverse:
     """The exact primitive population expected by an external checker.
 
@@ -158,13 +158,13 @@ class SourceAccountExpectedUniverse:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccountCheckInput:
     account: SourceAccount
     expected: SourceAccountExpectedUniverse
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccountCheckIssue:
     code: SourceAccountCheckCode
     subject: str
@@ -212,7 +212,7 @@ class SourceAccountCheckIssue:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccountCheckResult:
     status: SourceAccountCheckStatus
     issues: tuple[SourceAccountCheckIssue, ...]

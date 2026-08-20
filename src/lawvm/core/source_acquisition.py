@@ -44,7 +44,7 @@ SOURCE_ACQUISITION_STRING_RULE_ID = "source_acquisition.string_field"
 SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID = "source_acquisition.string_sequence"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAcquisitionAssertion:
     """Claim that one source artifact belongs to a specific acquisition lane."""
 
@@ -96,7 +96,7 @@ class SourceAcquisitionAssertion:
         return payload
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAcquisitionAttestation:
     """Evidence supporting or rejecting a source-acquisition assertion."""
 
@@ -145,7 +145,7 @@ class SourceAcquisitionAttestation:
         return payload
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceBundleAdmission:
     """Result of applying a source-bundle policy to one acquisition assertion."""
 
@@ -236,7 +236,7 @@ class SourceBundleAdmission:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceBundlePolicy:
     """Policy for admitting source lanes into a source/evidence bundle."""
 

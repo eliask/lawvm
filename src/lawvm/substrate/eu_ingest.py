@@ -157,7 +157,7 @@ def _formex_text(el: ET.Element[str]) -> str:
     return " ".join("".join(el.itertext()).split())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EuStructNode:
     """One addressable node parsed from a consolidated Formex.
 
@@ -390,7 +390,7 @@ def _node_version_body(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IngestedEuWork:
     """The addressable index of one ingested EU work (the resolution registry).
 
@@ -437,7 +437,7 @@ class IngestedEuWork:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TargetResolution:
     """The outcome of resolving ONE opaque FI→EU target string against a work."""
 
@@ -532,7 +532,7 @@ def resolve_fi_eu_target(target: str, work: IngestedEuWork | None) -> TargetReso
     return TargetResolution(target, None, celex, article, kohta, alakohta, None, "node_absent")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EdgeResolution:
     """The outcome of upgrading ONE FI relation edge against an ingested work."""
 
@@ -622,7 +622,7 @@ def _target_set_semantics(edge: dict[str, JsonValue]) -> TargetSetSemantics:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass
+@dataclass(match_args=False)
 class EuIngestResult:
     """Summary of one emitted EU regulation snapshot pack (the CLI prints this)."""
 
@@ -639,7 +639,7 @@ class EuIngestResult:
     n_residuals: int
 
 
-@dataclass
+@dataclass(match_args=False)
 class FiResolveResult:
     """Summary of FI→EU edge resolution over one FI work's relation edges."""
 

@@ -30,7 +30,7 @@ class SurfaceLintError(Exception):
     """A lint pass produced an invalid SurfaceLint. Typed; never silent."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SurfaceLint:
     """A derived surface-static-analysis observation over the graph (§D6).
 
@@ -68,7 +68,7 @@ class SurfaceLintPass(Protocol):
     def run(self, graph: LegalSurfaceGraph) -> tuple[SurfaceLint, ...]: ...
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SurfaceLintPassRegistry:
     """Named, ordered carrier for a surface-lint pass set.
 
@@ -131,7 +131,7 @@ def _validate_lint(lint: SurfaceLint, *, origin: str) -> None:
     # run_lint_passes (the only place with both the lint and the graph).
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LintRunReport:
     """Result of running lint passes over a graph."""
 

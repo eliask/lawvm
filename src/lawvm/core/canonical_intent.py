@@ -123,7 +123,7 @@ class _TextPatchLike(Protocol):
 # Axis 3 — ExecutionContract
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExecutionContract:
     """Full execution contract for a legal operation.
 
@@ -170,7 +170,7 @@ class IntentKind(StrEnum):
 # Axis 2 — Target families
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, match_args=False)
 class NodeTarget:
     """Address a whole structural node (section, subsection, item, row, annex, …).
 
@@ -187,7 +187,7 @@ class NodeTarget:
         object.__setattr__(self, "address", address)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FacetTarget:
     """Address a named facet of a node rather than the node body as a whole.
 
@@ -213,7 +213,7 @@ class FacetTarget:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextTarget:
     """Address a word- or phrase-level span within a provision.
 
@@ -244,7 +244,7 @@ def _require_payload(payload, cls_name: str) -> None:
 # Axis 1 — Action family dataclasses
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Replace:
     """Replace the content of an existing node or facet with new payload.
 
@@ -273,7 +273,7 @@ class Replace:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Insert:
     """Insert a new node at the target address.
 
@@ -319,7 +319,7 @@ class Insert:
                 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Repeal:
     """Repeal (remove or tombstone) the node at the target address.
 
@@ -342,7 +342,7 @@ class Repeal:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextPatch:
     """Apply a word-level patch to a text span (primarily UK).
 
@@ -370,7 +370,7 @@ class TextPatch:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Relabel:
     """Change a node's legal address while preserving its structural kind.
 
@@ -403,7 +403,7 @@ class Relabel:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Move:
     """Move a node from its current address to a new parent.
 

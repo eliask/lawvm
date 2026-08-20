@@ -71,7 +71,7 @@ class OperationGroupMemberStatus(StrEnum):
     EXCEPTION = "exception"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationGroupMember:
     """One candidate operation plus its source-proven group ordinal."""
 
@@ -93,7 +93,7 @@ class OperationGroupMember:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationGroup:
     """Candidate group whose admission is checked before any member is applied.
 
@@ -120,7 +120,7 @@ class OperationGroup:
             raise TypeError("OperationGroup.members must contain OperationGroupMember")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationGroupIssue:
     """One preserved admission or application residual."""
 
@@ -143,7 +143,7 @@ class OperationGroupIssue:
             raise TypeError("OperationGroupIssue.blocking must be bool")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationGroupAdmission:
     """Result of exact group membership/order/source validation."""
 
@@ -188,7 +188,7 @@ class OperationGroupAdmission:
             raise ValueError("an accepted operation group cannot carry issues")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationGroupMemberReceipt(Generic[State]):
     """Total disposition row for one member, including private-fold evidence."""
 
@@ -230,7 +230,7 @@ class OperationGroupMemberReceipt(Generic[State]):
             raise ValueError("attempted member receipts require an AppliedOp result")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationGroupResult(Generic[State]):
     """All-or-none group result with complete member accounting."""
 

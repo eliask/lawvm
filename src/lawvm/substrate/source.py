@@ -235,7 +235,7 @@ def _enum_value(value: object) -> str:
 # ===========================================================================
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceRecord:
     """``lawvm.source_record.v1`` — stable LOGICAL source identity (§1.1).
 
@@ -280,7 +280,7 @@ class SourceRecord:
         return body
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Locator:
     """Where a byte stream was observed (§1.2 ``locator``).
 
@@ -301,7 +301,7 @@ class Locator:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class KeeperVersionHints:
     """Structured keeper version hints (§1.2 ``keeper_version_hints``).
 
@@ -324,7 +324,7 @@ class KeeperVersionHints:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceManifestation:
     """``lawvm.source_manifestation.v1`` — one observed byte stream (§1.2).
 
@@ -378,7 +378,7 @@ class SourceManifestation:
         return body
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceLocatorRef:
     """The source-span coordinate carried by a :class:`SourceUnit` (§1.3).
 
@@ -405,7 +405,7 @@ class SourceLocatorRef:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceUnit:
     """``lawvm.source_unit.v1`` — one extracted canonical unit (§1.3).
 
@@ -467,7 +467,7 @@ class SourceUnit:
         return body
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceBundleVersion:
     """``lawvm.source_bundle_version.v1`` — the admitted set a build/cert commits to (§1.4).
 
@@ -538,7 +538,7 @@ class SourceBundleVersion:
 # ===========================================================================
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OfficialCorrigendumEvent:
     """``lawvm.official_corrigendum_event.v1`` — an actual legal correction instrument (§4.1).
 
@@ -578,7 +578,7 @@ class OfficialCorrigendumEvent:
         return body
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class KeeperCorrectionEvent:
     """``lawvm.keeper_correction_event.v1`` — a keeper swapping bytes (§4.2).
 
@@ -618,7 +618,7 @@ class KeeperCorrectionEvent:
         return body
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExtractionCorrectionAssertion:
     """``lawvm.extraction_correction_assertion.v1`` — a re-extraction the build authored (§4.3).
 
@@ -662,7 +662,7 @@ class ExtractionCorrectionAssertion:
 # ===========================================================================
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceDeltaClassification:
     """``lawvm.source_delta_classification.v1`` — decides what recomputes (§5).
 
@@ -724,7 +724,7 @@ class SourceDeltaClassification:
 # ===========================================================================
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class InitialStateEvent:
     """``lawvm.initial_state_event.v1`` — typed genesis (OBJECT_MODEL §4.5; design §4).
 

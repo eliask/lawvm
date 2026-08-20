@@ -147,7 +147,7 @@ _DEFAULT_ALLOWED_ADJUDICATION_STATUSES: tuple[AdjudicationStatus, ...] = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectiveTimeScope:
     """The exact effective/recorded-time scope bound into claim and permit identity."""
 
@@ -168,7 +168,7 @@ class EffectiveTimeScope:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DependencyHead:
     """One dependency/retraction-ledger head committed by a dossier and permit."""
 
@@ -225,7 +225,7 @@ def _normalize_dependencies(
     return ordered
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PromotionResidual:
     """One immutable residual committed by the promotion dossier."""
 
@@ -270,7 +270,7 @@ class PromotionResidual:
         return {**self._identity_body(), "residual_id": self.residual_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PromotionResidualDisposition:
     """Current proof-linked disposition of one immutable residual fact.
 

@@ -110,7 +110,7 @@ class DerivedCompatibilityArtifactWire(TypedDict):
     detail: dict[str, WireValue]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FrontendCapability:
     """Declare the phase waists a frontend surface supports."""
 
@@ -257,7 +257,7 @@ class CapabilityRegistryError(ValueError):
     """A descriptive capability profile violates its closed schema."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CapabilitySurfaceAvailability:
     """Passive availability matrix for one capability profile.
 
@@ -306,7 +306,7 @@ class CapabilitySurfaceAvailability:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CapabilityProfile:
     """One immutable descriptive row keyed by jurisdiction and profile id.
 
@@ -482,7 +482,7 @@ class CapabilityProfile:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CapabilityProfileRegistry:
     """Immutable passive registry for descriptive capability rows."""
 
@@ -621,7 +621,7 @@ def _capability_date(value: JsonValue | None, field_name: str) -> str:
     return text
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SurfaceParseResult:
     """Report-facing surface-parse waist projection.
 
@@ -738,7 +738,7 @@ class SurfaceParseResult:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DerivedCompatibilityArtifact:
     """A compatibility artifact derived from a primary frontend artifact.
 

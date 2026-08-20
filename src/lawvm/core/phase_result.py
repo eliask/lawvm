@@ -449,7 +449,7 @@ class Finding:
         object.__setattr__(self, "detail", _freeze_phase_detail("Finding", self.detail))
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, match_args=False)
 class PhaseResult[T]:
     """Typed output from a pipeline phase.
 
@@ -626,7 +626,7 @@ class PhaseResult[T]:
         return self.finding_ledger
 
 
-@dataclass
+@dataclass(match_args=False)
 class PhaseBuilder[T]:
     """Mutable local builder for PhaseResult — use inside one stage only.
 

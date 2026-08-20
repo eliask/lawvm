@@ -173,7 +173,7 @@ def _carrier_predicate_tuple(value) -> tuple["EvidenceGraphPredicate", ...]:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PolicyExpr:
     """One declarative DSL clause.
 
@@ -217,7 +217,7 @@ class IndependenceDimension(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EvidenceGraphPredicate:
     """Evidence policy for one claim kind.
 
@@ -266,7 +266,7 @@ class EvidenceGraphPredicate:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EvidencePolicyRegistry:
     """Versioned, hashed container of EvidenceGraphPredicates.
 
@@ -581,7 +581,7 @@ _EVID_ATTESTATION_PROOF_KERNEL_PATH = ("detail", "evidence_kernel", "policy_id")
 _EVID_ATTESTATION_PROOF_ROW_ID_KEY = "row_id"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AttestationPolicyGap:
     """One cited-but-unknown attestation policy id (audit D12 — carrier).
 

@@ -93,7 +93,7 @@ def _citation_sort_key(edge: CitationEdgeLike) -> tuple[str | int | float | None
 # Data types
 # ---------------------------------------------------------------------------
 
-@dataclass
+@dataclass(match_args=False)
 class BuildMeta:
     """Reproducibility metadata attached to a CorpusGraph build."""
     built_at: str = ""           # ISO-8601 UTC timestamp
@@ -103,7 +103,7 @@ class BuildMeta:
     failed_statutes: int = 0     # number of statutes that failed to build
 
 
-@dataclass
+@dataclass(match_args=False)
 class StatuteGraph:
     """All graph data for a single statute.
 
@@ -126,7 +126,7 @@ class StatuteGraph:
     statute_type: str = ""
 
 
-@dataclass
+@dataclass(match_args=False)
 class CorpusGraph:
     """All graph data for a set of statutes, with cross-statute query methods.
 

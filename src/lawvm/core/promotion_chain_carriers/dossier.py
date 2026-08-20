@@ -918,7 +918,7 @@ def _dataclass_init_field_map(value: _CarrierInstance | PromotionDossier) -> Map
         for name in _init_field_names_for(value)
     }
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FirstLinkValidationResult:
     """Non-authorizing structural result for source/set/selected-claim binding."""
 
@@ -2609,7 +2609,7 @@ def validate_first_link_bindings(
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PromotionDossier:
     """Immutable root over every required promotion carrier and dependency head.
 

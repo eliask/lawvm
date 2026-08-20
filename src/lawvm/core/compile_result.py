@@ -148,7 +148,7 @@ def _canonical_migration_events(events: Iterable["MigrationEvent"]) -> tuple["Mi
     """Return migration events in deterministic canonical order."""
     return tuple(sorted(tuple(events), key=migration_event_sort_key))
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StrictProfile:
     """A jurisdiction- or pipeline-specific strictness contract."""
 
@@ -243,7 +243,7 @@ class StrictProfile:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceCompletenessInfo:
     """Factual triplet: how complete is the amendment chain?
 
@@ -264,7 +264,7 @@ class SourceCompletenessInfo:
             raise ValueError("SourceCompletenessInfo.dates_available cannot exceed chain_length")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourcePathology:
     """Typed replay-time source-pathology finding."""
 
@@ -416,7 +416,7 @@ class SourcePathology:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompiledOpProvenanceTags:
     """Immutable provenance tag bundle extracted from compiled-op rows."""
 
@@ -493,7 +493,7 @@ _COMPILED_OP_SCOPE_WITNESS_KIND_BY_SOURCE: Mapping[
 }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompiledOpScopeWitness:
     """Normalized scope witness derived from a compiled-op transport row."""
 
@@ -519,7 +519,7 @@ class CompiledOpScopeWitness:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompiledOpEvidenceRow:
     """Typed strict-check evidence normalized from a compiled-op transport row."""
 
@@ -539,7 +539,7 @@ class CompiledOpEvidenceRow:
             raise ValueError("CompiledOpEvidenceRow.scope_witness must be CompiledOpScopeWitness when provided")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AdmissibleBindingCoverage:
     """Certificate that a subsection slot binding was deterministic."""
 
@@ -559,7 +559,7 @@ class AdmissibleBindingCoverage:
             raise ValueError("AdmissibleBindingCoverage ambiguous admissibility requires candidate_count > 1")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompileFailure:
     """Frontend-agnostic failure record."""
 
@@ -705,7 +705,7 @@ TextAction = Literal["text_patch"]
 LifecycleAction = Literal["commence", "expire", "suspend", "revive", "applicability"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CanonicalEffect:
     """One typed effect in the canonical bundle.
 
@@ -747,7 +747,7 @@ class CanonicalEffect:
             raise TypeError("CanonicalEffect.target must be a LegalAddress")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectGroup:
     """A group of related effects from one amendment clause."""
 
@@ -798,7 +798,7 @@ def _merge_executable_temporal_events(
     return tuple(events_by_id.values())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CanonicalBundle:
     """The semantic output of compilation.
 
@@ -1000,7 +1000,7 @@ CompileStatus = Literal[
 ]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompileVerdict:
     """Strict-mode verdict computed from the compile audit.
 
@@ -1598,7 +1598,7 @@ def compute_verdict_from_registry(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SectionStrictVerdict:
     """Per-section strict lineage from a specific amendment (C1).
 

@@ -53,7 +53,7 @@ class SelectionParityClassification(StrEnum):
     INTENTIONAL_PROFILE_DIFFERENCE = "intentional_profile_difference"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionParityCoordinate:
     """The shared query coordinate carried by both parity populations.
 
@@ -85,7 +85,7 @@ class SelectionParityCoordinate:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCellCrosswalk:
     """One explicit legacy ``selection_key`` to finite ``cell_id`` mapping."""
 
@@ -135,7 +135,7 @@ class SelectionCellCrosswalk:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionParityIssue:
     code: SelectionParityIssueCode
     subject: str
@@ -173,7 +173,7 @@ class SelectionParityIssue:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionParityReport:
     status: SelectionParityStatus
     crosswalk_root: str

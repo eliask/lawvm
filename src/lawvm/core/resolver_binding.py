@@ -81,7 +81,7 @@ def _binding_detail(value: JsonValue) -> Mapping[str, str]:
     return detail
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResolverCandidateSet:
     """Immutable candidate-path census retained beside a resolver binding.
 
@@ -129,7 +129,7 @@ class ResolverCandidateSet:
         return len(self.paths)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResolverBinding:
     """Provenance record for one apply-time target resolution.
 

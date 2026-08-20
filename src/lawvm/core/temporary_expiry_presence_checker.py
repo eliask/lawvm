@@ -28,7 +28,7 @@ from lawvm.core.temporary_expiry_presence import (
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryExpiryPresenceCheckResult:
     """Independent account/check result."""
 

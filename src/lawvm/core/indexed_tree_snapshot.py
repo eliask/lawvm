@@ -29,7 +29,7 @@ SnapshotLabelKey: TypeAlias = tuple[str, str]
 LookupStatus: TypeAlias = Literal["missing", "unique", "ambiguous"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SnapshotEntry:
     """One derived node entry; the ``IRNode`` remains the canonical value."""
 
@@ -52,7 +52,7 @@ class SnapshotEntry:
             raise ValueError("SnapshotEntry.label_ordinal must be >= 1")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SnapshotLookup:
     """Typed result of an exact snapshot lookup."""
 
@@ -97,7 +97,7 @@ class SnapshotLookup:
         return self.candidates[0]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SiblingFacts:
     """Multiplicity/order facts for one parent snapshot entry."""
 
@@ -125,7 +125,7 @@ class SiblingFacts:
         object.__setattr__(self, "duplicate_keys", duplicates)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SnapshotChangeFrontier:
     """Conservative changed/reused regions between two immutable roots.
 
@@ -298,7 +298,7 @@ def _address_is_under(candidate: LegalAddress, ancestor: LegalAddress) -> bool:
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IndexedTreeSnapshot:
     """An immutable, fully rebuildable index over one canonical IR root.
 

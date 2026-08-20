@@ -188,7 +188,7 @@ def reason_projection(reason: UnresolvedReason) -> str:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Occurrence:
     """One op-occurrence lowered from ONE side (source or reference) BEFORE matching.
 
@@ -207,7 +207,7 @@ class Occurrence:
     raw_ref: str = ""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MatchedOutcome:
     """A resolver's verdict for ONE matched (source, reference) cell.
 
@@ -225,7 +225,7 @@ class MatchedOutcome:
     reference_payload: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class UnitRecord:
     """One comparison UNIT: a stable id, its classification, and its ONE terminal disposition."""
 
@@ -239,7 +239,7 @@ class UnitRecord:
     reference_payload: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class UniverseAccount:
     """The TOTAL account: every unit with exactly one disposition + the two enumeration receipts.
 

@@ -89,14 +89,14 @@ class ResidualVerificationCodeRC0(enum.Enum):
     RESOLUTION_PROOF_UNVERIFIED = "RESOLUTION_PROOF_UNVERIFIED"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualVerificationIssueRC0:
     code: ResidualVerificationCodeRC0
     subject: str
     detail: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CertificationTrustAnchorRC0:
     """Checker-local policy and fact-universe choice; never pack-authored."""
 
@@ -104,7 +104,7 @@ class CertificationTrustAnchorRC0:
     expected_residual_fact_root: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualFactRC0:
     code: str
     subject_id: str
@@ -126,7 +126,7 @@ class ResidualFactRC0:
         return leaf_hash(_FACT_DOMAIN, self.identity_body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualDispositionRC0:
     residual_id: str
     policy_bindings_root: str
@@ -154,7 +154,7 @@ class ResidualDispositionRC0:
         return leaf_hash(_DISPOSITION_DOMAIN, self.identity_body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualDispositionUniverseRC0:
     fact_root: str
     disposition_root: str
@@ -162,7 +162,7 @@ class ResidualDispositionUniverseRC0:
     evaluation_head_root: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PolicyBindingsRC0:
     diagnostic_registry_root: str
     profile_manifest_root: str | None
@@ -185,14 +185,14 @@ class PolicyBindingsRC0:
         return leaf_hash(_BINDINGS_DOMAIN, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualVerificationResultRC0:
     verification_status: ResidualVerificationStatusRC0
     issues: tuple[ResidualVerificationIssueRC0, ...]
     derived_effects: tuple[tuple[str, ResidualEffectRC0], ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _DecodedInputs:
     facts: tuple[ResidualFactRC0, ...]
     dispositions: tuple[ResidualDispositionRC0, ...]

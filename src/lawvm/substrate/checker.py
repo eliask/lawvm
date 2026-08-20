@@ -240,7 +240,7 @@ class ViolationCode(enum.Enum):
     CERTIFICATION_ACTIVATION_DEFERRED = "CERTIFICATION_ACTIVATION_DEFERRED"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TypedViolation:
     """One self-evidencing violation (contract §1.2).
 
@@ -273,7 +273,7 @@ class TypedViolation:
         return body
 
 
-@dataclass(frozen=True, slots=True, order=True)
+@dataclass(frozen=True, slots=True, order=True, match_args=False)
 class _CandidateProjectionRC0:
     """Checker-owned projection of one fact/candidate in the bounded RC0 lane."""
 
@@ -289,7 +289,7 @@ class _CandidateParityStatusRC0(enum.Enum):
     NOT_COMPUTED = "NOT_COMPUTED"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _CandidateParityBatchRC0:
     members: tuple[SelectionCandidateUniverseMemberRC0, ...]
     consumed_fact_ids: tuple[str, ...]
@@ -298,13 +298,13 @@ class _CandidateParityBatchRC0:
     parity_status: _CandidateParityStatusRC0
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _L1CheckResultRC0:
     integrity_override: IntegrityVerdict | None
     selection_universe: SelectionUniverseVerificationResultRC0
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CheckerVerdict:
     """The unified three-axis verdict (contract §1) — the wire format.
 
@@ -405,7 +405,7 @@ def fold_top_line(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PackLayerData:
     """The decoded rows of one layer + its declared root_fn / root.
 
@@ -422,7 +422,7 @@ class PackLayerData:
     rows: tuple[Mapping[str, JsonValue], ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAvailability:
     """The availability classification of source manifestation bytes.
 
@@ -470,7 +470,7 @@ _RESIDUAL_ORIGIN_SCHEMAS = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Pack:
     """A minimal in-memory conforming pack the checker verifies (contract §0).
 

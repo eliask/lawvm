@@ -58,7 +58,7 @@ def _require_account_root(value: JsonValue) -> str:
     return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineInputOccurrenceRef:
     """Exact input-account occurrence: root, population kind, coordinate.
 
@@ -171,7 +171,7 @@ def unique_timeline_input_occurrence_ref(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineBindingSeedInput:
     """Input to the typed binding-work consumer over one pre-write plan.
 
@@ -283,7 +283,7 @@ _PLAN_OPERATION_DISPOSITION_BY_SEED_LANE = {
 }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineBindingWorkItem:
     """One named binding obligation.  It does not bind a live target."""
 
@@ -328,7 +328,7 @@ class TimelineBindingWorkItem:
         return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineBindingWorkAccount:
     """Typed consumer of ``TimelineBindingSeedInput``.
 
@@ -529,7 +529,7 @@ class TimelineTargetBindingDisposition(StrEnum):
     NOT_REQUIRED = "not_required"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineNamedTargetBinding:
     """One named source target bound to an owned timeline key, or unbound.
 
@@ -576,7 +576,7 @@ class TimelineNamedTargetBinding:
         return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineWorkTargetBinding:
     """Live-binding outcome conserved from one work item."""
 
@@ -616,7 +616,7 @@ class TimelineWorkTargetBinding:
         return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineTargetBindingAccount:
     """Live consumer of ``TimelineBindingWorkAccount``.
 
@@ -807,7 +807,7 @@ _SEED_DISPOSITION_BY_BINDING = {
 }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineBoundVersionSeed:
     """One bound item's pre-write ProvisionVersion seed."""
 
@@ -850,7 +850,7 @@ class TimelineBoundVersionSeed:
         return self.disposition is TimelineVersionSeedDisposition.SEEDED
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineBoundVersionSeedAccount:
     """Pure seeder over ``TimelineTargetBindingAccount``.
 
@@ -1017,7 +1017,7 @@ class TimelineVersionDescendantPolicy(StrEnum):
     NONE = "none"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineVersionDelta:
     """One proposed ProvisionVersion at an exact bound address.
 
@@ -1042,7 +1042,7 @@ class TimelineVersionDelta:
         return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineVersionExecutionIssue:
     """Write-family construction residual.  Not a mutation authority."""
 
@@ -1071,7 +1071,7 @@ class TimelineVersionExecutionIssue:
         return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineVersionExecution:
     """One seeded item's write-family version-construction outcome."""
 
@@ -1149,7 +1149,7 @@ class TimelineVersionExecution:
         return self.disposition is TimelineVersionExecutionDisposition.EXECUTED
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineVersionExecutionAccount:
     """Write-family version executor over ``TimelineBoundVersionSeedAccount``.
 
@@ -1558,7 +1558,7 @@ _INDEX_DISPOSITION_BY_EXECUTION = {
 }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineVersionIndexItem:
     """One executed item's landed ProvisionVersion at an owned address."""
 
@@ -1626,7 +1626,7 @@ class TimelineVersionIndexItem:
         return self.disposition is TimelineVersionIndexDisposition.INDEXED
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineVersionIndexAccount:
     """Typed index of already-executed bound versions.
 

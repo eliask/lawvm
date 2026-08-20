@@ -55,7 +55,7 @@ def _residual(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccountPromotionDependency:
     """A source-account head crosswalk for the promotion evidence plane.
 

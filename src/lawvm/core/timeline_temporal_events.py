@@ -37,7 +37,7 @@ from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.timeline_results import TimelineIssue
 from lawvm.core.timeline_selection import VersionSelectionResult
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalOpOverrides:
     matched: bool = False
     effective: str = ""
@@ -66,7 +66,7 @@ class TemporalSourceStampAgreementDisposition(StrEnum):
     INSUFFICIENT = "insufficient"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalSourceStamp:
     """Source timing/provenance carried for comparison, never execution authority."""
 
@@ -83,7 +83,7 @@ class TemporalSourceStamp:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalSelectedEventSource:
     event_id: str
     source_stamp: TemporalSourceStamp | None
@@ -103,7 +103,7 @@ class TemporalSelectedEventSource:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalSourceStampAgreement:
     """Compare the op's source timing stamp to the selected event resolution.
 
@@ -141,20 +141,20 @@ class TemporalSourceStampAgreement:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalOperationSelectorKey:
     source_statute: str
     operation_id: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalOperationIdentity:
     selector_key: TemporalOperationSelectorKey
     sequence: int
     target: LegalAddress
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalOperationSelectionInput:
     """One operation plus migration-aware touched addresses resolved by its caller."""
 
@@ -181,7 +181,7 @@ class TemporalOperationSelectionInput:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalEventSupersession:
     """One exact event's witnessed displacement of grouped authority."""
 
@@ -215,7 +215,7 @@ def _temporal_event_supersession_sort_key(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalOperationSelectionRow:
     """Total temporal-event selection account for one executable operation."""
 
@@ -333,7 +333,7 @@ class TemporalOperationSelectionRow:
         return tuple(event.event_id for event in self.selected_events)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalStandaloneEvent:
     execution_date: str
     event_id: str
@@ -346,7 +346,7 @@ def _temporal_standalone_event_sort_key(
     return (standalone.execution_date, standalone.event_id)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalEventSelectionAccount:
     """Closed selection account consumed by timeline compilation and admissions."""
 

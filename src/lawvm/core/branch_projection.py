@@ -21,7 +21,7 @@ BRANCH_IMPACT_PROJECTION_DETAIL_RULE_ID = "branch_projection.projection_detail_m
 BRANCH_IMPACT_ROW_ID_RULE_ID = "branch_projection.row_identity"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BranchImpactRow:
     """One branch-local effect projected for UI/API consumers."""
 
@@ -91,7 +91,7 @@ class BranchImpactRow:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BranchImpactProjection:
     """Branch/proposal impact projection without enacted-state mutation claims."""
 

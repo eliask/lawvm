@@ -90,7 +90,7 @@ class CertificateEnvelopeViolationCode(StrEnum):
     PROFILE_DISPOSITION_MISMATCH = "CERTIFICATE.PROFILE_DISPOSITION_MISMATCH"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CertificateEnvelopeViolation:
     """One typed envelope failure."""
 
@@ -113,7 +113,7 @@ class CertificateEnvelopeViolation:
         return result
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CertificateEnvelopeCheckResult:
     """Independent structural result; never a mutation authorization."""
 
@@ -130,7 +130,7 @@ class CertificateEnvelopeCheckResult:
         return any(item.code is code for item in self.violations)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _PinnedDiagnosticEntry:
     """The disposition facts a bundle-local registry pins for one code."""
 
@@ -139,7 +139,7 @@ class _PinnedDiagnosticEntry:
     profile_disposition: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _PinnedDiagnosticPolicy:
     """Manifest-derived policy facts; never sourced from live engine code."""
 

@@ -78,7 +78,7 @@ def _optional_hash(value: JsonValue, field_name: str) -> str | None:
     return _hash(value, field_name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResultContext:
     """Exact context bound to a result, without inventing source identity."""
 
@@ -112,7 +112,7 @@ class ResultContext:
         return leaf_hash(_DOMAIN_CONTEXT, self._body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BlockerEntry:
     """One blocking fact retained in the provisional result ledger.
 
@@ -160,7 +160,7 @@ class BlockerEntry:
         return {**self._body(), "entry_id": self.entry_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BlockerLedger:
     """Canonical, lossless collection of provisional blockers."""
 
@@ -194,7 +194,7 @@ class BlockerLedger:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionAccountReference:
     """An owner-supplied transition/account root; never inferred here."""
 
@@ -226,7 +226,7 @@ class TransitionAccountReference:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProvisionalReplay:
     """Evidence-bearing replay value that is never a checked reconstruction."""
 
@@ -330,7 +330,7 @@ class ProvisionalReplay:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CheckedReconstructionInput:
     """Exact input protocol reserved for the future CHECK/PACK owners.
 

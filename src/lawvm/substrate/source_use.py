@@ -101,7 +101,7 @@ _Comparable: TypeAlias = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceUseDeclaration:
     """A producer's proposal to use one exact source reading."""
 
@@ -181,7 +181,7 @@ class SourceUseDeclaration:
         return leaf_hash("source_use_declaration", self.to_canonical_dict(include_id=False))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceUseAssessment:
     """Fitness of one declaration for one exact subject/state/policy."""
 
@@ -274,7 +274,7 @@ class SourceUseAssessment:
         return leaf_hash("source_use_assessment", self.to_canonical_dict(include_id=False))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceUseOccurrence:
     """One plan-bound actual disposition of a source-use assessment."""
 

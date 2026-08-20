@@ -35,7 +35,7 @@ from lawvm.core.ctsf import (
 )
 from lawvm.semantic.model import SemanticStructureNode
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ControlPair:
     """One control pair where truth is known independently of replay.
 
@@ -50,7 +50,7 @@ class ControlPair:
     must_be_equal: bool = True
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CongruenceCase:
     """A congruence check: applying an amendment then projecting == projecting
     then applying, for the addressable part.
@@ -67,7 +67,7 @@ class CongruenceCase:
     apply_ctsf: Callable[[CTSFNode], CTSFNode]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class WitnessCase:
     """A node whose CTSF projection MUST emit at least one elision witness for
     the fragment this rule discards (projection-witness obligation)."""
@@ -76,7 +76,7 @@ class WitnessCase:
     node: SemanticStructureNode
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CTSFEditorialRule:
     """A registered CTSF editorial rule with its four control-pair obligations.
 
@@ -100,7 +100,7 @@ class CTSFEditorialRule:
     quoted_payload_not_applicable: bool = False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AdmissionResult:
     rule_id: str
     admitted: bool

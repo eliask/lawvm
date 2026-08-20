@@ -53,7 +53,7 @@ def _bounded_attr_path(parent: str, key: str) -> str:
     return f"{parent}.{component}"
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, match_args=False)
 class _CaptureBudget:
     node_count: int = 0
     attr_items: int = 0
@@ -289,7 +289,7 @@ class _CaptureStablePassResult(NamedTuple):
     encoded: bytes
 
 
-@dataclass(frozen=True, slots=True, init=False)
+@dataclass(frozen=True, slots=True, init=False, match_args=False)
 class ImmutableIRStateSnapshot:
     """Deep, portable capture of one exact replay ``IRNode`` state.
 

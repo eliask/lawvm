@@ -108,7 +108,7 @@ class _ProfileTagDeprecated(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Producer:
     """Who or what produced a claim or event."""
 
@@ -123,7 +123,7 @@ class Producer:
     """e.g. 'lawvm-cli-v0.1', 'lawvm-propose-claims'"""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceLocator:
     """Points to the source artifact that contains cited evidence."""
 
@@ -134,7 +134,7 @@ class SourceLocator:
     version_id: str | None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimScope:
     """Scope of the claim within the statute."""
 
@@ -150,7 +150,7 @@ class ClaimScope:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ManualCompilationClaim:
     """Immutable, content-addressed claim record.
 
@@ -203,7 +203,7 @@ class ManualCompilationClaim:
     rationale: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimState:
     """Mutable lifecycle state per claim_id.
 
@@ -223,7 +223,7 @@ class ClaimState:
     last_updated: datetime
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimStateEvent:
     """Append-only audit log entry for every state transition.
 
@@ -246,7 +246,7 @@ class ClaimStateEvent:
     reason: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimCompositionDecision:
     """Per-build authorization. Derived by composer, NEVER author-set.
 
@@ -269,7 +269,7 @@ class ClaimCompositionDecision:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExtractionFrontierRow:
     """Typed authority record: deterministic extractor failed here.
 
@@ -296,7 +296,7 @@ class ExtractionFrontierRow:
     None for frontier rows produced from fi_refs parquet (no literal citation text available)."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class GapDiscoveryRow:
     """Typed authority record: expected projection row is missing entirely.
 

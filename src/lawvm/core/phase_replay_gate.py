@@ -24,7 +24,7 @@ _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 PHASE_REPLAY_GATE_DETAIL_RULE_ID = "phase_replay_gate.detail_mapping"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PhaseReplayGateEvaluation:
     """Result of checking a phase-local gate against one claim/frontier."""
 
@@ -35,7 +35,7 @@ class PhaseReplayGateEvaluation:
     forbidden_present: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PhaseLocalReplayGate:
     """A phase-owned proof that one matched claim may be replay-authorizing.
 

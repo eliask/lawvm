@@ -123,7 +123,7 @@ class MustTraceError(ValueError):
     """A MUST-trace object violates a v0 schema invariant."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MustClause:
     """``lawvm.must_clause.v0`` — one normative MUST mapped to one target.
 
@@ -184,7 +184,7 @@ class MustClause:
         return leaf_hash(_DOMAIN_MUST_CLAUSE, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MustTraceLedger:
     """``lawvm.must_trace_ledger.v0`` — the curated MUST-trace ledger.
 

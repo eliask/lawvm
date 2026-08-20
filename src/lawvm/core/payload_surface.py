@@ -63,7 +63,7 @@ from lawvm.core.target_scope import TargetUnitKind
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class GroupSurface:
     """Raw amendment-group payload extracted from the amendment XML.
 
@@ -114,7 +114,7 @@ class GroupSurface:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PayloadSurface:
     """The amendment body after source-local normalization, before live elaboration.
 

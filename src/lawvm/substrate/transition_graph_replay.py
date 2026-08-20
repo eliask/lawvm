@@ -426,7 +426,7 @@ def _ops_for_covering(ops_on_date: list[Any], covering_address: str) -> list[Any
 # ---------------------------------------------------------------------------
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class ReplayBundle:
     """Everything captured from a single authoritative engine replay."""
 

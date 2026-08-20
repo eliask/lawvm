@@ -55,7 +55,7 @@ class SourceAcquisitionCrosswalkCode(StrEnum):
     FETCH_TIME_FORMAT = "acquisition_crosswalk_fetch_time_format"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAcquisitionCrosswalkIssue:
     """A retained, typed disagreement between acquisition and substrate."""
 
@@ -87,7 +87,7 @@ class SourceAcquisitionCrosswalkIssue:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAcquisitionCrosswalkCheckResult:
     """Independent evidence from checking one acquisition/source pair."""
 
@@ -155,7 +155,7 @@ class SourceAcquisitionCrosswalkCheckResult:
         return {**self._body(), "result_root": self.result_root}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAcquisitionCrosswalk:
     """An exact, immutable binding of acquisition and substrate records.
 

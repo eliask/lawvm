@@ -295,7 +295,7 @@ class SourceResidualCode(StrEnum):
     EXTRACTION_REVIEW_SUBJECT_INVALIDATION = "extraction_review_subject_invalidation"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceHistoryResidual:
     """A typed, retained source-history disagreement or blocking gap."""
 
@@ -328,7 +328,7 @@ class SourceHistoryResidual:
         return leaf_hash("source_history_residual", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceEvidenceRef:
     """A source/evidence reference carried without interpreting raw text."""
 
@@ -382,7 +382,7 @@ def _event_seq(value: int) -> None:
         raise ValueError("account_seq must be a positive integer")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceUnitCoordinate:
     """Stable source-local coordinate; it is independent of a revision.
 
@@ -507,7 +507,7 @@ class SourceUnitCoordinate:
         return leaf_hash("source_unit_coordinate", self.identity_body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceUnitRevision:
     """A versioned reading commitment; no raw prose is interpreted here."""
 
@@ -605,7 +605,7 @@ class SourceCoordinateCrosswalkDisposition(StrEnum):
     COLLISION = "collision"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceCoordinateCrosswalk:
     """Explicit old-id to source-local identity migration evidence.
 
@@ -672,7 +672,7 @@ class SourceCoordinateCrosswalk:
         return leaf_hash("source_coordinate_crosswalk", self.to_canonical_dict(include_id=False))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceWorkBindingAssessment:
     """Versioned, non-authorizing binding of a revision to a candidate work.
 
@@ -794,7 +794,7 @@ def check_source_work_binding_assessment(
     return tuple(residuals)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ManifestationObservationEvent:
     account_seq: int
     source_record_id: str
@@ -825,7 +825,7 @@ class ManifestationObservationEvent:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ManifestationDesignationEvent:
     account_seq: int
     recorded_at: str
@@ -871,7 +871,7 @@ class ManifestationDesignationEvent:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class UnitRevisionDesignationEvent:
     account_seq: int
     recorded_at: str
@@ -921,7 +921,7 @@ class UnitRevisionDesignationEvent:
 UnitDesignationEvent = UnitRevisionDesignationEvent
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AvailabilityEvent:
     account_seq: int
     recorded_at: str
@@ -960,7 +960,7 @@ class AvailabilityEvent:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceCorrectionEvent:
     """An account event retaining an existing substrate correction id."""
 
@@ -1093,7 +1093,7 @@ _EVENT_PAYLOAD_DOMAIN = "source_history_event_payload"
 _EVENT_ACCOUNT_DOMAIN = "source_history_event_account"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EventEnvelope:
     """One immutable, evidence-plane source-history event.
 
@@ -1211,7 +1211,7 @@ def derive_event_envelope_id(event: EventEnvelope) -> str:
     return event.derived_event_id
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceHistoryAccount:
     """An append-only ordered event account with an independently checked head."""
 
@@ -1345,7 +1345,7 @@ def check_source_history_account(account: SourceHistoryAccount) -> tuple[SourceH
     return account.validate()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class UnitCorrespondence:
     relation: UnitDeltaRelation
     old_revision_ids: tuple[str, ...]
@@ -1403,7 +1403,7 @@ class UnitCorrespondence:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceUnitDeltaAccount:
     source_record_id: str
     from_manifestation_id: str
@@ -1484,7 +1484,7 @@ class SourceUnitDeltaAccount:
         return not self.residuals
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DeltaAssessment:
     delta_account_id: str
     relation_status: str
@@ -1512,7 +1512,7 @@ class DeltaAssessment:
         return leaf_hash("source_delta_assessment", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceCorrectionRecord:
     """Account metadata for an existing correction id; evidence is retained."""
 
@@ -1621,7 +1621,7 @@ class SourceCorrectionRecord:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccountHead:
     """Derived immutable head and named roots for one source-account prefix."""
 
@@ -1653,7 +1653,7 @@ class SourceAccountHead:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccount:
     """Append-only source objects and events; validity is independently checked."""
 
@@ -2231,7 +2231,7 @@ def verify_source_account_head(account: SourceAccount, supplied: SourceAccountHe
     return supplied == derive_source_account_head(account, up_to=up_to)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceMembership:
     source_record_id: str
     manifestation_id: str
@@ -2244,7 +2244,7 @@ class SourceMembership:
         return {"source_record_id": self.source_record_id, "manifestation_id": self.manifestation_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RevisionMembership:
     coordinate_id: str
     revision_id: str
@@ -2257,7 +2257,7 @@ class RevisionMembership:
         return {"coordinate_id": self.coordinate_id, "revision_id": self.revision_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PinnedSelection:
     manifestations: tuple[SourceMembership, ...]
     revisions: tuple[RevisionMembership, ...]
@@ -2277,7 +2277,7 @@ class PinnedSelection:
         return self.revisions
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceHistoryPolicy:
     policy_id: str
     mode: SourcePolicyMode
@@ -2354,7 +2354,7 @@ class SourceHistoryPolicy:
 SourcePolicyProfile = SourceHistoryPolicy
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceSelectionResult:
     status: SourceSelectionStatus
     policy_root: str
@@ -2454,7 +2454,7 @@ class SourceSelectionResult:
         return body
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceCurrentnessResult:
     status: SourceCurrentnessStatus
     historical_selection_id: str
@@ -2528,7 +2528,7 @@ def _latest_designation(events: tuple[SourceEvent, ...], *, authorities: tuple[s
     return next(iter(values)), (), candidates
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceTransitionWitness:
     """One adjacent source designation transition and its proof closure."""
 
@@ -2568,7 +2568,7 @@ class SourceTransitionWitness:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceCorrectionClosure:
     """Totality result for all adjacent changed source-history transitions."""
 
@@ -2929,7 +2929,7 @@ class SourceBundleCheckStatus(StrEnum):
 BundleCheckStatus = SourceBundleCheckStatus
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceHistoryBundle:
     """An exact source-policy selection frozen for historical checking.
 
@@ -2993,7 +2993,7 @@ class SourceHistoryBundle:
 SourceBundle = SourceHistoryBundle
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceBundleCheckResult:
     status: SourceBundleCheckStatus
     bundle_id: str
@@ -3184,7 +3184,7 @@ _PROOF_ONLY_DIMENSIONS = frozenset(
 _REANCHOR_DIMENSIONS = frozenset({SourceDependencyDimension.SOURCE_ANCHOR})
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceDependency:
     """A declared source-coordinate dependency of one derived artifact."""
 
@@ -3219,7 +3219,7 @@ class SourceDependency:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceDerivedArtifact:
     """Source-plane dependency graph node; payload semantics live elsewhere."""
 
@@ -3256,7 +3256,7 @@ class SourceDerivedArtifact:
 DerivedArtifact = SourceDerivedArtifact
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceCorrectionAssessment:
     correction_event_id: str
     delta: DeltaAssessment
@@ -3473,7 +3473,7 @@ def assess_source_correction(account: SourceAccount, correction: SourceCorrectio
 assess_correction = assess_source_correction
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceChange:
     change_id: str
     affected_coordinate_ids: tuple[str, ...]
@@ -3510,7 +3510,7 @@ def source_change_from_correction(assessment: SourceCorrectionAssessment) -> Sou
     return SourceChange(assessment.assessment_id, assessment.delta.affected_coordinate_ids, assessment.changed_dimensions, assessment.recompute_class, assessment.effect_from)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceInvalidationEntry:
     artifact_id: str
     action: SourceRebuildAction
@@ -3529,7 +3529,7 @@ class SourceInvalidationEntry:
 InvalidationEntry = SourceInvalidationEntry
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceInvalidationPlan:
     change_id: str
     entries: tuple[SourceInvalidationEntry, ...] = ()
@@ -3661,7 +3661,7 @@ def compute_source_invalidation_plan(
 compute_invalidation_plan = compute_source_invalidation_plan
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceHistoryProductionAdapter:
     """Read-only production crosswalk of existing source-history owners.
 

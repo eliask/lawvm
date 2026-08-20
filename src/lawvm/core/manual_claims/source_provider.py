@@ -23,7 +23,7 @@ from lawvm.core.source_locator import (
     source_locator_from_legacy_manual_locator,
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FetchedSource:
     """Resolved source bytes for one frontier row's cited span.
 
@@ -128,7 +128,7 @@ def fetched_source_core_locator(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MockSourceProvider:
     """Deterministic test provider. Returns a fixed bytes payload for any scope.
 

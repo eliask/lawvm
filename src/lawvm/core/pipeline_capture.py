@@ -38,7 +38,7 @@ from typing import NamedTuple, TypedDict
 from lawvm.core.utc_clock import Clock, utc_now_iso
 from lawvm.substrate.canonical_json import JsonValue
 
-@dataclass
+@dataclass(match_args=False)
 class AmendmentCapture:
     """Intermediate values from processing one amendment."""
 

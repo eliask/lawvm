@@ -67,7 +67,7 @@ _REQUIRED_DICT_KEYS: frozenset[str] = frozenset({
 })
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompileMetadata:
     """Reproducibility fingerprints for a persisted compile artifact.
 

@@ -162,7 +162,7 @@ _DELTA_PRODUCER_MODULES: frozenset[str] = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _DeltaReplayProfile:
     """Canonical replay/root recipe for one bounded textual producer."""
 
@@ -484,7 +484,7 @@ def _require_content_hash(name: str, value: str) -> str:
     return value
 
 
-@dataclass(frozen=True, slots=True, weakref_slot=True, init=False)
+@dataclass(frozen=True, slots=True, weakref_slot=True, init=False, match_args=False)
 class DeltaVerificationAssessment:
     """Independent evidence that one exact endpoint delta was checked.
 
@@ -669,7 +669,7 @@ class DeltaVerificationAssessment:
         return leaf_hash("delta_assessment_registry", self._body())
 
 
-@dataclass(frozen=True, slots=True, weakref_slot=True, init=False)
+@dataclass(frozen=True, slots=True, weakref_slot=True, init=False, match_args=False)
 class DeltaVerificationWitness:
     """The typed result of one producer-owned independent replay check.
 
@@ -915,7 +915,7 @@ def _make_verified_delta_assessment(
     )
     return assessment
 
-@dataclass(frozen=True, slots=True, weakref_slot=True, init=False)
+@dataclass(frozen=True, slots=True, weakref_slot=True, init=False, match_args=False)
 class DerivationEvidenceRelation:
     """A typed relation between two exact bounded provision-value endpoints.
 

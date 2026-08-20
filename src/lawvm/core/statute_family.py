@@ -44,7 +44,7 @@ class FamilyTransitionEffect(StrEnum):
     APPLICATION_TO_OLD_FACTS = "application_to_old_facts"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FamilyTransitionEffectEvidence:
     """One separately witnessed effect on a work-transition boundary.
 
@@ -105,7 +105,7 @@ class FamilyMatchStatus(StrEnum):
     UNMATCHED_SUCCESSOR = UNMAPPED_SUCCESSOR
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StatuteFamilySegment:
     """One independently certified statute work in a family projection."""
 
@@ -131,7 +131,7 @@ class StatuteFamilySegment:
             raise FamilyValidationError("segment effective_from must be a date or None")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StatuteFamilyEdge:
     """A witnessed successor edge; this is not an amendment-parent edge."""
 
@@ -209,7 +209,7 @@ class StatuteFamilyEdge:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StatuteFamily:
     """An explicit chain of independent certified segments."""
 
@@ -297,7 +297,7 @@ class StatuteFamily:
         return tuple(ordered)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class NodeSnapshot:
     """A node snapshot used by the cross-work comparison projection."""
 
@@ -319,7 +319,7 @@ class NodeSnapshot:
             raise FamilyValidationError("node text must be a string or None")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FamilyMatch:
     """One evidence-bearing comparison row between two segment baselines."""
 
@@ -337,7 +337,7 @@ class FamilyMatch:
     successor_text: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CrossWorkCorrespondence:
     """A ranked text correspondence observation, never a legal mapping.
 

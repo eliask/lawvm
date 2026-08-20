@@ -84,7 +84,7 @@ _SYNTHETIC_MARKER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 # ── Findings ────────────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IdentityLeakFinding:
     """One stored-surface value that violates the identity-intrinsic rule.
 
@@ -101,7 +101,7 @@ class IdentityLeakFinding:
     value: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IdentityAuditReport:
     """The result of a sweep over a dossier's stored surfaces."""
 

@@ -90,7 +90,7 @@ def _effect_detail_wire(detail: Mapping[str, JsonValue]) -> WireValue:
 # CompileFacade
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompileFacade:
     """Public top-level aggregate of a completed compilation.
 

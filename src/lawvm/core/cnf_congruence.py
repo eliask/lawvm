@@ -116,7 +116,7 @@ def _text(value: JsonValue, field_name: str) -> str:
     return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFTransitionAccount:
     """Independently-owned expected/observed transition commitments.
 
@@ -177,7 +177,7 @@ class CNFTransitionAccount:
         return {"schema": "lawvm.cnf.congruence.transition_account.v1", **self._body(), "account_root": self.account_root}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFCongruenceRequest:
     before_projection: CNFProjection
     after_projection: CNFProjection
@@ -513,7 +513,7 @@ def bind_cnf_operation_account(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFCongruenceResidual:
     code: CNFCongruenceResidualCode
     detail: str
@@ -537,7 +537,7 @@ class CNFCongruenceResidual:
         return {"schema": "lawvm.cnf.congruence.residual.v1", **self._body(), "residual_id": self.residual_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFOperationAccountBinding:
     """Result of binding the existing neutral operation account to CNF.
 
@@ -603,7 +603,7 @@ class CNFOperationAccountBinding:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFCongruenceResult:
     status: CNFCongruenceStatus
     residuals: tuple[CNFCongruenceResidual, ...]

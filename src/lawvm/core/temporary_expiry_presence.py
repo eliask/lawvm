@@ -38,7 +38,7 @@ class TemporaryExpiryPresenceDisposition(StrEnum):
     OWNED_PIT_ABSENCE = "owned_pit_absence"
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryExpiryPresenceSubject:
     """Independent subject/query binding supplied by the materializer."""
 
@@ -117,7 +117,7 @@ def temporary_expiry_version_discriminator(version: ProvisionVersion) -> str:
     )
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryExpiryCandidate:
     """Typed candidate crossing the materialization selection boundary."""
 
@@ -136,7 +136,7 @@ class TemporaryExpiryCandidate:
             raise ValueError("TemporaryExpiryCandidate.version must be an expiring temporary version")
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryExpiryPresenceRow:
     """One exact projected address owned as a temporary-expiry absence."""
 
@@ -227,7 +227,7 @@ class TemporaryExpiryPresenceRow:
         )
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryExpiryPresenceResidual:
     code: TemporaryExpiryPresenceResidualCode
     detail: str
@@ -315,7 +315,7 @@ def _recomputed_account_root(account: "TemporaryExpiryPresenceAccount") -> str: 
     )
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporaryExpiryPresenceAccount:
     work_id: str
     as_of: str

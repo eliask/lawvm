@@ -26,7 +26,7 @@ import yaml  # operator-authored config boundary
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LayerPrecedenceRule:
     """One layer's precedence rule from claim_precedence.yaml."""
     layer: str
@@ -34,7 +34,7 @@ class LayerPrecedenceRule:
     rationale: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PrecedenceRegistry:
     """Loaded operator-authored precedence rules for claim composition."""
     rules: tuple[LayerPrecedenceRule, ...]
@@ -70,7 +70,7 @@ _SUBSTRATE_WITNESS_ORDER: tuple[str, ...] = (
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AmbiguousClaimSet:
     """Emitted when multiple competing claims cannot be resolved by precedence.
 
@@ -85,7 +85,7 @@ class AmbiguousClaimSet:
     reason: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimPrecedenceInput:
     """One competing claim value considered by precedence resolution."""
 

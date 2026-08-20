@@ -180,7 +180,7 @@ def _subpattern_data(value: _SreWalkable) -> Iterable[_SreToken]:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _True:
     """Plan node meaning "no required literal" — always passes."""
 
@@ -188,7 +188,7 @@ class _True:
 TRUE: _True = _True()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Lit:
     """Plan node: the given literal substring must be present in the text."""
 
@@ -196,7 +196,7 @@ class Lit:
     flags: int = 0  # only re.IGNORECASE is meaningful here
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _FlatLiteralCheck:
     """Immutable hot-path form of a flat literal prefilter clause.
 
@@ -210,14 +210,14 @@ class _FlatLiteralCheck:
     ignore_case: bool
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class And:
     """Plan node: all children must pass."""
 
     parts: tuple["_PlanNode", ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Or:
     """Plan node: at least one child must pass."""
 
@@ -720,7 +720,7 @@ class PrefilteredPattern:
 # ---------------------------------------------------------------------------
 
 
-@dataclass
+@dataclass(match_args=False)
 class RegexPrefilterStats:
     """Per-classifier prefilter telemetry.
 

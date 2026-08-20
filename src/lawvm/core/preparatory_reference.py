@@ -97,7 +97,7 @@ class PreparatoryReferenceConfidence(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PreparatoryReference:
     """A typed mention of one preparatory instrument from a statute's
     preliminaryWork hcontainer.
@@ -221,7 +221,7 @@ class PreparatoryReference:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RejectedPreparatoryCandidate:
     """A preparatory reference candidate that was recognized but not classified.
 
@@ -250,7 +250,7 @@ class RejectedPreparatoryCandidate:
     strict_disposition: str = "record"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CommitteeLifecycleObservation:
     """Observation emitted when a committee abbreviation maps to a lifecycle event.
 

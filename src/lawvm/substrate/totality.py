@@ -102,7 +102,7 @@ class TotalityShortfallCode(enum.Enum):
     UNTYPED_RESIDUAL = "UNTYPED_RESIDUAL"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TotalityShortfall:
     """One self-evidencing totality shortfall (memory ``diagnostics_self_evidencing``).
 
@@ -125,7 +125,7 @@ class TotalityShortfall:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TotalityResult:
     """The totality lens output (folded into the checker's verdict, design §23).
 

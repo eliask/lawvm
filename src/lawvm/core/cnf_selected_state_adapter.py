@@ -115,7 +115,7 @@ def _path_text(path: tuple[int, ...]) -> str:
     return "root" if not path else "root/" + "/".join(str(index) for index in path)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFNodeIdentityBinding:
     """Caller-owned identity and occupancy for one materialized IR node.
 
@@ -150,7 +150,7 @@ class CNFNodeIdentityBinding:
         object.__setattr__(self, "occupancy", occupancy)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFAdapterResidual:
     """One adapter-owned blocker with a tree locator witness."""
 
@@ -201,7 +201,7 @@ class CNFAdapterResidual:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFIdentityLocatorConsumption:
     """Evidence that a source eId/id was consumed beside an owner binding."""
 
@@ -237,7 +237,7 @@ class CNFIdentityLocatorConsumption:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFSelectedStateAdapterResult:
     """Re-derivable adapter output and its qualification residuals."""
 
@@ -317,7 +317,7 @@ class CNFSelectedStateAdapterResult:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFSelectedStateProjection:
     """Adapter output paired with the existing constructive CNF projection."""
 
@@ -328,7 +328,7 @@ class CNFSelectedStateProjection:
     replay_authorized: ClassVar[bool] = False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _NodeVisit:
     node: IRNode
     parent: IRNode | None

@@ -58,7 +58,7 @@ class LineageComponentKind(Enum):
     LOWERING_ENGINE = "lowering_engine"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LineageComponent:
     """One engine-lineage axis ``(kind, class_id)`` a lowering path depends on.
 
@@ -86,7 +86,7 @@ class LineageComponent:
         return f"{self.kind.value}={self.class_id}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LoweringLineage:
     """The typed engine-lineage a single lowering PATH depends on.
 
@@ -149,7 +149,7 @@ class IndependenceFailureReason(Enum):
     SHARED_LINEAGE_COMPONENT = "shared_lineage_component"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LineageIndependent:
     """Verdict: the two lowering paths share NO engine-lineage component — independent by lineage.
 
@@ -190,7 +190,7 @@ class LineageIndependent:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LineageDependent:
     """Verdict: the two paths share a component — NOT independent, the pair cannot certify.
 

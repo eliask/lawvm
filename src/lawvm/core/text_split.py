@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from lawvm.core.ir import IRNode, IRNodeKind, TextSelector, TextSplitSpec
 from lawvm.substrate.canonical_json import JsonValue
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextSplitResult:
     """Total result of applying one typed split program to one IR node."""
 

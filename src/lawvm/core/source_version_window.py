@@ -23,7 +23,7 @@ SOURCE_VERSION_DATE_WINDOW_TRUTH_CLAIM = "source_version_date_window_not_effecti
 SOURCE_VERSION_CHANGE_WINDOW_TRUTH_CLAIM = "source_change_window_not_effective_date"
 SOURCE_VERSION_WINDOW_FAMILY = "source_version_window"
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceVersionDateWindow[T]:
     requested_version_date: str
     on_or_before: T | None
@@ -40,7 +40,7 @@ class SourceVersionDateWindow[T]:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceVersionChangeWindow[T]:
     requested_version_date: str
     before: T | None

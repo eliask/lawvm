@@ -97,7 +97,7 @@ UNIVERSE_KINDS: frozenset[str] = frozenset(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class WorkInventoryRow:
     """``lawvm.work_inventory_row.v1`` — one work's typed membership (design §23.x A).
 
@@ -154,7 +154,7 @@ class WorkInventoryRow:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CorpusTotalityUniverse:
     """The ``universe`` block — what U is + the relativity claim (design §23.x)."""
 
@@ -184,7 +184,7 @@ class CorpusTotalityUniverse:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CorpusTotality:
     """``lawvm.corpus_totality.v0`` — the corpus-level totality object (design §23.x).
 
@@ -321,7 +321,7 @@ class CorpusTotality:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IncludedMember:
     """One included member of a pack-corpus: its work_id + pack_id."""
 

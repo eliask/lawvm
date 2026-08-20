@@ -40,7 +40,7 @@ class ScopeStatus(StrEnum):
     """A resolver inferred the parent scope; ``rule_id`` records the inference."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AddressSegment:
     """One ``(kind, label)`` step of a structural address path."""
 
@@ -48,7 +48,7 @@ class AddressSegment:
     label: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TargetScope:
     """The declared (or inferred) enclosing scope of a target.
 
@@ -81,7 +81,7 @@ _SECTION_FAMILY_KINDS = ("section", "subsection", "item", "subitem")
 _MAJOR_KIND_PRECEDENCE = ("section", "chapter", "part")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TargetSelector:
     """A pre-resolution description of an amendment's target.
 

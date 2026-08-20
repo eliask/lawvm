@@ -71,7 +71,7 @@ def _relative_path(name: str, value: object) -> str:
     return path
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CorpusSourceEntry:
     """One source-entry row in the declared corpus population.
 
@@ -112,7 +112,7 @@ class CorpusSourceEntry:
         return leaf_hash(_SOURCE_ENTRY_DOMAIN, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CorpusSourceEntryManifest:
     """A permutation-stable manifest of the source population for one snapshot."""
 
@@ -173,7 +173,7 @@ class CorpusSourceEntryManifest:
         return leaf_hash(_SOURCE_ENTRY_MANIFEST_DOMAIN, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CorpusSnapshotIdentity:
     """Identity of a declared corpus population plus its import policy."""
 
@@ -270,7 +270,7 @@ class CorpusSnapshotIdentity:
         return leaf_hash(_CORPUS_SNAPSHOT_DOMAIN, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExecutionEnvironmentIdentity:
     """Identity of the software/runtime environment for a verification run."""
 
@@ -319,7 +319,7 @@ class ExecutionEnvironmentIdentity:
         return leaf_hash(_EXECUTION_ENVIRONMENT_DOMAIN, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CapabilityProfileIdentity:
     """A passive reference to one descriptive capability-profile row."""
 
@@ -356,7 +356,7 @@ class CapabilityProfileIdentity:
         return leaf_hash(_CAPABILITY_PROFILE_DOMAIN, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class VerificationRunIdentity:
     """Identity of one checker/verification context, never its outcome."""
 

@@ -84,7 +84,7 @@ class TraceViolationCode(StrEnum):
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TraceViolation:
     """One typed, self-evidencing trace failure."""
 
@@ -110,7 +110,7 @@ class TraceViolation:
         return body
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TraceCheckInput:
     """Decoded trace artifacts and their optional committed expectations.
 
@@ -144,7 +144,7 @@ class TraceCheckInput:
     expected_coverage_root: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TraceCheckResult:
     """Independent L3 result; no field in this carrier grants replay authority."""
 
@@ -167,7 +167,7 @@ class TraceCheckResult:
         return any(item.code is code for item in self.violations)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _Transition:
     schema: str
     transition_id: str
@@ -184,7 +184,7 @@ class _Transition:
     leaf_hash: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _Checkpoint:
     date: str
     tree_hash: str

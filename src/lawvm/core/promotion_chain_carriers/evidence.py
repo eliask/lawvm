@@ -29,7 +29,7 @@ from .types import (
     _normalize_dependencies,
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorizationAssessment:
     """Non-granting policy assessment: eligibility for dry run, never replay."""
 
@@ -160,7 +160,7 @@ class AuthorizationAssessment:
         return {**self._identity_body(), "assessment_id": self.assessment_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DryRunTransitionProof:
     """Deterministic isolated transition evidence; never a committed replay."""
 
@@ -455,7 +455,7 @@ class DryRunTransitionProof:
         return {**self._identity_body(), "dry_run_proof_id": self.dry_run_proof_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AdjudicationDecision:
     """Policy-relative adjudication of a proved isolated transition."""
 

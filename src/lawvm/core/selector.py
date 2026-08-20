@@ -61,7 +61,7 @@ _SECTION_SELECTOR_RE = re.compile(
     re.VERBOSE,
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ParsedSelector:
     """A parsed ``§`` selector, plus the lowered legacy locator string."""
 

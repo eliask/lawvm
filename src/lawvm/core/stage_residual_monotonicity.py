@@ -71,7 +71,7 @@ from lawvm.substrate.canonical_json import JsonValue
 RESIDUAL_LEDGER_NONMONOTONE = "EVID.RESIDUAL_LEDGER_NONMONOTONE"
 STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID = "stage_residual_ledger.row_shape"
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualLedgerMonotonicityFinding:
     """One EV-03 conservation fact about a stage's committed residual ledger.
 

@@ -228,7 +228,7 @@ TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID = (
     "timeline.target_bound_from_active_ancestor"
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _TargetVersionProducerCommitment:
     """Exact cited write that must land before one dependent operation."""
 
@@ -242,7 +242,7 @@ TARGET_VERSION_NEW_INSERT_INDEPENDENCE_RULE_ID = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _ActiveAncestorTargetBinding:
     """Typed proof that one target came from an active ancestor snapshot."""
 
@@ -250,7 +250,7 @@ class _ActiveAncestorTargetBinding:
     traversed_transparent_carrier: bool
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _TimelineExecutionSelection:
     """Q2 pre-write planner carrier consumed by the incumbent timeline fold.
 

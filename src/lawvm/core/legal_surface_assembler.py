@@ -380,7 +380,7 @@ def _mint_edge_from_seed(
 # ── The assembler ────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _MintedSeeds:
     nodes: dict[str, SurfaceNode]
     local_index: dict[str, str]

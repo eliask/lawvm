@@ -20,7 +20,7 @@ from lawvm.core.build_consumption import (
 )
 from lawvm.core.provenance_graph import ProvenanceAttestation, ProvenanceGraph
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ConsumingBuildProjection:
     """One build that consumed a retracted assertion, with its taint status."""
 
@@ -30,7 +30,7 @@ class ConsumingBuildProjection:
     time_scope_summaries: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RetractionTaintProjection:
     """Query-time taint projection for a set of retracted assertion ids."""
 

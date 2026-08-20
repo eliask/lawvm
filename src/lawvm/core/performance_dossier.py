@@ -88,7 +88,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, J
     return result
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DossierPart:
     """One complete canonical subject in the parity dossier."""
 
@@ -109,7 +109,7 @@ class DossierPart:
         return hashlib.sha256(self.payload).hexdigest()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PerformanceDossier:
     """Complete detached output account for one exact workload."""
 
@@ -240,7 +240,7 @@ class PerformanceDossier:
         return dossier
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DossierMismatch:
     """One bounded, typed difference between two complete dossiers."""
 
@@ -254,7 +254,7 @@ class DossierMismatch:
         _required_text("DossierMismatch.actual", self.actual)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DossierComparison:
     """All differences, never only the first mismatch."""
 

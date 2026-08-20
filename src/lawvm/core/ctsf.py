@@ -114,7 +114,7 @@ OccupancyState = Literal["live", "repealed", "empty_shell"]
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CTSFResidual:
     """A typed 'CTSF v0 cannot represent this addressably' marker.
 
@@ -153,7 +153,7 @@ def ctsf_witness(text: str) -> str:
     return f"{digest}/{snippet!r}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CTSFElisionWitness:
     """One witnessed editorial elision, tagged with the rule that discarded it."""
 
@@ -170,7 +170,7 @@ class CTSFElisionWitness:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CTSFNode:
     """The canonical text-state form of one addressable unit.
 
@@ -488,7 +488,7 @@ def collect_elisions(node: CTSFNode) -> tuple[CTSFElisionWitness, ...]:
     return tuple(out)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CTSFTelemetry:
     """Read-only per-statute CTSF comparison report.
 

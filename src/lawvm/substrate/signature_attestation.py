@@ -110,7 +110,7 @@ ATTESTATION_STATUSES: frozenset[str] = frozenset({"unverifiable"})
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AttestationSubject:
     """The signed subject — a ROOT, by kind + hash (design §24 "sign roots, not rows")."""
 
@@ -130,7 +130,7 @@ class AttestationSubject:
         return {"subject_kind": self.subject_kind, "subject_hash": self.subject_hash}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AttestationSigner:
     """Who signed + their role + the certificate that backs the key (design §24)."""
 
@@ -159,7 +159,7 @@ class AttestationSigner:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SignatureAttestation:
     """``lawvm.signature_attestation.v1`` — schema-on-paper, NO crypto (design §24).
 

@@ -14,7 +14,7 @@ from lawvm.core.ir import IRNode
 ComparisonRuleKind = Literal["translation", "literal", "regex", "placeholder", "callable"]
 TranslationTable = Mapping[int, str | int | None]
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ComparisonNormalizationRule:
     name: str
     rule_class: str
@@ -30,7 +30,7 @@ class ComparisonNormalizationRule:
     new_text: str = ""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ComparisonNormalizationResult:
     text: str
     fired_rules: tuple[str, ...]

@@ -115,7 +115,7 @@ class MaterializationTotalityCode(enum.Enum):
     SILENTLY_DROPPED_UNIT = "SILENTLY_DROPPED_UNIT"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MaterializationTotalityShortfall:
     """One self-evidencing silent-drop finding (memory ``diagnostics_self_evidencing``).
 
@@ -143,7 +143,7 @@ class MaterializationTotalityShortfall:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TypedAbsenceReason:
     """A caller-declared typed reason a universe unit is legitimately absent.
 
@@ -178,7 +178,7 @@ class TypedAbsenceReason:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class UniverseSpec:
     """The declared UNIVERSE of expected provision units for a work at a PIT.
 
@@ -244,7 +244,7 @@ class UniverseSpec:
         return len(self.expected_units)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MaterializationTotalityResult:
     """The materialization-totality lens output.
 

@@ -27,13 +27,13 @@ from dataclasses import dataclass
 from typing import Protocol, override
 from lawvm.substrate.canonical_json import JsonValue
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LocatorSegment:
     kind: str   # AKN tag name: part | chapter | section | subpart | title | article | ...
     label: str  # 5 | 11 | 10 | 3a | I | ...
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class HierarchicalLocator:
     segments: tuple[LocatorSegment, ...]
 

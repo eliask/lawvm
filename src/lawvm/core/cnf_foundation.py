@@ -260,7 +260,7 @@ def _tuple_extensions(
     return result
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFIntrinsicIdentity:
     """An owner-supplied, versioned identity; an address is not an identity."""
 
@@ -291,7 +291,7 @@ class CNFIntrinsicIdentity:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFAttribute:
     name: str
     value: JsonValue
@@ -304,7 +304,7 @@ class CNFAttribute:
         return {"name": self.name, "value": self.value}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFFacet:
     kind: str
     text_payload: str = ""
@@ -332,7 +332,7 @@ class CNFFacet:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFExtension:
     """An extension carried by an adapter; v0 blocks all unowned extensions."""
 
@@ -347,7 +347,7 @@ class CNFExtension:
         return {"kind": self.kind, "value": self.value}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFStateUnit:
     """One flat row from selected typed state (not a replacement IR node).
 
@@ -442,7 +442,7 @@ class CNFStateUnit:
         return leaf_hash(_DOMAIN_INPUT_UNIT, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFSelectedStateContext:
     """Exact selection/context coordinates bound by one projection run."""
 
@@ -492,7 +492,7 @@ class CNFSelectedStateContext:
         return leaf_hash(_DOMAIN_CONTEXT, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFProfile:
     """A closed profile declaration; no profile rule is implied by text."""
 
@@ -590,7 +590,7 @@ class CNFProfile:
 CONSERVATIVE_PROFILE: Final[CNFProfile] = CNFProfile.conservative()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFSelectedState:
     """Adapter input for an already selected/materialized typed state."""
 
@@ -642,7 +642,7 @@ class CNFSelectedState:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFPredecessorEvidence:
     """Optional CTSF shadow evidence; it has no CNF or replay authority."""
 
@@ -670,7 +670,7 @@ class CNFPredecessorEvidence:
         return leaf_hash(_DOMAIN_PREDECESSOR, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFProjectedUnit:
     identity: CNFIntrinsicIdentity
     kind: str
@@ -722,7 +722,7 @@ class CNFProjectedUnit:
         return leaf_hash(_DOMAIN_OUTPUT_UNIT, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFWitness:
     input_unit_hash: str
     rule_id: str
@@ -754,7 +754,7 @@ class CNFWitness:
         return leaf_hash(_DOMAIN_WITNESS, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFResidual:
     code: str
     input_unit_hash: str | None
@@ -788,7 +788,7 @@ class CNFResidual:
         return leaf_hash(_DOMAIN_RESIDUAL, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFDispositionRecord:
     input_unit_hash: str
     identity_key: str | None
@@ -837,7 +837,7 @@ def _population_root(domain: str, hashes: Iterable[str]) -> str:
     return leaf_hash(domain, {"members": ordered})
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFAccount:
     status: str
     selected_state_root: str
@@ -898,7 +898,7 @@ class CNFAccount:
         return leaf_hash(_DOMAIN_ACCOUNT, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFProjection:
     status: str
     selected_state_root: str
@@ -978,7 +978,7 @@ class CNFProjection:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFCheckIssue:
     code: str
     detail: str
@@ -991,7 +991,7 @@ class CNFCheckIssue:
         return {"code": self.code, "detail": self.detail}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFCheckReport:
     status: str
     issues: tuple[CNFCheckIssue, ...]
@@ -1048,7 +1048,7 @@ class CNFCheckReport:
         return {**self._body(), "result_root": self.result_root}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _UnitDecision:
     index: int
     unit_hash: str
@@ -2124,7 +2124,7 @@ def check_cnf_projection(
     return CNFCheckReport(CNFCheckStatus.VALID.value, (), recomputed_account.account_root)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFOneSidedPopulationAccount:
     """Total counts for one snapshot's typed CNF population.
 
@@ -2210,7 +2210,7 @@ class CNFOneSidedPopulationAccount:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFOneSidedDiagnostic:
     """Evidence-only result for one immutable selected-state snapshot.
 

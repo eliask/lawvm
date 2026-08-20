@@ -71,7 +71,7 @@ class PayloadElaborationResultWire(TypedDict):
     detail: dict[str, WireValue]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PayloadCompletenessWitness:
     """Payload ownership/completeness assessment emitted before replay apply."""
 
@@ -105,7 +105,7 @@ class PayloadCompletenessWitness:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SlotBinding:
     """Projection of one source payload slot to one target/effective slot."""
 
@@ -148,7 +148,7 @@ class SlotBinding:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SlotBindingReport:
     """Report-facing slot-binding summary for payload elaboration."""
 
@@ -217,7 +217,7 @@ class SlotBindingReport:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PayloadElaborationResult:
     """Report-facing payload elaboration projection.
 

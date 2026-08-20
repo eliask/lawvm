@@ -91,7 +91,7 @@ _ORC_CITE = re.compile(r"\(ORC\s+([0-9]+\.[0-9]+)\)")
 _MD_PREFIX = re.compile(r"^#+\s*")
 _WS = re.compile(r"\s+")
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Provision:
     """One addressable provision of a municipal code (baseline or sibling).
 
@@ -204,7 +204,7 @@ _OP_COPY = "copy"
 _OP_INSERT = "insert"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EditOp:
     """One edit-script operation. ``copy`` carries ``[start, end)`` baseline
     indices; ``insert`` carries the literal sibling ``text``."""
@@ -235,7 +235,7 @@ class EditOp:
 DERIVATION_COPY_COVERAGE_MIN = 0.80
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EditScript:
     """A deterministic baseline→sibling edit script + its content hash.
 
@@ -589,7 +589,7 @@ def _validate_edit_script_carrier(script: EditScript) -> None:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DerivationResidual:
     """A typed, self-evidencing residual owned by the derivation ladder.
 
@@ -616,7 +616,7 @@ class DerivationResidual:
         }
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, match_args=False)
 class DerivationResult:
     """All edges + residuals produced for one baseline↔sibling work pair."""
 
@@ -1153,7 +1153,7 @@ def provisions_from_locus_rows(rows: Sequence["LocusRow"]) -> list[Provision]:
     return out
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, match_args=False)
 class ModelCodeCorpusResult:
     """Summary of a model-code corpus pack (the derivation edges + the pack)."""
 

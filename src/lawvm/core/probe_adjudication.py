@@ -56,7 +56,7 @@ _PROBE_STRICT_DISPOSITION = "record"
 _PROBE_QUIRKS_DISPOSITION = QuirksDisposition.RECORD
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProbeSpec:
     """The per-probe immutable shape consumed by the probe-base helpers.
 

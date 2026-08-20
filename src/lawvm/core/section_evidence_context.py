@@ -263,7 +263,7 @@ def _strict_reason_list(values: Sequence[str] | None) -> list[str]:
     return reasons
 
 
-@dataclass
+@dataclass(match_args=False)
 class SectionEvidenceContext:
     """All section-local facts bundled for evidence claim construction.
 

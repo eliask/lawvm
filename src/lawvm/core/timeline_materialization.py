@@ -50,7 +50,7 @@ SPARSE_PARENT_OVERLAY_POLICY = "sparse_parent_overlay_preserve_tail"
 _ActivePrefixKey = tuple[str | None, TreePath]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _ActiveChildOverrides:
     """Read-only lookup tables for one materialization active-map snapshot.
 
@@ -95,7 +95,7 @@ def _child_address(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MaterializationSelectionState:
     address: LegalAddress
     materialization_status: Literal[
@@ -127,7 +127,7 @@ class MaterializationSelectionState:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MaterializationSelectionProjection:
     """Named result of projecting selected versions onto visible addresses.
 
@@ -232,7 +232,7 @@ def _address_preserves_unstated_tail(address: LegalAddress) -> bool:
     return _ownership_at(address) is TimelineSnapshotOwnership.SPARSE_OVERLAY
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _SparseOverlayChildSelection:
     """Classify sparse labeled children without collapsing duplicate candidates."""
 
@@ -265,7 +265,7 @@ def _sparse_overlay_child_map(content: IRNode) -> _SparseOverlayChildSelection:
     return _SparseOverlayChildSelection(unique=unique, ambiguous=ambiguous)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _SparseOverlayUnlabeledSelection:
     """Classify sparse unlabeled children without collapsing same-kind candidates."""
 
@@ -1958,7 +1958,7 @@ def project_materialization_selection_states(
             ),
         )
 
-    @dataclass
+    @dataclass(match_args=False)
     class _ProjectedBucket:
         ambiguous: bool = False
         inactive: bool = False

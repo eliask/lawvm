@@ -239,7 +239,7 @@ def _tuple_hashes(values: JsonValue, field_name: str) -> tuple[str, ...]:
     return tuple(sorted({_require_hash(value, field_name) for value in values}))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ContextBinding:
     """One exact context field; unknown fields cannot smuggle scope."""
 
@@ -297,7 +297,7 @@ class ContextBinding:
         return {"key": self.key, "value": self.value}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimContext:
     """Content-addressed exact subject/scope/source context."""
 
@@ -366,7 +366,7 @@ class ClaimContext:
 PublicClaimContext = ClaimContext
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EvaluatorPolicyBinding:
     """One policy-approved evaluator contract for one atomic proposition."""
 
@@ -395,7 +395,7 @@ class EvaluatorPolicyBinding:
 EvaluatorTrust = EvaluatorPolicyBinding
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimPolicy:
     """A relying policy binding declaration root and exact evaluator contracts."""
 
@@ -445,7 +445,7 @@ class PublicClaimPolicy:
         return None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimRule:
     """Versioned crosswalk from one manifest declaration to atomic proof lanes."""
 
@@ -529,7 +529,7 @@ def manifest_rules(manifest: ClaimSurfaceManifest) -> tuple[PublicClaimRule, ...
     return tuple(rule_for_claim(manifest, claim) for claim in manifest.claims)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimIssue:
     code: ClaimIssueCode
     subject: str
@@ -545,7 +545,7 @@ class ClaimIssue:
         return {"code": self.code.value, "subject": self.subject, "detail": self.detail}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AtomicClaimResult:
     """One evaluator-produced atomic result; lifecycle is deliberately absent."""
 
@@ -690,7 +690,7 @@ class AtomicClaimResult:
         return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAvailabilityObservation:
     status: SourceAvailabilityStatus
     source_root: str
@@ -703,7 +703,7 @@ class SourceAvailabilityObservation:
         _require_hash(self.source_root, "SourceAvailabilityObservation.source_root")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RootEqualityObservation:
     expected_root: str
     observed_root: str
@@ -713,7 +713,7 @@ class RootEqualityObservation:
         _require_hash(self.observed_root, "RootEqualityObservation.observed_root")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AtomicAssessment:
     atom: AtomicClaimKind
     verdict: EvaluationVerdict
@@ -744,7 +744,7 @@ class AtomicAssessment:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimEvaluation:
     """One exact declaration/context/policy evaluator result.
 
@@ -841,7 +841,7 @@ PublicClaimEvaluationRow = PublicClaimEvaluation
 PublicClaimResult = PublicClaimEvaluation
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimEvaluationRejection:
     claim_id: str
     code: ClaimIssueCode
@@ -870,7 +870,7 @@ class PublicClaimEvaluationRejection:
         return {**self._body(), "rejection_id": self.rejection_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimEvaluationReport:
     """Deterministic typed report over one exact context/policy.
 
@@ -968,7 +968,7 @@ class PublicClaimEvaluationReport:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimEvaluationRebuild:
     """Result of rederiving a report from its immutable typed rows.
 

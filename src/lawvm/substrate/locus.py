@@ -201,7 +201,7 @@ INDUCTION_METHODS: tuple[str, ...] = (
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class InducedAddress:
     """A header successfully induced to a multi-segment dotted address path.
 
@@ -282,7 +282,7 @@ def _roman_or_token(value: str) -> str:
     return value
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, match_args=False)
 class _StackFrame:
     """One level on the induction path stack: a structural segment + its depth-kind."""
 
@@ -415,7 +415,7 @@ class AddressInducer:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LocusRow:
     """One LOCUS parquet row, narrowed to the columns this adapter consumes."""
 
@@ -428,7 +428,7 @@ class LocusRow:
     scores: dict[str, float | None]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class WorkKey:
     """A work = one municipality = (state, city|county, jurisdiction_type)."""
 
@@ -634,7 +634,7 @@ def _node_version_body(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass
+@dataclass(match_args=False)
 class SnapshotResult:
     """Summary of one emitted snapshot pack (the CLI prints this)."""
 

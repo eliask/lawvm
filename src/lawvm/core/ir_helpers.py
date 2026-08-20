@@ -49,7 +49,7 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, match_args=False)
 class _StructuralHashScope:
     """Replay-local cache for repeated hashes of immutable IRNode objects.
 
@@ -184,7 +184,7 @@ def kind_for_tag(tag: str) -> IRNodeKind | None:
         return None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class UnknownTagDiagnostic:
     """Distinct named diagnostic for an XML tag with no mapped IRNodeKind.
 

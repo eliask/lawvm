@@ -52,7 +52,7 @@ from .types import (
     _normalize_dependencies,
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegacyExecutionPermitV1:
     """Legacy v1 permit carrier — retained for addressability, NEVER authorizing.
 
@@ -232,7 +232,7 @@ class LegacyExecutionPermitV1:
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._identity_body(), "permit_id": self.permit_id}
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PermitMintRejection:
     """Typed, conserved reason why a dossier could not mint a permit."""
 
@@ -280,7 +280,7 @@ class PermitMintRejection:
         return {**self._identity_body(), "rejection_id": self.rejection_id}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PermitMintResult:
     """Total permit-minter result: exactly one permit or one typed rejection."""
 

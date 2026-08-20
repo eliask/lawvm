@@ -47,7 +47,7 @@ def _mapping_text(row: Mapping[str, JsonValue], field_name: str) -> str | None:
     return value or None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AdjudicationEvidenceInput:
     kind: str
     detail: Mapping[str, JsonValue]

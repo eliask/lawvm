@@ -75,7 +75,7 @@ class ActorResolutionConfidence(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ActorMention:
     """A typed mention of an institutional actor within a provision.
 
@@ -149,7 +149,7 @@ class ActorMention:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RejectedActorCandidate:
     """An actor candidate that was pattern-matched but rejected.
 
@@ -169,7 +169,7 @@ class RejectedActorCandidate:
     strict_disposition: str = "record"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AmbiguousActorMention:
     """Finding emitted when an actor phrase maps to multiple registry entries.
 
@@ -203,7 +203,7 @@ class AmbiguousActorMention:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LifecycleActorObservation:
     """Observation emitted when a pre-merger phrase resolves via lifecycle.
 

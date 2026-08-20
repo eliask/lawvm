@@ -60,7 +60,7 @@ class OfficialCorrigendumBindingVerdict(StrEnum):
     BLOCKED = "blocked"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OfficialCorrigendumBinding:
     """A non-authorizing assessment request over one correction event.
 
@@ -127,7 +127,7 @@ class OfficialCorrigendumBinding:
         return leaf_hash("official_corrigendum_binding", self.to_canonical_dict(include_id=False))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OfficialCorrigendumAssessment:
     """The complete, evidence-only result of one corrigendum binding check."""
 

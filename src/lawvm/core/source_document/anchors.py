@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BBox:
     """Axis-aligned bounding box in PDF points (origin top-left).
 
@@ -47,7 +47,7 @@ class BBox:
             raise ValueError(f"BBox must satisfy y1 >= y0; got y0={self.y0}, y1={self.y1}")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceAnchor:
     """Re-locatable reference to a region of a source manifestation.
 

@@ -87,7 +87,7 @@ def _required_string_list(value, *, name: str) -> tuple[str, ...]:
     return tuple(item for item in value)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompiledSourceLayerRef:
     """One independently loadable layer in a compiled source manifest."""
 
@@ -227,7 +227,7 @@ class CompiledSourceLayerRef:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompiledSourceArtifactV0:
     """Immutable composition manifest for independently loadable source layers."""
 

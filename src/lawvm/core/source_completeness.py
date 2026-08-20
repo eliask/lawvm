@@ -82,7 +82,7 @@ def source_completeness_has_pending_family(families: tuple[str, ...] | list[str]
     return any(family in SOURCE_COMPLETENESS_PENDING_FAMILIES for family in families)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceCompletenessStatus:
     """Report-facing source-chain completeness status.
 

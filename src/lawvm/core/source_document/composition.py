@@ -117,7 +117,7 @@ class DefaultContinuationJudge:
         return nxt[:1].islower()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ComposedDocument:
     """A whole-document SourceDocumentIR composed from per-page block sequences.
 

@@ -94,7 +94,7 @@ def _validate_optional_account_root(value: str | None, field_name: str) -> None:
         raise ValueError(f"{field_name} must be a canonical content hash")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionAccountReconstructionIssueRC0:
     """One exact, path-bearing reason a comparison was not verified."""
 
@@ -137,7 +137,7 @@ class TransitionAccountReconstructionIssueRC0:
         return _ISSUE_PATH_BY_CODE[self.code]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionAccountReconstructionResultRC0:
     """Process-local RC0 comparison result; never an authority carrier."""
 

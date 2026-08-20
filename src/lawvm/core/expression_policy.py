@@ -101,7 +101,7 @@ class AuthorityKind(StrEnum):
     LEGALLY_REVIEWED_HISTORICAL_SOURCE = "legally_reviewed_historical_source"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityCitation:
     """One typed citation backing a policy proposition (packet §5).
 
@@ -127,7 +127,7 @@ class PolicyPredicate(Protocol):
     def matches(self, context: "ExpressionRuleContext") -> bool: ...
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionRuleContext:
     """The evaluation input a predicate/rule matches against."""
 
@@ -138,7 +138,7 @@ class ExpressionRuleContext:
     expression_role: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class WorkKindPredicate:
     value: str
 
@@ -146,7 +146,7 @@ class WorkKindPredicate:
         return context.work_kind == self.value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class WorkSubkindPredicate:
     value: str
 
@@ -154,7 +154,7 @@ class WorkSubkindPredicate:
         return context.work_subkind == self.value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectiveWithinPredicate:
     """Half-open ``[valid_from, valid_until)`` — anchored to authority dates."""
 
@@ -169,7 +169,7 @@ class EffectiveWithinPredicate:
         return True
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionRequirementRule:
     """One sparse, versioned, AUTHORITY-BACKED policy rule (packet §4)."""
 
@@ -236,7 +236,7 @@ class ExpressionRequirementRule:
         return self.all_predicates_match(context)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionRequirementResult:
     """Evaluation of one (work, expression_role, language) cell (packet §4/§6)."""
 

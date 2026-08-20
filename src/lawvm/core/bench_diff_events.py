@@ -20,7 +20,7 @@ def _safe_path_token(token: str) -> str:
         return kind
     return str(token)
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BenchSemanticDiffEventRow:
     """One comparison event with explicit evidence/projection coordinates."""
     work_id: str

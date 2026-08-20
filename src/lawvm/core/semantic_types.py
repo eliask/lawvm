@@ -417,7 +417,7 @@ class LabelForm(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Label:
     """A typed label with raw and normalized forms.
 
@@ -626,7 +626,7 @@ class SourceNormalizationBasis(Enum):
 SOURCE_NORMALIZATION_KIND_RULE_ID = "source_normalization_fact.kind"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceNormalizationFact:
     """A witness record for one source correction applied during normalization.
 

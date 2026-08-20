@@ -61,7 +61,7 @@ def claim_proposal_row_fields(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class QuotedSource:
     """Source artifact treated as DATA in the proposal prompt.
 
@@ -78,7 +78,7 @@ class QuotedSource:
     """Full SHA-256 of cited_span_bytes."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimSchema:
     """Per-kind output schema description passed to the backend."""
 
@@ -88,7 +88,7 @@ class ClaimSchema:
     natural_language_description: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProposedClaim:
     """Raw output from a ClaimProposalBackend. Not yet validated.
 
@@ -119,7 +119,7 @@ class ClaimProposalBackend(Protocol):
     ) -> ProposedClaim: ...
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MockProposalBackend:
     """Deterministic test backend. No network calls. No LLM.
 

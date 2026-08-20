@@ -80,7 +80,7 @@ _DOMAIN_RESOLUTION = "resolution"
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, match_args=False)
 class _LeafRow:
     object_hash: str
     content_leaf_hash: str
@@ -112,7 +112,7 @@ def _read_content_leaves(base_jsonl: Path) -> dict[str, _LeafRow]:
     return out
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, match_args=False)
 class LeafDedupReport:
     """The (a) measurement: shared leaves + shared-store byte savings."""
 
@@ -224,7 +224,7 @@ def shared_dict_seam(pack_dir: str | Path) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, match_args=False)
 class WorkAnchor:
     """A resolved point in a work: a struct node + its human address + work_id."""
 
@@ -336,7 +336,7 @@ def make_cross_work_resolution(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, match_args=False)
 class UniverseRoot:
     """Work A's universe identity, read from disk (d)."""
 
@@ -376,7 +376,7 @@ def universe_root_of(pack_dir: str | Path) -> UniverseRoot:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, match_args=False)
 class CorpusPackResult:
     out_dir: str
     pack_id: str

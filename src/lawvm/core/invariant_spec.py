@@ -103,7 +103,7 @@ class InvariantSpecError(ValueError):
     """An invariant-spec object violates a v0 schema invariant."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class InvariantSpec:
     """``lawvm.invariant_spec.v0`` — one machine-readable invariant row.
 
@@ -207,7 +207,7 @@ class InvariantSpec:
         return leaf_hash(_DOMAIN_INVARIANT_SPEC, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class InvariantSet:
     """``lawvm.invariant_set.v0`` — the invariant rows for a claim surface version.
 

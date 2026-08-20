@@ -72,7 +72,7 @@ _REF_STATE_LAW = re.compile(
     r"\b([A-Z][a-z]+\.?\s+(?:Rev\.?\s+)?(?:Gen\.?\s+)?Stat(?:utes|\.)?(?:\s+§+\s*[\w.\-]+)?)",
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReferenceExpr:
     """One reference expression scanned from a row's text, with a typed target."""
 
@@ -145,7 +145,7 @@ def extract_references(text: str | None, row_index: int) -> list[ReferenceExpr]:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass
+@dataclass(match_args=False)
 class WorkCitationResult:
     """The citation links found + resolved for one work."""
 
@@ -271,7 +271,7 @@ def resolve_work_citations(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass
+@dataclass(match_args=False)
 class HarmonizationReport:
     """Cross-municipality overlap measurement (the model-code fingerprint)."""
 

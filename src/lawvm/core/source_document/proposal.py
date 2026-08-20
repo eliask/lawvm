@@ -77,7 +77,7 @@ class ProposalAuthorityStatus(Enum):
         return self.value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CandidateOperation:
     """A single proposed operation — "if enacted, do this to that provision".
 
@@ -115,7 +115,7 @@ class CandidateOperation:
             raise TypeError("CandidateOperation.assurance_tier must be an AssuranceTier")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ConditionalBranch:
     """A non-authoritative overlay: "IF ``condition`` THEN ``candidate_ops`` apply".
 
@@ -159,7 +159,7 @@ class ConditionalBranch:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProposalPackage:
     """A draft's operative branches + its bound interpretive-reasoning attachment.
 

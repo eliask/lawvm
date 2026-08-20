@@ -335,7 +335,7 @@ def _rejoin_linebreak_hyphens(text: str) -> str:
     return _WS_RUN.sub(" ", dehyphenate(marked)).strip()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FoldProfile:
     """Jurisdiction-specific punctuation / separator glyph sets injected into the
     otherwise jurisdiction-NEUTRAL inert-encoding fold algebra.
@@ -576,7 +576,7 @@ def _canonicalize_text(
     return sep_normed, frozenset(fired)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextEquivalence:
     """Verdict of comparing two payload texts modulo the inert-encoding quotient.
 

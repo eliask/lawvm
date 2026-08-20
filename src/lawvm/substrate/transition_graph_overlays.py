@@ -42,7 +42,7 @@ SURFACE_OVERLAY_ROW_COLUMNS: tuple[str, ...] = OVERLAY_ROW_COLUMNS
 # columns (the whole-body projection carries no point-in-time placement).
 SurfaceOverlayProjector = Callable[[str, object | None], list[dict[str, object]]]
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class LawvmSurfaceOverlayExportProvider:
     """Jurisdiction adapter for the surface-overlay projection.
 

@@ -15,7 +15,7 @@ TreePath: TypeAlias = tuple[TreePathStep, ...]
 TreePaths: TypeAlias = tuple[TreePath, ...]
 RenumberedTreePaths: TypeAlias = tuple[tuple[TreePath, TreePath], ...]
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class NodeShapeSignature:
     """IR node identity used for changed-path comparison, excluding children."""
 
@@ -25,7 +25,7 @@ class NodeShapeSignature:
     attrs: tuple[tuple[str, JsonValue], ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _ChildPairingSignature:
     """Evidence used to pair duplicate path-key wrappers across snapshots.
 
@@ -41,7 +41,7 @@ class _ChildPairingSignature:
     stable_subtree_identity: tuple[tuple[str, str], ...] | None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TreePathPrefixProjection:
     """Total result of projecting changed paths into one root coordinate frame."""
 
@@ -227,7 +227,7 @@ def build_operation_mutation_boundary_report(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ChangedPathPartition:
     """Changed paths split by whether a declared boundary covers them."""
 
@@ -276,7 +276,7 @@ def partition_changed_paths(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MutationBoundaryReport:
     """Changed-path accounting against declared legal mutation regions."""
 

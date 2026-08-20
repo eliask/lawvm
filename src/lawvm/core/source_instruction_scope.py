@@ -363,7 +363,7 @@ CLAUSE_DISCRIMINATOR_KINDS: frozenset[str] = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceInstructionLocator:
     """``SourceInstructionLocator`` — a TYPED, canonical, SOURCE-addressed row key
     (SOL-P0-02), replacing the old unchecked semantic string.
@@ -589,7 +589,7 @@ def _snapshot_locator(locator: _HostileInput) -> SourceInstructionLocator:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceInstructionUnit:
     """``lawvm.source_instruction_unit.v0`` — the SOURCE-owned occurrence identity.
 
@@ -692,7 +692,7 @@ def _snapshot_unit(unit: _HostileInput) -> SourceInstructionUnit:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceInstructionStatus:
     """``lawvm.source_instruction_status.v0`` — ten orthogonal per-occurrence axes.
 
@@ -827,7 +827,7 @@ def _snapshot_status(instruction_status: _HostileInput) -> SourceInstructionStat
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceInstructionOccurrence:
     """``lawvm.source_instruction_occurrence.v0`` — a unit + its ten-axis status.
 
@@ -875,7 +875,7 @@ class SourceInstructionOccurrence:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DeclaredOccurrence:
     """``lawvm.source_instruction_declared.v0`` — one declared-universe member.
 
@@ -934,7 +934,7 @@ def _snapshot_row(row: _HostileInput) -> SourceInstructionOccurrence:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ScopeUniverse:
     """The ``universe`` block — what the declared universe IS + the relativity
     claim (mirrors :class:`lawvm.substrate.corpus_totality.CorpusTotalityUniverse`).
@@ -1003,7 +1003,7 @@ SCOPE_RECONCILIATION_VERDICTS: frozenset[str] = frozenset(
 _DISCREPANCY_KINDS: frozenset[str] = frozenset({"shortfall", "surplus"})
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ScopeDiscrepancy:
     """One typed reconciliation discrepancy (a shortfall or a surplus).
 
@@ -1055,7 +1055,7 @@ def _snapshot_discrepancy(discrepancy: _HostileInput, expected_kind: str, name: 
     return fresh
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ScopeReconciliation:
     """The result of reconciling the declared universe against the row map.
 
@@ -1188,7 +1188,7 @@ class ScopeReconciliation:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CanonicalSourceUnitBinding:
     """Proof carrier (a) — binds a manifest's occurrences to a REAL canonical
     :class:`lawvm.substrate.source.SourceUnit` identity (SOL-P0-P2-01).
@@ -1253,7 +1253,7 @@ def _binding_is_valid(binding: _HostileInput, manifest: "PilotScopeManifest") ->
     return False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IndependentEnumerationCommitment:
     """Proof carrier (b) — commits the DECLARED population to a source-bound
     enumeration built independently of the rows (SOL-P0-P2-01/03).
@@ -1370,7 +1370,7 @@ class _FinalMeta(type):
 _ELIGIBLE_DENOMINATOR_MINT = object()
 
 
-@dataclass(frozen=True, slots=True, init=False)
+@dataclass(frozen=True, slots=True, init=False, match_args=False)
 class DenominatorResult(metaclass=_FinalMeta):
     """The SINGLE TOTAL denominator standing of a manifest (SOL-P0-P2-01/03).
 
@@ -1507,7 +1507,7 @@ def _snapshot_universe(universe: _HostileInput) -> ScopeUniverse:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PilotScopeManifest(metaclass=_FinalMeta):
     """``lawvm.pilot_scope_manifest.v0`` — an omission-honest scope manifest.
 

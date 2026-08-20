@@ -75,7 +75,7 @@ class ReplayConservationError(ValueError):
     """An :class:`EffectLedger` violated the effect-conservation invariant."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectReceipt:
     """The accounting record for ONE source effect's replay disposition.
 
@@ -168,7 +168,7 @@ class EffectReceipt:
         return self.disposition in TYPED_DISPOSITIONS
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectLedger:
     """The per-unit (source effect -> receipt) accounting ledger.
 
@@ -304,7 +304,7 @@ def check_effect_conservation(ledger: EffectLedger) -> None:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PartitionCensus:
     """A closed-bucket partition over a counted domain.
 

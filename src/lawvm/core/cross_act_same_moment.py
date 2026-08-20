@@ -240,7 +240,7 @@ def same_moment_conflict_finding_kind(finder_kind_prefix: str) -> str:
 #─ Carrier dataclasses─────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DetectedSameMomentConflict:
     """A real same-moment cross-act incompatible-payload conflict.
 
@@ -266,7 +266,7 @@ class DetectedSameMomentConflict:
         object.__setattr__(self, "op_ids_by_act", freeze_mapping(self.op_ids_by_act))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ValidatedSameMomentPrecedenceResolution:
     """One unambiguous, validator-authorized resolution for a real conflict.
 
@@ -282,7 +282,7 @@ class ValidatedSameMomentPrecedenceResolution:
     winner_op_id: str = ""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SameMomentPrecedenceClaim:
     """Owned determination resolving a same-moment cross-act conflict.
 
@@ -323,7 +323,7 @@ class SameMomentPrecedenceClaim:
     claim_status: str = "proposed"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SameMomentPrecedenceClaimValidation:
     """Deterministic validation result for a same-moment precedence claim."""
 
@@ -339,7 +339,7 @@ class SameMomentPrecedenceClaimValidation:
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SameMomentPrecedenceClaimRecord:
     """Identity-neutral precedence-claim validation input.
 
@@ -359,7 +359,7 @@ class SameMomentPrecedenceClaimRecord:
     winner_record_id: str = ""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DetectedSameMomentConflictRecord:
     """Identity-neutral detected-conflict validation input."""
 
@@ -373,7 +373,7 @@ class DetectedSameMomentConflictRecord:
         object.__setattr__(self, "record_ids_by_act", freeze_mapping(self.record_ids_by_act))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SameMomentPrecedenceClaimValidationRecord:
     """Identity-neutral deterministic validation result."""
 

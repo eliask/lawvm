@@ -57,7 +57,7 @@ class _UnsupportedParallelEffectProfile(ValueError):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LanguageTag:
     """An open, validated language value (BCP-47/ISO-shaped).
 
@@ -82,7 +82,7 @@ class LanguageTag:
                 raise ValueError(f"LanguageTag {self.value!r} has an invalid subtag")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalWorkRef:
     """Unified work identity — jurisdiction, kind, local ID and canonical ID.
 
@@ -108,7 +108,7 @@ class LegalWorkRef:
             raise ValueError("LegalWorkRef.canonical_id must be non-empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalExpressionRef:
     """Expression identity = work + language. Nothing else.
 
@@ -125,7 +125,7 @@ class LegalExpressionRef:
         return f"{self.work.canonical_id}@{self.language.value}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionBuildContext:
     """Build provenance for one expression — NOT part of expression identity."""
 
@@ -136,7 +136,7 @@ class ExpressionBuildContext:
     build_profile_id: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionAddressRef:
     """One observed source fact: an address within one expression.
 
@@ -175,7 +175,7 @@ class RepresentationRole(StrEnum):
     UNKNOWN = "unknown"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceNodeOccurrenceRef:
     expression: LegalExpressionRef
     source_manifestation_id: str
@@ -192,7 +192,7 @@ class AddressSelectionStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AddressRealization:
     source_occurrence_id: str
     legal_address: LegalAddress
@@ -224,7 +224,7 @@ class TemporalDerivation(StrEnum):
     UNRESOLVED = "unresolved"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResolvedEffectTime:
     """Resolved effect time — the RESULT only. No language/evidence basis here."""
 
@@ -237,7 +237,7 @@ class AtomicityKind(StrEnum):
     SINGLETON = "singleton"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ParallelEffectProjectionRC0:
     """A COMPARISON projection derived from an existing typed canonical intent.
 
@@ -282,7 +282,7 @@ class ParallelEffectProjectionRC0:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CanonicalEffectOccurrenceCore:
     """That effect in one legislative event, at one time and order (the FI↔SV unit)."""
 
@@ -293,7 +293,7 @@ class CanonicalEffectOccurrenceCore:
     predecessor_occurrence_ids: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionEffectRealization:
     """One language's realization of an effect occurrence (payload + provenance).
 
@@ -327,7 +327,7 @@ class StateDerivationType(StrEnum):
     MANUAL_RECONSTRUCTION = "manual_reconstruction"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalStateCoordinate:
     """Legal effect time + selection context — NOT keeper/source metadata (QA3 §3.2)."""
 
@@ -337,7 +337,7 @@ class LegalStateCoordinate:
     scope_query_id: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class KeeperSnapshotCoordinate:
     """Keeper temporal-version identity (opaque tag + republish date)."""
 
@@ -346,7 +346,7 @@ class KeeperSnapshotCoordinate:
     keeper_date_consolidated: _dt.date | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceObservationCoordinate:
     """Source-account observation facts for one manifestation."""
 
@@ -366,7 +366,7 @@ class SnapshotLegalTimeStatus(StrEnum):
     CONTRADICTED = "contradicted"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SnapshotLegalTimeBinding:
     """Explicit (and possibly unresolved) binding of a snapshot to legal time."""
 
@@ -377,7 +377,7 @@ class SnapshotLegalTimeBinding:
     evidence_refs: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionStateValue:
     """A materialized expression state; roots may deduplicate across derivations."""
 
@@ -387,7 +387,7 @@ class ExpressionStateValue:
     address_universe_root: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ObservedStateClaim:
     """versioned_observed provenance — the keeper-published checkpoint, NOT replay proof."""
 
@@ -396,7 +396,7 @@ class ObservedStateClaim:
     source_observation_coordinate: SourceObservationCoordinate
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplayedStateClaim:
     """Replay-derived provenance over the same state value (never overwrites observed)."""
 
@@ -427,7 +427,7 @@ class CnfRelation(StrEnum):
     BLOCKED = "blocked"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpressionStateAgreement:
     """The bridge between an observed and a replayed claim.
 
@@ -469,7 +469,7 @@ class ParallelAddressBindingRelation(StrEnum):
     UNRESOLVED = "unresolved"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AddressBindingScope:
     """Temporal scope of a binding: an exact pair of snapshot claims OR a legal interval."""
 
@@ -478,7 +478,7 @@ class AddressBindingScope:
     legal_interval: tuple[_dt.date, _dt.date | None] | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ParallelAddressBinding:
     """One or more FI addresses ↔ one or more SV addresses, with a proved relation.
 

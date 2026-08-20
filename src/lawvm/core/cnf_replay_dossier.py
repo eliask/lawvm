@@ -87,7 +87,7 @@ def _optional_hash(value: str | None, field_name: str) -> str | None:
     return _hash(value, field_name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFReplayContextEvidence:
     """Partially observed context supplied by a replay-product owner.
 
@@ -227,7 +227,7 @@ class CNFReplayContextEvidence:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFReplayDossier:
     """Real replay evidence plus owner-supplied CNF prerequisites.
 
@@ -317,7 +317,7 @@ class CNFReplayDossier:
         return leaf_hash(_DOSSIER_DOMAIN, self._body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFReplayDossierBlocker:
     code: CNFReplayDossierBlockerCode
     missing_fields: tuple[str, ...]
@@ -355,7 +355,7 @@ class CNFReplayDossierBlocker:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFReplayDossierQualification:
     status: CNFQualificationStatus
     dossier: CNFReplayDossier

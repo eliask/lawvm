@@ -271,7 +271,7 @@ def _ref_body(value: ArtifactRef) -> dict[str, JsonValue]:
     }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionSelectionCoordinates:
     """Claimed producer coordinates independently joined to checkpoint v2.
 
@@ -354,7 +354,7 @@ class TransitionSelectionCoordinates:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AccountLocalSubjectPopulation:
     """Sole owner of the supplied execution subject's member partition.
 
@@ -379,7 +379,7 @@ class AccountLocalSubjectPopulation:
             raise TypeError("coverage must be exactly CoverageCertificate")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AccountLocalResolverEvidence:
     """One inert resolver envelope for every supplied execution-subject member.
 
@@ -396,7 +396,7 @@ class AccountLocalResolverEvidence:
             raise TypeError("resolver_bindings must be exactly tuple")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LandedWriteValidationFrame:
     """One inert receipt/audit pair with its exact validation state frame.
 
@@ -424,7 +424,7 @@ class LandedWriteValidationFrame:
                 raise TypeError(f"{field_name} must be exactly {expected.__name__}")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AccountLocalLandedEvidence:
     """Ordered, process-local landed-write frames for one transition attempt."""
 
@@ -439,7 +439,7 @@ class AccountLocalLandedEvidence:
             raise TypeError("frames must be exactly tuple")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MutationBoundaryValidationFrame:
     """Detached per-member inputs for a later independent boundary verifier."""
 
@@ -506,7 +506,7 @@ class MutationBoundaryValidationFrame:
             raise ValueError("operation_projection_hash is stale")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AccountLocalMutationBoundaryEvidence:
     """Ordered process-local boundary inputs for one transition attempt."""
 
@@ -705,7 +705,7 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     ACCOUNT_VALUE_EMISSION_DISABLED = "account_value_emission_disabled"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionAccountPreflightRejection:
     code: TransitionAccountPreflightRejectionCode
     message: str
@@ -748,7 +748,7 @@ class TransitionAccountPreflightRejection:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionAccountPreflightResult:
     """One typed rejection from the neutral transition-account preflight."""
 
@@ -760,7 +760,7 @@ class TransitionAccountPreflightResult:
             raise TypeError("rejection must be exactly TransitionAccountPreflightRejection")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CoreTransitionAccountChecksPassed:
     """Process-local proof that the current narrow core profile passed.
 
@@ -1031,7 +1031,7 @@ _UNSUPPORTED_PREFLIGHT_CODES_RC0 = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionAccountValidationIssueRC0:
     code: TransitionAccountValidationIssueCodeRC0
     carrier_path: str
@@ -1104,7 +1104,7 @@ class TransitionAccountValidationIssueRC0:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionAccountValidationResultRC0:
     """Total private validation status over one neutral RC0 account value.
 
@@ -1367,7 +1367,7 @@ class _CaptureRejected(ValueError):
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _MemberCapture:
     ordinal: int
     live_leaf: str
@@ -1385,13 +1385,13 @@ class _MemberCapture:
     expected_editorial_projection_paths: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _OccurrenceCapture:
     record: ClosedOperationSubjectRecord
     subject_leaf: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _PopulationCapture:
     accepted: tuple[_OccurrenceCapture, ...]
     rejected: tuple[_OccurrenceCapture, ...]
@@ -1402,7 +1402,7 @@ class _PopulationCapture:
     coverage: CoverageCertificate
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _ResolverRecordCapture:
     member_ordinal: int
     member_leaf_hash: str
@@ -1412,12 +1412,12 @@ class _ResolverRecordCapture:
     record: ResolverBindingAccountRecord
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _ResolverEvidenceCapture:
     records: tuple[_ResolverRecordCapture, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _LandedWriteFrameCapture:
     member_ordinal: int
     receipt_ordinal: int
@@ -1433,12 +1433,12 @@ class _LandedWriteFrameCapture:
     after_state: IRNode
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _LandedEvidenceCapture:
     frames: tuple[_LandedWriteFrameCapture, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _WriteReceiptLaneCapture:
     member_ordinal: int
     receipt_ordinal: int
@@ -1448,7 +1448,7 @@ class _WriteReceiptLaneCapture:
     record: WriteReceiptAccountRecord
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _WriteAuditLaneCapture:
     member_ordinal: int
     receipt_ordinal: int
@@ -1458,7 +1458,7 @@ class _WriteAuditLaneCapture:
     record: ObservedWriteAuditAccountRecord
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _MutationBoundaryFrameCapture:
     member_ordinal: int
     apply_sequence_ordinal: int
@@ -1474,34 +1474,34 @@ class _MutationBoundaryFrameCapture:
     strip_root_prefix: TreePath
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _MutationBoundaryEvidenceCapture:
     frames: tuple[_MutationBoundaryFrameCapture, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _MutationBoundaryProofLaneCapture:
     record: MutationBoundaryProofAccountRecord
     record_leaf_hash: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _FindingLaneCapture:
     finding: Finding
     finding_leaf_hash: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _MigrationAccountLaneCapture:
     records: tuple[MigrationAccountRecord, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _AuthorizedNoOpLaneCapture:
     records: tuple[AuthorizedNoOpDisposition, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _OccupancyProofCapture:
     member_ordinal: int
     subject_leaf_hash: str
@@ -1510,7 +1510,7 @@ class _OccupancyProofCapture:
     record: OccupancyProofRecord
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _AcceptedItemCapture:
     member_ordinal: int
     subject_leaf_hash: str
@@ -1518,7 +1518,7 @@ class _AcceptedItemCapture:
     record: AcceptedAccountItem
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _SubjectCapture:
     subject_root: str
     member_root: str
@@ -1526,14 +1526,14 @@ class _SubjectCapture:
     subject: ExecutionSubjectDescriptor
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _SnapshotCapture:
     snapshot_root: str
     node_count: int
     snapshot: ImmutableIRStateSnapshot
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _ContextCapture:
     context_root: str
     state_snapshot_schema: str
@@ -1596,7 +1596,7 @@ def _rebuild_context_from_capture(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _CoupledCapture:
     subject: _SubjectCapture
     context: _ContextCapture

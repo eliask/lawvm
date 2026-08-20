@@ -58,7 +58,7 @@ class ReplaySummaryWire(TypedDict):
     detail: dict[str, WireValue]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplayAmendmentStep:
     """One replay step in a jurisdiction-agnostic amendment chain."""
 
@@ -107,7 +107,7 @@ class ReplayAmendmentStep:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplayTextView:
     """Optional rendered text payload attached to a replay summary."""
 
@@ -122,7 +122,7 @@ class ReplayTextView:
         return {"format": self.format, "content": self.content}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplaySummary:
     """Shared top-level replay result contract."""
 
@@ -237,7 +237,7 @@ class ReplaySummary:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplaySignalRange:
     """Half-open offsets into one typed replay signal stream."""
 
@@ -258,7 +258,7 @@ class ReplaySignalRange:
         return self.end - self.start
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplayCheckpointSignalOffsets:
     """Typed per-step ranges for the replay streams exposed at a checkpoint.
 
@@ -363,7 +363,7 @@ class ReplayCheckpointSignalOffsets:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplayCheckpoint:
     """Snapshot emitted at the complete boundary of each amendment step.
 

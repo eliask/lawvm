@@ -94,7 +94,7 @@ class CiteConfidence(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceSpan:
     """Provenance back to a byte range in a source file.
 
@@ -123,7 +123,7 @@ class SourceSpan:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProvisionRef:
     """Typed reference to a provision within a statute.
 
@@ -219,7 +219,7 @@ class ProvisionRef:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReferenceMention:
     """A typed mention of one statute or provision from within another provision.
 
@@ -314,7 +314,7 @@ class ReferenceMention:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RejectedRefCandidate:
     """A citation candidate that was pattern-matched but rejected.
 
@@ -343,7 +343,7 @@ class RejectedRefCandidate:
     strict_disposition: str = "record"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BrokenReferenceFinding:
     """Finding emitted when a citation target was repealed after the citation.
 
@@ -364,7 +364,7 @@ class BrokenReferenceFinding:
     strict_disposition: str = "record"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AmbiguousReferenceFinding:
     """Finding emitted when a citation maps to multiple plausible targets.
 
@@ -395,7 +395,7 @@ class AmbiguousReferenceFinding:
         object.__setattr__(self, "candidate_target_ids", candidate_ids)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ApproximateReferenceFinding:
     """Finding emitted when target resolved via lifecycle or renumbering heuristic.
 
@@ -490,7 +490,7 @@ class ReferenceResolutionStatus(Enum):
     """No member resolved to a concrete target (but the expression is real)."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReferenceExpression:
     """The IMMUTABLE surface fact: one written citation expression.
 
@@ -584,7 +584,7 @@ def compute_surface_expr_id(
     return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReferenceResolution:
     """The resolution of ONE :class:`ReferenceExpression` to a target SET.
 

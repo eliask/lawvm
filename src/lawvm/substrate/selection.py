@@ -183,7 +183,7 @@ class SelectionAdapterResidualCode(StrEnum):
     UNSUPPORTED_SCOPE_DIMENSION = "selection_unsupported_scope_dimension"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionAdapterResidual:
     """One typed limitation retained by the neutral selection adapter.
 
@@ -276,7 +276,7 @@ def _str_list(values: Sequence[str], *, field_name: str) -> list[str]:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ScopePredicate:
     """``lawvm.scope_predicate.v1`` — CLOSED at five dimensions (§3.4; design §21 #5).
 
@@ -332,7 +332,7 @@ class ScopePredicate:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TemporalBasis:
     """``temporal_basis`` block of an applicability fact (§3.1)."""
 
@@ -355,7 +355,7 @@ class TemporalBasis:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ApplicabilityFact:
     """``lawvm.applicability_fact.v1`` — engine-produced audited basis (§3.1).
 
@@ -428,7 +428,7 @@ def applicability_fact_id_from_canonical_dict(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCandidate:
     """One alternative considered for a selection cell (§3.3 ``candidates[]``)."""
 
@@ -461,7 +461,7 @@ class SelectionCandidate:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCellCoordinateRC0:
     """Outcome-neutral query coordinate for RC0 candidate-parity checking.
 
@@ -503,7 +503,7 @@ class SelectionCellCoordinateRC0:
         return leaf_hash("selection_cell_rc0", self.to_identity_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OutcomeNeutralSelectionResult:
     """A result carried separately from an outcome-neutral RC0 cell.
 
@@ -871,7 +871,7 @@ def adapt_timeline_selection(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCandidateSet:
     """``lawvm.selection_candidate_set.v1`` — the auditable alternatives (§3.3).
 
@@ -912,7 +912,7 @@ class SelectionCandidateSet:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DecisionBasis:
     """``decision_basis`` block of a selection row (§3.2)."""
 
@@ -932,7 +932,7 @@ class DecisionBasis:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionRow:
     """``lawvm.selection_row.v1`` — the sparse public answer (§3.2).
 
@@ -1039,7 +1039,7 @@ class SelectionRow:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionProfile:
     """``lawvm.selection_profile.v1`` — a hashed selection contract (§4).
 
@@ -1136,7 +1136,7 @@ def v0_profiles() -> tuple[SelectionProfile, ...]:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionUniverse:
     """``lawvm.selection_universe.v1`` — which questions are covered (§6).
 
@@ -1215,7 +1215,7 @@ def _object_root(domain: str, object_hashes: Sequence[str]) -> str:
     return set_root(domain, object_hashes)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StateSelectionRoots:
     """The eight ``state_selection_root`` children + the combined multi-root (§7).
 
@@ -1283,7 +1283,7 @@ def build_state_selection_roots(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionIndexRoots:
     """The MANIFEST-level ``selection_index_root`` + its four children (§7; OBJECT_MODEL §2.4).
 
@@ -1400,7 +1400,7 @@ def _finite_tokens(values: Iterable[str], field_name: str) -> tuple[str, ...]:
     return tuple(sorted({_finite_token(value, field_name) for value in values}))
 
 
-@dataclass(frozen=True, slots=True, order=True)
+@dataclass(frozen=True, slots=True, order=True, match_args=False)
 class FiniteSelectionInterval:
     """A finite-algebra half-open interval ``[start, end)``.
 
@@ -1495,7 +1495,7 @@ def finite_atomic_intervals(
     return cells
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionBoundary:
     """A named temporal/account boundary supplied by an owning typed waist."""
 
@@ -1546,7 +1546,7 @@ class SelectionPartitionResidualCode(StrEnum):
     DUPLICATE_BOUNDARY = "selection_partition_duplicate_boundary"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionPartitionResidual:
     """One unresolved or malformed boundary witness.
 
@@ -1598,7 +1598,7 @@ class SelectionPartitionError(FiniteSelectionError):
         super().__init__(f"finite selection partition is unresolved: {residual_ids}")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionPartitionInput:
     """Typed owner input for one finite effect or account partition.
 
@@ -1777,7 +1777,7 @@ class SelectionPartitionInput:
         return body
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionBinding:
     """Explicit work/source/time/account binding for one finite dossier.
 
@@ -1826,7 +1826,7 @@ class FiniteSelectionBinding:
         return leaf_hash("selection_binding_finite", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSourceBundleBinding:
     """Manifest-bound source evidence for a finite selection dossier.
 
@@ -1915,7 +1915,7 @@ class FiniteSourceBundleBinding:
         return leaf_hash("selection_source_bundle_binding", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteScopeQuery:
     """A closed, explicitly supplied subset of scope dimensions."""
 
@@ -1958,7 +1958,7 @@ class FiniteScopeQuery:
         return leaf_hash("scope_query_finite", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteScopeEvaluation:
     matched: bool
     missing_dimensions: tuple[str, ...] = ()
@@ -2012,7 +2012,7 @@ def evaluate_finite_scope(
     return FiniteScopeEvaluation(matched=True)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FinitePrecedenceEvidence:
     """Explicit comparison material; IDs and iteration order are never ties."""
 
@@ -2054,7 +2054,7 @@ class FinitePrecedenceEvidence:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteApplicabilityFact:
     """Heterogeneous, checker-reconstructible finite selection fact."""
 
@@ -2126,7 +2126,7 @@ class FiniteApplicabilityFact:
         return leaf_hash("applicability_fact_finite", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteResidualDisposition:
     residual_id: str
     profile_id: str
@@ -2164,7 +2164,7 @@ class FiniteResidualDisposition:
         return leaf_hash("selection_residual_disposition_finite", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteBlockerRecord:
     """One exact witness for a finite-selection blocker.
 
@@ -2198,7 +2198,7 @@ class FiniteBlockerRecord:
         return leaf_hash("selection_blocker_record_finite", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteBlockerSet:
     """Canonical set of incomparable blockers for one fact or selection cell."""
 
@@ -2236,7 +2236,7 @@ class FiniteBlockerSet:
         return leaf_hash("selection_blocker_set_finite", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FinitePrecedenceOverride:
     winner_fact_id: str
     loser_fact_id: str
@@ -2266,7 +2266,7 @@ class FinitePrecedenceOverride:
         return leaf_hash("selection_precedence_override_finite", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionProfile:
     profile_id: str
     require_enactment: bool = False
@@ -2361,7 +2361,7 @@ def finite_v1_profiles() -> tuple[FiniteSelectionProfile, ...]:
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionCell:
     work_id: str
     profile_id: str
@@ -2408,7 +2408,7 @@ class FiniteSelectionCell:
         return leaf_hash("selection_cell_finite", self.to_identity_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteCandidateRecord:
     fact_id: str
     node_version_id: str
@@ -2481,7 +2481,7 @@ class FiniteCandidateRecord:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteCandidateSet:
     cell_id: str
     candidates: tuple[FiniteCandidateRecord, ...]
@@ -2532,7 +2532,7 @@ class FiniteCandidateSet:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteDecisionBasis:
     rule_id: str
     applicability_fact_refs: tuple[str, ...] = ()
@@ -2557,7 +2557,7 @@ class FiniteDecisionBasis:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionRow:
     cell: FiniteSelectionCell
     status: FiniteSelectionStatus
@@ -2641,7 +2641,7 @@ class FiniteSelectionRow:
         return leaf_hash("selection_row_finite", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionDataset:
     """One bounded source/account dossier and its finite question surface."""
 
@@ -2858,7 +2858,7 @@ class FiniteSelectionDataset:
         return tuple(sorted(cells, key=lambda cell: cell.cell_id))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FiniteSelectionIndex:
     rows: Mapping[str, FiniteSelectionRow]
     candidate_sets: Mapping[str, FiniteCandidateSet]

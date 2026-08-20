@@ -337,7 +337,7 @@ def _tuple_of_hashes(value, field_name: str) -> tuple[str, ...]:
     return tuple(_hash(item, f"{field_name}[{index}]") for index, item in enumerate(value))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AccountLeaf:
     """One semantic account leaf, with its root derived locally.
 
@@ -387,7 +387,7 @@ class AccountLeaf:
         return leaf_hash(_ACCOUNT_LEAF_DOMAIN, self._body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PrimitiveAccountObservation:
     """A primitive, independently owned observation used to rebuild actual state.
 
@@ -473,7 +473,7 @@ class PrimitiveAccountObservation:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExpectedTransitionAccount:
     """Typed expected account; root is always recomputed from its leaves.
 
@@ -516,7 +516,7 @@ class ExpectedTransitionAccount:
         return {(leaf.category, leaf.key): leaf for leaf in self.leaves}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SubjectSnapshot:
     """Exact execution-subject snapshot with a derived root."""
 
@@ -545,7 +545,7 @@ class SubjectSnapshot:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExactStateSnapshot:
     """Exact state/head coordinate used for ABA-safe verification.
 
@@ -613,7 +613,7 @@ class ExactStateSnapshot:
         return leaf_hash(_STATE_HEAD_DOMAIN, self._head_body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IndependentVerifierInput:
     """All exact-context inputs to one independent check.
 
@@ -680,7 +680,7 @@ class IndependentVerifierInput:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class VerificationResidual:
     code: VerificationIssueCode
     detail: str
@@ -696,7 +696,7 @@ class VerificationResidual:
             raise ValueError("AF1/AF2 verification residuals are always blocking")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IndependentVerificationReport:
     """Independent-verifier report.  ``status`` is derived, never caller-set."""
 
@@ -1072,7 +1072,7 @@ def _same_account_leaf_semantics(left: AccountLeaf, right: AccountLeaf) -> bool:
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityPolicy:
     """Local acceptance policy; no grant, status service, or finality claim."""
 
@@ -1110,7 +1110,7 @@ class AuthorityPolicy:
         return leaf_hash(_POLICY_DOMAIN, self._body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityPolicyQualificationResidual:
     """One structural policy-contract residual.
 
@@ -1135,7 +1135,7 @@ class AuthorityPolicyQualificationResidual:
         _text(self.detail, "policy qualification residual detail")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityPolicyQualification:
     """Observation-only qualification of one AF2 acceptance-policy shape.
 
@@ -1319,7 +1319,7 @@ def qualify_authority_policy(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PolicyAssessmentResidual:
     code: AuthorityPolicyAssessmentIssueCode
     detail: str
@@ -1330,7 +1330,7 @@ class PolicyAssessmentResidual:
         _text(self.detail, "policy residual detail")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityPolicyAssessment:
     """Separate policy result; status is derived from typed residuals."""
 
@@ -1452,7 +1452,7 @@ def assess_verification(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityAuthorizationProjection:
     """Non-granting projection into the shared authorization evidence carrier."""
 
@@ -1517,7 +1517,7 @@ def build_execution_authorization_projection(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityAdmissionRequest:
     """Exact request presented to the phase-local admission owner."""
 
@@ -1557,7 +1557,7 @@ class AuthorityAdmissionRequest:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AdmissionResidual:
     code: AuthorityAdmissionIssueCode
     detail: str
@@ -1568,7 +1568,7 @@ class AdmissionResidual:
         _text(self.detail, "admission residual detail")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorityAdmissionDecision:
     """A phase-local result, not a reusable permit or capability."""
 

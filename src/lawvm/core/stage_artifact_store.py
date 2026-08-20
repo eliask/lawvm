@@ -75,7 +75,7 @@ def _sha256(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StageArtifactIdentity:
     """Exact identity of one cacheable phase waist."""
 
@@ -143,7 +143,7 @@ class StageArtifactIdentity:
         return _sha256(self.canonical_bytes())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StagePlaneRoots:
     """Complete roots for the six LawVM stage planes."""
 
@@ -173,7 +173,7 @@ class StagePlaneRoots:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StageArtifact:
     """Complete immutable artifact payload for one exact stage identity."""
 
@@ -295,7 +295,7 @@ class StageArtifact:
         return artifact
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CacheExplanation:
     """Typed observable outcome of one local-CAS read."""
 
@@ -538,7 +538,7 @@ def _normalize_stage_dependencies(
     return tuple(sorted(normalized))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StageSpec(Generic[PayloadT]):
     """Registration contract for one cacheable compiler waist.
 
@@ -652,7 +652,7 @@ class StageSpec(Generic[PayloadT]):
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StageRunMetrics:
     """Per-run accounting for cache behavior and reference parity."""
 
@@ -715,7 +715,7 @@ class StageRunMetrics:
             raise ValueError("checked parity must report exactly one parity check")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StageRuntimeTotals:
     """Monotone aggregate counters for one runtime instance."""
 
@@ -767,7 +767,7 @@ class StageRuntimeTotals:
             raise ValueError("StageRuntimeTotals.cache_served must be non-negative")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StageRunResult:
     """Reference result plus the complete cache/parity account."""
 
@@ -797,7 +797,7 @@ class StageRunResult:
                 raise ValueError("StageRunResult parity status disagrees with comparison")
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, match_args=False)
 class _MutableStageRuntimeTotals:
     runs: int = 0
     reference_runs: int = 0

@@ -9,7 +9,7 @@ CorpusFactory = Callable[[], object | None]
 CommencementDateResolver = Callable[[object], str]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExportTitleMetadata:
     """Projection metadata for one expression's display title.
 
@@ -53,7 +53,7 @@ def no_commencement_date(_timelines: object) -> str:
     return ""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionGraphExportProfile:
     """Jurisdiction-owned metadata and source-link hooks for viewer exports."""
 

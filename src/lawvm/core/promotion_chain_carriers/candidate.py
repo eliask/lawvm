@@ -22,7 +22,7 @@ from .types import (
     PayloadMaterialityKind,
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CandidateClaim:
     """Content-addressed claim over one stable candidate and its full materiality."""
 

@@ -66,7 +66,7 @@ Span = tuple[int, int]
 
 Region = TypeVar("Region")
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CharSpanState:
     """The per-op char-span apply state the US materializer threads (§3.4).
 
@@ -211,7 +211,7 @@ def _section_text(value: _CharSpanMetricInput, *, operation: str) -> str:
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CharSpanRegionMetric:
     """Char-span instantiation of the §3.4 region metric (US text materializer).
 
@@ -324,7 +324,7 @@ class CharSpanRegionMetric:
 CHAR_SPAN_METRIC: CharSpanRegionMetric = CharSpanRegionMetric()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CharSpanBoundaryVerdict:
     """The char-span per-op mutation-boundary verdict (§3.4 analogue of LS-01).
 

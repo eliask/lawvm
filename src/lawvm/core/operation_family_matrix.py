@@ -47,7 +47,7 @@ class OperationFamilyQualificationStatus(StrEnum):
     BLOCKED = "blocked"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationFamilyQualificationRow:
     """One operation row retained in the bounded qualification matrix."""
 
@@ -88,7 +88,7 @@ class OperationFamilyQualificationRow:
             raise ValueError("row status must agree with the independent checker status")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationFamilyMatrixMismatch:
     """Typed matrix residual; no action-family row is silently reclassified."""
 
@@ -118,7 +118,7 @@ class OperationFamilyMatrixMismatch:
             raise ValueError("detail must be non-empty text")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OperationFamilyQualificationMatrix:
     """Total family disposition over a supplied production observation set."""
 

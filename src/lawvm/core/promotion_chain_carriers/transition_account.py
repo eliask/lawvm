@@ -1006,7 +1006,7 @@ def _finding_leaf_hash(
     return leaf_hash(domain, body)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FindingAccountProjection:
     """Deep-owned finding plus its existing account-set leaf identity."""
 
@@ -1368,7 +1368,7 @@ def _promotion_residual_live_id(residual: PromotionResidual) -> str:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClosedOperationSubjectRecord:
     """Account-side projection of an already-hashed execution-subject member.
 
@@ -1453,7 +1453,7 @@ def _validated_closed_operation_subject_body(
     }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AcceptedAccountItem:
     """Small account projection binding an accepted member to its subject hash.
 
@@ -1496,7 +1496,7 @@ class AcceptedAccountItem:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OccupancyProofRecord:
     """Per-member occupancy proof (sol §2.3). Non-applicable is an explicit
     typed disposition, never absence (sol §3 occupancy_proof row)."""
@@ -1592,7 +1592,7 @@ class OccupancyProofRecord:
         return {**self._identity_body(), "occupancy_proof_leaf_hash": self.occupancy_proof_leaf_hash}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthorizedNoOpDisposition:
     """Wraps a bare ``NoopIdempotent`` code with the proof/subject bindings
     sol §2.3 requires: "a bare no-op code is not execution authorization."
@@ -1662,7 +1662,7 @@ class AuthorizedNoOpDisposition:
         return {**self._identity_body(), "authorized_noop_leaf_hash": self.authorized_noop_leaf_hash}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MigrationAccountRecord:
     """Member-bound migration with an owned legacy-witness disposition.
 
@@ -1791,7 +1791,7 @@ def _require_exact_normalized_string(value: _WireValue, field_name: str) -> str:
     return normalized
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResolverBindingAccountRecord:
     """Member-occurrence envelope over a resolver binding."""
 
@@ -1994,7 +1994,7 @@ def capture_resolver_binding_account_record(
     return owned_record
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class WriteReceiptAccountRecord:
     """Member/global-occurrence envelope over one landed-write receipt."""
 
@@ -2031,7 +2031,7 @@ class WriteReceiptAccountRecord:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ObservedWriteAuditAccountRecord:
     """Member/receipt-occurrence envelope over one observed-write audit."""
 
@@ -2430,7 +2430,7 @@ def capture_observed_write_audit_account_record(
     return owned_record
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MutationBoundaryProofAccountRecord:
     """Member-occurrence envelope over one mutation-boundary proof."""
 
@@ -2762,7 +2762,7 @@ def _typed_tuple(values: Sequence[T], expected_type: type[T], field_name: str) -
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class UnvalidatedTransitionAccountDraft:
     """Unvalidated closed-shape draft (sol permit design 2026-07-16 §2.3).
 
@@ -3275,7 +3275,7 @@ def _rc0_account_root(
     return map_root(_DOMAIN_TRANSITION_ACCOUNT_CONTENT_RC0, leaves)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _TransitionAccountRC0:
     """Compact RC commitment only; it is not a self-contained proof.
 
@@ -3458,7 +3458,7 @@ class _TransitionAccountRC0:
         return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _ReconstructedTransitionAccountLanesRC0:
     """Typed process-local lanes supplied to the inert RC0 content owner.
 
@@ -3676,7 +3676,7 @@ def _build_transition_account_rc0_from_reconstructed_lanes(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _TransitionAccountContentRC0:
     """Detached typed owner for the narrow checked V2 account content.
 

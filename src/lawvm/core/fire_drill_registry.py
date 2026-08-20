@@ -60,7 +60,7 @@ GuardLivenessState = Literal["live_drill", "recorded_dead", "no_drill_yet"]
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class GuardLivenessDebtEntry:
     """One owned guard-liveness debt row: owned debt WITH a stated exit plan.
 
@@ -92,7 +92,7 @@ class GuardLivenessDebtEntry:
 RECORDED_DEAD: dict[str, GuardLivenessDebtEntry] = {}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class GuardLivenessClassification:
     """The exhaustive, mutually-exclusive three-state partition over hard/strict codes."""
 

@@ -60,7 +60,7 @@ class ExtractionCorrectionSubjectStatus(StrEnum):
     INVALIDATED = "invalidated"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ExtractionCorrectionReviewAttestation:
     """Review evidence for one exact extraction-correction assertion.
 

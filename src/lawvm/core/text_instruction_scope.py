@@ -78,7 +78,7 @@ def canonical_text_hash(text: str) -> str:
     return f"sha256:{hashlib.sha256(text.encode('utf-8')).hexdigest()}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceUnitCharSpan:
     """Non-empty ``[start, end)`` offsets into ``SourceUnit.canonical_text``.
 
@@ -101,7 +101,7 @@ class SourceUnitCharSpan:
         return {"coordinate_kind": "unicode_codepoint_span", "start": self.start, "end": self.end}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextSourceInstructionOccurrence:
     """Source-owned identity for one text instruction container occurrence."""
 
@@ -146,7 +146,7 @@ def _fresh_occurrence(value: TextSourceInstructionOccurrence) -> TextSourceInstr
     return fresh
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DeclaredTextInstructionPopulation:
     """Predeclared expected source coordinates under a named rule."""
 
@@ -187,7 +187,7 @@ class DeclaredTextInstructionPopulation:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ObservedTextInstructionPopulation:
     """Coordinates independently reconstructed from the source unit."""
 
@@ -226,7 +226,7 @@ def _fresh_population(value: JsonValue, name: str) -> tuple[TextSourceInstructio
     return tuple(_fresh_occurrence(item) for item in value)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextInstructionOccurrenceSourceBinding:
     """Binds an occurrence to exact source text, witness, bundle, and rules."""
 
@@ -315,7 +315,7 @@ def _fresh_binding(value: TextInstructionOccurrenceSourceBinding) -> TextInstruc
     return fresh
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextInstructionScopeIssue:
     """One closed, bounded reason the scope is not account-closed."""
 
@@ -329,7 +329,7 @@ class TextInstructionScopeIssue:
         object.__setattr__(self, "detail", _text(self.detail, "issue.detail", max_len=512))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextInstructionScopeValidation:
     """Owned result of fresh source/bundle/population reconciliation."""
 
@@ -456,7 +456,7 @@ def _enum_or_string(value: JsonValue, enum_type: type[Enum], name: str) -> str:
     raise TextInstructionScopeError(f"{name} must be an exact str or registered {enum_type.__name__}")
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, match_args=False)
 class _JsonTraversalBudget:
     remaining_nodes: int = _MAX_JSON_TRAVERSAL_NODES
     seen_container_ids: set[int] = field(default_factory=set)
@@ -751,7 +751,7 @@ def _fresh_lane_selection(value: SourceLaneSelectionEvidence) -> SourceLaneSelec
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _PromotionResidualSignature:
     code: str
     blocking: bool

@@ -16,7 +16,7 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 CertifiedTreeTransitionAction = Literal["set_subtree", "delete_subtree"]
 SourceAnchor = Mapping[str, object]
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CertifiedTreeTransitionCore:
     """Certified-core fields hashed into a transition leaf.
 

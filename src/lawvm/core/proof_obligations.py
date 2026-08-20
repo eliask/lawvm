@@ -40,7 +40,7 @@ PROOF_OBLIGATION_SEQUENCE_RULE_ID = "proof_obligations.string_sequence"
 PROOF_OBLIGATION_COUNT_MAPPING_RULE_ID = "proof_obligations.count_mapping"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProofObligationCoverage:
     """Evidence envelope for a bounded promotion proof boundary.
 

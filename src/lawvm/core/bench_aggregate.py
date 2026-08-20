@@ -22,7 +22,7 @@ from lawvm.core.bench_contract import (
     NON_SCORED_STATUSES,
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BenchDistribution:
     """Distribution buckets over scored units' headline accuracy.
 
@@ -261,7 +261,7 @@ def render_summary(
     return lines
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Regression:
     unit_id: str
     previous_accuracy: float

@@ -17,7 +17,7 @@ from lawvm.core.write_receipt import WriteReceipt
 
 ObservedWriteAuditStatus = Literal["clean", "qualified", "violation"]
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ObservedWriteAudit:
     """Compare actual before/after tree changes against one WriteReceipt.
 

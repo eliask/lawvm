@@ -123,7 +123,7 @@ def _expected_universe_body(expected: "CNFExpectedUniverse") -> dict[str, JsonVa
     }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFExpectedUniverse:
     """An externally supplied expected CNF population and root anchor.
 
@@ -174,7 +174,7 @@ class CNFExpectedUniverse:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFIndependentCheckIssue:
     code: CNFIndependentCheckCode
     subject: str
@@ -220,7 +220,7 @@ class CNFIndependentCheckIssue:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CNFIndependentCheckResult:
     status: CNFIndependentCheckStatus
     issues: tuple[CNFIndependentCheckIssue, ...]

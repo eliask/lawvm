@@ -21,7 +21,7 @@ from lawvm.core.parse_witness import ParseWitness
 MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID = "mutation_events.rule_id"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DeclaredMutationAllowance:
     kind: str
     paths: TreePaths = ()
@@ -29,7 +29,7 @@ class DeclaredMutationAllowance:
     note: str = ""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MutationEventCoordinate:
     """Typed identity for one event path in a compartmentalized tree.
 
@@ -44,7 +44,7 @@ class MutationEventCoordinate:
     ordinals: tuple[tuple[int, int], ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MutationEvent:
     op_id: str
     source_statute: str
@@ -85,7 +85,7 @@ class MutationEvent:
     reason_code: str = ""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MutationEventPathSetReport:
     """Path-set accounting for one mutation event against declared regions."""
 

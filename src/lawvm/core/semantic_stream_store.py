@@ -119,7 +119,7 @@ class SemanticStoreFaultPhase(StrEnum):
     AFTER_CAS = "after_cas"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SemanticStoreFault(RuntimeError):
     """Test-only injected failure with an explicit transaction boundary."""
 
@@ -153,7 +153,7 @@ def _generation(value: JsonValue, field_name: str) -> int:
     return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SemanticRecordReference:
     """A schema-bound immutable object reference."""
 
@@ -179,7 +179,7 @@ class SemanticRecordReference:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SemanticStreamHead:
     """A stream's exact hash/generation head; empty is explicit."""
 
@@ -204,7 +204,7 @@ class SemanticStreamHead:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SemanticStreamAppendRequest:
     """Caller-owned expected-head/CAS request, with explicit retry identity."""
 
@@ -260,7 +260,7 @@ class SemanticStreamAppendRequest:
         return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SemanticStreamEvent:
     """One committed stream link, independently re-checkable on reopen."""
 
@@ -317,7 +317,7 @@ class SemanticStreamEvent:
         return {**self._body(), "event_hash": self.event_hash}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SemanticStreamCommitReceipt:
     """Durable append receipt; ``replayed`` only describes retry handling."""
 

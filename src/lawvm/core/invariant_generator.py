@@ -153,7 +153,7 @@ _AUTHORITY_MARKERS: frozenset[str] = frozenset(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class GeneratedObligation:
     """One invariant-KIND obligation a claim's declared shape demands.
 
@@ -191,7 +191,7 @@ class GeneratedObligation:
         return leaf_hash(_DOMAIN_OBLIGATION, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CoverageGap:
     """An obligation a claim's shape demands but no InvariantSpec discharges.
 
@@ -205,7 +205,7 @@ class CoverageGap:
     finding_code: str = UNDISCHARGED_OBLIGATION_FINDING
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class GenerationResult:
     """The generator's output over a (manifest, invariant set) pair."""
 
@@ -263,7 +263,7 @@ class GenerationResult:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ObligationRule:
     obligation_id: str
     required_profile: str

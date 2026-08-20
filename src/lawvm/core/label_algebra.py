@@ -76,7 +76,7 @@ __all__ = [
 LabelComponent = tuple[str, object]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ParsedLabel:
     """A neutral, structured, comparable decomposition of a label string.
 
@@ -107,7 +107,7 @@ class ParsedLabel:
     collision_key: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LabelAlgebra:
     """A frozen, jurisdiction-neutral label calculus (§4.2 item 4).
 

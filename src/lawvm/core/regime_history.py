@@ -71,7 +71,7 @@ class CorrespondenceDisposition(StrEnum):
         return self in {self.SOURCE_EXPLICIT, self.REVIEWED}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimBoundary:
     """Machine-readable maximum and excluded claims for one observation."""
 
@@ -89,7 +89,7 @@ class ClaimBoundary:
             raise RegimeValidationError("claim maximum axis cannot also be excluded")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionSubject:
     """A typed work or provision endpoint cited by a transition effect."""
 
@@ -108,7 +108,7 @@ class TransitionSubject:
             raise RegimeValidationError("transition subject address must be text or None")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ComponentSnapshotRef:
     """One addressable component in a dated work snapshot."""
 
@@ -125,7 +125,7 @@ class ComponentSnapshotRef:
             raise RegimeValidationError("component snapshot_date must be a date or None")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CorrespondenceBasis:
     """One typed, non-authorizing reason attached to an assertion."""
 
@@ -144,7 +144,7 @@ class CorrespondenceBasis:
             raise RegimeValidationError("correspondence basis score must be in [0, 1]")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CrossWorkCorrespondenceAssertion:
     """Claim-scoped, many-to-many correspondence projection.
 
@@ -204,7 +204,7 @@ class CrossWorkCorrespondenceAssertion:
             raise RegimeValidationError("accepted correspondence requires evidence refs")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ComparisonAccount:
     """Two-sided terminal accounting for a comparison projection."""
 
@@ -243,7 +243,7 @@ class ComparisonAccount:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CrossWorkComparison:
     """A claim-scoped cross-work comparison with complete accounting."""
 
@@ -276,7 +276,7 @@ class CrossWorkComparison:
             raise RegimeValidationError("comparison assertions are invalid")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RegimeWork:
     """One independently identified work on a regime-history axis."""
 
@@ -310,7 +310,7 @@ class RegimeWork:
         _validate_interval(self.effective_from, self.effective_until, "regime work")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RegimeTransitionEffect:
     """One separately witnessed, scoped effect on a transition."""
 
@@ -360,7 +360,7 @@ class RegimeTransitionEffect:
             raise RegimeValidationError("transition effect scope must be text")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RegimeTransition:
     """A witnessed legislative event with one or more endpoints per side."""
 
@@ -432,7 +432,7 @@ class RegimeTransition:
                     raise RegimeValidationError("comparison successor endpoint is outside transition")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RegimeResidual:
     """A non-authoritative graph/query residual retained for total accounting."""
 
@@ -446,7 +446,7 @@ class RegimeResidual:
             raise RegimeValidationError("regime residual detail must be non-empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RegimeTransitionGraph:
     """A branch/merge-capable, projection-only regime graph."""
 
@@ -531,7 +531,7 @@ _LEGACY_EFFECTS = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RegimeAtDate:
     """Projection result for one date on a regime graph."""
 

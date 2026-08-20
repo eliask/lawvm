@@ -53,7 +53,7 @@ def _snippet_from_bytes(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EvidencePolicyLoadFailure(Exception):
     """Raised when a jurisdiction's on-disk evidence-policy file is unreadable.
 
@@ -80,7 +80,7 @@ class EvidencePolicyLoadFailure(Exception):
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class GraphSnapshotHashReadFailure(Exception):
     """Raised when an on-disk graph snapshot's ``snapshot_hash`` cannot be read.
 

@@ -50,7 +50,7 @@ class SelectionUniverseVerificationCodeRC0(enum.Enum):
     TRUST_ANCHOR_MISMATCH = "TRUST_ANCHOR_MISMATCH"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionUniverseVerificationIssueRC0:
     code: SelectionUniverseVerificationCodeRC0
     subject: str
@@ -65,7 +65,7 @@ class SelectionUniverseVerificationIssueRC0:
             raise ValueError("selection-universe issue detail must be non-empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionUniverseVerificationResultRC0:
     """Checker-owned exact-population result and its derived ownership.
 
@@ -180,7 +180,7 @@ def _is_canonical_sha256(value: str) -> bool:
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCandidateUniverseMemberRC0:
     """One checker-reconstructible exact-cell population member."""
 
@@ -216,7 +216,7 @@ class SelectionCandidateUniverseMemberRC0:
         return set_root(_CELL_POPULATION_DOMAIN, [self.member_leaf_hash])
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SelectionCompletenessTrustAnchorRC0:
     """Out-of-pack expected roots; never construct this from the checked pack."""
 

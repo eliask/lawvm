@@ -107,7 +107,7 @@ _ALL_BLOCKER_KINDS = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CompletenessBlocker:
     """A scoped reason why negative proof is unsafe for a section."""
 
@@ -129,7 +129,7 @@ class CompletenessBlocker:
             raise TypeError("CompletenessBlocker.source_statute must be a string")
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, match_args=False)
 class ChainCompletenessStatus:
     """Per-section chain completeness assessment.
 

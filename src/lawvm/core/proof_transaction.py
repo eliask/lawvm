@@ -49,7 +49,7 @@ def _require_operation_id(value: str) -> str:
     return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplaceTreeEdit:
     """One exact structural replacement candidate."""
 
@@ -68,7 +68,7 @@ class ReplaceTreeEdit:
             raise ValueError("ReplaceTreeEdit.kind must be 'replace'")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplaceNodeFieldsEdit:
     """Replace text/attrs while preserving the target node's exact shape.
 
@@ -94,7 +94,7 @@ class ReplaceNodeFieldsEdit:
             raise ValueError("ReplaceNodeFieldsEdit.kind must be 'replace_fields'")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReplaceSameKindLabelEdit:
     """Replace one node while retaining its kind and label.
 
@@ -120,7 +120,7 @@ class ReplaceSameKindLabelEdit:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RelabelTreeEdit:
     """Relabel one exact node with an explicit same-parent migration witness.
 
@@ -188,7 +188,7 @@ class RelabelTreeEdit:
             raise ValueError("RelabelTreeEdit.kind must be 'relabel'")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MoveTreeEdit:
     """Move one exact, collision-free subtree to an explicit parent/index.
 
@@ -272,7 +272,7 @@ class MoveTreeEdit:
             raise ValueError("MoveTreeEdit.kind must be 'move'")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class RemoveTreeEdit:
     """One exact structural removal candidate."""
 
@@ -288,7 +288,7 @@ class RemoveTreeEdit:
             raise ValueError("RemoveTreeEdit.kind must be 'remove'")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class InsertTreeEdit:
     """One exact child-vector insertion candidate.
 
@@ -316,7 +316,7 @@ class InsertTreeEdit:
             raise ValueError("InsertTreeEdit.kind must be 'insert'")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class InsertNoCollisionEdit:
     """Insert at an explicit index only when the parent's label key is free.
 
@@ -389,7 +389,7 @@ def _is_insert_edit(edit: TreeTransactionEdit) -> TypeGuard[InsertTreeEditLike]:
     return type(edit) in (InsertTreeEdit, InsertNoCollisionEdit)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FrozenTreeResult:
     """One frozen workspace result with candidate mechanical evidence."""
 
@@ -421,7 +421,7 @@ class FrozenTreeResult:
             raise TypeError("FrozenTreeResult.candidate_frontier must be typed")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransactionProofReport:
     """Independent proof-check result; it carries no authorization."""
 

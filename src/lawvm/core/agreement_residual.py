@@ -79,7 +79,7 @@ def freeze_agreement_residual_detail(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AgreementResidual:
     """Classify replay/materialization disagreement with an agreement surface.
 
@@ -183,7 +183,7 @@ class AgreementResidual:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AgreementSurface:
     """Comparison surface over replay/materialization and an external witness."""
 

@@ -160,7 +160,7 @@ class FailureClass(StrEnum):
     SELF_RELABEL = "self_relabel"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Reject:
     """θ disposition: refuse the op with a typed rejection ``code`` (§2.3).
 
@@ -179,7 +179,7 @@ class Reject:
             raise ValueError("Reject requires a non-empty rejection code")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class NoopIdempotent:
     """θ disposition: the op is a well-formed idempotent no-op (§2.3).
 

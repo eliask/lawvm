@@ -155,7 +155,7 @@ def _permutation_root(domain: str, values: Iterable[str]) -> str:
     return leaf_hash(domain, {"schema": f"{domain}.duplicate", "values": list(ordered)})
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LifecycleResidual:
     """One retained lifecycle disagreement or blocking structural gap."""
 
@@ -199,7 +199,7 @@ class LifecycleResidual:
 PublicClaimLifecycleResidual = LifecycleResidual
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimLifecycleEvent:
     """One immutable status event for exactly one evaluation.
 
@@ -321,7 +321,7 @@ PublicClaimLifecycleStatusEvent = PublicClaimLifecycleEvent
 LifecycleEvent = PublicClaimLifecycleEvent
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LifecycleStatusEntry:
     """Current status projection for one exact evaluation id."""
 
@@ -367,7 +367,7 @@ class LifecycleStatusEntry:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimLifecycleProjection:
     """Pure current view plus all residuals found while deriving it."""
 
@@ -423,7 +423,7 @@ class PublicClaimLifecycleProjection:
 ClaimLifecycleProjection = PublicClaimLifecycleProjection
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimLifecycleQuery:
     """Typed result of a bounded current-status query.
 
@@ -481,7 +481,7 @@ class PublicClaimLifecycleQuery:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimLifecycleLedger:
     """Immutable evaluation/event tuple; no storage or replay ownership."""
 
@@ -564,7 +564,7 @@ class PublicClaimLifecycleLedger:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimLifecycleRebuild:
     """Rebuild result for an immutable lifecycle ledger."""
 

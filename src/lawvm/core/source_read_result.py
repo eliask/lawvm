@@ -58,7 +58,7 @@ def _optional_text(field_name: str, value: JsonValue) -> str | None:
     return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceReadClaim:
     """Exact request/profile identity for one source read."""
 
@@ -84,7 +84,7 @@ class SourceReadClaim:
         return f"source-request:{self.request_id}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceReadProducer:
     """Producer identity and profile revision for the source-read owner."""
 
@@ -98,7 +98,7 @@ class SourceReadProducer:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceReadProduced:
     """Constructor-distinct present source bytes (including ``b\"\"``)."""
 
@@ -109,7 +109,7 @@ class SourceReadProduced:
             raise TypeError("SourceReadProduced.data must be exactly bytes")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceReadUnavailable:
     """Constructor-distinct unavailable terminal with a closed reason."""
 
@@ -128,7 +128,7 @@ class SourceReadUnavailable:
             raise ValueError("SourceReadUnavailable.reason must be <= 400 characters")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceReadAccount:
     """Complete one-request terminal account carried by a source read."""
 
@@ -181,7 +181,7 @@ class SourceReadAccount:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceReadResult:
     """Exact source-read value plus its immutable request/producer account."""
 

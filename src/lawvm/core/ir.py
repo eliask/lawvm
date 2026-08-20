@@ -85,7 +85,7 @@ def _validate_provision_version_date(
         ) from exc
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalAddress:
     """Jurisdiction-agnostic address for a legal structure element.
 
@@ -244,7 +244,7 @@ class LegalAddress:
         return parts
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ScopePredicate:
     """A condition on when or where a provision version or operation applies."""
 
@@ -261,7 +261,7 @@ class ScopePredicate:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextSelector:
     """Typed selector for text-level operations.
 
@@ -307,7 +307,7 @@ class TextSelector:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextPatchSpec:
     """Typed text-patch payload carried by text-level operations."""
 
@@ -322,7 +322,7 @@ class TextPatchSpec:
             raise ValueError("TextPatchSpec(kind='delete') must not set replacement")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ParameterUpdateSpec:
     """Typed source-owned parameter family attached to one operation.
 
@@ -360,7 +360,7 @@ class ParameterUpdateSpec:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextSplitChildSpec:
     """One typed child produced by a source-proven text split.
 
@@ -391,7 +391,7 @@ class TextSplitChildSpec:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TextSplitSpec:
     """Typed program for wrapping and splitting one existing IR node.
 
@@ -434,7 +434,7 @@ class TextSplitSpec:
                 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TargetVersionDependency:
     """Typed claim that an op addresses state produced by one cited source.
 
@@ -483,7 +483,7 @@ class TargetVersionDependency:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class LegalOperation:
     """A single compiled legal state change."""
 
@@ -725,7 +725,7 @@ class LegalOperation:
                     "no-proof firewall-hole witness)"
                 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _ProvisionWriteOriginSeal:
     """Private compile-time binding to the exact LegalOperation occurrence.
 
@@ -768,7 +768,7 @@ class _ProvisionWriteOriginSeal:
             raise TypeError("_ProvisionWriteOriginSeal.accepted_operation_root must be a string")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProvisionWriteOrigin:
     """Exact typed origin of one timeline write.
 
@@ -981,7 +981,7 @@ class ProvisionWriteOrigin:
                     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProvisionVersion:
     """A single version of a provision in the temporal graph."""
 
@@ -1032,7 +1032,7 @@ class ProvisionVersion:
                 f"ownership value, got {self.snapshot_ownership!r}"
             )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ProvisionTimeline:
     """Complete version history of a single addressable provision.
 
@@ -1077,7 +1077,7 @@ class ProvisionTimeline:
         object.__setattr__(self, "versions", versions)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class IRNode:
     """Immutable tree node used across the replay-facing IR."""
 
@@ -1105,7 +1105,7 @@ class IRNode:
         }
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, match_args=False)
 class IRStatute:
     """Immutable statute container with authoritative supplements."""
 

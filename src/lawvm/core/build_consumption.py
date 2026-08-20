@@ -92,7 +92,7 @@ BUILD_RECORD_JSON_SHAPE_RULE_ID = "core.build_consumption.build_record_json.shap
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BuildRef:
     """Typed identity of a taint-checkable build.
 
@@ -143,7 +143,7 @@ class BuildRef:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BuildRecord:
     """Content of a build node in the provenance graph."""
 
@@ -344,7 +344,7 @@ _MISSING_MANIFEST_FIELD = object()
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BuildConsumptionEdgePayload:
     schema: Literal["lawvm.consumed_by_build.v0"]
     build_id: str
@@ -680,7 +680,7 @@ class BuildConsumptionStatus(StrEnum):
     INVALID_CONSUMPTION = "invalid_consumption"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BuildTaintStatusFinding:
     """Per-build status from the four-state taint query."""
 

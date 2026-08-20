@@ -140,7 +140,7 @@ def _tokens(values: JsonValue, field_name: str) -> tuple[str, ...]:
     return result
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicSchemaDescriptor:
     """One registered, non-authorizing public schema descriptor."""
 
@@ -207,7 +207,7 @@ class PublicSchemaDescriptor:
         return leaf_hash(_SCHEMA_DOMAIN, self._body())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicSchemaRegistryResidual:
     code: SurfaceResidualCode
     schema_id: str
@@ -220,7 +220,7 @@ class PublicSchemaRegistryResidual:
         _text(self.detail, "schema residual detail")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicSchemaRegistry:
     descriptors: tuple[PublicSchemaDescriptor, ...]
     registry_root: str = field(init=False)
@@ -265,7 +265,7 @@ class PublicSchemaRegistry:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicSchemaConsumerCrosswalk:
     """A caller-supplied, read-only consumer-to-descriptor crosswalk row.
 
@@ -335,7 +335,7 @@ class PublicSchemaQualificationStatus(StrEnum):
     BLOCKED_OWNER_FRONTIER = "blocked_owner_frontier"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicSchemaQualificationReport:
     """Read-only audit report for one real public-claim projection consumer."""
 
@@ -632,7 +632,7 @@ def qualify_public_schema_projection(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicSchemaContextBinding:
     """Bind one registered schema descriptor to one exact claim context."""
 
@@ -825,7 +825,7 @@ def check_public_schema_registry(
     return tuple(residuals)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimImplication:
     """One exact-context declaration implication edge."""
 
@@ -865,7 +865,7 @@ class PublicClaimImplication:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimContextProjection:
     """Typed witness for the context map named by one implication edge.
 
@@ -917,7 +917,7 @@ class PublicClaimContextProjection:
         return {**self._body(), "projection_root": self.projection_root}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimImplicationRegistry:
     """Validated, manifest-bound registry of implication rules.
 
@@ -981,7 +981,7 @@ class PublicClaimImplicationRegistry:
 PublicClaimRuleRegistry = PublicClaimImplicationRegistry
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimSurfaceResidual:
     code: SurfaceResidualCode
     subject: str
@@ -1169,7 +1169,7 @@ def validate_implication_graph(
     return tuple(sorted({item.residual_id: item for item in residuals}.values(), key=lambda item: item.residual_id))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ClaimDependencyObservation:
     """Derived dependency status; it is not itself a lifecycle event."""
 
@@ -1235,7 +1235,7 @@ def derive_dependency_observation(
     return ClaimDependencyObservation(evaluation_id, dependency_kind, expected_root, observed_root, status)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimBinding:
     """Exact declaration/result/report binding used by projections."""
 
@@ -1372,7 +1372,7 @@ def bind_public_claim_evaluation(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimProjection:
     """Rebuildable wording/projection row; never a semantic authority carrier."""
 
@@ -1723,7 +1723,7 @@ def check_implication_results(
     return tuple(sorted({item.residual_id: item for item in residuals}.values(), key=lambda item: item.residual_id))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PublicClaimProjectionBatch:
     rows: tuple[PublicClaimProjection, ...]
     residuals: tuple[PublicClaimSurfaceResidual, ...]

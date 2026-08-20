@@ -603,7 +603,7 @@ class _LayerWriter:
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, match_args=False)
 class _OpenVersion:
     """A live (address, content) span being extended across change-dates."""
 
@@ -614,7 +614,7 @@ class _OpenVersion:
     node: IRNode
 
 
-@dataclass
+@dataclass(match_args=False)
 class ExporterResult:
     """Summary of an emitted pack (the CLI prints this)."""
 

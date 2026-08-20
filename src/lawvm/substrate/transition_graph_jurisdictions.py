@@ -16,7 +16,7 @@ TransitionGraphReplayRunner = Callable[..., Any]
 TransitionGraphTreeMaterializer = Callable[[Any, str], Any]
 TransitionGraphTaskCleanup = Callable[[], None]
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TransitionGraphJurisdictionAdapter:
     profile: TransitionGraphExportProfile
     replay_runner: TransitionGraphReplayRunner

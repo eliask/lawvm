@@ -28,7 +28,7 @@ from lawvm.substrate.roots import leaf_hash
 
 _PACK_MANIFEST_DOMAIN = "pack_manifest"
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PackLayer:
     """One independently-fetchable pack layer (§4.1 ``layers`` + §5 layout).
 
@@ -66,7 +66,7 @@ class PackLayer:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PackProvenance:
     """Run-provenance block — a universally hash-excluded member (§2.2, §4.1).
 
@@ -92,7 +92,7 @@ class PackProvenance:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PackManifest:
     """``lawvm.pack_manifest.v1`` — the self-describing pack root (§4.1)."""
 

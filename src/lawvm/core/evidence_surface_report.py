@@ -49,7 +49,7 @@ def freeze_evidence_surface_detail(
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EvidenceSurfaceReport:
     """Envelope that states what an evidence report does and does not claim."""
 

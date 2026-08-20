@@ -77,7 +77,7 @@ ReceiptTotalityMode = Literal["observe", "block"]
 ReceiptTotalityFindingArm = Literal["missing_receipt", "spurious_receipt"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReceiptLedgerEntry:
     """One per-op outcome in the accumulated receipt ledger.
 
@@ -120,7 +120,7 @@ class ReceiptLedgerEntry:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ReceiptTotalityReport:
     """The result of running the receipt-totality contract over a ledger.
 

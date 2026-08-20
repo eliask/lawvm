@@ -124,7 +124,7 @@ def _projected_lifecycle_expires(
     return projected
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceInstrumentRef:
     """Stable identity for a source instrument that declares or modifies effects."""
 
@@ -184,7 +184,7 @@ class SourceInstrumentRef:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SourceProvisionRef:
     """Source location where an effect or lifecycle relation was declared."""
 
@@ -232,7 +232,7 @@ class SourceProvisionRef:
         return self.instrument.instrument_id
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectRef:
     """Stable identity for one source-backed effect declaration."""
 
@@ -269,7 +269,7 @@ class EffectRef:
             raise ValueError("EffectRef.source_provision must be a SourceProvisionRef when provided")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectRelationTargetResolution:
     """How precisely an effect relation target is bound inside the effect graph."""
 
@@ -302,7 +302,7 @@ class EffectRelationTargetResolution:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectRelation:
     """A witnessed relation from one effect or instrument to another."""
 
@@ -376,7 +376,7 @@ class EffectRelation:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EffectLifecycleEvent:
     """Executable or unresolved lifecycle event over an effect declaration."""
 

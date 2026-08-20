@@ -102,7 +102,7 @@ FindingRegistryRole = Literal[
 _VALID_FINDING_REGISTRY_ROLES = frozenset(get_args(FindingRegistryRole))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class FindingSpec:
     """Unified metadata for one pipeline finding.
 

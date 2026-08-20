@@ -197,7 +197,7 @@ REPAIRS_NEEDED: tuple[dict[str, str], ...] = (
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class BenchAnchorSet:
     """A frozen, content-addressed benchmark measurement set.
 
@@ -295,7 +295,7 @@ class BenchAnchorSet:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class UnitResidualRecord:
     """One unit's typed residual verdict within a residual set.
 
@@ -327,7 +327,7 @@ class UnitResidualRecord:
         return int(self.verdict.get(family) or 0)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualSet:
     """A residual verdict for every unit in a frozen ``BenchAnchorSet``."""
 
@@ -348,7 +348,7 @@ class ResidualSet:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class MovementAdjudication:
     """A source-witnessed ruling promoting a benign-family movement to a label.
 
@@ -387,7 +387,7 @@ class MovementAdjudication:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StateLossAdjudication:
     """A source-witnessed ruling that a drop in live state is an authorized repeal.
 
@@ -417,7 +417,7 @@ class StateLossAdjudication:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualDiffFailure:
     """A reported FAILURE signal, typed by reason and pinned to a unit (or ``""``).
 
@@ -429,7 +429,7 @@ class ResidualDiffFailure:
     detail: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TypedMovement:
     """A benign, source-witnessed residual movement (does NOT gate)."""
 
@@ -440,7 +440,7 @@ class TypedMovement:
     source_witness: str
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ScalarTelemetry:
     """Legacy structural/Levenshtein movement — REPORT ONLY, never gates.
 
@@ -456,7 +456,7 @@ class ScalarTelemetry:
     worsened_units: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class ResidualSetDiff:
     """The EXPERIMENTAL report of a residual-set diff over a frozen anchor set.
 

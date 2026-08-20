@@ -26,7 +26,7 @@ _VALID_DUPLICATE_CHILD_CLASSIFICATIONS: frozenset[str] = frozenset(
     }
 )
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class DuplicateChildFinding:
     """One duplicate direct-child family under a legal parent."""
 

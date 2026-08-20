@@ -117,7 +117,7 @@ def default_temporal_key(op: LegalOperation) -> TemporalKey:
     return op.sequence
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OrderingProfile:
     """Per-jurisdiction ordering policy fed to :func:`order_ops`.
 
@@ -185,7 +185,7 @@ class OrderingProfile:
     renumber_tiebreak_key: Callable[[LegalOperation], TemporalKey] | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OrderingDecision:
     """Why a single op landed at its position in the ordered output.
 
@@ -224,7 +224,7 @@ ConflictAdmissionStatus = Literal[
 ]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OrderingInvariantAccount:
     """Total invariant account for one canonical ordering pass.
 
@@ -288,7 +288,7 @@ class OrderingInvariantAccount:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OrderedOps:
     """Ordered accepted ops plus total dispositions and invariant account."""
 
@@ -742,7 +742,7 @@ def _ordered_renumber_group(
     return ordered
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class _AmbiguousRenumberTarget:
     """Evidence witness for one duplicate RENUMBER source address."""
 

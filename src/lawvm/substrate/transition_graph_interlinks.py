@@ -34,7 +34,7 @@ from collections.abc import Callable, Iterable
 from lawvm.core.interlinks import INTERLINK_ROW_COLUMNS
 from lawvm.core.ir import IRNode
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class LawvmInterlinkRow:
     interlink_id: str
     source_jurisdiction: str
@@ -148,7 +148,7 @@ class LawvmInterlinkRow:
         return dataclasses.replace(self, detail_json=detail_json)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class LawvmInterlinkTargetRow:
     target_key: str
     target_jurisdiction: str
@@ -170,7 +170,7 @@ class LawvmInterlinkTargetRow:
         return dataclasses.astuple(self)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class LawvmInterlinkTargetRef:
     key: str
     jurisdiction: str
@@ -184,7 +184,7 @@ InterlinkTargetResolver = Callable[[LawvmInterlinkTargetRef], LawvmInterlinkTarg
 InterlinkProjector = Callable[[str, object | None], list[LawvmInterlinkRow]]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class InterlinkTargetPreviewContext:
     """Neutral context for jurisdiction-owned target preview resolution."""
 
@@ -199,13 +199,13 @@ InterlinkTargetResolverWithContext = Callable[
 ]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class LawvmInterlinkExportProvider:
     project_interlinks: InterlinkProjector
     resolve_target: InterlinkTargetResolverWithContext | None = None
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class RenderedTextSegment:
     date: str
     address: str
@@ -597,7 +597,7 @@ def place_surface_text_spans_many(
     return placements
 
 
-@dataclasses.dataclass(slots=True)
+@dataclasses.dataclass(slots=True, match_args=False)
 class SurfaceTextSpanPlacer:
     """Per-export cache for rendered surface-text placement.
 
@@ -978,7 +978,7 @@ PLACEMENT_STATUSES = (
     "unplaced_unsupported",
 )
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, match_args=False)
 class OccurrencePlacement:
     """A single per-date placement of one surface occurrence."""
 

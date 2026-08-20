@@ -57,7 +57,7 @@ class AnnotatedTokenViewWire(TypedDict):
     annotations: list[TokenAnnotationWire]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TokenLexeme:
     """One classified token in a source-preserving token tape."""
 
@@ -105,7 +105,7 @@ class TokenLexeme:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TokenTape:
     """Immutable source-token tape shared by frontend proof surfaces."""
 
@@ -138,7 +138,7 @@ class TokenTape:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TokenAnnotation:
     """Source-preserving annotation over a token tape span."""
 
@@ -186,7 +186,7 @@ class TokenAnnotation:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AnnotatedTokenView:
     """A parser-visible view over an immutable token tape."""
 

@@ -72,7 +72,7 @@ class ResidualFamily(Enum):
         return self.value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Residual:
     """A typed, source-anchored region deterministic extraction could not own.
 
@@ -132,7 +132,7 @@ class QualityIssueFamily(Enum):
         return self.value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class QualityIssue:
     """A typed fidelity finding on owned content (snippet embedded, §1.10)."""
 
@@ -148,7 +148,7 @@ class QualityIssue:
             raise TypeError("QualityIssue.anchor must be a SourceAnchor")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CoverageReport:
     """Measurable coverage + quality summary for one ingest (the D1 compass).
 

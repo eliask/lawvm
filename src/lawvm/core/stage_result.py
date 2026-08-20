@@ -95,7 +95,7 @@ def _require_bool(field_name: str, value: JsonValue) -> None:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Residual:
     """A typed unresolved/incomplete item a stage could not fully own.
 
@@ -178,7 +178,7 @@ class Residual:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class EvidenceBundle:
     """A typed bundle of source/digest witnesses backing a stage's output.
 
@@ -217,7 +217,7 @@ EMPTY_EVIDENCE: EvidenceBundle = EvidenceBundle()
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class CoverageCertificate:
     """A typed coverage account: the owned/benign/residual/violation partition.
 
@@ -326,7 +326,7 @@ EMPTY_COVERAGE: CoverageCertificate = CoverageCertificate()
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class AuthoritySurface:
     """The authority half of a stage result — composed, firewalled by default.
 
@@ -382,7 +382,7 @@ NEUTRAL_AUTHORITY: AuthoritySurface = AuthoritySurface()
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class StageResult[T]:
     """The canonical stage contract (Pro §2): value + the four accounts + authority.
 
@@ -435,7 +435,7 @@ class StageResult[T]:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class PartitionResult[T]:
     """The filter-shaped stage result (Pro §2): a ``FilterResult`` + the accounts.
 

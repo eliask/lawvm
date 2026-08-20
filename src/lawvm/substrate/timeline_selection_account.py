@@ -78,7 +78,7 @@ class TimelineSelectionResidualCode(StrEnum):
     PRECEDENCE_AMBIGUOUS = "timeline_selection_precedence_ambiguous"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionFinding:
     code: str
     detail: str
@@ -97,7 +97,7 @@ class TimelineSelectionFinding:
         return {"code": self.code, "detail": self.detail}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionResidual:
     code: TimelineSelectionResidualCode
     subject: str
@@ -119,7 +119,7 @@ class TimelineSelectionResidual:
         return {"code": self.code.value, "subject": self.subject, "detail": self.detail}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionScopeDimension:
     dimension: str
     values: tuple[str, ...]
@@ -139,7 +139,7 @@ class TimelineSelectionScopeDimension:
         return {"dimension": self.dimension, "values": list(self.values)}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionProfile:
     profile_id: str
     work_id: str
@@ -212,7 +212,7 @@ class TimelineSelectionProfile:
         return leaf_hash("timeline_selection_profile", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionTimelineInput:
     address: LegalAddress
     timeline: ProvisionTimeline
@@ -246,7 +246,7 @@ class TimelineSelectionTimelineInput:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionPopulation:
     work_id: str
     timelines: tuple[TimelineSelectionTimelineInput, ...]
@@ -294,7 +294,7 @@ class TimelineSelectionPopulation:
         return {item.address: item for item in self.timelines}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionBoundaryOwner:
     owner_ref: str
     target_address: LegalAddress
@@ -318,7 +318,7 @@ class TimelineSelectionBoundaryOwner:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionBoundaryWitness:
     as_of: str
     owners: tuple[TimelineSelectionBoundaryOwner, ...]
@@ -359,7 +359,7 @@ class TimelineSelectionBoundaryWitness:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionCandidate:
     address: LegalAddress
     branch_id: str
@@ -441,7 +441,7 @@ class TimelineSelectionCandidate:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionCandidateRow:
     candidate: TimelineSelectionCandidate
     disposition: TimelineSelectionCandidateDisposition
@@ -472,7 +472,7 @@ class TimelineSelectionCandidateRow:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionCellAccount:
     address: LegalAddress
     as_of: str
@@ -536,7 +536,7 @@ class TimelineSelectionCellAccount:
         return leaf_hash("timeline_selection_cell_account", self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class TimelineSelectionAccount:
     profile: TimelineSelectionProfile
     population: TimelineSelectionPopulation
