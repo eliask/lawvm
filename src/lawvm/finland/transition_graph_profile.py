@@ -7,7 +7,7 @@ from typing import cast
 from lawvm.core.ir import LegalAddress, ProvisionTimeline
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.statute_id import canonical_statute_id, engine_statute_id
-from lawvm.tools.transition_graph_profile import (
+from lawvm.substrate.transition_graph_export_profile import (
     CommencementDateResolver,
     SourceReferenceExtractor,
     TransitionGraphExportProfile,

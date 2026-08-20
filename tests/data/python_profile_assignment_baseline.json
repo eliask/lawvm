@@ -1,7 +1,6 @@
 {
   "_doc": "Shrink-only banked residuals for LawVM Python profile assignment. Hard-zero kinds (unknown_profile, parse_failure, unresolved_semantic_cone_import) are never banked. Regenerate with `uv run python scripts/inventory_python_profile_assignment.py --update-baseline` after paying down edges. Does not authorize replay or prove deep ownership / ambient purity.",
   "production_imports_tooling": [
-    "lawvm.api.service -> lawvm.tools.provision_state",
     "lawvm.finland.fi_fi_attribution -> lawvm.tools.structural_review",
     "lawvm.finland.he_disposition_adapter -> lawvm.tools.fi_he_ir_compare",
     "lawvm.finland.interlink_targets -> lawvm.tools.export_fi_interlinks",
@@ -11,10 +10,7 @@
     "lawvm.finland.normalize_fallback_heuristic_census -> lawvm.tools.replay_all",
     "lawvm.finland.spec_ledger_adapter -> lawvm.tools.oracle_check",
     "lawvm.finland.statute_disposition_adapter -> lawvm.tools.fi_he_ir_compare",
-    "lawvm.finland.title_metadata -> lawvm.tools.transition_graph_profile",
-    "lawvm.finland.transition_graph_profile -> lawvm.tools.transition_graph_profile",
     "lawvm.finland.transition_graph_replay -> lawvm.tools.export_transition_graph",
-    "lawvm.finland.transition_graph_replay -> lawvm.tools.transition_graph_profile",
     "lawvm.ingest.llm_backends.mineru_producer -> lawvm.tools.fi_appendix_structure",
     "lawvm.new_zealand.spec_ledger_adapter -> lawvm.tools.spec_ledger_report",
     "lawvm.norway.commencement -> lawvm.tools.no_commencement_candidates",
@@ -24,9 +20,7 @@
     "lawvm.substrate.exporter -> lawvm.tools.transition_graph_jurisdictions",
     "lawvm.uk_legislation.oracle_suspect_claim -> lawvm.tools.uk_structural_comparison_v2",
     "lawvm.uk_legislation.spec_ledger_adapter -> lawvm.tools.uk_oracle_check",
-    "lawvm.uk_legislation.transition_graph_profile -> lawvm.tools.transition_graph_profile",
-    "lawvm.uk_legislation.transition_graph_replay -> lawvm.tools.export_transition_graph",
-    "lawvm.uk_legislation.transition_graph_replay -> lawvm.tools.transition_graph_profile"
+    "lawvm.uk_legislation.transition_graph_replay -> lawvm.tools.export_transition_graph"
   ],
   "schema_id": "lawvm.python_profile_assignment",
   "schema_version": 1,
@@ -36,11 +30,9 @@
     "lawvm.finland.he_payload_adjudicator -> lawvm.ingest.llm_backends.prompt_fingerprint",
     "lawvm.finland.source_document -> lawvm.ingest.adjudicated_ingest",
     "lawvm.finland.source_document.he_draft -> lawvm.ingest.visual",
-    "lawvm.finland.source_document.pdf_profiles -> lawvm.ingest.lowering",
-    "lawvm.japan.cli -> lawvm.japan.acquisition"
+    "lawvm.finland.source_document.pdf_profiles -> lawvm.ingest.lowering"
   ],
   "site_notes": {
-    "lawvm.api.service -> lawvm.tools.provision_state": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.core.op_equivalence -> lawvm.ingest.page_elements": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.finland.fi_fi_attribution -> lawvm.tools.structural_review": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.finland.he_disposition_adapter -> lawvm.tools.fi_he_ir_compare": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
@@ -56,12 +48,8 @@
     "lawvm.finland.source_document.pdf_profiles -> lawvm.ingest.lowering": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.finland.spec_ledger_adapter -> lawvm.tools.oracle_check": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.finland.statute_disposition_adapter -> lawvm.tools.fi_he_ir_compare": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.finland.title_metadata -> lawvm.tools.transition_graph_profile": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.finland.transition_graph_profile -> lawvm.tools.transition_graph_profile": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.finland.transition_graph_replay -> lawvm.tools.export_transition_graph": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.finland.transition_graph_replay -> lawvm.tools.transition_graph_profile": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.ingest.llm_backends.mineru_producer -> lawvm.tools.fi_appendix_structure": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.japan.cli -> lawvm.japan.acquisition": "Semantic module imports a boundary adapter; prefer injecting a typed boundary result or splitting the adapter types into a semantic-neutral carrier module.",
     "lawvm.new_zealand.spec_ledger_adapter -> lawvm.tools.spec_ledger_report": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.norway.commencement -> lawvm.tools.no_commencement_candidates": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.provision_state -> lawvm.tools.provision_state": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
@@ -70,8 +58,6 @@
     "lawvm.substrate.exporter -> lawvm.tools.transition_graph_jurisdictions": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.uk_legislation.oracle_suspect_claim -> lawvm.tools.uk_structural_comparison_v2": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
     "lawvm.uk_legislation.spec_ledger_adapter -> lawvm.tools.uk_oracle_check": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.uk_legislation.transition_graph_profile -> lawvm.tools.transition_graph_profile": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.uk_legislation.transition_graph_replay -> lawvm.tools.export_transition_graph": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests.",
-    "lawvm.uk_legislation.transition_graph_replay -> lawvm.tools.transition_graph_profile": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests."
+    "lawvm.uk_legislation.transition_graph_replay -> lawvm.tools.export_transition_graph": "Production (semantic/boundary) imports tooling; split the helper into a neutral/semantic owner or keep the call only from tools/tests."
   }
 }

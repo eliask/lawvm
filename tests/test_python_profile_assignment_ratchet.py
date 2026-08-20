@@ -47,6 +47,16 @@ def test_tools_module_is_tooling() -> None:
     assert rule == "package.tools"
 
 
+def test_frontend_cli_adapter_is_tooling() -> None:
+    profile, rule = assign_primary_profile(
+        "lawvm.japan.cli",
+        rel_path="src/lawvm/japan/cli.py",
+        in_semantic_cone=False,
+    )
+    assert profile == "tooling"
+    assert rule == "frontend_cli_adapter"
+
+
 def test_unknown_profile_is_never_other() -> None:
     profile, rule = assign_primary_profile(
         "lawvm.mystery_unmapped_pkg.widget",

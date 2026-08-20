@@ -6,7 +6,7 @@ from lawvm.tools.export_transition_graph import (
     ReplayBundle,
     compute_change_dates,
 )
-from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
+from lawvm.substrate.transition_graph_export_profile import TransitionGraphExportProfile
 from lawvm.finland.expression_lane import FinlandExpressionLane
 
 def clear_fi_transition_graph_task_caches() -> None:

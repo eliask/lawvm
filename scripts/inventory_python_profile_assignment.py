@@ -204,6 +204,8 @@ def assign_primary_profile(
 
     if top == "tools" or module == "lawvm.tools":
         return "tooling", "package.tools"
+    if leaf == "cli" and top in _SEMANTIC_OWNER_TOP_LEVEL:
+        return "tooling", "frontend_cli_adapter"
     if top == "core" or module == "lawvm.core":
         return "semantic", "package.core"
     if top == "semantic" or module == "lawvm.semantic":

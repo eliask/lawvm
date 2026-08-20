@@ -19,7 +19,7 @@ from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.tools.export_transition_graph import ReplayBundle
-from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
+from lawvm.substrate.transition_graph_export_profile import TransitionGraphExportProfile
 
 def clear_uk_transition_graph_task_caches() -> None:
     """Release any source-root caches left after one UK export task.

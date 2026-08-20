@@ -5,7 +5,7 @@ UK statute ids are already in the canonical legislation.gov.uk path form
 the canonical and engine codecs are normalising identities and the source URLs
 are the plain legislation.gov.uk document URLs.
 """
-from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
+from lawvm.substrate.transition_graph_export_profile import TransitionGraphExportProfile
 
 _LEG_BASE = "https://www.legislation.gov.uk"
 

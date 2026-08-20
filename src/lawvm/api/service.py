@@ -4185,7 +4185,7 @@ class LocalService:
         )
 
     def _provision_selector_diagnostic(self, jurisdiction: str, provision: str) -> Mapping[str, object] | None:
-        from lawvm.tools.provision_state import provision_selector_diagnostic
+        from lawvm.provision_state import provision_selector_diagnostic
 
         return provision_selector_diagnostic(jurisdiction=jurisdiction, provision=provision)
 

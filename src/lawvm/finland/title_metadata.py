@@ -23,7 +23,7 @@ from lawvm.finland.language import (
 )
 from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.archive_store import statute_url
-from lawvm.tools.transition_graph_profile import ExportTitleMetadata
+from lawvm.substrate.transition_graph_export_profile import ExportTitleMetadata
 
 @runtime_checkable
 class _ExpressionSourceReader(Protocol):
