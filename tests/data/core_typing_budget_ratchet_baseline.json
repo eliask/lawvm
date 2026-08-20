@@ -1,0 +1,39 @@
+{
+  "_doc": "Monotone core typing budget ratchet (Any/bare object + cast). Counts inventory features typing_any_or_object and cast in src/lawvm/core via scripts/inventory_python_language_features.py. Per-file counts may only FALL. Regenerate: uv run python tests/test_core_typing_budget_ratchet.py --update-baseline or uv run python scripts/inventory_python_language_features.py --write-budget tests/data/core_typing_budget_ratchet_baseline.json",
+  "cast_counts": {
+    "src/lawvm/core/frozen_values.py": 2
+  },
+  "total_cast": 2,
+  "total_typing_any_or_object": 202,
+  "typing_any_or_object_counts": {
+    "src/lawvm/core/adjudication_evidence.py": 1,
+    "src/lawvm/core/assessment_bundle.py": 5,
+    "src/lawvm/core/cnf_checker.py": 4,
+    "src/lawvm/core/cnf_congruence.py": 4,
+    "src/lawvm/core/cnf_foundation.py": 5,
+    "src/lawvm/core/cnf_owner_frontier.py": 4,
+    "src/lawvm/core/cnf_replay_dossier.py": 3,
+    "src/lawvm/core/cnf_selected_state_adapter.py": 3,
+    "src/lawvm/core/cnf_selected_state_qualification.py": 3,
+    "src/lawvm/core/identity_intrinsic_audit.py": 2,
+    "src/lawvm/core/legal_surface_lens.py": 9,
+    "src/lawvm/core/manual_claims/kind_registry.py": 2,
+    "src/lawvm/core/manual_claims/primitive.py": 2,
+    "src/lawvm/core/promotion_chain_carriers/candidate_set.py": 1,
+    "src/lawvm/core/promotion_chain_carriers/commitments.py": 10,
+    "src/lawvm/core/promotion_chain_carriers/dossier.py": 24,
+    "src/lawvm/core/promotion_chain_carriers/execution_subject.py": 2,
+    "src/lawvm/core/promotion_chain_carriers/hashing.py": 6,
+    "src/lawvm/core/promotion_chain_carriers/mint.py": 7,
+    "src/lawvm/core/promotion_chain_carriers/permit.py": 5,
+    "src/lawvm/core/promotion_chain_carriers/source_account_dependency.py": 2,
+    "src/lawvm/core/promotion_chain_carriers/source_set.py": 1,
+    "src/lawvm/core/promotion_chain_carriers/state_snapshot.py": 5,
+    "src/lawvm/core/promotion_chain_carriers/transition_account.py": 26,
+    "src/lawvm/core/promotion_chain_carriers/transition_account_validation.py": 11,
+    "src/lawvm/core/provenance_graph.py": 2,
+    "src/lawvm/core/public_claim_evaluation/__init__.py": 6,
+    "src/lawvm/core/regex_safety.py": 27,
+    "src/lawvm/core/source_instruction_scope.py": 20
+  }
+}

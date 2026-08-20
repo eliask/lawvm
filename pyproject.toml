@@ -119,7 +119,13 @@ extend-exclude = ["subprojects"]
 # W = pycodestyle warnings
 # B = flake8-bugbear (common bug patterns)
 # RUF = ruff-specific rules
-select = ["F", "E", "W", "B008", "B009", "B010", "B011", "B017", "B023", "B028", "B033", "B905", "RUF034"]
+select = [
+  "F", "E", "W",
+  "B008", "B009", "B010", "B011", "B017", "B023", "B028", "B033", "B905",
+  "RUF034",
+  # Safe pyupgrade (see notes/QUOTED_ANNOTATION_PEP649_POLICY.md — UP037/UP040 stay off)
+  "UP012", "UP015", "UP033", "UP034", "UP043",
+]
 ignore = [
   "E501",  # line-too-long — AI-only development, line length is not meaningful
   "E701",  # multiple-statements-on-one-line-colon — used deliberately for `if DEBUG: print(...)`

@@ -1,0 +1,7 @@
+{
+  "_doc": "Layer import-graph ratchet baseline. tools_internal_replay_counts tracks non-entry replay imports in src/lawvm/tools; frontend_dataclass_reflection_counts tracks asdict/astuple/fields in non-core/finland frontends. Counts may only fall. Regenerate: uv run python tests/test_layer_import_graph_ratchet.py --update-baseline",
+  "frontend_dataclass_reflection_counts": {},
+  "tools_internal_replay_counts": {},
+  "total_frontend_dataclass_reflection_hits": 0,
+  "total_tools_internal_replay_imports": 0
+}

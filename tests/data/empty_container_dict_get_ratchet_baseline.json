@@ -1,0 +1,5 @@
+{
+  "_doc": "Hard-zero empty-container dict.get ratchet for src/lawvm/core and src/lawvm/finland. Counts unwaived .get defaults that are empty containers. Per-file counts may only FALL. Regenerate: uv run python tests/test_empty_container_dict_get_ratchet.py --update-baseline",
+  "empty_get_counts": {},
+  "total_empty_gets": 0
+}

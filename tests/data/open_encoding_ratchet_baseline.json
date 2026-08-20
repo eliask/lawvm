@@ -1,0 +1,5 @@
+{
+  "_doc": "Monotone open-without-encoding ratchet for src/lawvm outside core. Core is hard-zero in TestOpenEncodingCoreHardZero. Per-file counts may only fall. Regenerate: uv run python tests/test_open_encoding_ratchet.py --update-baseline",
+  "open_encoding_counts": {},
+  "total_open_encoding_hits": 0
+}

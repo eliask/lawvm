@@ -1,0 +1,5 @@
+{
+  "_doc": "Hard-zero reflective dataclass API ratchet for src/lawvm/core and src/lawvm/finland. Counts asdict/astuple/fields imports and __dataclass_fields__/__match_args__ reads. Per-file counts may only FALL. Regenerate: uv run python tests/test_dataclass_reflection_ratchet.py --update-baseline",
+  "reflection_counts": {},
+  "total_reflection_hits": 0
+}

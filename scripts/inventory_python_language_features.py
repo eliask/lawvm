@@ -39,6 +39,9 @@ ROLE_NAMES: tuple[str, ...] = (
     "other_source",
 )
 
+CORE_BUDGET_SCAN_ROOT = "src/lawvm/core"
+CORE_BUDGET_FEATURES: tuple[str, ...] = ("typing_any_or_object", "cast")
+
 _FEATURES: tuple[str, ...] = (
     "assert",
     "async_task_or_group",
@@ -527,6 +530,96 @@ def _role_join(root: Path) -> tuple[frozenset[str], dict[str, dict[str, object]]
     }
 
 
+def scan_core_feature_budget(
+    root: Path = _REPO_ROOT,
+    *,
+    features: tuple[str, ...] = CORE_BUDGET_FEATURES,
+) -> dict[str, dict[str, int]]:
+    """Per-file occurrence counts for budget features under ``src/lawvm/core`` only.
+
+    Reuses the same ``_FeatureVisitor`` detectors as the full census; role join is
+    skipped because it does not affect feature detection.
+    """
+    root = root.resolve()
+    feature_set = frozenset(features)
+    per_feature: dict[str, dict[str, int]] = {feature: {} for feature in features}
+    core_root = root / CORE_BUDGET_SCAN_ROOT
+    if not core_root.exists():
+        return per_feature
+    for path in sorted(core_root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        module = _module_name(path, root)
+        try:
+            text = path.read_text(encoding="utf-8")
+            tree = ast.parse(text, filename=rel)
+        except (OSError, UnicodeDecodeError, SyntaxError):
+            continue
+        visitor = _FeatureVisitor(rel, module, "core_support")
+        visitor.visit(tree)
+        for occurrence in visitor.occurrences:
+            if occurrence.feature not in feature_set:
+                continue
+            bucket = per_feature[occurrence.feature]
+            bucket[rel] = bucket.get(rel, 0) + 1
+    return per_feature
+
+
+def core_budget_baseline_payload(
+    root: Path = _REPO_ROOT,
+    *,
+    features: tuple[str, ...] = CORE_BUDGET_FEATURES,
+) -> dict[str, object]:
+    """Build the ratchet baseline JSON for core typing/cast budgets."""
+    counts = scan_core_feature_budget(root, features=features)
+    any_counts = counts.get("typing_any_or_object", {})
+    cast_counts = counts.get("cast", {})
+    return {
+        "_doc": (
+            "Monotone core typing budget ratchet (Any/bare object + cast). "
+            "Counts inventory features typing_any_or_object and cast in "
+            "src/lawvm/core via scripts/inventory_python_language_features.py. "
+            "Per-file counts may only FALL. Regenerate: uv run python "
+            "tests/test_core_typing_budget_ratchet.py --update-baseline "
+            "or uv run python scripts/inventory_python_language_features.py "
+            "--write-budget tests/data/core_typing_budget_ratchet_baseline.json"
+        ),
+        "typing_any_or_object_counts": any_counts,
+        "total_typing_any_or_object": sum(any_counts.values()),
+        "cast_counts": cast_counts,
+        "total_cast": sum(cast_counts.values()),
+    }
+
+
+def check_core_budget_baseline(baseline_path: Path, root: Path = _REPO_ROOT) -> list[str]:
+    """Return human-readable violations when current counts exceed the baseline."""
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    current = scan_core_feature_budget(root)
+    violations: list[str] = []
+    for feature, counts_key in (
+        ("typing_any_or_object", "typing_any_or_object_counts"),
+        ("cast", "cast_counts"),
+    ):
+        allowed_raw = baseline.get(counts_key, {})
+        if not isinstance(allowed_raw, dict):
+            violations.append(f"{counts_key}: baseline entry is not a dict")
+            continue
+        allowed = {str(k): int(v) for k, v in allowed_raw.items() if isinstance(v, int)}
+        for rel, count in sorted(current.get(feature, {}).items()):
+            baseline_count = allowed.get(rel, 0)
+            if count > baseline_count:
+                violations.append(
+                    f"  {feature} {rel}: {count} occurrence(s) (baseline {baseline_count})"
+                )
+    return violations
+
+
+def write_core_budget_baseline(out: Path, root: Path = _REPO_ROOT) -> dict[str, object]:
+    payload = core_budget_baseline_payload(root)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return payload
+
+
 def run_inventory(
     root: Path = _REPO_ROOT,
     *,
@@ -606,8 +699,54 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="skip the module-role/firewall join (useful for a synthetic or partial tree)",
     )
+    parser.add_argument(
+        "--check-budget",
+        type=Path,
+        metavar="BASELINE",
+        default=None,
+        help=(
+            "verify core typing/cast counts do not exceed the ratchet baseline at BASELINE "
+            "(no full census rewrite)"
+        ),
+    )
+    parser.add_argument(
+        "--write-budget",
+        type=Path,
+        metavar="OUT",
+        default=None,
+        help="write core typing/cast ratchet baseline JSON to OUT",
+    )
+    parser.add_argument(
+        "--budget-root",
+        type=Path,
+        default=_REPO_ROOT,
+        help="repository root for --check-budget / --write-budget (default: repo root)",
+    )
     args = parser.parse_args(argv)
-    report = run_inventory(scope=args.scope, with_roles=not args.without_roles)
+    if args.check_budget is not None:
+        violations = check_core_budget_baseline(args.check_budget, args.budget_root)
+        if violations:
+            print(
+                "[CORE TYPING BUDGET] counts exceed baseline:\n" + "\n".join(violations),
+                file=sys.stderr,
+            )
+            return 1
+        counts = scan_core_feature_budget(args.budget_root)
+        print(
+            "core typing budget OK "
+            f"(typing_any_or_object={sum(counts['typing_any_or_object'].values())}, "
+            f"cast={sum(counts['cast'].values())})"
+        )
+        return 0
+    if args.write_budget is not None:
+        payload = write_core_budget_baseline(args.write_budget, args.budget_root)
+        print(
+            f"wrote {args.write_budget} "
+            f"(typing_any_or_object={payload['total_typing_any_or_object']}, "
+            f"cast={payload['total_cast']})"
+        )
+        return 0
+    report = run_inventory(args.budget_root, scope=args.scope, with_roles=not args.without_roles)
     payload = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
