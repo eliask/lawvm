@@ -2811,6 +2811,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/fi_precedence_mutation_runner.py": ("core_replay_timeline",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     "tests/data/fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
+    "tests/data/core_fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/data/selected_family_refuse_freeze_baseline.json": ("finland_sources",),
     "tests/data/typed_carrier_boundary_ratchet_baseline.json": (
         "core_discipline_gates",

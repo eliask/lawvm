@@ -1,0 +1,5 @@
+{
+  "_doc": "Monotone core-only fail-loud ratchet baseline (ladder step 3). Counts UN-waived broad except handlers in src/lawvm/core only. Target hard zero; per-file counts may only FALL. Regenerate: uv run python tests/test_fail_loud_ratchet.py --update-core-baseline",
+  "total_unwaived": 0,
+  "unwaived_counts": {}
+}

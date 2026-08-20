@@ -33,6 +33,9 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_control_flow_smells.py"
+_CORE_FAIL_LOUD_BASELINE_PATH = (
+    _REPO_ROOT / "tests/data/core_fail_loud_ratchet_baseline.json"
+)
 
 
 def _load_inventory_module() -> Any:
@@ -56,6 +59,27 @@ def _load_baseline() -> dict[str, Any]:
         "--ratchet failloud --update-baseline`."
     )
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _load_core_baseline() -> dict[str, Any]:
+    assert _CORE_FAIL_LOUD_BASELINE_PATH.exists(), (
+        f"Missing core fail-loud baseline at {_CORE_FAIL_LOUD_BASELINE_PATH}. "
+        "Generate with "
+        "`uv run python tests/test_fail_loud_ratchet.py --update-core-baseline`."
+    )
+    return json.loads(_CORE_FAIL_LOUD_BASELINE_PATH.read_text(encoding="utf-8"))
+
+
+def _scan_core_fail_loud_unwaived_counts() -> dict[str, int]:
+    core_root = _REPO_ROOT / "src/lawvm/core"
+    counts: dict[str, int] = {}
+    for path in sorted(core_root.rglob("*.py")):
+        rel = str(path.relative_to(_REPO_ROOT))
+        records = _INV.scan_file_fail_loud_sites(rel, path.read_text(encoding="utf-8"))
+        unwaived = sum(1 for record in records if record["counts"])
+        if unwaived:
+            counts[rel] = unwaived
+    return counts
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +257,48 @@ class TestFailLoudRatchet:
             f"exceeds baseline {baseline['total_unwaived']}."
         )
 
+    def test_core_cone_fail_loud_ratchet(self) -> None:
+        """Core-only EV-08 monotone ratchet (ladder step 3).
+
+        Reuses ``scan_file_fail_loud_sites`` over ``src/lawvm/core`` only.
+        Target is hard zero; current debt is frozen in
+        ``tests/data/core_fail_loud_ratchet_baseline.json``.
+        """
+        baseline = _load_core_baseline()
+        baseline_counts: dict[str, int] = baseline["unwaived_counts"]
+        current_counts = _scan_core_fail_loud_unwaived_counts()
+
+        increases = [
+            f"  {rel}: {count} un-waived (baseline {baseline_counts.get(rel, 0)}, "
+            f"+{count - baseline_counts.get(rel, 0)})"
+            for rel, count in sorted(current_counts.items())
+            if count > baseline_counts.get(rel, 0)
+        ]
+        if increases:
+            pytest.fail(
+                "\n[CORE FAIL-LOUD] NEW un-waived silent broad-except in "
+                "src/lawvm/core:\n"
+                + "\n".join(increases)
+            )
+
+        decreases = [
+            f"  {rel}: now {current_counts.get(rel, 0)} (baseline {allowed})"
+            for rel, allowed in sorted(baseline_counts.items())
+            if current_counts.get(rel, 0) < allowed
+        ]
+        if decreases:
+            pytest.fail(
+                "\n[CORE FAIL-LOUD] Count DROPPED — lower the core baseline:\n"
+                + "\n".join(decreases)
+                + "\n\n  uv run python tests/test_fail_loud_ratchet.py "
+                "--update-core-baseline"
+            )
+
+        total = baseline["total_unwaived"]
+        assert isinstance(total, int)
+        assert total == sum(baseline_counts.values())
+        assert sum(current_counts.values()) <= total
+
 
 # ---------------------------------------------------------------------------
 # Guard-liveness: the scan must catch a NEW silent swallow, honor ownership /
@@ -377,3 +443,29 @@ class TestFailLoudGuardLiveness:
     def test_unparseable_text_yields_no_hits(self) -> None:
         text = "def f(  # broken\n    except Exception:\n        pass\n"
         assert self._scan(text) == []
+
+
+def _update_core_baseline() -> None:
+    counts = _scan_core_fail_loud_unwaived_counts()
+    payload = {
+        "_doc": (
+            "Monotone core-only fail-loud ratchet baseline (ladder step 3). "
+            "Counts UN-waived broad except handlers in src/lawvm/core only. "
+            "Target hard zero; per-file counts may only FALL. Regenerate: "
+            "uv run python tests/test_fail_loud_ratchet.py --update-core-baseline"
+        ),
+        "total_unwaived": sum(counts.values()),
+        "unwaived_counts": counts,
+    }
+    _CORE_FAIL_LOUD_BASELINE_PATH.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    print(f"wrote {_CORE_FAIL_LOUD_BASELINE_PATH} (total {payload['total_unwaived']})")
+
+
+if __name__ == "__main__":
+    import sys
+
+    if "--update-core-baseline" in sys.argv:
+        _update_core_baseline()
