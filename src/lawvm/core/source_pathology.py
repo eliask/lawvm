@@ -12,6 +12,7 @@ from lawvm.core.compile_result import SourcePathology
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
+    FrozenDict,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.projection_rows import (
@@ -54,7 +55,7 @@ class SourcePathologyProjection:
     evidence_refs: tuple[str, ...] = ()
     safe_default: str = "preserve_uncertainty_and_do_not_promote_pathology_to_replay"
     forbidden_shortcuts: tuple[str, ...] = _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=dict)
+    detail: Mapping[str, FrozenDiagnosticValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (

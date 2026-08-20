@@ -294,6 +294,30 @@ def test_consumption_edge_payload_freezes_scope_evidence() -> None:
         cast(MutableMapping[str, object], payload.scope)["direct_mutation"] = "blocked"
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         cast(MutableMapping[str, object], payload.scope["nested"])["direct_mutation"] = "blocked"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, object], payload.time_scope)["direct_mutation"] = "blocked"
+
+
+def test_consumption_edge_payload_scope_defaults_are_frozen_dict() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    payload = BuildConsumptionEdgePayload(
+        schema="lawvm.consumed_by_build.v0",
+        build_id="export:s:sha256:aa",
+        build_kind="export",
+        build_schema="s",
+        build_artifact_id="art",
+        build_content_hash="sha256:aa",
+        consumption_role="direct_assertion",
+    )
+    assert type(payload.scope) is FrozenDict
+    assert type(payload.time_scope) is FrozenDict
+    assert payload.scope == FrozenDict()
+    assert payload.time_scope == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, object], payload.scope)["inject"] = "blocked"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, object], payload.time_scope)["inject"] = "blocked"
 
 
 def test_consumption_edge_wire_projection_rejects_unsupported_scope() -> None:

@@ -69,6 +69,16 @@ def test_bench_result_freezes_residue_evidence_and_validates_status() -> None:
         BenchUnitResult(unit_id="x", bench_unit_status=cast(BenchStatus, "scored"))
 
 
+def test_bench_result_residue_buckets_default_is_frozen_dict() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    result = BenchUnitResult(unit_id="x", bench_unit_status=BenchStatus.NO_TRUTH)
+    assert type(result.residue_buckets) is FrozenDict
+    assert result.residue_buckets == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, int], result.residue_buckets)["inject"] = 1
+
+
 def test_bench_result_rejects_malformed_residue_counts() -> None:
     with pytest.raises(BenchContractError, match="non-negative integer"):
         _scored("x", structural_err=0.5, residue={"bad": True})

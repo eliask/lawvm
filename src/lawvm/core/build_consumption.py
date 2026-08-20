@@ -44,7 +44,7 @@ from collections.abc import Callable, Mapping, Sequence
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_kernel import BuildTaintFinding, query_retraction_taint
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.provenance_graph import (
     ArtifactRef,
     GraphBuilder,
@@ -360,8 +360,8 @@ class BuildConsumptionEdgePayload:
     policy_ids: tuple[str, ...] = ()
     profile_fingerprint: str = ""
     source_bundle_hash: str = ""
-    scope: Mapping[str, JsonValue] = field(default_factory=dict)
-    time_scope: Mapping[str, JsonValue] = field(default_factory=dict)
+    scope: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
+    time_scope: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         for field_name, value in (

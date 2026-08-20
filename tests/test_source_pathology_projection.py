@@ -61,6 +61,38 @@ def test_source_pathology_projection_rejects_unsupported_detail_at_construction(
         )
 
 
+def test_source_pathology_projection_detail_default_is_frozen_dict() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    projection = _projection()
+    assert type(projection.detail) is FrozenDict
+    assert projection.detail == FrozenDict()
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, projection.detail)["inject"] = "blocked"
+
+
+def test_source_pathology_projection_detail_survives_caller_dict_mutation() -> None:
+    from lawvm.core.frozen_values import FrozenDict
+
+    caller_owned: dict[str, object] = {
+        "nested": {"labels": ["source", "pathology"]},
+        "witnesses": ["oracle"],
+    }
+    projection = replace(_projection(), detail=cast(Any, caller_owned))
+    expected = projection.detail
+    caller_owned["extra"] = "injected"
+    caller_owned["witnesses"] = ["mutated"]
+    cast(Any, caller_owned["nested"])["labels"].append("mutated")
+    assert projection.detail == expected
+    assert projection.detail["witnesses"] == ("oracle",)
+    assert cast(Any, projection.detail)["nested"]["labels"] == ("source", "pathology")
+    assert isinstance(projection.detail, FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, projection.detail)["witnesses"] = ("mutated",)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(Any, projection.detail["nested"])["labels"] = ("mutated",)
+
+
 def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
     projection = source_pathology_projection(
         {

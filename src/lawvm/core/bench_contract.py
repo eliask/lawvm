@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from collections.abc import Mapping
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 
 class BenchStatus(StrEnum):
     """Uniform per-unit benchmark status.
@@ -99,7 +99,7 @@ class BenchUnitResult:
     bench_unit_status: BenchStatus
     structural_err: float | None = None
     text_err: float | None = None
-    residue_buckets: Mapping[str, int] = field(default_factory=dict)
+    residue_buckets: Mapping[str, int] = field(default_factory=FrozenDict)
     witnesses: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
