@@ -32,7 +32,11 @@ from typing import Any
 import pytest
 from lxml import etree
 
-from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.core.xml_parse import (
+    CorpusXmlRecoveryMode,
+    parse_corpus_xml,
+    parse_recovering_lovdata_markup,
+)
 
 # ---------------------------------------------------------------------------
 # Group A — billion-laughs / quadratic entity expansion rejection
@@ -323,6 +327,26 @@ class TestValidXmlParsesCorrectly:
                 "config must set resolve_entities=False so entity expansion "
                 "never runs."
             )
+
+
+class TestRecoveringLovdataMarkupBoundary:
+    def test_recovering_xml_marks_non_clean_semantic_input(self) -> None:
+        xml = b'<root><a>1</a><b>2</b><c>3'
+        parsed = parse_recovering_lovdata_markup(xml)
+        assert parsed.recovery_mode is CorpusXmlRecoveryMode.RECOVERING_XML
+        assert parsed.root.tag == "root"
+        assert not parsed.admits_clean_semantic_input
+
+    def test_html_fallback_marks_recovering_html(self) -> None:
+        html = b"not markup at all"
+        parsed = parse_recovering_lovdata_markup(html)
+        assert parsed.recovery_mode is CorpusXmlRecoveryMode.RECOVERING_HTML
+        assert parsed.root.tag == "html"
+        assert not parsed.admits_clean_semantic_input
+
+    def test_unparseable_markup_raises(self) -> None:
+        with pytest.raises(ValueError, match="unable to parse Lovdata document"):
+            parse_recovering_lovdata_markup(b"")
 
 
 # ---------------------------------------------------------------------------

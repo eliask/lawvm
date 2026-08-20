@@ -30,9 +30,45 @@ source-XML parse site (see ``tests/test_corpus_xml_parser_ratchet.py`` for the
 monotone ratchet that forbids new raw ``etree.fromstring`` calls without a
 ``parser=`` keyword in frontend modules).
 """
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import final
+
 from lxml import etree
 
-__all__ = ["parse_corpus_xml"]
+__all__ = [
+    "CorpusXmlRecoveryMode",
+    "RecoveredCorpusMarkup",
+    "parse_corpus_xml",
+    "parse_recovering_lovdata_markup",
+]
+
+
+class CorpusXmlRecoveryMode(StrEnum):
+    """How permissive parsing recovered Norway Lovdata markup."""
+
+    RECOVERING_XML = "recovering_xml"
+    """Hardened ``parse_corpus_xml(recover=True)`` best-effort XML tree."""
+    RECOVERING_HTML = "recovering_html"
+    """``HTMLParser(recover=True)`` fallback after XML recovery failed."""
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class RecoveredCorpusMarkup:
+    """Boundary result for known-broken Lovdata HTML/XML ingestion.
+
+    Nonclaims: ``recovery_mode`` records permissive parsing; it does not
+    certify well-formedness or admit clean replay authority.
+    """
+
+    root: etree._Element
+    recovery_mode: CorpusXmlRecoveryMode
+
+    @property
+    def admits_clean_semantic_input(self) -> bool:
+        """Permissive recovery never mints clean semantic input."""
+        return False
 
 # Hardened parser config — see module docstring.  Module-scope so the parser
 # state is reused (lxml parser reuse is significantly cheaper than rebuilding).
@@ -51,6 +87,7 @@ _LIMITED_RECOVERING_PARSER = etree.XMLParser(
     load_dtd=False,
     dtd_validation=False,
 )
+_RECOVERING_HTML_PARSER = etree.HTMLParser(recover=True)
 
 
 def parse_corpus_xml(xml_bytes: bytes, *, recover: bool = False) -> etree._Element:
@@ -81,4 +118,43 @@ def parse_corpus_xml(xml_bytes: bytes, *, recover: bool = False) -> etree._Eleme
     return etree.fromstring(
         xml_bytes,
         parser=_LIMITED_RECOVERING_PARSER if recover else _LIMITED_PARSER,
+    )
+
+
+def parse_recovering_lovdata_markup(markup_bytes: bytes) -> RecoveredCorpusMarkup:
+    """Parse Norway Lovdata HTML/XML with explicit recovery accounting.
+
+    Subject:
+        Tolerate known-broken Lovdata markup at the corpus boundary.
+
+    Inputs:
+        ``markup_bytes`` — untrusted Lovdata document bytes (HTML or XML).
+
+    Returns:
+        ``RecoveredCorpusMarkup`` with the parsed root and the recovery lane
+        used.  ``admits_clean_semantic_input`` is always False.
+
+    Raises:
+        ValueError: When neither recovering XML nor HTML parsing yields a tree.
+
+    Nonclaims:
+        Recovery output is best-effort surface structure only; downstream
+        semantic stages must not treat it as strict or authoritative markup.
+    """
+    try:
+        root = parse_corpus_xml(markup_bytes, recover=True)
+        if root is not None:
+            return RecoveredCorpusMarkup(
+                root=root,
+                recovery_mode=CorpusXmlRecoveryMode.RECOVERING_XML,
+            )
+    except etree.XMLSyntaxError:
+        pass
+
+    root = etree.fromstring(markup_bytes, parser=_RECOVERING_HTML_PARSER)
+    if root is None:
+        raise ValueError("unable to parse Lovdata document")
+    return RecoveredCorpusMarkup(
+        root=root,
+        recovery_mode=CorpusXmlRecoveryMode.RECOVERING_HTML,
     )

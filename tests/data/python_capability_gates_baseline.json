@@ -14,12 +14,7 @@
     "dunder:src/lawvm/core/tree_ops.py:90:custom_eq_hash_dunder:DefaultLabelSortKey:custom_eq_or_hash",
     "dunder:src/lawvm/core/tree_ops.py:90:inert_lp1_dunder:DefaultLabelSortKey:__iter__",
     "dunder:src/lawvm/core/tree_ops.py:90:inert_lp1_dunder:DefaultLabelSortKey:__len__",
-    "dunder:src/lawvm/core/tree_ops.py:90:total_ordering_dunder:DefaultLabelSortKey:ordering_methods",
-    "parser:src/lawvm/finland/source_xml_label_policy_audit.py:64:permissive_xml_recovery:parse_corpus_xml(recover=True)",
-    "parser:src/lawvm/norway/grafter.py:277:permissive_xml_recovery:parse_corpus_xml(recover=True)",
-    "parser:src/lawvm/norway/grafter.py:283:recovering_parser_ctor:etree.HTMLParser",
-    "parser:src/lawvm/norway/sources.py:391:permissive_xml_recovery:parse_corpus_xml(recover=True)",
-    "parser:src/lawvm/norway/sources.py:395:recovering_parser_ctor:etree.HTMLParser"
+    "dunder:src/lawvm/core/tree_ops.py:90:total_ordering_dunder:DefaultLabelSortKey:ordering_methods"
   ],
   "gate_kind_counts": {
     "doc": {},
@@ -28,10 +23,7 @@
       "inert_lp1_dunder": 12,
       "total_ordering_dunder": 1
     },
-    "parser": {
-      "permissive_xml_recovery": 3,
-      "recovering_parser_ctor": 2
-    }
+    "parser": {}
   },
   "schema_id": "lawvm.python_capability_gates",
   "schema_version": 1,
@@ -49,11 +41,6 @@
     "dunder:src/lawvm/core/tree_ops.py:90:custom_eq_hash_dunder:DefaultLabelSortKey:custom_eq_or_hash": "LP-1 bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons.",
     "dunder:src/lawvm/core/tree_ops.py:90:inert_lp1_dunder:DefaultLabelSortKey:__iter__": "LP-1 bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons.",
     "dunder:src/lawvm/core/tree_ops.py:90:inert_lp1_dunder:DefaultLabelSortKey:__len__": "LP-1 bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons.",
-    "dunder:src/lawvm/core/tree_ops.py:90:total_ordering_dunder:DefaultLabelSortKey:ordering_methods": "LP-1 bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons.",
-    "parser:src/lawvm/finland/source_xml_label_policy_audit.py:64:permissive_xml_recovery:parse_corpus_xml(recover=True)": "Boundary bank: known-broken source recovery via parse_corpus_xml/recovering parser; must not silently mint clean semantic input.",
-    "parser:src/lawvm/norway/grafter.py:277:permissive_xml_recovery:parse_corpus_xml(recover=True)": "Boundary bank: known-broken source recovery via parse_corpus_xml/recovering parser; must not silently mint clean semantic input.",
-    "parser:src/lawvm/norway/grafter.py:283:recovering_parser_ctor:etree.HTMLParser": "Boundary bank: known-broken source recovery via parse_corpus_xml/recovering parser; must not silently mint clean semantic input.",
-    "parser:src/lawvm/norway/sources.py:391:permissive_xml_recovery:parse_corpus_xml(recover=True)": "Boundary bank: known-broken source recovery via parse_corpus_xml/recovering parser; must not silently mint clean semantic input.",
-    "parser:src/lawvm/norway/sources.py:395:recovering_parser_ctor:etree.HTMLParser": "Boundary bank: known-broken source recovery via parse_corpus_xml/recovering parser; must not silently mint clean semantic input."
+    "dunder:src/lawvm/core/tree_ops.py:90:total_ordering_dunder:DefaultLabelSortKey:ordering_methods": "LP-1 bank: legacy tuple-compatible label ordering key with named slots; retain until tree_ops ordering migrates to explicit named comparisons."
   }
 }

@@ -61,7 +61,7 @@ def audit_source_xml_label_policies(
     that already exist in the codebase; it does not choose a canonical policy or
     alter replay behavior.
     """
-    root = parse_corpus_xml(xml_bytes, recover=True)
+    root = parse_corpus_xml(xml_bytes)
     rows: list[SourceXmlLabelAuditRow] = []
     for element in root.iter():
         kind = _localname(element)

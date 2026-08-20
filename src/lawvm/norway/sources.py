@@ -20,8 +20,6 @@ from pathlib import Path
 from typing import Any, cast
 from collections.abc import Iterator
 
-from lxml import etree
-
 from lawvm.core.archive_safety import (
     ArchiveMemberTooLarge,
     log_archive_member_too_large,
@@ -31,7 +29,7 @@ from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import RejectedItem
 from lawvm.core.ir_helpers import kind_str
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
-from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.core.xml_parse import parse_recovering_lovdata_markup
 from lawvm.norway.grafter import lovdata_amendment_filename_to_id, lovdata_filename_to_id
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -386,14 +384,8 @@ def repair_mojibake(text: str) -> str:
 
 
 def parse_header_value(html_bytes: bytes, dd_class: str) -> str:
-    root = None
-    try:
-        root = parse_corpus_xml(html_bytes, recover=True)
-    except etree.XMLSyntaxError:
-        root = None
-    if root is None:
-        parser = etree.HTMLParser(recover=True)
-        root = etree.fromstring(html_bytes, parser=parser)
+    parsed = parse_recovering_lovdata_markup(html_bytes)
+    root = parsed.root
     values = root.xpath(
         f"string(//dd[contains(concat(' ', normalize-space(@class), ' '), ' {dd_class} ')][1])"
     )

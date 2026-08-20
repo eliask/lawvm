@@ -58,7 +58,7 @@ from lawvm.core.mutation_boundary import (
 )
 from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.phase_result import Finding
-from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.core.xml_parse import parse_recovering_lovdata_markup
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.roman import roman_to_arabic as _shared_roman_to_int
 from lawvm.core.ir import (
@@ -273,18 +273,7 @@ def normalize_lovdata_refid(raw: str) -> str | None:
 
 def _parse_document(html_bytes: bytes) -> etree._Element:
     """Parse Lovdata HTML/XML bytes into a tolerant element tree."""
-    try:
-        root = parse_corpus_xml(html_bytes, recover=True)
-        if root is not None:
-            return root
-    except etree.XMLSyntaxError:
-        pass
-
-    html_parser = etree.HTMLParser(recover=True)
-    root = etree.fromstring(html_bytes, parser=html_parser)
-    if root is None:
-        raise ValueError("unable to parse Lovdata document")
-    return root
+    return parse_recovering_lovdata_markup(html_bytes).root
 
 
 def _local_name(el: etree._Element) -> str:
