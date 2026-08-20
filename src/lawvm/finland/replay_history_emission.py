@@ -2,7 +2,7 @@
 
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, assert_never
 
 from lawvm.core.canonical_intent import (
     FacetTarget,
@@ -2209,7 +2209,7 @@ def _exact_idempotent_facet_noop_is_proved(
     evidence: AppliedGroupMemberEvidence,
     target_path: tuple[tuple[str, str], ...],
     *,
-    node_kind: IRNodeKind,
+    node_kind: Literal[IRNodeKind.SUBSECTION, IRNodeKind.HEADING],
 ) -> bool:
     """Prove a typed intrinsic-facet INSERT/REPLACE was already present.
 
@@ -2245,38 +2245,39 @@ def _exact_idempotent_facet_noop_is_proved(
     address = rop.resolved_target_address
     if address is None or address.root is not None or address.ordinals:
         return False
-    if node_kind is IRNodeKind.SUBSECTION:
-        if (
-            len(target_path) < 2
-            or target_path[-1][0] != "subsection"
-            or tuple(address.path) != target_path
-            or address.special is not None
-        ):
-            return False
-        payload = rop.resolved_amend_sub_ir()
-        if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
-            payload = rop.muutos_ir
-        if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
-            return False
-        if normalized_label_key(payload.label) != normalized_label_key(
-            target_path[-1][1]
-        ):
-            return False
-    elif node_kind is IRNodeKind.HEADING:
-        if (
-            len(target_path) < 2
-            or target_path[-1] != ("heading", "")
-            or tuple(address.path) != target_path[:-1]
-            or address.special is not FacetKind.HEADING
-            or target_path[-2][0] != "section"
-            or not target_path[-2][1]
-        ):
-            return False
-        payload = _canonical_exact_heading_payload(rop)
-        if payload is None or payload.kind is not IRNodeKind.HEADING:
-            return False
-    else:
-        return False
+    match node_kind:
+        case IRNodeKind.SUBSECTION:
+            if (
+                len(target_path) < 2
+                or target_path[-1][0] != "subsection"
+                or tuple(address.path) != target_path
+                or address.special is not None
+            ):
+                return False
+            payload = rop.resolved_amend_sub_ir()
+            if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
+                payload = rop.muutos_ir
+            if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
+                return False
+            if normalized_label_key(payload.label) != normalized_label_key(
+                target_path[-1][1]
+            ):
+                return False
+        case IRNodeKind.HEADING:
+            if (
+                len(target_path) < 2
+                or target_path[-1] != ("heading", "")
+                or tuple(address.path) != target_path[:-1]
+                or address.special is not FacetKind.HEADING
+                or target_path[-2][0] != "section"
+                or not target_path[-2][1]
+            ):
+                return False
+            payload = _canonical_exact_heading_payload(rop)
+            if payload is None or payload.kind is not IRNodeKind.HEADING:
+                return False
+        case unreachable:
+            assert_never(unreachable)
     landed = _resolve_canonical_receipt_path(
         evidence.full_tree_after,
         target_path,

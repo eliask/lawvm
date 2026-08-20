@@ -1,6 +1,7 @@
 """Finland adapters from local citation records to neutral interlink rows."""
 import json
 import re
+from typing import assert_never
 
 from lawvm.core.interlinks import (
     InterlinkConfidence,
@@ -265,10 +266,22 @@ def fi_interlink_from_reference_mention(
         status = InterlinkResolutionStatus.EXTERNAL_ONLY
 
     confidence = InterlinkConfidence.EXACT
-    if cite_confidence == CiteConfidence.APPROXIMATE:
+    if cite_confidence is CiteConfidence.APPROXIMATE:
         confidence = InterlinkConfidence.HEURISTIC
-    elif cite_confidence == CiteConfidence.UNRESOLVED:
+    elif cite_confidence is CiteConfidence.UNRESOLVED:
         confidence = InterlinkConfidence.LEGACY_UNKNOWN
+    elif cite_confidence is CiteConfidence.EXACT:
+        pass
+    elif cite_confidence is CiteConfidence.AMBIGUOUS:
+        pass
+    elif cite_confidence is CiteConfidence.BROKEN:
+        pass
+    elif cite_confidence is CiteConfidence.STATUTE_ONLY:
+        pass
+    elif cite_confidence is CiteConfidence.OPEN:
+        pass
+    else:
+        assert_never(cite_confidence)
     if status == InterlinkResolutionStatus.UNRESOLVED and target_work is None:
         confidence = InterlinkConfidence.LEGACY_UNKNOWN
 

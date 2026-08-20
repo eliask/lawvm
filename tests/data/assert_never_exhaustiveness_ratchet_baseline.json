@@ -3,10 +3,7 @@
   "non_exhaustive_match_counts": {
     "src/lawvm/core/cnf_congruence.py": 1,
     "src/lawvm/core/regex_safety.py": 2,
-    "src/lawvm/finland/body_pairing.py": 2,
-    "src/lawvm/finland/references/interlinks.py": 1,
-    "src/lawvm/finland/references/preparatory_reference_extractor.py": 1,
-    "src/lawvm/finland/replay_history_emission.py": 1
+    "src/lawvm/finland/references/preparatory_reference_extractor.py": 1
   },
-  "total_non_exhaustive_matches": 8
+  "total_non_exhaustive_matches": 4
 }

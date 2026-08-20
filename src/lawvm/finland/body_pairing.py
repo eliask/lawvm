@@ -34,7 +34,7 @@ Design decisions (from PRO_FI_PEG_VPRI_2026-04-07c.md §2, §5):
 
 import copy
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, assert_never
 
 import lxml.etree as etree
 
@@ -757,10 +757,18 @@ def _extract_target_fields(node: RefAmend | LabelAmend) -> ExtractedTargetFields
         kind = None
 
     label = _norm_num_token(leaf_label) if leaf_label else ""
-    if kind is TargetKind.CHAPTER:
+    if kind is None:
+        pass
+    elif kind is TargetKind.CHAPTER:
         label = canonical_structural_label("chapter", label)
     elif kind is TargetKind.PART:
         label = _normalize_part_label(leaf_label)
+    elif kind is TargetKind.SECTION:
+        pass
+    elif kind is TargetKind.AMENDMENT:
+        pass
+    else:
+        assert_never(kind)
 
     # Extract chapter context from the path (enclosing chapter before leaf)
     chapter = ""
@@ -926,6 +934,10 @@ def build_clause_claims_from_ops(
             label = canonical_structural_label("chapter", label)
         elif kind is TargetKind.PART:
             label = _normalize_part_label(number)
+        elif kind is TargetKind.SECTION:
+            pass
+        else:
+            assert_never(kind)
 
         ch = canonical_structural_label("chapter", chapter) if chapter else ""
         pt = _normalize_part_label(part) if part else ""
