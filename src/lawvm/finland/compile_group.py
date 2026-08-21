@@ -217,14 +217,6 @@ def compile_group_typed(
             ),
         )
 
-    member_effect_payload_nodes: dict[str, Any] = {}
-    if request.member_effect_inputs is not None:
-        from lawvm.finland.amendment_member_effect import SEEDED_MEMBER_LABELS
-
-        for label in SEEDED_MEMBER_LABELS:
-            lookup = request.source_model.lookup_payload_ir("section", label)
-            if lookup.lookup_status == "unique" and lookup.payload_ir is not None:
-                member_effect_payload_nodes[label] = lookup.payload_ir
     lower_result = lower_group(
         LowerGroupRequest(
             target_ctx=target_ctx,
@@ -232,19 +224,9 @@ def compile_group_typed(
             master=master,
             lookups=lookups,
             source_descendant_scope_parse=request.source_descendant_scope_parse,
-            member_effect_inputs=request.member_effect_inputs,
-            member_effect_payload_nodes=member_effect_payload_nodes or None,
-            member_effect_source_bytes=(
-                request.source_model.source_bytes
-                if request.member_effect_inputs is not None
-                else None
-            ),
         ),
         LowerGroupSinks(
             compiled_ops_out=compiled_ops_out,
-            member_effect_populations_out=sinks.member_effect_populations_out,
-            member_admission_accounts_out=sinks.member_admission_accounts_out,
-            member_apply_accounts_out=sinks.member_apply_accounts_out,
         ),
     )
 

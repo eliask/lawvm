@@ -1,8 +1,10 @@
 import copy
 import datetime as dt
 from contextlib import redirect_stdout
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass, fields, replace as dc_replace
 from io import StringIO
+import os
+from pathlib import Path
 from typing import Any, cast
 
 import lxml.etree as etree
@@ -62,7 +64,7 @@ from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline import select_active_version
 from lawvm.core.timeline import materialize_pit
 from lawvm.core.timeline_results import MaterializationLineagePlan, TombstoneRecord
-from lawvm.core.write_receipt import DivergenceKind
+from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.replay_products import ReplayProducts, aggregate_canonical_op_stage
 from lawvm.finland.replay_products import FinlandLineageBridgeClassification
@@ -82,6 +84,14 @@ from lawvm.finland.replay_products import project_materialized_provisions_wrappe
 from lawvm.finland.replay_products import validate_replay_products
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.amendment_member_effect import (
+    FinlandAmendmentMemberDisposition,
+    FinlandAmendmentMemberEffectPopulation,
+)
+from lawvm.finland.scope import (
+    SourceDescendantScopeResult,
+    source_descendant_scope_result_is_well_formed,
+)
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.replay_history_emission import (
     FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
@@ -93,10 +103,11 @@ from lawvm.finland.ordinary_candidate_population import (
     FiOrdinaryCandidateDossier,
     FiOrdinaryCandidateDossierRejection,
 )
-from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.ops import FailedOp, ResolvedOp
+from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
-from lawvm.tools.inspect_amendment import build_amendment_bundle
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
@@ -157,6 +168,431 @@ class _FiOrdinaryParityMatrix:
     legacy_execution_status: str
     dossier_execution_status: str
     rows: tuple[_FiOrdinaryParityRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _FiObserverReplayCapture:
+    """Detached replay outputs used by the source-formula interference guard."""
+
+    result: ReplayResult
+    compiled_ops: tuple[dict[str, object], ...]
+    legal_operations: tuple[LegalOperation, ...]
+    failed_ops: tuple[FailedOp, ...]
+    source_pathologies: tuple[SourcePathology, ...]
+    temporal_events: tuple[TemporalEvent, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    mutation_events: tuple[object, ...]
+    write_audits: tuple[object, ...]
+    write_receipts: tuple[WriteReceipt, ...]
+    findings: tuple[object, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceDescendantScopeSemanticProjection:
+    """Complete semantics retained when identity equality cannot be compared."""
+
+    disposition: str
+    root: str | None
+    path: tuple[tuple[str, str], ...]
+    ordinals: tuple[tuple[int, int], ...]
+    special: str | None
+    source_statute: str
+    source_text_hash: str
+    cue_text: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedOpObserverProjection:
+    """Resolved-op fields with source scope represented by owned semantics."""
+
+    fields: tuple[tuple[str, object], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceCompilationStageObserverProjection:
+    """Complete stage account with projected operation values."""
+
+    amendment_id: str
+    value: tuple[_ResolvedOpObserverProjection, ...]
+    evidence: object
+    residuals: tuple[object, ...]
+    findings: tuple[object, ...]
+    coverage: object
+    authority: object
+
+
+@dataclass(frozen=True, slots=True)
+class _RunAccountObserverProjection:
+    """Complete run account with its separately projected source carrier."""
+
+    subject: object
+    source_read_results: tuple[object, ...]
+    source_compilation: tuple[_SourceCompilationStageObserverProjection, ...]
+    component_accounts: tuple[object, ...]
+    findings: tuple[object, ...]
+    strict_assessment: object
+    strict_execution: object
+    status: object
+
+
+def _project_source_scope_result(
+    result: object,
+) -> _SourceDescendantScopeSemanticProjection | None:
+    """Validate the private carrier, then compare its closed semantic fields.
+
+    ``SourceDescendantScopeResult`` deliberately has identity equality because
+    its parser-authenticated bytes are process-local.  The authentication tag
+    is therefore checked only by ``source_descendant_scope_result_is_well_formed``;
+    every replay-relevant semantic field remains in this projection.
+    """
+
+    if result is None:
+        return None
+    assert type(result) is SourceDescendantScopeResult
+    assert source_descendant_scope_result_is_well_formed(result)
+    address = result.target_address
+    return _SourceDescendantScopeSemanticProjection(
+        disposition=result.disposition.value,
+        root=address.root,
+        path=address.path,
+        ordinals=address.ordinals,
+        special=address.special.value if address.special is not None else None,
+        source_statute=result.source_statute,
+        source_text_hash=result.source_text_hash,
+        cue_text=result.cue_text,
+    )
+
+
+def _project_resolved_op(
+    operation: ResolvedOp,
+) -> _ResolvedOpObserverProjection:
+    assert type(operation) is ResolvedOp
+    return _ResolvedOpObserverProjection(
+        fields=tuple(
+            (
+                field.name,
+                (
+                    _project_source_scope_result(value)
+                    if field.name == "_source_descendant_scope_result"
+                    else value
+                ),
+            )
+            for field in fields(ResolvedOp)
+            for value in (getattr(operation, field.name),)
+        )
+    )
+
+
+def _project_source_compilation_for_observer(
+    result: ReplayResult,
+) -> tuple[_SourceCompilationStageObserverProjection, ...]:
+    return tuple(
+        _SourceCompilationStageObserverProjection(
+            amendment_id=entry.amendment_id,
+            value=tuple(_project_resolved_op(op) for op in entry.stage.value),
+            evidence=entry.stage.evidence,
+            residuals=entry.stage.residuals,
+            findings=entry.stage.findings,
+            coverage=entry.stage.coverage,
+            authority=entry.stage.authority,
+        )
+        for entry in result.source_compilation.stages
+    )
+
+
+def _project_run_account_for_observer(
+    result: ReplayResult,
+) -> _RunAccountObserverProjection | None:
+    account = result.run_account
+    if account is None:
+        return None
+    return _RunAccountObserverProjection(
+        subject=account.subject,
+        source_read_results=account.source_read_results,
+        source_compilation=_project_source_compilation_for_observer(result),
+        component_accounts=account.component_accounts,
+        findings=account.findings,
+        strict_assessment=account.strict_assessment,
+        strict_execution=account.strict_execution,
+        status=account.status,
+    )
+
+
+def _project_compiled_ops_for_source_observer(
+    rows: tuple[dict[str, object], ...],
+) -> tuple[tuple[tuple[str, object], ...], ...]:
+    """Project source-scope carriers without exposing parser authentication."""
+
+    return tuple(
+        tuple(
+            (
+                key,
+                (
+                    _project_source_scope_result(value)
+                    if key == "_source_descendant_scope_result"
+                    else value
+                ),
+            )
+            for key, value in row.items()
+        )
+        for row in rows
+    )
+
+
+def _capture_fi_observer_replay(corpus) -> _FiObserverReplayCapture:
+    compiled_ops: list[dict[str, object]] = []
+    legal_operations: list[LegalOperation] = []
+    failed_ops: list[FailedOp] = []
+    source_pathologies: list[SourcePathology] = []
+    temporal_events: list[TemporalEvent] = []
+    migration_events: list[MigrationEvent] = []
+    mutation_events: list[object] = []
+    write_audits: list[object] = []
+    write_receipts: list[WriteReceipt] = []
+    findings: list[object] = []
+    result = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2023/127",
+            mode="legal_pit",
+            quiet=True,
+            corpus=corpus,
+        ),
+        sinks=ReplayXmlSinks(
+            compiled_ops_out=compiled_ops,
+            lo_ops_out=legal_operations,
+            failed_ops_out=failed_ops,
+            source_pathologies_out=source_pathologies,
+            temporal_events_out=temporal_events,
+            migration_ledger=migration_events,
+            mutation_events_out=mutation_events,
+            write_audits_out=write_audits,
+            write_receipts_out=write_receipts,
+            findings_out=findings,
+        ),
+    )
+    return _FiObserverReplayCapture(
+        result=result,
+        compiled_ops=tuple(dict(row) for row in compiled_ops),
+        legal_operations=tuple(legal_operations),
+        failed_ops=tuple(failed_ops),
+        source_pathologies=tuple(source_pathologies),
+        temporal_events=tuple(temporal_events),
+        migration_events=tuple(migration_events),
+        mutation_events=tuple(mutation_events),
+        write_audits=tuple(write_audits),
+        write_receipts=tuple(write_receipts),
+        findings=tuple(findings),
+    )
+
+
+@pytest.mark.skipif(
+    not os.environ.get("LAWVM_FARCHIVE_DB")
+    or not Path(os.environ["LAWVM_FARCHIVE_DB"]).exists(),
+    reason="LAWVM_FARCHIVE_DB archive is required for the real observer guard",
+)
+def test_real_2026_87_source_formula_observer_is_full_replay_noninterfering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The opted-in source formula account cannot change replay semantics."""
+
+    corpus = get_corpus()
+    baseline = _capture_fi_observer_replay(corpus)
+
+    import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceRequest,
+    )
+
+    original_process = process_pipeline.process_muutoslaki
+    source_formula_request = (
+        FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
+    )
+    source_formula_rows: list[object] = []
+    member_effect_populations: list[FinlandAmendmentMemberEffectPopulation] = []
+
+    def process_with_source_observer(
+        request: ProcessAmendmentRequest,
+        sinks: ProcessAmendmentSinks | None = None,
+    ):
+        if request.amendment_id == "2026/87":
+            request = dc_replace(
+                request,
+                source_formula_occurrence_request=source_formula_request,
+            )
+            assert sinks is not None
+            sinks = dc_replace(
+                sinks,
+                source_formula_occurrence_results_out=source_formula_rows,
+                member_effect_populations_out=member_effect_populations,
+            )
+        return original_process(request, sinks)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "process_muutoslaki",
+        process_with_source_observer,
+    )
+    observed = _capture_fi_observer_replay(corpus)
+    assert len(source_formula_rows) == 1
+    assert len(member_effect_populations) == 1
+    population = member_effect_populations[0]
+    assert type(population) is FinlandAmendmentMemberEffectPopulation
+    assert tuple(member.label for member in population.members) == ("3", "4")
+    assert (
+        population.coverage_total,
+        population.coverage_owned,
+        population.coverage_residual,
+    ) == (2, 0, 2)
+    assert population.authorizes_mutation is False
+    attempts = population.payload_lookup_account.attempts
+    assert len(attempts) == 2
+    assert tuple(attempt.source_order for attempt in attempts) == (0, 1)
+    assert tuple(attempt.member_label for attempt in attempts) == ("3", "4")
+    assert all(
+        attempt.payload_binding_observation is not None
+        and attempt.payload_binding_observation.binding is not None
+        and attempt.payload_binding_observation.lookup is not None
+        and attempt.attempt_root.startswith("sha256:")
+        for attempt in attempts
+    )
+    assert all(
+        member.authorizes_mutation is False
+        and member.disposition
+        is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+        for member in population.members
+    )
+
+    source_compiled_ids = tuple(
+        row["op_id"]
+        for row in observed.compiled_ops
+        if row.get("source_statute") == "2026/87"
+    )
+    assert source_compiled_ids == ("op_0", "op_1")
+    assert all(
+        sum(row.get("op_id") == op_id for row in observed.compiled_ops) == 1
+        for op_id in ("op_0", "op_1")
+    )
+    source_stage_ops = tuple(
+        op.op_id
+        for entry in observed.result.source_compilation.stages
+        for op in entry.stage.value
+        if type(op) is ResolvedOp and op.resolved_source_statute == "2026/87"
+    )
+    assert source_stage_ops == ("op_0", "op_1")
+    assert tuple(receipt.op_id for receipt in observed.write_receipts) == (
+        "op_0",
+        "op_1",
+    )
+
+    assert _project_compiled_ops_for_source_observer(
+        observed.compiled_ops
+    ) == _project_compiled_ops_for_source_observer(baseline.compiled_ops)
+    assert observed.legal_operations == baseline.legal_operations
+    assert observed.failed_ops == baseline.failed_ops
+    assert observed.source_pathologies == baseline.source_pathologies
+    assert observed.temporal_events == baseline.temporal_events
+    assert observed.migration_events == baseline.migration_events
+    assert observed.mutation_events == baseline.mutation_events
+    assert observed.write_audits == baseline.write_audits
+    assert observed.write_receipts == baseline.write_receipts
+    assert observed.findings == baseline.findings
+
+    assert observed.result.ctx == baseline.result.ctx
+    assert observed.result.products == baseline.result.products
+    assert observed.result.replay_fold_state == baseline.result.replay_fold_state
+    assert observed.result.materialized_state == baseline.result.materialized_state
+    assert observed.result.timelines == baseline.result.timelines
+    assert observed.result.findings == baseline.result.findings
+    assert observed.result.write_receipts == baseline.result.write_receipts
+    assert observed.result.source_read_results == baseline.result.source_read_results
+    assert _project_source_compilation_for_observer(
+        observed.result
+    ) == _project_source_compilation_for_observer(baseline.result)
+    assert observed.result.run_account is not None
+    assert baseline.result.run_account is not None
+    assert _project_run_account_for_observer(
+        observed.result
+    ) == _project_run_account_for_observer(baseline.result)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("LAWVM_FARCHIVE_DB")
+    or not Path(os.environ["LAWVM_FARCHIVE_DB"]).exists(),
+    reason="LAWVM_FARCHIVE_DB archive is required for the hostile observer guard",
+)
+def test_real_2026_87_hostile_member_builder_keeps_replay_incumbent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hostile observation builder yields a residual without replay drift."""
+
+    corpus = get_corpus()
+    baseline = _capture_fi_observer_replay(corpus)
+    import lawvm.finland.amendment_member_effect as member_effect
+    import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceRequest,
+    )
+
+    class HostileError(Exception):
+        def __str__(self) -> str:
+            raise AssertionError("hostile exception stringification")
+
+    def hostile_builder(**_kwargs: object) -> object:
+        raise HostileError()
+
+    original_process = process_pipeline.process_muutoslaki
+    source_formula_request = (
+        FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
+    )
+    source_formula_rows: list[object] = []
+    populations: list[FinlandAmendmentMemberEffectPopulation] = []
+
+    def process_with_hostile_observer(
+        request: ProcessAmendmentRequest,
+        sinks: ProcessAmendmentSinks | None = None,
+    ):
+        if request.amendment_id == "2026/87":
+            request = dc_replace(
+                request,
+                source_formula_occurrence_request=source_formula_request,
+            )
+            assert sinks is not None
+            sinks = dc_replace(
+                sinks,
+                source_formula_occurrence_results_out=source_formula_rows,
+                member_effect_populations_out=populations,
+            )
+        return original_process(request, sinks)
+
+    monkeypatch.setattr(process_pipeline, "process_muutoslaki", process_with_hostile_observer)
+    monkeypatch.setattr(
+        member_effect,
+        "build_finland_amendment_member_effect_population",
+        hostile_builder,
+    )
+    observed = _capture_fi_observer_replay(corpus)
+    assert len(populations) == 1
+    assert all(
+        member.disposition
+        is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
+        for member in populations[0].members
+    )
+    assert tuple(
+        row["op_id"]
+        for row in observed.compiled_ops
+        if row.get("source_statute") == "2026/87"
+    ) == ("op_0", "op_1")
+    assert _project_compiled_ops_for_source_observer(
+        observed.compiled_ops
+    ) == _project_compiled_ops_for_source_observer(baseline.compiled_ops)
+    assert observed.legal_operations == baseline.legal_operations
+    assert observed.failed_ops == baseline.failed_ops
+    assert observed.result.products == baseline.result.products
+    assert observed.result.replay_fold_state == baseline.result.replay_fold_state
+    assert observed.result.materialized_state == baseline.result.materialized_state
+    assert observed.result.timelines == baseline.result.timelines
+    assert observed.result.findings == baseline.result.findings
+    assert observed.result.write_receipts == baseline.result.write_receipts
 
 
 @pytest.fixture(scope="module")
@@ -2469,12 +2905,14 @@ def test_replay_xml_1992_371_preserves_section_6_table_on_johd_replace() -> None
 
 
 def test_build_amendment_bundle_2002_1000_does_not_collapse_dotted_kohta_repeal_to_section_repeal() -> None:
+    from lawvm.tools.inspect_amendment import build_amendment_bundle
     bundle = build_amendment_bundle("2002/1000", "2007/180", "official_consolidation")
     all_ops = [op for group in bundle["groups"] for op in group["ops_final"]]
     assert "REPEAL 1 §" not in all_ops
 
 
 def test_build_amendment_bundle_1954_243_routes_selaisena_typo_provenance() -> None:
+    from lawvm.tools.inspect_amendment import build_amendment_bundle
     bundle = build_amendment_bundle("1954/243", "1978/676", "official_consolidation")
 
     assert bundle["route"]["should_apply"] is True
@@ -2493,6 +2931,7 @@ def test_replay_xml_2002_1000_keeps_section_1_after_dotted_kohta_repeal_clause()
 
 
 def test_build_amendment_bundle_1992_552_keeps_heading_and_subsection_scope_separate() -> None:
+    from lawvm.tools.inspect_amendment import build_amendment_bundle
     bundle = build_amendment_bundle("1992/552", "2016/784", "official_consolidation")
     group8 = next(group for group in bundle["groups"] if group["target_norm"] == "8")
 
@@ -2504,6 +2943,7 @@ def test_build_amendment_bundle_1992_552_keeps_heading_and_subsection_scope_sepa
 
 
 def test_build_amendment_bundle_1973_692_1979_229_keeps_valiotsake_subsection_insert() -> None:
+    from lawvm.tools.inspect_amendment import build_amendment_bundle
     bundle = build_amendment_bundle("1973/692", "1979/229", "legal_pit")
     group19 = next(group for group in bundle["groups"] if group["target_norm"] == "19")
 
@@ -2535,6 +2975,7 @@ def test_replay_xml_1992_552_updates_section_8_subsection_3_intro_text(
 
 
 def test_build_amendment_bundle_2000_755_rebinds_cited_version_owned_section_paths() -> None:
+    from lawvm.tools.inspect_amendment import build_amendment_bundle
     bundle = build_amendment_bundle("2000/755", "2018/945", "official_consolidation")
     all_ops = [op for group in bundle["groups"] for op in group["ops_final"]]
 
@@ -2546,6 +2987,7 @@ def test_build_amendment_bundle_2000_755_rebinds_cited_version_owned_section_pat
 
 
 def test_build_amendment_bundle_2022_972_2024_70_parses_plural_section_marker() -> None:
+    from lawvm.tools.inspect_amendment import build_amendment_bundle
     bundle = build_amendment_bundle("2022/972", "2024/70", "legal_pit")
 
     assert bundle["compiled_ops"] == [
@@ -5551,8 +5993,6 @@ def test_replay_xml_1958_370_retargets_143b_away_from_stale_chapter_scope() -> N
     frontend must retarget the stale carried 2a scope to the unique live
     section, not create a root ``section:143b`` timeline bucket.
     """
-    from lawvm.finland.ops import FailedOp
-
     failed: list[FailedOp] = []
     replay = replay_xml_for_test(
         "1958/370",
@@ -6471,8 +6911,8 @@ def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
 ) -> None:
     """A malformed A3 member population never becomes an A5 apply input.
 
-    The dossier itself is the typed negative terminal for this observation
-    packet.  The ordinary replay still runs exactly as before, while no
+    The dossier itself is the typed negative terminal for this observation.
+    The ordinary replay still runs exactly as before, while no
     occurrence or apply-bound crosswalk is manufactured from an omitted,
     duplicated, swapped, or stale-root member population.
     """

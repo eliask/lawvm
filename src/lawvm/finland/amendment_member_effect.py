@@ -1,48 +1,56 @@
-"""Finland-local member-effect population for one whole-section formula.
+"""Finland-local source-binding population for one whole-section formula.
 
 This owner fans one producer-validated formula account into two seeded
-source members.  It proposes correspondence and a static pre-prestate
-``CanonicalIntent.Replace`` body.  It does not admit, apply, or authorize.
+source members.  It retains exact payload-binding observations only; the
+attrs-inclusive payload value owner is intentionally a later seam.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
-from typing import cast
-
-from lawvm.core.canonical_intent import (
-    CoverageMode,
-    ExecutionContract,
-    IntentKind,
-    NodeTarget,
-    Replace,
-    _IRNodeLike,
-)
-from lawvm.core.ir import IRNode, LegalAddress
-from lawvm.core.ir_helpers import structural_subtree_hash
-from lawvm.core.occupancy import OccupancyPolicy
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.ir import LegalAddress
+from lawvm.core.source_witness import DigestWitness
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionMemberReference,
     SourceExpressionPopulation,
+    source_expression_member_root,
+    validate_source_expression_population,
 )
 from lawvm.finland.source_coordinate_provenance import (
     FinlandSourceCoordinateMember,
     FinlandSourceCoordinateObservation,
+    FinlandSourceCoordinateProvenance,
     FinlandSourceCoordinateStatus,
 )
 from lawvm.finland.source_formula_carriage import (
     FINLAND_SOURCE_FORMULA_LABELS,
     FinlandSourceFormulaOccurrenceRequest,
+    validate_finland_source_formula_occurrence_account,
     validate_finland_source_formula_occurrence_request,
 )
 from lawvm.finland.source_revision_physical_occurrence import (
     FinlandPhysicalOccurrenceDisposition,
     FinlandSourceFormulaOccurrenceAccount,
-    FinlandSourceOccurrenceError,
-    extract_xml_physical_spans,
+)
+from lawvm.finland.body_pairing import ObservedBodyUnit
+from lawvm.finland.source_model import (
+    AmendmentSourceModel,
+    SourceBodyUnitQuery,
+    SourcePayloadLookupResult,
+)
+from lawvm.finland.payload_realization_binding import (
+    PayloadRealizationBinding,
+    PayloadRealizationBindingStatus,
+    PayloadRealizationRelation,
 )
 from lawvm.substrate.roots import leaf_hash
+
+if TYPE_CHECKING:
+    from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
+    from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+    from lawvm.finland.metadata import FinlandOperativeClauseSelection
 
 SEEDED_MEMBER_LABELS = FINLAND_SOURCE_FORMULA_LABELS
 
@@ -57,17 +65,231 @@ class FinlandMemberEffectCompileInputs:
     coordinate_observation: FinlandSourceCoordinateObservation | None
 
 
+class FinlandMemberPayloadLookupPhase(StrEnum):
+    """Named producer boundary at which one lookup attempt failed."""
+
+    BINDING = "binding"
+    PAYLOAD_LOOKUP = "payload_lookup"
+    MISSING = "missing"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberPayloadLookupFailure:
+    """Bounded exception evidence for one ordered lookup attempt."""
+
+    phase: FinlandMemberPayloadLookupPhase
+    exception_type: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        if type(self.phase) is not FinlandMemberPayloadLookupPhase:
+            raise TypeError("lookup failure phase must be exactly typed")
+        if (
+            type(self.exception_type) is not str
+            or not self.exception_type
+            or len(self.exception_type) > 80
+        ):
+            raise TypeError("lookup failure exception type must be non-empty text")
+        if type(self.detail) is not str or not self.detail or len(self.detail) > 200:
+            raise ValueError("lookup failure detail must be bounded non-empty text")
+    @property
+    def failure_root(self) -> str:
+        """Derive the failure commitment from its exact live terminal facts."""
+
+        return leaf_hash(
+            "fi.amendment_member_payload_lookup_failure.v1",
+            {
+                "phase": self.phase.value,
+                "exception_type": self.exception_type,
+                "detail": self.detail,
+            },
+        )
+
+
+class FinlandMemberPayloadLookupTerminal(StrEnum):
+    """Closed terminal vocabulary for one detached lookup attempt."""
+
+    OBSERVED = "observed"
+    BINDING_FAILURE = "binding_failure"
+    PAYLOAD_LOOKUP_FAILURE = "payload_lookup_failure"
+    OBSERVATION_FAILURE = "observation_failure"
+    MISSING = "missing"
+    EXCESS = "excess"
+
+
+def _safe_exception_detail(error: Exception, fallback: str) -> str:
+    """Project hostile ordinary exceptions without invoking unsafe repr/str."""
+
+    try:
+        detail = str(error)
+    except Exception:
+        detail = ""
+    return detail[:200] or fallback
+
+
+def _safe_exception_type(error: Exception) -> str:
+    error_type = type(error)
+    return f"{error_type.__module__}.{error_type.__qualname__}"[:80]
+
+
+def build_finland_member_payload_lookup_account(
+    *,
+    member_effect_inputs: FinlandMemberEffectCompileInputs,
+    source_model: AmendmentSourceModel,
+) -> "FinlandMemberPayloadLookupAccount":
+    """Build detached ordered attempts from one producer-owned source model.
+
+    Callers provide compile inputs and the producer, never a reconstructed
+    binding/lookup pair.  Each source-model result is projected immediately;
+    no payload IR or source tree crosses this seam.
+    """
+
+    population = member_effect_inputs.source_expression_population
+    observed_members: tuple[SourceExpressionMemberReference, ...] = ()
+    if (
+        type(population) is SourceExpressionPopulation
+        and type(population.expressions) is tuple
+        and len(population.expressions) == 1
+        and type(population.expressions[0].members) is tuple
+        and all(
+            type(member) is SourceExpressionMemberReference
+            for member in population.expressions[0].members
+        )
+    ):
+        observed_members = population.expressions[0].members
+    attempts: list[FinlandMemberPayloadLookupAttempt] = []
+    for order, member in enumerate(observed_members):
+        if member.source_order != order:
+            attempts.append(
+                _detached_lookup_attempt(
+                    order=order,
+                    member=member,
+                    terminal=FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
+                    failure=FinlandMemberPayloadLookupFailure(
+                        phase=FinlandMemberPayloadLookupPhase.MISSING,
+                        exception_type="InvalidSourceOrder",
+                        detail="source member order is not contiguous",
+                    ),
+                )
+            )
+            continue
+        try:
+            binding = source_model.payload_realization_binding(
+                "section",
+                member.label,
+                target_chapter=member.chapter_scope.value,
+                target_part=member.part_scope.value,
+            )
+        except Exception as error:
+            attempts.append(
+                _detached_lookup_attempt(
+                    order=order,
+                    member=member,
+                    terminal=FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
+                    failure=FinlandMemberPayloadLookupFailure(
+                        phase=FinlandMemberPayloadLookupPhase.BINDING,
+                        exception_type=_safe_exception_type(error),
+                        detail=_safe_exception_detail(error, "binding lookup failed"),
+                    ),
+                )
+            )
+            continue
+        try:
+            lookup = source_model.lookup_payload_ir_for_binding(binding)
+        except Exception as error:
+            attempts.append(
+                _detached_lookup_attempt(
+                    order=order,
+                    member=member,
+                    terminal=FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
+                    failure=FinlandMemberPayloadLookupFailure(
+                        phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
+                        exception_type=_safe_exception_type(error),
+                        detail=_safe_exception_detail(error, "payload lookup failed"),
+                    ),
+                )
+            )
+            continue
+        binding_observation, _binding_disposition, binding_detail = (
+            prove_finland_member_payload_binding(
+                request=member_effect_inputs.request,
+                formula_account=member_effect_inputs.formula_account,
+                member_reference=member,
+                binding=binding,
+                payload_lookup=lookup,
+                payload_expression_digest=binding.payload_subtree_digest,
+                native_source_digest=source_model.source_digest,
+            )
+        )
+        if binding_observation is None:
+            attempts.append(
+                _detached_lookup_attempt(
+                    order=order,
+                    member=member,
+                    terminal=FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
+                    failure=FinlandMemberPayloadLookupFailure(
+                        phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
+                        exception_type="BindingObservationResidual",
+                        detail=binding_detail[:200] or "binding observation residual",
+                    ),
+                )
+            )
+            continue
+        if order >= len(SEEDED_MEMBER_LABELS):
+            attempts.append(
+                _detached_lookup_attempt(
+                    order=order,
+                    member=member,
+                    terminal=FinlandMemberPayloadLookupTerminal.EXCESS,
+                    payload_binding_observation=binding_observation,
+                    failure=FinlandMemberPayloadLookupFailure(
+                        phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
+                        exception_type="ExcessSourceMember",
+                        detail="source member exceeds the fixed formula denominator",
+                    ),
+                )
+            )
+        else:
+            attempts.append(
+                _detached_lookup_attempt(
+                    order=order,
+                    member=member,
+                    terminal=FinlandMemberPayloadLookupTerminal.OBSERVED,
+                    payload_binding_observation=binding_observation,
+                )
+            )
+    for order in range(len(attempts), len(SEEDED_MEMBER_LABELS)):
+        attempts.append(
+            _detached_lookup_attempt(
+                order=order,
+                member=None,
+                terminal=FinlandMemberPayloadLookupTerminal.MISSING,
+                failure=FinlandMemberPayloadLookupFailure(
+                    phase=FinlandMemberPayloadLookupPhase.MISSING,
+                    exception_type="MissingSourceMember",
+                    detail="expected source-expression member is unavailable",
+                ),
+            )
+        )
+    return FinlandMemberPayloadLookupAccount(
+        expected_count=len(SEEDED_MEMBER_LABELS),
+        supplied_count=len(observed_members),
+        missing_count=max(0, len(SEEDED_MEMBER_LABELS) - len(observed_members)),
+        attempts=tuple(attempts),
+    )
+
+
 def member_effect_compile_inputs_from_formula_products(
     *,
     request: FinlandSourceFormulaOccurrenceRequest,
     formula_account: FinlandSourceFormulaOccurrenceAccount,
     source_expression_population: SourceExpressionPopulation | None,
     raw_bytes: bytes | None,
-    source_witness: object | None,
-    selection: object | None,
-    parser_evidence: object | None,
+    source_witness: "SourceWitnessRecord | None",
+    selection: "FinlandOperativeClauseSelection | None",
+    parser_evidence: "ClauseParserEvidenceTape | None",
 ) -> FinlandMemberEffectCompileInputs:
-    """Rebuild the existing coordinate observation from Packet 1 products."""
+    """Rebuild the coordinate observation from source-owned formula products."""
 
     from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
     from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
@@ -98,29 +320,92 @@ def member_effect_compile_inputs_from_formula_products(
         source_expression_population=source_expression_population,
         coordinate_observation=coordinate_observation,
     )
-_IDENTITY_DOMAIN = "fi.amendment_member_identity.v1"
-_CORRESPONDENCE_DOMAIN = "fi.amendment_member_payload_correspondence.v1"
-_EFFECT_DOMAIN = "fi.amendment_member_effect.v1"
-_POPULATION_DOMAIN = "fi.amendment_member_effect_population.v1"
+_IDENTITY_DOMAIN = "fi.amendment_member_identity.v2"
+_BINDING_OBSERVATION_DOMAIN = "fi.amendment_member_payload_binding_observation.v1"
+_EFFECT_DOMAIN = "fi.amendment_member_effect.v2"
+_POPULATION_DOMAIN = "fi.amendment_member_effect_population.v2"
+_COORDINATE_MEMBER_DOMAIN = "fi.amendment_member_coordinate_member.v1"
+_INVALID_INPUT_DOMAIN = "fi.amendment_member_invalid_input.v2"
 
 
 class FinlandAmendmentMemberDisposition(StrEnum):
     """One terminal for one seeded amendment member."""
 
-    ACCEPTED = "accepted"
     REJECTED = "rejected"
     UNSUPPORTED = "unsupported"
     AMBIGUOUS = "ambiguous"
     UNAVAILABLE = "unavailable"
     UNACCOUNTED = "unaccounted"
     CONTRADICTION = "contradiction"
-    INTEGRITY_VIOLATION = "integrity_violation"
-    MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE = (
-        "member_payload_ir_correspondence_unavailable"
+    SOURCE_ACCOUNT_INTEGRITY = "source_account_integrity"
+    MEMBER_PAYLOAD_BINDING_UNAVAILABLE = "member_payload_binding_unavailable"
+    MEMBER_PAYLOAD_VALUE_NOT_COMPUTED = "member_payload_value_not_computed"
+
+
+class FinlandMemberInvalidInputCode(StrEnum):
+    """Stable integrity code for a malformed producer-owned input."""
+
+    FORMULA_ACCOUNT_INVALID = "formula_account_invalid"
+    SOURCE_EXPRESSION_POPULATION_INVALID = "source_expression_population_invalid"
+
+
+class FinlandMemberInvalidInputKind(StrEnum):
+    """Producer input family retained by an integrity commitment."""
+
+    FORMULA_ACCOUNT = "formula_account"
+    SOURCE_EXPRESSION_POPULATION = "source_expression_population"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberInvalidInputCommitment:
+    """Bounded evidence for an invalid input, never a replacement root."""
+
+    input_kind: FinlandMemberInvalidInputKind
+    failure_code: FinlandMemberInvalidInputCode
+    supplied_root: str | None
+    recomputed_root: str | None
+    commitment_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if type(self.input_kind) is not FinlandMemberInvalidInputKind:
+            raise TypeError("invalid input kind must be FinlandMemberInvalidInputKind")
+        if type(self.failure_code) is not FinlandMemberInvalidInputCode:
+            raise TypeError("invalid input code must be FinlandMemberInvalidInputCode")
+        for name in ("supplied_root", "recomputed_root"):
+            value = getattr(self, name)
+            if value is not None:
+                _require_hash(value, name)
+        object.__setattr__(
+            self,
+            "commitment_root",
+            leaf_hash(
+                _INVALID_INPUT_DOMAIN,
+                {
+                    "input_kind": self.input_kind.value,
+                    "failure_code": self.failure_code.value,
+                    "supplied_root": self.supplied_root,
+                    "recomputed_root": self.recomputed_root,
+                },
+            ),
+        )
+
+
+def _invalid_input_commitment(
+    *,
+    input_kind: FinlandMemberInvalidInputKind,
+    failure_code: FinlandMemberInvalidInputCode,
+    supplied_root: str | None,
+    recomputed_root: str | None,
+) -> FinlandMemberInvalidInputCommitment:
+    return FinlandMemberInvalidInputCommitment(
+        input_kind=input_kind,
+        failure_code=failure_code,
+        supplied_root=supplied_root,
+        recomputed_root=recomputed_root,
     )
 
 
-def _require_hash(value: object, field_name: str) -> str:
+def _require_hash(value: str, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
         raise ValueError(f"{field_name} must be a sha256 digest")
     if any(char not in "0123456789abcdef" for char in value[7:]):
@@ -128,11 +413,40 @@ def _require_hash(value: object, field_name: str) -> str:
     return value
 
 
-def _static_replace_contract() -> ExecutionContract:
-    return ExecutionContract(
-        occupancy=OccupancyPolicy.same_slot_replace(),
-        coverage=CoverageMode.EXACT,
+def _optional_hash(value: str | None, field_name: str) -> str | None:
+    """Validate an optional detached commitment without inventing a value."""
+    if value is None:
+        return None
+    return _require_hash(value, field_name)
+
+
+def _coordinate_member_root(member: FinlandSourceCoordinateMember) -> str:
+    """Commit every field of one formula-coordinate member observation."""
+    if type(member) is not FinlandSourceCoordinateMember:
+        raise TypeError("coordinate member must be exactly FinlandSourceCoordinateMember")
+    return leaf_hash(
+        _COORDINATE_MEMBER_DOMAIN,
+        {
+            "source_order": member.source_order,
+            "label": member.label,
+            "parser_token_span": list(member.parser_token_span),
+            "parser_char_span": list(member.parser_char_span),
+            "source_byte_span": [
+                list(segment) for segment in member.source_byte_span.segments
+            ],
+            "quote_hash": member.quote_hash,
+        },
     )
+
+
+def _digest_or_none(value: str | None) -> str | None:
+    """Retain a valid supplied digest as evidence, never coerce bad input."""
+    if value is None or type(value) is not str:
+        return None
+    try:
+        return _require_hash(value, "detached evidence root")
+    except ValueError:
+        return None
 
 
 def _member_identity_digest(
@@ -143,6 +457,9 @@ def _member_identity_digest(
     quote_hash: str | None,
     formula_account_root: str,
     member_reference: SourceExpressionMemberReference | None,
+    source_expression_observation_root: str | None,
+    coordinate_observation_root: str | None,
+    coordinate_member_root: str | None,
 ) -> str:
     return leaf_hash(
         _IDENTITY_DOMAIN,
@@ -152,7 +469,17 @@ def _member_identity_digest(
             "label": label,
             "byte_span": list(byte_span) if byte_span is not None else None,
             "quote_hash": quote_hash,
-            "formula_account_root": formula_account_root,
+            "formula_account_evidence_root": formula_account_root,
+            "source_expression_observation_root": source_expression_observation_root,
+            "source_expression_member_root": (
+                None
+                if member_reference is None
+                else source_expression_member_root(member_reference)
+            ),
+            "coordinate_observation_root": coordinate_observation_root,
+            "coordinate_member_root": coordinate_member_root,
+            "request_expected_action": request.source_expression_request.expected_action.value,
+            "request_expected_labels": list(request.source_expression_request.expected_labels),
             "member_label": (
                 None if member_reference is None else member_reference.label
             ),
@@ -162,79 +489,618 @@ def _member_identity_digest(
             "chapter_scope": (
                 None
                 if member_reference is None
-                else member_reference.chapter_scope.value
+                else {
+                    "kind": member_reference.chapter_scope.kind.value,
+                    "value": member_reference.chapter_scope.value,
+                }
             ),
             "part_scope": (
-                None if member_reference is None else member_reference.part_scope.value
+                None
+                if member_reference is None
+                else {
+                    "kind": member_reference.part_scope.kind.value,
+                    "value": member_reference.part_scope.value,
+                }
             ),
         },
     )
 
 
-@dataclass(frozen=True, slots=True)
-class FinlandMemberPayloadCorrespondence:
-    """Producer-owned source-coordinate to normalized IR commitment."""
+def _address_projection(address: LegalAddress) -> dict[str, JsonValue]:
+    if type(address) is not LegalAddress:
+        raise TypeError("payload binding address must be exactly LegalAddress")
+    return {
+        "root": address.root,
+        "path": [list(step) for step in address.path],
+        "ordinals": [list(pair) for pair in address.ordinals],
+        "special": address.special.value if address.special is not None else None,
+    }
 
-    source_artifact_id: str
-    source_revision_id: str
-    payload_source_path: tuple[tuple[str, str], ...]
-    semantic_ir_path: tuple[tuple[str, str], ...]
-    semantic_ir_hash: str
-    producer_rule_id: str
-    correspondence_root: str = field(init=False)
+
+def _binding_projection(binding: PayloadRealizationBinding) -> dict[str, JsonValue]:
+    if type(binding) is not PayloadRealizationBinding:
+        raise TypeError("payload binding must be exactly PayloadRealizationBinding")
+    expression = binding.payload_expression_ref.expression
+    work = expression.work
+    digest = binding.payload_subtree_digest
+    return {
+        "effect_occurrence_id": binding.effect_occurrence_id,
+        "legal_target": _address_projection(binding.legal_target),
+        "payload_expression": {
+            "language": expression.language.value,
+            "jurisdiction": work.jurisdiction,
+            "work_kind": work.work_kind,
+            "local_id": work.local_id,
+            "canonical_id": work.canonical_id,
+            "address": _address_projection(binding.payload_expression_ref.address),
+        },
+        "payload_source_address": _address_projection(binding.payload_source_address),
+        "payload_source_unit_id": binding.payload_source_unit_id,
+        "relation": binding.relation.value,
+        "binding_status": binding.binding_status.value,
+        "payload_subtree_digest": (
+            None
+            if digest is None
+            else {
+                "digest_algorithm": digest.digest_algorithm,
+                "digest": digest.digest,
+            }
+        ),
+        "proof_refs": list(binding.proof_refs),
+        "blocking_residual": binding.blocking_residual,
+        "validator_rule_id": binding.validator_rule_id,
+    }
+
+
+def _raw_lookup_projection(lookup: SourcePayloadLookupResult) -> dict[str, JsonValue]:
+    if type(lookup) is not SourcePayloadLookupResult:
+        raise TypeError("payload lookup must be exactly SourcePayloadLookupResult")
+    return {
+        "lookup_status": lookup.lookup_status,
+        "body_lookup_status": lookup.body_lookup_status,
+        "query": {
+            "unit_kind": lookup.query.unit_kind,
+            "label": lookup.query.label,
+            "chapter": lookup.query.chapter,
+            "part": lookup.query.part,
+        },
+        "candidate_unit_ids": [candidate.unit_id for candidate in lookup.body_candidates],
+        "payload_basis": lookup.payload_basis,
+        "payload_binding": (
+            None
+            if lookup.payload_binding is None
+            else _binding_projection(lookup.payload_binding)
+        ),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberPayloadLookupQuery:
+    """Detached query fields retained by a member binding observation."""
+
+    unit_kind: str
+    label: str
+    chapter: str | None = None
+    part: str | None = None
 
     def __post_init__(self) -> None:
-        _require_hash(self.source_revision_id, "source_revision_id")
-        _require_hash(self.semantic_ir_hash, "semantic_ir_hash")
-        if type(self.source_artifact_id) is not str or not self.source_artifact_id:
-            raise ValueError("source_artifact_id must be non-empty text")
-        if type(self.producer_rule_id) is not str or not self.producer_rule_id:
-            raise ValueError("producer_rule_id must be non-empty text")
+        if type(self.unit_kind) is not str or not self.unit_kind:
+            raise TypeError("lookup query unit_kind must be non-empty text")
+        if type(self.label) is not str or not self.label:
+            raise TypeError("lookup query label must be non-empty text")
+        for name in ("chapter", "part"):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not str or not value):
+                raise TypeError(f"lookup query {name} must be text or None")
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberPayloadLookupObservation:
+    """Detached lookup verdict with no payload IR or source tree retention."""
+
+    lookup_status: str
+    body_lookup_status: str
+    query: FinlandMemberPayloadLookupQuery
+    candidate_unit_ids: tuple[str, ...]
+    payload_basis: str
+    binding: PayloadRealizationBinding
+
+    def __post_init__(self) -> None:
+        if self.lookup_status not in {"unique", "missing", "ambiguous"}:
+            raise ValueError("lookup observation has an unknown lookup status")
+        if self.body_lookup_status not in {"unique", "missing", "ambiguous"}:
+            raise ValueError("lookup observation has an unknown body status")
+        if type(self.query) is not FinlandMemberPayloadLookupQuery:
+            raise TypeError("lookup observation query must be exactly typed")
+        if type(self.candidate_unit_ids) is not tuple or any(
+            type(value) is not str or not value for value in self.candidate_unit_ids
+        ):
+            raise TypeError("lookup observation candidate ids must be non-empty strings")
+        if type(self.payload_basis) is not str or not self.payload_basis:
+            raise TypeError("lookup observation payload basis must be non-empty text")
+        if type(self.binding) is not PayloadRealizationBinding:
+            raise TypeError("lookup observation binding must be exactly typed")
+
+
+def _lookup_projection(lookup: FinlandMemberPayloadLookupObservation) -> dict[str, JsonValue]:
+    if type(lookup) is not FinlandMemberPayloadLookupObservation:
+        raise TypeError("payload lookup observation must be exactly typed")
+    query = lookup.query
+    return {
+        "lookup_status": lookup.lookup_status,
+        "body_lookup_status": lookup.body_lookup_status,
+        "query": {
+            "unit_kind": query.unit_kind,
+            "label": query.label,
+            "chapter": query.chapter,
+            "part": query.part,
+        },
+        "candidate_unit_ids": list(lookup.candidate_unit_ids),
+        "payload_basis": lookup.payload_basis,
+        "payload_binding": _binding_projection(lookup.binding),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberPayloadBindingObservation:
+    """Exact source binding and lookup value, without a payload value owner."""
+
+    formula_source_artifact_id: str
+    formula_source_revision_id: str
+    formula_manifestation_id: str
+    formula_occurrence_id: str
+    operation_address: LegalAddress
+    binding: PayloadRealizationBinding
+    lookup: FinlandMemberPayloadLookupObservation
+    native_source_digest: DigestWitness
+    payload_expression_digest: DigestWitness
+    observation_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        for name in (
+            "formula_source_artifact_id",
+            "formula_source_revision_id",
+            "formula_manifestation_id",
+            "formula_occurrence_id",
+        ):
+            value = getattr(self, name)
+            if type(value) is not str or not value:
+                raise TypeError(f"{name} must be non-empty text")
+        _require_hash(self.formula_source_revision_id, "formula_source_revision_id")
+        if type(self.operation_address) is not LegalAddress:
+            raise TypeError("operation_address must be exactly LegalAddress")
+        if type(self.binding) is not PayloadRealizationBinding:
+            raise TypeError("binding must be exactly PayloadRealizationBinding")
+        if type(self.lookup) is not FinlandMemberPayloadLookupObservation:
+            raise TypeError("lookup must be exactly FinlandMemberPayloadLookupObservation")
+        if type(self.native_source_digest) is not DigestWitness:
+            raise TypeError("native_source_digest must be exactly DigestWitness")
+        if type(self.payload_expression_digest) is not DigestWitness:
+            raise TypeError("payload_expression_digest must be exactly DigestWitness")
+        if self.lookup.binding != self.binding:
+            raise ValueError("lookup payload binding does not equal its binding projection")
+        if (
+            len(self.binding.legal_target.path) != 1
+            or self.binding.legal_target.path[0][0] != "section"
+            or type(self.binding.legal_target.path[0][1]) is not str
+        ):
+            raise ValueError("binding address must identify one section")
+        expected = LegalAddress(path=(("section", self.binding.legal_target.path[0][1]),))
+        if self.operation_address != expected or self.binding.legal_target != expected:
+            raise ValueError("operation and binding addresses must be the exact section target")
         object.__setattr__(
             self,
-            "correspondence_root",
+            "observation_root",
             leaf_hash(
-                _CORRESPONDENCE_DOMAIN,
+                _BINDING_OBSERVATION_DOMAIN,
                 {
-                    "source_artifact_id": self.source_artifact_id,
-                    "source_revision_id": self.source_revision_id,
-                    "payload_source_path": [list(step) for step in self.payload_source_path],
-                    "semantic_ir_path": [list(step) for step in self.semantic_ir_path],
-                    "semantic_ir_hash": self.semantic_ir_hash,
-                    "producer_rule_id": self.producer_rule_id,
+                    "formula_source_artifact_id": self.formula_source_artifact_id,
+                    "formula_source_revision_id": self.formula_source_revision_id,
+                    "formula_manifestation_id": self.formula_manifestation_id,
+                    "formula_occurrence_id": self.formula_occurrence_id,
+                    "operation_address": _address_projection(self.operation_address),
+                    "binding": _binding_projection(self.binding),
+                    "lookup": _lookup_projection(self.lookup),
+                    "native_source_digest": self.native_source_digest.to_dict(),
+                    "payload_expression_digest": self.payload_expression_digest.to_dict(),
+                },
+            ),
+        )
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberPayloadLookupAttempt:
+    """Complete detached terminal for one ordered member lookup."""
+
+    source_order: int
+    member_label: str
+    chapter_scope: str | None
+    part_scope: str | None
+    member_reference: SourceExpressionMemberReference | None
+    payload_binding_observation: FinlandMemberPayloadBindingObservation | None
+    failure: FinlandMemberPayloadLookupFailure | None
+    terminal: FinlandMemberPayloadLookupTerminal
+    attempt_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if type(self.source_order) is not int or self.source_order < 0:
+            raise ValueError("lookup attempt order must be non-negative")
+        if type(self.member_label) is not str or not self.member_label:
+            raise TypeError("lookup attempt member label must be non-empty text")
+        for name in ("chapter_scope", "part_scope"):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not str or not value):
+                raise TypeError(f"lookup attempt {name} must be text or None")
+        if self.member_reference is not None:
+            if type(self.member_reference) is not SourceExpressionMemberReference:
+                raise TypeError("lookup attempt member reference must be exactly typed")
+            if (
+                self.member_reference.label != self.member_label
+                or self.member_reference.chapter_scope.value != self.chapter_scope
+                or self.member_reference.part_scope.value != self.part_scope
+            ):
+                raise ValueError("lookup attempt member coordinate does not join reference")
+            if (
+                self.member_reference.source_order != self.source_order
+                and self.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE
+            ):
+                raise ValueError("lookup attempt member order does not join terminal")
+        if self.payload_binding_observation is not None and type(
+            self.payload_binding_observation
+        ) is not FinlandMemberPayloadBindingObservation:
+            raise TypeError("lookup attempt binding observation must be exactly typed")
+        if self.failure is not None and type(self.failure) is not FinlandMemberPayloadLookupFailure:
+            raise TypeError("lookup attempt failure must be exactly typed")
+        if type(self.terminal) is not FinlandMemberPayloadLookupTerminal:
+            raise TypeError("lookup attempt terminal must be exactly typed")
+        if self.terminal is FinlandMemberPayloadLookupTerminal.OBSERVED:
+            if self.source_order >= len(SEEDED_MEMBER_LABELS):
+                raise ValueError("observed attempt has the wrong positional role")
+            if (
+                self.member_reference is None
+                or self.payload_binding_observation is None
+            ):
+                raise ValueError("observed attempt must carry member and binding observation")
+            if self.failure is not None:
+                raise ValueError("observed attempt cannot carry failure evidence")
+        elif self.terminal is FinlandMemberPayloadLookupTerminal.MISSING:
+            if self.source_order >= len(SEEDED_MEMBER_LABELS):
+                raise ValueError("missing attempt has the wrong positional role")
+            if self.member_reference is not None:
+                raise ValueError("missing attempt cannot carry a produced member reference")
+            if self.chapter_scope is not None or self.part_scope is not None:
+                raise ValueError("missing attempt cannot carry produced member coordinates")
+            if self.payload_binding_observation is not None:
+                raise ValueError("missing attempt cannot carry binding evidence")
+            if self.failure is None:
+                raise ValueError("missing attempt must carry only typed failure evidence")
+        elif self.terminal in {
+            FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
+            FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
+            FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
+        }:
+            if self.source_order >= len(SEEDED_MEMBER_LABELS):
+                raise ValueError("failed attempt has the wrong positional role")
+            if self.payload_binding_observation is not None or self.failure is None:
+                raise ValueError("failed attempt must carry only typed failure evidence")
+        elif self.terminal is FinlandMemberPayloadLookupTerminal.EXCESS:
+            if self.source_order < len(SEEDED_MEMBER_LABELS):
+                raise ValueError("excess attempt has the wrong positional role")
+            if (
+                self.member_reference is None
+                or self.payload_binding_observation is None
+                or self.failure is None
+            ):
+                raise ValueError(
+                    "excess attempt requires member, binding observation, and terminal evidence"
+                )
+        object.__setattr__(
+            self,
+            "attempt_root",
+            leaf_hash(
+                "fi.amendment_member_payload_lookup_attempt.v2",
+                {
+                    "source_order": self.source_order,
+                    "member_label": self.member_label,
+                    "chapter_scope": self.chapter_scope,
+                    "part_scope": self.part_scope,
+                    "member_root": (
+                        None
+                        if self.member_reference is None
+                        else source_expression_member_root(self.member_reference)
+                    ),
+                    "payload_binding_observation_root": (
+                        None
+                        if self.payload_binding_observation is None
+                        else self.payload_binding_observation.observation_root
+                    ),
+                    "failure_root": (
+                        None if self.failure is None else self.failure.failure_root
+                    ),
+                    "terminal": self.terminal.value,
                 },
             ),
         )
 
 
+def _detached_binding(binding: PayloadRealizationBinding) -> PayloadRealizationBinding:
+    if type(binding) is not PayloadRealizationBinding:
+        raise TypeError("binding must be exactly PayloadRealizationBinding")
+    return PayloadRealizationBinding(
+        effect_occurrence_id=binding.effect_occurrence_id,
+        legal_target=binding.legal_target,
+        payload_expression_ref=binding.payload_expression_ref,
+        payload_source_address=binding.payload_source_address,
+        payload_source_unit_id=binding.payload_source_unit_id,
+        relation=binding.relation,
+        binding_status=binding.binding_status,
+        payload_subtree_digest=binding.payload_subtree_digest,
+        proof_refs=tuple(binding.proof_refs),
+        blocking_residual=binding.blocking_residual,
+        validator_rule_id=binding.validator_rule_id,
+    )
+
+
+def _detached_lookup_observation(
+    *, binding: PayloadRealizationBinding, lookup: SourcePayloadLookupResult
+) -> FinlandMemberPayloadLookupObservation:
+    if type(lookup) is not SourcePayloadLookupResult:
+        raise TypeError("lookup must be exactly SourcePayloadLookupResult")
+    detached_binding = _detached_binding(binding)
+    if lookup.payload_binding != binding:
+        raise ValueError("payload lookup does not carry the producer binding")
+    query = lookup.query
+    return FinlandMemberPayloadLookupObservation(
+        lookup_status=lookup.lookup_status,
+        body_lookup_status=lookup.body_lookup_status,
+        query=FinlandMemberPayloadLookupQuery(
+            unit_kind=query.unit_kind,
+            label=query.label,
+            chapter=query.chapter,
+            part=query.part,
+        ),
+        candidate_unit_ids=tuple(candidate.unit_id for candidate in lookup.body_candidates),
+        payload_basis=lookup.payload_basis,
+        binding=detached_binding,
+    )
+
+
+def _detached_binding_observation(
+    observation: FinlandMemberPayloadBindingObservation,
+) -> FinlandMemberPayloadBindingObservation:
+    if type(observation) is not FinlandMemberPayloadBindingObservation:
+        raise TypeError("binding observation must be exactly typed")
+    binding = _detached_binding(observation.binding)
+    lookup = observation.lookup
+    detached_lookup = FinlandMemberPayloadLookupObservation(
+        lookup_status=lookup.lookup_status,
+        body_lookup_status=lookup.body_lookup_status,
+        query=lookup.query,
+        candidate_unit_ids=tuple(lookup.candidate_unit_ids),
+        payload_basis=lookup.payload_basis,
+        binding=binding,
+    )
+    return FinlandMemberPayloadBindingObservation(
+        formula_source_artifact_id=observation.formula_source_artifact_id,
+        formula_source_revision_id=observation.formula_source_revision_id,
+        formula_manifestation_id=observation.formula_manifestation_id,
+        formula_occurrence_id=observation.formula_occurrence_id,
+        operation_address=observation.operation_address,
+        binding=binding,
+        lookup=detached_lookup,
+        native_source_digest=observation.native_source_digest,
+        payload_expression_digest=observation.payload_expression_digest,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandMemberPayloadLookupAccount:
+    """Complete exact-order account of expected and excess attempts."""
+
+    expected_count: int
+    supplied_count: int
+    missing_count: int
+    attempts: tuple[FinlandMemberPayloadLookupAttempt, ...]
+    account_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.expected_count != len(SEEDED_MEMBER_LABELS):
+            raise ValueError("lookup account expected count must be two")
+        if type(self.supplied_count) is not int or self.supplied_count < 0:
+            raise ValueError("lookup account supplied count must be non-negative")
+        if type(self.missing_count) is not int or self.missing_count < 0:
+            raise ValueError("lookup account missing count must be non-negative")
+        if type(self.attempts) is not tuple:
+            raise TypeError("lookup account attempts must be a tuple")
+        excess_count = max(0, self.supplied_count - self.expected_count)
+        if len(self.attempts) != self.expected_count + excess_count:
+            raise ValueError("lookup account must retain expected and excess attempts")
+        if any(type(attempt) is not FinlandMemberPayloadLookupAttempt for attempt in self.attempts):
+            raise TypeError("lookup account attempts must be exactly typed")
+        if tuple(attempt.source_order for attempt in self.attempts) != tuple(
+            range(len(self.attempts))
+        ):
+            raise ValueError("lookup account attempt order is not exact")
+        expected_attempts = self.attempts[: self.expected_count]
+        excess_attempts = self.attempts[self.expected_count :]
+        missing_slots = sum(
+            attempt.member_reference is None for attempt in expected_attempts
+        )
+        missing_terminals = tuple(
+            attempt
+            for attempt in expected_attempts
+            if attempt.terminal is FinlandMemberPayloadLookupTerminal.MISSING
+        )
+        if self.missing_count != missing_slots:
+            raise ValueError("lookup account missing rows are not conserved")
+        if missing_terminals and self.missing_count < len(missing_terminals):
+            raise ValueError("missing attempt requires exactly one missing unit")
+        if self.missing_count == 0 and missing_terminals:
+            raise ValueError("missing attempt requires exactly one missing unit")
+        if any(
+            attempt.terminal is FinlandMemberPayloadLookupTerminal.EXCESS
+            for attempt in expected_attempts
+        ):
+            raise ValueError("excess attempt has the wrong positional role")
+        if any(
+            attempt.terminal is FinlandMemberPayloadLookupTerminal.MISSING
+            for attempt in excess_attempts
+        ):
+            raise ValueError("missing attempt has the wrong positional role")
+        if any(
+            attempt.terminal is not FinlandMemberPayloadLookupTerminal.EXCESS
+            for attempt in excess_attempts
+        ):
+            raise ValueError("out-of-denominator rows must be excess attempts")
+        if excess_count != len(excess_attempts):
+            raise ValueError("lookup account excess rows are not conserved")
+        if excess_attempts and self.missing_count != 0:
+            raise ValueError("excess is the sole out-of-denominator row and has zero missing count")
+        if self.supplied_count != self.expected_count - self.missing_count + excess_count:
+            raise ValueError("lookup account count does not match attempts")
+        object.__setattr__(
+            self,
+            "account_root",
+            leaf_hash(
+                "fi.amendment_member_payload_lookup_account.v2",
+                {
+                    "expected_count": self.expected_count,
+                    "supplied_count": self.supplied_count,
+                    "missing_count": self.missing_count,
+                    "attempts": [
+                        {
+                            "source_order": attempt.source_order,
+                            "member_label": attempt.member_label,
+                            "attempt_root": attempt.attempt_root,
+                            "terminal": attempt.terminal.value,
+                        }
+                        for attempt in self.attempts
+                    ],
+                },
+            ),
+        )
+
+def _detached_lookup_attempt(
+    *,
+    order: int,
+    member: SourceExpressionMemberReference | None,
+    terminal: FinlandMemberPayloadLookupTerminal,
+    payload_binding_observation: FinlandMemberPayloadBindingObservation | None = None,
+    failure: FinlandMemberPayloadLookupFailure | None = None,
+) -> FinlandMemberPayloadLookupAttempt:
+    if member is None:
+        label = SEEDED_MEMBER_LABELS[order] if order < len(SEEDED_MEMBER_LABELS) else "excess"
+        chapter = None
+        part = None
+    else:
+        label = member.label
+        chapter = member.chapter_scope.value
+        part = member.part_scope.value
+    if payload_binding_observation is not None:
+        payload_binding_observation = _detached_binding_observation(
+            payload_binding_observation
+        )
+    return FinlandMemberPayloadLookupAttempt(
+        source_order=order,
+        member_label=label,
+        chapter_scope=chapter,
+        part_scope=part,
+        member_reference=member,
+        payload_binding_observation=payload_binding_observation,
+        failure=failure,
+        terminal=terminal,
+    )
+
+
+def _residualize_lookup_account(
+    account: FinlandMemberPayloadLookupAccount,
+    detail: str,
+) -> FinlandMemberPayloadLookupAccount:
+    """Turn observed rows into typed residuals after an upstream join failure."""
+
+    attempts = tuple(
+        replace(
+            attempt,
+            payload_binding_observation=None,
+            failure=FinlandMemberPayloadLookupFailure(
+                phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
+                exception_type="SourceAccountIntegrity",
+                detail=detail[:200] or "source account integrity failed",
+            ),
+            terminal=FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
+        )
+        if attempt.terminal is FinlandMemberPayloadLookupTerminal.OBSERVED
+        else attempt
+        for attempt in account.attempts
+    )
+    return FinlandMemberPayloadLookupAccount(
+        expected_count=account.expected_count,
+        supplied_count=account.supplied_count,
+        missing_count=account.missing_count,
+        attempts=attempts,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class FinlandAmendmentMemberEffect:
-    """One seeded member's identity, correspondence, and action terminal."""
+    """One seeded member's identity, binding observation, and terminal."""
 
     label: str
     member_identity: str
     source_byte_span: tuple[int, int] | None
     quote_hash: str | None
     member_reference: SourceExpressionMemberReference | None
-    correspondence: FinlandMemberPayloadCorrespondence | None
-    action: Replace | None
+    source_expression_observation_root: str | None
+    coordinate_observation_root: str | None
+    coordinate_member: FinlandSourceCoordinateMember | None
+    payload_binding_observation: FinlandMemberPayloadBindingObservation | None
     disposition: FinlandAmendmentMemberDisposition
     detail: str
+    source_expression_member_root: str | None = field(init=False)
+    coordinate_member_root: str | None = field(init=False)
     effect_root: str = field(init=False)
 
     def __post_init__(self) -> None:
         if self.label not in SEEDED_MEMBER_LABELS:
             raise ValueError("member label is outside the seeded two-member universe")
         _require_hash(self.member_identity, "member_identity")
+        _optional_hash(
+            self.source_expression_observation_root,
+            "source_expression_observation_root",
+        )
+        _optional_hash(self.coordinate_observation_root, "coordinate_observation_root")
+        if self.member_reference is not None:
+            if type(self.member_reference) is not SourceExpressionMemberReference:
+                raise TypeError("member_reference must be exactly SourceExpressionMemberReference")
+            if self.member_reference.label != self.label:
+                raise ValueError("member reference label does not match member label")
+            computed_member_root = source_expression_member_root(self.member_reference)
+        else:
+            computed_member_root = None
+        if self.coordinate_member is not None:
+            if type(self.coordinate_member) is not FinlandSourceCoordinateMember:
+                raise TypeError(
+                    "coordinate_member must be exactly FinlandSourceCoordinateMember"
+                )
+            if self.coordinate_member.label != self.label:
+                raise ValueError("coordinate member label does not match member label")
+            computed_coordinate_root = _coordinate_member_root(self.coordinate_member)
+            if self.coordinate_member.source_byte_span.contiguous != self.source_byte_span:
+                raise ValueError("member source span disagrees with coordinate member")
+            if self.coordinate_member.quote_hash != self.quote_hash:
+                raise ValueError("member quote hash disagrees with coordinate member")
+        else:
+            computed_coordinate_root = None
+            if self.source_byte_span is not None or self.quote_hash is not None:
+                raise ValueError("detached source coordinates require a coordinate member")
+        object.__setattr__(self, "source_expression_member_root", computed_member_root)
+        object.__setattr__(self, "coordinate_member_root", computed_coordinate_root)
         if type(self.detail) is not str or not self.detail.strip() or len(self.detail) > 400:
             raise ValueError("member detail must be non-empty text of at most 400 characters")
-        if self.disposition is FinlandAmendmentMemberDisposition.ACCEPTED:
-            if self.correspondence is None or self.action is None:
-                raise ValueError("an accepted member requires correspondence and Replace")
-            if self.action.kind is not IntentKind.REPLACE:
-                raise ValueError("accepted member action must be CanonicalIntent.Replace")
-        elif self.action is not None:
-            raise ValueError("a residual member cannot carry a Replace body")
+        if self.disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED:
+            if self.payload_binding_observation is None:
+                raise ValueError("an uncomputed member requires a binding observation")
+        elif self.payload_binding_observation is not None:
+            raise ValueError("only an uncomputed member may carry a binding observation")
         object.__setattr__(
             self,
             "effect_root",
@@ -249,12 +1115,15 @@ class FinlandAmendmentMemberEffect:
                         else None
                     ),
                     "quote_hash": self.quote_hash,
-                    "correspondence_root": (
+                    "source_expression_observation_root": self.source_expression_observation_root,
+                    "source_expression_member_root": self.source_expression_member_root,
+                    "coordinate_observation_root": self.coordinate_observation_root,
+                    "coordinate_member_root": self.coordinate_member_root,
+                    "payload_binding_observation_root": (
                         None
-                        if self.correspondence is None
-                        else self.correspondence.correspondence_root
+                        if self.payload_binding_observation is None
+                        else self.payload_binding_observation.observation_root
                     ),
-                    "action_kind": None if self.action is None else self.action.kind.value,
                     "disposition": self.disposition.value,
                     "detail": self.detail,
                 },
@@ -266,51 +1135,160 @@ class FinlandAmendmentMemberEffect:
         return False
 
 
+def _formula_account_invalid_commitments(
+    commitments: tuple[FinlandMemberInvalidInputCommitment, ...],
+) -> tuple[FinlandMemberInvalidInputCommitment, ...]:
+    return tuple(
+        commitment
+        for commitment in commitments
+        if commitment.input_kind is FinlandMemberInvalidInputKind.FORMULA_ACCOUNT
+    )
+
+
+def _formula_join_root_from_invalid_commitment(
+    commitment: FinlandMemberInvalidInputCommitment,
+) -> str:
+    if commitment.supplied_root is not None:
+        return commitment.supplied_root
+    if commitment.recomputed_root is not None:
+        return commitment.recomputed_root
+    return commitment.commitment_root
+
+
 @dataclass(frozen=True, slots=True)
 class FinlandAmendmentMemberEffectPopulation:
     """Total two-member account for one opted-in formula."""
 
     request: FinlandSourceFormulaOccurrenceRequest
-    formula_account_root: str
+    formula_account: FinlandSourceFormulaOccurrenceAccount | None
+    source_expression_observation_root: str | None
+    coordinate_observation_root: str | None
     members: tuple[FinlandAmendmentMemberEffect, ...]
     coverage_total: int
     coverage_owned: int
     coverage_residual: int
+    payload_lookup_account: FinlandMemberPayloadLookupAccount
+    invalid_input_commitments: tuple[FinlandMemberInvalidInputCommitment, ...] = ()
     population_root: str = field(init=False)
+
+    @property
+    def formula_account_root(self) -> str:
+        if self.formula_account is not None:
+            return self.formula_account.evidence_root
+        formula_commitments = _formula_account_invalid_commitments(
+            self.invalid_input_commitments
+        )
+        if len(formula_commitments) != 1:
+            raise ValueError("absent formula account is missing its invalid projection")
+        return _formula_join_root_from_invalid_commitment(formula_commitments[0])
+
+    @property
+    def formula_source_revision_id(self) -> str | None:
+        if self.formula_account is None:
+            return None
+        occurrence = self.formula_account.occurrence
+        return None if occurrence is None else occurrence.source_revision_id
+
+    @property
+    def formula_manifestation_id(self) -> str | None:
+        if self.formula_account is None:
+            return None
+        occurrence = self.formula_account.occurrence
+        return None if occurrence is None else occurrence.manifestation_id
+
+    @property
+    def formula_occurrence_id(self) -> str | None:
+        if self.formula_account is None:
+            return None
+        occurrence = self.formula_account.occurrence
+        return None if occurrence is None else occurrence.physical_occurrence_id
 
     def __post_init__(self) -> None:
         validate_finland_source_formula_occurrence_request(self.request)
-        _require_hash(self.formula_account_root, "formula_account_root")
+        if type(self.invalid_input_commitments) is not tuple:
+            raise TypeError("invalid_input_commitments must be exactly tuple")
+        if any(
+            type(commitment) is not FinlandMemberInvalidInputCommitment
+            for commitment in self.invalid_input_commitments
+        ):
+            raise TypeError("invalid input commitments must be typed carriers")
+        formula_commitments = _formula_account_invalid_commitments(
+            self.invalid_input_commitments
+        )
+        if self.formula_account is None:
+            if len(formula_commitments) != 1:
+                raise ValueError(
+                    "absent formula account requires exactly one invalid formula projection"
+                )
+        else:
+            if type(self.formula_account) is not FinlandSourceFormulaOccurrenceAccount:
+                raise TypeError("formula_account must be exactly typed")
+            if formula_commitments:
+                raise ValueError(
+                    "valid formula account cannot coexist with an invalid formula projection"
+                )
+            _require_hash(self.formula_account.evidence_root, "formula_account_root")
+        _optional_hash(
+            self.source_expression_observation_root,
+            "source_expression_observation_root",
+        )
+        _optional_hash(self.coordinate_observation_root, "coordinate_observation_root")
+        if type(self.payload_lookup_account) is not FinlandMemberPayloadLookupAccount:
+            raise TypeError("payload_lookup_account must be exactly typed")
         if type(self.members) is not tuple or len(self.members) != 2:
             raise ValueError("population must account for exactly two seeded members")
+        if self.formula_account is None and any(
+            member.disposition is not FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY
+            for member in self.members
+        ):
+            raise ValueError("invalid formula projection requires integrity terminals")
         labels = tuple(member.label for member in self.members)
         if labels != SEEDED_MEMBER_LABELS:
             raise ValueError("population members must be the seeded labels in source order")
         identities = tuple(member.member_identity for member in self.members)
         if len(set(identities)) != 2:
             raise ValueError("seeded members must remain identity-distinct")
+        if any(
+            member.source_expression_observation_root
+            != self.source_expression_observation_root
+            for member in self.members
+        ):
+            raise ValueError("members must join one source-expression observation root")
+        if any(
+            member.coordinate_observation_root != self.coordinate_observation_root
+            for member in self.members
+        ):
+            raise ValueError("members must join one coordinate observation root")
         if self.coverage_total != 2:
             raise ValueError("population coverage total must be 2")
         if self.coverage_owned + self.coverage_residual != 2:
             raise ValueError("population coverage must partition the two seeded members")
-        owned = sum(
-            1
-            for member in self.members
-            if member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
-        )
-        if owned != self.coverage_owned:
-            raise ValueError("owned coverage must match accepted members")
+        if self.coverage_owned != 0:
+            raise ValueError("binding observations cannot own payload values")
         object.__setattr__(
             self,
             "population_root",
             leaf_hash(
                 _POPULATION_DOMAIN,
                 {
-                    "formula_account_root": self.formula_account_root,
+                    "formula_account_evidence_root": (
+                        None
+                        if self.formula_account is None
+                        else self.formula_account.evidence_root
+                    ),
+                    "source_expression_observation_root": self.source_expression_observation_root,
+                    "coordinate_observation_root": self.coordinate_observation_root,
+                    "request_expected_action": self.request.source_expression_request.expected_action.value,
+                    "request_expected_labels": list(self.request.source_expression_request.expected_labels),
                     "member_effect_roots": [member.effect_root for member in self.members],
                     "coverage_total": self.coverage_total,
                     "coverage_owned": self.coverage_owned,
                     "coverage_residual": self.coverage_residual,
+                    "payload_lookup_account_root": self.payload_lookup_account.account_root,
+                    "invalid_input_commitment_roots": [
+                        commitment.commitment_root
+                        for commitment in self.invalid_input_commitments
+                    ],
                 },
             ),
         )
@@ -329,6 +1307,8 @@ def _terminal_member(
     detail: str,
     member_reference: SourceExpressionMemberReference | None = None,
     coordinate_member: FinlandSourceCoordinateMember | None = None,
+    source_expression_observation_root: str | None = None,
+    coordinate_observation_root: str | None = None,
 ) -> FinlandAmendmentMemberEffect:
     byte_span = None
     quote_hash = None
@@ -345,154 +1325,610 @@ def _terminal_member(
             quote_hash=quote_hash,
             formula_account_root=formula_account_root,
             member_reference=member_reference,
+            source_expression_observation_root=source_expression_observation_root,
+            coordinate_observation_root=coordinate_observation_root,
+            coordinate_member_root=(
+                None
+                if coordinate_member is None
+                else _coordinate_member_root(coordinate_member)
+            ),
         ),
         source_byte_span=byte_span,
         quote_hash=quote_hash,
         member_reference=member_reference,
-        correspondence=None,
-        action=None,
+        source_expression_observation_root=source_expression_observation_root,
+        coordinate_observation_root=coordinate_observation_root,
+        coordinate_member=coordinate_member,
+        payload_binding_observation=None,
         disposition=disposition,
         detail=detail[:400],
     )
 
 
-def _a1_members(
+def _observed_expression_members(
     population: SourceExpressionPopulation | None,
-) -> dict[str, SourceExpressionMemberReference]:
+) -> tuple[SourceExpressionMemberReference, ...]:
     if population is None or not population.expressions:
-        return {}
+        return ()
     expression = population.expressions[0]
-    return {member.label: member for member in expression.members}
+    return expression.members
 
 
-def _coordinate_members(
+def _observed_coordinate_members(
     observation: FinlandSourceCoordinateObservation | None,
-) -> dict[str, FinlandSourceCoordinateMember]:
+) -> tuple[FinlandSourceCoordinateMember, ...]:
     if (
         observation is None
         or observation.observation_status is not FinlandSourceCoordinateStatus.VERIFIED
         or observation.provenance is None
     ):
-        return {}
-    return {member.label: member for member in observation.provenance.members}
+        return ()
+    provenance = observation.provenance
+    if type(provenance) is not FinlandSourceCoordinateProvenance:
+        return ()
+    members = provenance.members
+    if type(members) is not tuple or any(
+        type(member) is not FinlandSourceCoordinateMember for member in members
+    ):
+        return ()
+    return members
 
 
 def _hash_digest(value: str) -> str:
-    if value.startswith("sha256:"):
-        return value
-    return f"sha256:{value}"
+    candidate = value if value.startswith("sha256:") else f"sha256:{value}"
+    return _require_hash(candidate, "semantic_ir_hash")
 
 
-def prove_finland_member_payload_correspondence(
+def _bounded_integrity_detail(causes: list[str]) -> str:
+    """Retain all observed source-account causes in one typed member terminal."""
+    if not causes:
+        return "source-account integrity failed"
+    return ("source-account integrity failed: " + "; ".join(causes))[:400]
+
+
+def _validate_source_expression_input(
+    *,
+    request: FinlandSourceFormulaOccurrenceRequest,
+    population: SourceExpressionPopulation | None,
+) -> tuple[
+    str | None,
+    tuple[SourceExpressionMemberReference, ...],
+    list[str],
+    tuple[FinlandMemberInvalidInputCommitment, ...],
+]:
+    """Validate the parser account before deriving member binding observations."""
+    if population is None:
+        return None, (), [], ()
+    if type(population) is not SourceExpressionPopulation:
+        commitment = _invalid_input_commitment(
+            input_kind=FinlandMemberInvalidInputKind.SOURCE_EXPRESSION_POPULATION,
+            failure_code=FinlandMemberInvalidInputCode.SOURCE_EXPRESSION_POPULATION_INVALID,
+            supplied_root=None,
+            recomputed_root=None,
+        )
+        return (
+            commitment.commitment_root,
+            (),
+            ["source-expression population has the wrong type"],
+            (commitment,),
+        )
+    supplied_root = _digest_or_none(population.observation_root)
+    recomputed_root: str | None = None
+    try:
+        validate_source_expression_population(population)
+    except (AttributeError, TypeError, ValueError) as error:
+        try:
+            recomputed_root = _digest_or_none(population.recompute_observation_root())
+        except (AttributeError, TypeError, ValueError):
+            recomputed_root = None
+        commitment = _invalid_input_commitment(
+            input_kind=FinlandMemberInvalidInputKind.SOURCE_EXPRESSION_POPULATION,
+            failure_code=FinlandMemberInvalidInputCode.SOURCE_EXPRESSION_POPULATION_INVALID,
+            supplied_root=supplied_root,
+            recomputed_root=recomputed_root,
+        )
+        return (
+            supplied_root or recomputed_root or commitment.commitment_root,
+            (),
+            [f"source-expression account validation failed: {error}"],
+            (commitment,),
+        )
+    observation_root = population.observation_root
+    causes: list[str] = []
+    def _source_expression_commitment() -> FinlandMemberInvalidInputCommitment:
+        return _invalid_input_commitment(
+            input_kind=FinlandMemberInvalidInputKind.SOURCE_EXPRESSION_POPULATION,
+            failure_code=FinlandMemberInvalidInputCode.SOURCE_EXPRESSION_POPULATION_INVALID,
+            supplied_root=observation_root,
+            recomputed_root=observation_root,
+        )
+
+    if population.request != request.source_expression_request:
+        causes.append("source-expression request differs from formula request")
+    members = _observed_expression_members(population)
+    expression = population.expressions[0] if population.expressions else None
+    if expression is None:
+        causes.append("source-expression account has no retained expression")
+    elif expression.action is not request.source_expression_request.expected_action:
+        causes.append("source-expression action is not the requested MUUTTAA")
+    elif expression.subreferences or any(member.subreferences for member in members):
+        causes.append("source-expression whole-section member has subreferences")
+    if len(members) != len(request.source_expression_request.expected_labels):
+        causes.append("source-expression member cardinality differs from formula request")
+        return observation_root, (), causes, (_source_expression_commitment(),)
+    expected = request.source_expression_request.expected_labels
+    for index, (member, expected_label) in enumerate(zip(members, expected, strict=True)):
+        if member.source_order != index:
+            causes.append(
+                f"source-expression member order {member.source_order} is not {index}"
+            )
+        if member.label != expected_label:
+            causes.append(
+                f"source-expression member label {member.label!r} is not {expected_label!r}"
+            )
+    if causes:
+        return observation_root, (), causes, (_source_expression_commitment(),)
+    return observation_root, members, [], ()
+
+
+def _validate_formula_account_input(
+    *,
+    request: FinlandSourceFormulaOccurrenceRequest,
+    account: FinlandSourceFormulaOccurrenceAccount,
+) -> tuple[str, list[str], bool, tuple[FinlandMemberInvalidInputCommitment, ...]]:
+    """Validate the carried formula account before reading its disposition."""
+    if type(account) is not FinlandSourceFormulaOccurrenceAccount:
+        commitment = _invalid_input_commitment(
+            input_kind=FinlandMemberInvalidInputKind.FORMULA_ACCOUNT,
+            failure_code=FinlandMemberInvalidInputCode.FORMULA_ACCOUNT_INVALID,
+            supplied_root=None,
+            recomputed_root=None,
+        )
+        return commitment.commitment_root, ["formula account has the wrong type"], False, (commitment,)
+    supplied_root = _digest_or_none(account.evidence_root)
+    recomputed_root: str | None = None
+    try:
+        validate_finland_source_formula_occurrence_account(account, request=request)
+    except (AttributeError, TypeError, ValueError) as error:
+        try:
+            recomputed_root = _digest_or_none(account.recompute_evidence_root())
+        except (AttributeError, TypeError, ValueError):
+            recomputed_root = None
+        commitment = _invalid_input_commitment(
+            input_kind=FinlandMemberInvalidInputKind.FORMULA_ACCOUNT,
+            failure_code=FinlandMemberInvalidInputCode.FORMULA_ACCOUNT_INVALID,
+            supplied_root=supplied_root,
+            recomputed_root=recomputed_root,
+        )
+        return (
+            supplied_root or recomputed_root or commitment.commitment_root,
+            [f"formula account validation failed: {error}"],
+            False,
+            (commitment,),
+        )
+    return account.evidence_root, [], True, ()
+
+
+def _validate_coordinate_input(
+    *,
+    request: FinlandSourceFormulaOccurrenceRequest,
+    account: FinlandSourceFormulaOccurrenceAccount,
+    source_expression_members: tuple[SourceExpressionMemberReference, ...],
+    source_expression_observation_root: str | None,
+    observation: FinlandSourceCoordinateObservation | None,
+    formula_account_valid: bool,
+) -> tuple[
+    str | None,
+    tuple[FinlandSourceCoordinateMember, ...],
+    list[str],
+]:
+    """Validate coordinate evidence and its exact formula-account join."""
+    if observation is None:
+        return None, (), []
+    if type(observation) is not FinlandSourceCoordinateObservation:
+        return None, (), ["coordinate observation has the wrong type"]
+    observation_root = _digest_or_none(observation.evidence_root)
+    coordinate_members = _observed_coordinate_members(observation)
+    causes: list[str] = []
+    try:
+        if observation.evidence_root != observation.recompute_evidence_root():
+            causes.append("coordinate observation root is stale or tampered")
+    except (AttributeError, TypeError, ValueError) as error:
+        causes.append(f"coordinate observation validation failed: {error}")
+    if (
+        observation.observation_status is not FinlandSourceCoordinateStatus.VERIFIED
+        or observation.provenance is None
+    ):
+        causes.append("coordinate observation is not verified")
+        return observation_root, (), causes
+    provenance = observation.provenance
+    if type(provenance) is not FinlandSourceCoordinateProvenance:
+        causes.append("coordinate provenance has the wrong type")
+        return observation_root, (), causes
+    member_join_causes = False
+    if formula_account_valid:
+        if account.coordinate_observation_root != observation_root:
+            causes.append("coordinate root does not join the formula account")
+        occurrence = account.occurrence
+        if occurrence is None:
+            causes.append("verified formula account has no physical occurrence")
+        else:
+            if provenance.source_revision_id != occurrence.source_revision_id:
+                causes.append("coordinate source revision differs from formula occurrence")
+            if provenance.manifestation_id != occurrence.manifestation_id:
+                causes.append("coordinate manifestation differs from formula occurrence")
+            if occurrence.source_anchor is None:
+                causes.append("formula occurrence has no source-artifact anchor")
+            elif provenance.source_artifact_id != occurrence.source_anchor.source_artifact_id:
+                causes.append("coordinate source artifact differs from formula anchor")
+    if provenance.source_artifact_id != request.profile.source_artifact_id:
+        causes.append("coordinate source artifact differs from formula request")
+    if (
+        source_expression_observation_root is not None
+        and observation.source_expression_observation_root
+        != source_expression_observation_root
+    ):
+        causes.append(
+            "coordinate source-expression root differs from source population"
+        )
+    if len(coordinate_members) != len(source_expression_members):
+        causes.append("coordinate member cardinality differs from source expression")
+    else:
+        for index, (coordinate_member, expression_member) in enumerate(
+            zip(coordinate_members, source_expression_members, strict=True)
+        ):
+            if coordinate_member.source_order != expression_member.source_order:
+                causes.append(f"coordinate member {index} order differs from source expression")
+                member_join_causes = True
+            if coordinate_member.label != expression_member.label:
+                causes.append(f"coordinate member {index} label differs from source expression")
+                member_join_causes = True
+            try:
+                _coordinate_member_root(coordinate_member)
+            except (TypeError, ValueError, AttributeError) as error:
+                causes.append(f"coordinate member {index} failed validation: {error}")
+                member_join_causes = True
+    if member_join_causes:
+        # Do not attach a malformed or misjoined leaf to a terminal.  The
+        # aggregate cause remains visible, while only structurally safe
+        # coordinate rows cross into the member-effect carrier.
+        coordinate_members = ()
+    if causes:
+        return observation_root, coordinate_members, causes
+    return observation_root, coordinate_members, []
+
+
+def prove_finland_member_payload_binding(
     *,
     request: FinlandSourceFormulaOccurrenceRequest,
     formula_account: FinlandSourceFormulaOccurrenceAccount,
-    label: str,
-    payload_node: IRNode | None,
-    source_bytes: bytes | None,
+    member_reference: SourceExpressionMemberReference,
+    binding: PayloadRealizationBinding,
+    payload_lookup: SourcePayloadLookupResult,
+    payload_expression_digest: DigestWitness | None = None,
+    native_source_digest: DigestWitness | None = None,
 ) -> tuple[
-    FinlandMemberPayloadCorrespondence | None,
+    FinlandMemberPayloadBindingObservation | None,
     FinlandAmendmentMemberDisposition | None,
     str,
 ]:
-    """Prove source-coordinate to payload-IR correspondence for one member.
+    """Prove one observed member against one typed payload lookup.
 
-    The payload IR must come from the existing amendment payload owner, not
-    from a reverse resolved-operation read.  B is used only for the source
-    revision identity, never as the payload witness.
+    Every fact used here is carried by the observed source member, lookup, or
+    its already-validated binding.  This seam deliberately does not rescan
+    source bytes/XML and does not recover a missing binding from a label.
     """
 
-    if payload_node is None or type(payload_node) is not IRNode:
-        return (
-            None,
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
-            "member payload IR is unavailable",
+    if type(member_reference) is not SourceExpressionMemberReference:
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload lookup member relation has the wrong type"
         )
-    if payload_node.kind is not IRNodeKind.SECTION or str(payload_node.label or "") != label:
-        return (
-            None,
-            FinlandAmendmentMemberDisposition.CONTRADICTION,
-            "payload IR node does not match the seeded member label",
+    if type(binding) is not PayloadRealizationBinding:
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload lookup binding has the wrong type"
         )
-    digest = structural_subtree_hash(payload_node)
-    if type(digest) is not str or not digest:
-        return (
-            None,
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
-            "payload IR subtree hash is unavailable",
+    if type(payload_lookup) is not SourcePayloadLookupResult:
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload lookup has the wrong type"
         )
-    if type(source_bytes) is not bytes:
-        return (
-            None,
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
-            "amendment source bytes are unavailable for payload coordinates",
+    label = member_reference.label
+    query = payload_lookup.query
+    if type(query) is not SourceBodyUnitQuery:
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload lookup query is not typed"
         )
-    try:
-        spans = extract_xml_physical_spans(source_bytes, labels=(label,))
-    except FinlandSourceOccurrenceError as error:
-        return (
-            None,
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
-            f"payload source coordinates withheld: {error}"[:400],
+    valid_lookup_statuses = {"unique", "missing", "ambiguous"}
+    if (
+        payload_lookup.lookup_status not in valid_lookup_statuses
+        or payload_lookup.body_lookup_status not in valid_lookup_statuses
+    ):
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload lookup carries an unknown uniqueness status"
         )
-    if not spans:
-        return (
-            None,
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
-            "no unique payload source span for the seeded member",
+    expected_chapter = (
+        member_reference.chapter_scope.value
+        if member_reference.chapter_scope.value is not None
+        else None
+    )
+    expected_part = (
+        member_reference.part_scope.value
+        if member_reference.part_scope.value is not None
+        else None
+    )
+    if payload_lookup.payload_binding != binding:
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload lookup binding differs from supplied producer binding"
         )
-    if len(spans) != 1:
-        return (
-            None,
-            FinlandAmendmentMemberDisposition.AMBIGUOUS,
-            "payload source span is ambiguous for the seeded member",
+    if payload_lookup.lookup_status != "unique" or payload_lookup.body_lookup_status != "unique":
+        disposition = (
+            FinlandAmendmentMemberDisposition.AMBIGUOUS
+            if "ambiguous" in {payload_lookup.lookup_status, payload_lookup.body_lookup_status}
+            else FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
         )
-    span = spans[0]
+        return None, disposition, (
+            "payload lookup is "
+            f"{payload_lookup.lookup_status}/{payload_lookup.body_lookup_status}"
+        )
+    if binding.binding_status is not PayloadRealizationBindingStatus.PROVED:
+        disposition = (
+            FinlandAmendmentMemberDisposition.AMBIGUOUS
+            if binding.binding_status is PayloadRealizationBindingStatus.AMBIGUOUS
+            else FinlandAmendmentMemberDisposition.CONTRADICTION
+            if binding.binding_status is PayloadRealizationBindingStatus.CONTRADICTION
+            else FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
+        )
+        return None, disposition, (
+            "payload realization binding is " f"{binding.binding_status.value}"
+        )
+    if (
+        query.unit_kind != "section"
+        or query.label != label
+        or query.chapter != expected_chapter
+        or query.part != expected_part
+    ):
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload lookup query does not exactly join observed member "
+            "label, kind, or scope"
+        )
+    candidates = payload_lookup.body_candidates
+    if type(candidates) is not tuple or any(
+        type(candidate) is not ObservedBodyUnit for candidate in candidates
+    ):
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload lookup body candidates are not a typed tuple"
+        )
+    if len(candidates) != 1:
+        disposition = (
+            FinlandAmendmentMemberDisposition.AMBIGUOUS
+            if candidates
+            else FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
+        )
+        return None, disposition, "payload lookup does not have one body candidate"
+    candidate = candidates[0]
+    if (
+        candidate.kind != query.unit_kind
+        or candidate.label != query.label
+        or (candidate.chapter_label or None) != query.chapter
+        or (candidate.part_label or None) != query.part
+    ):
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload body candidate does not exactly join lookup query"
+        )
+    if payload_lookup.payload_basis != "body_inventory":
+        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+            "payload lookup has unsupported payload basis "
+            f"{payload_lookup.payload_basis!r}"
+        )
+    if binding.payload_subtree_digest is None or not binding.proof_refs:
+        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+            "proved payload binding is missing digest or proof references"
+        )
+    expected_target = LegalAddress(path=(("section", label),))
+    if (
+        binding.legal_target != expected_target
+        or binding.payload_source_address != expected_target
+        or binding.payload_expression_ref.address != expected_target
+        or binding.relation is not PayloadRealizationRelation.IDENTICAL_ADDRESS
+        or binding.payload_source_unit_id != candidate.unit_id
+    ):
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "proved payload binding does not exactly join target, source unit, "
+            "address, or relation"
+        )
     occurrence = formula_account.occurrence
     if occurrence is None or not occurrence.source_revision_id:
-        return (
-            None,
-            FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE,
-            "formula occurrence does not bind a source revision",
+        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+            "formula occurrence does not bind a source revision"
         )
-    correspondence = FinlandMemberPayloadCorrespondence(
-        source_artifact_id=request.profile.source_artifact_id,
-        source_revision_id=occurrence.source_revision_id,
-        payload_source_path=span.xml_path,
-        semantic_ir_path=(("section", label),),
-        semantic_ir_hash=_hash_digest(digest),
-        producer_rule_id="fi.amendment_member_payload_ir_correspondence.v1",
+    from lawvm.finland.language import finland_sid_to_work_ref
+
+    try:
+        expected_expression_work = finland_sid_to_work_ref(
+            request.profile.source_artifact_id
+        )
+    except (TypeError, ValueError) as error:
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            f"source artifact cannot bind payload expression: {error}"
+        )
+    if binding.payload_expression_ref.expression.work != expected_expression_work:
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "payload binding expression does not match source artifact"
+        )
+    if payload_lookup.lookup_status != "unique" or payload_lookup.body_lookup_status != "unique":
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "proved payload binding requires unique payload and body lookups"
+        )
+    if payload_lookup.payload_basis != "body_inventory":
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "proved payload binding has an unexpected payload basis"
+        )
+    if type(native_source_digest) is not DigestWitness:
+        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+            "native source digest is unavailable at the binding seam"
+        )
+    if (
+        native_source_digest.digest_algorithm != "sha256"
+        or f"sha256:{native_source_digest.digest}" != occurrence.source_revision_id
+    ):
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "native source digest does not equal the formula source revision"
+        )
+    if type(payload_expression_digest) is not DigestWitness:
+        return None, FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE, (
+            "paired payload-expression digest is unavailable at the binding seam"
+        )
+    if payload_expression_digest != binding.payload_subtree_digest:
+        return None, FinlandAmendmentMemberDisposition.CONTRADICTION, (
+            "paired payload-expression digest differs from the producer binding"
+        )
+    lookup_observation = FinlandMemberPayloadLookupObservation(
+        lookup_status=payload_lookup.lookup_status,
+        body_lookup_status=payload_lookup.body_lookup_status,
+        query=FinlandMemberPayloadLookupQuery(
+            unit_kind=payload_lookup.query.unit_kind,
+            label=payload_lookup.query.label,
+            chapter=payload_lookup.query.chapter,
+            part=payload_lookup.query.part,
+        ),
+        candidate_unit_ids=tuple(candidate.unit_id for candidate in candidates),
+        payload_basis=payload_lookup.payload_basis,
+        binding=binding,
     )
-    return (correspondence, None, "member payload/IR correspondence proved")
+    observation = FinlandMemberPayloadBindingObservation(
+        formula_source_artifact_id=request.profile.source_artifact_id,
+        formula_source_revision_id=occurrence.source_revision_id,
+        formula_manifestation_id=occurrence.manifestation_id,
+        formula_occurrence_id=occurrence.physical_occurrence_id,
+        operation_address=expected_target,
+        binding=binding,
+        lookup=lookup_observation,
+        native_source_digest=native_source_digest,
+        payload_expression_digest=payload_expression_digest,
+    )
+    return (
+        observation,
+        FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED,
+        "payload binding proved; attrs-inclusive payload value is not computed",
+    )
 
 
-def build_finland_amendment_member_effect_population(
+def _build_finland_amendment_member_effect_population_impl(
     *,
     request: FinlandSourceFormulaOccurrenceRequest,
     formula_account: FinlandSourceFormulaOccurrenceAccount,
     source_expression_population: SourceExpressionPopulation | None,
     coordinate_observation: FinlandSourceCoordinateObservation | None,
-    payload_nodes: dict[str, IRNode] | None = None,
-    source_bytes: bytes | None = None,
+    payload_lookup_account: FinlandMemberPayloadLookupAccount | None = None,
 ) -> FinlandAmendmentMemberEffectPopulation:
-    """Propose the two-member effect population from detached producer facts."""
+    """Propose the two-member effect population from a detached lookup account."""
 
     validate_finland_source_formula_occurrence_request(request)
-    if type(formula_account) is not FinlandSourceFormulaOccurrenceAccount:
-        raise TypeError(
-            "formula_account must be exactly FinlandSourceFormulaOccurrenceAccount"
+    if payload_lookup_account is None:
+        payload_lookup_account = _fallback_lookup_account(
+            FinlandMemberEffectCompileInputs(
+                request=request,
+                formula_account=formula_account,
+                source_expression_population=source_expression_population,
+                coordinate_observation=coordinate_observation,
+            ),
+            "payload lookup account was not supplied",
         )
-    formula_root = formula_account.evidence_root
-    a1_by_label = _a1_members(source_expression_population)
-    coord_by_label = _coordinate_members(coordinate_observation)
-    nodes = payload_nodes or {}
+    (
+        source_expression_root,
+        source_expression_members,
+        expression_causes,
+        expression_commitments,
+    ) = (
+        _validate_source_expression_input(
+            request=request,
+            population=source_expression_population,
+        )
+    )
+    formula_root, formula_causes, formula_account_valid, formula_commitments = (
+        _validate_formula_account_input(
+            request=request,
+            account=formula_account,
+        )
+    )
+    coordinate_root, coordinate_members, coordinate_causes = _validate_coordinate_input(
+        request=request,
+        account=formula_account,
+        source_expression_members=source_expression_members,
+        source_expression_observation_root=source_expression_root,
+        observation=coordinate_observation,
+        formula_account_valid=formula_account_valid,
+    )
+    integrity_causes = [*formula_causes, *expression_causes, *coordinate_causes]
+    invalid_input_commitments = (*formula_commitments, *expression_commitments)
+    retained_formula_account = formula_account if formula_account_valid else None
+    if (
+        formula_account_valid
+        and formula_account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+        and source_expression_population is None
+    ):
+        integrity_causes.append("source-expression population is unavailable")
+    if (
+        formula_account_valid
+        and formula_account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+        and coordinate_observation is None
+    ):
+        integrity_causes.append("coordinate observation is unavailable")
+    # A malformed nested source carrier is not safe to retain as a member leaf.
+    if expression_causes:
+        source_expression_members = ()
+    if coordinate_causes and coordinate_root is None:
+        coordinate_members = ()
+    if integrity_causes:
+        payload_lookup_account = _residualize_lookup_account(
+            payload_lookup_account,
+            _bounded_integrity_detail(integrity_causes),
+        )
+    if type(payload_lookup_account) is not FinlandMemberPayloadLookupAccount:
+        raise TypeError("payload_lookup_account must be exactly typed")
     members: list[FinlandAmendmentMemberEffect] = []
+
+    if integrity_causes:
+        detail = _bounded_integrity_detail(integrity_causes)
+        for index, label in enumerate(SEEDED_MEMBER_LABELS):
+            member_reference = (
+                source_expression_members[index]
+                if index < len(source_expression_members)
+                else None
+            )
+            coordinate_member = (
+                coordinate_members[index] if index < len(coordinate_members) else None
+            )
+            members.append(
+                _terminal_member(
+                    request=request,
+                    label=label,
+                    formula_account_root=formula_root,
+                    disposition=FinlandAmendmentMemberDisposition.SOURCE_ACCOUNT_INTEGRITY,
+                    detail=detail,
+                    member_reference=member_reference,
+                    coordinate_member=coordinate_member,
+                    source_expression_observation_root=source_expression_root,
+                    coordinate_observation_root=coordinate_root,
+                )
+            )
+        return FinlandAmendmentMemberEffectPopulation(
+            request=request,
+            formula_account=retained_formula_account,
+            source_expression_observation_root=source_expression_root,
+            coordinate_observation_root=coordinate_root,
+            members=tuple(members),
+            coverage_total=2,
+            coverage_owned=0,
+            coverage_residual=2,
+            payload_lookup_account=payload_lookup_account,
+            invalid_input_commitments=invalid_input_commitments,
+        )
 
     if formula_account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED:
         detail = (
             "upstream formula account is not verified; members are unavailable"
         )
-        for label in SEEDED_MEMBER_LABELS:
+        for index, label in enumerate(SEEDED_MEMBER_LABELS):
             members.append(
                 _terminal_member(
                     request=request,
@@ -500,36 +1936,70 @@ def build_finland_amendment_member_effect_population(
                     formula_account_root=formula_root,
                     disposition=FinlandAmendmentMemberDisposition.UNAVAILABLE,
                     detail=detail,
-                    member_reference=a1_by_label.get(label),
-                    coordinate_member=coord_by_label.get(label),
+                    member_reference=(
+                        source_expression_members[index]
+                        if index < len(source_expression_members)
+                        else None
+                    ),
+                    coordinate_member=(
+                        coordinate_members[index] if index < len(coordinate_members) else None
+                    ),
+                    source_expression_observation_root=source_expression_root,
+                    coordinate_observation_root=coordinate_root,
                 )
             )
         return FinlandAmendmentMemberEffectPopulation(
             request=request,
-            formula_account_root=formula_root,
+            formula_account=retained_formula_account,
+            source_expression_observation_root=source_expression_root,
+            coordinate_observation_root=coordinate_root,
             members=tuple(members),
             coverage_total=2,
             coverage_owned=0,
             coverage_residual=2,
+            payload_lookup_account=payload_lookup_account,
+            invalid_input_commitments=invalid_input_commitments,
         )
 
     identity_seen: dict[str, str] = {}
-    for label in SEEDED_MEMBER_LABELS:
-        member_reference = a1_by_label.get(label)
-        coordinate_member = coord_by_label.get(label)
-        if member_reference is None or coordinate_member is None:
+    for index, label in enumerate(SEEDED_MEMBER_LABELS):
+        # The expected label is only a denominator coordinate.  A binding
+        # observation is retained only after the ordered source and coordinate
+        # rows have joined it at the same source order.
+        member_reference = (
+            source_expression_members[index]
+            if index < len(source_expression_members)
+            else None
+        )
+        coordinate_member = (
+            coordinate_members[index] if index < len(coordinate_members) else None
+        )
+        if (
+            member_reference is None
+            or member_reference.source_order != index
+            or member_reference.label != label
+            or coordinate_member is None
+            or coordinate_member.source_order != index
+            or coordinate_member.label != label
+        ):
             members.append(
                 _terminal_member(
                     request=request,
                     label=label,
                     formula_account_root=formula_root,
                     disposition=FinlandAmendmentMemberDisposition.UNACCOUNTED,
-                    detail="seeded member lacks a producer-owned source-member witness",
+                    detail=(
+                        "seeded member lacks an exact ordered source-expression "
+                        "and coordinate join"
+                    ),
                     member_reference=member_reference,
                     coordinate_member=coordinate_member,
+                    source_expression_observation_root=source_expression_root,
+                    coordinate_observation_root=coordinate_root,
                 )
             )
             continue
+        coordinate_root_for_member = _coordinate_member_root(coordinate_member)
         identity = _member_identity_digest(
             request=request,
             label=label,
@@ -537,6 +2007,9 @@ def build_finland_amendment_member_effect_population(
             quote_hash=coordinate_member.quote_hash,
             formula_account_root=formula_root,
             member_reference=member_reference,
+            source_expression_observation_root=source_expression_root,
+            coordinate_observation_root=coordinate_root,
+            coordinate_member_root=coordinate_root_for_member,
         )
         prior = identity_seen.get(identity)
         if prior is not None:
@@ -552,20 +2025,72 @@ def build_finland_amendment_member_effect_population(
                     ),
                     member_reference=member_reference,
                     coordinate_member=coordinate_member,
+                    source_expression_observation_root=source_expression_root,
+                    coordinate_observation_root=coordinate_root,
                 )
             )
             continue
         identity_seen[identity] = label
-        correspondence, residual, residual_detail = (
-            prove_finland_member_payload_correspondence(
-                request=request,
-                formula_account=formula_account,
-                label=label,
-                payload_node=nodes.get(label),
-                source_bytes=source_bytes,
-            )
+        lookup_attempt = (
+            payload_lookup_account.attempts[index]
+            if index < len(payload_lookup_account.attempts)
+            else None
         )
-        if correspondence is None or residual is not None:
+        if payload_lookup_account.supplied_count > len(SEEDED_MEMBER_LABELS):
+            binding_observation = None
+            residual = FinlandAmendmentMemberDisposition.CONTRADICTION
+            residual_detail = (
+                "ordered payload lookup input has exact excess count "
+                f"{payload_lookup_account.supplied_count - len(SEEDED_MEMBER_LABELS)}"
+            )
+        elif (
+            lookup_attempt is None
+            or member_reference is None
+        ):
+            binding_observation = None
+            residual = FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
+            residual_detail = (
+                "observed member has no exact ordered payload lookup input"
+            )
+        elif (
+            lookup_attempt.member_reference is not None
+            and lookup_attempt.member_reference != member_reference
+        ):
+            binding_observation = None
+            residual = FinlandAmendmentMemberDisposition.CONTRADICTION
+            residual_detail = "payload lookup member does not join its observed coordinate"
+        elif lookup_attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED:
+            binding_observation = None
+            residual = (
+                FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
+                if lookup_attempt.terminal
+                in {
+                    FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
+                    FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
+                    FinlandMemberPayloadLookupTerminal.MISSING,
+                }
+                else FinlandAmendmentMemberDisposition.CONTRADICTION
+            )
+            residual_detail = (
+                f"payload lookup terminal {lookup_attempt.terminal.value}: "
+                + (
+                    ""
+                    if lookup_attempt.failure is None
+                    else f"{lookup_attempt.failure.exception_type}: "
+                    f"{lookup_attempt.failure.detail}"
+                )
+            )
+        elif lookup_attempt.payload_binding_observation is None:
+            binding_observation = None
+            residual = FinlandAmendmentMemberDisposition.CONTRADICTION
+            residual_detail = "payload lookup attempt lacks its detached observation"
+        else:
+            binding_observation = lookup_attempt.payload_binding_observation
+            residual = FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+            residual_detail = (
+                "payload binding proved; attrs-inclusive payload value is not computed"
+            )
+        if binding_observation is None or residual is not FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED:
             members.append(
                 _terminal_member(
                     request=request,
@@ -573,22 +2098,16 @@ def build_finland_amendment_member_effect_population(
                     formula_account_root=formula_root,
                     disposition=(
                         residual
-                        or FinlandAmendmentMemberDisposition
-                        .MEMBER_PAYLOAD_IR_CORRESPONDENCE_UNAVAILABLE
+                        or FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
                     ),
                     detail=residual_detail,
                     member_reference=member_reference,
                     coordinate_member=coordinate_member,
+                    source_expression_observation_root=source_expression_root,
+                    coordinate_observation_root=coordinate_root,
                 )
             )
             continue
-        accepted_payload = nodes[label]
-        action = Replace(
-            kind=IntentKind.REPLACE,
-            target=NodeTarget(LegalAddress(path=(("section", label),))),
-            payload=cast(_IRNodeLike, accepted_payload),
-            contract=_static_replace_contract(),
-        )
         members.append(
             FinlandAmendmentMemberEffect(
                 label=label,
@@ -596,23 +2115,100 @@ def build_finland_amendment_member_effect_population(
                 source_byte_span=coordinate_member.source_byte_span.contiguous,
                 quote_hash=coordinate_member.quote_hash,
                 member_reference=member_reference,
-                correspondence=correspondence,
-                action=action,
-                disposition=FinlandAmendmentMemberDisposition.ACCEPTED,
-                detail="member effect accepted with static pre-prestate Replace",
+                source_expression_observation_root=source_expression_root,
+                coordinate_observation_root=coordinate_root,
+                coordinate_member=coordinate_member,
+                payload_binding_observation=binding_observation,
+                disposition=FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED,
+                detail="payload binding proved; attrs-inclusive payload value is not computed",
             )
         )
 
-    owned = sum(
-        1
-        for member in members
-        if member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
-    )
+    owned = 0
     return FinlandAmendmentMemberEffectPopulation(
         request=request,
-        formula_account_root=formula_root,
+        formula_account=retained_formula_account,
+        source_expression_observation_root=source_expression_root,
+        coordinate_observation_root=coordinate_root,
         members=tuple(members),
         coverage_total=2,
         coverage_owned=owned,
         coverage_residual=2 - owned,
+        payload_lookup_account=payload_lookup_account,
+        invalid_input_commitments=invalid_input_commitments,
     )
+
+
+def build_finland_amendment_member_effect_population(
+    *,
+    request: FinlandSourceFormulaOccurrenceRequest,
+    formula_account: FinlandSourceFormulaOccurrenceAccount,
+    source_expression_population: SourceExpressionPopulation | None,
+    coordinate_observation: FinlandSourceCoordinateObservation | None,
+    payload_lookup_account: FinlandMemberPayloadLookupAccount | None = None,
+) -> FinlandAmendmentMemberEffectPopulation:
+    """Build one detached evidence population from a producer-owned account."""
+
+    return _build_finland_amendment_member_effect_population_impl(
+        request=request,
+        formula_account=formula_account,
+        source_expression_population=source_expression_population,
+        coordinate_observation=coordinate_observation,
+        payload_lookup_account=payload_lookup_account,
+    )
+
+
+def _fallback_lookup_account(
+    member_effect_inputs: FinlandMemberEffectCompileInputs,
+    detail: str,
+) -> FinlandMemberPayloadLookupAccount:
+    attempts = tuple(
+        _detached_lookup_attempt(
+            order=index,
+            member=None,
+            terminal=FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
+            failure=FinlandMemberPayloadLookupFailure(
+                phase=FinlandMemberPayloadLookupPhase.PAYLOAD_LOOKUP,
+                exception_type="MemberEffectObserverFailure",
+                detail=detail,
+            ),
+        )
+        for index in range(len(SEEDED_MEMBER_LABELS))
+    )
+    return FinlandMemberPayloadLookupAccount(
+        expected_count=len(SEEDED_MEMBER_LABELS),
+        supplied_count=0,
+        missing_count=len(SEEDED_MEMBER_LABELS),
+        attempts=attempts,
+    )
+
+
+def observe_finland_member_effect_population(
+    *,
+    member_effect_inputs: FinlandMemberEffectCompileInputs,
+    source_model: AmendmentSourceModel,
+) -> FinlandAmendmentMemberEffectPopulation:
+    """Observe the member population behind one named exception boundary."""
+
+    try:
+        lookup_account = build_finland_member_payload_lookup_account(
+            member_effect_inputs=member_effect_inputs,
+            source_model=source_model,
+        )
+        return build_finland_amendment_member_effect_population(
+            request=member_effect_inputs.request,
+            formula_account=member_effect_inputs.formula_account,
+            source_expression_population=member_effect_inputs.source_expression_population,
+            coordinate_observation=member_effect_inputs.coordinate_observation,
+            payload_lookup_account=lookup_account,
+        )
+    except Exception as error:
+        detail = _safe_exception_detail(error, "member-effect observer failed")
+        fallback_account = _fallback_lookup_account(member_effect_inputs, detail)
+        return _build_finland_amendment_member_effect_population_impl(
+            request=member_effect_inputs.request,
+            formula_account=member_effect_inputs.formula_account,
+            source_expression_population=member_effect_inputs.source_expression_population,
+            coordinate_observation=member_effect_inputs.coordinate_observation,
+            payload_lookup_account=fallback_account,
+        )

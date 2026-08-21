@@ -1227,7 +1227,6 @@ def test_apply_ops_to_tree_records_resolved_op_apply_audit(monkeypatch: pytest.M
                 "target_item": "",
                 "target_special": "",
                 "disposition": "NO_APPLY_PASS",
-                "serving_terminal": "",
             },
         }
     ]

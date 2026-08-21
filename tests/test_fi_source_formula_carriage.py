@@ -14,16 +14,17 @@ import pytest
 from lawvm.finland.corpus import get_corpus
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.ir import LegalOperation
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.temporal import TemporalEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.process_call import resolve_process_amendment_call
+from lawvm.finland.ops import FailedOp
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.apply_events import ApplyMutationEvent
-from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
-from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
 from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffectPopulation
 from lawvm.core.source_read_result import SourceReadDisposition, SourceReadResult
 from lawvm.finland.source_formula_carriage import (
@@ -36,6 +37,7 @@ from lawvm.finland.source_formula_carriage import (
     build_finland_source_formula_occurrence_result,
 )
 from lawvm.finland.johtolause.source_expression_population import (
+    SourceExpressionCoverage,
     SourceExpressionTerminal,
     SourceExpressionTerminalCode,
     SourceExpressionPopulationStatus,
@@ -337,8 +339,6 @@ _SOURCE_FORMULA_ALIAS_SINK_NAMES = (
     "fi_creation_observations_out",
     "fi_creation_canonical_members_out",
     "member_effect_populations_out",
-    "member_admission_accounts_out",
-    "member_apply_accounts_out",
 )
 
 
@@ -707,8 +707,10 @@ def test_typed_population_owns_residual_decision_over_raw_residual_dict(
     assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
 
 
+@pytest.mark.parametrize("tamper_mode", ("valid_withheld", "stale_root", "nested"))
 def test_typed_population_withheld_terminal_blocks_verified_occurrence(
     monkeypatch: pytest.MonkeyPatch,
+    tamper_mode: str,
 ) -> None:
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI observer path")
@@ -726,21 +728,31 @@ def test_typed_population_withheld_terminal_blocks_verified_occurrence(
         result = original_parse(*args, **kwargs)
         population = result.source_expression_population
         if population is not None:
-            object.__setattr__(
-                population,
-                "population_status",
-                SourceExpressionPopulationStatus.WITHHELD,
-            )
-            object.__setattr__(
-                population,
-                "terminals",
-                (
-                    SourceExpressionTerminal(
-                        code=SourceExpressionTerminalCode.PARSER_RESULT_RESIDUAL,
-                        detail="typed source-expression residual terminal",
+            if tamper_mode == "valid_withheld":
+                result.source_expression_population = replace(
+                    population,
+                    expressions=(),
+                    population_status=SourceExpressionPopulationStatus.WITHHELD,
+                    terminals=(
+                        SourceExpressionTerminal(
+                            code=SourceExpressionTerminalCode.PARSER_RESULT_RESIDUAL,
+                            detail="typed source-expression residual terminal",
+                        ),
                     ),
+                    coverage=SourceExpressionCoverage(1, 0, 1, 0, 0),
                 ),
-            )
+            elif tamper_mode == "stale_root":
+                object.__setattr__(
+                    population,
+                    "observation_root",
+                    "sha256:" + "0" * 64,
+                )
+            else:
+                object.__setattr__(
+                    population.observed_expressions[0],
+                    "chapter_scope",
+                    object(),
+                )
         return result
 
     monkeypatch.setattr(
@@ -762,7 +774,7 @@ def test_typed_population_withheld_terminal_blocks_verified_occurrence(
         ProcessAmendmentSinks(source_formula_occurrence_results_out=rows),
     )
     assert len(rows) == 1
-    assert rows[0].account.disposition is not FinlandPhysicalOccurrenceDisposition.VERIFIED
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH
 
 
 @pytest.mark.skipif(
@@ -777,7 +789,14 @@ def test_real_process_path_carries_one_verified_formula_account() -> None:
     assert amendment_xml is not None
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
 
-    baseline_ops = []
+    baseline_compiled: list[dict[str, object]] = []
+    baseline_ops: list[LegalOperation] = []
+    baseline_receipts: list[WriteReceipt] = []
+    baseline_audits: list[ObservedWriteAudit] = []
+    baseline_mutations: list[ApplyMutationEvent] = []
+    baseline_temporal: list[TemporalEvent] = []
+    baseline_migrations: list[MigrationEvent] = []
+    baseline_failed: list[FailedOp] = []
     baseline = process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id="2026/87",
@@ -787,10 +806,26 @@ def test_real_process_path_carries_one_verified_formula_account() -> None:
             parent_id="2023/127",
             corpus=corpus,
         ),
-        ProcessAmendmentSinks(lo_ops_out=baseline_ops),
+        ProcessAmendmentSinks(
+            compiled_ops_out=baseline_compiled,
+            lo_ops_out=baseline_ops,
+            write_receipts_out=baseline_receipts,
+            write_audits_out=baseline_audits,
+            mutation_events_out=baseline_mutations,
+            temporal_events_out=baseline_temporal,
+            migration_events_out=baseline_migrations,
+            failed_ops_out=baseline_failed,
+        ),
     )
     rows: list[FinlandSourceFormulaOccurrenceResult] = []
-    observed_ops = []
+    observed_compiled: list[dict[str, object]] = []
+    observed_ops: list[LegalOperation] = []
+    observed_receipts: list[WriteReceipt] = []
+    observed_audits: list[ObservedWriteAudit] = []
+    observed_mutations: list[ApplyMutationEvent] = []
+    observed_temporal: list[TemporalEvent] = []
+    observed_migrations: list[MigrationEvent] = []
+    observed_failed: list[FailedOp] = []
     observed = process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id="2026/87",
@@ -802,14 +837,33 @@ def test_real_process_path_carries_one_verified_formula_account() -> None:
             source_formula_occurrence_request=_request(),
         ),
         ProcessAmendmentSinks(
+            compiled_ops_out=observed_compiled,
             lo_ops_out=observed_ops,
             source_formula_occurrence_results_out=rows,
+            write_receipts_out=observed_receipts,
+            write_audits_out=observed_audits,
+            mutation_events_out=observed_mutations,
+            temporal_events_out=observed_temporal,
+            migration_events_out=observed_migrations,
+            failed_ops_out=observed_failed,
         ),
     )
 
-    assert observed.output.ir == baseline.output.ir
+    assert observed.output == baseline.output
+    assert observed.source_effects == baseline.source_effects
+    assert observed.effect_relations == baseline.effect_relations
+    assert observed.effect_lifecycle_events == baseline.effect_lifecycle_events
     assert observed.findings() == baseline.findings()
+    assert observed.temporal_events == baseline.temporal_events
+    assert observed.migration_events == baseline.migration_events
+    assert observed_compiled == baseline_compiled
     assert observed_ops == baseline_ops
+    assert observed_receipts == baseline_receipts
+    assert observed_audits == baseline_audits
+    assert observed_mutations == baseline_mutations
+    assert observed_temporal == baseline_temporal
+    assert observed_migrations == baseline_migrations
+    assert observed_failed == baseline_failed
     assert len(rows) == 1
     account = rows[0].account
     assert account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
@@ -826,6 +880,44 @@ def test_real_process_path_carries_one_verified_formula_account() -> None:
     assert account.source_witness_record_leaf_hash is not None
     assert account.coordinate_observation_root is not None
     assert account.evidence_root == account.recompute_evidence_root()
+
+
+@pytest.mark.skipif(
+    not _farchive_available(),
+    reason="data/finlex.farchive not present; skipping real FI member-effect path",
+)
+def test_member_effect_builder_is_not_called_without_external_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A formula result alone cannot activate an unrequested population sink."""
+
+    import lawvm.finland.amendment_member_effect as member_effect
+
+    calls = 0
+    original_builder = member_effect.build_finland_amendment_member_effect_population
+
+    def recording_builder(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return original_builder(*args, **kwargs)
+
+    monkeypatch.setattr(
+        member_effect,
+        "build_finland_amendment_member_effect_population",
+        recording_builder,
+    )
+    corpus, context = _parent_context()
+    rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    _process_with_request(
+        corpus=corpus,
+        context=context,
+        request=_request(),
+        rows=rows,
+    )
+
+    assert len(rows) == 1
+    assert rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    assert calls == 0
 
 
 def _parent_context():
@@ -849,8 +941,6 @@ def _process_with_request(
     audits: list[ObservedWriteAudit] | None = None,
     mutations: list[ApplyMutationEvent] | None = None,
     populations: list[FinlandAmendmentMemberEffectPopulation] | None = None,
-    admissions: list[FinlandMemberAdmissionAccount] | None = None,
-    apply_accounts: list[FinlandMemberApplyAccount] | None = None,
 ):
     sinks = ProcessAmendmentSinks(
         compiled_ops_out=compiled_ops,
@@ -860,8 +950,6 @@ def _process_with_request(
         write_audits_out=audits,
         mutation_events_out=mutations,
         member_effect_populations_out=populations,
-        member_admission_accounts_out=admissions,
-        member_apply_accounts_out=apply_accounts,
     )
     return process_muutoslaki(
         ProcessAmendmentRequest(
@@ -901,8 +989,6 @@ def test_source_unavailable_successful_return_closes_seeded_row(
     receipts: list[WriteReceipt] = []
     audits: list[ObservedWriteAudit] = []
     mutations: list[ApplyMutationEvent] = []
-    admissions: list[FinlandMemberAdmissionAccount] = []
-    apply_accounts: list[FinlandMemberApplyAccount] = []
     result = _process_with_request(
         corpus=corpus,
         context=context,
@@ -911,8 +997,6 @@ def test_source_unavailable_successful_return_closes_seeded_row(
         receipts=receipts,
         audits=audits,
         mutations=mutations,
-        admissions=admissions,
-        apply_accounts=apply_accounts,
     )
     assert result.output is not None
     assert len(rows) == 1
@@ -922,8 +1006,6 @@ def test_source_unavailable_successful_return_closes_seeded_row(
         is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
     )
     assert "not produced by the completed process path" in rows[0].account.detail
-    assert admissions == []
-    assert apply_accounts == []
     assert receipts == []
     assert audits == []
     assert mutations == []
@@ -1299,8 +1381,6 @@ def test_process_path_route_mismatch_is_profile_invalid(
     receipts: list[WriteReceipt] = []
     audits: list[ObservedWriteAudit] = []
     mutations: list[ApplyMutationEvent] = []
-    admissions: list[FinlandMemberAdmissionAccount] = []
-    apply_accounts: list[FinlandMemberApplyAccount] = []
     result = process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id="1999/1",
@@ -1316,8 +1396,6 @@ def test_process_path_route_mismatch_is_profile_invalid(
             write_receipts_out=receipts,
             write_audits_out=audits,
             mutation_events_out=mutations,
-            member_admission_accounts_out=admissions,
-            member_apply_accounts_out=apply_accounts,
         ),
     )
     assert result.output is not None
@@ -1327,8 +1405,6 @@ def test_process_path_route_mismatch_is_profile_invalid(
         is FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID
     )
     assert calls == {"selector": 0, "builder": 0}
-    assert admissions == []
-    assert apply_accounts == []
     assert receipts == []
     assert audits == []
     assert mutations == []

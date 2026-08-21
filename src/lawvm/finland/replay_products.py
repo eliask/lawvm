@@ -184,7 +184,7 @@ class FiSourceCompilationProduct:
     value/evidence/residual/finding/coverage/authority account; this product
     only binds those producer records to their source amendments and preserves
     their production order.  Binding those stages is not a serving permit
-    and does not replace Packet 3 serving.
+    and never authorizes replay, materialization, or mutation.
     """
 
     stages: tuple[FiSourceCompilationStage, ...] = ()

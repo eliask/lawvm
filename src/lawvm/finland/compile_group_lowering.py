@@ -26,12 +26,6 @@ from lawvm.finland.replace_closure import (
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
-    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
-    from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
-    from lawvm.finland.amendment_member_effect import (
-        FinlandAmendmentMemberEffectPopulation,
-        FinlandMemberEffectCompileInputs,
-    )
     from lawvm.finland.scope import SourceDescendantScopeParse
 
 _COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID = (
@@ -93,9 +87,6 @@ class LowerGroupRequest:
     master: ReplayState | None = None
     lookups: ReplayLookups | None = None
     source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
-    member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None
-    member_effect_payload_nodes: dict[str, IRNode] | None = None
-    member_effect_source_bytes: bytes | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,68 +94,6 @@ class LowerGroupSinks:
     """Mutable evidence/output channels for compile-group lowering."""
 
     compiled_ops_out: list[dict[str, object]] | None = None
-    member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
-    member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None
-    member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None
-
-
-def _is_exact_selected_family_whole_section_replace(
-    op: AmendmentOp,
-    target_view: _GroupTargetView,
-) -> bool:
-    """True for a non-facet whole-section Replace of a seeded label."""
-
-    if op.op_type is not OpType.REPLACE:
-        return False
-    if target_view.unit_kind != "section":
-        return False
-    if target_view.section not in {"3", "4"}:
-        return False
-    if (
-        target_view.paragraph is not None
-        or target_view.item is not None
-        or target_view.subitem is not None
-        or target_view.special
-    ):
-        return False
-    return True
-
-
-def _selected_family_compile_skips_resolved_op(
-    op: AmendmentOp,
-    target_view: _GroupTargetView,
-    *,
-    population: "FinlandAmendmentMemberEffectPopulation | None",
-    admission: "FinlandMemberAdmissionAccount | None",
-    member_effect_inputs: "FinlandMemberEffectCompileInputs | None",
-) -> bool:
-    """True only when serving will write this admitted whole-section Replace."""
-
-    if population is None or admission is None or member_effect_inputs is None:
-        return False
-    from lawvm.finland.amendment_member_serving import (
-        selected_family_serving_is_active,
-        selected_family_serving_member,
-    )
-
-    if not selected_family_serving_is_active(
-        amendment_id=member_effect_inputs.request.affecting_work_id,
-        target_statute_id=member_effect_inputs.request.affected_work_id,
-        population=population,
-        admission=admission,
-    ):
-        return False
-    if not _is_exact_selected_family_whole_section_replace(op, target_view):
-        return False
-    return (
-        selected_family_serving_member(
-            section_label=target_view.section or "",
-            is_section_replace=True,
-            population=population,
-            admission=admission,
-        )
-        is not None
-    )
 
 
 def _classify_incumbent_legacy_whole_unit_payload_ownership(
@@ -312,75 +241,9 @@ def lower_group(
     sorted_ops = sort_group_ops_for_apply(sort_ctx, group_ops)
     sorted_ops = stabilize_insert_order(sorted_ops, sort_ctx)
 
-    member_effect_population = None
-    admission = None
-    if request.member_effect_inputs is not None:
-        from lawvm.finland.amendment_member_effect import (
-            build_finland_amendment_member_effect_population,
-        )
-
-        member_effect_population = build_finland_amendment_member_effect_population(
-            request=request.member_effect_inputs.request,
-            formula_account=request.member_effect_inputs.formula_account,
-            source_expression_population=(
-                request.member_effect_inputs.source_expression_population
-            ),
-            coordinate_observation=(
-                request.member_effect_inputs.coordinate_observation
-            ),
-            payload_nodes=request.member_effect_payload_nodes,
-            source_bytes=request.member_effect_source_bytes,
-        )
-        if (
-            sinks is not None
-            and sinks.member_effect_populations_out is not None
-        ):
-            sinks.member_effect_populations_out.append(member_effect_population)
-        from lawvm.finland.amendment_member_admission import (
-            check_finland_member_effect_admission,
-        )
-        from lawvm.finland.amendment_member_apply import (
-            apply_selected_family_in_source_order,
-        )
-        from lawvm.finland.amendment_member_prestate import (
-            build_finland_member_exact_prestates,
-        )
-
-        affected_tree = master.ir if master is not None else None
-        prestates = build_finland_member_exact_prestates(
-            members=member_effect_population.members,
-            affected_work_id=request.member_effect_inputs.request.affected_work_id,
-            affected_tree=affected_tree,
-        )
-        admission = check_finland_member_effect_admission(
-            member_effect_population,
-            subject_work_id=request.member_effect_inputs.request.affecting_work_id,
-            affected_work_id=request.member_effect_inputs.request.affected_work_id,
-            prestates=prestates,
-        )
-        apply_account = apply_selected_family_in_source_order(
-            member_effect_population,
-            admission,
-        )
-        if sinks is not None and sinks.member_admission_accounts_out is not None:
-            sinks.member_admission_accounts_out.append(admission)
-        if sinks is not None and sinks.member_apply_accounts_out is not None:
-            sinks.member_apply_accounts_out.append(apply_account)
-
     resolved: list[ResolvedOp] = []
     for op in sorted_ops:
         target_view = _GroupTargetView.from_amendment_op(op)
-        if _selected_family_compile_skips_resolved_op(
-            op,
-            target_view,
-            population=member_effect_population,
-            admission=admission,
-            member_effect_inputs=request.member_effect_inputs,
-        ):
-            # Suppress compiled identity before any AmendmentOp.lo predecessor
-            # read or ResolvedOp.from_amendment_op mint. Serving writes the
-            # admitted Replace. An admission residual keeps the ordinary path.
-            continue
         op = _bind_complete_whole_unit_payload(
             op,
             group_ops=tuple(sorted_ops),

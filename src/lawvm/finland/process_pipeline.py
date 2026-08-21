@@ -627,10 +627,6 @@ def process_muutoslaki_resolved(
         )
         else None
     )
-    member_effect_populations_out = process_call.member_effect_populations_out
-    member_admission_accounts_out = process_call.member_admission_accounts_out
-    call_member_effect_populations: list = []
-    call_member_admissions: list = []
     if (
         source_formula_request is not None
         and source_formula_request_for_route is None
@@ -653,6 +649,7 @@ def process_muutoslaki_resolved(
     write_receipts_out = process_call.write_receipts_out
     migration_events_out = process_call.migration_events_out
     canonical_op_stages = process_call.canonical_op_stages
+    member_effect_populations_out = process_call.member_effect_populations_out
     source_group_binding_results_out = (
         process_call.source_group_binding_results_out
     )
@@ -2018,16 +2015,12 @@ def process_muutoslaki_resolved(
             if canonical_stage_capture is not None
             else canonical_op_stages
         )
-        call_member_effect_populations: list = []
-        call_member_admissions: list = []
-        member_effect_populations_out = (
-            call_member_effect_populations
-            if member_effect_inputs is not None
-            else None
-        )
-        member_admission_accounts_out = (
-            call_member_admissions if member_effect_inputs is not None else None
-        )
+        call_member_effect_populations: list | None = None
+        if (
+            member_effect_inputs is not None
+            and member_effect_populations_out is not None
+        ):
+            call_member_effect_populations = []
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
                 state,
@@ -2044,18 +2037,11 @@ def process_muutoslaki_resolved(
                 upstream_findings=frontend_normalization_findings,
                 parse_result=canonical_parse_result,
                 member_effect_inputs=member_effect_inputs,
-                member_effect_populations_out=member_effect_populations_out,
-                member_admission_accounts_out=member_admission_accounts_out,
-                member_apply_accounts_out=process_call.member_apply_accounts_out,
+                member_effect_populations_out=call_member_effect_populations,
             )
-        if process_call.member_effect_populations_out is not None:
-            process_call.member_effect_populations_out.extend(
-                call_member_effect_populations
-            )
-        if process_call.member_admission_accounts_out is not None:
-            process_call.member_admission_accounts_out.extend(
-                call_member_admissions
-            )
+        if call_member_effect_populations is not None:
+            if member_effect_populations_out is not None:
+                member_effect_populations_out.extend(call_member_effect_populations)
         resolved = compile_result.output
         expression_source_gap = process_call.expression_source_gap
         if expression_source_gap is not None:
@@ -2515,26 +2501,8 @@ def process_muutoslaki_resolved(
                     ),
                 ),
             )
-        selected_family_population = (
-            call_member_effect_populations[-1]
-            if call_member_effect_populations
-            else None
-        )
-        selected_family_admission = (
-            call_member_admissions[-1] if call_member_admissions else None
-        )
-        from lawvm.finland.amendment_member_serving import (
-            _bind_selected_family_serving_scope,
-        )
-
-        with _bind_selected_family_serving_scope(
-            amendment_id=amendment_id,
-            target_statute_id=ctx.id,
-            population=selected_family_population,
-            admission=selected_family_admission,
-        ):
-            final_state = _apply_ops_to_tree_typed(
-                ApplyOpsRequest(
+        final_state = _apply_ops_to_tree_typed(
+            ApplyOpsRequest(
                 state=state,
                 ctx=ctx,
                 resolved=resolved,
@@ -2618,7 +2586,7 @@ def process_muutoslaki_resolved(
                 ),
                 fi_creation_observations_out=fi_creation_observations_out,
             ),
-            )
+        )
         if draft_main_fold_publications is not None:
             if len(draft_main_fold_publications) > 1:
                 raise RuntimeError(

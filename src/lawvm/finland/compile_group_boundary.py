@@ -20,12 +20,6 @@ from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
-    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
-    from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
-    from lawvm.finland.amendment_member_effect import (
-        FinlandAmendmentMemberEffectPopulation,
-        FinlandMemberEffectCompileInputs,
-    )
     from lawvm.finland.scope import SourceDescendantScopeParse
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +53,6 @@ class CompileGroupRequest:
     # Explicit, detached observation context.  It contains only source/group
     # correlation facts and never carries amendment operations or live state.
     observation_context: FinlandCompileGroupObservationContext | None = None
-    member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +61,3 @@ class CompileGroupSinks:
 
     compiled_ops_out: list[dict[str, object]] | None = None
     terminal_observer: FinlandCompileGroupTerminalObserver | None = None
-    member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
-    member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None
-    member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None

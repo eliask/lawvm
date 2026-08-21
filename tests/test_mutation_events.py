@@ -605,28 +605,28 @@ def test_core_mutation_accounting_classifies_frontend_specific_applied_outcomes(
 
 def test_core_mutation_accounting_treats_failed_after_write_as_landed() -> None:
     landed = MutationEvent(
-        op_id="fi.selected-family.replace.3",
+        op_id="fi.generic.replace.3",
         source_statute="2026/87",
         action="replace",
-        helper="fi.amendment_member_serving_replace",
+        helper="fi.generic_replace",
         outcome="failed_after_write",
         resolved_target_path=(("section", "3"),),
         replaced_paths=((("section", "3"),),),
     )
     failed_before = MutationEvent(
-        op_id="fi.selected-family.replace.3",
+        op_id="fi.generic.replace.3",
         source_statute="2026/87",
         action="replace",
-        helper="fi.amendment_member_serving_replace",
+        helper="fi.generic_replace",
         outcome="failed",
         resolved_target_path=(("section", "3"),),
         replaced_paths=((("section", "3"),),),
     )
     outside = MutationEvent(
-        op_id="fi.selected-family.replace.3",
+        op_id="fi.generic.replace.3",
         source_statute="2026/87",
         action="replace",
-        helper="fi.amendment_member_serving_replace",
+        helper="fi.generic_replace",
         outcome="failed_after_write",
         resolved_target_path=(("section", "3"),),
         replaced_paths=((("section", "9"),),),
@@ -645,8 +645,8 @@ def test_core_mutation_accounting_treats_failed_after_write_as_landed() -> None:
     )
 
     assert check_mutation_accounting([failed_before]) == [
-        "REPLAY_FAILED_OP_MUTATED_TREE op_id=fi.selected-family.replace.3 "
-        "helper=fi.amendment_member_serving_replace touched=1"
+        "REPLAY_FAILED_OP_MUTATED_TREE op_id=fi.generic.replace.3 "
+        "helper=fi.generic_replace touched=1"
     ]
 
     outside_violations = check_mutation_accounting([outside])

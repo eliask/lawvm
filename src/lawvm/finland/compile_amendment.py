@@ -55,8 +55,6 @@ from lawvm.finland.temporal_lowering import (
 )
 
 if TYPE_CHECKING:
-    from lawvm.finland.amendment_member_admission import FinlandMemberAdmissionAccount
-    from lawvm.finland.amendment_member_apply import FinlandMemberApplyAccount
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
         FinlandMemberEffectCompileInputs,
@@ -371,8 +369,6 @@ def compile_amendment_ops(
     compile_group_observation: FinlandCompileGroupObservationRequest | None = None,
     member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None,
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None,
-    member_admission_accounts_out: list["FinlandMemberAdmissionAccount"] | None = None,
-    member_apply_accounts_out: list["FinlandMemberApplyAccount"] | None = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 
@@ -547,7 +543,6 @@ def compile_amendment_ops(
                         if compile_group_observation is not None and len(subgroups) == 1
                         else None
                     ),
-                    member_effect_inputs=member_effect_inputs,
                 ),
                 CompileGroupSinks(
                     compiled_ops_out=compiled_ops_out,
@@ -556,13 +551,22 @@ def compile_amendment_ops(
                         if compile_group_observation is not None and len(subgroups) == 1
                         else None
                     ),
-                    member_effect_populations_out=member_effect_populations_out,
-                    member_admission_accounts_out=member_admission_accounts_out,
-                    member_apply_accounts_out=member_apply_accounts_out,
                 ),
             )
             resolved.extend(group_result.output)
             all_findings.extend(group_result.findings())
+
+    if member_effect_inputs is not None and member_effect_populations_out is not None:
+        from lawvm.finland.amendment_member_effect import (
+            observe_finland_member_effect_population,
+        )
+
+        member_effect_populations_out.append(
+            observe_finland_member_effect_population(
+                member_effect_inputs=member_effect_inputs,
+                source_model=source_model,
+            )
+        )
 
     lowered_temporal_events: tuple[TemporalEvent, ...] = ()
     activation_rules: list[ActivationRule] = []
@@ -579,7 +583,7 @@ def compile_amendment_ops(
                 kind=record.rule_id,
                 role="observation",
                 stage=record.phase,
-                detail=record.as_detail(),
+                detail=cast(Any, record.as_detail()),
                 source_statute=source_ref,
                 blocking=record.blocking,
             )

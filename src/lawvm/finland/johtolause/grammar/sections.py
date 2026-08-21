@@ -54,6 +54,7 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceWitness,
     TargetKind,
 )
+from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
 from lawvm.finland.source_verb import SourceVerb
 
 if TYPE_CHECKING:
@@ -75,16 +76,17 @@ NumSuffix = tuple[str, str]
 
 @dataclass(frozen=True, slots=True)
 class NumericSectionInterval:
-    """A source-written inclusive numeric section range.
+    """A source-written inclusive numeric section range before expansion.
 
-    ``nums`` retains the expanded labels consumed by existing emitters.  This
-    companion witness preserves the fact that a pair came from one explicit
-    ``N–M`` interval, rather than from an enumeration of the same labels.
+    ``ParsedSection.nums`` is the expanded compatibility view consumed by
+    existing emitters.  This carrier preserves the distinct source fact that
+    the labels came from one explicit ``N–M`` range rather than an enumeration.
     """
 
     start_number: int
     end_number: int
     chapter_label: str | None = None
+    expanded_member_start_index: int = 0
 
     def __post_init__(self) -> None:
         if self.start_number >= self.end_number:
@@ -93,6 +95,12 @@ class NumericSectionInterval:
             )
         if self.chapter_label is not None and not self.chapter_label:
             raise ValueError("numeric section interval chapter must be non-empty")
+        if type(self.expanded_member_start_index) is not int:
+            raise TypeError("numeric section interval member index must be int")
+        if self.expanded_member_start_index < 0:
+            raise ValueError(
+                "numeric section interval member index must be non-negative"
+            )
 
 
 def _scope_numeric_intervals(
@@ -104,6 +112,7 @@ def _scope_numeric_intervals(
             start_number=interval.start_number,
             end_number=interval.end_number,
             chapter_label=chapter_label,
+            expanded_member_start_index=interval.expanded_member_start_index,
         )
         for interval in intervals
     )
@@ -415,6 +424,7 @@ def _number_list(
                         NumericSectionInterval(
                             start_number=int(start_number),
                             end_number=int(end_number),
+                            expanded_member_start_index=len(results) - 1,
                         )
                     )
                 results.pop()
@@ -833,12 +843,207 @@ def _source_expression_draft(
 ) -> "SourceExpressionSectionDraft":
     """Copy ``ParsedSection`` facts into the detached observation carrier."""
     from lawvm.finland.johtolause.source_expression_population import (
+        SourceExpressionCardinalityOverflow,
         SourceExpressionForm,
+        _MAX_LABEL_CHARS,
+        _MAX_MEMBER_COUNT,
         SourceExpressionNumber,
+        SourceExpressionNumericInterval,
         SourceExpressionScope,
         SourceExpressionSubReference,
         SourceExpressionSectionDraft,
     )
+
+    # The parser's compatibility view can be much wider than the bounded
+    # detached observation.  Check member cardinality and every scalar/label
+    # before constructing even the first detached member, so a withheld source
+    # shape is reported through the recorder rather than leaking a constructor
+    # exception or allocating an unbounded tuple of carriers.
+    if len(parsed.nums) > _MAX_MEMBER_COUNT:
+        raise SourceExpressionCardinalityOverflow(
+            "source-expression members exceed the bounded count"
+        )
+    if len(parsed.renumber_targets) > _MAX_MEMBER_COUNT:
+        raise SourceExpressionCardinalityOverflow(
+            "source-expression renumber targets exceed the bounded count"
+        )
+
+    def preflight_text(value: str, field_name: str) -> None:
+        if type(value) is not str:
+            raise TypeError(
+                f"source-expression {field_name} must be exactly str, "
+                f"got {type(value).__name__}"
+            )
+        if len(value) > _MAX_LABEL_CHARS:
+            raise SourceExpressionCardinalityOverflow(
+                f"source-expression {field_name} exceeds the bounded text length"
+            )
+
+    def preflight_num(number: NumSuffix, field_name: str) -> None:
+        if type(number) is not tuple or len(number) != 2:
+            raise TypeError(f"source-expression {field_name} must be a number pair")
+        preflight_text(number[0], f"{field_name}.number")
+        preflight_text(number[1], f"{field_name}.suffix")
+        if not number[0] and not number[1]:
+            raise ValueError(f"source-expression {field_name} must be non-empty")
+        preflight_text(number[0] + number[1], f"{field_name}.label")
+
+    for field_name, value in (
+        ("numbers", parsed.nums),
+        ("numeric intervals", parsed.numeric_intervals),
+        ("subreferences", parsed.subs),
+        ("renumber targets", parsed.renumber_targets),
+        ("renumber backreferences", parsed.renumber_backref_subs),
+    ):
+        if type(value) is not tuple:
+            raise TypeError(
+                f"source-expression {field_name} must be exactly tuple, "
+                f"got {type(value).__name__}"
+            )
+
+    def preflight_non_negative_int(value: int, field_name: str) -> None:
+        if type(value) is not int:
+            raise TypeError(
+                f"source-expression {field_name} must be exactly int, "
+                f"got {type(value).__name__}"
+            )
+        if value < 0:
+            raise SourceExpressionCardinalityOverflow(
+                f"source-expression {field_name} must be non-negative"
+            )
+
+    if type(parsed.span) is not Span:
+        raise TypeError("source-expression section span must be exactly Span")
+    if type(parsed.span.start) is not int or type(parsed.span.end) is not int:
+        raise TypeError("source-expression section span coordinates must be int")
+    preflight_non_negative_int(parsed.span.start, "section span start")
+    preflight_non_negative_int(parsed.span.end, "section span end")
+    if parsed.span.end <= parsed.span.start:
+        raise ValueError("source-expression section span must be non-empty")
+    if parsed.renumber_base_span_end is not None:
+        preflight_non_negative_int(
+            parsed.renumber_base_span_end,
+            "renumber base span end",
+        )
+        if not parsed.span.start < parsed.renumber_base_span_end <= parsed.span.end:
+            raise ValueError("source-expression renumber base span is outside section")
+    if type(parsed.last_sep_is_conj) is not bool:
+        raise TypeError("source-expression conjunction flag must be exactly bool")
+    if type(parsed.form) is not SectionForm:
+        raise TypeError("source-expression section form must be exactly SectionForm")
+    if parsed.explicit_chapter is not None:
+        preflight_text(parsed.explicit_chapter, "explicit chapter scope")
+    if parsed.explicit_part is not None:
+        preflight_text(parsed.explicit_part, "explicit part scope")
+    preflight_text(chapter, "inherited chapter scope")
+    preflight_text(part, "inherited part scope")
+
+    for index, number in enumerate(parsed.nums):
+        preflight_num(number, f"member[{index}]")
+    for index, number in enumerate(parsed.renumber_targets):
+        preflight_num(number, f"renumber_target[{index}]")
+    if len(parsed.numeric_intervals) > _MAX_MEMBER_COUNT:
+        raise SourceExpressionCardinalityOverflow(
+            "source-expression numeric intervals exceed the bounded count"
+        )
+    if len(parsed.subs) > _MAX_MEMBER_COUNT:
+        raise SourceExpressionCardinalityOverflow(
+            "source-expression subreferences exceed the bounded count"
+        )
+    if len(parsed.renumber_backref_subs) > _MAX_MEMBER_COUNT:
+        raise SourceExpressionCardinalityOverflow(
+            "source-expression renumber backreferences exceed the bounded count"
+        )
+    for index, sub in enumerate((*parsed.subs, *parsed.renumber_backref_subs)):
+        preflight_non_negative_int(sub.momentti, f"subreference[{index}].momentti")
+        if sub.facet is not None and type(sub.facet) is not FacetKind:
+            raise TypeError(
+                f"source-expression subreference[{index}].facet must be exactly FacetKind"
+            )
+        preflight_text(sub.momentti_suffix, f"subreference[{index}].momentti_suffix")
+        preflight_text(sub.item, f"subreference[{index}].item")
+        preflight_text(sub.subitem, f"subreference[{index}].subitem")
+        preflight_text(sub.special, f"subreference[{index}].special")
+        if sub.dotted_coordinate is not None:
+            if type(sub.dotted_coordinate) is not DottedProvisionCoordinate:
+                raise TypeError(
+                    f"source-expression subreference[{index}] dotted coordinate has invalid type"
+                )
+            if type(sub.dotted_coordinate.parts) is not tuple:
+                raise TypeError(
+                    f"source-expression subreference[{index}] dotted coordinate parts must be tuple"
+                )
+            if len(sub.dotted_coordinate.parts) > _MAX_MEMBER_COUNT:
+                raise SourceExpressionCardinalityOverflow(
+                    f"source-expression subreference[{index}] dotted coordinate exceeds the bounded count"
+                )
+            for part_index, coordinate_part in enumerate(sub.dotted_coordinate.parts):
+                preflight_non_negative_int(
+                    coordinate_part,
+                    f"subreference[{index}].dotted_coordinate[{part_index}]",
+                )
+                if coordinate_part == 0:
+                    raise ValueError(
+                        f"source-expression subreference[{index}] dotted coordinate parts must be positive"
+                    )
+    for index, interval in enumerate(parsed.numeric_intervals):
+        if type(interval) is not NumericSectionInterval:
+            raise TypeError(
+                f"source-expression numeric interval[{index}] must be exactly NumericSectionInterval"
+            )
+        preflight_non_negative_int(interval.start_number, f"numeric interval[{index}] start")
+        preflight_non_negative_int(interval.end_number, f"numeric interval[{index}] end")
+        if interval.start_number >= interval.end_number:
+            raise ValueError(
+                f"source-expression numeric interval[{index}] must be increasing"
+            )
+        if interval.end_number - interval.start_number + 1 > _MAX_MEMBER_COUNT:
+            raise SourceExpressionCardinalityOverflow(
+                f"source-expression numeric interval[{index}] exceeds the bounded inclusive expansion"
+            )
+        preflight_non_negative_int(
+            interval.expanded_member_start_index,
+            f"numeric interval[{index}] expanded member start index",
+        )
+        if interval.chapter_label is not None:
+            preflight_text(interval.chapter_label, f"numeric interval[{index}] chapter")
+
+    labels = tuple(number[0] + number[1] for number in parsed.nums)
+    interval_cursor = 0
+    for index, interval in enumerate(parsed.numeric_intervals):
+        expected = tuple(
+            str(number)
+            for number in range(interval.start_number, interval.end_number + 1)
+        )
+        start = interval.expanded_member_start_index
+        end = start + len(expected)
+        if start < interval_cursor:
+            raise ValueError(
+                f"source-expression numeric interval[{index}] overlaps or reorders a prior interval"
+            )
+        if end > len(labels):
+            raise ValueError(
+                f"source-expression numeric interval[{index}] expanded member slice is out of bounds"
+            )
+        if labels[start:end] != expected:
+            raise ValueError(
+                f"source-expression numeric interval[{index}] does not match its indexed expanded number slice"
+            )
+        interval_cursor = end
+
+    def detach_coordinate(
+        coordinate: DottedProvisionCoordinate | None,
+    ) -> DottedProvisionCoordinate | None:
+        if coordinate is None:
+            return None
+        if type(coordinate) is not DottedProvisionCoordinate:
+            raise TypeError(
+                "source-expression dotted coordinate must be exactly "
+                "DottedProvisionCoordinate"
+            )
+        if type(coordinate.parts) is not tuple:
+            raise TypeError("source-expression dotted coordinate parts must be tuple")
+        return DottedProvisionCoordinate(parts=tuple(coordinate.parts))
 
     subreferences = tuple(
         SourceExpressionSubReference(
@@ -848,7 +1053,7 @@ def _source_expression_draft(
             subitem=sub.subitem,
             facet=sub.facet,
             special=sub.special,
-            dotted_coordinate=sub.dotted_coordinate,
+            dotted_coordinate=detach_coordinate(sub.dotted_coordinate),
         )
         for sub in parsed.subs
         if (
@@ -869,7 +1074,7 @@ def _source_expression_draft(
             subitem=sub.subitem,
             facet=sub.facet,
             special=sub.special,
-            dotted_coordinate=sub.dotted_coordinate,
+            dotted_coordinate=detach_coordinate(sub.dotted_coordinate),
         )
         for sub in parsed.renumber_backref_subs
     )
@@ -885,6 +1090,15 @@ def _source_expression_draft(
         numbers=tuple(
             SourceExpressionNumber(number=number, suffix=suffix)
             for number, suffix in parsed.nums
+        ),
+        numeric_intervals=tuple(
+            SourceExpressionNumericInterval(
+                start_number=interval.start_number,
+                end_number=interval.end_number,
+                chapter_label=interval.chapter_label,
+                expanded_member_start_index=interval.expanded_member_start_index,
+            )
+            for interval in parsed.numeric_intervals
         ),
         chapter_scope=SourceExpressionScope.from_context(
             explicit=parsed.explicit_chapter,
@@ -914,6 +1128,7 @@ def _record_source_expression_section(
 ) -> None:
     if source_expression_recorder is not None:
         from lawvm.finland.johtolause.source_expression_population import (
+            SourceExpressionCardinalityOverflow,
             SourceExpressionTerminalCode,
         )
 
@@ -930,9 +1145,13 @@ def _record_source_expression_section(
                 span=(parsed.span.start, parsed.span.end),
             )
         else:
-            source_expression_recorder.record_section(
-                _source_expression_draft(parsed, chapter, part), action=action
-            )
+            try:
+                draft = _source_expression_draft(parsed, chapter, part)
+                source_expression_recorder.record_section(draft, action=action)
+            except SourceExpressionCardinalityOverflow as error:
+                source_expression_recorder.record_cardinality_overflow(
+                    "source-expression cardinality withheld: " + str(error)
+                )
 
 
 def _emit_renumber(

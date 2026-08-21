@@ -149,6 +149,10 @@ def test_exact_coordinate_join_is_structurally_selected_and_non_authorizing() ->
     assert observation.coverage.owned == 1
     assert observation.authorizes_mutation is False
     assert observation.provenance is not None
+    assert (
+        observation.source_expression_observation_root
+        == observation.provenance.source_expression_observation_root
+    )
     assert observation.provenance.expression_source_byte_span_contiguous is not None
     assert observation.provenance.formula_role is FinlandSourceCoordinateFormulaRole.ENACTING_CLAUSE
     assert observation.provenance.source_relation is FinlandSourceCoordinateRelation.SELECTED_FORMULA_SUBSTITUTIONS_BLOCK
@@ -259,23 +263,42 @@ def test_selection_rule_and_profile_are_bound_before_coordinates() -> None:
     assert rule_observation.observation_status is FinlandSourceCoordinateStatus.WITHHELD
     assert FinlandSourceCoordinateTerminalCode.FORMULA_CONTEXT_RELATION_MISMATCH in _codes(rule_observation)
 
-    population = replace(
-        parsed.source_expression_population,
-        request=replace(
-            parsed.source_expression_population.request,
-            expected_labels=("3", "5"),
-        ),
-    )
-    profile_observation = build_finland_source_coordinate_provenance(
-        raw_bytes=_xml(),
+    with pytest.raises(ValueError, match="exact source-expression profile"):
+        replace(
+            parsed.source_expression_population,
+            request=replace(
+                parsed.source_expression_population.request,
+                expected_labels=("3", "5"),
+            ),
+        )
+
+
+@pytest.mark.parametrize("tamper_nested", (False, True))
+def test_population_liveness_is_checked_before_coordinate_field_reads(
+    tamper_nested: bool,
+) -> None:
+    raw = _xml()
+    witness, selection, parsed = _inputs(raw)
+    population = parsed.source_expression_population
+    assert population is not None
+    if tamper_nested:
+        object.__setattr__(population.observed_expressions[0], "chapter_scope", object())
+    else:
+        object.__setattr__(population, "observation_root", "sha256:" + "0" * 64)
+
+    observation = build_finland_source_coordinate_provenance(
+        raw_bytes=raw,
         statute_id=_STATUTE_ID,
         source_witness=witness,
         selection=selection,
         parser_evidence=parsed.parser_evidence,
         source_expression_population=population,
     )
-    assert profile_observation.observation_status is FinlandSourceCoordinateStatus.WITHHELD
-    assert FinlandSourceCoordinateTerminalCode.SOURCE_EXPRESSION_PROFILE_MISMATCH in _codes(profile_observation)
+
+    assert observation.observation_status is FinlandSourceCoordinateStatus.WITHHELD
+    assert FinlandSourceCoordinateTerminalCode.SOURCE_EXPRESSION_WITHHELD in _codes(
+        observation
+    )
 
 
 def test_parser_decline_and_source_request_mismatch_are_typed() -> None:
@@ -326,6 +349,7 @@ def test_tampered_witness_and_revision_are_withheld() -> None:
     )
     assert observation.observation_status is FinlandSourceCoordinateStatus.WITHHELD
     assert FinlandSourceCoordinateTerminalCode.SOURCE_WITNESS_RESIDUAL in _codes(observation)
+    assert observation.source_expression_observation_root == parsed.source_expression_population.observation_root
 
     changed = raw.replace(b"2023", b"2024", 1)
     changed_observation = build_finland_source_coordinate_provenance(
@@ -338,6 +362,7 @@ def test_tampered_witness_and_revision_are_withheld() -> None:
     )
     assert changed_observation.observation_status is FinlandSourceCoordinateStatus.WITHHELD
     assert FinlandSourceCoordinateTerminalCode.SOURCE_REVISION_MISMATCH in _codes(changed_observation)
+    assert changed_observation.source_expression_observation_root == parsed.source_expression_population.observation_root
 
 
 @pytest.mark.parametrize(

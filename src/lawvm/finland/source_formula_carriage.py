@@ -12,6 +12,7 @@ from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
 from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionPopulation,
     SourceExpressionPopulationRequest,
+    validate_source_expression_population,
 )
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.metadata import (
@@ -173,7 +174,7 @@ def attach_source_formula_cleanup_note(
         return
 
 
-def _require_account_hash(value: object, field_name: str) -> str:
+def _require_account_hash(value: str, field_name: str) -> str:
     if type(value) is not str:
         raise FinlandSourceFormulaAccountInvalid(
             "FI_SOURCE_FORMULA_ACCOUNT_INVALID: "
@@ -774,10 +775,25 @@ def build_finland_source_formula_occurrence_result(
                 detail="parser did not provide its canonical evidence tape",
             ),
         )
-    if (
-        type(source_expression_population) is not SourceExpressionPopulation
-        or source_expression_population.request != request.source_expression_request
-    ):
+    if type(source_expression_population) is not SourceExpressionPopulation:
+        return FinlandSourceFormulaOccurrenceResult(
+            request=request,
+            account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH,
+                detail="parser expression population does not match the fixed request",
+            ),
+        )
+    try:
+        validate_source_expression_population(source_expression_population)
+    except (TypeError, ValueError):
+        return FinlandSourceFormulaOccurrenceResult(
+            request=request,
+            account=build_finland_source_formula_occurrence_terminal_account(
+                disposition=FinlandPhysicalOccurrenceDisposition.SOURCE_FORMULA_PROFILE_MISMATCH,
+                detail="parser expression population failed detached validation",
+            ),
+        )
+    if source_expression_population.request != request.source_expression_request:
         return FinlandSourceFormulaOccurrenceResult(
             request=request,
             account=build_finland_source_formula_occurrence_terminal_account(

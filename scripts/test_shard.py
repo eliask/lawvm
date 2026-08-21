@@ -971,10 +971,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # and the maintained physical-occurrence account on one process seam.
         "test_fi_source_formula_carriage.py",
         "test_fi_amendment_member_effect.py",
-        "test_fi_amendment_member_admission.py",
-        "test_fi_amendment_member_apply.py",
-        "test_fi_amendment_member_prestate.py",
-        "test_fi_amendment_member_serving.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
@@ -1239,7 +1235,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Duplicate pure-kumotaan REPEAL suppression regression (kumotaan_replay.py:406 +
         # PureKumotaanInjectedRepeal witness for §2.10 monotone evidence).
         "test_fi_duplicate_repeal_suppression.py",
-        "test_fi_exact_section_replace.py",
         # §39 misparenting regression — operative section railed into attachments wrapper
         # vs re-homed into statuteProvisionsWrapper (replay_products.py:1125).
         "test_fi_sec39_misparenting.py",

@@ -811,13 +811,9 @@ def parse_clause(
     # resolver, lowerer, decline lane, and API residual facts are known.  The
     # carrier receives only residual kinds, never the mutable residual rows.
     residual_kinds = tuple(
-        sorted(
-            {
-                str(row["kind"])
-                for row in residuals
-                if isinstance(row, dict) and "kind" in row
-            }
-        )
+        str(row["kind"])
+        for row in residuals
+        if isinstance(row, dict) and "kind" in row
     )
     source_expression_population = (
         source_expression_recorder.finish(

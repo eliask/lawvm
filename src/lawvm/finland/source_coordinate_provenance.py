@@ -18,11 +18,11 @@ from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.source_expression_population import (
-    SourceExpressionForm,
     SourceExpressionIdentityStatus,
     SourceExpressionPopulation,
     SourceExpressionPopulationStatus,
-    SourceExpressionScopeKind,
+    is_exact_source_expression_profile,
+    validate_source_expression_population,
 )
 from lawvm.finland.metadata import (
     _ENACTING_BLOCK_NAMES,
@@ -42,6 +42,8 @@ FINLAND_SOURCE_COORDINATE_MAX_CHUNKS = 100_000
 FINLAND_SOURCE_COORDINATE_RULE_ID = (
     "fi.source_coordinate.parser_selected_substitutions.v1"
 )
+_COORDINATE_PROVENANCE_DOMAIN = "fi.source_coordinate_provenance.v2"
+_COORDINATE_OBSERVATION_DOMAIN = "fi.source_coordinate_observation.v2"
 
 
 class FinlandSourceCoordinateStatus(StrEnum):
@@ -199,6 +201,7 @@ class FinlandSourceCoordinateProvenance:
     members: tuple[FinlandSourceCoordinateMember, ...]
     parser_normalization_rule_ids: tuple[str, ...]
     parser_witness_rule_ids: tuple[str, ...]
+    source_expression_observation_root: str
     evidence_root: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -236,6 +239,10 @@ class FinlandSourceCoordinateProvenance:
             raise TypeError("expression_source_byte_span must be FinlandSourceByteSpan")
         if type(self.expression_last_separator_is_conjunction) is not bool:
             raise TypeError("expression_last_separator_is_conjunction must be bool")
+        _validate_hash(
+            self.source_expression_observation_root,
+            "source_expression_observation_root",
+        )
         if type(self.members) is not tuple or not self.members:
             raise ValueError("coordinate provenance must retain at least one member")
         if not all(isinstance(member, FinlandSourceCoordinateMember) for member in self.members):
@@ -272,6 +279,7 @@ class FinlandSourceCoordinateProvenance:
                 list(segment) for segment in self.expression_source_byte_span.segments
             ],
             "expression_last_separator_is_conjunction": self.expression_last_separator_is_conjunction,
+            "source_expression_observation_root": self.source_expression_observation_root,
             "members": [
                 {
                     "source_order": member.source_order,
@@ -290,7 +298,7 @@ class FinlandSourceCoordinateProvenance:
         }
 
     def _compute_evidence_root(self) -> str:
-        return leaf_hash("fi.source_coordinate_provenance.v1", self._evidence_body())
+        return leaf_hash(_COORDINATE_PROVENANCE_DOMAIN, self._evidence_body())
 
     def recompute_evidence_root(self) -> str:
         """Recompute the detached evidence commitment for tamper checks."""
@@ -313,6 +321,7 @@ class FinlandSourceCoordinateObservation:
     provenance: FinlandSourceCoordinateProvenance | None
     terminals: tuple[FinlandSourceCoordinateTerminal, ...]
     coverage: FinlandSourceCoordinateCoverage
+    source_expression_observation_root: str | None = None
     evidence_root: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -320,9 +329,26 @@ class FinlandSourceCoordinateObservation:
             raise TypeError("status must be FinlandSourceCoordinateStatus")
         if type(self.terminals) is not tuple:
             raise TypeError("terminals must be a tuple")
+        if self.source_expression_observation_root is not None:
+            _validate_hash(
+                self.source_expression_observation_root,
+                "source_expression_observation_root",
+            )
         if self.observation_status is FinlandSourceCoordinateStatus.VERIFIED:
+            if type(self.provenance) is not FinlandSourceCoordinateProvenance:
+                raise TypeError(
+                    "verified coordinate observation provenance must be exactly typed"
+                )
             if self.provenance is None or self.terminals or self.coverage != FinlandSourceCoordinateCoverage(1, 1, 0):
                 raise ValueError("verified coordinate observation must be closed")
+            if (
+                self.source_expression_observation_root is None
+                or self.provenance.source_expression_observation_root
+                != self.source_expression_observation_root
+            ):
+                raise ValueError(
+                    "verified coordinate observation must retain the source-expression root"
+                )
         else:
             if self.provenance is not None or not self.terminals or self.coverage != FinlandSourceCoordinateCoverage(1, 0, 1):
                 raise ValueError("withheld coordinate observation must retain a terminal")
@@ -330,9 +356,10 @@ class FinlandSourceCoordinateObservation:
 
     def _compute_evidence_root(self) -> str:
         return leaf_hash(
-            "fi.source_coordinate_observation.v1",
+            _COORDINATE_OBSERVATION_DOMAIN,
             {
                 "observation_status": self.observation_status.value,
+                "source_expression_observation_root": self.source_expression_observation_root,
                 "provenance_root": (
                     self.provenance.recompute_evidence_root()
                     if self.provenance is not None
@@ -1012,6 +1039,8 @@ def _witness_terminals(
 
 def _withheld(
     terminals: Iterable[FinlandSourceCoordinateTerminal],
+    *,
+    source_expression_observation_root: str | None = None,
 ) -> FinlandSourceCoordinateObservation:
     retained = tuple(terminals)
     if not retained:
@@ -1021,7 +1050,22 @@ def _withheld(
         provenance=None,
         terminals=retained,
         coverage=FinlandSourceCoordinateCoverage(1, 0, 1),
+        source_expression_observation_root=source_expression_observation_root,
     )
+
+
+def _source_expression_root_hint(
+    population: SourceExpressionPopulation | None,
+) -> str | None:
+    """Retain a valid-shaped submitted root even when another lane fails."""
+    if type(population) is not SourceExpressionPopulation:
+        return None
+    candidate = population.observation_root
+    try:
+        _validate_hash(candidate, "source_expression_observation_root")
+    except (TypeError, ValueError):
+        return None
+    return candidate
 
 
 def build_finland_source_coordinate_provenance(
@@ -1051,9 +1095,14 @@ def build_finland_source_coordinate_provenance(
         raise TypeError("source_witness must be exactly SourceWitnessRecord")
     if type(selection) is not FinlandOperativeClauseSelection:
         raise TypeError("selection must be exactly FinlandOperativeClauseSelection")
+    population = source_expression_population
+    root_hint = _source_expression_root_hint(population)
     terminals = _witness_terminals(source_witness, raw_bytes, statute_id)
     if terminals:
-        return _withheld(terminals)
+        return _withheld(
+            terminals,
+            source_expression_observation_root=root_hint,
+        )
     if selection.selection_status is not FinlandOperativeClauseSelectionStatus.SELECTED:
         return _withheld(
             (
@@ -1061,7 +1110,8 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.OPERATIVE_SELECTION_WITHHELD,
                     selection.detail or "acquisition did not select one operative clause path",
                 ),
-            )
+            ),
+            source_expression_observation_root=root_hint,
         )
     if parser_evidence is None:
         return _withheld(
@@ -1070,7 +1120,8 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.PARSER_EVIDENCE_MISSING,
                     "parser did not provide its canonical evidence tape",
                 ),
-            )
+            ),
+            source_expression_observation_root=root_hint,
         )
     if type(parser_evidence) is not ClauseParserEvidenceTape:
         return _withheld(
@@ -1079,7 +1130,8 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.PARSER_EVIDENCE_MISSING,
                     "parser evidence is not the canonical typed evidence tape",
                 ),
-            )
+            ),
+            source_expression_observation_root=root_hint,
         )
     if parser_lane != "grammar_owned":
         return _withheld(
@@ -1088,7 +1140,8 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.PARSER_DECLINED,
                     "coordinate provenance requires the grammar-owned parser lane",
                 ),
-            )
+            ),
+            source_expression_observation_root=root_hint,
         )
     if parser_error:
         return _withheld(
@@ -1097,7 +1150,8 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.PARSER_RESULT_ERROR,
                     "parser result carries an error terminal",
                 ),
-            )
+            ),
+            source_expression_observation_root=root_hint,
         )
     if parser_residuals:
         return _withheld(
@@ -1106,9 +1160,9 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.PARSER_RESULT_RESIDUAL,
                     "parser result carries residual evidence",
                 ),
-            )
+            ),
+            source_expression_observation_root=root_hint,
         )
-    population = source_expression_population
     if population is None:
         return _withheld(
             (
@@ -1116,16 +1170,49 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.SOURCE_EXPRESSION_WITHHELD,
                     "source-expression population was not produced",
                 ),
-            )
+            ),
+            source_expression_observation_root=root_hint,
         )
-    if population.request.statute_id != statute_id:
+    if type(population) is not SourceExpressionPopulation:
         return _withheld(
+            (
+                _terminal(
+                    FinlandSourceCoordinateTerminalCode.SOURCE_EXPRESSION_WITHHELD,
+                    "source-expression population is not the canonical typed carrier",
+                ),
+            ),
+            source_expression_observation_root=root_hint,
+        )
+    try:
+        validate_source_expression_population(population)
+    except (AttributeError, TypeError, ValueError):
+        return _withheld(
+            (
+                _terminal(
+                    FinlandSourceCoordinateTerminalCode.SOURCE_EXPRESSION_WITHHELD,
+                    "source-expression population failed detached validation",
+                ),
+            ),
+            source_expression_observation_root=root_hint,
+        )
+    source_expression_observation_root = population.observation_root
+
+    def _population_withheld(
+        terminals: Iterable[FinlandSourceCoordinateTerminal],
+    ) -> FinlandSourceCoordinateObservation:
+        return _withheld(
+            terminals,
+            source_expression_observation_root=source_expression_observation_root,
+        )
+
+    if population.request.statute_id != statute_id:
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.SOURCE_REQUEST_MISMATCH,
                     "source-expression request is for a different statute",
                 ),
-            )
+            ),
         )
     if selection.rule_id != FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID:
         return _withheld(
@@ -1134,7 +1221,8 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.FORMULA_CONTEXT_RELATION_MISMATCH,
                     "operative structural paths were not produced by the acquisition owner",
                 ),
-            )
+            ),
+            source_expression_observation_root=source_expression_observation_root,
         )
     if (
         population.population_status is not SourceExpressionPopulationStatus.SHAPE_MATCHED
@@ -1150,7 +1238,8 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.SOURCE_EXPRESSION_WITHHELD,
                     "source-expression population is not one closed qualified observation",
                 ),
-            )
+            ),
+            source_expression_observation_root=source_expression_observation_root,
         )
     expression = population.expressions[0]
     expected_labels = population.request.expected_labels
@@ -1158,24 +1247,7 @@ def build_finland_source_coordinate_provenance(
         population.request.expected_action is SourceVerb.MUUTTAA
         and expected_labels == ("3", "4")
         and population.identity_status is SourceExpressionIdentityStatus.NOT_COMPUTED
-        and expression.action is SourceVerb.MUUTTAA
-        and expression.form is SourceExpressionForm.SUFFIX
-        and tuple(number.number for number in expression.numbers) == expected_labels
-        and tuple(member.label for member in expression.members) == expected_labels
-        and tuple(member.source_order for member in expression.members) == (0, 1)
-        and expression.chapter_scope.kind is SourceExpressionScopeKind.UNSPECIFIED
-        and expression.part_scope.kind is SourceExpressionScopeKind.UNSPECIFIED
-        and all(
-            member.chapter_scope.kind is SourceExpressionScopeKind.UNSPECIFIED
-            and member.part_scope.kind is SourceExpressionScopeKind.UNSPECIFIED
-            and not member.subreferences
-            for member in expression.members
-        )
-        and not expression.subreferences
-        and not expression.renumber_targets
-        and not expression.renumber_backref_subreferences
-        and expression.renumber_base_span_end is None
-        and expression.last_separator_is_conjunction
+        and is_exact_source_expression_profile(expression, population.request)
     )
     if not profile_matches:
         return _withheld(
@@ -1184,10 +1256,11 @@ def build_finland_source_coordinate_provenance(
                     FinlandSourceCoordinateTerminalCode.SOURCE_EXPRESSION_PROFILE_MISMATCH,
                     "source-expression evidence is outside the exact whole-section replacement profile",
                 ),
-            )
+            ),
+            source_expression_observation_root=source_expression_observation_root,
         )
     if parser_evidence.normalization_rule_ids:
-        return _withheld(
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.NORMALIZATION_NONREVERSIBLE,
@@ -1200,9 +1273,9 @@ def build_finland_source_coordinate_provenance(
         nodes, chunks = _scan_selected_xml(raw_bytes, selection)
         parser_text, tape = _build_tape(chunks)
     except _CoordinateScanFailure as failure:
-        return _withheld((_terminal(failure.code, failure.detail),))
+        return _population_withheld((_terminal(failure.code, failure.detail),))
     if parser_text != parser_evidence.parser_text:
-        return _withheld(
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.NORMALIZATION_AMBIGUOUS,
@@ -1215,7 +1288,7 @@ def build_finland_source_coordinate_provenance(
     try:
         _validate_interval(expression_span, "source expression token span")
     except ValueError:
-        return _withheld(
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.EXPRESSION_SPAN_MISMATCH,
@@ -1225,7 +1298,7 @@ def build_finland_source_coordinate_provenance(
         )
     tokens = parser_evidence.parser_tokens
     if expression_span[1] > len(tokens):
-        return _withheld(
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.EXPRESSION_SPAN_MISMATCH,
@@ -1239,7 +1312,7 @@ def build_finland_source_coordinate_provenance(
         expression_span,
     )
     if expression_tokens is None:
-        return _withheld(
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.EXPRESSION_SPAN_MISMATCH,
@@ -1253,7 +1326,7 @@ def build_finland_source_coordinate_provenance(
         if token.char_start >= 0 and token.char_end > token.char_start
     )
     if not usable_expression_tokens:
-        return _withheld(
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.EXPRESSION_SPAN_MISMATCH,
@@ -1266,7 +1339,7 @@ def build_finland_source_coordinate_provenance(
         max(token.char_end for token in usable_expression_tokens),
     )
     if expression_char_span[1] > len(parser_text):
-        return _withheld(
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.EXPRESSION_SPAN_MISMATCH,
@@ -1277,7 +1350,7 @@ def build_finland_source_coordinate_provenance(
     try:
         expression_source_span = _segments_for_char_span(tape, expression_char_span)
     except _CoordinateScanFailure as failure:
-        return _withheld((_terminal(failure.code, failure.detail),))
+        return _population_withheld((_terminal(failure.code, failure.detail),))
 
     members: list[FinlandSourceCoordinateMember] = []
     used_token_positions: set[int] = set()
@@ -1296,7 +1369,7 @@ def build_finland_source_coordinate_provenance(
             or matches[0][0] in used_token_positions
             or matches[0][0] <= previous_member_token_index
         ):
-            return _withheld(
+            return _population_withheld(
                 (
                     _terminal(
                         FinlandSourceCoordinateTerminalCode.MEMBER_SPAN_MISMATCH,
@@ -1311,7 +1384,7 @@ def build_finland_source_coordinate_provenance(
         try:
             member_source_span = _segments_for_char_span(tape, member_char_span)
         except _CoordinateScanFailure as failure:
-            return _withheld((_terminal(failure.code, failure.detail),))
+            return _population_withheld((_terminal(failure.code, failure.detail),))
         members.append(
             FinlandSourceCoordinateMember(
                 source_order=member.source_order,
@@ -1350,9 +1423,10 @@ def build_finland_source_coordinate_provenance(
             members=tuple(members),
             parser_normalization_rule_ids=parser_evidence.normalization_rule_ids,
             parser_witness_rule_ids=(expression.witness_rule_id,),
+            source_expression_observation_root=source_expression_observation_root,
         )
     except (KeyError, TypeError, ValueError):
-        return _withheld(
+        return _population_withheld(
             (
                 _terminal(
                     FinlandSourceCoordinateTerminalCode.SOURCE_SPAN_MISMATCH,
@@ -1365,6 +1439,7 @@ def build_finland_source_coordinate_provenance(
         provenance=provenance,
         terminals=(),
         coverage=FinlandSourceCoordinateCoverage(1, 1, 0),
+        source_expression_observation_root=source_expression_observation_root,
     )
 
 

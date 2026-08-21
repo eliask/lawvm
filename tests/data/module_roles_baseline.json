@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 123,
-    "live": 1593,
+    "live": 1588,
     "test_only_live": 79
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 291,
-    "in_scope": 529
+    "cold": 286,
+    "in_scope": 524
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -36,9 +36,9 @@
     "lawvm.estonia.source_consumer_census",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
+    "lawvm.finland.amendment_member_effect_check",
     "lawvm.finland.cited_scope_stage",
     "lawvm.finland.editorial_adjudication",
-    "lawvm.finland.exact_section_replace",
     "lawvm.finland.expected_expression",
     "lawvm.finland.fi_assumptions",
     "lawvm.finland.fi_candidate_universe_checker",
@@ -220,12 +220,7 @@
     "lawvm.finland._compile",
     "lawvm.finland.actor_mention_extractor",
     "lawvm.finland.agreement_residual_proof_projector",
-    "lawvm.finland.amendment_member_admission",
-    "lawvm.finland.amendment_member_apply",
     "lawvm.finland.amendment_member_effect",
-    "lawvm.finland.amendment_member_effect_check",
-    "lawvm.finland.amendment_member_prestate",
-    "lawvm.finland.amendment_member_serving",
     "lawvm.finland.authority_basis",
     "lawvm.finland.bench_bundle_proof_projector",
     "lawvm.finland.bench_run_manifest",
@@ -555,11 +550,6 @@
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-13"
       },
-      "lawvm.finland.exact_section_replace": {
-        "reason": "Added after the pinned full replay artifact as an opt-in Finland exact-section observation/direct-consumption seam; the default serving replay remains unchanged and this owner grants no replay authority by itself.",
-        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
-        "added_on": "2026-08-17"
-      },
       "lawvm.finland.source_revision_physical_occurrence": {
         "reason": "Added after the pinned full replay artifact as a detached source-plane byte-span and IR-crosswalk carrier; it is not wired into default replay and grants no replay authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
@@ -602,12 +592,8 @@
     "lawvm.finland.agreement_residual_proof_projector": false,
     "lawvm.finland.amendment_chapter_precreate": true,
     "lawvm.finland.amendment_index": true,
-    "lawvm.finland.amendment_member_admission": false,
-    "lawvm.finland.amendment_member_apply": false,
     "lawvm.finland.amendment_member_effect": false,
     "lawvm.finland.amendment_member_effect_check": false,
-    "lawvm.finland.amendment_member_prestate": false,
-    "lawvm.finland.amendment_member_serving": false,
     "lawvm.finland.amendment_payload_lookup": true,
     "lawvm.finland.amendment_selection": true,
     "lawvm.finland.apply": true,
@@ -685,7 +671,6 @@
     "lawvm.finland.elaboration_rule_registry": true,
     "lawvm.finland.empty_trailing_chapter_adoption": true,
     "lawvm.finland.evidence_projector": true,
-    "lawvm.finland.exact_section_replace": false,
     "lawvm.finland.execution_subject_adapter": true,
     "lawvm.finland.execution_subject_reconcile": true,
     "lawvm.finland.expected_expression": false,

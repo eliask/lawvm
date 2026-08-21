@@ -881,7 +881,7 @@ class OracleSelectorInfo:
     e.g. when corpus provides no cached artifacts or the default
     ``latest_cached_editorial`` was used without interesting candidates).
     Oracle selection is comparison-surface provenance. It is not a serving
-    permit and does not replace Packet 3 serving.
+    permit and never authorizes replay, materialization, or mutation.
 
     Fields
     ------
@@ -1712,7 +1712,7 @@ class ReplayResult:
         """Temporal-selection events carried by replay products.
 
         These events are timeline/PIT selection evidence. They are not a
-        serving permit and do not replace Packet 3 serving.
+        serving permit and never authorize replay, materialization, or mutation.
         """
         return self.products.temporal_events
 
