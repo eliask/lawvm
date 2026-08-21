@@ -1,9 +1,8 @@
 {
   "_doc": "Deep-ownership declining baseline for src/lawvm/core @dataclass carriers. site_ids may only shrink. Regenerate: uv run python tests/test_deep_ownership_ratchet.py --update-baseline",
   "scan_root": "src/lawvm/core",
-  "total_sites": 15,
+  "total_sites": 13,
   "by_category": {
-    "inert_protocol_dunder": 2,
     "mutable_nested_field_type": 13
   },
   "site_ids": [
@@ -19,8 +18,6 @@
     "core.provenance_graph:Signature.signature_bytes:mutable_field_type",
     "core.source_document.extraction:SourceManifestation.source_bytes:mutable_field_type",
     "core.source_read_result:SourceReadProduced.data:mutable_field_type",
-    "core.stage_artifact_store:StageArtifact.payload:mutable_field_type",
-    "core.tree_ops:DefaultLabelSortKey:__iter__",
-    "core.tree_ops:DefaultLabelSortKey:__len__"
+    "core.stage_artifact_store:StageArtifact.payload:mutable_field_type"
   ]
 }
