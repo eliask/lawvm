@@ -19,6 +19,9 @@ import pytest
 
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffectPopulation
+from lawvm.finland.amendment_member_effect_check import (
+    check_finland_amendment_member_effect_population,
+)
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
@@ -170,8 +173,10 @@ def test_second_shape_production_path_seals_and_consumes() -> None:
     assert _formula.account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
     assert members.coverage_total == 1
     assert members.coverage_owned == 1
+    assert members.payload_lookup_account.expected_count == 1
     assert tuple(m.label for m in members.members) == _SECOND_LABELS
     assert all(m.disposition.value == "accepted" for m in members.members)
+    check_finland_amendment_member_effect_population(members)
 
     check_finland_structural_replace_transition_population(sealed)
     assert sealed.coverage_total == 1
@@ -192,6 +197,15 @@ def test_second_shape_production_path_seals_and_consumes() -> None:
         is FinlandStructuralReplaceTransitionTerminal.APPLIED
     )
     assert consumer.authorizes_mutation is False
+
+
+def test_second_shape_member_effect_checker_accepts_single_member() -> None:
+    """Independent checker must ACCEPT Rank-2 cardinality-1 populations."""
+
+    _formula, members, _sealed, _consumer = _run_second_shape()
+    assert members.coverage_total == 1
+    assert members.payload_lookup_account.expected_count == 1
+    check_finland_amendment_member_effect_population(members)
 
 
 def test_second_shape_rejects_resolvedop_reconstruction() -> None:

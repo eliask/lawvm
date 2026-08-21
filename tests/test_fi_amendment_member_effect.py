@@ -2135,8 +2135,43 @@ def test_process_path_payload_action_closure_survives_pythonoptimize() -> None:
     assert len(populations) == 1
     population = populations[0]
     assert population.coverage_owned == 2
+    assert population.payload_lookup_account.expected_count == 2
     assert all(
         member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
         for member in population.members
     )
     check_finland_amendment_member_effect_population(population)
+
+
+def test_checker_rejects_forged_expected_count_not_joining_request() -> None:
+    """Hostile wrong cardinality: attempt arithmetic can look local-exact while
+    expected_count no longer joins the typed request labels."""
+
+    account, source_population, coordinate, lookup_account = _real_binding_bundle()
+    population = build_finland_amendment_member_effect_population(
+        request=_request(),
+        formula_account=account,
+        source_expression_population=source_population,
+        coordinate_observation=coordinate,
+        payload_lookup_account=lookup_account,
+    )
+    assert population.payload_lookup_account.expected_count == 2
+    check_finland_amendment_member_effect_population(population)
+    # Keep attempt length locally exact under forged expected_count=1:
+    # supplied=2 → excess_count=1 → attempts must be 1+1=2.
+    object.__setattr__(population.payload_lookup_account, "expected_count", 1)
+    object.__setattr__(
+        population.payload_lookup_account,
+        "account_root",
+        _account_root(population.payload_lookup_account),
+    )
+    object.__setattr__(population, "population_root", _population_root(population))
+    with pytest.raises(ValueError, match="payload lookup account count is not exact"):
+        check_finland_amendment_member_effect_population(population)
+
+
+def test_checker_does_not_hardcode_two_member_cardinality() -> None:
+    source = inspect.getsource(check_finland_amendment_member_effect_population)
+    assert "expected_count != 2" not in source
+    assert "coverage_total != 2" not in source
+    assert "two seeded members" not in source

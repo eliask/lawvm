@@ -732,8 +732,13 @@ def check_finland_amendment_member_effect_population(
     if type(population.payload_lookup_account) is not FinlandMemberPayloadLookupAccount:
         raise ValueError("payload lookup account is not typed")
     account = population.payload_lookup_account
+    expected_labels = population.request.source_expression_request.expected_labels
+    expected_member_count = len(expected_labels)
     excess_count = max(0, account.supplied_count - account.expected_count)
-    if account.expected_count != 2 or len(account.attempts) != 2 + excess_count:
+    if (
+        account.expected_count != expected_member_count
+        or len(account.attempts) != account.expected_count + excess_count
+    ):
         raise ValueError("payload lookup account count is not exact")
     for index, attempt in enumerate(account.attempts):
         if type(attempt) is not FinlandMemberPayloadLookupAttempt:
@@ -832,7 +837,6 @@ def check_finland_amendment_member_effect_population(
     )
     if account.account_root != expected_account_root:
         raise ValueError("payload lookup account root is not reproducible")
-    expected_labels = population.request.source_expression_request.expected_labels
     if tuple(member.label for member in population.members) != expected_labels:
         raise ValueError("checker requires request expected labels in source order")
     identities = [member.member_identity for member in population.members]
@@ -1020,10 +1024,10 @@ def check_finland_amendment_member_effect_population(
             raise ValueError("member effect root is not reproducible")
     if owned != population.coverage_owned:
         raise ValueError("owned coverage does not match accepted members")
-    if population.coverage_owned + population.coverage_residual != 2:
-        raise ValueError("coverage does not partition the two seeded members")
-    if population.coverage_total != 2:
-        raise ValueError("coverage total does not account for the two seeded members")
+    if population.coverage_owned + population.coverage_residual != expected_member_count:
+        raise ValueError("coverage does not partition the request members")
+    if population.coverage_total != expected_member_count:
+        raise ValueError("coverage total does not account for the request members")
     expected_root = leaf_hash(
         _POPULATION_DOMAIN,
         {
