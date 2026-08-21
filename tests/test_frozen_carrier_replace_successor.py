@@ -211,7 +211,7 @@ from lawvm.substrate.selection import (
     FiniteSelectionInterval,
     FiniteSelectionRow,
     FiniteSelectionStatus,
-    ScopePredicate,
+    ScopePredicate as SubstrateScopePredicate,
 )
 from lawvm.substrate.selection_certification_rc import (
     SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
