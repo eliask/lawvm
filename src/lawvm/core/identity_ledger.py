@@ -7,7 +7,7 @@ projection, and cross-frontend lineage queries without mutating replay state.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar, final
 
 from lawvm.core.ir import LegalAddress
@@ -162,6 +162,29 @@ class IdentityNotComputedReport:
         object.__setattr__(self, "residuals", residuals)
         object.__setattr__(self, "evidence_refs", tuple(sorted(evidence_refs)))
         object.__setattr__(self, "report_root", self.recompute_root())
+
+    def with_fields(self, **changes: object) -> "IdentityNotComputedReport":
+        """Named successor: patch init fields; recomputes report_root."""
+        allowed = {
+            "authorizes_mutation",
+            "evidence_refs",
+            "identity_status",
+            "lineage_event_count",
+            "lineage_residual_count",
+            "occupancy_status",
+            "owner_name",
+            "replay_authorized",
+            "residuals",
+            "selection_disposition",
+            "subject"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "IdentityNotComputedReport.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {

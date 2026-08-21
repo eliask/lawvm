@@ -298,6 +298,24 @@ class CNFSelectedStateAdapterResult:
             leaf_hash(_ADAPTER_DOMAIN + ".result", self.to_canonical_dict()),
         )
 
+    def with_fields(self, **changes: object) -> "CNFSelectedStateAdapterResult":
+        """Named successor: patch init fields; recomputes adapter_root."""
+        allowed = {
+            "authorizes_mutation",
+            "identity_locator_consumptions",
+            "replay_authorized",
+            "residuals",
+            "selected_state",
+            "status"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFSelectedStateAdapterResult.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     @property
     def blocked(self) -> bool:
         return self.status is CNFAdapterStatus.BLOCKED

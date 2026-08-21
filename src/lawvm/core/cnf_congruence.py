@@ -159,6 +159,30 @@ class CNFTransitionAccount:
         object.__setattr__(self, "account_owner_root", owner)
         object.__setattr__(self, "account_root", leaf_hash(_DOMAIN_ACCOUNT, self._body()))
 
+    def with_fields(self, **changes: object) -> "CNFTransitionAccount":
+        """Named successor: patch init fields; recomputes account_root."""
+        allowed = {
+            "account_complete",
+            "account_owner_root",
+            "after_projection_root",
+            "after_state_head",
+            "authorizes_mutation",
+            "before_projection_root",
+            "before_state_head",
+            "declared_footprint_root",
+            "effect_id",
+            "observed_footprint_root",
+            "occurrence_id",
+            "replay_authorized"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFTransitionAccount.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "before_projection_root": self.before_projection_root,
@@ -638,6 +662,25 @@ class CNFCongruenceResult:
         if type(self.residuals) is not tuple or not all(type(item) is CNFCongruenceResidual for item in self.residuals):
             raise CNFCongruenceError("result residuals must be typed tuple")
         object.__setattr__(self, "result_root", leaf_hash(_DOMAIN_RESULT, self._body()))
+
+    def with_fields(self, **changes: object) -> "CNFCongruenceResult":
+        """Named successor: patch init fields; recomputes result_root."""
+        allowed = {
+            "account_root",
+            "after_projection_root",
+            "authorizes_mutation",
+            "before_projection_root",
+            "replay_authorized",
+            "residuals",
+            "status"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFCongruenceResult.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def matched(self) -> bool:

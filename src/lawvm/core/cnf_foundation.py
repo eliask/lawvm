@@ -24,7 +24,7 @@ primitive canonical-JSON/root functions; it never calls the producer.
 """
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import unicodedata
 from typing import ClassVar, Final, TypeGuard
@@ -1011,6 +1011,21 @@ class CNFCheckReport:
         object.__setattr__(self, "issues", issues)
         object.__setattr__(self, "recomputed_account_root", _hash(self.recomputed_account_root, "check.recomputed_account_root"))
         object.__setattr__(self, "result_root", leaf_hash(_DOMAIN_CHECK, self._body()))
+
+    def with_fields(self, **changes: object) -> "CNFCheckReport":
+        """Named successor: patch init fields; recomputes result_root."""
+        allowed = {
+            "issues",
+            "recomputed_account_root",
+            "status"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFCheckReport.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

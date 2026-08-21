@@ -295,6 +295,24 @@ class CNFSelectedStateOwnerCrosswalk:
             leaf_hash(CNF_OWNER_CROSSWALK_RULE_ID, self.to_canonical_dict()),
         )
 
+    def with_fields(self, **changes: object) -> "CNFSelectedStateOwnerCrosswalk":
+        """Named successor: patch init fields; recomputes crosswalk_root."""
+        allowed = {
+            "authorizes_mutation",
+            "lineage_crosswalk",
+            "operation_crosswalks",
+            "replay_authorized",
+            "rows",
+            "rule_id"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFSelectedStateOwnerCrosswalk.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     @property
     def bindings(self) -> tuple[CNFNodeIdentityBinding, ...]:
         """Return only the explicitly supplied node bindings.
@@ -548,6 +566,25 @@ class CNFSelectedStateQualification:
             "qualification_root",
             leaf_hash("cnf.selected_state.qualification", self.to_canonical_dict()),
         )
+
+    def with_fields(self, **changes: object) -> "CNFSelectedStateQualification":
+        """Named successor: patch init fields; recomputes qualification_root."""
+        allowed = {
+            "authorizes_mutation",
+            "blockers",
+            "join_requirement",
+            "owner",
+            "projection",
+            "replay_authorized",
+            "status"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFSelectedStateQualification.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def qualified(self) -> bool:

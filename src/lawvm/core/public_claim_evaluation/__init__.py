@@ -1074,6 +1074,21 @@ class PublicClaimEvaluationRebuild:
             raise PublicClaimEvaluationError("rebuild.issues must typed tuple")
         object.__setattr__(self, "rebuilt_report_root", self.rebuilt_report.report_root)
 
+    def with_fields(self, **changes: object) -> "PublicClaimEvaluationRebuild":
+        """Named successor: patch init fields; recomputes rebuilt_report_root."""
+        allowed = {
+            "issues",
+            "rebuilt_report",
+            "source_report_root"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimEvaluationRebuild.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     @property
     def valid(self) -> bool:
         return not self.issues and self.source_report_root == self.rebuilt_report_root

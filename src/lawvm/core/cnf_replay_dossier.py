@@ -280,6 +280,24 @@ class CNFReplayDossier:
             leaf_hash(_DOSSIER_DOMAIN, self._body()),
         )
 
+    def with_fields(self, **changes: object) -> "CNFReplayDossier":
+        """Named successor: patch init fields; recomputes dossier_root."""
+        allowed = {
+            "authorizes_mutation",
+            "context_evidence",
+            "owner",
+            "profile",
+            "replay_authorized",
+            "selected_state_root"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFReplayDossier.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     @property
     def context(self) -> CNFSelectedStateContext | None:
         return self.context_evidence.as_context()
@@ -410,6 +428,25 @@ class CNFReplayDossierQualification:
             "qualification_root",
             leaf_hash(_DOSSIER_DOMAIN + ".qualification", self._body()),
         )
+
+    def with_fields(self, **changes: object) -> "CNFReplayDossierQualification":
+        """Named successor: patch init fields; recomputes qualification_root."""
+        allowed = {
+            "authorizes_mutation",
+            "blockers",
+            "dossier",
+            "owner_qualification",
+            "projection",
+            "replay_authorized",
+            "status"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFReplayDossierQualification.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def qualified(self) -> bool:

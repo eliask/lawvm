@@ -276,6 +276,35 @@ class CNFReplayOwnerFrontier:
             raise CNFReplayOwnerFrontierError("report.rule_id is outside this audit lane")
         object.__setattr__(self, "report_root", leaf_hash(_DOMAIN + ".report", self._body()))
 
+    def with_fields(self, **changes: object) -> "CNFReplayOwnerFrontier":
+        """Named successor: patch init fields; recomputes report_root."""
+        allowed = {
+            "account_head_status",
+            "authorizes_mutation",
+            "blockers",
+            "evidence_only",
+            "grants_execution_permit",
+            "identity_status",
+            "intrinsic_identity_residual_count",
+            "lineage_event_count",
+            "materialized_node_count",
+            "missing_context_fields",
+            "occupancy_status",
+            "owner_name",
+            "replay_authorized",
+            "rule_id",
+            "selected_state_root",
+            "supplied_binding_count",
+            "timeline_row_count"
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFReplayOwnerFrontier.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     @property
     def owner_join_complete(self) -> bool:
         """Whether all required owner fields are explicit and complete."""
