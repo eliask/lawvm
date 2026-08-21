@@ -44,7 +44,7 @@ from lawvm.core.occupancy import (
     OccupancyAction,
     validate_transition,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.observation_registry import make_bound_prefix_observation
 from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
 from lawvm.core.phase_result import Finding
@@ -3297,7 +3297,7 @@ def _gate_execution_authorization_at_op(
     # cited-policy check for defense-in-depth, then falls through to the block.
     future_boundary_carrier_shape_ok = (
         type(authorization) is ExecutionAuthorization
-        and authorization.effect_execution_authorization is True
+        and authorization.assessment_verdict is AssessmentVerdict.SATISFIED
     )
     if future_boundary_carrier_shape_ok:
         # Reachable ONLY once a producer mints an exact replay-authorized carrier
@@ -3442,8 +3442,7 @@ def _resolve_op_execution_authorization(
     """
     del rop  # authority is NEVER derived from the op (identity/status/confidence).
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status=_APPLY_OP_NEUTRAL_AUTHORIZATION_STATUS,
         authorization_rule_id=_APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID,
         owner_phase=_APPLY_OP_AUTHORIZATION_OWNER_PHASE,

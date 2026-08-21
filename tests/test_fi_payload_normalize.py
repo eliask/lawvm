@@ -486,7 +486,7 @@ def test_payload_elaboration_projection_from_group_result_records_slot_bindings(
 
     assert data["result_id"] == "fi:payload_elaboration:fi-demo"
     assert data["owner_phase"] == "payload_elaboration"
-    assert data["effect_execution_authorization"] is False
+    assert "effect_execution_authorization" not in data
     assert data["completeness_kind"] == "complete"
     assert data["payload_completeness"]["kind"] == "complete"
     assert data["slot_binding_report"]["binding_count"] == 1

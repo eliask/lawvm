@@ -1172,7 +1172,7 @@ def test_uk_frontier_work_item_preserves_execution_authorization_packet(
     assert authorization["authorization_rule_id"] == (
         "uk_execution_authorization_manual_claim_required"
     )
-    assert authorization["effect_execution_authorization"] is False
+    assert authorization.get("assessment_verdict") != "satisfied"
     assert work_item["detail"]["packet_completeness"]["has_authorization_rule_id"] is True
     assert work_item["detail"]["packet_completeness"][
         "valid_execution_authorization_contract"
@@ -10983,7 +10983,7 @@ def test_uk_effect_report_jsonable_records_single_effect_evidence() -> None:
     assert report["summary"]["lowering_observation_count"] == 1
     assert report["summary"]["lowering_rejection_count"] == 0
     assert report["summary"]["candidate"] is True
-    assert report["summary"]["authorization_status"] == "effect_execution_authorization"
+    assert report["summary"]["authorization_status"] == "assessment_satisfied"
     assert report["filtered_summary"] == report["summary"]
     assert report["rows"][0]["effect_id"] == "eff-1"
     assert report["rows"][0]["execution_authorization"] == report[

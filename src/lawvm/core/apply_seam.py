@@ -61,7 +61,7 @@ from lawvm.core.char_span_metric import (
     char_span_boundary_holds,
 )
 from lawvm.core.coverage import CoverageClaim
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
@@ -1169,20 +1169,21 @@ MutationBoundaryProof = PerOpMutationBoundaryAudit | CharSpanBoundaryVerdict
 def _is_positive_execution_assessment(
     assessment: ExecutionAuthorization | None,
 ) -> bool:
-    """Whether the non-granting assessment carries all positive report fields.
+    """Whether the non-granting assessment is a satisfied admission prerequisite.
 
     This predicate is deliberately named *assessment*, not authorization or
     admission.  ``ExecutionAuthorization`` is an evidence/reporting carrier;
-    AGENTS.md §2.10 forbids treating it as a portable replay permit.  The actual
-    phase-local admission remains a separate field in
-    :class:`ApplyInvariantAccount`; a profile must explicitly wire its exact-state
-    validator and select ``phase_local_admission_mode="block"`` to enforce it.
+    AGENTS.md §2.10 forbids treating it as a portable replay permit.  Positivity
+    is ``assessment_verdict == SATISFIED`` plus a non-empty rule id — never
+    permission-shaped booleans.  Phase-local admission remains a separate field
+    in :class:`ApplyInvariantAccount`; a profile must explicitly wire its
+    exact-state validator and select ``phase_local_admission_mode="block"`` to
+    enforce it.
     """
     return bool(
         assessment is not None
         and assessment.authorization_rule_id
-        and assessment.executable is True
-        and assessment.effect_execution_authorization is True
+        and assessment.assessment_verdict is AssessmentVerdict.SATISFIED
     )
 
 
@@ -3006,8 +3007,8 @@ def _execution_authorization_observe(
     OV-01) hoisted to the kernel from FI's per-frontend
     ``_gate_execution_authorization_at_op``. ``profile.authorization_resolver``
     answers ``(op) -> ExecutionAuthorization | None``; an op that resolves an
-    assessment with a non-empty rule id AND explicit ``executable=True`` /
-    ``effect_execution_authorization=True`` has a positive reporting carrier and
+    assessment with a non-empty rule id AND ``assessment_verdict=SATISFIED``
+    has a positive reporting carrier and
     emits nothing.  This does not admit the op. A rule id on a blocked/nonpositive
     carrier is still a firewall-hole witness.
     Otherwise — the ~100% common case today, because no op carries a proof — one

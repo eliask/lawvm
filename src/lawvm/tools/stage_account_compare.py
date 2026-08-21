@@ -174,6 +174,8 @@ _EXPECTED_COVERAGE_KEYS = frozenset(
         "residual",
         "violation",
         "totality_claimed",
+        "assertion_state",
+        "universe_identity",
         "is_partition",
     }
 )
@@ -259,10 +261,32 @@ def _validate_coverage_row(
         counts[field] = value
     totality_claimed = coverage["totality_claimed"]
     is_partition = coverage["is_partition"]
+    assertion_state = coverage["assertion_state"]
+    universe_identity = coverage["universe_identity"]
     if type(totality_claimed) is not bool or type(is_partition) is not bool:
         raise StageAccountComparisonError(
             StageAccountComparisonErrorCode.CORRUPT_PART,
             f"{side} stage {stage!r} coverage totality flags must be booleans",
+        )
+    if type(assertion_state) is not str or not assertion_state:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage assertion_state must be a non-empty string",
+        )
+    if type(universe_identity) is not str:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage universe_identity must be a string",
+        )
+    if assertion_state == "asserted_complete" and not universe_identity.strip():
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage asserts complete without universe_identity",
+        )
+    if assertion_state == "not_asserted" and totality_claimed:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage claims totality while not_asserted",
         )
     partition_total = sum(counts[field] for field in ("owned", "benign", "residual", "violation"))
     if totality_claimed and partition_total != counts["total"]:

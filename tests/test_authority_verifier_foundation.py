@@ -255,8 +255,8 @@ def test_policy_assessment_and_phase_local_admission_are_separate() -> None:
         for residual in assessment.residuals
     )
     assert projection.replay_authorized is False
-    assert projection.execution_authorization.executable is False
-    assert projection.execution_authorization.effect_execution_authorization is False
+    assert projection.execution_authorization.assessment_satisfied is False
+    assert projection.execution_authorization.assessment_verdict.value == "unsatisfied"
 
     request = AuthorityAdmissionRequest(value, report, policy, assessment, projection)
     admitted = evaluate_authority_admission(request)

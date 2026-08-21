@@ -2392,6 +2392,8 @@ def _capture_population(population: AccountLocalSubjectPopulation) -> _Populatio
             residual=coverage.residual,
             violation=coverage.violation,
             totality_claimed=coverage.totality_claimed,
+            assertion_state=coverage.assertion_state,
+            universe_identity=coverage.universe_identity,
         )
     except (TypeError, ValueError) as exc:
         raise _CaptureRejected(
@@ -2444,6 +2446,8 @@ def _capture_transition_coverage(coverage: CoverageCertificate) -> CoverageCerti
             residual=counts[3],
             violation=counts[4],
             totality_claimed=coverage.totality_claimed,
+            assertion_state=coverage.assertion_state,
+            universe_identity=coverage.universe_identity,
         )
     except (AttributeError, TypeError, ValueError) as exc:
         raise _CaptureRejected(

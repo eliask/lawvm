@@ -102,7 +102,7 @@ def _replay_true_construction_sites(repo_root: Path) -> list[dict[str, object]]:
                     val = kw.value
                     if not isinstance(val, ast.Constant):
                         continue
-                    if kw.arg == "effect_execution_authorization" and val.value is True:
+                    if kw.arg == "assessment_satisfied" and val.value is True:
                         sites.append(
                             {
                                 "file": str(path.relative_to(repo_root)),

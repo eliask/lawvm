@@ -21,7 +21,7 @@ from typing import NamedTuple, Protocol, TypedDict
 from collections.abc import Sequence, Mapping
 
 from lawvm.contracts import (
-    ArtifactEnvelope,
+    TransportEnvelope,
     PROCESSING_STATUS_COMPLETE,
     ProcessingStatus,
     to_wire_jsonable,
@@ -632,9 +632,9 @@ class CorpusGraph:
         *,
         producer: str = "lawvm.core.graph",
         version: str = "1",
-    ) -> ArtifactEnvelope[CorpusGraphWire]:
-        """Wrap the graph wire projection in a versioned artifact envelope."""
-        return ArtifactEnvelope(
+    ) -> TransportEnvelope[CorpusGraphWire]:
+        """Wrap the graph wire projection in a non-reliance transport envelope."""
+        return TransportEnvelope(
             schema="lawvm.corpus_graph",
             producer=producer,
             version=version,

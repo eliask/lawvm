@@ -18,7 +18,7 @@ from lawvm.core.apply_seam import (
     apply_op,
     default_phase_local_admission,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
@@ -502,8 +502,7 @@ def _poland_authorization(op: LegalOperation) -> ExecutionAuthorization | None:
     if op.source is None or not op.raw_text or op.parse_witness is None:
         return None
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="typed_poland_ast_lowering_assessment",
         authorization_rule_id="POLAND.REPLAY.TYPED_AST_V1",
         owner_phase="poland.lower",

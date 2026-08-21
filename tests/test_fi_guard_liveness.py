@@ -2739,7 +2739,7 @@ def drill_overlay_unauthorized_promotion_apply_lane() -> None:
     plane would silently mutate legal state — the §2.10 deterministic-firewall
     breach surface (a §0 silent-state mutation by an unowned overlay lane).
     """
-    from lawvm.core.execution_authorization import ExecutionAuthorization
+    from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
     from lawvm.core.ir import IRNode, IRNodeKind, IRStatute
     from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
         OVERLAY_UNAUTHORIZED_PROMOTION_FINDING_CODE,
@@ -2787,8 +2787,7 @@ def drill_overlay_unauthorized_promotion_apply_lane() -> None:
         "ukpga/2020/1-d8-drill|d8-drill-overlay|test_overlay|section|d8-drill-target"
     )
     promotion = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="promoted",
         authorization_rule_id=promoted_subject,
         owner_phase="d8_fire_drill",
@@ -4516,12 +4515,11 @@ def drill_unknown_attestation_policy_at_op_apply_lane() -> None:
     the production gate; the apply-path authorizations cite no policy id (0-delta),
     so the forged cited id is what exercises the gate.
     """
-    from lawvm.core.execution_authorization import ExecutionAuthorization
+    from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
     from lawvm.finland.apply_op_closure_sweeps import gate_unknown_attestation_policy
 
     forged = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="apply_op_authorized",
         authorization_rule_id="op_ev06",
         owner_phase="apply",
@@ -4547,8 +4545,7 @@ def drill_unknown_attestation_policy_at_op_apply_lane() -> None:
     assert hits[0].detail["cited_policy_id"] == "totally_unknown_policy_id"
     # Negative (clean) case: a known cited policy id does not fire.
     clean = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="apply_op_authorized",
         authorization_rule_id="op_ev06_clean",
         owner_phase="apply",

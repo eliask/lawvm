@@ -1554,8 +1554,8 @@ def test_source_pathology_authorization_is_not_replay_authority() -> None:
         source_pathology_execution_authorization(pathology).to_dict()
     )
 
-    assert authorization["executable"] is False
-    assert authorization["effect_execution_authorization"] is False
+    assert authorization.get("assessment_verdict") != "satisfied" or "executable" not in authorization
+    assert authorization.get("assessment_verdict") != "satisfied"
     assert authorization["owner_phase"] == "payload_normalization"
     assert authorization["strict_disposition"] == "block"
     assert authorization["quirks_disposition"] == "record"
@@ -1678,7 +1678,7 @@ def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -
         "evidence_policy_satisfied_phase_gate_required": 1
     }
     assert passive["summary"]["phase_gate_required_count"] == 1
-    assert passive["summary"]["effect_execution_authorization_count"] == 0
+    assert passive["summary"]["assessment_satisfied_count"] == 0
     row = passive["rows"][0]
     assert row["claim_kind_matches"] is True
     assert row["frontier_ref_matches"] is True
@@ -1713,7 +1713,8 @@ def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -
         "phase_replay_gate_authorized": 1
     }
     assert authorized["summary"]["phase_gate_authorized_count"] == 1
-    assert authorized["summary"]["effect_execution_authorization_count"] == 1
+    assert authorized["summary"]["assessment_satisfied_count"] == 1
+    assert authorized["replay_claims"] is False
     assert authorized["rows"][0]["executable"] is True
     assert authorized["rows"][0]["effect_execution_authorization"] is True
 

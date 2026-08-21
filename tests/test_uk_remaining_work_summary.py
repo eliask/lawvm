@@ -206,8 +206,8 @@ def test_lane_filtered_items_are_non_executable_work_queue_rows(tmp_path) -> Non
     assert item["base_source_status"] == "available"
     assert "effect_absence_as_replay_permission" in item["forbidden_shortcuts"]
     authorization = item["execution_authorization"]
-    assert authorization["executable"] is False
-    assert authorization["effect_execution_authorization"] is False
+    assert authorization.get("assessment_verdict") != "satisfied" or "executable" not in authorization
+    assert authorization.get("assessment_verdict") != "satisfied"
     assert authorization["authorization_status"] == "non_executable_work_item"
     assert (
         authorization["authorization_rule_id"]

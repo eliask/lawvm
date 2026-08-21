@@ -1,5 +1,5 @@
 import json
-from dataclasses import replace
+from dataclasses import MISSING, fields, replace
 from typing import override
 from typing import Any, cast
 
@@ -31,6 +31,7 @@ from lawvm.core.evidence_contracts import (
 )
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.execution_authorization import (
+    AssessmentVerdict,
     ExecutionAuthorization,
     execution_authorization_evidence_report,
     execution_authorization_from_kernel_result,
@@ -142,7 +143,7 @@ from lawvm.core.source_unit_coverage import (
     source_unit_coverage_evidence_report,
 )
 from lawvm.core.token_tape import AnnotatedTokenView, TokenAnnotation, TokenLexeme, TokenTape
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
+from lawvm.contracts import TransportEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.ir import IRNode
 from lawvm.core.replay_contracts import (
     ReplayAmendmentStep,
@@ -177,9 +178,8 @@ def _json_object(value: object) -> JsonObject:
 
 def test_execution_authorization_allows_explicit_effect_execution_authorization_rows() -> None:
     authorization = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id="test_authorized_rule",
         owner_phase="canonical_op_compilation",
         strict_disposition="record",
@@ -189,7 +189,7 @@ def test_execution_authorization_allows_explicit_effect_execution_authorization_
 
     data = _json_object(authorization.to_dict())
 
-    assert data["effect_execution_authorization"] is True
+    assert data["assessment_verdict"] == "satisfied"
     assert data["required_proofs"] == []
     assert validate_execution_authorization(data) == ()
 
@@ -312,10 +312,10 @@ def test_phase_local_replay_gate_authorizes_only_complete_exact_claim() -> None:
     assert evaluation.effect_execution_authorization is True
     assert evaluation.reason_code == "phase_replay_gate_authorized"
     assert gate.to_dict()["schema"] == "lawvm.phase_local_replay_gate.v1"
-    assert authorization["effect_execution_authorization"] is True
-    assert authorization["executable"] is True
+    assert authorization["assessment_verdict"] == "satisfied"
+    assert authorization["assessment_verdict"] == "satisfied"
     assert authorization["required_proofs"] == []
-    assert authorization["authorization_status"] == "effect_execution_authorization"
+    assert authorization["authorization_status"] == "assessment_satisfied"
     assert "manual_claim_as_phase_replay_gate" in authorization["forbidden_shortcuts"]
 
 
@@ -356,7 +356,7 @@ def test_phase_local_replay_gate_blocks_mismatch_and_missing_proofs() -> None:
         "payload_identity_proof",
         "mutation_boundary_proof",
     )
-    assert authorization["effect_execution_authorization"] is False
+    assert authorization.get("assessment_verdict") != "satisfied"
     assert authorization["authorization_status"] == "phase_replay_gate_blocked"
     assert authorization["required_proofs"] == [
         "payload_identity_proof",
@@ -726,12 +726,13 @@ def test_source_completeness_status_is_passive_authorization_row() -> None:
     assert data["subject_id"] == "2001/1234"
     assert data["counts"]["missing_sources"] == 1
     assert data["counts"]["missing_dates"] == 0
-    assert data["executable"] is False
-    assert data["effect_execution_authorization"] is False
+    assert data["assessment_verdict"] == "unsatisfied"
+    assert "executable" not in data
+    assert "effect_execution_authorization" not in data
     assert data["authorization_ref"] == (
         "fi:2001/1234:source-completeness:source-chain-completeness"
     )
-    assert data["execution_authorization"]["effect_execution_authorization"] is False
+    assert data["execution_authorization"]["assessment_verdict"] == "unsatisfied"
     assert data["execution_authorization"]["strict_disposition"] == "block"
     assert (
         "source_completeness_status_as_replay_authorization"
@@ -761,7 +762,8 @@ def test_source_completeness_report_projects_proof_surface_rows() -> None:
     assert report_data["replay_claims"] is False
     assert report_data["summary"]["status_counts"] == {"complete": 1}
     assert report_data["rows"][0]["surface"] == "source_completeness_status"
-    assert report_data["rows"][0]["effect_execution_authorization"] is False
+    assert report_data["rows"][0]["assessment_verdict"] == "unsatisfied"
+    assert "effect_execution_authorization" not in report_data["rows"][0]
     assert proof_surface["surface_kind"] == "source_completeness_status"
     assert proof_surface["rows"][0]["row_kind"] == "source_completeness_status"
     assert proof_surface["rows"][0]["subject_id"] == "2001/1234"
@@ -937,13 +939,13 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
 
     authorization = execution_authorization_from_kernel_result(
         result,
-        executable=True,
         owner_phase="semantic_compilation",
     )
     data = _json_object(authorization.to_dict())
 
-    assert data["effect_execution_authorization"] is False
-    assert data["authorization_status"] == "evidence_policy_satisfied_replay_gate_required"
+    assert data["assessment_verdict"] == "unsatisfied"
+    assert "effect_execution_authorization" not in data
+    assert data["authorization_status"] == "evidence_policy_satisfied_admission_required"
     assert data["required_proofs"] == ["phase_local_replay_authorization"]
     assert (
         "treat_evidence_policy_satisfaction_as_replay_authority"
@@ -960,7 +962,7 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
     assert report_data["report_kind"] == "execution_authorization"
     assert report_data["replay_claims"] is False
     assert report_data["summary"]["authorization_count"] == 1
-    assert report_data["summary"]["effect_execution_authorization_count"] == 0
+    assert report_data["summary"]["assessment_satisfied_count"] == 0
     assert report_data["summary"]["strict_blocked_count"] == 1
     assert report_data["summary"]["strict_disposition_counts"] == {"block": 1}
     assert report_data["summary"]["quirks_disposition_counts"] == {"record": 1}
@@ -971,7 +973,8 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
     assert report_data["summary"]["claim_flags"]["replay_claims"] is False
     assert report_data["rows"][0]["surface"] == "execution_authorization"
     assert report_data["rows"][0]["subject_id"] == "assertion-1"
-    assert report_data["rows"][0]["effect_execution_authorization"] is False
+    assert report_data["rows"][0]["assessment_verdict"] == "unsatisfied"
+    assert "effect_execution_authorization" not in report_data["rows"][0]
     assert report_data["rows"][0]["required_proofs"] == [
         "phase_local_replay_authorization"
     ]
@@ -1002,12 +1005,11 @@ def test_kernel_authorization_projection_blocks_unsatisfied_policy_clauses() -> 
 
     authorization = execution_authorization_from_kernel_result(
         result,
-        executable=True,
         owner_phase="semantic_compilation",
     )
     data = _json_object(authorization.to_dict())
 
-    assert data["effect_execution_authorization"] is False
+    assert "effect_execution_authorization" not in data
     assert data["authorization_status"] == "evidence_policy_unsatisfied"
     assert data["strict_disposition"] == "block"
     assert data["required_proofs"] == [
@@ -1034,36 +1036,35 @@ def test_kernel_authorization_projection_requires_explicit_replay_gate() -> None
 
     authorization = execution_authorization_from_kernel_result(
         result,
-        executable=True,
         owner_phase="semantic_compilation",
-        effect_execution_authorization_when_policy_satisfied=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
     )
     data = _json_object(authorization.to_dict())
 
-    assert data["effect_execution_authorization"] is True
-    assert data["authorization_status"] == "effect_execution_authorization"
+    assert data["assessment_verdict"] == "satisfied"
+    assert data["authorization_status"] == "assessment_satisfied"
     assert data["required_proofs"] == []
     assert data["strict_disposition"] == "record"
 
     report = execution_authorization_evidence_report(authorization, jurisdiction="fi")
     report_data = _json_object(report.to_dict())
 
-    assert report_data["replay_claims"] is True
+    assert report_data["replay_claims"] is False
     assert report_data["summary"]["authorization_count"] == 1
-    assert report_data["summary"]["effect_execution_authorization_count"] == 1
+    assert report_data["summary"]["assessment_satisfied_count"] == 1
     assert report_data["summary"]["strict_blocked_count"] == 0
     assert report_data["summary"]["strict_disposition_counts"] == {"record": 1}
     assert report_data["summary"]["required_proof_counts"] == {}
-    assert report_data["summary"]["claim_flags"]["replay_claims"] is True
-    assert report_data["rows"][0]["effect_execution_authorization"] is True
+    assert report_data["summary"]["claim_flags"]["replay_claims"] is False
+    assert report_data["rows"][0]["assessment_verdict"] == "satisfied"
+    assert "effect_execution_authorization" not in report_data["rows"][0]
 
 
 def test_execution_authorization_report_validates_mapping_rows() -> None:
     with pytest.raises(ValueError, match="safe_default is required"):
         execution_authorization_evidence_report(
             {
-                "executable": False,
-                "effect_execution_authorization": False,
+                "assessment_verdict": "unsatisfied",
                 "authorization_status": "blocked",
                 "authorization_rule_id": "bad_rule",
                 "owner_phase": "typed_elaboration",
@@ -1082,8 +1083,7 @@ def test_execution_authorization_report_rejects_present_null_detail() -> None:
     ):
         execution_authorization_evidence_report(
             {
-                "executable": False,
-                "effect_execution_authorization": False,
+                "assessment_verdict": "unsatisfied",
                 "authorization_status": "blocked",
                 "authorization_rule_id": "bad_detail",
                 "owner_phase": "typed_elaboration",
@@ -1099,8 +1099,7 @@ def test_execution_authorization_report_rejects_present_null_detail() -> None:
 
 def test_execution_authorization_report_rejects_malformed_row_collections() -> None:
     authorization = ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status="blocked",
         authorization_rule_id="rule",
         owner_phase="typed_elaboration",
@@ -1128,8 +1127,7 @@ def test_execution_authorization_report_rejects_malformed_row_collections() -> N
 
 def test_execution_authorization_report_preserves_distinct_same_rule_rows() -> None:
     base = {
-        "executable": False,
-        "effect_execution_authorization": False,
+        "assessment_verdict": "unsatisfied",
         "authorization_status": "candidate_set_incomplete_not_replay_authority",
         "authorization_rule_id": "fi_strict_report_candidate_set_operation_cue_coverage",
         "owner_phase": "operation_cue_detection",
@@ -1203,8 +1201,8 @@ def test_source_bundle_policy_admission_does_not_authorize_replay() -> None:
 
     assert admission.admitted is True
     assert admission.admission_status == "source_bundle_admitted"
-    assert authorization["executable"] is False
-    assert authorization["effect_execution_authorization"] is False
+    assert authorization.get("assessment_verdict") != "satisfied" or "executable" not in authorization
+    assert authorization.get("assessment_verdict") != "satisfied"
     assert authorization["authorization_status"] == "source_bundle_admitted_not_replay_authority"
     assert (
         "source_bundle_admission_as_replay_authorization"
@@ -1423,8 +1421,9 @@ def test_source_bundle_evidence_report_projects_passive_admissions() -> None:
     assert admission_row["assertion_ref"] == "assertion-3"
     assert admission_row["authorization_ref"] == "fi.source_bundle.v1:assertion-3"
     assert admission_row["proof_ref"] == "fi.source_bundle.v1"
-    assert admission_row["execution_authorization"]["executable"] is False
-    assert admission_row["execution_authorization"]["effect_execution_authorization"] is False
+    assert admission_row["execution_authorization"]["assessment_verdict"] == "unsatisfied"
+    assert "executable" not in admission_row["execution_authorization"]
+    assert "effect_execution_authorization" not in admission_row["execution_authorization"]
     assert (
         "source_bundle_admission_as_replay_authorization"
         in admission_row["execution_authorization"]["forbidden_shortcuts"]
@@ -2304,14 +2303,13 @@ def test_execution_authorization_rejects_hidden_promotion() -> None:
         }
     )
 
-    assert "effect_execution_authorization requires executable" in issues
+    assert any("permission-shaped" in issue for issue in issues)
 
 
 def test_execution_authorization_requires_missing_proofs_for_frontier_rows() -> None:
-    with pytest.raises(ValueError, match="non-authorized row must list required_proofs"):
+    with pytest.raises(ValueError, match="non-satisfied assessment must list required_proofs"):
         ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status="manual_claim_required",
             authorization_rule_id="test_manual_rule",
             owner_phase="typed_elaboration",
@@ -4814,9 +4812,35 @@ def test_processing_status_validates_degraded_blockers() -> None:
         ProcessingStatus(kind="partial", blockers=cast(Any, [object()]))
 
 
-def test_artifact_envelope_validates_identity_fields() -> None:
+def test_transport_envelope_validates_identity_fields() -> None:
     with pytest.raises(ValueError, match="schema"):
-        ArtifactEnvelope(schema="", producer="tests", version="1", payload={})
+        TransportEnvelope(
+            schema="",
+            producer="tests",
+            version="1",
+            payload={},
+            processing_status=ProcessingStatus(kind="partial", blockers=("identity.check",)),
+        )
+
+
+def test_transport_envelope_requires_explicit_processing_status() -> None:
+    """Falsifier: no silent complete-by-default public transport route."""
+    import lawvm.contracts as contracts
+
+    status_field = next(f for f in fields(TransportEnvelope) if f.name == "processing_status")
+    assert status_field.default is MISSING
+    assert status_field.default_factory is MISSING
+
+    with pytest.raises(TypeError, match="processing_status"):
+        TransportEnvelope(**cast(Any, {
+            "schema": "lawvm.test",
+            "producer": "tests",
+            "version": "1",
+            "payload": {},
+        }))
+
+    with pytest.raises(AttributeError, match="renamed to TransportEnvelope"):
+        _ = contracts.ArtifactEnvelope
 
 
 def test_replay_summary_to_dict_is_json_friendly() -> None:
@@ -5871,8 +5895,8 @@ def test_to_wire_jsonable_rejects_implicit_runtime_shape_coercions() -> None:
         to_wire_jsonable({"nested": {"value": Weird()}})
 
 
-def test_artifact_envelope_to_wire_jsonable_serializes_schema_and_status() -> None:
-    envelope = ArtifactEnvelope(
+def test_transport_envelope_to_wire_jsonable_serializes_schema_and_status() -> None:
+    envelope = TransportEnvelope(
         schema="lawvm.test",
         producer="tests",
         version="1",

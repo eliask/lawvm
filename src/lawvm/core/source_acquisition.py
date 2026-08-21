@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
     FrozenDict,
@@ -203,8 +203,7 @@ class SourceBundleAdmission:
         """Project bundle admission as non-executable replay authorization metadata."""
 
         return ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status=(
                 "source_bundle_admitted_not_replay_authority"
                 if self.admitted

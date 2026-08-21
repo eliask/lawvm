@@ -1,12 +1,15 @@
 """Shared cross-cutting contracts that sit above the semantic kernel.
 
 These are not kernel semantics themselves. They describe how products report
-status, degradation, and artifact identity across core, analysis, and tooling.
+transport identity and processing degradation across core, analysis, and tooling.
 
 API tier
 --------
-Stable cross-cutting product/reporting contract. These wrappers exist above the
-semantic kernel and are intended for persisted/published artifact boundaries.
+Stable cross-cutting transport/reporting contract. These wrappers exist above the
+semantic kernel for persisted/published *byte transport* boundaries. They are
+not reliance or public-correctness envelopes: they bind no subject, input,
+policy, source account, checker identity, or assumption root. A reliance-grade
+compile dossier is a separate future owner; this type must not stand in for it.
 """
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -54,7 +57,14 @@ def register_wire_codec(value_type: type[object], codec: WireCodec) -> None:
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProcessingStatus:
-    """Machine-readable product status for complete/partial/blocked/failed flows."""
+    """Producer-declared processing completeness for a transport payload.
+
+    ``kind="complete"`` means only that the producer asserts no listed blockers
+    for this wrap — not that the payload is reliance-grade, subject-bound, or
+    checker-verified. Callers that need a public correctness claim must bind an
+    explicit subject/policy/checker elsewhere; this status alone never supplies
+    that bind.
+    """
 
     kind: StatusKind
     blockers: tuple[str, ...] = ()
@@ -86,34 +96,44 @@ class ProcessingStatus:
         }
 
 
-# Frozen singleton for "no degradation" defaults — safe to share as a field
-# ``default=`` because ``ProcessingStatus`` is frozen (no callback factory).
+# Frozen singleton for an *explicit* no-blocker processing claim. Safe to share
+# as a field ``default=`` only on non-reliance carriers that already own a
+# completeness invariant (e.g. CorpusGraph). Never use as an implied default on
+# a public transport wrap — ``TransportEnvelope`` requires an explicit status.
 PROCESSING_STATUS_COMPLETE = ProcessingStatus(kind="complete")
 
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class ArtifactEnvelope[T]:
-    """Versioned wrapper for persisted or published artifacts."""
+class TransportEnvelope[T]:
+    """Versioned transport wrapper for persisted or published bytes.
+
+    Non-reliance: this type is not a top-level public correctness or reliance
+    object. ``schema`` / ``producer`` / ``version`` are transport identity only;
+    they do not bind subject, input, policy, source account, assumptions,
+    dependencies, or checker identity. ``processing_status`` is required and
+    never defaults to complete — a silent complete-by-default public route is
+    forbidden. A reliance-grade compile dossier is owned elsewhere.
+    """
 
     schema: str
     producer: str
     version: str
     payload: T
-    processing_status: ProcessingStatus = PROCESSING_STATUS_COMPLETE
+    processing_status: ProcessingStatus
 
     def __post_init__(self) -> None:
         if type(self.schema) is not str or not self.schema.strip():
-            raise ValueError("ArtifactEnvelope.schema must be non-empty")
+            raise ValueError("TransportEnvelope.schema must be non-empty")
         if type(self.producer) is not str or not self.producer.strip():
-            raise ValueError("ArtifactEnvelope.producer must be non-empty")
+            raise ValueError("TransportEnvelope.producer must be non-empty")
         if type(self.version) is not str or not self.version.strip():
-            raise ValueError("ArtifactEnvelope.version must be non-empty")
+            raise ValueError("TransportEnvelope.version must be non-empty")
         if type(self.processing_status) is not ProcessingStatus:
-            raise ValueError("ArtifactEnvelope.processing_status must be a ProcessingStatus")
+            raise ValueError("TransportEnvelope.processing_status must be a ProcessingStatus")
 
     def to_jsonable_dict(self) -> dict[str, WireValue]:
-        """Return the wire shape for a persisted artifact envelope."""
+        """Return the wire shape for a transport envelope (not a reliance claim)."""
         return {
             "schema": self.schema,
             "producer": self.producer,
@@ -188,10 +208,10 @@ def _processing_status_codec(value: object) -> WireValue:
     return status.to_jsonable_dict()
 
 
-def _artifact_envelope_codec(value: object) -> WireValue:
+def _transport_envelope_codec(value: object) -> WireValue:
     envelope = value
-    if not isinstance(envelope, ArtifactEnvelope):
-        raise TypeError("artifact envelope codec received the wrong value type")
+    if not isinstance(envelope, TransportEnvelope):
+        raise TypeError("transport envelope codec received the wrong value type")
     return envelope.to_jsonable_dict()
 
 
@@ -203,5 +223,17 @@ def _frozen_dict_codec(value: object) -> WireValue:
 
 
 register_wire_codec(ProcessingStatus, _processing_status_codec)
-register_wire_codec(ArtifactEnvelope, _artifact_envelope_codec)
+register_wire_codec(TransportEnvelope, _transport_envelope_codec)
 register_wire_codec(FrozenDict, _frozen_dict_codec)
+
+
+def __getattr__(name: str) -> object:
+    """Reject the retired ArtifactEnvelope name; do not reintroduce a complete default."""
+    if name == "ArtifactEnvelope":
+        raise AttributeError(
+            "ArtifactEnvelope was renamed to TransportEnvelope. "
+            "TransportEnvelope is a non-reliance transport wrapper and requires an "
+            "explicit ProcessingStatus; it never defaults to complete and is not a "
+            "public correctness/reliance object."
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

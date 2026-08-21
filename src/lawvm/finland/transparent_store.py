@@ -75,7 +75,7 @@ from lawvm.core.source_read_result import (
     SourceReadUnavailable,
 )
 from lawvm.core.stage_result import (
-    EMPTY_COVERAGE,
+    NOT_ASSERTED_COVERAGE,
     AuthoritySurface,
     CoverageCertificate,
     EvidenceBundle,
@@ -1141,9 +1141,9 @@ class TransparentCorpusStore(CorpusStore):
         Mirrors :meth:`read_source_staged` for the language-aware surface: on a
         present read the account carries the content-addressed source witness and
         the conservative Farchive-cache bundle admission (footing, never replay
-        authority). ``coverage`` is the identity empty certificate and there are
-        no residuals on success — the same fail-loud contract as the legacy
-        staged read.
+        authority). ``coverage`` is :data:`NOT_ASSERTED_COVERAGE` (anonymous zeros
+        are not a clean totality claim) and there are no residuals on success —
+        the same fail-loud contract as the legacy staged read.
         """
         sid, lang = expression_ref_to_finlex_locator_key(ref)
         witnessed = self._read_with_witness(
@@ -1160,7 +1160,7 @@ class TransparentCorpusStore(CorpusStore):
         return StageResult(
             value=data,
             evidence=EvidenceBundle((witness,)),
-            coverage=EMPTY_COVERAGE,
+            coverage=NOT_ASSERTED_COVERAGE,
             authority=AuthoritySurface(source_admission=admission),
         )
 

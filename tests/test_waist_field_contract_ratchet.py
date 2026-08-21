@@ -33,7 +33,7 @@ Both are PART-with-named-gap, not clean-at-0:
   * CONTRACT-01 is MODULE-granular and STATIC: it sees which fields are ever
     passed to a StageResult construction in the waist's module, NOT whether the
     runtime values are non-trivial, and NOT constructions built in a cross-module
-    helper. A field passed ``coverage=EMPTY_COVERAGE`` counts as "passed" even
+    helper. A field passed ``coverage=NOT_ASSERTED_COVERAGE`` counts as "passed" even
     though it is the trivial default. The lock is "the stub set may only shrink",
     a monotone completeness ratchet — not a proof of runtime completeness.
   * CONTRACT-02 is a DOC-DERIVED conformance-gap ratchet: it freezes the

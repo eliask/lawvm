@@ -30,7 +30,7 @@ from lawvm.core.apply_seam import (
     REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE,
     apply_op,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
@@ -122,9 +122,9 @@ def test_mint_authorization_from_known_amending_public_law():
         _op(statute_id="117-2", tags=("us_amendatory", "target_resolution:prose"))
     )
     assert proof is not None
-    assert proof.effect_execution_authorization is True
-    assert proof.executable is True
-    assert proof.authorization_status == "effect_execution_authorization"
+    assert proof.assessment_satisfied is True
+    assert proof.assessment_verdict.value == "satisfied"
+    assert proof.authorization_status == "assessment_satisfied"
     assert proof.authorization_rule_id == "us_public_law:117-2"
     assert proof.owner_phase == "apply"
     # The detail is read-as-witness: it records the concrete instrument + the
@@ -146,9 +146,8 @@ def test_mint_returns_none_for_unknown_authority():
 
 def test_resolver_prefers_an_already_carried_proof():
     carried = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id="us_public_law:CARRIED-99",
         owner_phase="apply",
         strict_disposition="record",

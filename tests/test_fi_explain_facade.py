@@ -18,7 +18,7 @@ import pytest
 from lawvm.core.compile_facade import CompileFacade
 from lawvm.core.compile_result import CanonicalBundle
 from lawvm.core.observation_registry import get_finding_spec
-from lawvm.core.phase_result import Finding, PhaseBuilder, PhaseResult
+from lawvm.core.phase_result import Finding, PhaseBuilder
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.tools.explain import (
     _blame_title_snippet,
@@ -123,10 +123,7 @@ def _build_facade_from_replay(
                 ),
             )
         )
-    phase_result = PhaseResult(
-        output=None,
-        findings=builder.finish(None).findings(),
-    )
+    phase_result = builder.finish(CanonicalBundle())
     return CompileFacade.from_phase_result(cast(Any, phase_result), replay_mode=replay_mode)
 
 
@@ -329,7 +326,7 @@ class TestPrintFacadeSummary:
             stage="test",
             detail={},
         )
-        pr = builder.finish(None)
+        pr = builder.finish(CanonicalBundle())
         facade = CompileFacade.from_phase_result(pr, replay_mode="official_consolidation")
         out = _capture_facade_summary(facade)
         assert "Quirks" in out
@@ -344,7 +341,7 @@ class TestPrintFacadeSummary:
             stage="test",
             detail={},
         )
-        pr = builder.finish(None)
+        pr = builder.finish(CanonicalBundle())
         facade = CompileFacade.from_phase_result(pr, replay_mode="official_consolidation")
         out = _capture_facade_summary(facade)
         assert "SC issues" in out

@@ -287,7 +287,7 @@ def _string_tuple_from_value(value: Any) -> tuple[str, ...]:
 def _required_proof_counter(rows: tuple[Mapping[str, Any], ...]) -> Counter[str]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("effect_execution_authorization") is True:
+        if str(row.get("assessment_verdict") or "") == "satisfied" or row.get("effect_execution_authorization") is True:
             continue
         counts.update(_string_tuple_from_value(row.get("required_proofs")))
     return counts
@@ -5512,8 +5512,9 @@ def _validation_row(
         "proposed_outcome_kind": _optional_string(proposed_outcome, "outcome_kind"),
         "validation_issues": list(issues),
         "execution_authorization": authorization,
-        "executable": authorization["executable"],
-        "effect_execution_authorization": authorization["effect_execution_authorization"],
+        "assessment_verdict": authorization["assessment_verdict"],
+        "executable": False,
+        "effect_execution_authorization": False,
         "authorization_status": authorization["authorization_status"],
         "authorization_rule_id": authorization["authorization_rule_id"],
         "required_proofs": authorization["required_proofs"],

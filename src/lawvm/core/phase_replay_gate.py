@@ -10,7 +10,7 @@ that a legal-state mutation is safe to execute.
 from dataclasses import dataclass, field
 from collections.abc import Mapping
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -177,9 +177,12 @@ class PhaseLocalReplayGate:
         return PhaseReplayGateEvaluation(True, "phase_replay_gate_authorized")
 
     def to_execution_authorization(self) -> ExecutionAuthorization:
-        """Project the gate into the shared execution-authorization surface."""
+        """Project the gate into the shared non-granting assessment surface."""
 
-        effect_execution_authorization = self.effect_execution_authorization
+        gate_ready = self.effect_execution_authorization
+        verdict = (
+            AssessmentVerdict.SATISFIED if gate_ready else AssessmentVerdict.UNSATISFIED
+        )
         blocking_proofs = (
             self.missing_proofs
             or self.blocked_proofs
@@ -187,20 +190,19 @@ class PhaseLocalReplayGate:
             or self.required_proofs
         )
         return ExecutionAuthorization(
-            executable=self.executable,
-            effect_execution_authorization=effect_execution_authorization,
+            assessment_verdict=verdict,
             authorization_status=(
-                "effect_execution_authorization" if effect_execution_authorization else "phase_replay_gate_blocked"
+                "assessment_satisfied" if gate_ready else "phase_replay_gate_blocked"
             ),
             authorization_rule_id=self.authorization_rule_id,
             owner_phase=self.owner_phase,
             strict_disposition=self.strict_disposition,
             quirks_disposition=self.quirks_disposition,
             validator_status=self.validator_status,
-            required_proofs=() if effect_execution_authorization else blocking_proofs,
+            required_proofs=() if gate_ready else blocking_proofs,
             safe_default=(
                 "execute_only_after_phase_local_replay_gate"
-                if effect_execution_authorization
+                if gate_ready
                 else self.safe_default
             ),
             forbidden_shortcuts=self.forbidden_shortcuts,

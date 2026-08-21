@@ -7,7 +7,7 @@ from typing import Any, TypedDict, cast
 from collections.abc import Mapping
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.frontier_work_item import FrontierWorkItem, frontier_work_item_with_claim_template
 from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.source_pathology import SourcePathologyProjection, source_pathology_projection
@@ -197,8 +197,7 @@ def source_pathology_execution_authorization(
     row = pathology_row(pathology)
     rule = source_pathology_proof_rule(str(row.get("code") or ""))
     return ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status="source_pathology_not_replay_authority",
         authorization_rule_id=f"fi_source_pathology_{rule.code.lower()}",
         owner_phase=rule.owner_phase,
@@ -313,8 +312,7 @@ def failed_operation_execution_authorization(
     row = failed_operation_row(failed_op)
     reason_code = str(row.get("reason_code") or "unknown")
     return ExecutionAuthorization(
-        executable=False,
-        effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
         authorization_status="failed_operation_not_replay_authority",
         authorization_rule_id=f"fi_failed_operation_{kind_slug(reason_code)}",
         owner_phase="replay_apply",

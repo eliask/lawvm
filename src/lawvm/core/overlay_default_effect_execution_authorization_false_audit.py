@@ -33,7 +33,7 @@ WHAT THIS DOES **NOT** YET DO (honest scope):
 from collections.abc import Iterable, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.substrate.canonical_json import JsonValue
@@ -167,15 +167,15 @@ def _promotion_event_for_overlay_node(
     """Return the matching promotion event for ``node`` if any, else ``None``.
 
     Keys ``promotions`` by the deterministic overlay subject-id (above). A
-    promotion event authorises replay ONLY when its ``effect_execution_authorization`` is
-    True AND its ``executable`` is True (per the
-    :class:`ExecutionAuthorization` two-flag authority waist).
+    promotion event is a positive assessment prerequisite ONLY when its
+    ``assessment_verdict`` is ``SATISFIED``.  That verdict is not itself a
+    mutation permit.
     """
     subject_id = _overlay_subject_id(statute_id, node)
     promotion = promotions.get(subject_id)
     if promotion is None:
         return None
-    if not (promotion.executable and promotion.effect_execution_authorization):
+    if promotion.assessment_verdict is not AssessmentVerdict.SATISFIED:
         return None
     return promotion
 

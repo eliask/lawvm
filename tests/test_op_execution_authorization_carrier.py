@@ -29,6 +29,7 @@ from lawvm.core.apply_seam import (
     read_op_execution_authorization,
 )
 from lawvm.core.execution_authorization import (
+    AssessmentVerdict,
     EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID,
     ExecutionAuthorization,
     validate_execution_authorization,
@@ -44,9 +45,8 @@ def _addr(label: str) -> LegalAddress:
 def _proof(rule_id: str = "act/2025:s3") -> ExecutionAuthorization:
     """A minimal, VALID replay-authorized ExecutionAuthorization proof."""
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id=rule_id,
         owner_phase="apply",
         strict_disposition="record",
@@ -154,8 +154,7 @@ def test_detail_rejects_non_canonical_python_objects() -> None:
     opaque_detail: Any = {"opaque": object()}
     with pytest.raises(ValueError, match="canonical JSON evidence"):
         ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status="blocked",
             authorization_rule_id="rule:blocked",
             owner_phase="apply",
@@ -168,8 +167,7 @@ def test_detail_rejects_non_canonical_python_objects() -> None:
     non_string_key_detail: Any = {1: "non-string key"}
     with pytest.raises(TypeError, match=r"execution_authorization\.typed_detail_mapping"):
         ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status="blocked",
             authorization_rule_id="rule:blocked",
             owner_phase="apply",
@@ -202,8 +200,7 @@ def test_detail_validator_reports_non_canonical_mapping_without_constructing_car
 def test_execution_authorization_rejects_untyped_or_blank_string_sequences() -> None:
     with pytest.raises(TypeError, match=EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID):
         ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status="blocked",
             authorization_rule_id="rule:blocked",
             owner_phase="apply",
@@ -214,8 +211,7 @@ def test_execution_authorization_rejects_untyped_or_blank_string_sequences() -> 
 
     with pytest.raises(ValueError, match=EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID):
         ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status="blocked",
             authorization_rule_id="rule:blocked",
             owner_phase="apply",
@@ -310,9 +306,8 @@ def test_empty_rule_id_proof_does_not_quiet_the_gate() -> None:
     """
     with pytest.raises(ValueError):
         ExecutionAuthorization(
-            executable=True,
-            effect_execution_authorization=True,
-            authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+            authorization_status="assessment_satisfied",
             authorization_rule_id="",  # blank — rejected at construction
             owner_phase="apply",
             strict_disposition="record",

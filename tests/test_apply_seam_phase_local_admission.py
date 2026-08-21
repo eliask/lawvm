@@ -15,7 +15,7 @@ from lawvm.core.apply_seam import (
     default_phase_local_admission,
     no_phase_local_admission,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -53,9 +53,8 @@ def _materializer(before: IRNode, op: LegalOperation) -> MaterializeResult[IRNod
 
 def _positive_authorization(_op: LegalOperation) -> ExecutionAuthorization:
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id="source-witness/1",
         owner_phase="apply",
         strict_disposition="record",

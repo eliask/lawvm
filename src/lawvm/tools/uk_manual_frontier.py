@@ -389,8 +389,7 @@ def _validation_row_jsonable(
             ),
             "current_suggested_claim_template": current_template,
             "current_execution_authorization": current_authorization,
-            "current_executable": current_authorization["executable"],
-            "current_effect_execution_authorization": current_authorization["effect_execution_authorization"],
+            "current_assessment_verdict": current_authorization["assessment_verdict"],
             "current_authorization_status": current_authorization[
                 "authorization_status"
             ],
@@ -931,12 +930,12 @@ def _remaining_workqueue_rows(
         row["executable"] = bool(
             validation.get("current_executable")
             if "current_executable" in validation
-            else row["execution_authorization"].get("executable")
+            else (str(row["execution_authorization"].get("assessment_verdict") or "") == "satisfied")
         )
         row["effect_execution_authorization"] = bool(
             validation.get("current_effect_execution_authorization")
             if "current_effect_execution_authorization" in validation
-            else row["execution_authorization"].get("effect_execution_authorization")
+            else (str(row["execution_authorization"].get("assessment_verdict") or "") == "satisfied")
         )
         row["authorization_status"] = str(
             validation.get("current_authorization_status")

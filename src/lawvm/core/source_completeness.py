@@ -10,7 +10,7 @@ from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
     FrozenDict,
@@ -184,8 +184,7 @@ class SourceCompletenessStatus:
             "row_status": self.status,
         }
         return ExecutionAuthorization(
-            executable=False,
-            effect_execution_authorization=False,
+        assessment_verdict=AssessmentVerdict.UNSATISFIED,
             authorization_status=(
                 "source_chain_complete_not_replay_authority"
                 if self.status == "complete"
@@ -234,8 +233,7 @@ class SourceCompletenessStatus:
             "row_status": self.status,
             "owner_phase": self.owner_phase,
             "counts": counts_wire,
-            "executable": False,
-            "effect_execution_authorization": False,
+            "assessment_verdict": authorization_wire["assessment_verdict"],
             "authorization_status": authorization_wire["authorization_status"],
             "authorization_ref": authorization_ref,
             "execution_authorization": authorization_wire,

@@ -1,11 +1,17 @@
-"""Shared execution/replay authorization projection contract."""
+"""Shared execution/replay authorization assessment contract.
+
+``ExecutionAuthorization`` is a non-granting evidence-policy assessment carrier.
+It reports whether a declarative evidence policy was satisfied (or not).  It is
+not a portable permission token: phase-local admission and later commit owners
+remain the only mutation gates (AGENTS.md §2.10; pro_review 2026-08-21e §3).
+"""
 
 import hashlib
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING, TypedDict, final
-from collections.abc import Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
@@ -26,22 +32,41 @@ _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "authorization_report_as_operation_payload",
     "authorization_report_as_mutation_boundary_proof",
     "evidence_policy_result_as_replay_authority_without_phase_gate",
+    "assessment_verdict_as_bearer_capability",
 )
 EXECUTION_AUTHORIZATION_DETAIL_RULE_ID = "execution_authorization.typed_detail_mapping"
 EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID = "execution_authorization.string_sequence"
-EXECUTION_AUTHORIZATION_BOOLEAN_FLAG_RULE_ID = "execution_authorization.boolean_flag"
+EXECUTION_AUTHORIZATION_ASSESSMENT_VERDICT_RULE_ID = (
+    "execution_authorization.assessment_verdict"
+)
+_FORBIDDEN_PERMISSION_SHAPED_WIRE_KEYS: frozenset[str] = frozenset(
+    ("executable", "effect_execution_authorization")
+)
+
+
+class AssessmentVerdict(StrEnum):
+    """Declarative evidence-policy assessment outcome.
+
+    ``SATISFIED`` means the assessment is a positive *prerequisite* for
+    phase-local admission.  It is never itself a mutation permit, bearer
+    capability, or reusable authorization token across operations/states.
+    """
+
+    SATISFIED = "satisfied"
+    UNSATISFIED = "unsatisfied"
+    UNCHECKABLE = "uncheckable"
+    OUT_OF_SCOPE = "out_of_scope"
 
 
 class ExecutionAuthorizationWire(TypedDict):
     """Exact wire shape emitted by :class:`ExecutionAuthorization`.
 
     The carrier remains a report/evidence projection, not a permission token.
-    Naming the row lets readers narrow the stable scalar/sequence fields while
-    retaining the intentionally open, canonical-JSON ``detail`` witness.
+    Permission-shaped booleans (``executable``, ``effect_execution_authorization``)
+    are intentionally absent from this portable shape.
     """
 
-    executable: bool
-    effect_execution_authorization: bool
+    assessment_verdict: str
     authorization_status: str
     authorization_rule_id: str
     owner_phase: str
@@ -56,14 +81,16 @@ class ExecutionAuthorizationWire(TypedDict):
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class ExecutionAuthorization:
-    """Answer whether a diagnostic/frontier row may mutate legal state.
+    """Non-granting evidence-policy assessment for one subject.
 
     This is a reporting/evidence contract.  It does not grant authority by
-    itself; phase-local compilers and validators still own the semantics.
+    itself; phase-local compilers and validators still own mutation admission.
+    Positivity for admission is expressed only as
+    :attr:`assessment_verdict` ``SATISFIED`` — never as portable permission
+    booleans.
     """
 
-    executable: bool
-    effect_execution_authorization: bool
+    assessment_verdict: AssessmentVerdict
     authorization_status: str
     authorization_rule_id: str
     owner_phase: str
@@ -75,14 +102,19 @@ class ExecutionAuthorization:
     forbidden_shortcuts: tuple[str, ...] = ()
     # Read-as-witness-only. ``detail`` carries free-form evidence (e.g. the
     # projected EvidenceKernel result) for human/report consumption. It drives
-    # NO control flow: the executable/effect_execution_authorization two-flag promotion plus
-    # ``forbidden_shortcuts`` are the canonical authority waist, and nothing in
-    # this module branches on ``detail`` contents.  The witness is nevertheless
-    # closed to canonical JSON so arbitrary Python objects cannot cross the
-    # semantic boundary disguised as evidence.
+    # NO control flow: ``assessment_verdict`` plus ``forbidden_shortcuts`` are
+    # the assessment waist, and nothing in this module branches on ``detail``
+    # contents.  The witness is nevertheless closed to canonical JSON so
+    # arbitrary Python objects cannot cross the semantic boundary disguised as
+    # evidence.
     detail: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "assessment_verdict",
+            _require_assessment_verdict(self.assessment_verdict),
+        )
         object.__setattr__(
             self,
             "authorization_status",
@@ -141,10 +173,14 @@ class ExecutionAuthorization:
         if issues:
             raise ValueError("; ".join(issues))
 
+    @property
+    def assessment_satisfied(self) -> bool:
+        """True when the assessment verdict is ``SATISFIED`` (prerequisite only)."""
+        return self.assessment_verdict is AssessmentVerdict.SATISFIED
+
     def to_dict(self) -> ExecutionAuthorizationWire:
         return {
-            "executable": self.executable,
-            "effect_execution_authorization": self.effect_execution_authorization,
+            "assessment_verdict": str(self.assessment_verdict),
             "authorization_status": self.authorization_status,
             "authorization_rule_id": self.authorization_rule_id,
             "owner_phase": self.owner_phase,
@@ -159,8 +195,15 @@ class ExecutionAuthorization:
 
 
 def validate_execution_authorization(row: Mapping[str, JsonValue]) -> tuple[str, ...]:
-    """Validate the shared execution authorization projection."""
+    """Validate the shared execution authorization assessment projection."""
     issues: list[str] = []
+    for forbidden in sorted(_FORBIDDEN_PERMISSION_SHAPED_WIRE_KEYS):
+        if forbidden in row:
+            issues.append(
+                f"portable assessment must not carry permission-shaped field "
+                f"{forbidden!r}; "
+                f"rule_id={EXECUTION_AUTHORIZATION_ASSESSMENT_VERDICT_RULE_ID}"
+            )
     for key in (
         "authorization_status",
         "authorization_rule_id",
@@ -171,14 +214,12 @@ def validate_execution_authorization(row: Mapping[str, JsonValue]) -> tuple[str,
         value = row.get(key)
         if not isinstance(value, str) or not value:
             issues.append(f"{key} is required")
-    executable = row.get("executable")
-    effect_execution_authorization = row.get("effect_execution_authorization")
-    if not isinstance(executable, bool):
-        issues.append("executable must be a boolean")
-    if not isinstance(effect_execution_authorization, bool):
-        issues.append("effect_execution_authorization must be a boolean")
-    if effect_execution_authorization is True and executable is not True:
-        issues.append("effect_execution_authorization requires executable")
+    verdict_raw = row.get("assessment_verdict")
+    try:
+        verdict = _parse_assessment_verdict(verdict_raw)
+    except (TypeError, ValueError) as exc:
+        issues.append(str(exc))
+        verdict = None
     required_proofs = row.get("required_proofs")
     if required_proofs is None:
         required_proofs = ()
@@ -189,11 +230,12 @@ def validate_execution_authorization(row: Mapping[str, JsonValue]) -> tuple[str,
         )
     )
     if (
-        isinstance(required_proofs, (list, tuple))
-        and effect_execution_authorization is False
+        verdict is not None
+        and verdict is not AssessmentVerdict.SATISFIED
+        and isinstance(required_proofs, (list, tuple))
         and not required_proofs
     ):
-        issues.append("non-authorized row must list required_proofs")
+        issues.append("non-satisfied assessment must list required_proofs")
     forbidden_shortcuts = row.get("forbidden_shortcuts")
     if forbidden_shortcuts is None:
         forbidden_shortcuts = ()
@@ -252,13 +294,26 @@ def _optional_string(field_name: str, value: JsonValue | None) -> str:
     return value
 
 
-def _require_boolean_flag(field_name: str, value: JsonValue | None) -> bool:
-    if not isinstance(value, bool):
+def _require_assessment_verdict(value: AssessmentVerdict | str) -> AssessmentVerdict:
+    return _parse_assessment_verdict(value)
+
+
+def _parse_assessment_verdict(value: JsonValue | None) -> AssessmentVerdict:
+    if isinstance(value, AssessmentVerdict):
+        return value
+    if not isinstance(value, str) or not value.strip():
         raise TypeError(
-            f"ExecutionAuthorization.{field_name} must be a boolean; "
-            f"rule_id={EXECUTION_AUTHORIZATION_BOOLEAN_FLAG_RULE_ID}"
+            "ExecutionAuthorization.assessment_verdict must be an AssessmentVerdict; "
+            f"rule_id={EXECUTION_AUTHORIZATION_ASSESSMENT_VERDICT_RULE_ID}"
         )
-    return value
+    try:
+        return AssessmentVerdict(value.strip())
+    except ValueError as exc:
+        raise ValueError(
+            "ExecutionAuthorization.assessment_verdict must be one of "
+            f"{tuple(v.value for v in AssessmentVerdict)}; "
+            f"rule_id={EXECUTION_AUTHORIZATION_ASSESSMENT_VERDICT_RULE_ID}"
+        ) from exc
 
 
 def _string_tuple(field_name: str, value: JsonValue | None) -> tuple[str, ...]:
@@ -319,58 +374,55 @@ def _string_sequence_issues(
 def execution_authorization_from_kernel_result(
     result: "AuthorizationResult",
     *,
-    executable: bool,
     owner_phase: str,
+    assessment_verdict: AssessmentVerdict | None = None,
     authorization_rule_id: str = "",
     strict_disposition: str = "",
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
     validator_status: str = "",
-    effect_execution_authorization_when_policy_satisfied: bool = False,
     required_proofs: tuple[str, ...] = (),
     safe_default: str = "",
     forbidden_shortcuts: tuple[str, ...] = (),
     detail: Mapping[str, JsonValue] | None = None,
 ) -> ExecutionAuthorization:
-    """Project EvidenceKernel output into the shared replay-authorization shape.
+    """Project EvidenceKernel output into the shared assessment shape.
 
     ``AuthorizationResult.authorized`` means a declarative evidence policy was
     satisfied.  It is intentionally not replay authority by itself.  Callers
-    that want a satisfied policy to authorize replay must also set
-    ``executable=True`` and ``effect_execution_authorization_when_policy_satisfied=True``.
+    that want a *positive assessment prerequisite* must pass
+    ``assessment_verdict=AssessmentVerdict.SATISFIED`` explicitly; the default
+    remains ``UNSATISFIED`` so a satisfied policy cannot be read as a bearer
+    capability.
     """
-    executable = _require_boolean_flag("executable", executable)
-    effect_execution_authorization_when_policy_satisfied = _require_boolean_flag(
-        "effect_execution_authorization_when_policy_satisfied",
-        effect_execution_authorization_when_policy_satisfied,
-    )
-    effect_execution_authorization = (
-        result.authorized
-        and executable
-        and effect_execution_authorization_when_policy_satisfied
-    )
+    if assessment_verdict is None:
+        # Safe default: policy satisfaction alone never becomes a positive
+        # portable assessment.  Callers opt into SATISFIED at a deliberate site.
+        verdict = AssessmentVerdict.UNSATISFIED
+    else:
+        verdict = _require_assessment_verdict(assessment_verdict)
     status = _kernel_authorization_status(
         result_authorized=result.authorized,
-        executable=executable,
-        effect_execution_authorization=effect_execution_authorization,
+        assessment_verdict=verdict,
     )
     blocked_proofs = required_proofs or _kernel_required_proofs(result)
     default_safe = safe_default or _kernel_safe_default(
         result_authorized=result.authorized,
-        effect_execution_authorization=effect_execution_authorization,
+        assessment_verdict=verdict,
     )
     shortcuts = forbidden_shortcuts or (
         "treat_evidence_policy_satisfaction_as_replay_authority",
+        "assessment_verdict_as_bearer_capability",
     )
     return ExecutionAuthorization(
-        executable=executable,
-        effect_execution_authorization=effect_execution_authorization,
+        assessment_verdict=verdict,
         authorization_status=status,
         authorization_rule_id=authorization_rule_id or result.policy_id,
         owner_phase=owner_phase,
-        strict_disposition=strict_disposition or ("record" if effect_execution_authorization else "block"),
+        strict_disposition=strict_disposition
+        or ("record" if verdict is AssessmentVerdict.SATISFIED else "block"),
         quirks_disposition=quirks_disposition,
         validator_status=validator_status,
-        required_proofs=() if effect_execution_authorization else blocked_proofs,
+        required_proofs=() if verdict is AssessmentVerdict.SATISFIED else blocked_proofs,
         safe_default=default_safe,
         forbidden_shortcuts=shortcuts,
         detail={
@@ -390,7 +442,7 @@ def execution_authorization_from_kernel_result(
                 "evidence_bundle_hash": result.evidence_bundle_hash,
             },
         },
-        )
+    )
 
 
 def execution_authorization_evidence_report(
@@ -405,11 +457,10 @@ def execution_authorization_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project execution authorization rows into a shared report envelope.
 
-    This adapter is a read-model bridge for already-computed authorization
+    This adapter is a read-model bridge for already-computed assessment
     objects. It does not evaluate evidence policy and does not synthesize replay
-    permission. If any row is explicitly replay-authorized, the report's
-    ``replay_claims`` flag becomes true so downstream readers do not miss that
-    the envelope contains authority-bearing rows.
+    permission.  ``claim_flags.replay_claims`` stays false: a satisfied
+    assessment is never advertised as a replay claim on this report surface.
     """
 
     rows = tuple(
@@ -420,9 +471,13 @@ def execution_authorization_evidence_report(
         _authorization_report_row(row, index=index)
         for index, row in enumerate(rows, start=1)
     )
-    effect_execution_authorization_count = sum(1 for row in rows if bool(row.get("effect_execution_authorization")))
-    executable_count = sum(1 for row in rows if bool(row.get("executable")))
+    satisfied_count = sum(
+        1
+        for row in rows
+        if str(row.get("assessment_verdict") or "") == AssessmentVerdict.SATISFIED.value
+    )
     status_counts = _counts(str(row.get("authorization_status") or "") for row in rows)
+    verdict_counts = _counts(str(row.get("assessment_verdict") or "") for row in rows)
     owner_phase_counts = _counts(str(row.get("owner_phase") or "") for row in rows)
     strict_disposition_counts = _counts(
         str(row.get("strict_disposition") or "") for row in rows
@@ -441,10 +496,10 @@ def execution_authorization_evidence_report(
     )
     summary = {
         "authorization_count": len(rows),
-        "executable_count": executable_count,
-        "effect_execution_authorization_count": effect_execution_authorization_count,
-        "non_authorized_count": len(rows) - effect_execution_authorization_count,
+        "assessment_satisfied_count": satisfied_count,
+        "assessment_nonsatisfied_count": len(rows) - satisfied_count,
         "strict_blocked_count": strict_disposition_counts.get("block") or 0,
+        "assessment_verdict_counts": verdict_counts,
         "authorization_status_counts": status_counts,
         "owner_phase_counts": owner_phase_counts,
         "strict_disposition_counts": strict_disposition_counts,
@@ -452,7 +507,8 @@ def execution_authorization_evidence_report(
         "validator_status_counts": validator_status_counts,
         "required_proof_counts": required_proof_counts,
         "claim_flags": {
-            "replay_claims": effect_execution_authorization_count > 0,
+            # Satisfied assessments are prerequisites, not replay claims.
+            "replay_claims": False,
             "canonical_effect_claims": False,
             "candidate_effect_claims": False,
             "dry_run_claims": False,
@@ -463,8 +519,8 @@ def execution_authorization_evidence_report(
         jurisdiction=jurisdiction,
         report_kind=report_kind,
         schema="lawvm.execution_authorization_report.v1",
-        truth_claim="execution authorization projections",
-        replay_claims=effect_execution_authorization_count > 0,
+        truth_claim="execution authorization assessments",
+        replay_claims=False,
         canonical_effect_claims=False,
         candidate_effect_claims=False,
         dry_run_claims=False,
@@ -485,16 +541,17 @@ def execution_authorization_evidence_report(
 def _kernel_authorization_status(
     *,
     result_authorized: bool,
-    executable: bool,
-    effect_execution_authorization: bool,
+    assessment_verdict: AssessmentVerdict,
 ) -> str:
-    if effect_execution_authorization:
-        return "effect_execution_authorization"
+    if assessment_verdict is AssessmentVerdict.SATISFIED:
+        return "assessment_satisfied"
+    if assessment_verdict is AssessmentVerdict.UNCHECKABLE:
+        return "assessment_uncheckable"
+    if assessment_verdict is AssessmentVerdict.OUT_OF_SCOPE:
+        return "assessment_out_of_scope"
     if not result_authorized:
         return "evidence_policy_unsatisfied"
-    if not executable:
-        return "evidence_policy_satisfied_non_executable"
-    return "evidence_policy_satisfied_replay_gate_required"
+    return "evidence_policy_satisfied_admission_required"
 
 
 def _kernel_required_proofs(result: "AuthorizationResult") -> tuple[str, ...]:  # pep649-forward-ref: runtime-name / icontract
@@ -514,9 +571,9 @@ def _kernel_required_proofs(result: "AuthorizationResult") -> tuple[str, ...]:  
 def _kernel_safe_default(
     *,
     result_authorized: bool,
-    effect_execution_authorization: bool,
+    assessment_verdict: AssessmentVerdict,
 ) -> str:
-    if effect_execution_authorization:
+    if assessment_verdict is AssessmentVerdict.SATISFIED:
         return "execute_only_after_evidence_policy_and_phase_local_gate"
     if result_authorized:
         return "record_evidence_policy_result_without_promoting_to_replay"
@@ -582,8 +639,7 @@ def _authorization_report_row(row: Mapping[str, JsonValue], *, index: int) -> Ma
         "authorization_ref": str(row.get("authorization_rule_id") or ""),
         "authorization_rule_id": str(row.get("authorization_rule_id") or ""),
         "owner_phase": str(row.get("owner_phase") or ""),
-            "executable": bool(row.get("executable")),
-            "effect_execution_authorization": bool(row.get("effect_execution_authorization")),
+        "assessment_verdict": str(row.get("assessment_verdict") or ""),
         "strict_disposition": str(row.get("strict_disposition") or ""),
         "quirks_disposition": str(row.get("quirks_disposition") or ""),
         "validator_status": str(row.get("validator_status") or ""),
@@ -669,6 +725,22 @@ def _plain_jsonable(value: JsonValue) -> JsonValue:
     if isinstance(value, set | frozenset):
         return sorted((_plain_jsonable(inner) for inner in value), key=repr)
     return value
+
+
+
+
+def assessment_wire_is_satisfied(
+    row: ExecutionAuthorization | Mapping[str, JsonValue],
+) -> bool:
+    """Return whether a portable assessment row carries verdict ``SATISFIED``.
+
+    Accepts the typed carrier or its wire mapping.  Permission-shaped booleans
+    are intentionally not consulted — they are absent from the portable shape.
+    """
+    if isinstance(row, ExecutionAuthorization):
+        return row.assessment_verdict is AssessmentVerdict.SATISFIED
+    verdict = row.get("assessment_verdict")
+    return str(verdict or "") == AssessmentVerdict.SATISFIED.value
 
 
 # --------------------------------------------------------------------------- #
@@ -886,10 +958,20 @@ def observation_promoted_findings(
 
 
 __all__ = [
+    "AssessmentVerdict",
     "EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID",
     "EVID_OBSERVATION_PROMOTED_TO_AUTHORITY_FINDING_CODE",
+    "EXECUTION_AUTHORIZATION_ASSESSMENT_VERDICT_RULE_ID",
+    "EXECUTION_AUTHORIZATION_DETAIL_RULE_ID",
+    "EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID",
+    "ExecutionAuthorization",
+    "ExecutionAuthorizationWire",
     "ObservationPromotedFindingDetail",
     "ObservationPromotedToAuthority",
     "authority_source_set_observation_audit",
+    "execution_authorization_evidence_report",
+    "execution_authorization_from_kernel_result",
     "observation_promoted_findings",
+    "validate_execution_authorization",
+    "assessment_wire_is_satisfied",
 ]

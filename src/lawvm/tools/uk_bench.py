@@ -4296,10 +4296,9 @@ def _apply_replay_preimage_frontier_to_effect_diagnostics(
             validator_status=str(row.get("validator_status") or ""),
         ).to_dict()
         row["execution_authorization"] = authorization
-        row["executable"] = authorization["executable"]
-        row["effect_execution_authorization"] = authorization[
-            "effect_execution_authorization"
-        ]
+        row["assessment_verdict"] = authorization["assessment_verdict"]
+        row["executable"] = False
+        row["effect_execution_authorization"] = False
         row["authorization_status"] = authorization["authorization_status"]
         row["authorization_rule_id"] = authorization["authorization_rule_id"]
         row["required_proofs"] = authorization["required_proofs"]
@@ -4319,10 +4318,9 @@ def _apply_replay_preimage_frontier_to_effect_diagnostics(
         # authority after the owning diagnostic has been downgraded.
         frontier_work_item = row.get("frontier_work_item")
         if isinstance(frontier_work_item, dict):
-            frontier_work_item["executable"] = authorization["executable"]
-            frontier_work_item["effect_execution_authorization"] = authorization[
-                "effect_execution_authorization"
-            ]
+            frontier_work_item["assessment_verdict"] = authorization["assessment_verdict"]
+            frontier_work_item["executable"] = False
+            frontier_work_item["effect_execution_authorization"] = False
             frontier_work_item["authorization_status"] = authorization[
                 "authorization_status"
             ]

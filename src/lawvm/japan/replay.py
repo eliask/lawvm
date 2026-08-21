@@ -14,7 +14,7 @@ from lawvm.core.apply_seam import (
     read_op_execution_authorization,
     IR_STATUTE_PATH_METRIC,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.insert_order import InsertOrder
 from lawvm.core.operation_group import (
@@ -923,8 +923,7 @@ def _positive_assessment(
     if admission is None:
         raise ValueError("a positive replay assessment requires a typed admission")
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="japan_source_chain_validated",
         authorization_rule_id=admission.rule_id,
         owner_phase="Lower",

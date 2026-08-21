@@ -50,7 +50,7 @@ from lawvm.core.apply_seam import (
     apply_op,
     default_phase_local_admission,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePaths,
@@ -3486,9 +3486,8 @@ def _mint_no_execution_authorization(
     if scope_confidence is not None:
         rung = getattr(scope_confidence, "rung_id", "") or ""
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id=f"no_affecting_act:{statute_id}",
         owner_phase="apply",
         strict_disposition="record",

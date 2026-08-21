@@ -13,7 +13,7 @@ from lawvm.core.apply_seam import (
     RecoveryDecision,
     apply_op,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -62,9 +62,8 @@ def _replace_target(
 
 def _positive_assessment(op: LegalOperation) -> ExecutionAuthorization:
     return ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="effect_execution_authorization",
+        assessment_verdict=AssessmentVerdict.SATISFIED,
+        authorization_status="assessment_satisfied",
         authorization_rule_id=op.op_id or "account/test",
         owner_phase="apply",
         strict_disposition="record",

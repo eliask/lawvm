@@ -23,7 +23,7 @@ from lawvm.core.canonical_intent import (
 )
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.compile_result import AdmissibleBindingCoverage
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.promotion_chain_carriers import (
     CandidateClaim,
@@ -1452,8 +1452,7 @@ def test_boundary_projection_totalizes_noncanonical_authorization_detail() -> No
     operation = rop.op.lo
     assert type(operation) is LegalOperation
     authorization = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
+        assessment_verdict=AssessmentVerdict.SATISFIED,
         authorization_status="authorized",
         authorization_rule_id="test.authorization.v1",
         owner_phase="test",

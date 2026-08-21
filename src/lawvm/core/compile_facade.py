@@ -41,7 +41,7 @@ from datetime import datetime
 from typing import Literal
 from collections.abc import Callable, Mapping
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable, WireValue
+from lawvm.contracts import TransportEnvelope, ProcessingStatus, to_wire_jsonable, WireValue
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
 from lawvm.core.compile_metadata import CompileMetadata, build_compile_metadata
 from lawvm.core.compile_result import (
@@ -66,6 +66,12 @@ from lawvm.core.timeline_results import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 
+CompileValueAvailability = Literal["available", "unavailable"]
+
+COMPILE_VALUE_UNAVAILABLE_KIND = "COMPILE.VALUE_UNAVAILABLE"
+COMPILE_VALUE_UNAVAILABLE_BLOCKER = "COMPILE.VALUE_UNAVAILABLE"
+
+
 def _finding_sort_key(finding: Finding) -> tuple[str | bool | tuple[tuple[str, str], ...], ...]:
     """Canonical ordering key for persisted/projected findings."""
     return (
@@ -84,6 +90,23 @@ def _distinct(values: tuple[str, ...]) -> tuple[str, ...]:
 
 def _effect_detail_wire(detail: Mapping[str, JsonValue]) -> WireValue:
     return to_wire_jsonable(dict(detail))
+
+
+def _absent_output_unavailable_finding() -> Finding:
+    return Finding(
+        kind=COMPILE_VALUE_UNAVAILABLE_KIND,
+        role="obligation",
+        stage="compile_facade",
+        detail={
+            "reason_code": "compiler_output_absent",
+            "message": (
+                "PhaseResult.output is None; absent compiler output is "
+                "VALUE_UNAVAILABLE / BLOCKED, never an empty successful "
+                "CanonicalBundle"
+            ),
+        },
+        blocking=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -135,12 +158,18 @@ class CompileFacade:
     verdict: CompileVerdict | None = None
     strict_profile_name: str | None = None
     compile_metadata: CompileMetadata | None = None
+    # Absent PhaseResult.output is unavailable — never a silent empty success.
+    value_availability: CompileValueAvailability = "available"
 
     def __post_init__(self) -> None:
         if not self.replay_mode:
             raise ValueError(
                 "CompileFacade.replay_mode must be a non-empty string. "
                 "Frontends own mode semantics; validate the value before construction."
+            )
+        if self.value_availability not in {"available", "unavailable"}:
+            raise ValueError(
+                "CompileFacade.value_availability must be 'available' or 'unavailable'"
             )
         if self.verdict is not None and self.strict_profile_name:
             if self.verdict.profile != self.strict_profile_name:
@@ -164,6 +193,15 @@ class CompileFacade:
         }
         if len(finding_keys) != len(self.finding_ledger):
             raise ValueError("CompileFacade.finding_ledger must not contain duplicate findings")
+        if self.value_availability == "unavailable":
+            if not any(
+                finding.kind == COMPILE_VALUE_UNAVAILABLE_KIND and finding.blocking
+                for finding in self.finding_ledger
+            ):
+                raise ValueError(
+                    "CompileFacade(value_availability='unavailable') requires a blocking "
+                    f"{COMPILE_VALUE_UNAVAILABLE_KIND!r} finding"
+                )
 
     # ------------------------------------------------------------------
     # Epistemic convenience views
@@ -175,9 +213,40 @@ class CompileFacade:
 
         A blocking obligation means downstream output should be treated as
         invalid under a strict profile until the obligation is resolved or
-        explicitly allowed by a permissive profile.
+        explicitly allowed by a permissive profile. Absent compiler output
+        (``value_availability='unavailable'``) is always blocking.
         """
+        if self.value_availability == "unavailable":
+            return True
         return any(finding.blocking for finding in self.finding_ledger)
+
+    def processing_status(self) -> ProcessingStatus:
+        """Derive wire processing status from blockers only.
+
+        ``complete`` requires an available value and zero blockers. Absent
+        compiler output is ``blocked`` with ``COMPILE.VALUE_UNAVAILABLE``.
+        Other blocking findings yield ``partial``.
+        """
+        blockers = list(
+            strict_fail_reasons_from_findings_and_verdict(
+                self.finding_ledger,
+                verdict=self.verdict,
+            )
+        )
+        if self.value_availability == "unavailable":
+            if COMPILE_VALUE_UNAVAILABLE_BLOCKER not in blockers:
+                blockers.insert(0, COMPILE_VALUE_UNAVAILABLE_BLOCKER)
+            return ProcessingStatus(kind="blocked", blockers=tuple(blockers))
+        if blockers:
+            return ProcessingStatus(kind="partial", blockers=tuple(blockers))
+        if self.has_blocking:
+            if self.verdict is not None and self.verdict.verdict_status != "strict_clean":
+                return ProcessingStatus(
+                    kind="partial",
+                    blockers=(self.verdict.verdict_status,),
+                )
+            return ProcessingStatus(kind="partial", blockers=("blocking_finding",))
+        return ProcessingStatus(kind="complete")
 
     @property
     def migration_event_kinds(self) -> tuple[str, ...]:
@@ -363,8 +432,8 @@ class CompileFacade:
         *,
         producer: str = "lawvm.core.compile_facade",
         version: str = "1",
-    ) -> ArtifactEnvelope[dict[str, JsonValue]]:
-        """Wrap the facade wire projection in a versioned artifact envelope."""
+    ) -> TransportEnvelope[dict[str, JsonValue]]:
+        """Wrap the facade wire projection in a non-reliance transport envelope."""
         verdict_payload: dict[str, JsonValue] | None = None
         if self.verdict is not None:
             verdict_payload = {
@@ -385,31 +454,21 @@ class CompileFacade:
             }
             for finding in sorted(self.finding_ledger, key=_finding_sort_key)
         )
-        status = ProcessingStatus(kind="complete")
-        if self.has_blocking:
-            blockers = strict_fail_reasons_from_findings_and_verdict(
-                self.finding_ledger,
-                verdict=self.verdict,
-            )
-            if not blockers and self.verdict is not None and self.verdict.verdict_status != "strict_clean":
-                blockers = (self.verdict.verdict_status,)
-            status = ProcessingStatus(
-                kind="partial",
-                blockers=blockers,
-            )
+        status = self.processing_status()
         effect_graph_payload = effect_graph_wire(
             source_effects=self.bundle.source_effects,
             effect_relations=self.bundle.effect_relations,
             effect_lifecycle_events=self.bundle.effect_lifecycle_events,
             detail_converter=_effect_detail_wire,
         )
-        return ArtifactEnvelope(
+        return TransportEnvelope(
             schema="lawvm.compile_facade",
             producer=producer,
             version=version,
             payload={
                 "replay_mode": self.replay_mode,
                 "strict_profile_name": self.strict_profile_name,
+                "value_availability": self.value_availability,
                 "bundle": {
                     "source_statute": self.bundle.source_statute,
                     "target_statute": self.bundle.target_statute,
@@ -468,8 +527,10 @@ class CompileFacade:
         The PhaseResult's ``output`` must be either:
           * a canonical ``CanonicalBundle`` carrying structural ops and
             executable temporal events, or
-          * ``None`` when the phase result carries only findings/temporal
-            residue and no semantic bundle yet.
+          * ``None`` when the compiler produced no semantic bundle — this is
+            ``VALUE_UNAVAILABLE`` / ``blocked``, never an empty successful
+            complete dossier. Callers that mean an actually-empty legal object
+            must pass ``CanonicalBundle()`` explicitly.
 
         Raw iterables of operations are rejected at the shared facade boundary.
         Frontends must lower into ``CanonicalBundle`` before building a public
@@ -485,6 +546,8 @@ class CompileFacade:
         Returns:
             A frozen CompileFacade instance.
         """
+        value_availability: CompileValueAvailability = "available"
+        findings = pr.findings()
         if isinstance(pr.output, CanonicalBundle):
             # pr.output is already a fully-populated CanonicalBundle — use it
             # directly so that source_statute, target_statute, migration_events,
@@ -521,6 +584,8 @@ class CompileFacade:
                 )
             bundle = pr.output
         elif pr.output is None:
+            # Placeholder carrier for conserved phase residue only — not a
+            # successful empty compilation claim.
             bundle = CanonicalBundle(
                 temporal_events=pr.temporal_events,
                 migration_events=pr.migration_events,
@@ -528,6 +593,9 @@ class CompileFacade:
                 effect_relations=pr.effect_relations,
                 effect_lifecycle_events=pr.effect_lifecycle_events,
             )
+            value_availability = "unavailable"
+            if not any(finding.kind == COMPILE_VALUE_UNAVAILABLE_KIND for finding in findings):
+                findings = findings + (_absent_output_unavailable_finding(),)
         else:
             raise TypeError(
                 "CompileFacade.from_phase_result requires pr.output to be "
@@ -536,10 +604,11 @@ class CompileFacade:
             )
         return cls(
             bundle=bundle,
-            finding_ledger=pr.findings(),
+            finding_ledger=findings,
             verdict=verdict,
             replay_mode=replay_mode,
             strict_profile_name=strict_profile_name,
+            value_availability=value_availability,
         )
 
     @classmethod
