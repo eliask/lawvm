@@ -4,6 +4,10 @@ Fails only when the AST census finds **new** site_ids absent from the baseline.
 Paid-down debt (fewer sites than baseline) is allowed without updating the
 baseline; shrink the baseline when integrating a migration.
 
+Categories include mutable nested field types, named mutable
+``default_factory`` shapes, callback/lambda factories, and class-body shared
+mutables. Existing bytes / named-factory gates must not be weakened or coerced.
+
 Baseline: ``tests/data/deep_ownership_baseline.json``.
 Scanner: ``scripts/inventory_deep_ownership.py``.
 """
@@ -106,8 +110,12 @@ def _update_baseline() -> None:
     site_ids = sorted(str(row["site_id"]) for row in typed_rows)
     baseline = {
         "_doc": (
-            "Deep-ownership declining baseline for src/lawvm/core @dataclass "
-            "carriers. site_ids may only shrink. Regenerate: uv run python "
+            "Deep-ownership declining baseline for src/lawvm/core carriers "
+            "(dataclass mutable nested/factory gates + "
+            "callback_default_factory + class_body_mutable_default). "
+            "site_ids may only shrink. Bytes/mutable-name factory categories "
+            "stay observation debt — do not coerce them away. Regenerate: "
+            "PYTHONPATH=. uv run python "
             "tests/test_deep_ownership_ratchet.py --update-baseline"
         ),
         "scan_root": _SCAN_ROOT,

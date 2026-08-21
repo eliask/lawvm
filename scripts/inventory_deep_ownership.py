@@ -2,9 +2,10 @@
 """AST census for deep ownership on core semantic carriers (deep-ownership).
 
 Observation-first inventory of mutable nested state, inert-carrier protocol
-violations, and related patterns on ``@dataclass`` types under
-``src/lawvm/core``.  Records exact class.field sites; does not interpret hits
-as defects or change replay/authority.
+violations, callback/lambda ``default_factory`` shapes, class-body shared
+mutables, and related patterns under ``src/lawvm/core``.  Records exact
+class.field sites; does not interpret hits as defects or change
+replay/authority.
 """
 
 import argparse
@@ -17,7 +18,7 @@ from typing import Iterable
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_ID = "lawvm.deep_ownership_census"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_SCAN_ROOT = "src/lawvm/core"
 
 _MUTABLE_ROOT_NAMES = frozenset({"list", "dict", "set", "bytearray", "bytes"})
@@ -167,20 +168,77 @@ def _is_dataclass(decorators: list[ast.expr]) -> bool:
     return False
 
 
-def _field_default_factory(node: ast.expr | None) -> str | None:
+def _field_call_default_factory_expr(node: ast.expr | None) -> ast.expr | None:
+    """Return the ``default_factory=`` expression from a ``field(...)`` call."""
     if not isinstance(node, ast.Call):
         return None
     func = node.func
     if isinstance(func, ast.Name) and func.id == "field":
         for keyword in node.keywords:
-            if keyword.arg != "default_factory":
-                continue
-            factory = keyword.value
-            if isinstance(factory, ast.Name):
-                return factory.id
-            if isinstance(factory, ast.Attribute):
-                return factory.attr
+            if keyword.arg == "default_factory":
+                return keyword.value
     return None
+
+
+def _field_default_factory(node: ast.expr | None) -> str | None:
+    """Named/attribute factory id only (legacy mutable-name gate).
+
+    Lambdas, calls, and other callable expressions return ``None`` so the
+    mutable-name gate stays name-shaped; callback shapes use
+    ``_callback_default_factory_detail``.
+    """
+    factory = _field_call_default_factory_expr(node)
+    if factory is None:
+        return None
+    if isinstance(factory, ast.Name):
+        return factory.id
+    if isinstance(factory, ast.Attribute):
+        return factory.attr
+    return None
+
+
+def _callback_default_factory_detail(
+    factory: ast.expr,
+    *,
+    function_names: frozenset[str],
+) -> str | None:
+    """Classify callback/lambda/nested-function ``default_factory`` shapes.
+
+    Named mutable factories (``list``/``dict``/…) stay under
+    ``mutable_default_factory``. Type-constructor names (classes / imported
+    callables not defined as functions in-module) are left unflagged.
+    """
+    if isinstance(factory, ast.Lambda):
+        return "lambda"
+    if isinstance(factory, ast.Call):
+        return f"call:{_name_text(factory.func) or type(factory.func).__name__}"
+    if isinstance(factory, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return f"nested_function:{factory.name}"
+    if isinstance(factory, ast.Name) and factory.id in function_names:
+        return f"function_name:{factory.id}"
+    return None
+
+
+def _mutable_collection_literal_or_ctor(node: ast.expr) -> str | None:
+    """Return a detail string when ``node`` is a shared mutable collection seed."""
+    if isinstance(node, ast.List):
+        return "list_literal"
+    if isinstance(node, ast.Dict):
+        return "dict_literal"
+    if isinstance(node, ast.Set):
+        return "set_literal"
+    if isinstance(node, ast.Call):
+        name = _name_text(node.func)
+        short = name.rsplit(".", 1)[-1] if name else ""
+        if short in _MUTABLE_FACTORY_NAMES or name in _MUTABLE_FACTORY_NAMES:
+            return f"call:{short or name}"
+    return None
+
+
+def _is_field_call(node: ast.expr | None) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    return _name_text(node.func) in {"field", "dataclasses.field"}
 
 
 def _call_is_freeze(node: ast.expr) -> bool:
@@ -222,20 +280,72 @@ def _post_init_alias_risk(post_init: ast.FunctionDef, field_names: frozenset[str
     return risks
 
 
-def _scan_class(
+def _scan_class_body_mutable_defaults(
     node: ast.ClassDef,
     *,
     path: str,
     module: str,
 ) -> list[OwnershipSite]:
-    if not _is_dataclass(node.decorator_list):
-        return []
-
+    """Flag class-scope list/dict/set seeds shared across instances."""
     sites: list[OwnershipSite] = []
+    symbol = f"{module}:{node.name}" if module else node.name
+    for item in node.body:
+        fname: str | None = None
+        value: ast.expr | None = None
+        line = item.lineno
+        if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+            fname = item.target.id
+            value = item.value
+        elif (
+            isinstance(item, ast.Assign)
+            and len(item.targets) == 1
+            and isinstance(item.targets[0], ast.Name)
+        ):
+            fname = item.targets[0].id
+            value = item.value
+        if fname is None or value is None or _is_field_call(value):
+            continue
+        detail = _mutable_collection_literal_or_ctor(value)
+        if detail is None:
+            continue
+        sites.append(
+            OwnershipSite(
+                site_id=f"{symbol}.{fname}:class_body_mutable_default",
+                category="class_body_mutable_default",
+                path=path,
+                module=module,
+                class_name=node.name,
+                field_name=fname,
+                line=line,
+                detail=detail,
+            )
+        )
+    return sites
+
+
+def _scan_class(
+    node: ast.ClassDef,
+    *,
+    path: str,
+    module: str,
+    function_names: frozenset[str],
+) -> list[OwnershipSite]:
+    sites: list[OwnershipSite] = []
+    sites.extend(_scan_class_body_mutable_defaults(node, path=path, module=module))
+
+    if not _is_dataclass(node.decorator_list):
+        return sites
+
     opts = _dataclass_options(node.decorator_list)
     frozen = opts.get("frozen") is True
     slots = opts.get("slots") is True
     symbol = f"{module}:{node.name}" if module else node.name
+    class_function_names = frozenset(
+        item.name
+        for item in node.body
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
+    known_functions = function_names | class_function_names
 
     if node.bases and not slots:
         sites.append(
@@ -311,6 +421,25 @@ def _scan_class(
                         detail=f"default_factory={factory}",
                     )
                 )
+            factory_expr = _field_call_default_factory_expr(item.value)
+            if factory_expr is not None:
+                callback_detail = _callback_default_factory_detail(
+                    factory_expr,
+                    function_names=known_functions,
+                )
+                if callback_detail is not None:
+                    sites.append(
+                        OwnershipSite(
+                            site_id=f"{symbol}.{fname}:callback_default_factory",
+                            category="callback_default_factory",
+                            path=path,
+                            module=module,
+                            class_name=node.name,
+                            field_name=fname,
+                            line=item.lineno,
+                            detail=callback_detail,
+                        )
+                    )
         elif isinstance(item, ast.FunctionDef) and item.name in _INERT_DUNDER_METHODS:
             sites.append(
                 OwnershipSite(
@@ -368,15 +497,31 @@ def _scan_asdict_calls(tree: ast.AST, *, path: str, module: str) -> list[Ownersh
     return sites
 
 
+def _module_function_names(tree: ast.Module) -> frozenset[str]:
+    return frozenset(
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
+
+
 def scan_source(text: str, *, path: str, module: str) -> list[OwnershipSite]:
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return []
+    function_names = _module_function_names(tree)
     sites: list[OwnershipSite] = []
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
-            sites.extend(_scan_class(node, path=path, module=module))
+            sites.extend(
+                _scan_class(
+                    node,
+                    path=path,
+                    module=module,
+                    function_names=function_names,
+                )
+            )
     sites.extend(_scan_asdict_calls(tree, path=path, module=module))
     return sites
 
