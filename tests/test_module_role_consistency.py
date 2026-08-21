@@ -1462,6 +1462,80 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     # only; never mutation authority). Legitimate one-way ratchet shrink:
     # frontier wired to production sealing.
     FrontierOwnership(
+        module="lawvm.core.exact_node_replace_translation",
+        classification="test_only_live",
+        owner="ops/exact-node-replace-translation",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop widening reference obligations beyond the closed exact "
+            "whole-node REPLACE family until a production sealing/account "
+            "consumer admits the translation-validation account."
+        ),
+        banked_artifact="tests/test_exact_node_replace_translation.py",
+        parity_or_replacement=(
+            "Constructive reference cut + differential account are evidence "
+            "only; agreement never grants mutation, replay, or serving authority."
+        ),
+        deletion_trigger=(
+            "Wire through a maintained sealing/account consumer and shrink "
+            "this frontier, or delete when a successor owner replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.exact_node_replace_translation.carriers",
+        classification="test_only_live",
+        owner="ops/exact-node-replace-translation",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop adding public schema fields; keep *.internal.v0 carriers "
+            "non-authorizing until an owned production consumer admits them."
+        ),
+        banked_artifact="tests/test_exact_node_replace_translation.py",
+        parity_or_replacement=(
+            "Translation-account carriers remain internal.v0 evidence objects."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when production admission binds "
+            "these carriers."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.exact_node_replace_translation.reference",
+        classification="test_only_live",
+        owner="ops/exact-node-replace-translation",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop merging the reference cut into the Packet 1 checker "
+            "implementation; the deliberate trust-cut split is the product."
+        ),
+        banked_artifact="tests/test_exact_node_replace_translation.py",
+        parity_or_replacement=(
+            "Reference semantics stay generative and root-recompute-free."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when production admission binds "
+            "the reference cut, or delete if a successor replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.exact_node_replace_translation.validate",
+        classification="test_only_live",
+        owner="ops/exact-node-replace-translation",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop treating TranslationCutsAgree as sealing permission; "
+            "agreement is differential evidence only."
+        ),
+        banked_artifact="tests/test_exact_node_replace_translation.py",
+        parity_or_replacement=(
+            "Validator wraps the live Packet 1 checker as one cut only."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when a production consumer owns "
+            "translation validation, or delete under parity replacement."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.core.immutable_source_snapshot",
         classification="test_only_live",
         owner="ops/immutable-source-snapshot",

@@ -9,8 +9,6 @@ authority.  The core checker package must not import this module (or any
 executor / tree_ops mutation path).
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Final
 
