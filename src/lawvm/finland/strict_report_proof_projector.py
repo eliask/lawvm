@@ -13,7 +13,11 @@ from lawvm.core.candidate_set_coverage import (
     CandidateSetCoverage,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.frozen_values import require_frozen_diagnostic_mapping
+from lawvm.core.frozen_values import (
+    FrozenDict,
+    freeze_mapping,
+    require_frozen_diagnostic_mapping,
+)
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.ownership_closure import (
     OwnershipClosureCoverage,
@@ -857,15 +861,17 @@ def finland_strict_report_ownership_closure_coverage(
         },
         closed=closed,
         failed_gates=tuple(failed_gates),
-        unowned_counts=unowned_counts,
-        owned_counts=owned_counts,
-        detail={
-            "scope": "strict_report_visible_surfaces_only",
-            "closure_dimensions": closure_dimensions,
-            "does_not_claim": does_not_claim,
-            "safe_default": "treat_open_certificate_as_accounting_gap_not_replay_failure",
-            "missing_required_certificates": missing_required_certificates,
-        },
+        unowned_counts=FrozenDict(unowned_counts),
+        owned_counts=FrozenDict(owned_counts),
+        detail=freeze_mapping(
+            {
+                "scope": "strict_report_visible_surfaces_only",
+                "closure_dimensions": closure_dimensions,
+                "does_not_claim": does_not_claim,
+                "safe_default": "treat_open_certificate_as_accounting_gap_not_replay_failure",
+                "missing_required_certificates": missing_required_certificates,
+            }
+        ),
     )
     return certificate.to_dict()
 
@@ -885,9 +891,9 @@ def finland_strict_report_ownership_closure_report(
         phase_report_ids=mapping_str_str(certificate.get("phase_report_ids")),
         closed=bool(certificate.get("closed")),
         failed_gates=tuple(str(item) for item in (certificate["failed_gates"] if "failed_gates" in certificate else ()) or ()),
-        unowned_counts=mapping_str_int(certificate.get("unowned_counts")),
-        owned_counts=mapping_str_int(certificate.get("owned_counts")),
-        detail=mapping_or_empty(certificate.get("detail")),
+        unowned_counts=FrozenDict(mapping_str_int(certificate.get("unowned_counts"))),
+        owned_counts=FrozenDict(mapping_str_int(certificate.get("owned_counts"))),
+        detail=freeze_mapping(mapping_or_empty(certificate.get("detail"))),
     )
     return ownership_closure_evidence_report(
         cert,

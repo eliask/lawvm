@@ -36,7 +36,6 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
-from typing import assert_never
 
 from lawvm.core.preparatory_reference import (
     CommitteeLifecycleObservation,
@@ -240,15 +239,16 @@ def _eu_canonical_id(
     """Build canonical_id for EU act row."""
     if celex:
         return f"eu.celex.{celex}"
-    match kind:
-        case PreparatoryReferenceKind.EU_DIRECTIVE:
-            type_code = "dir"
-        case PreparatoryReferenceKind.EU_DECISION:
-            type_code = "dec"
-        case PreparatoryReferenceKind.EU_REGULATION:
-            type_code = "reg"
-        case unreachable:
-            assert_never(unreachable)
+    if kind is PreparatoryReferenceKind.EU_DIRECTIVE:
+        type_code = "dir"
+    elif kind is PreparatoryReferenceKind.EU_DECISION:
+        type_code = "dec"
+    elif kind is PreparatoryReferenceKind.EU_REGULATION:
+        type_code = "reg"
+    else:
+        raise TypeError(
+            f"unsupported EU preparatory kind for canonical id: {kind!r}"
+        )
     form_low = eu_form.lower()
     return f"eu.{type_code}.{form_low}.{eu_number}.{eu_year}"
 

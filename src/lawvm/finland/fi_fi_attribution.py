@@ -4365,6 +4365,9 @@ def _source_text_quality_witness(
     if len(differing) != 1:
         return None
     left_token, right_token = differing[0]
+    # ``findall`` is typed as ``str | tuple[str, ...]``; this prefilter has no groups.
+    if not isinstance(left_token, str) or not isinstance(right_token, str):
+        return None
     if (
         len(left_token) < 4
         or len(left_token) != len(right_token)

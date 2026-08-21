@@ -1642,7 +1642,7 @@ def _stage_output(
                 "source_statute": finding.source_statute,
                 "detail": detail_commitment(
                     _STAGE_OUTPUT_DOMAIN,
-                    cast("dict[str, object]", finding.detail),
+                    finding.detail,
                 ),
             },
         )
