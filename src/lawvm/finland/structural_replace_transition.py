@@ -847,19 +847,20 @@ def build_finland_structural_replace_transition(
     return outcome, after_snapshot.to_ir_node()
 
 
-def build_finland_structural_replace_transition_population(
+def seal_finland_structural_replace_transition_population(
     *,
     member_effect_population: FinlandAmendmentMemberEffectPopulation,
     immediate_state: IRNode | None,
     state_revision: int,
     attempt_population: FinlandReplaceAttemptPopulation | None = None,
     admission_mode: PhaseLocalAdmissionMode = "observe",
-) -> FinlandStructuralReplaceTransitionPopulation:
-    """Build sequential sealed transition outcomes for one Replace population.
+) -> tuple[FinlandStructuralReplaceTransitionPopulation, IRNode | None]:
+    """Seal sequential outcomes and return the working after-state copy.
 
     When ``attempt_population`` is omitted, builds ephemeral attempt accounts
     first (binding + phase-local admission), then consumes them.  Serving IR is
-    never mutated; sequential chaining uses detached working copies only.
+    never mutated here; the returned IR is an exclusive working copy a later
+    reviewed consumer may install after independent root revalidation.
     """
 
     if type(member_effect_population) is not FinlandAmendmentMemberEffectPopulation:
@@ -909,7 +910,7 @@ def build_finland_structural_replace_transition_population(
             FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
         }
     )
-    return FinlandStructuralReplaceTransitionPopulation(
+    population = FinlandStructuralReplaceTransitionPopulation(
         member_effect_population_root=member_effect_population.population_root,
         attempt_population_root=attempt_population.population_root,
         affected_work_id=member_effect_population.request.affected_work_id,
@@ -918,6 +919,27 @@ def build_finland_structural_replace_transition_population(
         coverage_applied_or_no_write=applied,
         coverage_residual=len(outcomes) - applied,
     )
+    return population, current_state
+
+
+def build_finland_structural_replace_transition_population(
+    *,
+    member_effect_population: FinlandAmendmentMemberEffectPopulation,
+    immediate_state: IRNode | None,
+    state_revision: int,
+    attempt_population: FinlandReplaceAttemptPopulation | None = None,
+    admission_mode: PhaseLocalAdmissionMode = "observe",
+) -> FinlandStructuralReplaceTransitionPopulation:
+    """Build sequential sealed transition outcomes for one Replace population."""
+
+    population, _fold_state = seal_finland_structural_replace_transition_population(
+        member_effect_population=member_effect_population,
+        immediate_state=immediate_state,
+        state_revision=state_revision,
+        attempt_population=attempt_population,
+        admission_mode=admission_mode,
+    )
+    return population
 
 
 def observe_finland_structural_replace_transition_population(

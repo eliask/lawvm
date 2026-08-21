@@ -329,13 +329,17 @@ def test_process_path_observation_is_noninterfering() -> None:
     assert formula_rows and formula_rows_on
 
 
-def test_no_sink_means_no_transition_builder_call(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_source_formula_route_seals_even_without_transition_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selected-family consumer seals on the maintained route without an opt-in sink."""
+
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
     import lawvm.finland.structural_replace_transition as transition_mod
 
     calls = {"n": 0}
-    original = transition_mod.observe_finland_structural_replace_transition_population
+    original = transition_mod.seal_finland_structural_replace_transition_population
 
     def _counted(*args, **kwargs):
         calls["n"] += 1
@@ -343,7 +347,7 @@ def test_no_sink_means_no_transition_builder_call(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(
         transition_mod,
-        "observe_finland_structural_replace_transition_population",
+        "seal_finland_structural_replace_transition_population",
         _counted,
     )
     corpus = get_corpus()
@@ -363,6 +367,43 @@ def test_no_sink_means_no_transition_builder_call(monkeypatch: pytest.MonkeyPatc
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=[],
         ),
+    )
+    assert calls["n"] == 1
+
+
+def test_no_source_formula_means_no_transition_seal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI path")
+    import lawvm.finland.structural_replace_transition as transition_mod
+
+    calls = {"n": 0}
+    original = transition_mod.seal_finland_structural_replace_transition_population
+
+    def _counted(*args, **kwargs):
+        calls["n"] += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(
+        transition_mod,
+        "seal_finland_structural_replace_transition_population",
+        _counted,
+    )
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+        ),
+        ProcessAmendmentSinks(),
     )
     assert calls["n"] == 0
 

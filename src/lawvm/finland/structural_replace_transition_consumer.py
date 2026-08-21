@@ -1,0 +1,431 @@
+"""Finland direct source-order consumer of sealed Replace transition outcomes.
+
+Walks sealed structural Replace outcomes in source order and binds them as the
+typed owner of selected-family apply results for one maintained compile→apply
+attempt.  Does not re-admit, does not re-run structural transition, does not
+delete selected-family ``ResolvedOp`` construction/readers, and does not mint
+history/PIT or portable permits.
+
+The host seals outcomes once (transition owner) and hands the exclusive working
+after-state IR together with the sealed population.  This module revalidates
+roots, records consumer bindings, and exposes covered target paths so the host
+can skip ``ResolvedOp`` apply for those members without using ``ResolvedOp`` as
+semantic authority.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, ClassVar
+
+from lawvm.core.ir import IRNode
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+    IRStateSnapshotError,
+)
+from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceTransitionOutcome,
+    FinlandStructuralReplaceTransitionPopulation,
+    FinlandStructuralReplaceTransitionTerminal,
+)
+from lawvm.substrate.roots import leaf_hash
+
+if TYPE_CHECKING:
+    from lawvm.finland.ops import ResolvedOp
+
+_BINDING_DOMAIN = "fi.structural_replace_transition_consumer_binding.v1"
+_ACCOUNT_DOMAIN = "fi.structural_replace_transition_consumer_account.v1"
+_ZERO_HASH = "sha256:" + ("00" * 32)
+
+FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID = (
+    "fi.structural_replace_transition_consumer.source_order.v1"
+)
+
+_FOLDABLE_TERMINALS = frozenset(
+    {
+        FinlandStructuralReplaceTransitionTerminal.APPLIED,
+        FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
+    }
+)
+
+
+def _require_hash(value: object, field_name: str) -> str:
+    if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
+        raise ValueError(f"{field_name} must be a sha256 digest")
+    if any(char not in "0123456789abcdef" for char in value[7:]):
+        raise ValueError(f"{field_name} must be a sha256 digest")
+    return value
+
+
+def _path_json(path: tuple[tuple[str, str], ...] | None) -> list[list[str]] | None:
+    if path is None:
+        return None
+    return [list(step) for step in path]
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandStructuralReplaceConsumerBinding:
+    """One source-order binding from a sealed transition outcome into the fold."""
+
+    attempt_order: int
+    label: str
+    outcome_root: str
+    member_identity: str
+    member_effect_root: str
+    attempt_root: str
+    admission_decision_root: str | None
+    operation_identity: str
+    transaction_identity: str
+    declared_target_path: tuple[tuple[str, str], ...]
+    resolved_target_path: tuple[tuple[str, str], ...] | None
+    before_state_root: str
+    after_state_root: str
+    terminal: FinlandStructuralReplaceTransitionTerminal
+    receipt_root: str | None
+    audit_root: str | None
+    boundary_root: str | None
+    binding_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.attempt_order) is not int or self.attempt_order < 0:
+            raise TypeError("attempt_order must be a non-negative int")
+        if type(self.label) is not str or not self.label:
+            raise ValueError("binding label must be non-empty text")
+        _require_hash(self.outcome_root, "outcome_root")
+        _require_hash(self.member_identity, "member_identity")
+        _require_hash(self.member_effect_root, "member_effect_root")
+        _require_hash(self.attempt_root, "attempt_root")
+        if self.admission_decision_root is not None:
+            _require_hash(self.admission_decision_root, "admission_decision_root")
+        _require_hash(self.operation_identity, "operation_identity")
+        _require_hash(self.transaction_identity, "transaction_identity")
+        if type(self.declared_target_path) is not tuple or not self.declared_target_path:
+            raise ValueError("declared_target_path must be a non-empty path tuple")
+        if self.resolved_target_path is not None and type(self.resolved_target_path) is not tuple:
+            raise TypeError("resolved_target_path must be a path tuple when present")
+        _require_hash(self.before_state_root, "before_state_root")
+        _require_hash(self.after_state_root, "after_state_root")
+        if self.receipt_root is not None:
+            _require_hash(self.receipt_root, "receipt_root")
+        if self.audit_root is not None:
+            _require_hash(self.audit_root, "audit_root")
+        if self.boundary_root is not None:
+            _require_hash(self.boundary_root, "boundary_root")
+        if type(self.terminal) is not FinlandStructuralReplaceTransitionTerminal:
+            raise TypeError("binding terminal must be exactly typed")
+        object.__setattr__(
+            self,
+            "binding_root",
+            leaf_hash(
+                _BINDING_DOMAIN,
+                {
+                    "attempt_order": self.attempt_order,
+                    "label": self.label,
+                    "outcome_root": self.outcome_root,
+                    "member_identity": self.member_identity,
+                    "member_effect_root": self.member_effect_root,
+                    "attempt_root": self.attempt_root,
+                    "admission_decision_root": self.admission_decision_root,
+                    "operation_identity": self.operation_identity,
+                    "transaction_identity": self.transaction_identity,
+                    "declared_target_path": _path_json(self.declared_target_path),
+                    "resolved_target_path": _path_json(self.resolved_target_path),
+                    "before_state_root": self.before_state_root,
+                    "after_state_root": self.after_state_root,
+                    "terminal": self.terminal.value,
+                    "receipt_root": self.receipt_root,
+                    "audit_root": self.audit_root,
+                    "boundary_root": self.boundary_root,
+                    "rule_id": FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID,
+                },
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandStructuralReplaceConsumerAccount:
+    """Source-order consumer account over one sealed transition population."""
+
+    transition_population_root: str
+    member_effect_population_root: str
+    attempt_population_root: str
+    affected_work_id: str
+    bindings: tuple[FinlandStructuralReplaceConsumerBinding, ...]
+    expected_before_state_root: str
+    folded_after_state_root: str
+    folded_after_node_count: int | None
+    covered_target_paths: tuple[tuple[tuple[str, str], ...], ...]
+    coverage_total: int
+    coverage_folded: int
+    coverage_residual: int
+    account_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_hash(self.transition_population_root, "transition_population_root")
+        _require_hash(
+            self.member_effect_population_root,
+            "member_effect_population_root",
+        )
+        _require_hash(self.attempt_population_root, "attempt_population_root")
+        if type(self.affected_work_id) is not str or not self.affected_work_id:
+            raise ValueError("affected_work_id must be non-empty text")
+        if type(self.bindings) is not tuple or not self.bindings:
+            raise ValueError("consumer account requires at least one binding")
+        if any(
+            type(binding) is not FinlandStructuralReplaceConsumerBinding
+            for binding in self.bindings
+        ):
+            raise TypeError("bindings must be FinlandStructuralReplaceConsumerBinding")
+        orders = tuple(binding.attempt_order for binding in self.bindings)
+        if orders != tuple(range(len(self.bindings))):
+            raise ValueError("bindings must be contiguous source order starting at 0")
+        labels = [binding.label for binding in self.bindings]
+        if len(set(labels)) != len(labels):
+            raise ValueError("binding labels must remain distinct in source order")
+        _require_hash(self.expected_before_state_root, "expected_before_state_root")
+        _require_hash(self.folded_after_state_root, "folded_after_state_root")
+        if self.folded_after_node_count is not None and (
+            type(self.folded_after_node_count) is not int or self.folded_after_node_count < 1
+        ):
+            raise TypeError("folded_after_node_count must be a positive int when present")
+        if type(self.covered_target_paths) is not tuple:
+            raise TypeError("covered_target_paths must be a tuple")
+        if self.coverage_total != len(self.bindings):
+            raise ValueError("coverage_total must equal binding count")
+        folded = sum(1 for binding in self.bindings if binding.terminal in _FOLDABLE_TERMINALS)
+        if folded != self.coverage_folded:
+            raise ValueError("coverage_folded must match foldable terminals")
+        if self.coverage_folded + self.coverage_residual != self.coverage_total:
+            raise ValueError("consumer coverage must partition the population")
+        if len(self.covered_target_paths) != self.coverage_folded:
+            raise ValueError("covered_target_paths must match foldable binding count")
+        object.__setattr__(
+            self,
+            "account_root",
+            leaf_hash(
+                _ACCOUNT_DOMAIN,
+                {
+                    "transition_population_root": self.transition_population_root,
+                    "member_effect_population_root": self.member_effect_population_root,
+                    "attempt_population_root": self.attempt_population_root,
+                    "affected_work_id": self.affected_work_id,
+                    "binding_roots": [binding.binding_root for binding in self.bindings],
+                    "expected_before_state_root": self.expected_before_state_root,
+                    "folded_after_state_root": self.folded_after_state_root,
+                    "folded_after_node_count": self.folded_after_node_count,
+                    "covered_target_paths": [
+                        _path_json(path) for path in self.covered_target_paths
+                    ],
+                    "coverage_total": self.coverage_total,
+                    "coverage_folded": self.coverage_folded,
+                    "coverage_residual": self.coverage_residual,
+                    "rule_id": FINLAND_STRUCTURAL_REPLACE_CONSUMER_RULE_ID,
+                },
+            ),
+        )
+
+
+def _binding_from_outcome(
+    outcome: FinlandStructuralReplaceTransitionOutcome,
+) -> FinlandStructuralReplaceConsumerBinding:
+    if type(outcome) is not FinlandStructuralReplaceTransitionOutcome:
+        raise TypeError("outcome must be exactly FinlandStructuralReplaceTransitionOutcome")
+    return FinlandStructuralReplaceConsumerBinding(
+        attempt_order=outcome.attempt_order,
+        label=outcome.label,
+        outcome_root=outcome.outcome_root,
+        member_identity=outcome.member_identity,
+        member_effect_root=outcome.member_effect_root,
+        attempt_root=outcome.attempt_root,
+        admission_decision_root=outcome.admission_decision_root,
+        operation_identity=outcome.operation_identity,
+        transaction_identity=outcome.transaction_identity,
+        declared_target_path=outcome.declared_target_path,
+        resolved_target_path=outcome.resolved_target_path,
+        before_state_root=outcome.before_state_root,
+        after_state_root=outcome.after_state_root,
+        terminal=outcome.terminal,
+        receipt_root=outcome.receipt_root,
+        audit_root=outcome.audit_root,
+        boundary_root=outcome.boundary_root,
+    )
+
+
+def _expected_folded_after_root(
+    population: FinlandStructuralReplaceTransitionPopulation,
+) -> str:
+    """Derive the fold commitment from sealed outcomes in source order."""
+
+    expected = population.outcomes[0].before_state_root
+    for outcome in population.outcomes:
+        if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
+            expected = outcome.after_state_root
+        elif outcome.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
+            expected = outcome.after_state_root
+        else:
+            # Residual terminal: fold commitment stays on the last sealed
+            # positive commitment; host must fail-loud before treating residuals
+            # as permission to fall back to ResolvedOp authority.
+            continue
+    return expected
+
+
+def consume_finland_structural_replace_transition_outcomes(
+    *,
+    sealed_population: FinlandStructuralReplaceTransitionPopulation,
+    fold_state: IRNode | None,
+    expected_before_state_root: str,
+) -> FinlandStructuralReplaceConsumerAccount:
+    """Bind sealed outcomes in source order for maintained fold installation.
+
+    Revalidates the sealed population independently, joins the exclusive fold
+    IR root to the sealed after-commitment, and returns a non-authorizing
+    consumer account.  Does not call the transition builder or a ``ResolvedOp``
+    codec.
+    """
+
+    from lawvm.finland.structural_replace_transition_check import (
+        check_finland_structural_replace_transition_population,
+    )
+
+    if type(sealed_population) is not FinlandStructuralReplaceTransitionPopulation:
+        raise TypeError(
+            "sealed_population must be exactly FinlandStructuralReplaceTransitionPopulation"
+        )
+    expected_before_state_root = _require_hash(
+        expected_before_state_root,
+        "expected_before_state_root",
+    )
+    check_finland_structural_replace_transition_population(sealed_population)
+
+    first = sealed_population.outcomes[0]
+    if first.before_state_root != expected_before_state_root:
+        raise ValueError(
+            "consumer before-state must join the sealed first-outcome before commitment"
+        )
+
+    bindings = tuple(_binding_from_outcome(outcome) for outcome in sealed_population.outcomes)
+    for index in range(1, len(bindings)):
+        prior = bindings[index - 1]
+        current = bindings[index]
+        if prior.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED:
+            if current.before_state_root != prior.after_state_root:
+                raise ValueError(
+                    "consumer sequential witness broken: later before-state must "
+                    "equal prior applied after-state"
+                )
+        elif prior.terminal is FinlandStructuralReplaceTransitionTerminal.NO_WRITE:
+            if current.before_state_root != prior.before_state_root:
+                raise ValueError(
+                    "consumer sequential witness broken: no_write must leave later "
+                    "before-state on the same commitment"
+                )
+
+    if sealed_population.coverage_residual != 0:
+        raise ValueError(
+            "consumer refuses residual sealed terminals: missing/rejected outcomes "
+            "are fail-loud stops, not permission to fall back to ResolvedOp authority"
+        )
+
+    expected_after = _expected_folded_after_root(sealed_population)
+    folded_count: int | None = None
+    if fold_state is None:
+        if expected_after != expected_before_state_root:
+            raise ValueError(
+                "consumer fold_state missing while sealed outcomes claim a state change"
+            )
+        folded_after = expected_before_state_root
+    else:
+        if type(fold_state) is not IRNode:
+            raise TypeError("fold_state must be exactly IRNode when present")
+        try:
+            fold_snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=fold_state)
+        except (IRStateSnapshotError, TypeError, ValueError) as error:
+            raise ValueError(f"consumer fold_state snapshot failed: {error}") from error
+        folded_after = fold_snapshot.snapshot_root
+        folded_count = fold_snapshot.node_count
+        if folded_after != expected_after:
+            raise ValueError(
+                "consumer fold_state root does not join the sealed after commitment"
+            )
+
+    covered: list[tuple[tuple[str, str], ...]] = []
+    for binding in bindings:
+        if binding.terminal not in _FOLDABLE_TERMINALS:
+            continue
+        path = binding.resolved_target_path or binding.declared_target_path
+        if type(path) is not tuple or not path:
+            raise ValueError("foldable binding requires a non-empty covered target path")
+        covered.append(path)
+
+    account = FinlandStructuralReplaceConsumerAccount(
+        transition_population_root=sealed_population.population_root,
+        member_effect_population_root=sealed_population.member_effect_population_root,
+        attempt_population_root=sealed_population.attempt_population_root,
+        affected_work_id=sealed_population.affected_work_id,
+        bindings=bindings,
+        expected_before_state_root=expected_before_state_root,
+        folded_after_state_root=folded_after,
+        folded_after_node_count=folded_count,
+        covered_target_paths=tuple(covered),
+        coverage_total=len(bindings),
+        coverage_folded=len(covered),
+        coverage_residual=0,
+    )
+    if account.authorizes_mutation or account.replay_authorized:
+        raise RuntimeError("consumer account must remain nonauthorizing")
+    if account.grants_execution_permit:
+        raise RuntimeError("consumer account must not grant permits")
+    return account
+
+
+def resolved_op_covered_by_structural_replace_consumer(
+    rop: "ResolvedOp",
+    account: FinlandStructuralReplaceConsumerAccount,
+) -> bool:
+    """Return whether a ResolvedOp target path joins a sealed consumer binding.
+
+    Path join only — label equality alone never selects.  Used by the host to
+    skip ResolvedOp apply for members already folded from sealed outcomes;
+    does not authorize mutation from the ResolvedOp.
+    """
+
+    if type(account) is not FinlandStructuralReplaceConsumerAccount:
+        raise TypeError("account must be exactly FinlandStructuralReplaceConsumerAccount")
+    address = rop.resolved_target_address
+    if address is None:
+        return False
+    path = address.path
+    if type(path) is not tuple or not path:
+        return False
+    return path in account.covered_target_paths
+
+
+def partition_resolved_ops_for_structural_replace_consumer(
+    resolved: list["ResolvedOp"],
+    account: FinlandStructuralReplaceConsumerAccount,
+) -> tuple[list["ResolvedOp"], list["ResolvedOp"]]:
+    """Split ResolvedOps into (apply_remaining, consumer_covered_shadow).
+
+    Both lists retain constructed ResolvedOps (deletion deferred).  Only
+    ``apply_remaining`` may enter the generic apply loop as mutation input.
+    """
+
+    if type(account) is not FinlandStructuralReplaceConsumerAccount:
+        raise TypeError("account must be exactly FinlandStructuralReplaceConsumerAccount")
+    remaining: list[ResolvedOp] = []
+    covered: list[ResolvedOp] = []
+    for rop in resolved:
+        if resolved_op_covered_by_structural_replace_consumer(rop, account):
+            covered.append(rop)
+        else:
+            remaining.append(rop)
+    return remaining, covered

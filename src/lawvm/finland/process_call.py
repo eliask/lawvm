@@ -99,6 +99,9 @@ if TYPE_CHECKING:
     from lawvm.finland.structural_replace_transition import (
         FinlandStructuralReplaceTransitionPopulation,
     )
+    from lawvm.finland.structural_replace_transition_consumer import (
+        FinlandStructuralReplaceConsumerAccount,
+    )
 
 @dataclass(frozen=True, slots=True)
 class ResolvedProcessAmendmentCall:
@@ -175,6 +178,9 @@ class ResolvedProcessAmendmentCall:
     replace_attempt_populations_out: list["FinlandReplaceAttemptPopulation"] | None = None
     structural_replace_transition_populations_out: (
         list["FinlandStructuralReplaceTransitionPopulation"] | None
+    ) = None
+    structural_replace_consumer_accounts_out: (
+        list["FinlandStructuralReplaceConsumerAccount"] | None
     ) = None
 
 
@@ -311,6 +317,10 @@ def resolve_process_amendment_call(
                 "structural_replace_transition_populations_out",
                 sinks.structural_replace_transition_populations_out,
             ),
+            (
+                "structural_replace_consumer_accounts_out",
+                sinks.structural_replace_consumer_accounts_out,
+            ),
         )
         for sink_name, sink in other_sinks:
             if sink is source_formula_output:
@@ -419,5 +429,8 @@ def resolve_process_amendment_call(
         replace_attempt_populations_out=sinks.replace_attempt_populations_out,
         structural_replace_transition_populations_out=(
             sinks.structural_replace_transition_populations_out
+        ),
+        structural_replace_consumer_accounts_out=(
+            sinks.structural_replace_consumer_accounts_out
         ),
     )

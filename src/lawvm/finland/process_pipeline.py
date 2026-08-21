@@ -654,6 +654,9 @@ def process_muutoslaki_resolved(
     structural_replace_transition_populations_out = (
         process_call.structural_replace_transition_populations_out
     )
+    structural_replace_consumer_accounts_out = (
+        process_call.structural_replace_consumer_accounts_out
+    )
     source_group_binding_results_out = (
         process_call.source_group_binding_results_out
     )
@@ -2020,11 +2023,9 @@ def process_muutoslaki_resolved(
             else canonical_op_stages
         )
         call_member_effect_populations: list | None = None
-        if member_effect_inputs is not None and (
-            member_effect_populations_out is not None
-            or replace_attempt_populations_out is not None
-            or structural_replace_transition_populations_out is not None
-        ):
+        if member_effect_inputs is not None:
+            # Selected-family source-formula route: always build the closed
+            # member-effect population so the direct consumer can seal and fold.
             call_member_effect_populations = []
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
@@ -2044,40 +2045,100 @@ def process_muutoslaki_resolved(
                 member_effect_inputs=member_effect_inputs,
                 member_effect_populations_out=call_member_effect_populations,
             )
+        structural_replace_consumer_account = None
         if call_member_effect_populations is not None:
             if member_effect_populations_out is not None:
                 member_effect_populations_out.extend(call_member_effect_populations)
-            if call_member_effect_populations and (
-                replace_attempt_populations_out is not None
-                or structural_replace_transition_populations_out is not None
-            ):
+            if call_member_effect_populations:
+                from lawvm.core.promotion_chain_carriers.state_snapshot import (
+                    ImmutableIRStateSnapshot as _ConsumerBeforeSnapshot,
+                )
                 from lawvm.finland.phase_local_admission import (
                     observe_finland_replace_attempt_population,
                 )
                 from lawvm.finland.structural_replace_transition import (
-                    observe_finland_structural_replace_transition_population,
+                    seal_finland_structural_replace_transition_population,
+                )
+                from lawvm.finland.structural_replace_transition_check import (
+                    check_finland_structural_replace_transition_population,
+                )
+                from lawvm.finland.structural_replace_transition_consumer import (
+                    consume_finland_structural_replace_transition_outcomes,
+                )
+                from lawvm.finland.structural_replace_transition_consumer_check import (
+                    check_finland_structural_replace_consumer_account,
                 )
 
-                for population in call_member_effect_populations:
-                    attempt_population = observe_finland_replace_attempt_population(
+                # One population per matching source-formula route (witness: 2).
+                if len(call_member_effect_populations) != 1:
+                    raise ValueError(
+                        "FI_STRUCTURAL_REPLACE_CONSUMER_POPULATION_CARDINALITY: "
+                        "selected-family consumer expects exactly one member-effect "
+                        f"population, got {len(call_member_effect_populations)}"
+                    )
+                population = call_member_effect_populations[0]
+                before_root = _ConsumerBeforeSnapshot(
+                    exclusively_owned_root=state.ir
+                ).snapshot_root
+                attempt_population = observe_finland_replace_attempt_population(
+                    member_effect_population=population,
+                    immediate_state=state.ir,
+                    state_revision=state.revision,
+                    admission_mode="observe",
+                )
+                if replace_attempt_populations_out is not None:
+                    replace_attempt_populations_out.append(attempt_population)
+                sealed_population, fold_state = (
+                    seal_finland_structural_replace_transition_population(
                         member_effect_population=population,
                         immediate_state=state.ir,
                         state_revision=state.revision,
+                        attempt_population=attempt_population,
                         admission_mode="observe",
                     )
-                    if replace_attempt_populations_out is not None:
-                        replace_attempt_populations_out.append(attempt_population)
-                    if structural_replace_transition_populations_out is not None:
-                        structural_replace_transition_populations_out.append(
-                            observe_finland_structural_replace_transition_population(
-                                member_effect_population=population,
-                                immediate_state=state.ir,
-                                state_revision=state.revision,
-                                attempt_population=attempt_population,
-                                admission_mode="observe",
-                            )
-                        )
+                )
+                check_finland_structural_replace_transition_population(
+                    sealed_population
+                )
+                if structural_replace_transition_populations_out is not None:
+                    structural_replace_transition_populations_out.append(
+                        sealed_population
+                    )
+                structural_replace_consumer_account = (
+                    consume_finland_structural_replace_transition_outcomes(
+                        sealed_population=sealed_population,
+                        fold_state=fold_state,
+                        expected_before_state_root=before_root,
+                    )
+                )
+                check_finland_structural_replace_consumer_account(
+                    structural_replace_consumer_account
+                )
+                if structural_replace_consumer_accounts_out is not None:
+                    structural_replace_consumer_accounts_out.append(
+                        structural_replace_consumer_account
+                    )
+                if fold_state is not None and (
+                    structural_replace_consumer_account.folded_after_state_root
+                    != before_root
+                ):
+                    state = state.with_ir(fold_state)
+                elif fold_state is not None:
+                    # Benign no-write fold: keep serving revision unchanged but
+                    # still skip ResolvedOp apply for covered paths.
+                    pass
         resolved = compile_result.output
+        if structural_replace_consumer_account is not None:
+            from lawvm.finland.structural_replace_transition_consumer import (
+                partition_resolved_ops_for_structural_replace_consumer,
+            )
+
+            resolved, _consumer_covered_shadow = (
+                partition_resolved_ops_for_structural_replace_consumer(
+                    list(resolved),
+                    structural_replace_consumer_account,
+                )
+            )
         expression_source_gap = process_call.expression_source_gap
         if expression_source_gap is not None:
             if expression_source_gap.statute_id != amendment_id:

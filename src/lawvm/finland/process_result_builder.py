@@ -66,6 +66,9 @@ if TYPE_CHECKING:
     from lawvm.finland.structural_replace_transition import (
         FinlandStructuralReplaceTransitionPopulation,
     )
+    from lawvm.finland.structural_replace_transition_consumer import (
+        FinlandStructuralReplaceConsumerAccount,
+    )
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -273,6 +276,12 @@ class ProcessAmendmentSinks:
     # ResolvedOp deletion, no portable permit mint.
     structural_replace_transition_populations_out: (
         list["FinlandStructuralReplaceTransitionPopulation"] | None
+    ) = None
+    # Source-order consumer accounts over sealed transition outcomes. Evidence
+    # for the maintained selected-family fold; not a portable permit, history
+    # owner, or selected-family ResolvedOp deletion.
+    structural_replace_consumer_accounts_out: (
+        list["FinlandStructuralReplaceConsumerAccount"] | None
     ) = None
 
 
