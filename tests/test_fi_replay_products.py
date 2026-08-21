@@ -442,7 +442,7 @@ def test_real_2026_87_source_formula_observer_is_full_replay_noninterfering(
         population.coverage_total,
         population.coverage_owned,
         population.coverage_residual,
-    ) == (2, 0, 2)
+    ) == (2, 2, 0)
     assert population.authorizes_mutation is False
     attempts = population.payload_lookup_account.attempts
     assert len(attempts) == 2
@@ -457,8 +457,10 @@ def test_real_2026_87_source_formula_observer_is_full_replay_noninterfering(
     )
     assert all(
         member.authorizes_mutation is False
-        and member.disposition
-        is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+        and member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+        and member.payload is not None
+        and member.replace_intent is not None
+        and member.replace_intent.payload is member.payload
         for member in population.members
     )
 
