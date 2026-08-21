@@ -13,12 +13,16 @@ from pathlib import Path
 import pytest
 
 from lawvm.core.actor_mention import AmbiguousActorMention
-from lawvm.core.cnf_foundation import CNFError, CNFResidual
+from lawvm.core.cnf_foundation import CNFError, CNFIntrinsicIdentity, CNFResidual
+from lawvm.core.cnf_selected_state_adapter import (
+    CNFNodeIdentityBinding,
+    CNFSelectedStateAdapterError,
+)
 from lawvm.core.coverage import CoverageClaim, CoverageUnit
 from lawvm.core.filter_result import FilterResult
-from lawvm.core.frontend_phase_surface import FrontendPhaseRow
-from lawvm.core.indexed_tree_snapshot import SiblingFacts
-from lawvm.core.ir import LegalAddress, ScopePredicate
+from lawvm.core.frontend_phase_surface import FrontendDiagnostic, FrontendPhaseRow
+from lawvm.core.indexed_tree_snapshot import SiblingFacts, SnapshotEntry, SnapshotLookup
+from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, ScopePredicate
 from lawvm.core.operation_account import ObservedFootprint
 from lawvm.core.operation_calculus import OccurrenceIdentityBody
 from lawvm.core.operation_group import (
@@ -363,6 +367,57 @@ def test_promoted_operation_group_admission_replace_patches_and_rejects_invalid(
     assert patched.ordinals == (0, 1)
     with pytest.raises(ValueError, match="accepted operation group cannot carry issues"):
         replace(base, accepted=True)
+
+
+def test_second_pass_frontend_diagnostic_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass FrontendDiagnostic: replace re-runs string normalize + detail freeze."""
+    base = FrontendDiagnostic(
+        diagnostic_id="d1",
+        jurisdiction="fi",
+        frontend="fi",
+        phase="parse",
+        severity="info",
+        rule_id="r1",
+        message="ok",
+        forbidden_shortcuts=("shortcut",),
+        detail={"k": 1},
+    )
+    patched = replace(base, message="patched", detail={"k": 2})
+    assert patched.message == "patched"
+    assert dict(patched.detail) == {"k": 2}
+    with pytest.raises(ValueError, match="required"):
+        replace(base, diagnostic_id="")
+
+
+def test_second_pass_snapshot_lookup_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass SnapshotLookup: replace re-runs status/cardinality coupling."""
+    node = IRNode(kind=IRNodeKind.SECTION, label="1")
+    entry = SnapshotEntry(
+        address=LegalAddress(path=(("section", "1"),)),
+        node=node,
+        parent=None,
+        sibling_index=0,
+        label_ordinal=1,
+    )
+    base = SnapshotLookup(status="unique", candidates=(entry,))
+    patched = replace(base, candidates=(entry,))
+    assert patched.status == "unique"
+    assert patched.candidates == (entry,)
+    with pytest.raises(ValueError, match="status does not match candidate cardinality"):
+        replace(base, status="missing")
+
+
+def test_second_pass_cnf_node_identity_binding_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass CNFNodeIdentityBinding: replace re-runs occupancy vocab check."""
+    base = CNFNodeIdentityBinding(
+        node=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        identity=CNFIntrinsicIdentity(entity_id="e1", incarnation_id="i1"),
+        occupancy="live",
+    )
+    patched = replace(base, occupancy="repealed")
+    assert patched.occupancy == "repealed"
+    with pytest.raises(CNFSelectedStateAdapterError, match="closed v0 vocabulary"):
+        replace(base, occupancy="bogus")
 
 
 def test_promoted_residual_replace_patches_and_rejects_invalid() -> None:
