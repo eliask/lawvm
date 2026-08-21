@@ -9,6 +9,13 @@ prerequisite residuals keep the model from being promoted to authority until
 the canonical transition-account, independent observation, dependency-head,
 verifier-policy, and trusted-kernel owners exist.
 
+The operational exact-head/generation CAS, durable history publication, typed
+stale-head, and crash-recovery owner is
+``lawvm.core.legal_state_commit.LegalStateCommitStore``.  Production namespace
+commits must route through that owner.  This scaffold must not grow a second
+commit path, mint portable execution authorization, or treat a model report as
+current reliance.
+
 The producer's account root is never accepted as the actual account.  The
 shadow comparator reconstructs an observation account from
 :class:`PrimitiveAccountObservation` values and computes diagnostic roots.  An
@@ -23,11 +30,12 @@ ephemeral apply-seam decision carrier can produce a phase-local decision; no
 portable or reusable capability is created here.
 
 AF0 containment is represented by the hard ``authorizes_mutation`` /
-``replay_authorized`` constants and the absence of any store/lease/history
-owner.  AF1/AF2 remain blocked: this scaffold is observation-only until a
-canonical-account adapter, independent verifier identity/policy owner, and
-active-apply binding are ratified.  AF3+ (reservation, CAS, durable history,
-finality, and current reliance) are intentionally absent.
+``replay_authorized`` constants.  AF1/AF2 remain blocked: this scaffold is
+observation-only until a canonical-account adapter, independent verifier
+identity/policy owner, and active-apply binding are ratified.  AF3+ admission
+wiring (binding ``LegalStateCommitStore`` into reservation/apply), public
+finality, and current reliance remain intentionally unbound here — the CAS
+owner exists, but this model admission path does not consume it.
 
 Scaffold controls: stop if a consumer asks this module to qualify an account,
 mint an admission, or define a second account grammar; bank its adversarial
@@ -1672,7 +1680,7 @@ def evaluate_authority_admission(request: AuthorityAdmissionRequest) -> Authorit
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.EXACT_HEAD_GENERATION_CAS_OWNER_UNBOUND,
-                "no owner performs exact namespace-head and generation CAS for reservation and commit",
+                "lawvm.core.legal_state_commit owns exact-head/generation CAS, but this model admission path does not bind it for reservation and commit",
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.NAMESPACE_ISOLATION_UNPROVED,
@@ -1680,11 +1688,11 @@ def evaluate_authority_admission(request: AuthorityAdmissionRequest) -> Authorit
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.DURABLE_NAMESPACE_STORE_UNBOUND,
-                "no crash-safe namespace-local head/history/reservation store is bound",
+                "lawvm.core.legal_state_commit provides crash-safe head/history publication, but this model admission path does not bind that store",
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.CRASH_RECOVERY_CONTRACT_UNPROVED,
-                "atomic head advance, history append, reservation consumption, and recovery are not proved",
+                "legal_state_commit proves complete old-or-new recovery for published bundles, but reservation consumption is not bound into this admission path",
             ),
             AdmissionResidual(
                 AuthorityAdmissionIssueCode.CURRENT_DEPENDENCY_RECHECK_OWNER_UNBOUND,
