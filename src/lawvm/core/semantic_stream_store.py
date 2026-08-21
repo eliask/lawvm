@@ -12,7 +12,7 @@ per-stream linearizable; it never claims cross-stream atomicity.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 import hashlib
 from pathlib import Path
@@ -243,6 +243,28 @@ class SemanticStreamAppendRequest:
                 raise ValueError("request_hash does not recompute")
         else:
             object.__setattr__(self, "request_hash", computed)
+
+    def with_fields(self, **changes: object) -> "SemanticStreamAppendRequest":
+        """Named successor: patch init fields; recomputes empty request_hash."""
+        allowed = {
+            "stream_id",
+            "expected_head_hash",
+            "expected_generation",
+            "record",
+            "idempotency_key",
+            "actor",
+            "request_hash",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "SemanticStreamAppendRequest.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        body_keys = allowed - {"request_hash"}
+        if body_keys & set(changes) and "request_hash" not in changes:
+            changes = {**changes, "request_hash": ""}
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self, *, include_request_hash: bool = True) -> dict[str, JsonValue]:
         value: dict[str, JsonValue] = {

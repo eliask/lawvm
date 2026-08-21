@@ -15,7 +15,7 @@ with an explicit identity crosswalk and semantic-equivalence gate.
 """
 
 import enum
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass, field as dataclass_field, replace
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import RootError, leaf_hash, map_root, set_root
@@ -139,6 +139,23 @@ class SelectionUniverseVerificationResultRC0:
             "result_root",
             leaf_hash("selection_universe_verification_result_rc0", self._body()),
         )
+
+    def with_fields(self, **changes: object) -> "SelectionUniverseVerificationResultRC0":
+        """Named successor: patch init fields; ``result_root`` recomputes via post_init."""
+        allowed = {
+            "selection_universe_status",
+            "derived_universe_root",
+            "derivation_rule_id",
+            "issues",
+            "checker_derived_selected_address_ids",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "SelectionUniverseVerificationResultRC0.with_fields() got unexpected "
+                "field(s): " + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

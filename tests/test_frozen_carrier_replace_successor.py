@@ -60,8 +60,9 @@ from lawvm.core.operation_group import (
     OperationGroupIssueCode,
 )
 from lawvm.core.payload_elaboration import SlotBinding
+from lawvm.core.payload_realization import PayloadRealizationUnit
 from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceRunMode
-from lawvm.core.provenance import ExpiryOverride
+from lawvm.core.provenance import ExpiryOverride, OperationSource
 from lawvm.core.provision_identity import (
     IdentityCrosswalkRow,
     IdentityEquivalenceStatus,
@@ -88,6 +89,7 @@ from lawvm.core.public_claim_surface import (
     PublicSchemaRebuild,
     SurfaceResidualCode,
 )
+from lawvm.core.source_acquisition import SourceBundlePolicy
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
 from lawvm.core.result_containment import BlockerEntry, ResultContext, TransitionAccountReference
@@ -96,8 +98,18 @@ from lawvm.core.cnf_selected_state_qualification import (
     CNFQualificationBlocker,
     CNFQualificationCode,
 )
+from lawvm.core.semantic_stream_store import (
+    SemanticRecordReference,
+    SemanticStreamAppendRequest,
+)
 from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, PartitionResult, Residual
-from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode, TemporalScope
+from lawvm.core.temporal import (
+    TRIGGER_COVERAGE_UNKNOWN,
+    TemporalEvent,
+    TemporalEventBindingMode,
+    TemporalScope,
+    TriggerCoverage,
+)
 from lawvm.core.timeline_selection import VersionSelectionCoverage
 from lawvm.core.unit_registry import UnitRegistry, UnitSpec
 from lawvm.core.text_instruction_scope import (
@@ -116,6 +128,13 @@ from lawvm.substrate.selection import (
     FiniteSelectionBoundary,
     FiniteSelectionInterval,
     ScopePredicate as SubstrateScopePredicate,
+)
+from lawvm.substrate.selection_certification_rc import (
+    SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+    SelectionUniverseVerificationCodeRC0,
+    SelectionUniverseVerificationIssueRC0,
+    SelectionUniverseVerificationResultRC0,
+    SelectionUniverseVerificationStatusRC0,
 )
 from lawvm.substrate.source_account_checker import SourceAccountCheckCode, SourceAccountCheckIssue
 from lawvm.substrate.source_acquisition_crosswalk import (
@@ -1030,6 +1049,8 @@ class TestNamedSuccessorCheapWithFields:
             "lawvm.core.result_containment:TransitionAccountReference",
             "lawvm.core.public_claim_evaluation.__init__:PublicClaimRule",
             "lawvm.core.public_claim_evaluation.__init__:AtomicClaimResult",
+            "lawvm.core.semantic_stream_store:SemanticStreamAppendRequest",
+            "lawvm.substrate.selection_certification_rc:SelectionUniverseVerificationResultRC0",
         )
         for key in paid:
             record = by_key[key]
@@ -1347,3 +1368,104 @@ class TestFactoryCheapNamedWithFields:
         assert patched.source_record_id == "rec2"
         assert patched.result_root != base.result_root
         assert patched.result_root == patched.recompute_result_root()
+
+
+def test_factory_batch2_payload_trigger_policy_replace() -> None:
+    unit = PayloadRealizationUnit(
+        unit_id="u1",
+        unit_kind="section",
+        observed_label="1 §",
+        text_chunks=[
+            "  The Board shall decide the matter promptly.  ",
+            "",
+            "The Board shall decide the matter promptly.",
+        ],
+    )
+    assert unit.text_chunks == ("The Board shall decide the matter promptly.",)
+    patched_unit = replace(
+        unit,
+        observed_label="2 §",
+        text_chunks=[
+            "The committee shall decide the matter promptly.",
+            "The committee shall decide the matter promptly.",
+        ],
+    )
+    assert patched_unit.observed_label == "2 §"
+    assert patched_unit.text_chunks == ("The committee shall decide the matter promptly.",)
+
+    coverage = TriggerCoverage(
+        certificate_id="tc-1",
+        certificate_status=TRIGGER_COVERAGE_UNKNOWN,
+        source_scope=("a", "b"),
+    )
+    assert coverage.source_scope == ("a", "b")
+    patched_coverage = replace(coverage, missing_sources=("x",))
+    assert patched_coverage.missing_sources == ("x",)
+
+    policy = SourceBundlePolicy(
+        policy_id="p1",
+        jurisdiction="fi",
+        admitted_source_lanes=("archive",),
+    )
+    patched_policy = replace(policy, blocked_source_lanes=("web",))
+    assert patched_policy.blocked_source_lanes == ("web",)
+    with pytest.raises(ValueError, match="admitted_source_lanes"):
+        replace(policy, admitted_source_lanes=())
+
+
+def test_factory_batch2_operation_source_replace() -> None:
+    base = OperationSource(statute_id="1/2020", enacted="2020-01-01")
+    patched = replace(base, raw_text="clause")
+    assert patched.raw_text == "clause"
+    assert patched.expiry_chain == ()
+
+
+class TestFactoryBatch2NamedWithFields:
+    def test_semantic_stream_append_request_with_fields_recomputes_hash(self) -> None:
+        digest = "sha256:" + ("b" * 64)
+        record = SemanticRecordReference(
+            schema_id="lawvm.test.v1",
+            object_id=digest,
+            payload_length=4,
+        )
+        base = SemanticStreamAppendRequest(
+            stream_id="stream:1",
+            expected_head_hash=None,
+            expected_generation=0,
+            record=record,
+            idempotency_key="k1",
+            actor="tests",
+        )
+        patched = base.with_fields(idempotency_key="k2")
+        assert patched.idempotency_key == "k2"
+        assert patched.request_hash != base.request_hash
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(not_a_field=1)
+
+    def test_selection_universe_verification_with_fields_recomputes_root(self) -> None:
+        base = SelectionUniverseVerificationResultRC0(
+            selection_universe_status=SelectionUniverseVerificationStatusRC0.NOT_COMPUTED,
+            derived_universe_root=None,
+            derivation_rule_id=SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+            issues=(
+                SelectionUniverseVerificationIssueRC0(
+                    code=SelectionUniverseVerificationCodeRC0.INPUT_MISSING,
+                    subject="selection_candidate_universe_root_rc0",
+                    detail="missing",
+                ),
+            ),
+        )
+        patched = base.with_fields(
+            issues=(
+                SelectionUniverseVerificationIssueRC0(
+                    code=SelectionUniverseVerificationCodeRC0.INPUT_MISSING,
+                    subject="selection_candidate_universe_root_rc0",
+                    detail="still missing",
+                ),
+            )
+        )
+        assert patched.issues[0].detail == "still missing"
+        assert patched.result_root != base.result_root
+        assert patched.result_root == patched.recompute_result_root()
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(result_root="forged")
