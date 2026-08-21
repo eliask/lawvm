@@ -2384,6 +2384,10 @@ def _capture_population(population: AccountLocalSubjectPopulation) -> _Populatio
                 raise TypeError(f"coverage.{field_name} must be exactly int")
         if type(coverage.totality_claimed) is not bool:
             raise TypeError("coverage.totality_claimed must be exactly bool")
+        if type(coverage.universe_identity) is not str:
+            raise TypeError("coverage.universe_identity must be exactly str")
+        if type(coverage.universe_enumeration_root) is not str:
+            raise TypeError("coverage.universe_enumeration_root must be exactly str")
         owned_coverage = CoverageCertificate(
             unit=_canonical_required(coverage.unit, "occurrence_population.coverage.unit"),
             total=coverage.total,
@@ -2394,6 +2398,7 @@ def _capture_population(population: AccountLocalSubjectPopulation) -> _Populatio
             totality_claimed=coverage.totality_claimed,
             assertion_state=coverage.assertion_state,
             universe_identity=coverage.universe_identity,
+            universe_enumeration_root=coverage.universe_enumeration_root,
         )
     except (TypeError, ValueError) as exc:
         raise _CaptureRejected(
@@ -2438,6 +2443,10 @@ def _capture_transition_coverage(coverage: CoverageCertificate) -> CoverageCerti
             counts.append(value)
         if type(coverage.totality_claimed) is not bool:
             raise TypeError("coverage.totality_claimed must be exactly bool")
+        if type(coverage.universe_identity) is not str:
+            raise TypeError("coverage.universe_identity must be exactly str")
+        if type(coverage.universe_enumeration_root) is not str:
+            raise TypeError("coverage.universe_enumeration_root must be exactly str")
         return CoverageCertificate(
             unit=unit,
             total=counts[0],
@@ -2448,6 +2457,7 @@ def _capture_transition_coverage(coverage: CoverageCertificate) -> CoverageCerti
             totality_claimed=coverage.totality_claimed,
             assertion_state=coverage.assertion_state,
             universe_identity=coverage.universe_identity,
+            universe_enumeration_root=coverage.universe_enumeration_root,
         )
     except (AttributeError, TypeError, ValueError) as exc:
         raise _CaptureRejected(

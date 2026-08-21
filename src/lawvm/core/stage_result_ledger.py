@@ -124,12 +124,14 @@ def coverage_row(coverage: CoverageCertificate) -> dict[str, WireValue]:
     """Map a core :class:`CoverageCertificate` to its canonical coverage row.
 
     Per WAIST #9: ``{unit, total, owned, benign, residual, violation,
-    totality_claimed, assertion_state, universe_identity, is_partition}``.
+    totality_claimed, assertion_state, universe_identity,
+    universe_enumeration_root, is_partition}``.
     ``is_partition`` is the COMPUTED totality verdict (the four classes sum to
     ``total`` AND totality is claimed) — it is committed so a checker reads the
     producer's totality claim AND its arithmetic outcome without recomputing the
-    partition. ``assertion_state`` / ``universe_identity`` carry the Wave A2
-    no-anonymous-clean contract.
+    partition. ``assertion_state`` / ``universe_identity`` /
+    ``universe_enumeration_root`` carry the Wave A2+B1 no-anonymous-clean
+    contract (complete claims are receipt-backed).
     """
     return _wire_mapping(
         {
@@ -142,6 +144,7 @@ def coverage_row(coverage: CoverageCertificate) -> dict[str, WireValue]:
             "totality_claimed": coverage.totality_claimed,
             "assertion_state": str(coverage.assertion_state),
             "universe_identity": coverage.universe_identity,
+            "universe_enumeration_root": coverage.universe_enumeration_root,
             "is_partition": coverage.is_partition(),
         },
         path="stage_result_ledger.coverage_row",

@@ -1159,6 +1159,11 @@ def _coverage_certificate_leaf_hash(
     _require_canonical_string(
         coverage.universe_identity, "CoverageCertificate.universe_identity", required=False
     )
+    _require_canonical_string(
+        coverage.universe_enumeration_root,
+        "CoverageCertificate.universe_enumeration_root",
+        required=False,
+    )
     body: dict[str, JsonValue] = {
         "schema": schema,
         "record": "coverage",
@@ -1171,6 +1176,7 @@ def _coverage_certificate_leaf_hash(
         "totality_claimed": coverage.totality_claimed,
         "assertion_state": str(coverage.assertion_state),
         "universe_identity": coverage.universe_identity,
+        "universe_enumeration_root": coverage.universe_enumeration_root,
     }
     return leaf_hash(domain, body)
 

@@ -1958,6 +1958,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_regex_ratchet.py",
         "test_roman.py",
         "test_stage_result.py",
+        "test_universe_accounting.py",
         "test_fi_scope.py",
         "test_fi_scope_base_identity.py",
         "test_fi_scope_regex_perf.py",

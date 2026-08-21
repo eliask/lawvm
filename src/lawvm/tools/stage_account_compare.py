@@ -176,6 +176,7 @@ _EXPECTED_COVERAGE_KEYS = frozenset(
         "totality_claimed",
         "assertion_state",
         "universe_identity",
+        "universe_enumeration_root",
         "is_partition",
     }
 )
@@ -263,6 +264,7 @@ def _validate_coverage_row(
     is_partition = coverage["is_partition"]
     assertion_state = coverage["assertion_state"]
     universe_identity = coverage["universe_identity"]
+    universe_enumeration_root = coverage["universe_enumeration_root"]
     if type(totality_claimed) is not bool or type(is_partition) is not bool:
         raise StageAccountComparisonError(
             StageAccountComparisonErrorCode.CORRUPT_PART,
@@ -278,10 +280,21 @@ def _validate_coverage_row(
             StageAccountComparisonErrorCode.CORRUPT_PART,
             f"{side} stage {stage!r} coverage universe_identity must be a string",
         )
+    if type(universe_enumeration_root) is not str:
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage universe_enumeration_root must be a string",
+        )
     if assertion_state == "asserted_complete" and not universe_identity.strip():
         raise StageAccountComparisonError(
             StageAccountComparisonErrorCode.CORRUPT_PART,
             f"{side} stage {stage!r} coverage asserts complete without universe_identity",
+        )
+    if assertion_state == "asserted_complete" and not universe_enumeration_root.strip():
+        raise StageAccountComparisonError(
+            StageAccountComparisonErrorCode.CORRUPT_PART,
+            f"{side} stage {stage!r} coverage asserts complete without "
+            "universe_enumeration_root",
         )
     if assertion_state == "not_asserted" and totality_claimed:
         raise StageAccountComparisonError(

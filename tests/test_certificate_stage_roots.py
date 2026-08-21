@@ -108,18 +108,18 @@ def test_finding_row_field_for_field() -> None:
 
 def test_coverage_row_carries_partition_and_totality_verdict() -> None:
     row = coverage_row(_coverage())
-    assert row == {
-        "unit": "chars",
-        "total": 10,
-        "owned": 8,
-        "benign": 0,
-        "residual": 2,
-        "violation": 0,
-        "totality_claimed": True,
-        "assertion_state": "asserted_complete",
-        "universe_identity": "chars",
-        "is_partition": True,  # 8 + 0 + 2 + 0 == 10
-    }
+    assert row["unit"] == "chars"
+    assert row["total"] == 10
+    assert row["owned"] == 8
+    assert row["benign"] == 0
+    assert row["residual"] == 2
+    assert row["violation"] == 0
+    assert row["totality_claimed"] is True
+    assert row["assertion_state"] == "asserted_complete"
+    assert row["universe_identity"]
+    assert row["universe_enumeration_root"]
+    assert row["is_partition"] is True  # 8 + 0 + 2 + 0 == 10
+    assert row["universe_identity"] != "chars"
 
 
 def test_coverage_row_is_partition_false_when_leaks() -> None:

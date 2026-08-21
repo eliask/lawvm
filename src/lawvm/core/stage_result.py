@@ -24,16 +24,17 @@ Each composed type keeps its narrow job:
   * filter lane -> :class:`lawvm.core.filter_result.FilterResult` /
                    :class:`~lawvm.core.filter_result.RejectedItem`
 
-COVERAGE DEFAULTS (Wave A2 / Pro 2026-08-21e P0 §1)
-==================================================
+COVERAGE DEFAULTS (Wave A2 + B1 / Pro 2026-08-21e P0 §1)
+=======================================================
 Coverage defaults to :attr:`CoverageAssertionState.NOT_ASSERTED`, never an
 anonymous clean zero. ``StageResult(value=...)`` therefore does **not** imply a
 fully owned, totality-satisfied population. An
 :attr:`CoverageAssertionState.ASSERTED_COMPLETE` claim requires a non-empty
-``universe_identity`` even when the member count is zero. Constructors that
-still pass a non-empty ``unit`` with ``totality_claimed=True`` (including the
-legacy default of totality when a unit is named) are promoted to an explicit
-``ASSERTED_COMPLETE`` over that unit identity; anonymous zeros are not.
+``universe_identity`` **backed by** a non-empty ``universe_enumeration_root``
+from :mod:`lawvm.core.universe_accounting` (declaration + enumeration receipt),
+even when the member count is zero. Constructors that still pass a non-empty
+``unit`` with ``totality_claimed=True`` promote through an explicit
+producer-declared partition receipt — never an anonymous clean zero.
 
 The neutral :class:`AuthoritySurface` remains non-authoritative by construction.
 """
@@ -47,8 +48,13 @@ from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.core.universe_accounting import (
+    EnumerationTermination,
+    UniverseEnumerationReceipt,
+    producer_declared_partition_receipt,
+    universe_member_set_identity,
+)
 from lawvm.substrate.canonical_json import JsonValue
-from lawvm.substrate.roots import leaf_hash, set_root
 
 __all__ = [
     "Residual",
@@ -229,17 +235,15 @@ class CoverageAssertionState(StrEnum):
 
     ``NOT_ASSERTED`` is the default: anonymous zeros do not authorize a clean
     claim. ``ASSERTED_COMPLETE`` requires a non-empty
-    :attr:`CoverageCertificate.universe_identity` even when the member count is
-    zero. Wave B owns full ``UniverseDeclaration`` / enumeration receipts.
+    :attr:`CoverageCertificate.universe_identity` backed by a non-empty
+    :attr:`CoverageCertificate.universe_enumeration_root` (declaration +
+    enumeration receipt), even when the member count is zero.
     """
 
     NOT_ASSERTED = "not_asserted"
     ASSERTED_COMPLETE = "asserted_complete"
     ASSERTED_PARTIAL = "asserted_partial"
     BLOCKED = "blocked"
-
-
-_COVERAGE_UNIVERSE_DOMAIN = "lawvm.coverage.universe_members.v1"
 
 
 def coverage_universe_identity(
@@ -249,31 +253,10 @@ def coverage_universe_identity(
 ) -> str:
     """Commit a population's member set into a non-empty universe identity.
 
-    Deleting, adding, or renaming a member changes the root. An empty member
-    sequence is still a closed empty population: the identity remains non-empty
-    because ``population_kind`` participates in the leaf.
+    Delegates to :func:`lawvm.core.universe_accounting.universe_member_set_identity`
+    so coverage and enumeration receipts share one member-set domain.
     """
-    if not isinstance(population_kind, str) or not population_kind.strip():
-        raise ValueError("coverage_universe_identity.population_kind must be non-empty")
-    members = tuple(member_ids)
-    member_leaves: list[str] = []
-    for index, member_id in enumerate(members):
-        if not isinstance(member_id, str) or not member_id.strip():
-            raise ValueError(
-                f"coverage_universe_identity.member_ids[{index}] must be a non-empty string"
-            )
-        member_leaves.append(
-            leaf_hash(f"{_COVERAGE_UNIVERSE_DOMAIN}.member", member_id)
-        )
-    member_root = set_root(_COVERAGE_UNIVERSE_DOMAIN, member_leaves)
-    return leaf_hash(
-        _COVERAGE_UNIVERSE_DOMAIN,
-        {
-            "population_kind": population_kind,
-            "member_root": member_root,
-            "member_count": len(members),
-        },
-    )
+    return universe_member_set_identity(member_ids, population_kind=population_kind)
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -281,10 +264,9 @@ class CoverageCertificate:
     """A typed coverage account: owned/benign/residual/violation + assertion state.
 
     Anonymous all-zero certificates default to ``NOT_ASSERTED`` and are never
-    ``is_clean``. A non-empty ``unit`` with ``totality_claimed=True`` is treated
-    as an explicit complete claim over ``universe_identity`` (defaulting the
-    identity to ``unit`` when omitted) so legacy named partitions keep working
-    without reintroducing anonymous-clean zeros.
+    ``is_clean``. A non-empty ``unit`` with ``totality_claimed=True`` and no
+    enumeration root is promoted through an explicit producer-declared partition
+    receipt so ``ASSERTED_COMPLETE`` is never anonymous.
     """
 
     unit: str = ""
@@ -296,6 +278,7 @@ class CoverageCertificate:
     totality_claimed: bool = True
     assertion_state: CoverageAssertionState = CoverageAssertionState.NOT_ASSERTED
     universe_identity: str = ""
+    universe_enumeration_root: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "unit", _optional_string("CoverageCertificate.unit", self.unit))
@@ -318,12 +301,21 @@ class CoverageCertificate:
                 "CoverageCertificate.universe_identity", self.universe_identity
             ),
         )
+        object.__setattr__(
+            self,
+            "universe_enumeration_root",
+            _optional_string(
+                "CoverageCertificate.universe_enumeration_root",
+                self.universe_enumeration_root,
+            ),
+        )
 
         # Anonymous default: never claim totality while unasserted.
         if (
             self.assertion_state is CoverageAssertionState.NOT_ASSERTED
             and not self.unit.strip()
             and not self.universe_identity.strip()
+            and not self.universe_enumeration_root.strip()
         ):
             if self.totality_claimed:
                 object.__setattr__(self, "totality_claimed", False)
@@ -331,10 +323,14 @@ class CoverageCertificate:
             self.assertion_state is CoverageAssertionState.NOT_ASSERTED
             and self.totality_claimed
             and self.unit.strip()
+            and not self.universe_enumeration_root.strip()
         ):
-            # Named legacy partition → explicit complete claim over unit identity.
-            identity = self.universe_identity.strip() or self.unit.strip()
-            object.__setattr__(self, "universe_identity", identity)
+            # Named legacy partition → explicit producer-declared receipt.
+            receipt = producer_declared_partition_receipt(self.unit.strip())
+            object.__setattr__(self, "universe_identity", receipt.universe_identity)
+            object.__setattr__(
+                self, "universe_enumeration_root", receipt.receipt_root
+            )
             object.__setattr__(
                 self, "assertion_state", CoverageAssertionState.ASSERTED_COMPLETE
             )
@@ -346,6 +342,14 @@ class CoverageCertificate:
             raise ValueError(
                 "CoverageCertificate.ASSERTED_COMPLETE requires a non-empty "
                 "universe_identity (even when total is zero)"
+            )
+        if (
+            self.assertion_state is CoverageAssertionState.ASSERTED_COMPLETE
+            and not self.universe_enumeration_root.strip()
+        ):
+            raise ValueError(
+                "CoverageCertificate.ASSERTED_COMPLETE requires a non-empty "
+                "universe_enumeration_root backed by a universe declaration/receipt"
             )
         if (
             self.assertion_state is CoverageAssertionState.NOT_ASSERTED
@@ -383,6 +387,7 @@ def not_asserted_coverage(
     residual: int = 0,
     violation: int = 0,
     universe_identity: str = "",
+    universe_enumeration_root: str = "",
 ) -> CoverageCertificate:
     """Explicit unasserted coverage account (diagnostic counts only)."""
     return CoverageCertificate(
@@ -395,12 +400,13 @@ def not_asserted_coverage(
         totality_claimed=False,
         assertion_state=CoverageAssertionState.NOT_ASSERTED,
         universe_identity=universe_identity,
+        universe_enumeration_root=universe_enumeration_root,
     )
 
 
 def asserted_complete_coverage(
     *,
-    universe_identity: str,
+    receipt: UniverseEnumerationReceipt,
     unit: str,
     total: int,
     owned: int = 0,
@@ -408,7 +414,14 @@ def asserted_complete_coverage(
     residual: int = 0,
     violation: int = 0,
 ) -> CoverageCertificate:
-    """Complete coverage over a named universe (member count may be zero)."""
+    """Complete coverage over a receipt-backed universe (member count may be zero)."""
+    if type(receipt) is not UniverseEnumerationReceipt:
+        raise TypeError("asserted_complete_coverage.receipt must be UniverseEnumerationReceipt")
+    if not receipt.supports_asserted_complete:
+        raise ValueError(
+            "asserted_complete_coverage requires EnumerationTermination.COMPLETE "
+            f"(got {receipt.termination_status!s})"
+        )
     return CoverageCertificate(
         unit=unit,
         total=total,
@@ -418,7 +431,8 @@ def asserted_complete_coverage(
         violation=violation,
         totality_claimed=True,
         assertion_state=CoverageAssertionState.ASSERTED_COMPLETE,
-        universe_identity=universe_identity,
+        universe_identity=receipt.universe_identity,
+        universe_enumeration_root=receipt.receipt_root,
     )
 
 
@@ -432,9 +446,20 @@ def asserted_partial_coverage(
     residual: int = 0,
     violation: int = 0,
     totality_claimed: bool = False,
+    universe_enumeration_root: str = "",
+    receipt: UniverseEnumerationReceipt | None = None,
 ) -> CoverageCertificate:
     """Partial coverage over a named universe (never ``is_clean``)."""
-    if not universe_identity.strip():
+    identity = universe_identity
+    enumeration_root = universe_enumeration_root
+    if receipt is not None:
+        if type(receipt) is not UniverseEnumerationReceipt:
+            raise TypeError(
+                "asserted_partial_coverage.receipt must be UniverseEnumerationReceipt"
+            )
+        identity = receipt.universe_identity
+        enumeration_root = receipt.receipt_root
+    if not identity.strip():
         raise ValueError(
             "asserted_partial_coverage requires a non-empty universe_identity"
         )
@@ -447,7 +472,8 @@ def asserted_partial_coverage(
         violation=violation,
         totality_claimed=totality_claimed,
         assertion_state=CoverageAssertionState.ASSERTED_PARTIAL,
-        universe_identity=universe_identity,
+        universe_identity=identity,
+        universe_enumeration_root=enumeration_root,
     )
 
 
@@ -460,9 +486,22 @@ def blocked_coverage(
     residual: int = 0,
     violation: int = 0,
     universe_identity: str = "",
+    universe_enumeration_root: str = "",
     totality_claimed: bool = False,
+    receipt: UniverseEnumerationReceipt | None = None,
 ) -> CoverageCertificate:
     """Coverage accounting blocked; never a clean complete claim."""
+    identity = universe_identity
+    enumeration_root = universe_enumeration_root
+    if receipt is not None:
+        if type(receipt) is not UniverseEnumerationReceipt:
+            raise TypeError("blocked_coverage.receipt must be UniverseEnumerationReceipt")
+        identity = receipt.universe_identity
+        enumeration_root = receipt.receipt_root
+        if receipt.termination_status is EnumerationTermination.COMPLETE:
+            # A complete receipt may still back a blocked coverage account when
+            # a later partition check fails; keep the receipt roots.
+            pass
     return CoverageCertificate(
         unit=unit,
         total=total,
@@ -472,7 +511,8 @@ def blocked_coverage(
         violation=violation,
         totality_claimed=totality_claimed,
         assertion_state=CoverageAssertionState.BLOCKED,
-        universe_identity=universe_identity,
+        universe_identity=identity,
+        universe_enumeration_root=enumeration_root,
     )
 
 
