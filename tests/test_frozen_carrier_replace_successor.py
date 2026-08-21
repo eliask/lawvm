@@ -47,9 +47,16 @@ from lawvm.core.frontend_contract import (
 from lawvm.core.frontend_phase_surface import FrontendDiagnostic, FrontendPhaseRow, FrontendPhaseSurface
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.indexed_tree_snapshot import SiblingFacts, SnapshotEntry, SnapshotLookup
-from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, ScopePredicate
+from lawvm.core.ir import (
+    IRNode,
+    IRNodeKind,
+    IRStatute,
+    LegalAddress,
+    ScopePredicate,
+)
 from lawvm.core.operation_account import DeclaredFootprint, ObservedFootprint
 from lawvm.core.compile_result import (
+    CanonicalBundle,
     CompileVerdict,
     CompiledOpEvidenceRow,
     CompiledOpProvenanceTags,
@@ -154,7 +161,13 @@ from lawvm.core.semantic_stream_store import (
 )
 from lawvm.core.stage_artifact_compare import compare_stage_artifacts
 from lawvm.core.stage_artifact_store import StageCacheScope, StageSpec
-from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, PartitionResult, Residual
+from lawvm.core.stage_result import (
+    CoverageCertificate,
+    EvidenceBundle,
+    PartitionResult,
+    Residual,
+    StageResult,
+)
 from lawvm.core.temporal import (
     TRIGGER_COVERAGE_UNKNOWN,
     TemporalEvent,
@@ -231,6 +244,9 @@ from lawvm.substrate.verification_identity import (
     CorpusSourceEntryManifest,
 )
 from lawvm.substrate.roots import leaf_hash
+from lawvm.core.compile_facade import (
+    CompileFacade,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
@@ -253,6 +269,7 @@ from lawvm.core.effect_lifecycle import (
     SourceProvisionRef,
 )
 from lawvm.core.elaboration_context import (
+    PayloadElaborationContext,
     ReplayLookups,
 )
 from lawvm.core.timeline_results import (
@@ -2565,4 +2582,109 @@ def test_factory_batch3_timeline_materialization_and_accounts_replace() -> None:
         authorization_count=0,
     )
     assert replace(inputs, operation_count=0).base_statute_id == "1/2020"
+
+def test_factory_batch4_replace_safe_pays() -> None:
+    """Batch-4 factory-only REPLACE_SAFE pays: post_init validation/normalization only."""
+
+    _ROOT = "sha256:" + ("a" * 64)
+
+    lookups = ReplayLookups(
+        snapshot_rev=1,
+        unique_section_paths={},
+        chapter_members={},
+        part_members={},
+        all_section_labels=frozenset(),
+    )
+    assert replace(lookups, snapshot_rev=2).snapshot_rev == 2
+
+    ctx = PayloadElaborationContext(
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        target_part=None,
+        live_node=None,
+        parent_node=None,
+        subsection_slots=(),
+        live_subsections=(),
+        subsection_by_label={},
+        item_index={},
+        row_anchor_index={},
+        container_member_labels=None,
+        lookups=lookups,
+    )
+    assert replace(ctx, target_norm="2").target_norm == "2"
+
+    stage = StageResult(value=7)
+    assert replace(stage, value=8).value == 8
+
+    candidate = VersionSelectionCandidateState(
+        source=OperationSource(statute_id="2023/1"),
+        operation_sequence=0,
+        content_hash="hash-1",
+        expires="",
+        applicability=(),
+    )
+    assert replace(candidate, content_hash="hash-2").content_hash == "hash-2"
+
+    selection = VersionSelectionResult(selection_status="absent")
+    assert replace(selection, selection_status="absent").selection_status == "absent"
+
+    facade = CompileFacade(
+        bundle=CanonicalBundle(),
+        finding_ledger=(),
+        replay_mode="official_consolidation",
+    )
+    assert replace(facade, replay_mode="legal_pit").replay_mode == "legal_pit"
+
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    assert replace(node, text="new").text == "new"
+
+    statute = IRStatute(statute_id="test/1", title="T", body=IRNode(kind=IRNodeKind.BODY))
+    materialized = MaterializationResult(materialization_status="materialized", statute=statute)
+    assert replace(materialized, required_dimensions=("territory",)).required_dimensions == (
+        "territory",
+    )
+
+    base_seed = TimelineBaseSeedAccount(
+        input_account_root=_ROOT,
+        base_statute_id="test/1",
+        effective_seed_date="2024-01-01",
+        enacted_seed_date="2023-12-01",
+        base_root=_ROOT,
+        seeded_address_root=_ROOT,
+        seeded_address_count=1,
+        title_root=_ROOT,
+        supplements_root=_ROOT,
+        label_normalization_root=_ROOT,
+    )
+    assert replace(base_seed, seeded_address_count=2).seeded_address_count == 2
+
+    input_account = TimelineCompilationInputAccount(
+        base_statute_id="test/1",
+        base_date="2024-01-01",
+        base_enacted_date="2023-12-01",
+        base_root=_ROOT,
+        operation_root=_ROOT,
+        temporal_event_root=_ROOT,
+        migration_event_root=_ROOT,
+        authorization_root=_ROOT,
+        authority_context_root=_ROOT,
+        label_normalization_root=_ROOT,
+        operation_count=0,
+        temporal_event_count=0,
+        migration_event_count=0,
+        authorization_count=0,
+    )
+    assert replace(input_account, operation_count=1).operation_count == 1
+
+    precedence = FinitePrecedenceEvidence(source_id="src-1", source_order=1)
+    assert replace(precedence, source_id="src-2").source_id == "src-2"
+
+    override = FinitePrecedenceOverride(
+        winner_fact_id="winner",
+        loser_fact_id="loser",
+        rule_id="rule-1",
+        proof_refs=("proof-1",),
+    )
+    assert replace(override, rule_id="rule-2").rule_id == "rule-2"
 
