@@ -1584,8 +1584,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # deep-ownership deep-ownership census + declining new-site ratchet.
         "test_inventory_deep_ownership.py",
         "test_deep_ownership_ratchet.py",
-        # population-multiplicity population census observation fixtures.
+        # population-multiplicity census + LP-3 hard-zero teeth.
         "test_population_multiplicity_census.py",
+        "test_population_multiplicity_ratchet.py",
         # injected-clock injected-clock falsifiers for hash-affecting timestamps.
         "test_injected_clock_determinism.py",
 
@@ -2985,6 +2986,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_deep_ownership_ratchet.py": ("core_discipline_gates",),
     "tests/data/deep_ownership_baseline.json": ("core_discipline_gates",),
     "tests/test_population_multiplicity_census.py": ("core_discipline_gates",),
+    "tests/test_population_multiplicity_ratchet.py": ("core_discipline_gates",),
     "tests/test_injected_clock_determinism.py": ("core_discipline_gates",),
     "scripts/inventory_deep_ownership.py": ("core_discipline_gates",),
     "scripts/population_multiplicity_census.py": ("core_discipline_gates",),

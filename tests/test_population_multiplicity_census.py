@@ -1,12 +1,11 @@
-"""Observation-only tests for LP-3 population census scanner.
+"""Detector fixtures for the LP-3 population/multiplicity census scanner.
 
-These tests verify detector precision on synthetic +/- fixtures. They do NOT
-ratchet production counts or fail on census drift in ``src/lawvm/core``.
+Precision tests for synthetic +/- fixtures. Hard-zero enforcement for the
+promoted core families lives in ``tests/test_population_multiplicity_ratchet.py``.
 """
 
 import ast
 from pathlib import Path
-from typing import cast
 
 from scripts.population_multiplicity_census import FAMILIES, _PopulationCensusVisitor, _scan_file
 
@@ -113,4 +112,6 @@ def public_walk():
     )
     lazy = [row for row in rows if row["family"] == "lazy_semantic_generator"]
     assert len(lazy) == 1
-    assert cast(dict[str, object], lazy[0])["detail"].startswith("public public_walk")
+    detail = lazy[0]["detail"]
+    assert isinstance(detail, str)
+    assert detail.startswith("public public_walk")

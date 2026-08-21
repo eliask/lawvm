@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""population-multiplicity population/multiplicity/ordering census (observation-only).
+"""population-multiplicity population/multiplicity/ordering census + LP-3 teeth.
 
 Scans ``src/lawvm/core`` and optionally Finland apply-cone modules for Pro
-profile §4.5 / population-multiplicity families:
+profile §4.3 / population-multiplicity families:
 
 * non-strict ``zip`` at claimed correspondence
 * ``dict(zip(...))`` / dict-comp mapping overwrite
@@ -10,17 +10,22 @@ profile §4.5 / population-multiplicity families:
 * equal-rank ``sorted`` without a complete tie-breaker (heuristic)
 * public generator/iterator semantic functions
 
-This script is evidence-only: it never fails CI unless invoked with ``--check``
-against a future baseline. Default exit code is 0.
+Default mode is observation (exit 0). ``--check`` enforces the hard-zero core
+families in ``HARD_ZERO_CORE_FAMILIES`` (new sites fail; no bank). Other
+families remain inventory evidence until a semantic subject can be identified
+without flagging every ordinary ``zip`` / ``set`` / ``sorted``.
 """
+
+from __future__ import annotations
 
 import argparse
 import ast
 import json
+import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable, cast
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCHEMA_ID = "lawvm.population_multiplicity_census"
@@ -44,6 +49,15 @@ FAMILIES: tuple[str, ...] = (
     "population_dedup",
     "equal_rank_sort",
     "lazy_semantic_generator",
+)
+
+# LP-3 hard teeth (core only). Clear semantic risk + currently-zero residue;
+# do not widen to every zip or mass-rewrite FI apply.
+HARD_ZERO_CORE_FAMILIES: frozenset[str] = frozenset(
+    {
+        "non_strict_zip",
+        "dict_zip_mapping",
+    }
 )
 
 
@@ -372,12 +386,41 @@ def run_census(*, include_fi_apply: bool = True) -> dict[str, object]:
         "schema_id": _SCHEMA_ID,
         "schema_version": _SCHEMA_VERSION,
         "core_root": CORE_ROOT.relative_to(root).as_posix(),
+        "hard_zero_core_families": sorted(HARD_ZERO_CORE_FAMILIES),
         "core": _pack(core_sites),
         "fi_apply": {
             "files_scanned": fi_files,
             **_pack(fi_sites),
         },
     }
+
+
+def core_hard_zero_sites() -> list[CensusSite]:
+    """Scan ``src/lawvm/core`` for sites in ``HARD_ZERO_CORE_FAMILIES``."""
+    root = _REPO_ROOT.resolve()
+    violations: list[CensusSite] = []
+    for path in _iter_core_files():
+        for site in _scan_file(path, root):
+            if site.family in HARD_ZERO_CORE_FAMILIES:
+                violations.append(site)
+    return violations
+
+
+def format_hard_zero_failure(violations: list[CensusSite]) -> str:
+    lines = [
+        "LP-3 hard-zero core population/multiplicity families violated:",
+        f"  families: {', '.join(sorted(HARD_ZERO_CORE_FAMILIES))}",
+        "  sites:",
+    ]
+    for site in violations:
+        lines.append(
+            f"    {site.path}:{site.line} [{site.family}/{site.subfamily}] {site.detail}"
+        )
+    lines.append(
+        "Use zip(..., strict=True) for claimed correspondence; do not build "
+        "dict(zip(...)) without an owned duplicate-key disposition."
+    )
+    return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -393,24 +436,40 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="skip Finland apply-cone modules",
     )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help=(
+            "fail if HARD_ZERO_CORE_FAMILIES have any sites under src/lawvm/core "
+            "(LP-3 teeth; does not rewrite FI apply)"
+        ),
+    )
     args = parser.parse_args(argv)
     report = run_census(include_fi_apply=not args.no_fi_apply)
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    core = report["core"]
-    assert isinstance(core, dict)
-    print("population-multiplicity population census (observation-only)")
+    core = cast(dict[str, Any], report["core"])
+    mode = "check" if args.check else "observation"
+    print(f"population-multiplicity census ({mode})")
     print(f"  core sites: {core['site_count']}")
     print(f"  core counts: {core['counts']}")
-    fi = report["fi_apply"]
-    assert isinstance(fi, dict)
-    print(f"  fi_apply sites: {fi['site_count']} ({len(fi['files_scanned'])} files)")
+    print(f"  hard-zero core families: {sorted(HARD_ZERO_CORE_FAMILIES)}")
+    fi = cast(dict[str, Any], report["fi_apply"])
+    files_scanned = cast(list[str], fi["files_scanned"])
+    print(f"  fi_apply sites: {fi['site_count']} ({len(files_scanned)} files)")
     if fi["site_count"]:
         print(f"  fi_apply counts: {fi['counts']}")
     if args.out is not None:
         print(f"  wrote: {args.out}")
+
+    if args.check:
+        violations = core_hard_zero_sites()
+        if violations:
+            print(format_hard_zero_failure(violations), file=sys.stderr)
+            return 1
+        print("  hard-zero check: CLEAR")
     return 0
 
 

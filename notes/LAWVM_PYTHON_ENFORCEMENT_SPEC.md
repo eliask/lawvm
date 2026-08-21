@@ -196,6 +196,11 @@ The scanner must be type/owner aware enough not to flag every ordinary list
 index. Low-confidence syntax remains inventory evidence until its semantic
 subject can be identified.
 
+**LP-3 teeth (core hard-zero):** `non_strict_zip` and `dict_zip_mapping` under
+`src/lawvm/core` via `scripts/population_multiplicity_census.py --check` and
+`tests/test_population_multiplicity_ratchet.py`. Remaining families stay
+observation-only; FI apply residues are not mass-rewritten by this gate.
+
 ### 4.4 Ambient dependencies and effects
 
 Scan semantic-profile code for:
