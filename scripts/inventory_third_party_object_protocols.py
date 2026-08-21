@@ -16,8 +16,6 @@ Does not ban legitimate boundary use; does not authorize replay; does not claim
 frontend containment (out of day-one scope).
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

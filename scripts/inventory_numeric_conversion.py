@@ -12,8 +12,6 @@ does not re-census isinstance. Evidence only; does not authorize replay or
 amend ``notes/LAWVM_PYTHON_*``.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

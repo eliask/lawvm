@@ -19,8 +19,6 @@ touch FI apply, finland mass deepcopy, or ``dataclasses.replace`` (C-08).
 Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

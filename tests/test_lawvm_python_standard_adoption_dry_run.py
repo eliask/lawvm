@@ -1,11 +1,11 @@
 """Dry-run: claim record + closed-outcome toy without LawVM semantic imports."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
 import pytest
+
+from tests.test_frozen_slots_discipline import scan_future_annotations_imports
 
 _EXAMPLE_ROOT = Path(__file__).resolve().parents[1] / "examples" / "lawvm_python_standard_adoption"
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +21,17 @@ def test_closed_outcome_terminals() -> None:
     assert select_unique(("a", "b"), key="z") == Absent(reason="no_match")
     assert select_unique(("a", "a"), key="a") == Rejected(reason="ambiguous")
     assert describe(Selected(value="x")).startswith("selected:")
+
+
+def test_adoption_toy_does_not_use_pep563_future_annotations() -> None:
+    """Guard-liveness: greenfield toy stays on the PY-001 PEP 649 floor."""
+
+    toy_init = _EXAMPLE_ROOT / "toy_package" / "__init__.py"
+    text = toy_init.read_text(encoding="utf-8")
+    hits = scan_future_annotations_imports(
+        text, rel_path=str(toy_init.relative_to(_REPO_ROOT))
+    )
+    assert hits == []
 
 
 def test_conformance_claim_targets_0_9() -> None:
@@ -46,3 +57,4 @@ def test_rule_index_lists_core_rules_when_present() -> None:
     ids = {row["id"] for row in payload["rules"]}
     assert "PY-200" in ids
     assert "PY-006" in ids
+    assert "PY-001" in ids

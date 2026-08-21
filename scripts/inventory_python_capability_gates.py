@@ -15,8 +15,6 @@ Does not prove semantic correctness, full docstring section coverage beyond the
 closed allowlist, or full parser/store boundary audit coverage.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

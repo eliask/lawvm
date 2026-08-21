@@ -6,8 +6,6 @@ construction, view retention, MappingProxyType, int/bool admission patterns,
 and custom equality/hash. Evidence only — does not amend the standard.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

@@ -7,8 +7,6 @@ semantic profile unless banked as pure finite-domain operational exceptions
 (PY-320). Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

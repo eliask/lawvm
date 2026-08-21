@@ -10,8 +10,6 @@ deepcopy-as-identity probes are non-hits. Tip residual is 5 banked sites
 until named owners project/freeze. Does not reopen C-08 replace.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from copy import deepcopy

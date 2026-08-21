@@ -1,7 +1,5 @@
 """Archive URL helpers for UK legislation.gov.uk farchive keys."""
 
-from __future__ import annotations
-
 _LEG_BASE = "https://www.legislation.gov.uk"
 
 

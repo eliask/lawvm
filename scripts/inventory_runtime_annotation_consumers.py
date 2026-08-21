@@ -10,8 +10,6 @@ evaluate annotations for structural contracts). Evidence only — does not
 authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

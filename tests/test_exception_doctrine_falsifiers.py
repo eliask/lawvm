@@ -8,8 +8,6 @@ Guard-liveness: synthetic forbidden patterns must trip the maintained AST gate;
 documented boundary adapters must remain admissible.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import cast
 

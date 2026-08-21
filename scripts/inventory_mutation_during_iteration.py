@@ -23,8 +23,6 @@ sites are not a semantic hard-zero subject. Does not touch FI apply waist.
 Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

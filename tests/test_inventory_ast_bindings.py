@@ -7,8 +7,6 @@ bindings — not only bare attribute chains and surface spellings.
 Does not claim total AST/dataflow coverage.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 

@@ -9,8 +9,6 @@ core+substrate (cannot qualify REPLACE_SAFE). Shrink-only bank metaclass
 asserts ``has_custom_new == 0`` on the frozen-carrier census.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

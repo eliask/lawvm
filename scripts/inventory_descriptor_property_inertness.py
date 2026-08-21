@@ -16,8 +16,6 @@ Shrink-only banked debt: frozen-dataclass ``@property`` site keys
 Evidence only — does not authorize replay or amend the standard.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

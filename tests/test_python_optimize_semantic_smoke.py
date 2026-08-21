@@ -10,8 +10,6 @@ silent divergence. Does not prove full semantic correctness or complete PY-402
 static inventory coverage.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path

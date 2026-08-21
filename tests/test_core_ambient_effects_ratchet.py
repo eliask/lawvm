@@ -13,8 +13,6 @@ ban — do not weaken). This gate inventories ambient effects across semantic
 Does not claim effect-audit harness completeness.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

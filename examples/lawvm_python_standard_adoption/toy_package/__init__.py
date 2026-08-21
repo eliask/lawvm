@@ -1,7 +1,5 @@
 """Minimal closed-outcome toy for LawVM Python standard adoption dry-run."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import assert_never

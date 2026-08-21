@@ -3,8 +3,6 @@
 Shared by census modules and other Finland frontend readers that need the
 Finlex farchive path without importing tooling.
 """
-from __future__ import annotations
-
 import os
 from pathlib import Path
 

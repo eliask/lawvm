@@ -15,8 +15,6 @@ Joins ``scripts/inventory_python_profile_assignment.py`` for semantic scope.
 AST inventory only; does not prove full effect-audit completeness.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

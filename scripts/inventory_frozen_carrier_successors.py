@@ -14,8 +14,6 @@ validation/normalization carriers can override a conservative heuristic.
 Evidence only — does not authorize replay or amend the standard.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

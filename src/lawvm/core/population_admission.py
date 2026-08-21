@@ -8,8 +8,6 @@ populations must stay as typed residuals at the call site; this helper never
 invents a preference order.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import TypeVar
 

@@ -11,8 +11,6 @@ Scanner: ``scripts/population_multiplicity_census.py`` (``--check``).
 Broader census families stay observation-only.
 """
 
-from __future__ import annotations
-
 import ast
 import subprocess
 import sys

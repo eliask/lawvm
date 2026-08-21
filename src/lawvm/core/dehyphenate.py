@@ -10,8 +10,6 @@ corpus's soft hyphen at a line break; that is a reading-layer encoding fact,
 not PDF I/O.
 """
 
-from __future__ import annotations
-
 import re
 
 # Discretionary hyphenation points from PDF text extraction, in extraction order:

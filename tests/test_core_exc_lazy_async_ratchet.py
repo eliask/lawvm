@@ -16,8 +16,6 @@ Cousin gates: ``tests/test_core_ambient_effects_ratchet.py`` (ambient effects),
 Does not claim effect-audit harness completeness.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

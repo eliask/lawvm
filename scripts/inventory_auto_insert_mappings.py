@@ -19,8 +19,6 @@ phase-local caches; not O-05 debt). Does not ban Counter in cnf/filter
 accounting. Does not touch FI apply. Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

@@ -1,7 +1,5 @@
 """Closed Contract IR carriers for LAWVM-PY-CONTRACT-1."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 

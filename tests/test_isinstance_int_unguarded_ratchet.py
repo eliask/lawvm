@@ -8,8 +8,6 @@ Baseline: ``tests/data/isinstance_int_unguarded_baseline.json``.
 Inventory: ``scripts/inventory_mapping_key_semantics.py``.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from pathlib import Path

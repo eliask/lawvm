@@ -4,8 +4,6 @@ Unknown IDs fail loud at extraction. Expanding the registry is an explicit
 change; free-form expressions are forbidden.
 """
 
-from __future__ import annotations
-
 from typing import Final
 
 KNOWN_OBLIGATION_IDS: Final[frozenset[str]] = frozenset(

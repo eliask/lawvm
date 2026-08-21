@@ -13,8 +13,6 @@ authorize pickle as a LawVM codec or integrity path (PY-002 still owns that).
 Evidence only — does not authorize replay. Does not touch FI apply.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

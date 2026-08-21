@@ -10,8 +10,6 @@ exactly FrozenDict/FrozenList hooks (shrink-only). Does not authorize pickle
 as a LawVM codec (PY-002).
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

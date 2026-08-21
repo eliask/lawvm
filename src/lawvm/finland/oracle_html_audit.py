@@ -4,8 +4,6 @@ Compare consolidated Finlex XML section inventory against live HTML section
 labels for staleness and topology classification during oracle adjudication.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 

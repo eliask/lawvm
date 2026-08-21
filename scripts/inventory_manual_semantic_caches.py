@@ -14,8 +14,6 @@ Evidence only — does not authorize replay or claim every hit is a defect. Does
 not replace the decorator curtain (``inventory_semantic_decorator_caches.py``).
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

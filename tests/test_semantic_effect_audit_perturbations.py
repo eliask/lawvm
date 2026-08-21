@@ -15,8 +15,6 @@ injection, env/time/random patches) remains BLOCKED follow-up.
 Evidence only — does not grant replay/publication authority.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from scripts.semantic_effect_subprocess_runner import (

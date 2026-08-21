@@ -4,8 +4,6 @@ These are deliberate broken obligations used only to prove the verifier lane
 can find violations. They are not production semantic code.
 """
 
-from __future__ import annotations
-
 
 def seeded_crosshair_hash_length_bug(text: str) -> None:
     """Seeded POST_FAIL: claims every hash is length 32 (false for sha256)."""

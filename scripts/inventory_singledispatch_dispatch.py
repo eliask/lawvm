@@ -20,8 +20,6 @@ Tools profile is observation-only when scanned (``--scope tools|all``).
 Does not touch FI apply waist. Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

@@ -9,8 +9,6 @@ Scanner: ``scripts/population_multiplicity_census.py``.
 Baseline: ``tests/data/population_first_last_subscript_baseline.json``.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from pathlib import Path

@@ -9,8 +9,6 @@ raise-without-cause. Shrink-only bank: mechanical resource CMs + owned
 ``named_swallow``.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

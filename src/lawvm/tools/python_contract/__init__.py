@@ -5,8 +5,6 @@ or checker independence. Runtime semantic behavior must not depend on these
 declarations.
 """
 
-from __future__ import annotations
-
 from . import refinement_examples as refinement_examples
 from . import seeded_verifiers as seeded_verifiers
 from .extract import extract_contracts_from_source

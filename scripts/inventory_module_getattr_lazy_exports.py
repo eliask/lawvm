@@ -18,8 +18,6 @@ Tooling census (``src/lawvm/tools``): class ``__getattr__`` sites are listed in
 Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

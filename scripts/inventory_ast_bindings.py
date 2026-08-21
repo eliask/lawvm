@@ -9,8 +9,6 @@ imports or local aliases.
 Does not authorize replay or prove totality of AST coverage.
 """
 
-from __future__ import annotations
-
 import ast
 
 

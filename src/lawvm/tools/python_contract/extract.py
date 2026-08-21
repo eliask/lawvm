@@ -4,8 +4,6 @@ Does not import the semantic module under analysis. Does not evaluate
 annotations or parse runtime ``__doc__``.
 """
 
-from __future__ import annotations
-
 import ast
 import re
 from pathlib import Path

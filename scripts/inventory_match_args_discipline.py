@@ -9,8 +9,6 @@ Companion ratchet: ``tests/test_match_args_discipline_ratchet.py``.
 Spec: ``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`` (PY-142 profile).
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

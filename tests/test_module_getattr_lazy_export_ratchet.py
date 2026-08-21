@@ -9,8 +9,6 @@ shims shrink-only; class ``__getattr__`` / ``__getattribute__`` /
 Tooling class shims are banked under ``tooling_shim_sites``.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

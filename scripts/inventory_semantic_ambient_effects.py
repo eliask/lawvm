@@ -10,8 +10,6 @@ Joins ``scripts/inventory_python_profile_assignment.py`` so only modules assigne
 harness; AST call/attribute inventory only.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

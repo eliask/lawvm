@@ -8,8 +8,6 @@ core+substrate; parse_failure / unknown_kind. Shrink-only bank: lxml import +
 ``etree._Element`` annotations on ``xml_parse.py`` and ``akn_projection.py``.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

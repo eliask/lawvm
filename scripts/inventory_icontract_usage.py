@@ -11,8 +11,6 @@ See ``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`` §4.5a and
 in semantic profile).
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

@@ -8,8 +8,6 @@ Shrink-only bank of annotated TypeGuard/TypeIs predicates in core+substrate.
 banked, not mass-rewritten; new unbanked sites fail.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

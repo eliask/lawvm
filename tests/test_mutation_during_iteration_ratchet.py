@@ -8,8 +8,6 @@ Hard-zero exact-name ``for`` + same-container mutation on semantic cone
 non-hits. Tools profile is observation-only (not hard-zero).
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path

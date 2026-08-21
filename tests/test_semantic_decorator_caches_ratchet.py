@@ -8,8 +8,6 @@ Hard-zero: parse failures, unknown kinds, ``cached_property``, and intish-keyed
 pure finite-domain ``@lru_cache`` sites in core+substrate.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

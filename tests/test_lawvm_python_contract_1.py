@@ -5,8 +5,6 @@ and Z3 duplicate-population unsat prove the verifier lane can trip; they do
 not certify the production kernels.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -20,7 +18,7 @@ from lawvm.tools.python_contract.obligations import PILOT_BOUND_SYMBOLS
 from lawvm.tools.python_contract.report import (
     build_obligation_report,
     report_as_json,
-    validate_pinned_binding,
+    validate_pilot_binding,
 )
 from lawvm.tools.python_contract.seeded_verifiers import (
     seeded_crosshair_hash_length_bug,
@@ -97,7 +95,7 @@ Bad = Annotated[str, RefinedBy(rule_id="not_registered")]
             effects=("pure",),
             nonclaims=("checker_independence",),
         )
-        errors = validate_pinned_binding(
+        errors = validate_pilot_binding(
             ContractBundle(functions=(orphan,), refinements=(), diagnostics=())
         )
         assert any("unbound pilot symbol" in e for e in errors)

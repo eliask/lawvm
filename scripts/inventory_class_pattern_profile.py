@@ -14,8 +14,6 @@ Hard-zero in semantic-profile core+substrate:
 Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

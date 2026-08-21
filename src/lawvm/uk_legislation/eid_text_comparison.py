@@ -1,7 +1,5 @@
 """UK EID text collection and replay-vs-oracle classification helpers."""
 
-from __future__ import annotations
-
 import re
 from typing import Any
 

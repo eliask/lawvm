@@ -3,8 +3,6 @@
 Evidence only. Does not authorize replay.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from dataclasses import dataclass, replace

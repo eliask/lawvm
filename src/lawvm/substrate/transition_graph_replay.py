@@ -1,7 +1,5 @@
 """Shared transition-graph replay carriers and export helpers."""
 
-from __future__ import annotations
-
 import dataclasses
 import hashlib
 from typing import Any

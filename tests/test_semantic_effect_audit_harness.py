@@ -6,8 +6,6 @@ completeness or semantic purity. Runtime perturbations live in
 ``test_semantic_effect_audit_perturbations.py``.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import cast

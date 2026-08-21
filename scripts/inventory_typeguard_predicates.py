@@ -15,8 +15,6 @@ All other annotated TypeGuard/TypeIs sites are banked shrink-only. Evidence
 only — does not authorize replay or amend the standard.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

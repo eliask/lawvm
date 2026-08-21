@@ -12,8 +12,6 @@ One cold/warm falsifier pins the ``active_selection_cache`` local memo pattern
 used by timeline compile (warm hit must equal cold ``select_active_version_ex``).
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

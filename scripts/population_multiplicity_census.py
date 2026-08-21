@@ -23,8 +23,6 @@ inventory evidence until a semantic subject can be identified without flagging
 every ordinary ``zip`` / ``set`` / ``sorted`` / list index.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

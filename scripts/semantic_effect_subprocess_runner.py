@@ -15,8 +15,6 @@ Non-authority / non-sandbox:
 - Evidence only: does not grant replay or publication authority.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

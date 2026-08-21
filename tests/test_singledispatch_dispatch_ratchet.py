@@ -7,8 +7,6 @@ tight ``.register`` on the semantic cone (core+substrate). Tip residual is
 empty — regression curtain only. Tools profile is observation-only.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from pathlib import Path

@@ -10,8 +10,6 @@ Non-authority: observation-only runtime qualification; does not grant replay or
 publication authority.
 """
 
-from __future__ import annotations
-
 import argparse
 import subprocess
 import sys

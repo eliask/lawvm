@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Emit LAWVM-PY-CONTRACT-1 obligation report (static extraction only)."""
 
-from __future__ import annotations
-
 import argparse
 import sys
 from pathlib import Path

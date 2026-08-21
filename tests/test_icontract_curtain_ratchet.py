@@ -7,8 +7,6 @@ Baseline: ``tests/data/icontract_curtain_baseline.json`` (shrink-only banked
 sites; hard-zero for parse failures and unknown kinds; target empty baseline).
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

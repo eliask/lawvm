@@ -1,7 +1,5 @@
 """Tests for ``lawvm.core.population_admission.require_unique_element``."""
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.population_admission import (

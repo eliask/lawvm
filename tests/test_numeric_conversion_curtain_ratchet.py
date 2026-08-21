@@ -13,8 +13,6 @@ Inventory: ``scripts/inventory_numeric_conversion.py``.
 Baseline: ``tests/data/numeric_conversion_untyped_coerce_baseline.json``.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

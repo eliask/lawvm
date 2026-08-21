@@ -10,8 +10,6 @@ mass-delete legacy properties — new sites must be banked after review or
 replaced with named projections / init=False fields.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

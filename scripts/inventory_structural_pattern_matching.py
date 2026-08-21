@@ -6,8 +6,6 @@ Scans semantic-profile roots (core + substrate) for ``match`` / ``case`` /
 Evidence only — does not amend the standard or authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json

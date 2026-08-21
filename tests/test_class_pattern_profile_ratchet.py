@@ -4,8 +4,6 @@ Scanner: ``scripts/inventory_class_pattern_profile.py``.
 Baseline: ``tests/data/class_pattern_profile_baseline.json``.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest

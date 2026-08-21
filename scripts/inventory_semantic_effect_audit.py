@@ -16,8 +16,6 @@ sibling tests / ``scripts/semantic_effect_subprocess_runner.py`` and are not
 claimed as a full audit.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys

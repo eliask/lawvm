@@ -8,8 +8,6 @@ Hard-zero ``get_type_hints`` / ``get_annotations`` / ``annotationlib`` /
 tooling remain exempt.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path

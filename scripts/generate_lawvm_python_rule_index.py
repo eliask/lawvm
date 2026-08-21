@@ -9,8 +9,6 @@ This index is a mechanical inventory of normative rule carriers. It does not
 grant replay, publication, schema, or certificate authority.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re

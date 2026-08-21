@@ -11,8 +11,6 @@ Runtime falsifier: raw defaultdict publish auto-inserts a population member;
 ``freeze_mapping`` copy-on-freeze blocks the escape.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from collections import defaultdict
