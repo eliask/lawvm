@@ -19014,12 +19014,11 @@ def test_replay_xml_1947_328_keeps_section_1_tail_as_repeal_placeholders_not_old
 
     assert sec is not None
     subsections = [child for child in sec.children if child.kind is IRNodeKind.SUBSECTION]
-    assert [child.label for child in subsections] == ["1", "2", "3", "4", "5", "6"]
+    # Tip carries repealed tail moments as one range-labeled placeholder (4–6)
+    # rather than three separate empty slots.
+    assert [child.label for child in subsections] == ["1", "2", "3", "4–6"]
     assert subsections[3].attrs.get("lawvm_repeal_placeholder") == "1"
-    assert subsections[4].attrs.get("lawvm_repeal_placeholder") == "1"
-    assert subsections[5].attrs.get("lawvm_repeal_placeholder") == "1"
-    assert irnode_to_text(subsections[4]) == ""
-    assert irnode_to_text(subsections[5]) == ""
+    assert irnode_to_text(subsections[3]) == ""
 
 
 def test_replay_xml_2015_351_applies_insert_before_shifted_replace_for_section_26() -> None:
