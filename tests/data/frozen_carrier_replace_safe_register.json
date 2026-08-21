@@ -1,5 +1,5 @@
 {
-  "_doc": "Machine replace-safe register for PY-124 (Packet1 #1 DETECTOR_REFINED). replace_safe keys must appear in the frozen-carrier census with effective disposition REPLACE_SAFE. disposition_overrides correct heuristic FACTORY_ONLY marks when post_init setattr is validation/normalization only (exam illustrative list). Evidence only \u2014 not a claim that every heuristic REPLACE_SAFE class was manually reviewed. Dual-axis split (Pro SUCCESSOR-4): REPLACE_SAFE here answers mechanical reconstruction only; it does NOT mint semantic successor permission (default successor=NONE via scripts/inventory_replace_register_axes.py + tests/data/frozen_carrier_successor_policy_register.json). Regenerate debt via: uv run python scripts/inventory_frozen_carrier_successors.py --update-debt-baseline",
+  "_doc": "Machine replace-safe register for PY-124 (Packet1 #1 DETECTOR_REFINED). replace_safe keys must appear in the frozen-carrier census with effective disposition REPLACE_SAFE. disposition_overrides correct heuristic FACTORY_ONLY marks when post_init setattr is validation/normalization only (exam illustrative list). Evidence only — not a claim that every heuristic REPLACE_SAFE class was manually reviewed. Dual-axis split (Pro SUCCESSOR-4): REPLACE_SAFE here answers mechanical reconstruction only; it does NOT mint semantic successor permission (default successor=NONE via scripts/inventory_replace_register_axes.py + tests/data/frozen_carrier_successor_policy_register.json). Regenerate debt via: uv run python scripts/inventory_frozen_carrier_successors.py --update-debt-baseline",
   "schema_id": "lawvm.frozen_carrier_replace_safe_register",
   "schema_version": 1,
   "replace_safe": [
@@ -320,7 +320,18 @@
     "lawvm.substrate.verification_identity:CorpusSnapshotIdentity",
     "lawvm.substrate.verification_identity:CorpusSourceEntry",
     "lawvm.substrate.verification_identity:ExecutionEnvironmentIdentity",
-    "lawvm.substrate.verification_identity:VerificationRunIdentity"
+    "lawvm.substrate.verification_identity:VerificationRunIdentity",
+    "lawvm.core.durable_op_failure.protocol:AttemptIdentity",
+    "lawvm.core.durable_op_failure.protocol:DurableOpFailureAccount",
+    "lawvm.core.durable_op_failure.protocol:DurableOpFailureResidual",
+    "lawvm.core.durable_op_failure.protocol:IdempotencyBinding",
+    "lawvm.core.durable_op_failure.protocol:RecoveryProcedure",
+    "lawvm.core.durable_op_failure.stage_durable_write:StageDurableWriteOwner",
+    "lawvm.core.durable_op_failure.stage_durable_write:StageDurableWriteSubject",
+    "lawvm.core.resource_budget.protocol:BudgetExhaustion",
+    "lawvm.core.resource_budget.protocol:IngressAccount",
+    "lawvm.core.resource_budget.protocol:IngressMemberRecord",
+    "lawvm.core.resource_budget.protocol:ResourceBudget"
   ],
   "disposition_overrides": {
     "lawvm.core.actor_mention:AmbiguousActorMention": "REPLACE_SAFE",
@@ -640,7 +651,18 @@
     "lawvm.substrate.verification_identity:CorpusSnapshotIdentity": "REPLACE_SAFE",
     "lawvm.substrate.verification_identity:CorpusSourceEntry": "REPLACE_SAFE",
     "lawvm.substrate.verification_identity:ExecutionEnvironmentIdentity": "REPLACE_SAFE",
-    "lawvm.substrate.verification_identity:VerificationRunIdentity": "REPLACE_SAFE"
+    "lawvm.substrate.verification_identity:VerificationRunIdentity": "REPLACE_SAFE",
+    "lawvm.core.durable_op_failure.protocol:AttemptIdentity": "REPLACE_SAFE",
+    "lawvm.core.durable_op_failure.protocol:IdempotencyBinding": "REPLACE_SAFE",
+    "lawvm.core.durable_op_failure.protocol:RecoveryProcedure": "REPLACE_SAFE",
+    "lawvm.core.durable_op_failure.protocol:DurableOpFailureResidual": "REPLACE_SAFE",
+    "lawvm.core.durable_op_failure.protocol:DurableOpFailureAccount": "REPLACE_SAFE",
+    "lawvm.core.durable_op_failure.stage_durable_write:StageDurableWriteSubject": "REPLACE_SAFE",
+    "lawvm.core.durable_op_failure.stage_durable_write:StageDurableWriteOwner": "REPLACE_SAFE",
+    "lawvm.core.resource_budget.protocol:ResourceBudget": "REPLACE_SAFE",
+    "lawvm.core.resource_budget.protocol:BudgetExhaustion": "REPLACE_SAFE",
+    "lawvm.core.resource_budget.protocol:IngressMemberRecord": "REPLACE_SAFE",
+    "lawvm.core.resource_budget.protocol:IngressAccount": "REPLACE_SAFE"
   },
   "override_reasons": {
     "lawvm.core.actor_mention:AmbiguousActorMention": "post_init candidate_canonical_ids tuple coerce + type checks; replace re-runs coerce",
@@ -960,7 +982,18 @@
     "lawvm.substrate.verification_identity:CorpusSnapshotIdentity": "post_init schema/text/hash normalize only; replace re-runs normalize",
     "lawvm.substrate.verification_identity:CorpusSourceEntry": "post_init source_key/role/path/hash normalize only; replace re-runs normalize",
     "lawvm.substrate.verification_identity:ExecutionEnvironmentIdentity": "post_init schema/text/hash normalize only; replace re-runs normalize",
-    "lawvm.substrate.verification_identity:VerificationRunIdentity": "post_init schema/text/hash normalize only; replace re-runs normalize"
+    "lawvm.substrate.verification_identity:VerificationRunIdentity": "post_init schema/text/hash normalize only; replace re-runs normalize",
+    "lawvm.core.durable_op_failure.protocol:AttemptIdentity": "post_init hash/text normalize + attempt_id derive; replace re-runs validation",
+    "lawvm.core.durable_op_failure.protocol:IdempotencyBinding": "post_init key/subject/operation normalize + binding_id derive; replace re-runs validation",
+    "lawvm.core.durable_op_failure.protocol:RecoveryProcedure": "post_init procedure/detail normalize + recovery_root derive; replace re-runs validation",
+    "lawvm.core.durable_op_failure.protocol:DurableOpFailureResidual": "post_init code/subject/detail normalize + residual_id derive; replace re-runs validation",
+    "lawvm.core.durable_op_failure.protocol:DurableOpFailureAccount": "post_init enum/carrier normalize + account_root derive; replace re-runs validation",
+    "lawvm.core.durable_op_failure.stage_durable_write:StageDurableWriteSubject": "post_init stage/artifact/operation normalize + root derive; replace re-runs validation",
+    "lawvm.core.durable_op_failure.stage_durable_write:StageDurableWriteOwner": "post_init policy/retry_class normalize; replace re-runs validation",
+    "lawvm.core.resource_budget.protocol:ResourceBudget": "post_init positive int caps + budget_id derive; replace re-runs validation",
+    "lawvm.core.resource_budget.protocol:BudgetExhaustion": "post_init dimension/limit normalize + exhaustion_id derive; replace re-runs validation",
+    "lawvm.core.resource_budget.protocol:IngressMemberRecord": "post_init disposition/bytes normalize + member_id derive; replace re-runs validation",
+    "lawvm.core.resource_budget.protocol:IngressAccount": "post_init budget/member conservation + account_root derive; replace re-runs validation"
   },
   "disposition_override_notes": {
     "lawvm.core.immutable_source_snapshot.snapshot:ImmutableSourceSnapshot": "post_init validation/normalization + identity root derivation; replace re-runs validation",

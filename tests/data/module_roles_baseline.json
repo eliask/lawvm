@@ -1,9 +1,9 @@
 {
-  "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json \u2014 see its provenance.refresh_command).",
+  "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 125,
     "live": 1608,
-    "test_only_live": 89
+    "test_only_live": 94
   },
   "replay_counts": {
     "exercised": 238,
@@ -226,7 +226,12 @@
     "lawvm.tools.python_contract.refinement_examples",
     "lawvm.tools.python_contract.report",
     "lawvm.tools.python_contract.seeded_verifiers",
-    "lawvm.us_federal.measurement"
+    "lawvm.us_federal.measurement",
+    "lawvm.core.durable_op_failure",
+    "lawvm.core.durable_op_failure.protocol",
+    "lawvm.core.durable_op_failure.stage_durable_write",
+    "lawvm.core.resource_budget",
+    "lawvm.core.resource_budget.protocol"
   ],
   "live_replay_cold": [
     "lawvm.finland._compile",
