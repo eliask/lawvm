@@ -3,13 +3,18 @@
 from dataclasses import dataclass, field
 from lawvm.substrate.canonical_json import JsonValue
 from typing import TYPE_CHECKING, TypedDict
-from collections.abc import Mapping, Iterable
+from collections.abc import Mapping, Iterable, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
 from lawvm.core.population_admission import require_unique_element
+from lawvm.core.frontier_obligation_cycles import (
+    ObligationCycleAccount,
+    detect_obligation_dependency_cycles,
+    progress_obligation_from_frontier_fields,
+)
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_sequence,
@@ -1203,3 +1208,37 @@ def _wire_mapping(value: Mapping[str, JsonValue] | JsonValue, *, path: str) -> d
     if not isinstance(encoded, dict):
         raise TypeError(f"{path} must encode as a mapping")
     return encoded
+
+
+def frontier_work_item_obligation_cycle_account(
+    work_items: Sequence[FrontierWorkItem],
+    *,
+    depends_on_by_work_item_id: Mapping[str, Sequence[str]],
+) -> ObligationCycleAccount:
+    """Project frontier rows + explicit waits into an obligation-cycle account.
+
+    Evidence only: does not close claims, invalidate artifacts, authorize
+    mutation, or clear blocking findings.  ``depends_on_by_work_item_id`` is
+    the sole edge source — shared missing-proof labels never invent waits.
+    """
+    if not isinstance(depends_on_by_work_item_id, Mapping):
+        raise TypeError("depends_on_by_work_item_id must be a mapping")
+    obligations = []
+    for item in work_items:
+        if type(item) is not FrontierWorkItem:
+            raise TypeError("work_items must contain FrontierWorkItem")
+        deps = depends_on_by_work_item_id.get(item.work_item_id, ())
+        if isinstance(deps, str) or not isinstance(deps, Sequence):
+            raise TypeError(
+                "depends_on_by_work_item_id values must be string sequences"
+            )
+        obligations.append(
+            progress_obligation_from_frontier_fields(
+                work_item_id=item.work_item_id,
+                depends_on=tuple(deps),
+                owner_phase=item.owner_phase,
+                missing_proofs=item.required_proofs,
+                frontier_family=item.frontier_family,
+            )
+        )
+    return detect_obligation_dependency_cycles(obligations)
