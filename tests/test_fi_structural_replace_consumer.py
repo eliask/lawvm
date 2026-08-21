@@ -50,7 +50,8 @@ from lawvm.finland.structural_replace_transition_check import (
 )
 from lawvm.finland.structural_replace_transition_consumer import (
     consume_finland_structural_replace_transition_outcomes,
-    partition_resolved_ops_for_structural_replace_consumer,
+    reject_selected_family_resolved_op_reconstruction,
+    resolved_op_covered_by_structural_replace_consumer,
 )
 from lawvm.finland.structural_replace_transition_consumer_check import (
     check_finland_structural_replace_consumer_account,
@@ -313,7 +314,7 @@ def test_consumer_rejects_tampered_fold_state() -> None:
         )
 
 
-def test_process_path_consumer_folds_and_keeps_resolved_op_construction() -> None:
+def test_process_path_consumer_folds_and_omits_selected_family_resolved_op_mint() -> None:
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
     corpus = get_corpus()
@@ -351,9 +352,11 @@ def test_process_path_consumer_folds_and_keeps_resolved_op_construction() -> Non
     check_finland_structural_replace_consumer_account(account)
     assert account.coverage_total == 2
     assert account.expected_before_state_root == before_root
-    # Selected-family ResolvedOp construction remains (deletion deferred).
-    # compiled_ops_out is the projection row form of constructed ResolvedOps.
-    assert any(
+    # Selected-family ResolvedOp mint is deleted: compiled projection must not
+    # carry exact whole-section REPLACE rows for sealed consumer labels.
+    # Empty compiled alone is not totality — sealed account owns both members.
+    assert account.coverage_folded == 2
+    assert not any(
         isinstance(row, dict)
         and row.get("target_unit_kind") == "section"
         and row.get("target_norm") in {"3", "4"}
@@ -437,6 +440,7 @@ def test_default_path_without_source_formula_is_noninterfering() -> None:
     base_ir = copy.deepcopy(context.base_ir)
 
     consumers: list = []
+    compiled: list = []
     process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id="2026/87",
@@ -448,12 +452,21 @@ def test_default_path_without_source_formula_is_noninterfering() -> None:
         ),
         ProcessAmendmentSinks(
             structural_replace_consumer_accounts_out=consumers,
+            compiled_ops_out=compiled,
         ),
     )
     assert consumers == []
+    # Without the source-formula route, ordinary ResolvedOp mint remains for
+    # other-family / incumbent path — selected-family omit labels are inactive.
+    assert any(
+        isinstance(row, dict)
+        and row.get("target_unit_kind") == "section"
+        and row.get("target_norm") in {"3", "4"}
+        for row in compiled
+    )
 
 
-def test_partition_keeps_covered_resolved_ops_as_shadow() -> None:
+def test_reconstruction_leak_guard_rejects_covered_resolved_op() -> None:
     population, parent_ir = _verified_closed_population()
     before_root = ImmutableIRStateSnapshot(
         exclusively_owned_root=parent_ir
@@ -475,51 +488,112 @@ def test_partition_keeps_covered_resolved_ops_as_shadow() -> None:
 
     covered_paths = list(account.covered_target_paths)
     assert covered_paths
-    synthetic: list[ResolvedOp] = []
-    for index, path in enumerate(covered_paths):
-        label = path[-1][1]
-        op = AmendmentOp(
+    path = covered_paths[0]
+    label = path[-1][1]
+    leaked = ResolvedOp(
+        op=AmendmentOp(
             op_type=OpType.REPLACE,
             target_unit_kind="section",
             target_section=label,
             source_statute="synthetic",
-        )
-        synthetic.append(
-            ResolvedOp(
-                op=op,
-                muutos_ir=None,
-                cross_ir=None,
-                amend_sub_ir=None,
-                target_norm=label,
-                target_unit_kind="section",
-                op_id=f"synthetic_{index}",
-                _target_address_override=LegalAddress(path=path),
-            )
-        )
-    # One uncovered op must remain in the apply remainder.
-    other = AmendmentOp(
-        op_type=OpType.REPLACE,
+        ),
+        muutos_ir=None,
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm=label,
         target_unit_kind="section",
-        target_section="99",
-        source_statute="synthetic",
+        op_id="synthetic_leak",
+        _target_address_override=LegalAddress(path=path),
     )
-    synthetic.append(
-        ResolvedOp(
-            op=other,
-            muutos_ir=None,
-            cross_ir=None,
-            amend_sub_ir=None,
-            target_norm="99",
+    assert resolved_op_covered_by_structural_replace_consumer(leaked, account)
+    with pytest.raises(ValueError, match="FI_SELECTED_FAMILY_RESOLVEDOP_RECONSTRUCTION"):
+        reject_selected_family_resolved_op_reconstruction([leaked], account)
+
+    other = ResolvedOp(
+        op=AmendmentOp(
+            op_type=OpType.REPLACE,
             target_unit_kind="section",
-            op_id="synthetic_other",
-            _target_address_override=LegalAddress(path=(("section", "99"),)),
+            target_section="99",
+            source_statute="synthetic",
+        ),
+        muutos_ir=None,
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm="99",
+        target_unit_kind="section",
+        op_id="synthetic_other",
+        _target_address_override=LegalAddress(path=(("section", "99"),)),
+    )
+    kept = reject_selected_family_resolved_op_reconstruction([other], account)
+    assert kept == [other]
+
+
+def test_empty_resolved_is_not_totality_without_sealed_account() -> None:
+    """Conservation: absence of ResolvedOp mint is not proof of accounting."""
+
+    population, parent_ir = _verified_closed_population()
+    before_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=parent_ir
+    ).snapshot_root
+    sealed, fold_state = seal_finland_structural_replace_transition_population(
+        member_effect_population=population,
+        immediate_state=parent_ir,
+        state_revision=0,
+    )
+    account = consume_finland_structural_replace_transition_outcomes(
+        sealed_population=sealed,
+        fold_state=fold_state,
+        expected_before_state_root=before_root,
+    )
+    check_finland_structural_replace_consumer_account(account)
+    # Empty apply remainder is allowed only because the sealed account still
+    # owns both accepted terminals with typed receipts — not because mint is
+    # gone.
+    assert reject_selected_family_resolved_op_reconstruction([], account) == []
+    assert account.coverage_total == 2
+    assert account.coverage_folded == 2
+    assert account.coverage_residual == 0
+    assert all(
+        binding.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
+        for binding in account.bindings
+    )
+    assert sealed.coverage_residual == 0
+
+
+def test_consumer_refuses_residual_terminals_as_resolvedop_fallback() -> None:
+    """Hostile: residual sealed terminals must not authorize ResolvedOp fallback."""
+
+    population, parent_ir = _verified_closed_population()
+    before_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=parent_ir
+    ).snapshot_root
+    sealed, fold_state = seal_finland_structural_replace_transition_population(
+        member_effect_population=population,
+        immediate_state=parent_ir,
+        state_revision=0,
+    )
+    check_finland_structural_replace_transition_population(sealed)
+    # Forge a residual terminal on the sealed population without changing
+    # coverage math to match — consumer must fail before any ResolvedOp path.
+    first = sealed.outcomes[0]
+    object.__setattr__(
+        first,
+        "terminal",
+        FinlandStructuralReplaceTransitionTerminal.ADMISSION_ABSENT,
+    )
+    object.__setattr__(
+        sealed,
+        "coverage_residual",
+        1,
+    )
+    object.__setattr__(
+        sealed,
+        "coverage_applied_or_no_write",
+        sealed.coverage_total - 1,
+    )
+    with pytest.raises(ValueError, match="admission_absent|residual|coverage|terminal|account_root"):
+        consume_finland_structural_replace_transition_outcomes(
+            sealed_population=sealed,
+            fold_state=fold_state,
+            expected_before_state_root=before_root,
         )
-    )
-    remaining, covered = partition_resolved_ops_for_structural_replace_consumer(
-        synthetic,
-        account,
-    )
-    assert len(covered) == len(covered_paths)
-    assert len(remaining) == 1
-    assert remaining[0].op_id == "synthetic_other"
-    assert all(type(rop) is ResolvedOp for rop in covered)

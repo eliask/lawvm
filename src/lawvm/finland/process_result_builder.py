@@ -272,14 +272,13 @@ class ProcessAmendmentSinks:
     # serving write, portable permit, or history/PIT authority.
     replace_attempt_populations_out: list["FinlandReplaceAttemptPopulation"] | None = None
     # Evidence-only sealed structural Replace transition outcomes. Observation
-    # until a later reviewed direct consumer; no serving activation, no
-    # ResolvedOp deletion, no portable permit mint.
+    # for the maintained fold; no portable permit mint and no history/PIT owner.
     structural_replace_transition_populations_out: (
         list["FinlandStructuralReplaceTransitionPopulation"] | None
     ) = None
     # Source-order consumer accounts over sealed transition outcomes. Evidence
-    # for the maintained selected-family fold; not a portable permit, history
-    # owner, or selected-family ResolvedOp deletion.
+    # for the maintained selected-family fold after ResolvedOp predecessor
+    # deletion; not a portable permit or history owner.
     structural_replace_consumer_accounts_out: (
         list["FinlandStructuralReplaceConsumerAccount"] | None
     ) = None

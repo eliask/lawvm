@@ -4,11 +4,12 @@ For each admitted exact whole-section Replace attempt, execute one structural
 mutation over the bound immediate legal state using Core ``tree_ops`` witnessed
 primitives plus receipt / observed-write-audit / mutation-boundary substrate.
 Seal one outcome value + account per attempt.  Does not activate serving, mint
-a portable permit, delete selected-family ``ResolvedOp``, or own history/PIT.
+a portable permit, or own history/PIT.  Selected-family ``ResolvedOp``
+predecessor deletion is owned by the direct consumer cutover, not this module.
 
 Consumes closed member-effect Replace bodies and ephemeral phase-local
-admission decisions.  Observation / evidence only until a later reviewed
-direct consumer cutover.
+admission decisions.  Direct source-order consumer folds sealed outcomes on
+the maintained selected-family path.
 """
 
 from __future__ import annotations

@@ -2,15 +2,13 @@
 
 Walks sealed structural Replace outcomes in source order and binds them as the
 typed owner of selected-family apply results for one maintained compile→apply
-attempt.  Does not re-admit, does not re-run structural transition, does not
-delete selected-family ``ResolvedOp`` construction/readers, and does not mint
-history/PIT or portable permits.
+attempt.  Does not re-admit, does not re-run structural transition, and does
+not mint history/PIT or portable permits.
 
-The host seals outcomes once (transition owner) and hands the exclusive working
-after-state IR together with the sealed population.  This module revalidates
-roots, records consumer bindings, and exposes covered target paths so the host
-can skip ``ResolvedOp`` apply for those members without using ``ResolvedOp`` as
-semantic authority.
+Selected-family exact whole-section REPLACE no longer mints ``ResolvedOp`` on
+the source-formula route; sealed outcomes are the sole semantic owner for that
+family.  The host still exposes covered target paths so a post-fold leak guard
+can fail loud if a selected-family ``ResolvedOp`` is reconstructed.
 """
 
 from __future__ import annotations
@@ -393,8 +391,9 @@ def resolved_op_covered_by_structural_replace_consumer(
 ) -> bool:
     """Return whether a ResolvedOp target path joins a sealed consumer binding.
 
-    Path join only — label equality alone never selects.  Used by the host to
-    skip ResolvedOp apply for members already folded from sealed outcomes;
+    Path join only — label equality alone never selects.  After selected-family
+    ResolvedOp deletion, production must not construct covered rows; this
+    predicate exists so the host can fail loud on reconstruction leaks.  It
     does not authorize mutation from the ResolvedOp.
     """
 
@@ -409,23 +408,27 @@ def resolved_op_covered_by_structural_replace_consumer(
     return path in account.covered_target_paths
 
 
-def partition_resolved_ops_for_structural_replace_consumer(
+def reject_selected_family_resolved_op_reconstruction(
     resolved: list["ResolvedOp"],
     account: FinlandStructuralReplaceConsumerAccount,
-) -> tuple[list["ResolvedOp"], list["ResolvedOp"]]:
-    """Split ResolvedOps into (apply_remaining, consumer_covered_shadow).
+) -> list["ResolvedOp"]:
+    """Fail loud if any ResolvedOp targets a sealed selected-family path.
 
-    Both lists retain constructed ResolvedOps (deletion deferred).  Only
-    ``apply_remaining`` may enter the generic apply loop as mutation input.
+    Selected-family exact whole-section REPLACE must not mint or reconstruct
+    ResolvedOp after deletion.  Returns ``resolved`` unchanged when no covered
+    path appears (ordinary other-family ops may remain).  Does not authorize
+    mutation and does not expand refuse catalogues as a substitute for mint
+    deletion.
     """
 
     if type(account) is not FinlandStructuralReplaceConsumerAccount:
         raise TypeError("account must be exactly FinlandStructuralReplaceConsumerAccount")
-    remaining: list[ResolvedOp] = []
-    covered: list[ResolvedOp] = []
     for rop in resolved:
         if resolved_op_covered_by_structural_replace_consumer(rop, account):
-            covered.append(rop)
-        else:
-            remaining.append(rop)
-    return remaining, covered
+            raise ValueError(
+                "FI_SELECTED_FAMILY_RESOLVEDOP_RECONSTRUCTION: selected-family "
+                "ResolvedOp must not be constructed or reconstructed after "
+                "sealed transition consumer deletion; sealed outcomes are the "
+                "sole semantic owner for that family"
+            )
+    return resolved

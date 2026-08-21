@@ -2124,20 +2124,21 @@ def process_muutoslaki_resolved(
                 ):
                     state = state.with_ir(fold_state)
                 elif fold_state is not None:
-                    # Benign no-write fold: keep serving revision unchanged but
-                    # still skip ResolvedOp apply for covered paths.
+                    # Benign no-write fold: keep serving revision unchanged.
+                    # Selected-family ResolvedOp mint is already omitted.
                     pass
         resolved = compile_result.output
         if structural_replace_consumer_account is not None:
             from lawvm.finland.structural_replace_transition_consumer import (
-                partition_resolved_ops_for_structural_replace_consumer,
+                reject_selected_family_resolved_op_reconstruction,
             )
 
-            resolved, _consumer_covered_shadow = (
-                partition_resolved_ops_for_structural_replace_consumer(
-                    list(resolved),
-                    structural_replace_consumer_account,
-                )
+            # Deletion guard: covered paths must not appear as ResolvedOp.
+            # Empty resolved is not totality proof — sealed account owns the
+            # accepted/rejected selected-family terminals.
+            resolved = reject_selected_family_resolved_op_reconstruction(
+                list(resolved),
+                structural_replace_consumer_account,
             )
         expression_source_gap = process_call.expression_source_gap
         if expression_source_gap is not None:

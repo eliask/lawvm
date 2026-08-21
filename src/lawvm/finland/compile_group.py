@@ -224,6 +224,9 @@ def compile_group_typed(
             master=master,
             lookups=lookups,
             source_descendant_scope_parse=request.source_descendant_scope_parse,
+            selected_family_resolved_op_omit_labels=(
+                request.selected_family_resolved_op_omit_labels
+            ),
         ),
         LowerGroupSinks(
             compiled_ops_out=compiled_ops_out,
