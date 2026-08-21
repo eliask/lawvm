@@ -17,7 +17,6 @@ from lawvm.core.stage_artifact_store import (
     LocalStageArtifactStore,
     StageArtifact,
     StageArtifactIdentity,
-    StageCacheAdmissionError,
     StageAuthorityRevalidationRequired,
     StageCacheScope,
     StagePlaneRoots,
@@ -28,6 +27,7 @@ from lawvm.core.stage_dependency_schema import (
     StageDependencyDimension,
     StageDependencySchema,
 )
+from lawvm.core.stage_reuse_admission import build_stage_reuse_request
 
 
 def _manifest(*, revision: str = "tree-1") -> PerformanceRunManifest:
@@ -77,6 +77,20 @@ _RUNTIME_DEPENDENCY_SCHEMA = StageDependencySchema(
     stage_id=_RUNTIME_STAGE_ID,
     dimensions=(StageDependencyDimension(role="frontend.registry"),),
 )
+
+
+def _reuse_request(runtime: StageRuntime[int]):
+    return build_stage_reuse_request(
+        artifact_identity=runtime.identity,
+        request_root="request-1",
+        subject_root="subject-1",
+        upstream_roots=runtime.spec.dependency_roots,
+        upstream_heads=(),
+        policy_root=runtime.spec.policy_root,
+        profile_root=runtime.spec.profile_root,
+        lifecycle_root="lifecycle-1",
+        dependency_schema=runtime.spec.dependency_schema,
+    )
 
 
 def _spec(
@@ -169,7 +183,7 @@ def test_disk_hit_is_recomputed_compared_and_reference_is_served(tmp_path: Path)
     assert second_runtime.totals.parity_checks == 1
 
 
-def test_verified_cache_serve_requires_admission_and_skips_reference_builder(
+def test_verified_cache_serve_requires_positive_reuse_decision(
     tmp_path: Path,
 ) -> None:
     manifest = _manifest()
@@ -178,18 +192,13 @@ def test_verified_cache_serve_requires_admission_and_skips_reference_builder(
     first_runtime.run(lambda: _artifact(first_runtime.identity, 4))
 
     second_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
-    admissions: list[int] = []
-
-    def admit(artifact: StageArtifact) -> None:
-        admissions.append(int(artifact.payload.decode("ascii")))
 
     def must_not_build() -> StageArtifact:
         raise AssertionError("reference builder ran despite an admitted cache hit")
 
     result = second_runtime.run(
         must_not_build,
-        serve_verified_cache=True,
-        cache_admitter=admit,
+        reuse_request=_reuse_request(second_runtime),
     )
     assert result.served_result == "cache"
     assert result.metrics.served_result == "cache"
@@ -197,25 +206,26 @@ def test_verified_cache_serve_requires_admission_and_skips_reference_builder(
     assert result.metrics.parity_status == "not_checked"
     assert result.cache_explanation is not None
     assert result.cache_explanation.status == "hit"
-    assert admissions == [4]
+    assert result.reuse_account is not None
+    assert result.reuse_account.decision.disposition == "admitted"
     assert second_runtime.totals.cache_served == 1
     assert second_runtime.totals.reference_runs == 0
 
 
-def test_verified_cache_serve_requires_a_typed_admitter(tmp_path: Path) -> None:
+def test_cache_hit_without_reuse_request_stays_reference_gated(tmp_path: Path) -> None:
     manifest = _manifest()
     store = LocalStageArtifactStore(tmp_path / "cas")
     runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
     runtime.run(lambda: _artifact(runtime.identity, 4))
 
-    with pytest.raises(StageCacheAdmissionError, match="cache_admitter"):
-        runtime.run(
-            lambda: _artifact(runtime.identity, 4),
-            serve_verified_cache=True,
-        )
+    second = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    result = second.run(lambda: _artifact(second.identity, 4))
+    assert result.served_result == "reference"
+    assert result.reuse_account is None
+    assert result.metrics.parity_status == "equivalent"
 
 
-def test_cache_admission_rejection_recomputes_and_repairs(tmp_path: Path) -> None:
+def test_cache_reuse_rejection_recomputes_and_repairs(tmp_path: Path) -> None:
     manifest = _manifest()
     store = LocalStageArtifactStore(tmp_path / "cas")
     first_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
@@ -224,9 +234,6 @@ def test_cache_admission_rejection_recomputes_and_repairs(tmp_path: Path) -> Non
     second_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
     calls = 0
 
-    def reject(_: StageArtifact) -> None:
-        raise StageCacheAdmissionError("current upstream state changed")
-
     def rebuild() -> StageArtifact:
         nonlocal calls
         calls += 1
@@ -234,34 +241,48 @@ def test_cache_admission_rejection_recomputes_and_repairs(tmp_path: Path) -> Non
 
     result = second_runtime.run(
         rebuild,
-        serve_verified_cache=True,
-        cache_admitter=reject,
+        reuse_request=build_stage_reuse_request(
+            artifact_identity=second_runtime.identity,
+            request_root="request-1",
+            subject_root="subject-1",
+            upstream_roots=second_runtime.spec.dependency_roots,
+            upstream_heads=(("frontend.registry", "registry-moved"),),
+            policy_root=second_runtime.spec.policy_root,
+            profile_root=second_runtime.spec.profile_root,
+            lifecycle_root="lifecycle-1",
+            dependency_schema=second_runtime.spec.dependency_schema,
+        ),
     )
     assert calls == 1
     assert result.served_result == "reference"
     assert result.metrics.cache_status == "rejected"
     assert result.cache_explanation is not None
     assert result.cache_explanation.reason == (
-        "cache_admission:StageCacheAdmissionError"
+        "stage_reuse:stage_reuse_upstream_head_stale"
     )
+    assert result.reuse_account is not None
+    assert result.reuse_account.decision.disposition == "rejected"
     assert store.read(second_runtime.identity).artifact == result.artifact
 
 
-def test_cache_admission_probe_failures_are_not_silently_swallowed(tmp_path: Path) -> None:
+def test_reuse_checker_failures_are_not_silently_swallowed(tmp_path: Path) -> None:
+    from lawvm.core.stage_reuse_admission import StageReuseError
+
     manifest = _manifest()
     store = LocalStageArtifactStore(tmp_path / "cas")
     first_runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
     first_runtime.run(lambda: _artifact(first_runtime.identity, 4))
     runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    other = StageRuntime(
+        _spec(_manifest(revision="tree-other")),
+        _manifest(revision="tree-other"),
+        disk_store=store,
+    )
 
-    def broken(_: StageArtifact) -> None:
-        raise RuntimeError("bug in admission probe")
-
-    with pytest.raises(RuntimeError, match="bug in admission probe"):
+    with pytest.raises(StageReuseError, match="artifact_identity"):
         runtime.run(
             lambda: _artifact(runtime.identity, 4),
-            serve_verified_cache=True,
-            cache_admitter=broken,
+            reuse_request=_reuse_request(other),
         )
 
 

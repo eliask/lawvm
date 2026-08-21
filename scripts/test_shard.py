@@ -2154,8 +2154,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_performance_manifest.py",
         "test_performance_dossier.py",
         "test_stage_artifact_runtime.py",
-        # Closed per-stage dependency schemas for cacheable stages (Pro 21e Wave B).
+        # Closed per-stage dependency schemas for cacheable stages.
         "test_stage_dependency_schema.py",
+        # Typed stage-cache reuse admission.
+        "test_stage_reuse_admission.py",
         # IAE materialization account qualification consumes the existing
         # ReplayProducts materialization stage and belongs with its bounded
         # stage-artifact/proof-transaction owner.
