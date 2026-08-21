@@ -2,10 +2,11 @@
 """Generated semantic effect-audit dashboard (LawVM Python enforcement §9 join).
 
 Aggregates specialized gate reports — day-one profile/ambient/exc/capability
-plus post-Packet1 curtains with clear()/baseline APIs (decorator caches, CM
-suppress, class-pattern, third-party protocols, typeguard, runtime annotation)
-— into one JSON dashboard and gate exit code. Imports existing inventory
-helpers; does not replace the specialized gate owners.
+plus post-Packet1 curtains with clear()/baseline APIs (decorator caches, manual
+module-global caches, CM suppress, class-pattern, third-party protocols,
+typeguard, runtime annotation) — into one JSON dashboard and gate exit code.
+Imports existing inventory helpers; does not replace the specialized gate
+owners.
 
 Non-authority: this harness is evidence only. It is not a sandbox, does not
 grant replay or publication authority, and does not prove semantic purity or
@@ -38,6 +39,7 @@ KNOWN_FAMILIES = frozenset(
         "exc_lazy_async",
         "capability_gates",
         "decorator_caches",
+        "manual_semantic_caches",
         "context_manager_suppress_cleanup",
         "class_pattern_profile",
         "third_party_object_protocols",
@@ -490,6 +492,32 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
         )
 
     join_family("decorator_caches", _decorator_caches)
+
+    def _manual_caches() -> tuple[dict[str, object], list[str]]:
+        from scripts.inventory_manual_semantic_caches import (
+            BASELINE_PATH,
+            SCHEMA_ID as MANUAL_SCHEMA,
+            bankable_site_keys,
+            evaluate_against_baseline,
+            hard_zero_residuals,
+            load_baseline,
+            scan_tree,
+        )
+
+        return _summarize_scan_curtain_family(
+            family="manual_semantic_caches",
+            repo_root=root,
+            baseline_rel=str(BASELINE_PATH),
+            schema_id=MANUAL_SCHEMA,
+            scan=lambda: scan_tree(root),
+            bankable_site_keys=bankable_site_keys,
+            hard_zero_residuals=hard_zero_residuals,
+            hard_zero_hits=None,
+            evaluate_against_baseline=evaluate_against_baseline,
+            load_baseline=load_baseline,
+        )
+
+    join_family("manual_semantic_caches", _manual_caches)
 
     def _cm_suppress() -> tuple[dict[str, object], list[str]]:
         from scripts.inventory_context_manager_suppress_cleanup import (

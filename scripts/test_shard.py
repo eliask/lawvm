@@ -1686,6 +1686,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_numeric_conversion_curtain_ratchet.py",
         # Packet1 #7: shrink-only banked @lru_cache/@cache; typed=True for intish keys.
         "test_semantic_decorator_caches_ratchet.py",
+        # PY-320 manual caches: shrink-only banked module globals; instance/
+        # local observation-first; active_selection_cache cold/warm falsifier.
+        "test_manual_semantic_caches_ratchet.py",
         # Packet1 #8: CM suppress/cleanup — suppress/ExitStack/truthy __exit__/
         # unowned swallow CM / finally CF+raise-replace hard zero; mechanical
         # @contextmanager + named_swallow banked shrink-only (core+substrate).
@@ -2914,6 +2917,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_semantic_decorator_caches.py": ("core_discipline_gates",),
     "tests/data/semantic_decorator_caches_baseline.json": ("core_discipline_gates",),
     "tests/test_semantic_decorator_caches_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_manual_semantic_caches.py": ("core_discipline_gates",),
+    "tests/data/manual_semantic_caches_baseline.json": ("core_discipline_gates",),
+    "tests/test_manual_semantic_caches_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_context_manager_suppress_cleanup.py": ("core_discipline_gates",),
     "tests/data/context_manager_suppress_cleanup_baseline.json": (
         "core_discipline_gates",
@@ -3735,6 +3741,7 @@ TEST_SHARD_OWNER_OVERRIDES: dict[str, str] = {
     "test_semantic_effect_audit_harness.py": "core_discipline_gates",
     "test_semantic_effect_audit_perturbations.py": "core_discipline_gates",
     "test_semantic_decorator_caches_ratchet.py": "core_discipline_gates",
+    "test_manual_semantic_caches_ratchet.py": "core_discipline_gates",
     "test_python_optimize_semantic_smoke.py": "core_discipline_gates",
 }
 

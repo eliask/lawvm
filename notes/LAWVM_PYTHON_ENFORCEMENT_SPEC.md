@@ -271,6 +271,10 @@ Capability-level gates (not one scanner per token):
 - `@lru_cache` / `@cache` / `@cached_property` in semantic-profile core+substrate
   (PY-320 / Packet1 #7): `cached_property` hard zero; decorator caches banked
   shrink-only; intish key domains require `typed=True`;
+- manual (non-decorator) caches in semantic-profile core+substrate (PY-320):
+  module-global ``*_cache`` / ``_CACHE`` dicts banked shrink-only with named
+  invalidation owners via ``scripts/inventory_manual_semantic_caches.py``;
+  instance/local hits are observation-first;
 - structural class/mapping/sequence patterns in core+substrate (PY-142 /
   Packet1 #3): hard-zero positional class patterns, mapping/sequence patterns,
   class-pattern keyword binds that name `@property` attributes, and
@@ -442,10 +446,11 @@ required reliance gate remains red.
 A deterministic report may join the specialized gates. Day-one owners remain
 ``scripts/inventory_semantic_effect_audit.py``'s profile / ambient / exc /
 capability join. Post-Packet1 curtains that already expose scan + baseline APIs
-(decorator caches, context-manager suppress/cleanup, class-pattern profile,
-third-party object protocols, typeguard predicates, runtime annotation) are
-joined into the same dashboard; each specialized inventory stays the semantic
-owner — the harness only aggregates. Bounded runtime perturbation evidence
+(decorator caches, manual module-global caches, context-manager
+suppress/cleanup, class-pattern profile, third-party object protocols,
+typeguard predicates, runtime annotation) are joined into the same dashboard;
+each specialized inventory stays the semantic owner — the harness only
+aggregates. Bounded runtime perturbation evidence
 (cold/warm cache parity; ``PYTHONHASHSEED`` / ``python -O`` subprocess parity
 for a pure semantic probe; detect-only ``sys.audit`` observation with a
 *minimal* forbid set) may accompany the join as sibling tests via

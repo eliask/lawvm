@@ -32,6 +32,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _PACKET1_JOINED = frozenset(
     {
         "decorator_caches",
+        "manual_semantic_caches",
         "context_manager_suppress_cleanup",
         "class_pattern_profile",
         "third_party_object_protocols",
