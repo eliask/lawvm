@@ -45,22 +45,24 @@ from lawvm.substrate.source_history import (
     ManifestationObservationEvent,
     SourceAccount,
     SourceEvent,
+    SourceHistoryResidual,
     SourceUnitCoordinate,
     SourceUnitRevision,
     SourceWorkBindingAssessment,
     SourceWorkBindingVerdict,
     UnitRevisionDesignationEvent,
-    check_source_work_binding_assessment,
 )
 from lawvm.substrate.source_use import (
     SourceUseAssessment,
     SourceUseAssessmentVerdict,
+    SourceUseClosureInput,
     SourceUseDeclaration,
     SourceUseKind,
+    SourceUseMultiplicityPolicy,
     SourceUseOccurrence,
     SourceUseOccurrenceStatus,
-    check_source_use_assessment,
-    check_source_use_occurrence,
+    SourceUsePlanAccount,
+    check_source_use_closure,
 )
 
 class EESnapshotIdentityError(ValueError):
@@ -108,6 +110,44 @@ def _text(value: str, field_name: str) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise EESnapshotIdentityError(f"{field_name} must be non-empty text")
     return value
+
+
+def _check_ee_source_use_closure(
+    *,
+    source_account: SourceAccount,
+    work_bindings: tuple[SourceWorkBindingAssessment, ...],
+    declarations: tuple[SourceUseDeclaration, ...],
+    assessments: tuple[SourceUseAssessment, ...],
+    occurrences: tuple[SourceUseOccurrence, ...],
+) -> tuple[SourceHistoryResidual, ...]:
+    """Authority path for EE source-use: closed aggregate, not pairwise equality."""
+
+    if not occurrences:
+        plan = SourceUsePlanAccount(
+            plan_id="ee_pair_source_use_v1",
+            plan_root=leaf_hash("ee_source_use_plan_empty", {"account_root": source_account.account_head.source_account_root}),
+            occurrence_ids=(),
+            multiplicity_policy=SourceUseMultiplicityPolicy.EXACTLY_ONE_OCCURRENCE_PER_DECLARATION,
+        )
+    else:
+        plan_id = occurrences[0].plan_id
+        plan_root = occurrences[0].plan_root
+        plan = SourceUsePlanAccount(
+            plan_id=plan_id,
+            plan_root=plan_root,
+            occurrence_ids=tuple(item.occurrence_id for item in occurrences),
+            multiplicity_policy=SourceUseMultiplicityPolicy.EXACTLY_ONE_OCCURRENCE_PER_DECLARATION,
+        )
+    return check_source_use_closure(
+        SourceUseClosureInput(
+            source_account=source_account,
+            work_binding_assessments=work_bindings,
+            declarations=declarations,
+            assessments=assessments,
+            plan=plan,
+            occurrences=occurrences,
+        )
+    )
 
 
 def _refs(values: Iterable[str], field_name: str) -> tuple[str, ...]:
@@ -1224,8 +1264,23 @@ def build_ee_snapshot_identity_account(
         instruction_locator,
         tuple(sorted(row.operation_id for row in operation_rows_tuple)),
     )
-    binding_residuals = tuple(residual for assessment in binding_assessments for residual in check_source_work_binding_assessment(account, assessment))
-    use_residuals = tuple(residual for declaration, assessment, occurrence in zip(declarations, assessments, occurrences, strict=True) for residual in (*check_source_use_assessment(account, declaration, assessment), *check_source_use_occurrence(declaration, assessment, occurrence)))
+    closure_residuals = _check_ee_source_use_closure(
+        source_account=account,
+        work_bindings=binding_assessments,
+        declarations=declarations,
+        assessments=assessments,
+        occurrences=occurrences,
+    )
+    binding_residuals = tuple(
+        residual
+        for residual in closure_residuals
+        if residual.code.value.startswith("source_work_binding_")
+    )
+    use_residuals = tuple(
+        residual
+        for residual in closure_residuals
+        if not residual.code.value.startswith("source_work_binding_")
+    )
     release = EESourceReleaseConclusion(EESourceReleaseDisposition.SERVING if not binding_residuals and not use_residuals else EESourceReleaseDisposition.BLOCKED, f"ee_pair:{pair_plan.base_id}:{pair_plan.oracle_id}", head.source_account_root, len(binding_residuals), len(use_residuals), sum(row.identity_status is EESnapshotIdentityStatus.PRESTATE_UNRESOLVED for row in operation_rows_tuple), tuple(sorted({item.code.value for item in (*binding_residuals, *use_residuals)})))
     return EESnapshotIdentityAccount(pair_plan.base_id, pair_plan.oracle_id, amendment_id, work_id, base_effective, amendment_effective, account, initial_state, base_manifestation.manifestation_id, amendment_manifestation.manifestation_id, oracle_manifestation.manifestation_id, binding_assessments, declarations, assessments, occurrences, identity_rows_tuple, operation_rows_tuple, fanout, crosswalk, release)
 
@@ -1508,7 +1563,18 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
                     "the serving pair requires a bound verdict for every checkpoint",
                 )
             )
-        binding_residuals.extend(EESnapshotIdentityResidual(item.code.value, item.subject, item.detail) for item in check_source_work_binding_assessment(account.source_account, assessment))
+    closure_residuals = _check_ee_source_use_closure(
+        source_account=account.source_account,
+        work_bindings=account.source_bindings,
+        declarations=account.source_use_declarations,
+        assessments=account.source_use_assessments,
+        occurrences=account.source_use_occurrences,
+    )
+    binding_residuals.extend(
+        EESnapshotIdentityResidual(item.code.value, item.subject, item.detail)
+        for item in closure_residuals
+        if item.code.value.startswith("source_work_binding_")
+    )
     residuals.extend(binding_residuals)
     use_residuals: list[EESnapshotIdentityResidual] = []
     checkpoint_revisions: dict[str, tuple[SourceUnitRevision, ...]] = {
@@ -1582,7 +1648,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
                 "source-use declarations, assessments, and occurrences are not total over the exact pair plan",
             )
         )
-    for declaration, assessment, occurrence in zip(account.source_use_declarations, account.source_use_assessments, account.source_use_occurrences, strict=True):
+    for occurrence in account.source_use_occurrences:
         if occurrence.status is not SourceUseOccurrenceStatus.SELECTED:
             use_residuals.append(
                 EESnapshotIdentityResidual(
@@ -1591,7 +1657,11 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
                     "the serving exact pair plan requires every declared source use to be selected or explicitly re-planned",
                 )
             )
-        use_residuals.extend(EESnapshotIdentityResidual(item.code.value, item.subject, item.detail) for item in (*check_source_use_assessment(account.source_account, declaration, assessment), *check_source_use_occurrence(declaration, assessment, occurrence)))
+    use_residuals.extend(
+        EESnapshotIdentityResidual(item.code.value, item.subject, item.detail)
+        for item in closure_residuals
+        if not item.code.value.startswith("source_work_binding_")
+    )
     residuals.extend(use_residuals)
     if account.source_release.source_account_root != account.source_account.account_head.source_account_root:
         residuals.append(EESnapshotIdentityResidual("source_release_root_mismatch", account.source_release.pair_id, "source release does not close over the retained source account root"))

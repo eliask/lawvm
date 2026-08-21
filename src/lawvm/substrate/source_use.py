@@ -5,11 +5,15 @@ what a producer proposed, whether one exact source reading is fit for a
 subject under one policy, and what one exact plan actually did with it.  All
 three are evidence/state-account records only.  A positive assessment or
 selected occurrence never grants replay or mutation authority.
+
+Public/replay consumers close referential integrity through
+:func:`check_source_use_closure`.  Pairwise field-agreement helpers remain
+private implementation details and are not an authority path.
 """
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, TypeAlias
+from typing import ClassVar, TypeAlias, TypeVar
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
@@ -17,8 +21,11 @@ from lawvm.substrate.source_history import (
     SourceAccount,
     SourceHistoryResidual,
     SourceResidualCode,
+    SourceWorkBindingAssessment,
+    check_source_work_binding_assessment,
 )
 
+_T = TypeVar("_T")
 _HASH_PREFIX = "sha256:"
 _HASH_LENGTH = len(_HASH_PREFIX) + 64
 
@@ -432,12 +439,12 @@ def _compare(
         residuals.append(_residual(code, subject, detail, refs))
 
 
-def check_source_use_assessment(
+def _check_source_use_assessment(
     account: SourceAccount,
     declaration: SourceUseDeclaration,
     assessment: SourceUseAssessment,
 ) -> tuple[SourceHistoryResidual, ...]:
-    """Check an assessment against a declaration and exact source account."""
+    """Private pairwise helper; public authority is :func:`check_source_use_closure`."""
 
     if type(account) is not SourceAccount:
         raise TypeError("account must be exactly SourceAccount")
@@ -523,12 +530,12 @@ def check_source_use_assessment(
     return tuple(residuals)
 
 
-def check_source_use_occurrence(
+def _check_source_use_occurrence(
     declaration: SourceUseDeclaration,
     assessment: SourceUseAssessment,
     occurrence: SourceUseOccurrence,
 ) -> tuple[SourceHistoryResidual, ...]:
-    """Check one plan-bound occurrence without selecting or authorizing it."""
+    """Private pairwise helper; public authority is :func:`check_source_use_closure`."""
 
     if type(declaration) is not SourceUseDeclaration:
         raise TypeError("declaration must be exactly SourceUseDeclaration")
@@ -624,13 +631,531 @@ def check_source_use_occurrence(
     return tuple(residuals)
 
 
+class SourceUseMultiplicityPolicy(StrEnum):
+    """Closed multiplicity policies for one plan's declaration dispositions."""
+
+    EXACTLY_ONE_OCCURRENCE_PER_DECLARATION = "exactly_one_occurrence_per_declaration"
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class SourceUsePlanAccount:
+    """Checker input: one plan's complete occurrence universe.
+
+    This is an aggregate-check input, not a durable source-use row type.
+    """
+
+    plan_id: str
+    plan_root: str
+    occurrence_ids: tuple[str, ...]
+    multiplicity_policy: SourceUseMultiplicityPolicy = (
+        SourceUseMultiplicityPolicy.EXACTLY_ONE_OCCURRENCE_PER_DECLARATION
+    )
+
+    def __post_init__(self) -> None:
+        _token(self.plan_id, "plan_id")
+        _hash(self.plan_root, "plan_root")
+        if type(self.occurrence_ids) is not tuple:
+            raise TypeError("occurrence_ids must be tuple[str, ...]")
+        ordered = tuple(sorted(self.occurrence_ids))
+        if len(ordered) != len(set(ordered)):
+            raise ValueError("occurrence_ids contains duplicates")
+        for occurrence_id in ordered:
+            _hash(occurrence_id, "occurrence_ids")
+        object.__setattr__(self, "occurrence_ids", ordered)
+        if not isinstance(self.multiplicity_policy, SourceUseMultiplicityPolicy):
+            raise TypeError("multiplicity_policy must be SourceUseMultiplicityPolicy")
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class SourceUseClosureInput:
+    """Closed inputs for referential source-use aggregate checking.
+
+    Carriers remain evidence-only.  A green closure never grants replay or
+    mutation authority.
+    """
+
+    source_account: SourceAccount
+    work_binding_assessments: tuple[SourceWorkBindingAssessment, ...]
+    declarations: tuple[SourceUseDeclaration, ...]
+    assessments: tuple[SourceUseAssessment, ...]
+    plan: SourceUsePlanAccount
+    occurrences: tuple[SourceUseOccurrence, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.source_account) is not SourceAccount:
+            raise TypeError("source_account must be exactly SourceAccount")
+        if type(self.work_binding_assessments) is not tuple:
+            raise TypeError("work_binding_assessments must be a tuple")
+        if type(self.declarations) is not tuple:
+            raise TypeError("declarations must be a tuple")
+        if type(self.assessments) is not tuple:
+            raise TypeError("assessments must be a tuple")
+        if type(self.plan) is not SourceUsePlanAccount:
+            raise TypeError("plan must be exactly SourceUsePlanAccount")
+        if type(self.occurrences) is not tuple:
+            raise TypeError("occurrences must be a tuple")
+        if any(type(item) is not SourceWorkBindingAssessment for item in self.work_binding_assessments):
+            raise TypeError("work_binding_assessments must contain exact SourceWorkBindingAssessment values")
+        if any(type(item) is not SourceUseDeclaration for item in self.declarations):
+            raise TypeError("declarations must contain exact SourceUseDeclaration values")
+        if any(type(item) is not SourceUseAssessment for item in self.assessments):
+            raise TypeError("assessments must contain exact SourceUseAssessment values")
+        if any(type(item) is not SourceUseOccurrence for item in self.occurrences):
+            raise TypeError("occurrences must contain exact SourceUseOccurrence values")
+
+
+def _index_unique(
+    residuals: list[SourceHistoryResidual],
+    *,
+    items: tuple[_T, ...],
+    id_attr: str,
+    label: str,
+) -> dict[str, _T]:
+    indexed: dict[str, _T] = {}
+    for item in items:
+        item_id = getattr(item, id_attr)
+        if type(item_id) is not str:
+            raise TypeError(f"{label} id must be str")
+        if item_id in indexed:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_DUPLICATE_ID,
+                    item_id,
+                    f"{label} id appears more than once in the supplied account",
+                )
+            )
+            continue
+        indexed[item_id] = item
+    return indexed
+
+
+def _supersession_cycles(
+    residuals: list[SourceHistoryResidual],
+    *,
+    by_id: dict[str, _T],
+    predecessor_attr: str,
+    subject_label: str,
+) -> None:
+    """Emit residuals for supersession cycles in one account."""
+
+    for start_id in by_id:
+        seen: list[str] = []
+        current: str | None = start_id
+        visiting: set[str] = set()
+        while current is not None:
+            if current in visiting:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_SUPERSESSION_CYCLE,
+                        current,
+                        f"{subject_label} supersession cycle",
+                        tuple(seen),
+                    )
+                )
+                break
+            if current not in by_id:
+                break
+            visiting.add(current)
+            seen.append(current)
+            predecessor = getattr(by_id[current], predecessor_attr)
+            current = predecessor if type(predecessor) is str else None
+
+
+def _current_ids(
+    by_id: dict[str, _T],
+    *,
+    predecessor_attr: str,
+) -> set[str]:
+    superseded: set[str] = set()
+    for item in by_id.values():
+        predecessor = getattr(item, predecessor_attr)
+        if type(predecessor) is str:
+            superseded.add(predecessor)
+    return set(by_id) - superseded
+
+
+def _repetition_cycle(
+    residuals: list[SourceHistoryResidual],
+    occurrence: SourceUseOccurrence,
+    occurrences_by_id: dict[str, SourceUseOccurrence],
+) -> None:
+    seen: list[str] = []
+    current: str | None = occurrence.occurrence_id
+    visiting: set[str] = set()
+    while current is not None:
+        if current in visiting:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_REPETITION_CYCLE,
+                    occurrence.occurrence_id,
+                    "repeated occurrence chain is cyclic",
+                    tuple(seen),
+                )
+            )
+            return
+        row = occurrences_by_id.get(current)
+        if row is None:
+            return
+        visiting.add(current)
+        seen.append(current)
+        current = row.repeated_from_occurrence_id
+
+
+def check_source_use_closure(
+    closure_input: SourceUseClosureInput,
+) -> tuple[SourceHistoryResidual, ...]:
+    """Referential closure over source-use / work-binding / plan accounts.
+
+    Pairwise field-equality is insufficient: a fabricated hash duplicated across
+    declaration, assessment, and occurrence must still fail here as unresolved.
+    """
+
+    if type(closure_input) is not SourceUseClosureInput:
+        raise TypeError("closure_input must be exactly SourceUseClosureInput")
+    residuals: list[SourceHistoryResidual] = []
+    account = closure_input.source_account
+    plan = closure_input.plan
+
+    bindings_by_id = _index_unique(
+        residuals,
+        items=closure_input.work_binding_assessments,
+        id_attr="assessment_id",
+        label="work-binding assessment",
+    )
+    declarations_by_id = _index_unique(
+        residuals,
+        items=closure_input.declarations,
+        id_attr="declaration_id",
+        label="source-use declaration",
+    )
+    assessments_by_id = _index_unique(
+        residuals,
+        items=closure_input.assessments,
+        id_attr="assessment_id",
+        label="source-use assessment",
+    )
+    occurrences_by_id = _index_unique(
+        residuals,
+        items=closure_input.occurrences,
+        id_attr="occurrence_id",
+        label="source-use occurrence",
+    )
+
+    for binding_id, binding in bindings_by_id.items():
+        residuals.extend(check_source_work_binding_assessment(account, binding))
+        predecessor = binding.supersedes_assessment_id
+        if predecessor is not None and predecessor not in bindings_by_id:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_SUPERSESSION_UNRESOLVED,
+                    binding_id,
+                    "work-binding assessment supersedes an unknown assessment",
+                    (predecessor,),
+                )
+            )
+    _supersession_cycles(
+        residuals,
+        by_id=bindings_by_id,
+        predecessor_attr="supersedes_assessment_id",
+        subject_label="work-binding",
+    )
+    current_bindings = _current_ids(bindings_by_id, predecessor_attr="supersedes_assessment_id")
+
+    for declaration_id, declaration in declarations_by_id.items():
+        binding_id = declaration.work_binding_assessment_id
+        if binding_id not in bindings_by_id:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_WORK_BINDING_UNRESOLVED,
+                    declaration_id,
+                    "declaration names a work-binding assessment outside the supplied account",
+                    (binding_id,),
+                )
+            )
+        elif binding_id not in current_bindings:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_ASSESSMENT_NOT_CURRENT,
+                    declaration_id,
+                    "declaration closes over a superseded work-binding assessment",
+                    (binding_id,),
+                )
+            )
+        head = account.account_head
+        if declaration.source_account_head != head.source_ledger_head:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_ACCOUNT_HEAD_MISMATCH,
+                    declaration_id,
+                    "declaration was evaluated at a different account head",
+                    (str(declaration.source_account_head), str(head.source_ledger_head)),
+                )
+            )
+        if declaration.source_account_root != head.source_account_root:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_ACCOUNT_ROOT_MISMATCH,
+                    declaration_id,
+                    "declaration does not close over the account root",
+                    (declaration.source_account_root, head.source_account_root),
+                )
+            )
+        revision = account.revision_map.get(declaration.revision_id)
+        if revision is None:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_REVISION_UNKNOWN,
+                    declaration_id,
+                    "declaration names a revision outside the retained account",
+                    (declaration.revision_id,),
+                )
+            )
+        else:
+            if revision.coordinate_id != declaration.coordinate_id:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_COORDINATE_MISMATCH,
+                        declaration_id,
+                        "declaration coordinate does not close over the revision",
+                        (declaration.coordinate_id, revision.coordinate_id),
+                    )
+                )
+            if revision.manifestation_id != declaration.manifestation_id:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_MANIFESTATION_MISMATCH,
+                        declaration_id,
+                        "declaration manifestation does not close over the revision",
+                        (declaration.manifestation_id, revision.manifestation_id),
+                    )
+                )
+
+    for assessment_id, assessment in assessments_by_id.items():
+        declaration = declarations_by_id.get(assessment.declaration_id)
+        if declaration is None:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_DECLARATION_UNRESOLVED,
+                    assessment_id,
+                    "assessment names a declaration outside the supplied account",
+                    (assessment.declaration_id,),
+                )
+            )
+        else:
+            residuals.extend(_check_source_use_assessment(account, declaration, assessment))
+        binding_id = assessment.work_binding_assessment_id
+        if binding_id not in bindings_by_id:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_WORK_BINDING_UNRESOLVED,
+                    assessment_id,
+                    "assessment names a work-binding assessment outside the supplied account",
+                    (binding_id,),
+                )
+            )
+        predecessor = assessment.supersedes_assessment_id
+        if predecessor is not None and predecessor not in assessments_by_id:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_SUPERSESSION_UNRESOLVED,
+                    assessment_id,
+                    "assessment supersedes an unknown assessment",
+                    (predecessor,),
+                )
+            )
+    _supersession_cycles(
+        residuals,
+        by_id=assessments_by_id,
+        predecessor_attr="supersedes_assessment_id",
+        subject_label="source-use assessment",
+    )
+    current_assessments = _current_ids(
+        assessments_by_id, predecessor_attr="supersedes_assessment_id"
+    )
+
+    actual_occurrence_ids = set(occurrences_by_id)
+    expected_occurrence_ids = set(plan.occurrence_ids)
+    if actual_occurrence_ids != expected_occurrence_ids:
+        missing = tuple(sorted(expected_occurrence_ids - actual_occurrence_ids))
+        surplus = tuple(sorted(actual_occurrence_ids - expected_occurrence_ids))
+        residuals.append(
+            _residual(
+                SourceResidualCode.SOURCE_USE_PLAN_MEMBERSHIP,
+                plan.plan_id,
+                "occurrence universe does not match the plan account exactly",
+                missing + surplus,
+            )
+        )
+
+    declaration_occurrence_counts: dict[str, int] = {
+        declaration_id: 0 for declaration_id in declarations_by_id
+    }
+    for occurrence_id, occurrence in occurrences_by_id.items():
+        if occurrence.plan_id != plan.plan_id or occurrence.plan_root != plan.plan_root:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_PLAN_MISMATCH,
+                    occurrence_id,
+                    "occurrence does not close over the supplied plan account",
+                    (occurrence.plan_id, occurrence.plan_root, plan.plan_id, plan.plan_root),
+                )
+            )
+        declaration = declarations_by_id.get(occurrence.declaration_id)
+        assessment = assessments_by_id.get(occurrence.assessment_id)
+        if declaration is None:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_DECLARATION_UNRESOLVED,
+                    occurrence_id,
+                    "occurrence names a declaration outside the supplied account",
+                    (occurrence.declaration_id,),
+                )
+            )
+        if assessment is None:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_ASSESSMENT_UNRESOLVED,
+                    occurrence_id,
+                    "occurrence names an assessment outside the supplied account",
+                    (occurrence.assessment_id,),
+                )
+            )
+        elif occurrence.assessment_id not in current_assessments:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_ASSESSMENT_NOT_CURRENT,
+                    occurrence_id,
+                    "occurrence closes over a superseded source-use assessment",
+                    (occurrence.assessment_id,),
+                )
+            )
+        if occurrence.work_binding_assessment_id not in bindings_by_id:
+            residuals.append(
+                _residual(
+                    SourceResidualCode.SOURCE_USE_WORK_BINDING_UNRESOLVED,
+                    occurrence_id,
+                    "occurrence names a work-binding assessment outside the supplied account",
+                    (occurrence.work_binding_assessment_id,),
+                )
+            )
+        if declaration is not None and assessment is not None:
+            residuals.extend(_check_source_use_occurrence(declaration, assessment, occurrence))
+            declaration_occurrence_counts[declaration.declaration_id] = (
+                declaration_occurrence_counts.get(declaration.declaration_id, 0) + 1
+            )
+        for edge_id in occurrence.alternative_occurrence_ids:
+            peer = occurrences_by_id.get(edge_id)
+            if peer is None:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_OCCURRENCE_UNRESOLVED,
+                        occurrence_id,
+                        "alternative occurrence is outside the plan universe",
+                        (edge_id,),
+                    )
+                )
+            elif peer.plan_id != plan.plan_id or peer.plan_root != plan.plan_root:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_PLAN_MEMBERSHIP,
+                        occurrence_id,
+                        "alternative occurrence is not in the same plan universe",
+                        (edge_id,),
+                    )
+                )
+        for edge_id in occurrence.excluded_occurrence_ids:
+            peer = occurrences_by_id.get(edge_id)
+            if peer is None:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_OCCURRENCE_UNRESOLVED,
+                        occurrence_id,
+                        "excluded occurrence is outside the plan universe",
+                        (edge_id,),
+                    )
+                )
+            elif peer.plan_id != plan.plan_id or peer.plan_root != plan.plan_root:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_PLAN_MEMBERSHIP,
+                        occurrence_id,
+                        "excluded occurrence is not in the same plan universe",
+                        (edge_id,),
+                    )
+                )
+        if occurrence.repeated_from_occurrence_id is not None:
+            predecessor = occurrences_by_id.get(occurrence.repeated_from_occurrence_id)
+            if predecessor is None:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_OCCURRENCE_UNRESOLVED,
+                        occurrence_id,
+                        "repeated-from occurrence is outside the plan universe",
+                        (occurrence.repeated_from_occurrence_id,),
+                    )
+                )
+            else:
+                if predecessor.plan_id != plan.plan_id or predecessor.plan_root != plan.plan_root:
+                    residuals.append(
+                        _residual(
+                            SourceResidualCode.SOURCE_USE_PLAN_MEMBERSHIP,
+                            occurrence_id,
+                            "repeated-from occurrence is not in the same plan universe",
+                            (occurrence.repeated_from_occurrence_id,),
+                        )
+                    )
+                for name, expected, actual in (
+                    ("subject_id", predecessor.subject_id, occurrence.subject_id),
+                    ("use_kind", predecessor.use_kind, occurrence.use_kind),
+                    ("proposition", predecessor.proposition, occurrence.proposition),
+                    ("state_root", predecessor.state_root, occurrence.state_root),
+                    ("policy_id", predecessor.policy_id, occurrence.policy_id),
+                ):
+                    if expected != actual:
+                        residuals.append(
+                            _residual(
+                                SourceResidualCode.SOURCE_USE_REPETITION_CONTEXT_MISMATCH,
+                                occurrence_id,
+                                f"repeated occurrence {name} is not context-equivalent to its predecessor",
+                                (str(expected), str(actual)),
+                            )
+                        )
+            _repetition_cycle(residuals, occurrence, occurrences_by_id)
+
+    if (
+        plan.multiplicity_policy
+        is SourceUseMultiplicityPolicy.EXACTLY_ONE_OCCURRENCE_PER_DECLARATION
+    ):
+        for declaration_id, count in declaration_occurrence_counts.items():
+            if count == 0:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_DECLARATION_WITHOUT_DISPOSITION,
+                        declaration_id,
+                        "declaration has no terminal occurrence disposition in the plan",
+                    )
+                )
+            elif count != 1:
+                residuals.append(
+                    _residual(
+                        SourceResidualCode.SOURCE_USE_MULTIPLICITY_INVALID,
+                        declaration_id,
+                        "declaration has multiple plan occurrences under exactly-one policy",
+                        (str(count),),
+                    )
+                )
+    return tuple(residuals)
+
+
 __all__ = [
     "SourceUseAssessment",
     "SourceUseAssessmentVerdict",
+    "SourceUseClosureInput",
     "SourceUseDeclaration",
     "SourceUseKind",
+    "SourceUseMultiplicityPolicy",
     "SourceUseOccurrence",
     "SourceUseOccurrenceStatus",
-    "check_source_use_assessment",
-    "check_source_use_occurrence",
+    "SourceUsePlanAccount",
+    "check_source_use_closure",
 ]
