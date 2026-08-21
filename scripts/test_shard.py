@@ -1434,6 +1434,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_public_claim_evaluation.py",
         "test_public_claim_integration.py",
         "test_public_claim_lifecycle.py",
+        "test_artifact_lifecycle.py",
         "test_public_claim_surface.py",
         "test_public_claim_typed_boundary.py",
         "test_public_schema_ratification.py",

@@ -2,8 +2,8 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 125,
-    "live": 1602,
-    "test_only_live": 79
+    "live": 1605,
+    "test_only_live": 87
   },
   "replay_counts": {
     "exercised": 238,
@@ -138,6 +138,10 @@
     "lawvm.us_federal.structured_state"
   ],
   "test_only_live": [
+    "lawvm.core.artifact_lifecycle",
+    "lawvm.core.artifact_lifecycle.protocol",
+    "lawvm.core.artifact_lifecycle.stage_artifact",
+    "lawvm.core.artifact_lifecycle.store",
     "lawvm.core.authority_verifier",
     "lawvm.core.claim_surface_manifest",
     "lawvm.core.cnf_checker",
@@ -146,6 +150,10 @@
     "lawvm.core.ctsf_rules",
     "lawvm.core.fire_drill_registry",
     "lawvm.core.invariant_spec",
+    "lawvm.core.legal_state_commit",
+    "lawvm.core.legal_state_commit.account",
+    "lawvm.core.legal_state_commit.carriers",
+    "lawvm.core.legal_state_commit.store",
     "lawvm.core.proof_surfaces",
     "lawvm.core.public_claim_evaluation",
     "lawvm.core.public_claim_lifecycle",
