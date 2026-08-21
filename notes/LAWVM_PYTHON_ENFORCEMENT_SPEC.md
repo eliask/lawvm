@@ -4,7 +4,8 @@
 > requirements.
 >
 > **Companion:** [`LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md)
-> (edition **0.9 publication-candidate** toward LawVM Python standard 1.0).
+> (edition **0.9 publication-candidate** toward LawVM Python standard 1.0;
+> Phase A technical tightenings 2026-08-21).
 >
 > **Exception register:** `tests/data/lawvm_python_exception_register.json`.
 >
@@ -93,12 +94,14 @@ and already have guard-liveness fixtures:
 | Core frontend/tools import ratchet | profile assignment, PY-800 |
 | Core `dict.get` guess ratchet | PY-140, PY-400 |
 | Fail-loud ratchet | PY-400–PY-404 |
-| Determinism firewall/spine | PY-220, PY-300, PY-310, PY-603 |
+| Determinism firewall/spine | PY-220, PY-300–PY-302, PY-310, PY-603–PY-604 |
 | Confidence-control ratchet | semantic authority/nonclaim rule |
 | Deprecated-callsite and predecessor ratchets | change-control/deletion rules |
 | Frozen/slots discipline | PY-120–PY-124 |
 | Canonical codec/hash tests | PY-500–PY-504 |
 | Atomic retained publish | PY-715 |
+| Boundary retry / idempotency | PY-716 |
+| Import-time inertness | PY-006 |
 | Regex/classifier safety | PY-700–PY-702 |
 | Parser/store boundary discipline | PY-703 |
 | Module-role/shard/naming ratchets | profile and CI completeness |
@@ -124,10 +127,14 @@ Categorical allowance (not exception-register entries):
 
 ```text
 enclosing class: @dataclass(..., frozen=True)
-enclosing function: __post_init__ (preferred) or transitional __init__
+enclosing function: __post_init__
 call: object.__setattr__(self, "<literal field>", expr)
 field: declared on that class
 ```
+
+Greenfield code must not use a custom `__init__` solely for construction-time
+`object.__setattr__`. Existing transitional custom-`__init__` sites remain
+exact residual debt (shrink-only baseline or exception register) until deleted.
 
 Everything else is forbidden. Current residual forbidden sites are banked as an
 exact-site baseline that may only shrink; new sites fail. Do not introduce a
