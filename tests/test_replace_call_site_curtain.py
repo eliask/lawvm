@@ -319,3 +319,32 @@ def test_payload_exposes_three_kpis() -> None:
     assert a.get("zero_target") is None
     assert "B_illegal_generic_replace_call_sites" in kpi
     assert "C_required_successor_missing" in kpi
+    dual = payload.get("dual_axis")
+    assert isinstance(dual, dict)
+    assert "admitted_sites_with_successor_none" in dual
+
+
+def test_reconstruction_safe_admits_with_successor_none_reported() -> None:
+    """Transitional admit is reconstruction SAFE; successor stays NONE."""
+    text = '''\
+from dataclasses import dataclass, replace
+
+@dataclass(frozen=True, slots=True)
+class Leaf:
+    n: int
+
+def inc(leaf: Leaf) -> Leaf:
+    return replace(leaf, n=leaf.n + 1)
+'''
+    key = "lawvm.core.sample:Leaf"
+    sites, _residuals = scan_source_text(
+        rel_path="src/lawvm/core/sample.py",
+        text=text,
+        disposition_by_key=_disp(key, "REPLACE_SAFE"),
+        reconstruction_by_key={key: "SAFE"},
+        successor_by_key={key: "NONE"},
+    )
+    assert len(sites) == 1
+    assert sites[0].verdict == "admitted"
+    assert sites[0].reconstruction == "SAFE"
+    assert sites[0].successor == "NONE"

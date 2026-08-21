@@ -11,7 +11,7 @@ an execution permission, a source-authenticity assertion, or a legal-equivalence
 claim.  Unknown/missing proof stays an explicit residual or disclosed atom.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
 from collections.abc import Sequence
@@ -185,27 +185,6 @@ class PublicSchemaDescriptor:
         object.__setattr__(self, "import_policy", import_policy)
         object.__setattr__(self, "descriptor_root", self.recompute_descriptor_root())
 
-    def with_fields(self, **changes: object) -> "PublicSchemaDescriptor":
-        """Named successor: patch init fields; recomputes descriptor_root."""
-        allowed = {
-            "schema_id",
-            "version",
-            "plane",
-            "authority",
-            "coverage",
-            "rebuild",
-            "import_policy",
-            "compatibility",
-            "consumers",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicSchemaDescriptor.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema_id": self.schema_id,
@@ -260,17 +239,6 @@ class PublicSchemaRegistry:
         ordered = tuple(sorted(self.descriptors, key=lambda item: item.schema_id))
         object.__setattr__(self, "descriptors", ordered)
         object.__setattr__(self, "registry_root", self.recompute_registry_root())
-
-    def with_fields(self, **changes: object) -> "PublicSchemaRegistry":
-        """Named successor: patch init fields; recomputes registry_root."""
-        allowed = {"descriptors"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicSchemaRegistry.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def descriptor_for(self, schema_id: str) -> PublicSchemaDescriptor | None:
         for descriptor in self.descriptors:
@@ -348,24 +316,6 @@ class PublicSchemaConsumerCrosswalk:
                 self.to_canonical_dict(),
             ),
         )
-
-    def with_fields(self, **changes: object) -> "PublicSchemaConsumerCrosswalk":
-        """Named successor: patch init fields; recomputes crosswalk_root."""
-        allowed = {
-            "consumer_id",
-            "descriptor_schema_id",
-            "descriptor_version",
-            "descriptor_root",
-            "registry_root",
-            "rule_id",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicSchemaConsumerCrosswalk.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -446,25 +396,6 @@ class PublicSchemaQualificationReport:
             "report_root",
             leaf_hash(_SCHEMA_DOMAIN + ".qualification", self._body()),
         )
-
-    def with_fields(self, **changes: object) -> "PublicSchemaQualificationReport":
-        """Named successor: patch init fields; recomputes report_root."""
-        allowed = {
-            "crosswalk_root",
-            "descriptor_schema_id",
-            "projection_root",
-            "rebuilt_projection_root",
-            "registry_root",
-            "residuals",
-            "status",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicSchemaQualificationReport.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def qualified(self) -> bool:
@@ -728,23 +659,6 @@ class PublicSchemaContextBinding:
         object.__setattr__(self, "version", version)
         object.__setattr__(self, "binding_root", leaf_hash(_BINDING_DOMAIN, self._body()))
 
-    def with_fields(self, **changes: object) -> "PublicSchemaContextBinding":
-        """Named successor: patch init fields; recomputes binding_root."""
-        allowed = {
-            "schema_id",
-            "version",
-            "descriptor_root",
-            "registry_root",
-            "context_id",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicSchemaContextBinding.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema_id": self.schema_id,
@@ -986,21 +900,6 @@ class PublicClaimContextProjection:
         object.__setattr__(self, "rule_id", rule_id)
         object.__setattr__(self, "projection_root", self.recompute_projection_root())
 
-    def with_fields(self, **changes: object) -> "PublicClaimContextProjection":
-        """Named successor: patch init fields; recomputes projection_root."""
-        allowed = {
-            "antecedent_context_id",
-            "consequent_context_id",
-            "rule_id",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimContextProjection.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.public_claim_context_projection.v1",
@@ -1051,17 +950,6 @@ class PublicClaimImplicationRegistry:
         object.__setattr__(self, "rules", rules)
         object.__setattr__(self, "registry_root", self.recompute_registry_root())
 
-    def with_fields(self, **changes: object) -> "PublicClaimImplicationRegistry":
-        """Named successor: patch init fields; recomputes registry_root."""
-        allowed = {"manifest_root", "rules"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimImplicationRegistry.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     @property
     def implications(self) -> tuple[PublicClaimImplication, ...]:
         """Compatibility spelling for callers that use the edge vocabulary."""
@@ -1111,17 +999,6 @@ class PublicClaimSurfaceResidual:
         object.__setattr__(self, "detail", detail)
         object.__setattr__(self, "references", references)
         object.__setattr__(self, "residual_id", leaf_hash(_SURFACE_DOMAIN, self._body()))
-
-    def with_fields(self, **changes: object) -> "PublicClaimSurfaceResidual":
-        """Named successor: patch init fields; recomputes residual_id."""
-        allowed = {"code", "subject", "detail", "references"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimSurfaceResidual.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -1325,23 +1202,6 @@ class ClaimDependencyObservation:
         object.__setattr__(self, "status", status)
         object.__setattr__(self, "observation_root", leaf_hash(_DEPENDENCY_DOMAIN, self._body()))
 
-    def with_fields(self, **changes: object) -> "ClaimDependencyObservation":
-        """Named successor: patch init fields; recomputes observation_root."""
-        allowed = {
-            "evaluation_id",
-            "dependency_kind",
-            "expected_root",
-            "observed_root",
-            "status",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "ClaimDependencyObservation.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "evaluation_id": self.evaluation_id,
@@ -1405,25 +1265,6 @@ class PublicClaimBinding:
         claim_id = _token(self.claim_id, "binding.claim_id")
         object.__setattr__(self, "claim_id", claim_id)
         object.__setattr__(self, "binding_root", leaf_hash(_BINDING_DOMAIN, self._body()))
-
-    def with_fields(self, **changes: object) -> "PublicClaimBinding":
-        """Named successor: patch init fields; recomputes binding_root."""
-        allowed = {
-            "manifest_root",
-            "claim_id",
-            "claim_body_hash",
-            "evaluation_id",
-            "report_root",
-            "context_id",
-            "policy_root",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimBinding.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -1570,26 +1411,6 @@ class PublicClaimProjection:
         object.__setattr__(self, "disclosed_atoms", disclosed)
         object.__setattr__(self, "non_guarantees", non_guarantees)
         object.__setattr__(self, "projection_root", leaf_hash(_PROJECTION_DOMAIN, self._body()))
-
-    def with_fields(self, **changes: object) -> "PublicClaimProjection":
-        """Named successor: patch init fields; recomputes projection_root."""
-        allowed = {
-            "binding",
-            "public_sentence",
-            "result_state",
-            "lifecycle_status",
-            "context_bindings",
-            "disclosed_atoms",
-            "non_guarantees",
-            "schema_binding",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimProjection.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -1920,17 +1741,6 @@ class PublicClaimProjectionBatch:
         if len(keys) != len(set(keys)):
             raise PublicClaimSurfaceError("projection batch cannot contain duplicate evaluation ids")
         object.__setattr__(self, "projection_root", leaf_hash(_PROJECTION_DOMAIN, self._body()))
-
-    def with_fields(self, **changes: object) -> "PublicClaimProjectionBatch":
-        """Named successor: patch init fields; recomputes projection_root."""
-        allowed = {"residuals", "rows"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimProjectionBatch.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

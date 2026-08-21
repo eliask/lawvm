@@ -36,7 +36,7 @@ See also
 """
 
 import datetime as dt
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 from collections.abc import Mapping
@@ -575,32 +575,6 @@ class TemporalEvent:
                 "TemporalEvent scope_standalone binding cannot carry "
                 "target_operation"
             )
-
-    def with_fields(self, **changes: object) -> "TemporalEvent":
-        """Named successor: patch init fields; re-derives empty binding_mode."""
-        allowed = {
-            "event_id",
-            "kind",
-            "scope",
-            "effective",
-            "expires",
-            "source",
-            "activation_rule",
-            "group_id",
-            "derived_from_effect_intent",
-            "target_operation",
-            "binding_mode",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "TemporalEvent.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        shape_keys = {"target_operation", "group_id"}
-        if shape_keys & set(changes) and "binding_mode" not in changes:
-            changes = {**changes, "binding_mode": None}
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def has_activation_rule(self) -> bool:

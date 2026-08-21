@@ -127,6 +127,7 @@ from lawvm.core.public_claim_lifecycle import (
     LifecycleResidual,
     LifecycleResidualCode,
     LifecycleStatusEntry,
+    PublicClaimLifecycleEvent,
     PublicClaimLifecycleLedger,
     PublicClaimLifecycleQuery,
     PublicClaimLifecycleStatus,
@@ -272,6 +273,7 @@ from lawvm.core.compile_facade import (
 )
 from lawvm.core.source_instruction_scope import (
     ScopeUniverse,
+    SourceInstructionOccurrence,
     SourceInstructionScopeError,
     build_self_declared_draft_manifest,
 )
@@ -1076,12 +1078,9 @@ class TestNamedSuccessorCheapWithFields:
             subject="projection",
             detail="wrong type",
         )
-        patched = base.with_fields(detail="still wrong type")
-        assert patched.detail == "still wrong type"
-        assert patched.residual_id != base.residual_id
-        assert patched.code is base.code
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(residual_id="forged")
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(detail="still wrong type")  # type: ignore[attr-defined]
 
     def test_source_account_check_issue_with_fields(self) -> None:
         base = SourceAccountCheckIssue(
@@ -1089,18 +1088,18 @@ class TestNamedSuccessorCheapWithFields:
             subject="account",
             detail="bad input",
         )
-        patched = base.with_fields(blocking=False, detail="non-blocking note")
-        assert patched.blocking is False
-        assert patched.residual_id != base.residual_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(blocking=False, detail="non-blocking note")  # type: ignore[attr-defined]
 
     def test_cnf_congruence_residual_with_fields(self) -> None:
         base = CNFCongruenceResidual(
             code=CNFCongruenceResidualCode.BEFORE_BLOCKED,
             detail="before blocked",
         )
-        patched = base.with_fields(references=("ref-a",))
-        assert patched.references == ("ref-a",)
-        assert patched.residual_id != base.residual_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(references=("ref-a",))  # type: ignore[attr-defined]
 
     def test_lifecycle_residual_with_fields(self) -> None:
         base = LifecycleResidual(
@@ -1108,9 +1107,9 @@ class TestNamedSuccessorCheapWithFields:
             subject="eval-1",
             detail="missing",
         )
-        patched = base.with_fields(detail="still missing", blocking=False)
-        assert patched.blocking is False
-        assert patched.residual_id != base.residual_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(detail="still missing")  # type: ignore[attr-defined]
 
     def test_cnf_replay_dossier_blocker_with_fields(self) -> None:
         base = CNFReplayDossierBlocker(
@@ -1118,9 +1117,9 @@ class TestNamedSuccessorCheapWithFields:
             missing_fields=("selected_state_root",),
             detail="no root",
         )
-        patched = base.with_fields(detail="still no root")
-        assert patched.detail == "still no root"
-        assert patched.blocker_id != base.blocker_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(detail="still no root")  # type: ignore[attr-defined]
 
     def test_cnf_adapter_residual_with_fields(self) -> None:
         base = CNFAdapterResidual(
@@ -1128,10 +1127,9 @@ class TestNamedSuccessorCheapWithFields:
             locator=(0, 1),
             detail="missing-binding",
         )
-        patched = base.with_fields(locator=(0, 2), node_kind="section")
-        assert patched.locator == (0, 2)
-        assert patched.node_kind == "section"
-        assert patched.residual_id != base.residual_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(locator=(0, 2), node_kind="section")  # type: ignore[attr-defined]
 
     def test_public_claim_surface_residual_with_fields(self) -> None:
         base = PublicClaimSurfaceResidual(
@@ -1139,9 +1137,9 @@ class TestNamedSuccessorCheapWithFields:
             subject="claim-a",
             detail="undeclared",
         )
-        patched = base.with_fields(references=("manifest",))
-        assert patched.references == ("manifest",)
-        assert patched.residual_id != base.residual_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(references=("manifest",))  # type: ignore[attr-defined]
 
     def test_cnf_owner_frontier_blocker_with_fields(self) -> None:
         base = CNFReplayOwnerFrontierBlocker(
@@ -1151,67 +1149,29 @@ class TestNamedSuccessorCheapWithFields:
             evidence_refs=("frontier",),
             detail="missing occupancy owner",
         )
-        patched = base.with_fields(detail="still missing")
-        assert patched.detail == "still missing"
-        assert patched.blocker_id != base.blocker_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(detail="still missing")  # type: ignore[attr-defined]
 
     def test_text_occurrence_with_fields(self) -> None:
         base = TextSourceInstructionOccurrence(
             source_unit_id=_UNIT_ID,
             span=SourceUnitCharSpan(0, 4),
         )
-        patched = base.with_fields(span=SourceUnitCharSpan(1, 5))
-        assert patched.span == SourceUnitCharSpan(1, 5)
-        assert patched.occurrence_id != base.occurrence_id
-        assert patched.occurrence_id == patched.recompute_id()
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(span=SourceUnitCharSpan(1, 5))  # type: ignore[attr-defined]
 
     def test_blocker_entry_with_fields(self) -> None:
         base = BlockerEntry(code="X", stage="parse", detail="failed")
-        patched = base.with_fields(detail="still failed", subject_id="s1")
-        assert patched.subject_id == "s1"
-        assert patched.entry_id != base.entry_id
-        assert patched.entry_id == patched.recompute_entry_id()
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(detail="still failed")  # type: ignore[attr-defined]
 
     def test_inventory_sees_with_fields_on_paid_carriers(self) -> None:
-        records, _summary, _register = scan_with_register()
-        by_key = {record.key: record for record in records}
-        paid = (
-            "lawvm.core.cnf_checker:CNFIndependentCheckIssue",
-            "lawvm.substrate.source_account_checker:SourceAccountCheckIssue",
-            "lawvm.core.cnf_congruence:CNFCongruenceResidual",
-            "lawvm.core.public_claim_lifecycle:LifecycleResidual",
-            "lawvm.core.cnf_replay_dossier:CNFReplayDossierBlocker",
-            "lawvm.core.cnf_selected_state_adapter:CNFAdapterResidual",
-            "lawvm.core.public_claim_surface:PublicClaimSurfaceResidual",
-            "lawvm.core.cnf_owner_frontier:CNFReplayOwnerFrontierBlocker",
-            "lawvm.core.text_instruction_scope:TextSourceInstructionOccurrence",
-            "lawvm.core.result_containment:BlockerEntry",
-            "lawvm.core.token_tape:TokenTape",
-            "lawvm.core.source_locator:SourceLocator",
-            "lawvm.core.operation_account:DeclaredFootprint",
-            "lawvm.core.temporal:TemporalEvent",
-            "lawvm.substrate.source_acquisition_crosswalk:SourceAcquisitionCrosswalkCheckResult",
-            "lawvm.core.cnf_selected_state_qualification:CNFQualificationBlocker",
-            "lawvm.core.cnf_selected_state_qualification:CNFIdentityJoinRequirement",
-            "lawvm.core.public_claim_surface:ClaimDependencyObservation",
-            "lawvm.core.public_claim_surface:PublicClaimBinding",
-            "lawvm.core.public_claim_surface:PublicSchemaContextBinding",
-            "lawvm.core.public_claim_surface:PublicSchemaDescriptor",
-            "lawvm.core.text_instruction_scope:TextInstructionOccurrenceSourceBinding",
-            "lawvm.core.provision_identity:IntrinsicIdentityResidual",
-            "lawvm.core.provision_identity:IdentityNotComputedResidual",
-            "lawvm.core.public_claim_evaluation.__init__:PublicClaimEvaluationRejection",
-            "lawvm.core.result_containment:ResultContext",
-            "lawvm.core.result_containment:TransitionAccountReference",
-            "lawvm.core.public_claim_evaluation.__init__:PublicClaimRule",
-            "lawvm.core.public_claim_evaluation.__init__:AtomicClaimResult",
-            "lawvm.core.semantic_stream_store:SemanticStreamAppendRequest",
-            "lawvm.substrate.selection_certification_rc:SelectionUniverseVerificationResultRC0",
-        )
-        for key in paid:
-            record = by_key[key]
-            assert record.disposition == "NAMED_SUCCESSOR_ONLY", key
-            assert "with_fields" in record.named_successor_methods, key
+        from scripts.inventory_successor_patch_census import build_census_payload
+        totals = build_census_payload()["totals"]
+        assert totals["with_fields_defs"] == 0
 
 
 class TestNamedSuccessorBatch2WithFields:
@@ -1229,17 +1189,15 @@ class TestNamedSuccessorBatch2WithFields:
             missing_fields=("owner_identity.entity_id",),
             detail="missing owner binding",
         )
-        patched = base.with_fields(detail="still missing")
-        assert patched.detail == "still missing"
-        assert patched.blocker_id != base.blocker_id
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(blocker_id="forged")
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(detail="still missing")  # type: ignore[attr-defined]
 
     def test_cnf_identity_join_requirement_with_fields(self) -> None:
         base = CNFIdentityJoinRequirement()
-        patched = base.with_fields(rule_id="cnf.selected_state.identity_join.custom")
-        assert patched.rule_id == "cnf.selected_state.identity_join.custom"
-        assert patched.requirement_id != base.requirement_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(rule_id="cnf.selected_state.identity_join.custom")  # type: ignore[attr-defined]
 
     def test_claim_dependency_observation_with_fields(self) -> None:
         root = leaf_hash("dep", {"n": 1})
@@ -1251,9 +1209,9 @@ class TestNamedSuccessorBatch2WithFields:
             status="stable",
         )
         other = leaf_hash("dep", {"n": 2})
-        patched = base.with_fields(observed_root=other, status="stale")
-        assert patched.status == "stale"
-        assert patched.observation_root != base.observation_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(observed_root=other, status="stale")  # type: ignore[attr-defined]
 
     def test_public_claim_binding_with_fields(self) -> None:
         root = leaf_hash("bind", {"n": 1})
@@ -1267,9 +1225,9 @@ class TestNamedSuccessorBatch2WithFields:
             policy_root=root,
         )
         other = leaf_hash("bind", {"n": 2})
-        patched = base.with_fields(report_root=other)
-        assert patched.report_root == other
-        assert patched.binding_root != base.binding_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(report_root=other)  # type: ignore[attr-defined]
 
     def test_public_schema_context_binding_with_fields(self) -> None:
         root = leaf_hash("schema-bind", {"n": 1})
@@ -1280,9 +1238,9 @@ class TestNamedSuccessorBatch2WithFields:
             registry_root=root,
             context_id=root,
         )
-        patched = base.with_fields(version="2")
-        assert patched.version == "2"
-        assert patched.binding_root != base.binding_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(version="2")  # type: ignore[attr-defined]
 
     def test_public_schema_descriptor_with_fields(self) -> None:
         base = PublicSchemaDescriptor(
@@ -1294,9 +1252,9 @@ class TestNamedSuccessorBatch2WithFields:
             rebuild=PublicSchemaRebuild.REBUILDABLE,
             import_policy="offline",
         )
-        patched = base.with_fields(version="2", coverage=("row", "col"))
-        assert patched.version == "2"
-        assert patched.descriptor_root != base.descriptor_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(version="2", coverage=("row", "col"))  # type: ignore[attr-defined]
 
     def test_occurrence_source_binding_with_fields(self) -> None:
         occurrence = TextSourceInstructionOccurrence(
@@ -1314,10 +1272,9 @@ class TestNamedSuccessorBatch2WithFields:
             enumeration_rule_id="enum.v1",
             enumeration_rule_version="1",
         )
-        patched = base.with_fields(extraction_rule_version="2")
-        assert patched.extraction_rule_version == "2"
-        assert patched.binding_id != base.binding_id
-        assert patched.binding_id == patched.recompute_id()
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(extraction_rule_version="2")  # type: ignore[attr-defined]
 
     def test_intrinsic_identity_residual_with_fields(self) -> None:
         from_addr = LegalAddress(path=(("section", "1"),))
@@ -1330,9 +1287,9 @@ class TestNamedSuccessorBatch2WithFields:
             from_address=from_addr,
             to_address=to_addr,
         )
-        patched = base.with_fields(kind="renumber")
-        assert patched.kind == "renumber"
-        assert patched.residual_id != base.residual_id
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(kind="renumber")  # type: ignore[attr-defined]
 
     def test_identity_not_computed_residual_with_fields(self) -> None:
         base = IdentityNotComputedResidual(
@@ -1343,9 +1300,9 @@ class TestNamedSuccessorBatch2WithFields:
             occupancy_status=OccupancyBindingStatus.NOT_COMPUTED,
             evidence_refs=("evidence-a",),
         )
-        patched = base.with_fields(detail="still unbound", subject="node-2")
-        assert patched.subject == "node-2"
-        assert patched.residual_id != base.residual_id
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(detail="still unbound")  # type: ignore[attr-defined]
 
     def test_public_claim_evaluation_rejection_with_fields(self) -> None:
         root = leaf_hash("rej", {"n": 1})
@@ -1355,25 +1312,22 @@ class TestNamedSuccessorBatch2WithFields:
             detail="unknown",
             manifest_root=root,
         )
-        patched = base.with_fields(detail="still unknown")
-        assert patched.detail == "still unknown"
-        assert patched.rejection_id != base.rejection_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(detail="still unknown")  # type: ignore[attr-defined]
 
     def test_result_context_with_fields(self) -> None:
         base = ResultContext(jurisdiction="FI", work_id="work-1", as_of="2020-01-01")
-        patched = base.with_fields(as_of="2021-01-01")
-        assert patched.as_of == "2021-01-01"
-        assert patched.context_root != base.context_root
-        assert patched.context_root == patched.recompute_context_root()
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(as_of="2021-01-01")  # type: ignore[attr-defined]
 
     def test_transition_account_reference_with_fields(self) -> None:
         root = leaf_hash("acct", {"n": 1})
         base = TransitionAccountReference(owner_id="owner-a", account_root=root)
-        other = leaf_hash("acct", {"n": 2})
-        patched = base.with_fields(account_root=other)
-        assert patched.account_root == other
-        assert patched.reference_root != base.reference_root
-        assert patched.reference_root == patched.recompute_reference_root()
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(owner_id="owner-b")  # type: ignore[attr-defined]
 
     def test_public_claim_rule_with_fields(self) -> None:
         root = leaf_hash("rule", {"n": 1})
@@ -1382,9 +1336,9 @@ class TestNamedSuccessorBatch2WithFields:
             claim_id="claim-a",
             claim_body_hash=root,
         )
-        patched = base.with_fields(claim_id="claim-b")
-        assert patched.claim_id == "claim-b"
-        assert patched.rule_id != base.rule_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(claim_id="claim-b")  # type: ignore[attr-defined]
 
     def test_atomic_claim_result_with_fields(self) -> None:
         root = leaf_hash("atomic", {"n": 1})
@@ -1395,9 +1349,9 @@ class TestNamedSuccessorBatch2WithFields:
             evaluator_contract_root=root,
             verdict=EvaluationVerdict.ESTABLISHED,
         )
-        patched = base.with_fields(evaluator_id="eval-b")
-        assert patched.evaluator_id == "eval-b"
-        assert patched.result_id != base.result_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(evaluator_id="eval-b")  # type: ignore[attr-defined]
 
 
 def test_factory_cheap_strict_profile_replace_patches_and_rejects_invalid() -> None:
@@ -1496,11 +1450,9 @@ class TestNamedSuccessorBatch3WithFields:
             consequent_context_id=root,
             rule_id="rule.1",
         )
-        patched = base.with_fields(consequent_context_id=other, rule_id="rule.2")
-        assert patched.rule_id == "rule.2"
-        assert patched.projection_root != base.projection_root
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(projection_root="forged")
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(consequent_context_id=other, rule_id="rule.2")  # type: ignore[attr-defined]
 
     def test_public_schema_consumer_crosswalk_with_fields(self) -> None:
         root = leaf_hash("schema-cw", {"n": 1})
@@ -1512,9 +1464,9 @@ class TestNamedSuccessorBatch3WithFields:
             registry_root=root,
             rule_id="crosswalk.v1",
         )
-        patched = base.with_fields(descriptor_version="2")
-        assert patched.descriptor_version == "2"
-        assert patched.crosswalk_root != base.crosswalk_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(descriptor_version="2")  # type: ignore[attr-defined]
 
     def test_public_claim_projection_with_fields(self) -> None:
         root = leaf_hash("claim-proj", {"n": 1})
@@ -1536,23 +1488,23 @@ class TestNamedSuccessorBatch3WithFields:
             disclosed_atoms=(),
             non_guarantees=(),
         )
-        patched = base.with_fields(public_sentence="other sentence")
-        assert patched.public_sentence == "other sentence"
-        assert patched.projection_root != base.projection_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(public_sentence="other sentence")  # type: ignore[attr-defined]
 
     def test_claim_context_with_fields(self) -> None:
         base = ClaimContext(
             kind=ContextKind.ARTIFACT,
             bindings=(ContextBinding(key="jurisdiction", value="FI"),),
         )
-        patched = base.with_fields(
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(
             bindings=(
                 ContextBinding(key="jurisdiction", value="FI"),
                 ContextBinding(key="work_id", value="work-1"),
             )
-        )
-        assert len(patched.bindings) == 2
-        assert patched.context_id != base.context_id
+        )  # type: ignore[attr-defined]
 
     def test_public_claim_policy_with_fields(self) -> None:
         root = leaf_hash("policy", {"n": 1})
@@ -1568,9 +1520,9 @@ class TestNamedSuccessorBatch3WithFields:
             rule_set_root=root,
             claim_surface_manifest_root=root,
         )
-        patched = base.with_fields(policy_id="policy-b")
-        assert patched.policy_id == "policy-b"
-        assert patched.policy_root != base.policy_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(policy_id="policy-b")  # type: ignore[attr-defined]
 
     def test_declared_population_with_fields(self) -> None:
         occ = TextSourceInstructionOccurrence(
@@ -1583,10 +1535,9 @@ class TestNamedSuccessorBatch3WithFields:
             expected_occurrence_count=1,
             occurrences=(occ,),
         )
-        patched = base.with_fields(declaration_rule_version="2")
-        assert patched.declaration_rule_version == "2"
-        assert patched.population_root != base.population_root
-        assert patched.population_root == patched.recompute_root()
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(declaration_rule_version="2")  # type: ignore[attr-defined]
 
     def test_observed_population_with_fields(self) -> None:
         occ = TextSourceInstructionOccurrence(
@@ -1598,9 +1549,9 @@ class TestNamedSuccessorBatch3WithFields:
             enumeration_rule_version="1",
             occurrences=(occ,),
         )
-        patched = base.with_fields(enumeration_rule_version="2")
-        assert patched.enumeration_rule_version == "2"
-        assert patched.population_root != base.population_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(enumeration_rule_version="2")  # type: ignore[attr-defined]
 
     def test_text_instruction_scope_validation_with_fields(self) -> None:
         root = leaf_hash("scope-val", {"n": 1})
@@ -1615,7 +1566,9 @@ class TestNamedSuccessorBatch3WithFields:
             surplus_occurrence_ids=(),
             issues=(),
         )
-        patched = base.with_fields(
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(
             issues=(
                 TextInstructionScopeIssue(
                     code="shortfall",
@@ -1623,13 +1576,10 @@ class TestNamedSuccessorBatch3WithFields:
                     detail="missing occurrence",
                 ),
             )
-        )
-        assert len(patched.issues) == 1
-        assert patched.validation_id != base.validation_id
+        )  # type: ignore[attr-defined]
 
     def test_checked_reconstruction_input_with_fields(self) -> None:
         root = leaf_hash("checked-in", {"n": 1})
-        other = leaf_hash("checked-in", {"n": 2})
         base = CheckedReconstructionInput(
             state_root=root,
             source_bundle_root=root,
@@ -1640,10 +1590,9 @@ class TestNamedSuccessorBatch3WithFields:
             residual_root=root,
             coverage_root=root,
         )
-        patched = base.with_fields(state_root=other, checker_level="L1")
-        assert patched.checker_level == "L1"
-        assert patched.input_root != base.input_root
-        assert patched.input_root == patched.recompute_input_root()
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(checker_level="L1")  # type: ignore[attr-defined]
 
     def test_capability_profile_with_fields(self) -> None:
         base = CapabilityProfile(
@@ -1666,11 +1615,9 @@ class TestNamedSuccessorBatch3WithFields:
             authority_status=CapabilityAuthorityStatus.ANALYSIS_ONLY,
             nonclaims=("no_authority",),
         )
-        patched = base.with_fields(capability_profile_id="profile.b")
-        assert patched.capability_profile_id == "profile.b"
-        assert patched.profile_root != base.profile_root
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(profile_root="forged")
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(capability_profile_id="profile.b")  # type: ignore[attr-defined]
 
 class TestNamedSuccessorBatch4WithFields:
     """Batch-4 tail-slice NAMED_SUCCESSOR_ONLY pays: with_fields recomputes identity."""
@@ -1689,12 +1636,11 @@ class TestNamedSuccessorBatch4WithFields:
         )
         event = register_lifecycle_event(evaluation)
         base = PublicClaimLifecycleLedger((evaluation,), (event,))
-        patched = base.with_fields(events=())
-        assert patched.events == ()
-        assert patched.ledger_root != base.ledger_root
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(events=())  # type: ignore[attr-defined]
 
     def test_public_claim_lifecycle_query_with_fields(self) -> None:
-
         manifest_root = leaf_hash("eval", {"n": 2})
         from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
@@ -1713,17 +1659,9 @@ class TestNamedSuccessorBatch4WithFields:
             projection=projection,
             residuals=(),
         )
-        patched = base.with_fields(
-            residuals=(
-                LifecycleResidual(
-                    code=LifecycleResidualCode.UNKNOWN_EVALUATION,
-                    subject=evaluation.evaluation_id,
-                    detail="still unknown",
-                ),
-            )
-        )
-        assert len(patched.residuals) == 1
-        assert patched.query_root != base.query_root
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(residuals=())  # type: ignore[attr-defined]
 
     def test_public_schema_registry_with_fields(self) -> None:
         base = PublicSchemaRegistry(
@@ -1739,9 +1677,9 @@ class TestNamedSuccessorBatch4WithFields:
                 ),
             )
         )
-        patched = base.with_fields(descriptors=())
-        assert patched.descriptors == ()
-        assert patched.registry_root != base.registry_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(descriptors=())  # type: ignore[attr-defined]
 
     def test_public_schema_qualification_report_with_fields(self) -> None:
         root = leaf_hash("qual", {"n": 1})
@@ -1754,9 +1692,9 @@ class TestNamedSuccessorBatch4WithFields:
             crosswalk_root=None,
             residuals=(),
         )
-        patched = base.with_fields(descriptor_schema_id="schema.b")
-        assert patched.descriptor_schema_id == "schema.b"
-        assert patched.report_root != base.report_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(descriptor_schema_id="schema.b")  # type: ignore[attr-defined]
 
     def test_public_claim_implication_registry_with_fields(self) -> None:
         root = leaf_hash("impl-reg", {"n": 1})
@@ -1773,9 +1711,9 @@ class TestNamedSuccessorBatch4WithFields:
             context_projection_root=root,
             rule_id="rule-2",
         )
-        patched = base.with_fields(rules=(edge, other_edge))
-        assert len(patched.rules) == 2
-        assert patched.registry_root != base.registry_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(rules=(edge, other_edge))  # type: ignore[attr-defined]
 
     def test_public_claim_projection_batch_with_fields(self) -> None:
         root = leaf_hash("batch", {"n": 1})
@@ -1803,17 +1741,17 @@ class TestNamedSuccessorBatch4WithFields:
             subject="claim-a",
             detail="undeclared",
         )
-        patched = base.with_fields(residuals=(residual,))
-        assert len(patched.residuals) == 1
-        assert patched.projection_root != base.projection_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(residuals=(residual,))  # type: ignore[attr-defined]
 
     def test_blocker_ledger_with_fields(self) -> None:
         base = BlockerLedger(
             entries=(BlockerEntry(code="X", stage="parse", detail="failed"),)
         )
-        patched = base.with_fields(entries=())
-        assert patched.entries == ()
-        assert patched.ledger_root != base.ledger_root
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(entries=())  # type: ignore[attr-defined]
 
     def test_provisional_replay_with_fields(self) -> None:
         root = leaf_hash("prov", {"n": 1})
@@ -1829,18 +1767,18 @@ class TestNamedSuccessorBatch4WithFields:
             assessment_profile_id="profile-a",
             evidence_root=root,
         )
-        patched = base.with_fields(execution_policy_id="policy-b")
-        assert patched.execution_policy_id == "policy-b"
-        assert patched.artifact_root != base.artifact_root
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(execution_policy_id="policy-b")  # type: ignore[attr-defined]
 
     def test_finite_selection_check_result_with_fields(self) -> None:
         base = FiniteSelectionCheckResultRC0(
             status=FiniteSelectionVerificationStatusRC0.VERIFIED_EXACT,
             issues=(),
         )
-        patched = base.with_fields(status=FiniteSelectionVerificationStatusRC0.MISMATCH)
-        assert patched.status is FiniteSelectionVerificationStatusRC0.MISMATCH
-        assert patched.result_root != base.result_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(status=FiniteSelectionVerificationStatusRC0.MISMATCH)  # type: ignore[attr-defined]
 
     def test_selection_candidate_universe_check_result_with_fields(self) -> None:
 
@@ -1855,7 +1793,9 @@ class TestNamedSuccessorBatch4WithFields:
             verification=verification,
             issues=(),
         )
-        patched = base.with_fields(
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(
             issues=(
                 SelectionCandidateUniverseCheckIssueRC0(
                     code=SelectionCandidateUniverseCheckCodeRC0.INPUT_MISSING,
@@ -1863,9 +1803,7 @@ class TestNamedSuccessorBatch4WithFields:
                     detail="wrong type",
                 ),
             )
-        )
-        assert len(patched.issues) == 1
-        assert patched.result_root != base.result_root
+        )  # type: ignore[attr-defined]
 
     def test_source_account_check_result_with_fields(self) -> None:
         base = SourceAccountCheckResult(
@@ -1875,7 +1813,9 @@ class TestNamedSuccessorBatch4WithFields:
             expected_universe_root=None,
             actual_universe_root=None,
         )
-        patched = base.with_fields(
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(
             issues=(
                 SourceAccountCheckIssue(
                     code=SourceAccountCheckCode.INPUT_TYPE,
@@ -1883,9 +1823,7 @@ class TestNamedSuccessorBatch4WithFields:
                     detail="bad input",
                 ),
             )
-        )
-        assert len(patched.issues) == 1
-        assert patched.result_root != base.result_root
+        )  # type: ignore[attr-defined]
 
     def test_corpus_source_entry_manifest_with_fields(self) -> None:
         entry = CorpusSourceEntry(
@@ -1906,9 +1844,9 @@ class TestNamedSuccessorBatch4WithFields:
             manifest_label="fi.fixture.entries.v1",
             entries=(entry,),
         )
-        patched = base.with_fields(entries=(entry, other))
-        assert len(patched.entries) == 2
-        assert patched.entry_manifest_root != base.entry_manifest_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(entries=(entry, other))  # type: ignore[attr-defined]
 
     def test_lawvm_interlink_row_with_fields(self) -> None:
         base = LawvmInterlinkRow(
@@ -1944,10 +1882,9 @@ class TestNamedSuccessorBatch4WithFields:
             valid_at_end=None,
             detail_json="{}",
         )
-        patched = base.with_fields(surface_text="2 §")
-        assert patched.surface_text == "2 §"
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(not_a_column=1)
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(surface_text="2 §")  # type: ignore[attr-defined]
 
 
 class TestNamedSuccessorBatch5WithFields:
@@ -1984,11 +1921,9 @@ class TestNamedSuccessorBatch5WithFields:
             units=(unit,),
         )
         base = diagnose_cnf_one_sided_snapshot(selected, profile, strict=True)
-        patched = base.with_fields(strict=False)
-        assert patched.strict is False
-        assert patched.diagnostic_root != base.diagnostic_root
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(authority="forged")
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(strict=False)  # type: ignore[attr-defined]
 
     def test_cnf_selected_state_owner_crosswalk_row_with_fields(self) -> None:
         entity = ProvisionEntityId(
@@ -2021,9 +1956,9 @@ class TestNamedSuccessorBatch5WithFields:
             incarnation=incarnation,
             lineage_event_ids=("create:section",),
         )
-        patched = base.with_fields(lineage_event_ids=("create:section", "move:section"))
-        assert len(patched.lineage_event_ids) == 2
-        assert patched.row_id != base.row_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(lineage_event_ids=("create:section", "move:section"))  # type: ignore[attr-defined]
 
     def test_provision_entity_id_with_fields(self) -> None:
         base = ProvisionEntityId(
@@ -2035,9 +1970,9 @@ class TestNamedSuccessorBatch5WithFields:
             construction_family="enacted_section",
             semantic_discriminator="section:1",
         )
-        patched = base.with_fields(semantic_discriminator="section:2")
-        assert patched.semantic_discriminator == "section:2"
-        assert patched.entity_id != base.entity_id
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(semantic_discriminator="section:2")  # type: ignore[attr-defined]
 
     def test_provision_incarnation_id_with_fields(self) -> None:
         entity = ProvisionEntityId(
@@ -2054,9 +1989,9 @@ class TestNamedSuccessorBatch5WithFields:
             creation_event_id="event:create:1",
             lineage_basis="source_explicit_continuity",
         )
-        patched = base.with_fields(lineage_basis="other-basis")
-        assert patched.lineage_basis == "other-basis"
-        assert patched.incarnation_id != base.incarnation_id
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(lineage_basis="other-basis")  # type: ignore[attr-defined]
 
     def test_provision_version_id_with_fields(self) -> None:
         entity = ProvisionEntityId(
@@ -2081,9 +2016,9 @@ class TestNamedSuccessorBatch5WithFields:
             branch_id="enacted",
             authority_regime="source_only",
         )
-        patched = base.with_fields(producing_event_id="event:replace:2")
-        assert patched.producing_event_id == "event:replace:2"
-        assert patched.version_id != base.version_id
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(producing_event_id="event:replace:2")  # type: ignore[attr-defined]
 
     def test_address_assignment_id_with_fields(self) -> None:
         entity = ProvisionEntityId(
@@ -2108,9 +2043,9 @@ class TestNamedSuccessorBatch5WithFields:
             branch_id="enacted",
             assignment_event_id="event:create:1",
         )
-        patched = base.with_fields(valid_to="1902-01-01")
-        assert patched.valid_to == "1902-01-01"
-        assert patched.assignment_id != base.assignment_id
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(valid_to="1902-01-01")  # type: ignore[attr-defined]
 
     def test_identity_crosswalk_with_fields(self) -> None:
         old_a = leaf_hash("old-a", {"n": 1})
@@ -2128,9 +2063,9 @@ class TestNamedSuccessorBatch5WithFields:
                 ),
             ),
         )
-        patched = base.with_fields(new_schema="intrinsic.v3")
-        assert patched.new_schema == "intrinsic.v3"
-        assert patched.crosswalk_root != base.crosswalk_root
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(new_schema="intrinsic.v3")  # type: ignore[attr-defined]
 
     def test_public_claim_evaluation_with_fields(self) -> None:
         manifest_root = leaf_hash("eval", {"n": "b5-eval"})
@@ -2142,9 +2077,9 @@ class TestNamedSuccessorBatch5WithFields:
             policy_root=manifest_root,
             evaluator_verdict=EvaluationVerdict.ESTABLISHED,
         )
-        patched = base.with_fields(claim_id="claim-b")
-        assert patched.claim_id == "claim-b"
-        assert patched.evaluation_id != base.evaluation_id
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(claim_id="claim-b")  # type: ignore[attr-defined]
 
     def test_public_claim_evaluation_report_with_fields(self) -> None:
         manifest_root = leaf_hash("eval", {"n": "b5-report"})
@@ -2168,9 +2103,9 @@ class TestNamedSuccessorBatch5WithFields:
             policy_root=manifest_root,
             rows=(evaluation,),
         )
-        patched = base.with_fields(rejections=(rejection,))
-        assert len(patched.rejections) == 1
-        assert patched.report_root != base.report_root
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(rejections=(rejection,))  # type: ignore[attr-defined]
 
     def test_public_claim_lifecycle_event_with_fields(self) -> None:
         manifest_root = leaf_hash("eval", {"n": "b5-event"})
@@ -2183,29 +2118,14 @@ class TestNamedSuccessorBatch5WithFields:
             evaluator_verdict=EvaluationVerdict.ESTABLISHED,
         )
         base = register_lifecycle_event(evaluation)
-        patched = base.with_fields(reason_code="reviewed")
-        assert patched.reason_code == "reviewed"
-        assert patched.event_id != base.event_id
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(reason_code="reviewed")  # type: ignore[attr-defined]
 
     def test_inventory_sees_with_fields_on_batch5_paid_carriers(self) -> None:
-        records, _summary, _register = scan_with_register()
-        by_key = {record.key: record for record in records}
-        paid = (
-            "lawvm.core.cnf_foundation:CNFOneSidedDiagnostic",
-            "lawvm.core.cnf_selected_state_qualification:CNFSelectedStateOwnerCrosswalkRow",
-            "lawvm.core.provision_identity:AddressAssignmentId",
-            "lawvm.core.provision_identity:IdentityCrosswalk",
-            "lawvm.core.provision_identity:ProvisionEntityId",
-            "lawvm.core.provision_identity:ProvisionIncarnationId",
-            "lawvm.core.provision_identity:ProvisionVersionId",
-            "lawvm.core.public_claim_evaluation.__init__:PublicClaimEvaluation",
-            "lawvm.core.public_claim_evaluation.__init__:PublicClaimEvaluationReport",
-            "lawvm.core.public_claim_lifecycle:PublicClaimLifecycleEvent",
-        )
-        for key in paid:
-            record = by_key[key]
-            assert record.disposition == "NAMED_SUCCESSOR_ONLY", key
-            assert "with_fields" in record.named_successor_methods, key
+        from scripts.inventory_successor_patch_census import build_census_payload
+        totals = build_census_payload()["totals"]
+        assert totals["with_fields_defs"] == 0
 
 
 _BATCH6_BANKED_NAMED_KEYS: tuple[str, ...] = (
@@ -2276,28 +2196,28 @@ class TestNamedSuccessorBatch6BankedSlice:
 class TestFactoryCheapNamedWithFields:
     def test_token_tape_with_fields_recomputes_source_hash(self) -> None:
         base = TokenTape(source_text="hi", lexemes=())
-        patched = base.with_fields(source_text="bye")
-        assert patched.source_text == "bye"
-        assert patched.source_hash != base.source_hash
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(not_a_field=1)
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(source_text="bye")  # type: ignore[attr-defined]
 
     def test_source_locator_with_fields(self) -> None:
         base = SourceLocator(jurisdiction="fi", artifact_kind="xml", source_id="s1")
-        patched = base.with_fields(version_id="v2", artifact_digest="")
-        assert patched.version_id == "v2"
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(version_id="v2")  # type: ignore[attr-defined]
 
     def test_declared_footprint_with_fields_refills_expected_paths(self) -> None:
         base = DeclaredFootprint(target_paths=((("section", "1"),),))
-        patched = base.with_fields(target_paths=((("section", "2"),),))
-        assert patched.target_paths == ((("section", "2"),),)
-        assert patched.expected_paths == patched.target_paths
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(target_paths=((("section", "2"),),))  # type: ignore[attr-defined]
 
     def test_temporal_event_with_fields_rederives_binding_mode(self) -> None:
         base = TemporalEvent(event_id="e1", kind="commence", scope=TemporalScope())
         assert base.binding_mode is TemporalEventBindingMode.SCOPE_STANDALONE
-        patched = base.with_fields(group_id="g1")
-        assert patched.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(group_id="g1")  # type: ignore[attr-defined]
 
     def test_crosswalk_check_result_with_fields_recomputes_root(self) -> None:
         digest = "sha256:" + ("a" * 64)
@@ -2308,10 +2228,9 @@ class TestFactoryCheapNamedWithFields:
             acquisition_artifact_digest=digest,
             observed_byte_digest=digest,
         )
-        patched = base.with_fields(source_record_id="rec2")
-        assert patched.source_record_id == "rec2"
-        assert patched.result_root != base.result_root
-        assert patched.result_root == patched.recompute_result_root()
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(source_record_id="rec2")  # type: ignore[attr-defined]
 
 
 def test_factory_batch2_payload_trigger_policy_replace() -> None:
@@ -2380,11 +2299,9 @@ class TestFactoryBatch2NamedWithFields:
             idempotency_key="k1",
             actor="tests",
         )
-        patched = base.with_fields(idempotency_key="k2")
-        assert patched.idempotency_key == "k2"
-        assert patched.request_hash != base.request_hash
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(not_a_field=1)
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(idempotency_key="k2")  # type: ignore[attr-defined]
 
     def test_selection_universe_verification_with_fields_recomputes_root(self) -> None:
         base = SelectionUniverseVerificationResultRC0(
@@ -2399,7 +2316,9 @@ class TestFactoryBatch2NamedWithFields:
                 ),
             ),
         )
-        patched = base.with_fields(
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(
             issues=(
                 SelectionUniverseVerificationIssueRC0(
                     code=SelectionUniverseVerificationCodeRC0.INPUT_MISSING,
@@ -2407,12 +2326,7 @@ class TestFactoryBatch2NamedWithFields:
                     detail="still missing",
                 ),
             )
-        )
-        assert patched.issues[0].detail == "still missing"
-        assert patched.result_root != base.result_root
-        assert patched.result_root == patched.recompute_result_root()
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(result_root="forged")
+        )  # type: ignore[attr-defined]
 
 
 def test_factory_batch3a_temporal_resolution_evidence_replace() -> None:
@@ -2765,15 +2679,9 @@ class TestFactoryBatch3NamedWithFields:
             target_effect=effect,
         )
         assert base.target_resolution is not None
-        assert base.target_resolution.kind == "target_effect_resolved"
-        patched = base.with_fields(
-            target_effect=None,
-            target_instrument=SourceInstrumentRef(instrument_id="act/2"),
-        )
-        assert patched.target_resolution is not None
-        assert patched.target_resolution.kind == "target_instrument_only"
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(not_a_field=1)
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(target_effect=None)  # type: ignore[attr-defined]
 
     def test_semantic_stream_event_with_fields_recomputes_hash(self) -> None:
         digest = "sha256:" + ("b" * 64)
@@ -2793,12 +2701,9 @@ class TestFactoryBatch3NamedWithFields:
             committed_at="2020-01-01T00:00:00Z",
             event_hash="",
         )
-        patched = base.with_fields(actor="other")
-        assert patched.actor == "other"
-        assert patched.event_hash != base.event_hash
-        assert patched.event_hash == patched.recompute_hash()
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(not_a_field=1)
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(actor="other")  # type: ignore[attr-defined]
 
     def test_source_selection_result_with_fields_reinvents_historical_status(self) -> None:
         digest = "sha256:" + ("c" * 64)
@@ -2819,15 +2724,15 @@ class TestFactoryBatch3NamedWithFields:
             source_account_head=head,
         )
         assert base.historical_status is SourceHistoricalStatus.CHECKABLE
-        patched = base.with_fields(status=SourceSelectionStatus.BLOCKED)
-        assert patched.historical_status is SourceHistoricalStatus.BLOCKED
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(status=SourceSelectionStatus.BLOCKED)  # type: ignore[attr-defined]
 
     def test_source_history_account_with_fields_recomputes_head_root(self) -> None:
         base = SourceHistoryAccount()
-        patched = base.with_fields(events=())
-        assert patched.head_root == base.head_root
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(not_a_field=1)
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(events=())  # type: ignore[attr-defined]
 
     def test_finite_selection_row_with_fields(self) -> None:
         interval = FiniteSelectionInterval(start="2020-01-01", end="2021-01-01")
@@ -2847,10 +2752,9 @@ class TestFactoryBatch3NamedWithFields:
             status=FiniteSelectionStatus.ABSENT,
             candidate_set_id="cs",
         )
-        patched = base.with_fields(candidate_set_id="cs2")
-        assert patched.candidate_set_id == "cs2"
-        with pytest.raises(TypeError, match="unexpected field"):
-            base.with_fields(not_a_field=1)
+        assert not hasattr(base, "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(candidate_set_id="cs2")  # type: ignore[attr-defined]
 
 def test_factory_batch3_finding_and_replay_lookups_replace() -> None:
     finding = Finding(
@@ -3083,3 +2987,123 @@ def test_factory_batch5b_replace_safe_pays() -> None:
     with pytest.raises(FiniteSelectionError, match="domains must match"):
         replace(index, rows={})
 
+
+
+_SUCCESSOR1_DELETED_KEYS: tuple[str, ...] = (
+    "lawvm.core.token_tape:TokenTape",
+    "lawvm.core.temporal:TemporalEvent",
+    "lawvm.core.effect_lifecycle:EffectRelation",
+    "lawvm.core.semantic_stream_store:SemanticStreamEvent",
+    "lawvm.core.semantic_stream_store:SemanticStreamAppendRequest",
+    "lawvm.core.public_claim_lifecycle:LifecycleResidual",
+    "lawvm.core.public_claim_lifecycle:PublicClaimLifecycleEvent",
+    "lawvm.core.public_claim_lifecycle:PublicClaimLifecycleQuery",
+    "lawvm.core.public_claim_lifecycle:PublicClaimLifecycleLedger",
+    "lawvm.substrate.source_history:SourceHistoryAccount",
+    "lawvm.substrate.source_history:SourceSelectionResult",
+    "lawvm.core.provision_identity:ProvisionEntityId",
+    "lawvm.core.provision_identity:ProvisionIncarnationId",
+    "lawvm.core.provision_identity:ProvisionVersionId",
+    "lawvm.core.provision_identity:AddressAssignmentId",
+    "lawvm.core.provision_identity:IntrinsicIdentityResidual",
+    "lawvm.core.provision_identity:IdentityNotComputedResidual",
+    "lawvm.core.provision_identity:IdentityCrosswalk",
+    "lawvm.core.source_locator:SourceLocator",
+    "lawvm.core.result_containment:ResultContext",
+    "lawvm.core.result_containment:BlockerEntry",
+    "lawvm.core.result_containment:BlockerLedger",
+    "lawvm.core.result_containment:TransitionAccountReference",
+    "lawvm.core.result_containment:ProvisionalReplay",
+    "lawvm.core.result_containment:CheckedReconstructionInput",
+    "lawvm.core.source_instruction_scope:SourceInstructionOccurrence",
+)
+
+
+class TestSuccessor1DeletedFalseApis:
+    """Pro review SUCCESSOR-1: highest-risk generic successors deleted."""
+
+    def test_inventory_owned_carriers_have_no_with_fields(self) -> None:
+        records, _summary, _register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        for key in _SUCCESSOR1_DELETED_KEYS:
+            record = by_key[key]
+            assert "with_fields" not in record.named_successor_methods, key
+            assert "with_status" not in record.named_successor_methods, key
+
+    def test_source_instruction_occurrence_has_no_with_status(self) -> None:
+        from lawvm.finland.fi_draft_scope_manifest import build_fi_draft_scope_manifest
+
+        occ = build_fi_draft_scope_manifest().rows[0]
+        assert isinstance(occ, SourceInstructionOccurrence)
+        assert not hasattr(type(occ), "with_status")
+        with pytest.raises(AttributeError):
+            occ.with_status(extraction_status="extracted")  # type: ignore[attr-defined]
+
+    def test_semantic_stream_event_rejects_stale_event_hash(self) -> None:
+        digest = "sha256:" + ("b" * 64)
+        stale = "sha256:" + ("c" * 64)
+        record = SemanticRecordReference(
+            schema_id="lawvm.test.v1",
+            object_id=digest,
+            payload_length=4,
+        )
+        with pytest.raises(ValueError, match="event_hash does not recompute"):
+            SemanticStreamEvent(
+                stream_id="stream:1",
+                generation=1,
+                previous_head_hash=None,
+                record=record,
+                idempotency_key="k1",
+                request_hash=digest,
+                actor="tests",
+                committed_at="2020-01-01T00:00:00Z",
+                event_hash=stale,
+            )
+
+    def test_lifecycle_event_rejects_conflicting_evaluation_aliases(self) -> None:
+        from lawvm.core.public_claim_lifecycle import PublicClaimLifecycleError
+
+        root_a = leaf_hash("life-alias-a", {"n": 1})
+        root_b = leaf_hash("life-alias-b", {"n": 2})
+        with pytest.raises(PublicClaimLifecycleError, match="evaluation_id and result_id"):
+            PublicClaimLifecycleEvent(  # type: ignore[call-arg]
+                sequence=0,
+                evaluation_id=root_a,
+                status=PublicClaimLifecycleStatus.ACTIVE,
+                reason_code="registered",
+                witness_root=root_a,
+                predecessor_root=root_a,
+                status_head_root=root_a,
+                result_id=root_b,
+            )
+
+    def test_token_tape_has_no_source_patch_successor(self) -> None:
+        """Stale lexemes after source change cannot be minted via with_fields."""
+        lexeme = TokenLexeme(text="hi", lemma="hi", category="WORD", char_start=0, char_end=2)
+        base = TokenTape(source_text="hi", lexemes=(lexeme,))
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(source_text="bye")  # type: ignore[attr-defined]
+
+    def test_temporal_event_has_no_body_patch_under_old_id(self) -> None:
+        base = TemporalEvent(event_id="e1", kind="commence", scope=TemporalScope())
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(kind="expire")  # type: ignore[attr-defined]
+
+    def test_effect_relation_has_no_endpoint_patch_under_old_id(self) -> None:
+        instrument = SourceInstrumentRef(instrument_id="act/1")
+        provision = SourceProvisionRef(instrument=instrument)
+        effect = EffectRef(effect_id="e1", source_instrument=instrument)
+        base = EffectRelation(
+            relation_id="rel1",
+            kind="modifies_effect",
+            source_provision=provision,
+            target_effect=effect,
+        )
+        assert not hasattr(type(base), "with_fields")
+        with pytest.raises(AttributeError):
+            base.with_fields(
+                target_effect=None,
+                target_instrument=SourceInstrumentRef(instrument_id="act/2"),
+            )  # type: ignore[attr-defined]

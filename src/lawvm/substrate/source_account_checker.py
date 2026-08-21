@@ -14,7 +14,7 @@ mutation authority.  Unsupported/missing expected rows remain typed residuals;
 they are not silently treated as an empty universe.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, TypeAlias, TypeVar
 from collections.abc import Iterable
@@ -201,17 +201,6 @@ class SourceAccountCheckIssue:
             ),
         )
 
-    def with_fields(self, **changes: object) -> "SourceAccountCheckIssue":
-        """Named successor: patch init fields; recomputes residual_id."""
-        allowed = {"code", "subject", "detail", "blocking", "evidence_refs"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "SourceAccountCheckIssue.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "code": self.code.value,
@@ -241,23 +230,6 @@ class SourceAccountCheckResult:
             "result_root",
             leaf_hash("source_account_checker_result", self._body()),
         )
-
-    def with_fields(self, **changes: object) -> "SourceAccountCheckResult":
-        """Named successor: patch init fields; recomputes result_root."""
-        allowed = {
-            "actual_head",
-            "actual_universe_root",
-            "expected_universe_root",
-            "issues",
-            "status",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "SourceAccountCheckResult.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

@@ -1581,6 +1581,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_inventory_deep_ownership.py",
         "test_deep_ownership_ratchet.py",
         "test_replace_call_site_curtain.py",
+        "test_replace_register_axes.py",
+        "test_generic_semantic_patch_ratchet.py",
         "test_py121_buffer_alias_admission.py",
         # population-multiplicity census + LP-3 hard-zero teeth.
         "test_population_multiplicity_census.py",
@@ -1728,6 +1730,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_core_exc_lazy_async_ratchet.py",
         "test_exception_doctrine_falsifiers.py",
         "test_frozen_carrier_replace_successor.py",
+        "test_successor_producer_no_generic_patch.py",
+        "test_successor_residual_no_generic_patch.py",
+        "test_successor_patch_no_growth_ratchet.py",
         "test_python_capability_gates_ratchet.py",
         "test_inventory_ast_bindings.py",
         "test_semantic_effect_audit_harness.py",
@@ -3006,6 +3011,13 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_structural_pattern_matching.py": ("core_discipline_gates",),
     "scripts/inventory_frozen_carrier_successors.py": ("core_discipline_gates",),
     "tests/test_frozen_carrier_replace_successor.py": ("core_discipline_gates",),
+    "tests/test_successor_producer_no_generic_patch.py": ("core_discipline_gates",),
+    "tests/test_successor_residual_no_generic_patch.py": ("core_discipline_gates",),
+    "scripts/inventory_successor_patch_census.py": ("core_discipline_gates",),
+    "tests/test_successor_patch_no_growth_ratchet.py": ("core_discipline_gates",),
+    "tests/data/successor_generic_patch_no_growth_baseline.json": (
+        "core_discipline_gates",
+    ),
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
         "core_discipline_gates",
@@ -3052,6 +3064,14 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_deep_ownership_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_replace_call_sites.py": ("core_discipline_gates",),
     "tests/test_replace_call_site_curtain.py": ("core_discipline_gates",),
+    "scripts/inventory_replace_register_axes.py": ("core_discipline_gates",),
+    "tests/test_replace_register_axes.py": ("core_discipline_gates",),
+    "tests/data/frozen_carrier_successor_policy_register.json": (
+        "core_discipline_gates",
+    ),
+    "scripts/inventory_generic_semantic_patch.py": ("core_discipline_gates",),
+    "tests/test_generic_semantic_patch_ratchet.py": ("core_discipline_gates",),
+    "tests/data/generic_semantic_patch_baseline.json": ("core_discipline_gates",),
     "tests/test_py121_buffer_alias_admission.py": ("core_discipline_gates",),
     "tests/data/deep_ownership_baseline.json": ("core_discipline_gates",),
     "tests/test_population_multiplicity_census.py": ("core_discipline_gates",),
@@ -3527,7 +3547,6 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/uk_structural_review.py",
     ),
     ("us_federal",): (
-        "src/lawvm/us_federal/spec_ledger_catalog.py",
         "src/lawvm/tools/spec_ledger_us_catalog.py",
     ),
     ("us_federal", "tools_cli_debug"): (

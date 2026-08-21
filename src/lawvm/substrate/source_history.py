@@ -11,7 +11,7 @@ observation, designation, availability fact, extraction revision, or correction
 is a new event; no event carries a mutable ``current`` bit.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import ClassVar, Final, TypeAlias
 
@@ -1242,19 +1242,6 @@ class SourceHistoryAccount:
         else:
             _token(self.head_root, "head_root")
 
-    def with_fields(self, **changes: object) -> "SourceHistoryAccount":
-        """Named successor: patch init fields; clears invented head_root."""
-        allowed = {"events", "head_root"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "SourceHistoryAccount.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        if "events" in changes and "head_root" not in changes:
-            changes = {**changes, "head_root": None}
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     @property
     def root(self) -> str:
         """Alias retained for callers that call the account commitment ``root``."""
@@ -2398,32 +2385,6 @@ class SourceSelectionResult:
                 SourceSelectionStatus.UNCHECKABLE: SourceHistoricalStatus.UNCHECKABLE,
             }.get(self.status, SourceHistoricalStatus.BLOCKED)
             object.__setattr__(self, "historical_status", history)
-
-    def with_fields(self, **changes: object) -> "SourceSelectionResult":
-        """Named successor: patch init fields; clears invented historical_status."""
-        allowed = {
-            "status",
-            "policy_root",
-            "source_account_head",
-            "manifestations",
-            "revisions",
-            "correction_event_ids",
-            "availability",
-            "residuals",
-            "historical_status",
-            "currentness_status",
-            "findings",
-            "comparison_only",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "SourceSelectionResult.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        if "status" in changes and "historical_status" not in changes:
-            changes = {**changes, "historical_status": None}
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def account_head(self) -> int:

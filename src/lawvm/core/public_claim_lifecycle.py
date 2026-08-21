@@ -14,7 +14,7 @@ instead of being collapsed into a generic ``valid``/``invalid`` top line.
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, TypeAlias
 
@@ -182,17 +182,6 @@ class LifecycleResidual:
         object.__setattr__(self, "references", references)
         object.__setattr__(self, "residual_id", leaf_hash(_RESIDUAL_DOMAIN, self._body()))
 
-    def with_fields(self, **changes: object) -> "LifecycleResidual":
-        """Named successor: patch init fields; recomputes residual_id."""
-        allowed = {"code", "subject", "detail", "references", "blocking"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "LifecycleResidual.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.public_claim_lifecycle.residual.internal.v0",
@@ -301,35 +290,6 @@ class PublicClaimLifecycleEvent:
         object.__setattr__(self, "replacement_evaluation_id", replacement_id)
         object.__setattr__(self, "replacement_result_id", replacement_id)
         object.__setattr__(self, "event_id", leaf_hash(_EVENT_DOMAIN, self._body()))
-
-    def with_fields(self, **changes: object) -> "PublicClaimLifecycleEvent":
-        """Named successor: patch init fields; recomputes event_id."""
-        allowed = {
-            "sequence",
-            "evaluation_id",
-            "status",
-            "reason_code",
-            "witness_root",
-            "predecessor_root",
-            "status_head_root",
-            "replacement_evaluation_id",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimLifecycleEvent.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        # Clear stale compatibility aliases so replace + __post_init__ re-normalizes.
-        cleared = {
-            "result_id": "",
-            "reason": "",
-            "witness": "",
-            "lifecycle_status": None,
-            "replacement_result_id": "",
-            "predecessor_status_head_root": "",
-        }
-        return replace(self, **cleared, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -506,17 +466,6 @@ class PublicClaimLifecycleQuery:
             ),
         )
 
-    def with_fields(self, **changes: object) -> "PublicClaimLifecycleQuery":
-        """Named successor: patch init fields; recomputes query_root."""
-        allowed = {"evaluation_id", "projection", "residuals", "status"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimLifecycleQuery.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     @property
     def valid(self) -> bool:
         return not self.residuals
@@ -568,17 +517,6 @@ class PublicClaimLifecycleLedger:
         object.__setattr__(self, "evaluation_root", evaluation_root)
         object.__setattr__(self, "event_root", event_root)
         object.__setattr__(self, "ledger_root", ledger_root)
-
-    def with_fields(self, **changes: object) -> "PublicClaimLifecycleLedger":
-        """Named successor: patch init fields; recomputes ledger roots."""
-        allowed = {"evaluations", "events"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimLifecycleLedger.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def authorizes_mutation(self) -> bool:

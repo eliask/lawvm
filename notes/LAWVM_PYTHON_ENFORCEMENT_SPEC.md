@@ -139,6 +139,7 @@ debt under existing rules, not permission to add sites.
 | Parser/store escape | AST curtain + manual review | `tests/test_corpus_xml_parser_ratchet.py`; capability-gate parser arm (PY-703 permissive recovery bank + live-sqlite-cursor export hard-zero) via `scripts/inventory_python_capability_gates.py`; `tests/test_third_party_object_protocols_ratchet.py` (lxml/pyarrow/ortools cone); §4.6 | Recovery call sites banked shrink-only. **Unordered SQL as semantic order** and live-cursor-across-waist completeness outside the export-stub tooth remain **manual review only** (owner: parser/store boundary / PY-703 follow-up). |
 | Publish escape | runtime falsifier + manual review | Named owner in §3: Atomic retained publish (PY-715). Runtime: `tests/test_stage_artifact_store.py` (same-key identity re-check; cross-process atomic publication). Spec text: language PY-715; enforcement §4.6 bullets | **No** whole-graph AST census of every retained writer’s temp→fsync→replace path. Last-writer-wins without identity re-check outside `LocalStageArtifactStore` (and similarly tested stores) is **manual review only** until a writer inventory gate exists. Owner: stage-artifact / retained-publish maintainers. |
 | Construction escape | AST curtain | `tests/test_semantic_custom_new_ratchet.py` + `scripts/inventory_semantic_custom_new.py` + `tests/data/semantic_custom_new_baseline.json`; companion frozen-carrier `has_custom_new` tooth; `tests/test_module_getattr_lazy_export_ratchet.py` (lazy semantic export API); §4.5a | Metaclass `__new__` and package `__getattr__` re-export shims are shrink-only banks. |
+| Generic same-type field patch | AST curtain | Capability gate: `tests/test_generic_semantic_patch_ratchet.py` + `scripts/inventory_generic_semantic_patch.py` + `tests/data/generic_semantic_patch_baseline.json` (Pro §6.2; hard-zero growth on new `with_fields(**)` defs; other kinds no-growth). Dual-axis register: `scripts/inventory_replace_register_axes.py` + `tests/data/frozen_carrier_successor_policy_register.json` (successor default `NONE`). Call-site prototype: `scripts/inventory_replace_call_sites.py` / `tests/test_replace_call_site_curtain.py` (reports axes; transitional admit = reconstruction `SAFE` only). Design: . §4.2 / PY-124 | Existing `with_fields` banked until deletion waves; **not** a complete type-resolved §6.3 dual clearance (`RECONSTRUCTION_SAFE + SEMANTIC_SUCCESSOR_ALLOWED`). Explicit-keyword `replace` out of capability scope. |
 
 **How to read strategies:** prefer the strongest live tooth. “Combination”
 means more than one mechanism class is required for honesty — not that every
@@ -221,6 +222,17 @@ Scan and runtime-check:
 
 Static field shape is not enough. Each selected carrier family has runtime
 tests for nested mutation and caller aliasing.
+
+**PY-124 replace / successor split (pointer):** mechanical reconstruction and
+semantic successor permission are independent axes
+(`scripts/inventory_replace_register_axes.py`; successor default `NONE`).
+Generic same-type field patching is a capability curtain
+(`scripts/inventory_generic_semantic_patch.py` — hard-zero growth on new
+`with_fields(**)` defs; remaining kinds shrink-only). The type-resolved
+`dataclasses.replace` call-site inventory remains a prototype: transitional
+admit uses reconstruction `SAFE` only and is **not** complete §6.3 dual
+clearance.
+and the §3.1 “Generic same-type field patch” row.
 
 ### 4.3 Population, multiplicity, and order
 
