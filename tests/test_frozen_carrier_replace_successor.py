@@ -29,8 +29,10 @@ from lawvm.core.operation_group import (
 from lawvm.core.payload_elaboration import SlotBinding
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.resolver_binding import ResolverCandidateSet
-from lawvm.core.stage_result import EvidenceBundle, Residual
+from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, PartitionResult, Residual
 from lawvm.core.temporal import TemporalScope
+from lawvm.core.timeline_selection import VersionSelectionCoverage
+from lawvm.core.unit_registry import UnitRegistry, UnitSpec
 from lawvm.core.text_instruction_scope import (
     SourceUnitCharSpan,
     TextInstructionScopeError,
@@ -168,6 +170,73 @@ def test_promoted_filter_result_replace_patches_and_rejects_invalid() -> None:
     assert patched.accepted_items == (1,)
     with pytest.raises(ValueError, match="RejectedItem"):
         replace(base, rejected_items=("bad",))  # type: ignore[arg-type]
+
+
+def test_promoted_partition_result_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass PartitionResult: replace re-runs typed waist checks."""
+    coverage = CoverageCertificate(
+        unit="u",
+        total=1,
+        owned=1,
+        benign=0,
+        residual=0,
+        violation=0,
+        totality_claimed=True,
+    )
+    base = PartitionResult(
+        filter_result=FilterResult(accepted_items=(1,), rejected_items=()),
+        residuals=(),
+        findings=(),
+        coverage=coverage,
+    )
+    patched = replace(
+        base,
+        filter_result=FilterResult(accepted_items=(1, 2), rejected_items=()),
+    )
+    assert patched.filter_result.accepted_items == (1, 2)
+    with pytest.raises(ValueError, match="CoverageCertificate"):
+        replace(base, coverage="nope")  # type: ignore[arg-type]
+
+
+def test_promoted_version_selection_coverage_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass VersionSelectionCoverage: replace re-runs rail/count validation."""
+    base = VersionSelectionCoverage(
+        address=LegalAddress(path=(("section", "1"),)),
+        as_of="2020-01-01",
+        query_type="governing",
+        territory=None,
+        selected_rail="overlay",
+        candidate_count=1,
+        selected_effective="2020-01-01",
+        selected_enacted="2020-01-01",
+        required_dimensions=(),
+    )
+    patched = replace(base, candidate_count=2)
+    assert patched.candidate_count == 2
+    with pytest.raises(ValueError, match="selected_rail"):
+        replace(base, selected_rail="nope")  # type: ignore[arg-type]
+
+
+def test_promoted_unit_registry_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass UnitRegistry: replace re-runs FrozenDict/frozenset normalize."""
+    spec = UnitSpec(
+        unit_kind="section",
+        display_name="section",
+        can_have_heading=True,
+        can_have_intro=True,
+        identity_class="stable_label",
+        insertion_policy="suffix",
+        repeal_compacts=False,
+    )
+    base = UnitRegistry(
+        unit_specs={"section": spec},
+        valid_facets=["heading"],
+        jurisdiction="fi",
+    )
+    patched = replace(base, valid_facets=["heading", "intro"])
+    assert patched.valid_facets == frozenset({"heading", "intro"})
+    with pytest.raises(TypeError, match="jurisdiction"):
+        replace(base, jurisdiction=1)  # type: ignore[arg-type]
 
 
 def test_promoted_coverage_unit_replace_patches_and_rejects_invalid() -> None:
