@@ -7,7 +7,6 @@ the transition builder/executor, target resolver, timeline, PIT, oracle, or a
 portable authority, history mint, or permission to delete ``ResolvedOp``.
 """
 
-from __future__ import annotations
 
 from lawvm.finland.structural_replace_transition import (
     FinlandStructuralReplaceTransitionTerminal,

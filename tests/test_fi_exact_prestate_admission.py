@@ -1,6 +1,5 @@
 """Tests for Finland exact-prestate binding and phase-local admission."""
 
-from __future__ import annotations
 
 import ast
 import copy

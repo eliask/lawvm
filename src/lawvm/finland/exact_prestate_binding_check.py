@@ -6,7 +6,6 @@ binding builder, target resolver as semantic authority, executor, timeline,
 PIT, oracle, or serving route.
 """
 
-from __future__ import annotations
 
 from lawvm.core.occupancy import OccupancyClass
 from lawvm.finland.exact_prestate_binding import (

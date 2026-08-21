@@ -1,6 +1,5 @@
 """Tests for Finland direct source-order consumer of sealed transitions."""
 
-from __future__ import annotations
 
 import ast
 import copy

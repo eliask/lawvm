@@ -8,7 +8,6 @@ diagnostic owner instead.
 Evidence only. Does not authorize replay.
 """
 
-from __future__ import annotations
 
 import pytest
 

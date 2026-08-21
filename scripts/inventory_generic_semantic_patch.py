@@ -24,7 +24,6 @@ complete type-resolved call-site permission check (§6.3 residual).
 Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
 
 import argparse
 import ast

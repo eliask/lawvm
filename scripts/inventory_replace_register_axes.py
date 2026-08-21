@@ -17,7 +17,6 @@ Evidence only — does not authorize replay, mass-promote successors, or claim
 the type-resolved call-site curtain is complete.
 """
 
-from __future__ import annotations
 
 import argparse
 import json
