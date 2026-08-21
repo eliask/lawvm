@@ -28,6 +28,10 @@ from lawvm.core.operation_group import (
 )
 from lawvm.core.stage_result import Residual
 from lawvm.core.temporal import TemporalScope
+from lawvm.core.payload_elaboration import SlotBinding
+from lawvm.core.provenance import ExpiryOverride
+from lawvm.core.resolver_binding import ResolverCandidateSet
+from lawvm.core.stage_result import EvidenceBundle
 from lawvm.core.text_instruction_scope import (
     SourceUnitCharSpan,
     TextInstructionScopeError,
@@ -339,6 +343,54 @@ def test_promoted_coverage_attribution_replace_rejects_negative() -> None:
     assert patched.touched_path_count == 2
     with pytest.raises(ValueError, match="non-negative"):
         replace(base, touched_path_count=-1)
+
+
+def test_promoted_slot_binding_replace_patches_and_rejects_invalid() -> None:
+    """Partition-1 SlotBinding: replace re-runs string normalize + detail freeze."""
+    base = SlotBinding(
+        binding_id="b1",
+        source_slot_id="s1",
+        target_slot_id="t1",
+        binding_status="bound",
+        detail={"k": 1},
+    )
+    patched = replace(base, binding_status="unbound")
+    assert patched.binding_status == "unbound"
+    with pytest.raises(ValueError, match="binding_id"):
+        replace(base, binding_id="")
+
+
+def test_promoted_expiry_override_replace_patches_and_rejects_invalid() -> None:
+    """Partition-1 ExpiryOverride: replace re-runs section_labels frozenset coerce."""
+    base = ExpiryOverride(source_statute_id="123/2000", section_labels=["1", "2"])
+    patched = replace(base, section_labels=["1"])
+    assert patched.section_labels == frozenset({"1"})
+    with pytest.raises(TypeError, match="iterable of strings"):
+        replace(base, section_labels="1")  # type: ignore[arg-type]
+
+
+def test_promoted_resolver_candidate_set_replace_canonicalizes_paths() -> None:
+    """Partition-1 ResolverCandidateSet: replace re-runs sorted unique canonicalize."""
+    path_a = (("section", "2"),)
+    path_b = (("section", "1"),)
+    base = ResolverCandidateSet(paths=(path_a, path_b, path_a), complete=True)
+    assert base.paths == (path_b, path_a)
+    patched = replace(base, complete=False)
+    assert patched.complete is False
+    assert patched.paths == (path_b, path_a)
+    with pytest.raises(TypeError, match="exactly a tuple"):
+        replace(base, paths=[path_a])  # type: ignore[arg-type]
+
+
+def test_promoted_evidence_bundle_replace_patches_and_rejects_invalid() -> None:
+    """Partition-1 EvidenceBundle: replace re-runs witnesses tuple coerce."""
+    base = EvidenceBundle(witnesses=())
+    patched = replace(base, witnesses=[])
+    assert patched.witnesses == ()
+    with pytest.raises(ValueError, match="SourceWitness/DigestWitness"):
+        replace(base, witnesses=("bad",))  # type: ignore[arg-type]
+
+
 
 
 def _load_debt_baseline() -> dict[str, object]:
