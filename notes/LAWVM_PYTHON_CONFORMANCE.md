@@ -27,8 +27,9 @@ When the language standard or this protocol uses:
 | **Informative** | Rationale or example; no independent conformance obligation |
 
 Edition 0.9 prose still mixes older “prefer / discouraged / normally” wording in
-places; treat hard-zero / forbidden / required language as **MUST** until the
-1.0 editorial pass normalizes every rule header.
+places; treat hard-zero / forbidden / required language as **MUST**. Normalizing
+every rule header to uniform MUST/SHOULD/MAY vocabulary is optional editorial
+hygiene and is **not** a §10.5 ratification prerequisite.
 
 ## 2. Units of conformance
 

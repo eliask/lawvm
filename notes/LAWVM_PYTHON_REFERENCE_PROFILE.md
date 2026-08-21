@@ -31,8 +31,8 @@ this file unless they are working inside LawVM.
 
 ## 2. Domain noun mapping
 
-When reading the language standard’s domain-neutral wording in a future 1.0
-core, LawVM instantiates:
+When reading domain-neutral wording (now or after a future editorial noun
+pass), LawVM instantiates:
 
 | Core / general noun | LawVM meaning |
 |---|---|
@@ -43,8 +43,9 @@ core, LawVM instantiates:
 | domain-effective instant | legal instant |
 | computation account | LawVM evidence / residual / finding account |
 
-Until the core is fully noun-generalized, the 0.9 monofile still uses LawVM
-nouns in many rules; this table is the intended 1.0 mapping.
+The 0.9 monofile still uses LawVM nouns in many rules; this table is the
+current LawVM reading of domain-neutral nouns. Full noun generalization of the
+core text is optional editorial hygiene, not a ratification gate.
 
 ## 3. Profile assignment (LawVM paths)
 

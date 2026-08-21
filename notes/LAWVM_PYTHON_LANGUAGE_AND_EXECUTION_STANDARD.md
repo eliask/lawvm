@@ -9,8 +9,9 @@
 > (Reference Profile, Conformance, Rationale, Verification Extension);
 > machine rule index; external adoption dry-run. Edition remains **0.9**.
 > Banner flip to **1.0** awaits owner ratification gates (§10.5 + Pro publish
-> review). Document suite split is landed; full domain-neutral noun rewrite
-> of every rule body remains editorial follow-through.
+> review). Document suite split is landed. Domain-neutral noun rewriting of
+> rule bodies is **optional editorial hygiene** after 1.0; it does **not**
+> block edition ratification. Edition **0.9** normative text is citable as-is.
 >
 > **Scope:** tracked production Python in `src/lawvm`, with profile-specific
 > rules for semantic code, boundary adapters, and tooling/tests. The same
@@ -2008,9 +2009,14 @@ Until owner ratification of **1.0**:
   section);
 - cite **title + status date + consuming-tree git commit** (not a floating
   “latest”);
-- a 1.0 cut freezes the rule IDs in §§3–5, §7, and §11 layering for that
-  edition; later amendments bump the edition and publish a short changelog of
-  rule-id adds/renames/deletes;
+- a 1.0 cut freezes the rule IDs in §§3–5 and §7 for that edition, plus the
+  four stable non-authority bullets under §11 (annotations ≠ runtime facts;
+  annotation introspection ≠ authority; proof outputs are bounded evidence;
+  no proof tool grants mutation/serving/publication authority). The remainder
+  of §11 (Contract IR, `Annotated` refinements, external verifier wiring) stays
+  experimental under the Verification Extension until independently ratified.
+  Later amendments bump the edition and publish a short changelog of rule-id
+  adds/renames/deletes;
 - enforcement inventories and debt baselines may harden after 1.0 without
   changing the language text when they only close residual debt under existing
   rules;
@@ -2029,6 +2035,12 @@ A 1.0 ratification checklist (owner-mediated):
 4. no open STANDARD_GAP that blocks answering “what must a codec do with
    unknown fields / version skew?”;
 5. banner Status date and edition string match the ratified commit.
+
+Edition identity (`standard_edition` in `tests/data/lawvm_python_rule_index.json`)
+is distinct from artifact `schema_version` fields (rule-index schema shape;
+exception-register schema in `tests/data/lawvm_python_exception_register.json`).
+Ratifying 1.0 updates `standard_edition` only; do **not** bump exception-register
+`schema_version` merely because the language edition changed.
 
 ## 11. Verification-aware static layers (experimental; not frozen for 1.0)
 
