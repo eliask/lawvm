@@ -26,7 +26,9 @@ TEST_DIR = REPO_ROOT / "tests"
 
 TEST_COLLECTION_MANIFEST_SCHEMA = "lawvm.pytest.test_collection_manifest.v1"
 TEST_COLLECTION_MANIFEST_GENERATOR_REVISION = "test-shard-collection-v1"
-TEST_COLLECTION_MANIFEST_PATH = REPO_ROOT / "tests/data/test_collection_manifest_v1.json"
+# Local/CI cache only — not a git golden. Rebuild from the tree whenever needed;
+# committing this JSON caused large history churn for no ownership gain.
+TEST_COLLECTION_MANIFEST_PATH = REPO_ROOT / ".tmp" / "test_collection_manifest_v1.json"
 
 # Pytest workers are bounded per shard rather than globally maximized.  The
 # Finland source shard contains a real-corpus candidate-account file whose
@@ -3748,7 +3750,6 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_exceptions.json": ("core_ir_contracts",),
-    "tests/data/test_collection_manifest_v1.json": ("core_ir_contracts",),
     "tests/data/test_epistemic_manifest_v1.json": ("core_discipline_gates", "core_ir_contracts"),
     "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_f1_whole_section_mutation_matrix_v1.json": ("core_surface_semantic",),
@@ -5348,7 +5349,10 @@ def main(argv: list[str] | None = None) -> int:
     expand_parser.add_argument("shards", nargs="+")
     collection_manifest_parser = subparsers.add_parser(
         "collection-manifest",
-        help="generate or validate the content-addressed test collection manifest",
+        help=(
+            "generate or validate the content-addressed test collection manifest "
+            "(local/CI cache under .tmp/; not tracked in git)"
+        ),
     )
     collection_manifest_parser.add_argument(
         "--path",

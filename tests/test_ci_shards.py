@@ -128,15 +128,10 @@ def test_test_shard_validate_is_clean() -> None:
 
 
 def test_test_collection_manifest_is_current_and_complete() -> None:
+    """Ownership census is rebuilt from the tree — no committed golden."""
     module = _load_test_shard_module()
 
-    diagnostics = module.validate_test_collection_manifest(
-        module.TEST_COLLECTION_MANIFEST_PATH
-    )
-    assert diagnostics == []
-    manifest = module.load_test_collection_manifest(
-        module.TEST_COLLECTION_MANIFEST_PATH
-    )
+    manifest = module.build_test_collection_manifest()
     assert len(manifest.files) == len(module._all_test_files())
     assert all(entry.path.startswith("tests/") for entry in manifest.files)
     excluded = next(
@@ -152,9 +147,7 @@ def test_test_collection_manifest_rejects_stale_and_unknown_rows(
     tmp_path: Path,
 ) -> None:
     module = _load_test_shard_module()
-    manifest = module.load_test_collection_manifest(
-        module.TEST_COLLECTION_MANIFEST_PATH
-    )
+    manifest = module.build_test_collection_manifest()
     payload = manifest.to_wire()
     rows = cast(list[dict[str, object]], payload["files"])
     rows[0] = {**rows[0], "content_sha256": "0" * 64}
@@ -182,12 +175,21 @@ def test_test_collection_manifest_rejects_stale_and_unknown_rows(
     assert any("MISSING_ENTRY" in item for item in diagnostics)
 
 
-def test_test_collection_manifest_has_a_bounded_affected_owner() -> None:
+def test_test_collection_manifest_cache_round_trips_under_tmp(tmp_path: Path) -> None:
+    """Optional on-disk cache may exist under .tmp/; it is never a git golden."""
+    module = _load_test_shard_module()
+    path = tmp_path / "test_collection_manifest_v1.json"
+    built = module.build_test_collection_manifest()
+    built.write(path)
+    assert module.validate_test_collection_manifest(path) == []
+    loaded = module.load_test_collection_manifest(path)
+    assert loaded.content_sha256 == built.content_sha256
+
+
+def test_test_shard_module_owns_collection_manifest_builder() -> None:
     module = _load_test_shard_module()
 
-    assert module.affected_shards(
-        ["tests/data/test_collection_manifest_v1.json"]
-    ) == ["core_ir_contracts"]
+    assert "tools_audit_release" in module.affected_shards(["scripts/test_shard.py"])
 
 
 def test_test_shard_assigns_every_bounded_file_once() -> None:
