@@ -657,6 +657,7 @@ def process_muutoslaki_resolved(
     structural_replace_consumer_accounts_out = (
         process_call.structural_replace_consumer_accounts_out
     )
+    e2_shadow_histories_out = process_call.e2_shadow_histories_out
     source_group_binding_results_out = (
         process_call.source_group_binding_results_out
     )
@@ -2088,6 +2089,24 @@ def process_muutoslaki_resolved(
                 )
                 if replace_attempt_populations_out is not None:
                     replace_attempt_populations_out.append(attempt_population)
+                e2_capture = None
+                if e2_shadow_histories_out is not None:
+                    from lawvm.finland.e2_shadow_history import (
+                        begin_finland_e2_capture_buffer,
+                        record_finland_e2_base_seed_content,
+                    )
+
+                    e2_capture = begin_finland_e2_capture_buffer(
+                        member_effect_population=population,
+                        base_ir=state.ir,
+                        temporal=None,
+                    )
+                    for attempt in attempt_population.attempts:
+                        record_finland_e2_base_seed_content(
+                            e2_capture,
+                            base_ir=state.ir,
+                            address_path=attempt.binding.declared_target_path,
+                        )
                 sealed_population, fold_state = (
                     seal_finland_structural_replace_transition_population(
                         member_effect_population=population,
@@ -2095,6 +2114,7 @@ def process_muutoslaki_resolved(
                         state_revision=state.revision,
                         attempt_population=attempt_population,
                         admission_mode="observe",
+                        e2_capture=e2_capture,
                     )
                 )
                 check_finland_structural_replace_transition_population(
@@ -2104,6 +2124,31 @@ def process_muutoslaki_resolved(
                     structural_replace_transition_populations_out.append(
                         sealed_population
                     )
+                if e2_shadow_histories_out is not None:
+                    from lawvm.finland.e2_shadow_history import (
+                        seal_finland_e2_shadow_history as _seal_e2_shadow,
+                    )
+                    from lawvm.finland.e2_index_projector import (
+                        content_resolver_from_shadow as _e2_resolver,
+                        project_e2_index as _project_e2,
+                    )
+
+                    if e2_capture is None:
+                        raise RuntimeError(
+                            "FI_E2_CAPTURE_BUFFER_MISSING: shadow sink requires "
+                            "a capture buffer opened before seal"
+                        )
+                    shadow_history = _seal_e2_shadow(
+                        e2_capture,
+                        sealed_population_root=sealed_population.population_root,
+                    )
+                    # Production-path projector liveness (observation only).
+                    # Result is discarded; serving B is unchanged.
+                    _ = _project_e2(
+                        shadow_history,
+                        _e2_resolver(shadow_history),
+                    )
+                    e2_shadow_histories_out.append(shadow_history)
                 structural_replace_consumer_account = (
                     consume_finland_structural_replace_transition_outcomes(
                         sealed_population=sealed_population,

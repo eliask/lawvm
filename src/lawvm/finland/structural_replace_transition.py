@@ -514,12 +514,17 @@ def build_finland_structural_replace_transition(
     member: FinlandAmendmentMemberEffect,
     attempt: FinlandReplaceAttemptAccount,
     immediate_state: IRNode | None,
+    e2_capture: object | None = None,
 ) -> tuple[FinlandStructuralReplaceTransitionOutcome, IRNode | None]:
     """Seal one structural Replace transition from an attempt + working state.
 
     Returns ``(outcome, next_working_state)``.  The working state is a same-
     attempt transient copy used only to chain sequential witnesses; the caller's
     serving ``ReplayState.ir`` is never mutated here.
+
+    When ``e2_capture`` is a Finland E2 capture buffer, private non-durable
+    shadow facts are observed at this write boundary.  Observer off leaves
+    serving behavior unchanged.
     """
 
     before_root = attempt.before_state_root
@@ -530,8 +535,32 @@ def build_finland_structural_replace_transition(
         else attempt.binding.selected_candidate.resolved_path
     )
 
+    def _emit(
+        outcome: FinlandStructuralReplaceTransitionOutcome,
+        next_state: IRNode | None,
+        *,
+        before_tree: IRNode | None = None,
+        after_tree: IRNode | None = None,
+    ) -> tuple[FinlandStructuralReplaceTransitionOutcome, IRNode | None]:
+        if e2_capture is not None:
+            from lawvm.finland.e2_shadow_history import (
+                FinlandE2CaptureBuffer,
+                record_finland_e2_transition_capture,
+            )
+
+            if type(e2_capture) is not FinlandE2CaptureBuffer:
+                raise TypeError("e2_capture must be exactly FinlandE2CaptureBuffer")
+            record_finland_e2_transition_capture(
+                e2_capture,
+                member=member,
+                outcome=outcome,
+                before_tree=before_tree,
+                after_tree=after_tree,
+            )
+        return outcome, next_state
+
     if attempt.terminal is FinlandReplaceAttemptTerminal.UNAVAILABLE:
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.UNAVAILABLE,
@@ -551,7 +580,7 @@ def build_finland_structural_replace_transition(
         )
 
     if attempt.terminal is FinlandReplaceAttemptTerminal.FAILED_BEFORE:
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
@@ -575,7 +604,7 @@ def build_finland_structural_replace_transition(
         FinlandReplaceAttemptTerminal.ADMISSION_REJECTED,
     } or attempt.admission is None or not attempt.admission.admitted:
         # Missing or rejected admission: typed terminal, unchanged commitment.
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.ADMISSION_ABSENT,
@@ -595,7 +624,7 @@ def build_finland_structural_replace_transition(
         )
 
     if type(immediate_state) is not IRNode:
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.UNAVAILABLE,
@@ -618,7 +647,7 @@ def build_finland_structural_replace_transition(
         before_snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=immediate_state)
     except (IRStateSnapshotError, TypeError, ValueError) as error:
         detail = str(error)
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
@@ -638,7 +667,7 @@ def build_finland_structural_replace_transition(
         )
 
     if before_snapshot.snapshot_root != before_root:
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
@@ -666,7 +695,7 @@ def build_finland_structural_replace_transition(
         before_snapshot=before_snapshot,
     )
     if not guard_ok:
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_BEFORE,
@@ -709,7 +738,7 @@ def build_finland_structural_replace_transition(
                 "detail": detail[:200],
             },
         )
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT,
@@ -726,6 +755,7 @@ def build_finland_structural_replace_transition(
                 unexplained_boundary_path_count=0,
             ),
             immediate_state,
+            before_tree=before_tree,
         )
 
     try:
@@ -741,7 +771,7 @@ def build_finland_structural_replace_transition(
         )
         receipt_root = structural_replace_receipt_root(write.receipt)
         audit_root = structural_replace_audit_root(write.audit)
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT,
@@ -758,6 +788,8 @@ def build_finland_structural_replace_transition(
                 unexplained_boundary_path_count=0,
             ),
             immediate_state,
+            before_tree=before_tree,
+            after_tree=write.tree,
         )
 
     after_root = after_snapshot.snapshot_root
@@ -786,7 +818,7 @@ def build_finland_structural_replace_transition(
                     "boundary_root": boundary_root,
                 },
             )
-        return (
+        return _emit(
             _outcome_shell(
                 attempt=attempt,
                 terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT,
@@ -806,6 +838,8 @@ def build_finland_structural_replace_transition(
                 unexplained_boundary_path_count=unexplained,
             ),
             immediate_state,
+            before_tree=before_tree,
+            after_tree=write.tree,
         )
 
     if after_root == before_root:
@@ -824,7 +858,12 @@ def build_finland_structural_replace_transition(
             boundary_root=boundary_root,
             unexplained_boundary_path_count=0,
         )
-        return outcome, immediate_state
+        return _emit(
+            outcome,
+            immediate_state,
+            before_tree=before_tree,
+            after_tree=write.tree,
+        )
 
     # Touch receipt path address helper so address-string stability is exercised
     # on the production path (guard-liveness for receipt key surface).
@@ -845,7 +884,12 @@ def build_finland_structural_replace_transition(
         boundary_root=boundary_root,
         unexplained_boundary_path_count=0,
     )
-    return outcome, after_snapshot.to_ir_node()
+    return _emit(
+        outcome,
+        after_snapshot.to_ir_node(),
+        before_tree=before_tree,
+        after_tree=write.tree,
+    )
 
 
 def seal_finland_structural_replace_transition_population(
@@ -855,6 +899,7 @@ def seal_finland_structural_replace_transition_population(
     state_revision: int,
     attempt_population: FinlandReplaceAttemptPopulation | None = None,
     admission_mode: PhaseLocalAdmissionMode = "observe",
+    e2_capture: object | None = None,
 ) -> tuple[FinlandStructuralReplaceTransitionPopulation, IRNode | None]:
     """Seal sequential outcomes and return the working after-state copy.
 
@@ -862,6 +907,9 @@ def seal_finland_structural_replace_transition_population(
     first (binding + phase-local admission), then consumes them.  Serving IR is
     never mutated here; the returned IR is an exclusive working copy a later
     reviewed consumer may install after independent root revalidation.
+
+    Optional ``e2_capture`` observes private non-durable shadow facts at each
+    write boundary; observer off leaves serving behavior unchanged.
     """
 
     if type(member_effect_population) is not FinlandAmendmentMemberEffectPopulation:
@@ -899,6 +947,7 @@ def seal_finland_structural_replace_transition_population(
             member=member,
             attempt=attempt,
             immediate_state=current_state,
+            e2_capture=e2_capture,
         )
         outcomes.append(outcome)
 
@@ -930,6 +979,7 @@ def build_finland_structural_replace_transition_population(
     state_revision: int,
     attempt_population: FinlandReplaceAttemptPopulation | None = None,
     admission_mode: PhaseLocalAdmissionMode = "observe",
+    e2_capture: object | None = None,
 ) -> FinlandStructuralReplaceTransitionPopulation:
     """Build sequential sealed transition outcomes for one Replace population."""
 
@@ -939,6 +989,7 @@ def build_finland_structural_replace_transition_population(
         state_revision=state_revision,
         attempt_population=attempt_population,
         admission_mode=admission_mode,
+        e2_capture=e2_capture,
     )
     return population
 
@@ -950,6 +1001,7 @@ def observe_finland_structural_replace_transition_population(
     state_revision: int,
     attempt_population: FinlandReplaceAttemptPopulation | None = None,
     admission_mode: PhaseLocalAdmissionMode = "observe",
+    e2_capture: object | None = None,
 ) -> FinlandStructuralReplaceTransitionPopulation:
     """Observation-only builder with production-path checker liveness."""
 
@@ -959,6 +1011,7 @@ def observe_finland_structural_replace_transition_population(
         state_revision=state_revision,
         attempt_population=attempt_population,
         admission_mode=admission_mode,
+        e2_capture=e2_capture,
     )
     from lawvm.finland.structural_replace_transition_check import (
         check_finland_structural_replace_transition_population,

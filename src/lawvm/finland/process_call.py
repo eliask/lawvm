@@ -102,6 +102,7 @@ if TYPE_CHECKING:
     from lawvm.finland.structural_replace_transition_consumer import (
         FinlandStructuralReplaceConsumerAccount,
     )
+    from lawvm.finland.e2_shadow_history import FinlandE2ShadowHistory
 
 @dataclass(frozen=True, slots=True)
 class ResolvedProcessAmendmentCall:
@@ -182,6 +183,7 @@ class ResolvedProcessAmendmentCall:
     structural_replace_consumer_accounts_out: (
         list["FinlandStructuralReplaceConsumerAccount"] | None
     ) = None
+    e2_shadow_histories_out: list["FinlandE2ShadowHistory"] | None = None
 
 
 def resolve_process_amendment_call(
@@ -321,6 +323,10 @@ def resolve_process_amendment_call(
                 "structural_replace_consumer_accounts_out",
                 sinks.structural_replace_consumer_accounts_out,
             ),
+            (
+                "e2_shadow_histories_out",
+                sinks.e2_shadow_histories_out,
+            ),
         )
         for sink_name, sink in other_sinks:
             if sink is source_formula_output:
@@ -433,4 +439,5 @@ def resolve_process_amendment_call(
         structural_replace_consumer_accounts_out=(
             sinks.structural_replace_consumer_accounts_out
         ),
+        e2_shadow_histories_out=sinks.e2_shadow_histories_out,
     )
