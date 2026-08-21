@@ -2159,6 +2159,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_stage_artifact_runtime.py",
         # Closed per-stage dependency schemas for cacheable stages.
         "test_stage_dependency_schema.py",
+        # Production-path determinism matrix (bound inputs / ambient residual).
+        "test_determinism_matrix.py",
         # Typed stage-cache reuse admission.
         "test_stage_reuse_admission.py",
         # IAE materialization account qualification consumes the existing
@@ -3134,6 +3136,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/public_reliance/assumption_expiry.py": ("substrate",),
     "src/lawvm/core/public_reliance/certificate.py": ("substrate",),
     "src/lawvm/core/public_reliance/queries.py": ("substrate",),
+    "src/lawvm/core/determinism_matrix.py": ("core_compile_projection",),
+    "tests/test_determinism_matrix.py": ("core_compile_projection",),
     "src/lawvm/core/assumption_register.py": ("evidence_core", "substrate"),
     "src/lawvm/core/pipeline_capture.py": ("core_compile_projection",),
     "src/lawvm/core/proof_surfaces.py": ("core_compile_projection",),
