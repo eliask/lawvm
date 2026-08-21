@@ -1776,6 +1776,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     # producer-legitimacy hard-zero.
     "producer_closed_owners": (
         "test_producer_closed_constructor_owner_gate.py",
+        # Claim-specific TCB side-channel: kept on this bounded shard so pin-red
+        # evidence/properties ratchets cannot block the common-cause falsifier.
+        "test_claim_tcb_manifest.py",
     ),
     "core_ir_contracts": (
         "test_quirks_disposition_enum.py",
@@ -3192,6 +3195,14 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/public_reliance/assumption_expiry.py": ("substrate",),
     "src/lawvm/core/public_reliance/certificate.py": ("substrate",),
     "src/lawvm/core/public_reliance/queries.py": ("substrate",),
+    "src/lawvm/core/claim_tcb/__init__.py": ("producer_closed_owners",),
+    "src/lawvm/core/claim_tcb/manifest.py": ("producer_closed_owners",),
+    "tests/test_claim_tcb_manifest.py": ("producer_closed_owners",),
+    "src/lawvm/core/operation_account_checker.py": (
+        "properties",
+        "producer_closed_owners",
+    ),
+    "src/lawvm/core/stage_reuse_admission.py": ("core_compile_projection",),
     "src/lawvm/core/determinism_matrix.py": ("core_compile_projection",),
     "tests/test_determinism_matrix.py": ("core_compile_projection",),
     "src/lawvm/core/distribution_manifest.py": ("tools_audit_release",),
