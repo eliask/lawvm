@@ -212,6 +212,36 @@ class SourceAccountCheckIssue:
         }
 
 
+def _require_source_account_status_issues_coupling(
+    status: SourceAccountCheckStatus,
+    issues: tuple[SourceAccountCheckIssue, ...],
+) -> None:
+    """Fail loud when status and the issue bag disagree (pro §6 / checker owner).
+
+    Checker-derived law: VERIFIED requires an empty issue bag;
+    MISMATCH/UNSUPPORTED/UNCHECKABLE require at least one issue.
+    """
+
+    empty = not issues
+    if status is SourceAccountCheckStatus.VERIFIED:
+        if not empty:
+            raise SourceAccountCheckerError(
+                f"status {status.value} forbids issues; got {len(issues)}"
+            )
+        return
+    if status in {
+        SourceAccountCheckStatus.MISMATCH,
+        SourceAccountCheckStatus.UNSUPPORTED,
+        SourceAccountCheckStatus.UNCHECKABLE,
+    }:
+        if empty:
+            raise SourceAccountCheckerError(
+                f"status {status.value} requires at least one issue"
+            )
+        return
+    raise SourceAccountCheckerError(f"unknown source-account check status {status!r}")
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class SourceAccountCheckResult:
     status: SourceAccountCheckStatus
@@ -225,6 +255,15 @@ class SourceAccountCheckResult:
     replay_authorized: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.status, SourceAccountCheckStatus):
+            raise SourceAccountCheckerError(
+                "result status must be SourceAccountCheckStatus"
+            )
+        if type(self.issues) is not tuple or not all(
+            isinstance(issue, SourceAccountCheckIssue) for issue in self.issues
+        ):
+            raise SourceAccountCheckerError("result issues must typed tuple")
+        _require_source_account_status_issues_coupling(self.status, self.issues)
         object.__setattr__(
             self,
             "result_root",

@@ -1747,6 +1747,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_lawvm_python_contract_1.py",
         "test_strict_profile_registry.py",
     ),
+    # Pro 21d §6.4 starter: producer-closed constructor-owner AST gate. Kept as
+    # its own bounded shard so pin-red discipline ratchets cannot block the
+    # producer-legitimacy hard-zero.
+    "producer_closed_owners": (
+        "test_producer_closed_constructor_owner_gate.py",
+    ),
     "core_ir_contracts": (
         "test_quirks_disposition_enum.py",
         "test_text_instruction_scope.py",
@@ -2697,6 +2703,7 @@ SHARD_GROUPS: dict[str, tuple[str, ...]] = {
         "core_materialization_invariants",
         "core_replay_timeline",
         "core_surface_semantic",
+        "producer_closed_owners",
     ),
     "tools": (
         "tools_ctsf_gate",
@@ -3022,6 +3029,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/successor_generic_patch_no_growth_baseline.json": (
         "core_discipline_gates",
     ),
+    "scripts/inventory_producer_closed_constructors.py": ("producer_closed_owners",),
+    "tests/test_producer_closed_constructor_owner_gate.py": ("producer_closed_owners",),
+    "tests/data/producer_closed_constructor_owners.json": ("producer_closed_owners",),
+    "src/lawvm/core/cnf_checker.py": ("producer_closed_owners",),
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
         "core_discipline_gates",

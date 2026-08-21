@@ -1,0 +1,49 @@
+{
+  "_doc": "Pro review 2026-08-21d §6.4 starter set: producer-closed carriers may be constructed only in owner modules (production) or named test fixture exceptions. Evidence only — does not authorize replay. Production hard-zero scans src/lawvm; named test_fixture_exceptions are AST-checked individually; other tests/ hits are found via a cheap name-call prefilter then AST-confirmed.",
+  "schema_id": "lawvm.producer_closed_constructor_owners",
+  "schema_version": 1,
+  "policy": "default_deny_outside_owner",
+  "scan_roots": [
+    "src/lawvm"
+  ],
+  "carriers": [
+    {
+      "class_name": "SemanticStreamEvent",
+      "defining_module": "lawvm.core.semantic_stream_store",
+      "owner_relpaths": [
+        "src/lawvm/core/semantic_stream_store.py"
+      ],
+      "kind": "append_only_stream_event"
+    },
+    {
+      "class_name": "PublicClaimLifecycleEvent",
+      "defining_module": "lawvm.core.public_claim_lifecycle",
+      "owner_relpaths": [
+        "src/lawvm/core/public_claim_lifecycle.py"
+      ],
+      "kind": "append_only_lifecycle_event"
+    },
+    {
+      "class_name": "CNFIndependentCheckResult",
+      "defining_module": "lawvm.core.cnf_checker",
+      "owner_relpaths": [
+        "src/lawvm/core/cnf_checker.py"
+      ],
+      "kind": "checker_result"
+    },
+    {
+      "class_name": "SourceAccountCheckResult",
+      "defining_module": "lawvm.substrate.source_account_checker",
+      "owner_relpaths": [
+        "src/lawvm/substrate/source_account_checker.py"
+      ],
+      "kind": "checker_result"
+    }
+  ],
+  "test_fixture_exceptions": [
+    "tests/test_cnf_checker.py",
+    "tests/test_frozen_carrier_replace_successor.py",
+    "tests/test_public_claim_lifecycle.py",
+    "tests/test_producer_closed_constructor_owner_gate.py"
+  ]
+}

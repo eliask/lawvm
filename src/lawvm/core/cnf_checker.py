@@ -219,6 +219,40 @@ class CNFIndependentCheckIssue:
         }
 
 
+def _require_cnf_status_issues_coupling(
+    status: CNFIndependentCheckStatus,
+    issues: tuple[CNFIndependentCheckIssue, ...],
+) -> None:
+    """Fail loud when status and the issue bag disagree (pro §6 / checker owner).
+
+    Checker-derived law: VERIFIED/BLOCKED require an empty issue bag;
+    MISMATCH/UNSUPPORTED/UNCHECKABLE require at least one issue. Direct
+    construction must not advertise a contradictory positive result.
+    """
+
+    empty = not issues
+    if status in {
+        CNFIndependentCheckStatus.VERIFIED,
+        CNFIndependentCheckStatus.BLOCKED,
+    }:
+        if not empty:
+            raise CNFIndependentCheckError(
+                f"status {status.value} forbids issues; got {len(issues)}"
+            )
+        return
+    if status in {
+        CNFIndependentCheckStatus.MISMATCH,
+        CNFIndependentCheckStatus.UNSUPPORTED,
+        CNFIndependentCheckStatus.UNCHECKABLE,
+    }:
+        if empty:
+            raise CNFIndependentCheckError(
+                f"status {status.value} requires at least one issue"
+            )
+        return
+    raise CNFIndependentCheckError(f"unknown independent-check status {status!r}")
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class CNFIndependentCheckResult:
     status: CNFIndependentCheckStatus
@@ -241,6 +275,7 @@ class CNFIndependentCheckResult:
             isinstance(issue, CNFIndependentCheckIssue) for issue in self.issues
         ):
             raise CNFIndependentCheckError("result issues must typed tuple")
+        _require_cnf_status_issues_coupling(self.status, self.issues)
         object.__setattr__(self, 'expected_universe_root', _hash(self.expected_universe_root, "result.expected_universe_root"))
         object.__setattr__(self, 'actual_universe_root', _hash(self.actual_universe_root, "result.actual_universe_root"))
         object.__setattr__(self, 'expected_account_root', _hash(self.expected_account_root, "result.expected_account_root"))
