@@ -1,7 +1,6 @@
 {
   "_doc": "Shrink-only banked exception/lazy/async sites in semantic-profile core modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one; Packet1 #9 return-escape kinds). Hard-zero kinds (parse_failure, unknown_kind, bare/broad except*, ExceptionGroup, finally control flow, async tokens, return genexp/map/filter/lambda/raise-bearing nested closure) are never banked. Regenerate with `uv run python scripts/inventory_semantic_exc_lazy_async.py --update-baseline` after paying down sites. Does not authorize replay or prove full effect-audit completeness.",
   "banked_sites": [
-    "src/lawvm/core/apply_seam.py:692:exc_production_assert:assert",
     "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception",
     "src/lawvm/core/ir_helpers.py:139:lazy_contextmanager_yield:structural_subtree_hash_cache_scope",
     "src/lawvm/core/named_swallow.py:282:lazy_contextmanager_yield:named_swallow",
@@ -16,7 +15,6 @@
   "schema_id": "lawvm.semantic_exc_lazy_async",
   "schema_version": 2,
   "site_notes": {
-    "src/lawvm/core/apply_seam.py:692:exc_production_assert:assert": "Banked PY-402 production assert; replace with explicit validation, typed residual, or invariant exception (behavior must match python -O).",
     "src/lawvm/core/assessment_bundle.py:416:exc_broad_handler:Exception": "Census completeness owner: broad handler emits typed Unresolved(CENSUS_INCOMPLETE) \u2014 keep witness visible.",
     "src/lawvm/core/ir_helpers.py:139:lazy_contextmanager_yield:structural_subtree_hash_cache_scope": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
     "src/lawvm/core/named_swallow.py:282:lazy_contextmanager_yield:named_swallow": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",

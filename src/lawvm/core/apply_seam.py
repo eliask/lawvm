@@ -689,9 +689,10 @@ class _IRPathMetric:
     def observed_region(
         self, before: RegionMetricInput, after: RegionMetricInput
     ) -> frozenset[TreePath]:
-        assert isinstance(before, IRNode) and isinstance(after, IRNode), (
-            "IR_PATH_METRIC.observed_region requires IRNode before/after state"
-        )
+        if not isinstance(before, IRNode) or not isinstance(after, IRNode):
+            raise TypeError(
+                "IR_PATH_METRIC.observed_region requires IRNode before/after state"
+            )
         return frozenset(diff_ir_paths_identity_pruned(before, after))
 
     def is_empty(self, region: frozenset[TreePath]) -> bool:
