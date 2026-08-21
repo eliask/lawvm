@@ -722,11 +722,10 @@ def _temporal_overrides_from_matches(
                     applicability_preds.append(predicate)
                 else:
                     unsupported_applicability_dimensions.add(predicate.dimension)
-    expiry_candidates = sorted(expiry_candidates)
     return TemporalOpOverrides(
         matched=True,
-        effective=sorted(effective_candidates)[0] if effective_candidates else "",
-        expires=expiry_candidates[0] if expiry_candidates else "",
+        effective=min(effective_candidates) if effective_candidates else "",
+        expires=min(expiry_candidates) if expiry_candidates else "",
         applicability=tuple(applicability_preds),
         unsupported_applicability_dimensions=tuple(sorted(unsupported_applicability_dimensions)),
         has_contingent=contingent,

@@ -4,10 +4,11 @@ Enforced in ``src/lawvm/core`` only (hard-zero, no bank):
 
 * ``non_strict_zip`` — claimed correspondence must use ``zip(..., strict=True)``
 * ``dict_zip_mapping`` — ``dict(zip(...))`` collapses duplicate keys silently
+* ``equal_rank_sort/selection_incomplete_key`` — ``sorted(...)[0]/[-1]`` or
+  ``next(iter(sorted(...)))`` as winner selection with an incomplete key
 
 Scanner: ``scripts/population_multiplicity_census.py`` (``--check``).
-Broader census families stay observation-only; FI apply residues are not
-rewritten here.
+Broader census families stay observation-only.
 """
 
 from __future__ import annotations
@@ -23,8 +24,11 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.population_multiplicity_census import (  # noqa: E402
     HARD_ZERO_CORE_FAMILIES,
+    HARD_ZERO_CORE_SUBFAMILIES,
     CensusSite,
     _PopulationCensusVisitor,
+    _is_hard_zero_site,
+    _iter_fi_apply_files,
     _scan_file,
     core_hard_zero_sites,
     format_hard_zero_failure,
@@ -42,6 +46,9 @@ class TestLp3HardZeroCoreFamilies:
     def test_hard_zero_vocabulary_is_exact(self) -> None:
         assert HARD_ZERO_CORE_FAMILIES == frozenset(
             {"non_strict_zip", "dict_zip_mapping"}
+        )
+        assert HARD_ZERO_CORE_SUBFAMILIES == frozenset(
+            {("equal_rank_sort", "selection_incomplete_key")}
         )
 
     def test_core_hard_zero_families_are_clear(self) -> None:
@@ -111,18 +118,49 @@ class TestLp3SyntheticFalsifiers:
         assert [site for site in rows if site.family == "dict_zip_mapping"]
         assert [site for site in rows if site.family == "non_strict_zip"] == []
 
+    def test_sorted_selection_incomplete_key_is_hard_zero_hit(self) -> None:
+        hits = [
+            site
+            for site in _sites("winner = sorted(items)[0]\n")
+            if site.subfamily == "selection_incomplete_key"
+        ]
+        assert len(hits) == 1
+        assert hits[0].family == "equal_rank_sort"
+        assert _is_hard_zero_site(hits[0])
+
+    def test_sorted_selection_with_composite_key_is_negative(self) -> None:
+        hits = [
+            site
+            for site in _sites(
+                "winner = sorted(items, key=lambda x: (x.rank, x.id))[0]\n"
+            )
+            if site.subfamily == "selection_incomplete_key"
+        ]
+        assert hits == []
+
+    def test_plain_sorted_without_selection_is_not_hard_zero(self) -> None:
+        """Ordinary sorted(...) stays observation — not every sorted is a tooth."""
+        rows = _sites("ordered = sorted(items, key=lambda x: x.rank)\n")
+        hard = [site for site in rows if _is_hard_zero_site(site)]
+        assert hard == []
+        assert any(site.family == "equal_rank_sort" for site in rows)
+
+    def test_min_selection_is_negative_for_sorted_tooth(self) -> None:
+        rows = _sites("winner = min(items)\n")
+        assert [site for site in rows if site.subfamily == "selection_incomplete_key"] == []
+
     def test_injected_site_is_classified_hard_zero(self) -> None:
         """Guard-liveness: detector classifies a violating site into a hard-zero family."""
         hits = _sites(
             "def pair(a, b):\n    return list(zip(a, b))\n",
             path="injected.py",
         )
-        hard = [site for site in hits if site.family in HARD_ZERO_CORE_FAMILIES]
+        hard = [site for site in hits if _is_hard_zero_site(site)]
         assert hard
         assert "non_strict_zip" in format_hard_zero_failure(hard)
 
     def test_observation_families_remain_outside_hard_zero(self) -> None:
-        """Equal-rank / broad set conversion stay inventory — not this tooth."""
+        """Broad set conversion / incomplete-key sorts stay inventory — not this tooth."""
         assert "equal_rank_sort" not in HARD_ZERO_CORE_FAMILIES
         assert "population_dedup" not in HARD_ZERO_CORE_FAMILIES
         assert core_hard_zero_sites() == []
@@ -136,14 +174,12 @@ class TestLp3SyntheticFalsifiers:
         assert observation, "expected residual observation families in timeline.py"
 
 
-def test_hard_zero_does_not_require_fi_rewrite() -> None:
-    """FI apply may still carry windowed residues; core teeth ignore them."""
+def test_fi_apply_zip_mapping_residues_are_paid() -> None:
+    """FI apply-cone non_strict_zip / dict_zip_mapping paid down (not banked)."""
     assert core_hard_zero_sites() == []
-    fi_replay = _REPO_ROOT / "src/lawvm/finland/replay_products.py"
-    fi_hits = [
-        site
-        for site in _scan_file(fi_replay, _REPO_ROOT)
-        if site.family == "non_strict_zip"
-    ]
-    # Intentional consecutive-window zip(..., strict=False); not rewritten here.
-    assert fi_hits
+    fi_hits: list[str] = []
+    for path in _iter_fi_apply_files():
+        for site in _scan_file(path, _REPO_ROOT):
+            if site.family in {"non_strict_zip", "dict_zip_mapping"}:
+                fi_hits.append(f"{site.path}:{site.line} [{site.family}/{site.subfamily}]")
+    assert fi_hits == [], "FI apply zip/mapping residues:\n" + "\n".join(fi_hits)

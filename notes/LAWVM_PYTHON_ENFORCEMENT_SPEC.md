@@ -196,10 +196,12 @@ The scanner must be type/owner aware enough not to flag every ordinary list
 index. Low-confidence syntax remains inventory evidence until its semantic
 subject can be identified.
 
-**LP-3 teeth (core hard-zero):** `non_strict_zip` and `dict_zip_mapping` under
-`src/lawvm/core` via `scripts/population_multiplicity_census.py --check` and
-`tests/test_population_multiplicity_ratchet.py`. Remaining families stay
-observation-only; FI apply residues are not mass-rewritten by this gate.
+**LP-3 teeth (core hard-zero):** `non_strict_zip`, `dict_zip_mapping`, and
+`equal_rank_sort/selection_incomplete_key` under `src/lawvm/core` via
+`scripts/population_multiplicity_census.py --check` and
+`tests/test_population_multiplicity_ratchet.py`. The selection tooth covers only
+`sorted(...)[0]/[-1]` / `next(iter(sorted(...)))` with an incomplete key — not
+every `sorted()`. Remaining families stay observation-only.
 
 ### 4.4 Ambient dependencies and effects
 

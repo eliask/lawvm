@@ -3249,9 +3249,9 @@ def _rekey_timelines_with_migration_events(
         same_effective_sequence_ordered = all(
             earlier[0][2] != later[0][2] or earlier[2] < later[2]
             for earlier, later in zip(
-                ordered_groups,
+                ordered_groups[:-1],
                 ordered_groups[1:],
-                strict=False,
+                strict=True,
             )
         )
         if valid_family and same_effective_sequence_ordered:

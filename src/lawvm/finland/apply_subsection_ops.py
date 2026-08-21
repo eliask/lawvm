@@ -1144,14 +1144,24 @@ def _merge_sparse_omission_item_rows_into_subsection(
     if live_nums != sorted(live_nums) or len(set(live_nums)) != len(live_nums):
         return None
 
-    live_by_num = dict(zip(live_nums, live_rows, strict=True))
+    # Uniqueness already proved above; build maps without dict(zip) so duplicate
+    # keys cannot collapse silently if a future edit drops the guards.
+    live_by_num: dict[int, IRNode] = {}
+    for num, row in zip(live_nums, live_rows, strict=True):
+        if num in live_by_num:
+            return None
+        live_by_num[num] = row
     max_live = live_nums[-1]
     extension_nums = [num for num in payload_nums if num not in live_by_num]
     if extension_nums:
         if extension_nums != list(range(max_live + 1, max_live + 1 + len(extension_nums))):
             return None
 
-    payload_by_num = dict(zip(payload_nums, payload_rows, strict=True))
+    payload_by_num: dict[int, IRNode] = {}
+    for num, row in zip(payload_nums, payload_rows, strict=True):
+        if num in payload_by_num:
+            return None
+        payload_by_num[num] = row
     merged_nums = sorted(set(live_nums).union(payload_nums))
     merged_rows = [
         payload_by_num[num] if num in payload_by_num else live_by_num[num]

@@ -61,6 +61,23 @@ def test_dict_zip_mapping_positive() -> None:
     assert hits[0]["subfamily"] == "dict_zip"
 
 
+def test_sorted_selection_incomplete_key_positive_and_composite_negative() -> None:
+    positive = _sites("winner = sorted(items)[0]\n")
+    hits = [row for row in positive if row["subfamily"] == "selection_incomplete_key"]
+    assert len(hits) == 1
+    assert hits[0]["family"] == "equal_rank_sort"
+
+    next_hits = _sites("winner = next(iter(sorted(items, key=lambda x: x.rank)))\n")
+    assert [
+        row for row in next_hits if row["subfamily"] == "selection_incomplete_key"
+    ]
+
+    negative = _sites("winner = sorted(items, key=lambda x: (x.rank, x.id))[0]\n")
+    assert [
+        row for row in negative if row["subfamily"] == "selection_incomplete_key"
+    ] == []
+
+
 def test_duplicate_guard_is_observed_not_conflated_with_dedup_collapse() -> None:
     rows = _sites(
         """

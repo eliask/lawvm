@@ -8,12 +8,15 @@ profile §4.3 / population-multiplicity families:
 * ``dict(zip(...))`` / dict-comp mapping overwrite
 * set/dict dedup that may collapse multiplicity
 * equal-rank ``sorted`` without a complete tie-breaker (heuristic)
+* ``sorted(...)[0]/[-1]`` / ``next(iter(sorted(...)))`` winner selection
+  with an incomplete key (promoted hard-zero subfamily)
 * public generator/iterator semantic functions
 
 Default mode is observation (exit 0). ``--check`` enforces the hard-zero core
-families in ``HARD_ZERO_CORE_FAMILIES`` (new sites fail; no bank). Other
-families remain inventory evidence until a semantic subject can be identified
-without flagging every ordinary ``zip`` / ``set`` / ``sorted``.
+families in ``HARD_ZERO_CORE_FAMILIES`` and subfamilies in
+``HARD_ZERO_CORE_SUBFAMILIES`` (new sites fail; no bank). Other families remain
+inventory evidence until a semantic subject can be identified without flagging
+every ordinary ``zip`` / ``set`` / ``sorted``.
 """
 
 from __future__ import annotations
@@ -52,11 +55,17 @@ FAMILIES: tuple[str, ...] = (
 )
 
 # LP-3 hard teeth (core only). Clear semantic risk + currently-zero residue;
-# do not widen to every zip or mass-rewrite FI apply.
+# do not widen to every zip / sorted / set or mass-rewrite FI apply.
 HARD_ZERO_CORE_FAMILIES: frozenset[str] = frozenset(
     {
         "non_strict_zip",
         "dict_zip_mapping",
+    }
+)
+# Subfamily-scoped teeth: promote only high-confidence forms (not every sorted()).
+HARD_ZERO_CORE_SUBFAMILIES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("equal_rank_sort", "selection_incomplete_key"),
     }
 )
 
@@ -178,6 +187,18 @@ class _PopulationCensusVisitor(ast.NodeVisitor):
         self.generic_visit(node)
         self._func_stack.pop()
 
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        # sorted(...)[0] / sorted(...)[-1] as winner selection with incomplete key.
+        if isinstance(node.value, ast.Call) and _call_name(node.value.func).rsplit(".", 1)[-1] == "sorted":
+            slice_node = node.slice
+            if isinstance(slice_node, ast.Constant) and slice_node.value in {0, -1}:
+                self._record_sorted_selection(
+                    node.value,
+                    node,
+                    how=f"subscript[{slice_node.value}]",
+                )
+        self.generic_visit(node)
+
     def visit_Call(self, node: ast.Call) -> None:
         name = _call_name(node.func)
         short = name.rsplit(".", 1)[-1]
@@ -226,15 +247,62 @@ class _PopulationCensusVisitor(ast.NodeVisitor):
         if short == "sorted":
             self._inspect_sorted(node)
 
+        if short == "next" and node.args:
+            self._inspect_next_sorted_selection(node)
+
         self.generic_visit(node)
 
-    def _inspect_sorted(self, node: ast.Call) -> None:
+    def _sorted_key_node(self, node: ast.Call) -> ast.expr | None:
         key_node: ast.expr | None = None
         if len(node.args) >= 2:
             key_node = node.args[1]
         for keyword in node.keywords:
             if keyword.arg == "key":
                 key_node = keyword.value
+        return key_node
+
+    def _sorted_key_incomplete(self, key_node: ast.expr | None) -> bool:
+        if key_node is None:
+            return True
+        if isinstance(key_node, ast.Lambda) and not _lambda_has_composite_key(key_node):
+            return True
+        if isinstance(key_node, (ast.Name, ast.Attribute, ast.Subscript)):
+            return True
+        return False
+
+    def _record_sorted_selection(self, sorted_call: ast.Call, site: ast.AST, *, how: str) -> None:
+        key_node = self._sorted_key_node(sorted_call)
+        if not self._sorted_key_incomplete(key_node):
+            return
+        key_detail = "no key=" if key_node is None else f"key={_unparse(key_node)[:80]}"
+        self._record(
+            "equal_rank_sort",
+            site,
+            subfamily="selection_incomplete_key",
+            detail=f"sorted(...) selection via {how} with incomplete tie-breaker ({key_detail})",
+        )
+
+    def _inspect_next_sorted_selection(self, node: ast.Call) -> None:
+        arg0 = node.args[0]
+        sorted_call: ast.Call | None = None
+        how = ""
+        if isinstance(arg0, ast.Call) and _call_name(arg0.func).rsplit(".", 1)[-1] == "sorted":
+            sorted_call = arg0
+            how = "next(sorted(...))"
+        elif (
+            isinstance(arg0, ast.Call)
+            and _call_name(arg0.func).rsplit(".", 1)[-1] == "iter"
+            and arg0.args
+            and isinstance(arg0.args[0], ast.Call)
+            and _call_name(arg0.args[0].func).rsplit(".", 1)[-1] == "sorted"
+        ):
+            sorted_call = arg0.args[0]
+            how = "next(iter(sorted(...)))"
+        if sorted_call is not None:
+            self._record_sorted_selection(sorted_call, node, how=how)
+
+    def _inspect_sorted(self, node: ast.Call) -> None:
+        key_node = self._sorted_key_node(node)
 
         if node.args:
             arg0 = node.args[0]
@@ -387,6 +455,9 @@ def run_census(*, include_fi_apply: bool = True) -> dict[str, object]:
         "schema_version": _SCHEMA_VERSION,
         "core_root": CORE_ROOT.relative_to(root).as_posix(),
         "hard_zero_core_families": sorted(HARD_ZERO_CORE_FAMILIES),
+        "hard_zero_core_subfamilies": [
+            f"{family}/{subfamily}" for family, subfamily in sorted(HARD_ZERO_CORE_SUBFAMILIES)
+        ],
         "core": _pack(core_sites),
         "fi_apply": {
             "files_scanned": fi_files,
@@ -395,21 +466,29 @@ def run_census(*, include_fi_apply: bool = True) -> dict[str, object]:
     }
 
 
+def _is_hard_zero_site(site: CensusSite) -> bool:
+    if site.family in HARD_ZERO_CORE_FAMILIES:
+        return True
+    return (site.family, site.subfamily) in HARD_ZERO_CORE_SUBFAMILIES
+
+
 def core_hard_zero_sites() -> list[CensusSite]:
-    """Scan ``src/lawvm/core`` for sites in ``HARD_ZERO_CORE_FAMILIES``."""
+    """Scan ``src/lawvm/core`` for hard-zero family/subfamily teeth."""
     root = _REPO_ROOT.resolve()
     violations: list[CensusSite] = []
     for path in _iter_core_files():
         for site in _scan_file(path, root):
-            if site.family in HARD_ZERO_CORE_FAMILIES:
+            if _is_hard_zero_site(site):
                 violations.append(site)
     return violations
 
 
 def format_hard_zero_failure(violations: list[CensusSite]) -> str:
+    subfamilies = [f"{family}/{sub}" for family, sub in sorted(HARD_ZERO_CORE_SUBFAMILIES)]
     lines = [
         "LP-3 hard-zero core population/multiplicity families violated:",
         f"  families: {', '.join(sorted(HARD_ZERO_CORE_FAMILIES))}",
+        f"  subfamilies: {', '.join(subfamilies)}",
         "  sites:",
     ]
     for site in violations:
@@ -418,7 +497,9 @@ def format_hard_zero_failure(violations: list[CensusSite]) -> str:
         )
     lines.append(
         "Use zip(..., strict=True) for claimed correspondence; do not build "
-        "dict(zip(...)) without an owned duplicate-key disposition."
+        "dict(zip(...)) without an owned duplicate-key disposition; do not "
+        "select winners via sorted(...)[0]/[-1] or next(iter(sorted(...))) "
+        "with an incomplete tie-breaker."
     )
     return "\n".join(lines)
 
@@ -456,6 +537,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  core sites: {core['site_count']}")
     print(f"  core counts: {core['counts']}")
     print(f"  hard-zero core families: {sorted(HARD_ZERO_CORE_FAMILIES)}")
+    print(
+        "  hard-zero core subfamilies: "
+        + str([f"{family}/{sub}" for family, sub in sorted(HARD_ZERO_CORE_SUBFAMILIES)])
+    )
     fi = cast(dict[str, Any], report["fi_apply"])
     files_scanned = cast(list[str], fi["files_scanned"])
     print(f"  fi_apply sites: {fi['site_count']} ({len(files_scanned)} files)")
