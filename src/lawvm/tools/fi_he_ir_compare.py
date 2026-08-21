@@ -122,13 +122,27 @@ from lawvm.tools.fi_he_op_equivalence_spec import (
 )
 from lawvm.finland.he_proposed_effect_reading import (
     HEFlatOp,
+    HEIrCompareError,
+    HEReadGarbledError,
     HEReaderUnavailableError,
+    HESemanticSplitError,
     PARSER_ID,
+    _AMEND_VERB_RE,
+    _HE_HEAD_VERB_RE,
+    _PAYLOAD_CANON_TRIM,
+    _PAYLOAD_OVERLAP_MIN,
+    _TERMINATOR_RE,
+    _WORD_RE,
     _canon_ordinal_homograph_key,
+    _consequential_repeal_named_provisions,
+    _flatten_reading_text,
+    _lakiehdotus_region,
+    _op_provision_section_token,
     _pdf_proposed_bodies,
     _pdfium_text_layer,
     _section_label_of,
     _statute_id_of,
+    _titled_bill_statute_ids,
     _xml_proposed_bodies,
     extract_enacting_clause_spans,
     extract_enacting_clause_spans_llm,
@@ -576,6 +590,97 @@ _CONSEQUENTIAL_REPEAL_TAILS = (", sellaise", ", niistä")
 #: Max chars a repeal enumeration may run past its "(sid)" citation before a terminator caps the
 #: scan — a backstop when no next-citation "(", sentence "."/";", or history tail is nearby.
 _CONSEQUENTIAL_REPEAL_ENUM_CAP = 300
+
+
+def _reclassify_out_of_scope_second_bills(
+    divergences: tuple[OpDivergence, ...], xml_ops: tuple[HEFlatOp, ...], flat: str
+) -> tuple[OpDivergence, ...]:
+    """Retype XML-absent ``op_extra`` blocks by their GOVERNING HEAD (metric integrity).
+
+    Scans the divergence stream (``op_extra`` divergences are emitted contiguously, in PDF
+    reading order, at the tail of :func:`diff_proposed_ops`). A maximal CONTIGUOUS run of
+    ``op_extra_in_pdf`` divergences sharing ONE statute-id that is ABSENT from the XML op-set
+    is classified LABEL-INDEPENDENTLY by what governs that statute in ``flat`` (the
+    lakiehdotus reading text):
+
+    * a real bill TITLE (:func:`_titled_bill_statute_ids`) → :data:`_PDF_OUT_OF_SCOPE_STATUTE`
+      (genuine second bill, PDF more complete) — whole-block;
+    * a consequential-repeal clause (:func:`_consequential_repeal_named_provisions`) →
+      :data:`_PDF_CONSEQUENTIAL_REPEAL`, but PER-OP: only the op whose PROVISION reference is
+      ACTUALLY NAMED in the "Tällä lailla kumotaan … (sid) <provision> §" clause (or every op
+      when the WHOLE act is repealed) is benigned; any OTHER op on that statute STAYS
+      ``op_extra_in_pdf`` (a phantom mis-attributed onto ``sid`` — HE 300/2022 cloned
+      ``(812/2000) 24 ja 24 a §`` onto ``785/1992`` whose clause names only ``11 §``). A
+      statute-granular mask absolved that phantom; provision-granular benigning surfaces it.
+    * NEITHER a title NOR a consequential repeal of ``sid`` → left as ``op_extra_in_pdf`` (a
+      phantom target-misresolution DEFECT — a "coherent" block with no governing head).
+
+    Block SIZE is deliberately NOT a criterion (the prior ``≥3`` proxy force-benigned exactly
+    the phantom block a span-boundary slip manufactures). Any op on a statute-id the XML
+    op-set DOES name (same-statute granularity) is not out-of-scope and STAYS
+    ``op_extra_in_pdf``. Only the ``kind``/``detail`` of reclassified rows change; ``matched``
+    / ``op_missing_in_pdf`` / ``kind_mismatch`` / ``payload_mismatch`` rows are untouched.
+    """
+    xml_statute_ids = {_statute_id_of(op.target_ref) for op in xml_ops}
+    xml_statute_ids.discard("")
+    titled_ids = _titled_bill_statute_ids(flat)
+    out = list(divergences)
+    n = len(out)
+    i = 0
+    while i < n:
+        d = out[i]
+        sid = _statute_id_of(d.target_ref)
+        if d.kind != "op_extra_in_pdf" or not sid or sid in xml_statute_ids:
+            i += 1
+            continue
+        # Extend a contiguous run of op_extra on this same absent statute-id.
+        j = i + 1
+        while (
+            j < n
+            and out[j].kind == "op_extra_in_pdf"
+            and _statute_id_of(out[j].target_ref) == sid
+        ):
+            j += 1
+        block = j - i
+        if sid in titled_ids:
+            # Genuine omnibus second bill — whole-block witness disagreement.
+            detail = (
+                f"PDF captured a {block}-op amendment block on statute {sid}, GOVERNED BY A "
+                "REAL BILL TITLE (Laki … muuttamisesta) yet ABSENT from the trusted XML op-set "
+                "— the genuine second-bill signature of an omnibus HE whose XML models only a "
+                "subset of amended statutes; first-class witness disagreement (PDF more "
+                "complete), NOT a PDF op_extra defect"
+            )
+            for k in range(i, j):
+                out[k] = replace(out[k], kind=_PDF_OUT_OF_SCOPE_STATUTE, detail=detail)
+            i = j
+            continue
+        prov = _consequential_repeal_named_provisions(flat, sid)
+        if prov is not None:
+            # PER-OP: benign ONLY the op whose provision is NAMED in the repeal clause (or every
+            # op when the whole act is repealed); a non-named op on ``sid`` is a phantom
+            # (mis-attributed from a sibling bill) and STAYS op_extra_in_pdf — a defect the
+            # statute-granular mask used to silently absolve.
+            whole_act, named = prov
+            for k in range(i, j):
+                sec = _op_provision_section_token(out[k].target_ref)
+                if not (whole_act or sec in named):
+                    continue
+                where = "the whole act" if whole_act else f"provision {sec or '(statute-level)'}"
+                out[k] = replace(
+                    out[k],
+                    kind=_PDF_CONSEQUENTIAL_REPEAL,
+                    detail=(
+                        f"PDF captured a consequential repeal of statute {sid} {where} via a "
+                        "commencement clause (Tällä lailla kumotaan … (N/YEAR) … §.) of another "
+                        "bill — a real proposed effect the law-level XML op-set omits; "
+                        "first-class witness disagreement (PDF more complete), the NAMED "
+                        "provision of the repeal clause, NOT a titled second bill and NOT a "
+                        "defect"
+                    ),
+                )
+        i = j
+    return tuple(out)
 
 
 def _word_overlap(xml_text: str, pdf_text: str) -> float:

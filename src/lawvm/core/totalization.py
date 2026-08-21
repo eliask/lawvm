@@ -42,7 +42,7 @@ frontends). Typed, frozen, deterministic; fail-loud on shape-invalid input
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import final
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import StructuralAction

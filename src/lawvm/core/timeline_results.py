@@ -3,7 +3,10 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace as dc_replace
 from types import MappingProxyType
-from typing import Literal, final, get_args
+from typing import TYPE_CHECKING, Literal, final, get_args
+
+if TYPE_CHECKING:
+    from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue, to_wire_jsonable
 from lawvm.core.ir import (

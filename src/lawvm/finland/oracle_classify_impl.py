@@ -60,7 +60,8 @@ from lawvm.finland.divergence_heuristics import replay_section_matches_text_at_c
 from lawvm.finland.divergence_heuristics import replay_section_has_future_effective_version
 from lawvm.finland.divergence_core import has_inline_editorial_residue_marker
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
-from lawvm.finland.replay_entrypoint import fi_label_norm, replay_xml
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_products import fi_label_norm
 from lawvm.finland.section_keys import (
     chapter_key_from_compiled_scope_row,
     extract_ir_sections,
@@ -1148,7 +1149,7 @@ def _batch_pre_blame_sections(
     # migration follows) read replay history as typed evidence and would
     # produce spurious diagnostics in a history-less blame replay.
     blame_lo_ops: list[Any] = []
-    from lawvm.finland.replay_entrypoint import reset_replay_verbose, set_replay_verbose
+    from lawvm.finland.replay_notices import reset_replay_verbose, set_replay_verbose
 
     verbose_token = set_replay_verbose(False)
     try:

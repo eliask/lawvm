@@ -30,26 +30,26 @@ from lawvm.tools.editorial_hygiene import (
     strip_temporary_residue_annotations,
 )
 from lawvm.tools.classify_result import ClassifyResult
-from lawvm.tools.oracle_check import (
+from lawvm.finland.oracle_classify_impl import (
+    _attachment_body_text_ir,
+    _attachment_body_text_oracle,
     _build_blame_map,
     _classify_statute,
     _classify_statute_sync,
     _corpus_selection_detail,
     _diagnose,
     _diagnose_oracle_repeal_stub,
-    _recodification_blame_frame_diagnosis,
-    _source_pathology_diagnosis_for_blame,
-    _attachment_body_text_ir,
-    _attachment_body_text_oracle,
     _el_text,
     _extract_attachment_info_ir,
     _ir_node_has_repeal_placeholder,
-    _replay_has_active_tombstoned_ancestor,
-    main,
+    _lookup_blame_op,
     _print_corpus_summary,
     _print_statute_summary,
-    _lookup_blame_op,
+    _recodification_blame_frame_diagnosis,
+    _replay_has_active_tombstoned_ancestor,
+    _source_pathology_diagnosis_for_blame,
     _write_db,
+    main,
 )
 from lawvm.tools.section_keys import extract_oracle_sections
 from lawvm.finland.replay_products import fi_label_norm
@@ -981,9 +981,9 @@ def test_classify_statute_demotes_unknown_to_source_pathology_when_blame_is_alre
             )
         return FakeMaster()
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check._diagnose", lambda *_args, **_kwargs: "UNKNOWN")
-    monkeypatch.setattr("lawvm.tools.oracle_check._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._diagnose", lambda *_args, **_kwargs: "UNKNOWN")
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
 
     result = _classify_statute(
         "2012/916",
@@ -1069,9 +1069,9 @@ def test_classify_statute_keeps_unknown_when_source_pathology_lacks_apply_or_cov
             )
         return FakeMaster()
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check._diagnose", lambda *_args, **_kwargs: "UNKNOWN")
-    monkeypatch.setattr("lawvm.tools.oracle_check._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._diagnose", lambda *_args, **_kwargs: "UNKNOWN")
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
 
     result = _classify_statute(
         "2012/916",
@@ -1434,8 +1434,8 @@ def test_classify_statute_treats_future_effective_repeal_overlay_as_oracle_stale
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
 
     result = _classify_statute(
         "2019/552",
@@ -1529,9 +1529,9 @@ def test_classify_statute_treats_oracle_version_mid_future_effective_as_oracle_s
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_consolidated_meta", lambda _sid: (date(2021, 12, 17), "2021/1199"))
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_consolidated_meta", lambda _sid: (date(2021, 12, 17), "2021/1199"))
 
     result = _classify_statute(
         "2016/258",
@@ -1634,9 +1634,9 @@ def test_classify_statute_treats_future_dated_replay_version_as_oracle_stale(
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_consolidated_meta", lambda _sid: (date(2025, 5, 27), "2025/1497"))
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_consolidated_meta", lambda _sid: (date(2025, 5, 27), "2025/1497"))
 
     result = _classify_statute("2014/1429", "official_consolidation")
     assert result is not None
@@ -1682,10 +1682,10 @@ def test_classify_statute_marks_content_absent_on_empty_oracle_extra(monkeypatch
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.get_consolidated_meta",
+        "lawvm.finland.oracle_classify_impl.get_consolidated_meta",
         lambda _sid: (None, ""),
     )
 
@@ -1784,8 +1784,8 @@ def test_classify_statute_treats_missing_temporary_insert_as_oracle_stale(monkey
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
 
     result = _classify_statute("1999/513", "legal_pit")
     assert result is not None
@@ -1827,8 +1827,8 @@ def test_classify_statute_treats_bare_temporary_stub_as_editorial_in_finlex_orac
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
 
     result = _classify_statute("1999/488", "official_consolidation")
     assert result is not None
@@ -1909,8 +1909,8 @@ def test_classify_statute_matches_unique_unscoped_blame_to_chapter_scoped_sectio
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
 
     result = _classify_statute("2003/605", "legal_pit")
     assert result is not None
@@ -2066,7 +2066,7 @@ def test_fi_ledger_inputs_attributes_restructure_blame_via_migration_lineage(
         replay_result=SimpleNamespace(migration_events=migration_events),
     )
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check._classify_statute_sync",
+        "lawvm.finland.oracle_classify_impl._classify_statute_sync",
         lambda _sid, _mode: fake_result,
     )
 
@@ -2297,19 +2297,21 @@ def test_classify_statute_treats_repeal_that_moves_replay_closer_to_oracle_as_or
             """
         )
 
-    def fake_get_pre_blame_sections(_sid: str, stop_before_source: str, mode: str):
-        assert stop_before_source == "2020/162"
+    def fake_batch_pre_blame_sections(_sid: str, sources: list[str], mode: str):
+        assert "2020/162" in sources
         assert mode == "legal_pit"
-        return (
-            {"section:4": IRNode(kind=IRNodeKind.SECTION, label="4", text="4 § unrelated earlier wording")},
-            "2019/1568",
-        )
+        return {
+            "2020/162": (
+                {"section:4": IRNode(kind=IRNodeKind.SECTION, label="4", text="4 § unrelated earlier wording")},
+                "2019/1568",
+            )
+        }
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check._get_pre_blame_sections",
-        fake_get_pre_blame_sections,
+        "lawvm.finland.oracle_classify_impl._batch_pre_blame_sections",
+        fake_batch_pre_blame_sections,
     )
 
     result = _classify_statute("1995/1552", "legal_pit")
@@ -2344,9 +2346,9 @@ def test_classify_statute_surfaces_html_topology_mismatch(monkeypatch) -> None:
         html_error = ""
         noncommensurable_reason = ""
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
-    monkeypatch.setattr("lawvm.tools.audit._audit_html_one", lambda sid: FakeHtmlAudit())
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_html_audit.audit_html_one", lambda sid: FakeHtmlAudit())
 
     result = _classify_statute("1994/1205", "legal_pit")
 
@@ -2386,9 +2388,9 @@ def test_classify_statute_surfaces_html_noncommensurable_reason(monkeypatch) -> 
         html_error = ""
         noncommensurable_reason = "duplicate_unscoped_oracle_labels:section:1"
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
-    monkeypatch.setattr("lawvm.tools.audit._audit_html_one", lambda sid: FakeHtmlAudit())
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_html_audit.audit_html_one", lambda sid: FakeHtmlAudit())
 
     result = _classify_statute("1995/540", "legal_pit")
 
@@ -2416,15 +2418,15 @@ def test_classify_statute_preserves_html_audit_failure(monkeypatch) -> None:
             return ()
 
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.replay_xml",
+        "lawvm.finland.oracle_classify_impl.replay_xml",
         lambda *_args, **_kwargs: FakeMaster(),
     )
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.get_ground_truth_tree",
+        "lawvm.finland.oracle_classify_impl.get_ground_truth_tree",
         lambda _sid: etree.fromstring("<act><body /></act>"),
     )
     monkeypatch.setattr(
-        "lawvm.tools.audit._audit_html_one",
+        "lawvm.finland.oracle_html_audit.audit_html_one",
         lambda _sid: (_ for _ in ()).throw(RuntimeError("html broken")),
     )
 
@@ -2607,10 +2609,10 @@ def test_classify_statute_treats_post_oracle_amendment_divergence_as_oracle_stal
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._batch_pre_blame_sections", lambda _sid, _sources, _mode: {})
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.get_consolidated_meta",
+        "lawvm.finland.oracle_classify_impl.get_consolidated_meta",
         lambda _sid: (None, "2018/1024"),
     )
 
@@ -2703,19 +2705,21 @@ def test_classify_statute_treats_repealed_section_with_duplicated_adjacent_oracl
             """
         )
 
-    def fake_get_pre_blame_sections(_sid: str, stop_before_source: str, mode: str):
-        assert stop_before_source == "2017/1153"
+    def fake_batch_pre_blame_sections(_sid: str, sources: list[str], mode: str):
+        assert "2017/1153" in sources
         assert mode == "legal_pit"
-        return (
-            {"section:13": IRNode(kind=IRNodeKind.SECTION, label="13", text="13 § earlier substantive text")},
-            "2015/364",
-        )
+        return {
+            "2017/1153": (
+                {"section:13": IRNode(kind=IRNodeKind.SECTION, label="13", text="13 § earlier substantive text")},
+                "2015/364",
+            )
+        }
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check._get_pre_blame_sections",
-        fake_get_pre_blame_sections,
+        "lawvm.finland.oracle_classify_impl._batch_pre_blame_sections",
+        fake_batch_pre_blame_sections,
     )
 
     result = _classify_statute("2015/364", "legal_pit")
@@ -2773,8 +2777,8 @@ def test_classify_statute_returns_live_source_pathology_codes(monkeypatch) -> No
     def fake_ground_truth_tree(_sid: str):
         return etree.fromstring("<act><body /></act>")
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
 
     result = _classify_statute("1990/1295", "legal_pit")
     assert result is not None
@@ -2843,8 +2847,8 @@ def test_classify_statute_collects_contingent_effective_sources_from_findings(mo
     def fake_ground_truth_tree(_sid: str):
         return etree.fromstring("<act><body /></act>")
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
 
     result = _classify_statute("1990/1295", "legal_pit")
 
@@ -3038,7 +3042,7 @@ def test_corpus_selection_detail_labels_configured_list_without_alias(monkeypatc
     expanded.write_text("1,1991/2\n", encoding="utf-8")
 
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check._corpus_path",
+        "lawvm.finland.oracle_classify_impl._corpus_path",
         lambda full: str(expanded if full else configured),
     )
 
@@ -3054,7 +3058,7 @@ def test_corpus_selection_detail_marks_alias_when_lists_match(monkeypatch, tmp_p
     expanded.write_text(contents, encoding="utf-8")
 
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check._corpus_path",
+        "lawvm.finland.oracle_classify_impl._corpus_path",
         lambda full: str(expanded if full else configured),
     )
 
@@ -3074,11 +3078,11 @@ def test_main_prints_truthful_corpus_selector_detail(monkeypatch, capsys, tmp_pa
     expanded.write_text(contents, encoding="utf-8")
 
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check._corpus_path",
+        "lawvm.finland.oracle_classify_impl._corpus_path",
         lambda full: str(expanded if full else configured),
     )
-    monkeypatch.setattr("lawvm.tools.oracle_check._run_corpus", lambda _sids, _mode, _parallel: [])
-    monkeypatch.setattr("lawvm.tools.oracle_check._print_corpus_summary", lambda _results, _save_path: None)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._run_corpus", lambda _sids, _mode, _parallel: [])
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl._print_corpus_summary", lambda _results, _save_path: None)
 
     main(
         SimpleNamespace(
@@ -3200,10 +3204,10 @@ def test_classify_statute_repeal_notice_at_section_level(monkeypatch) -> None:
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.get_consolidated_meta",
+        "lawvm.finland.oracle_classify_impl.get_consolidated_meta",
         lambda _sid: (None, ""),
     )
 
@@ -3284,10 +3288,10 @@ def test_classify_statute_repeal_notice_at_subsection_level(monkeypatch) -> None
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.get_consolidated_meta",
+        "lawvm.finland.oracle_classify_impl.get_consolidated_meta",
         lambda _sid: (None, ""),
     )
 
@@ -3360,10 +3364,10 @@ def test_classify_statute_kumottu_in_substantive_text_is_not_repeal_notice(
             """
         )
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", fake_ground_truth_tree)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", fake_ground_truth_tree)
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.get_consolidated_meta",
+        "lawvm.finland.oracle_classify_impl.get_consolidated_meta",
         lambda _sid: (None, ""),
     )
 
@@ -3398,10 +3402,10 @@ def test_classify_statute_replays_quietly(monkeypatch) -> None:
         quiet_calls.append(quiet)
         return FakeMaster()
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", lambda _sid: etree.fromstring("<act><body /></act>"))
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", lambda _sid: etree.fromstring("<act><body /></act>"))
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.get_consolidated_meta",
+        "lawvm.finland.oracle_classify_impl.get_consolidated_meta",
         lambda _sid: (None, ""),
     )
 
@@ -3433,9 +3437,9 @@ def test_classify_statute_suppresses_raw_replay_failed_chatter(capsys, monkeypat
             print("INSERT 10 luku 16 § 2 mom → FAILED")
         return FakeMaster()
 
-    monkeypatch.setattr("lawvm.tools.oracle_check.replay_xml", fake_replay_xml)
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.replay_xml", fake_replay_xml)
     monkeypatch.setattr(
-        "lawvm.tools.oracle_check.get_consolidated_oracle_context",
+        "lawvm.finland.oracle_classify_impl.get_consolidated_oracle_context",
         lambda *_args, **_kwargs: SimpleNamespace(
             locator="",
             cutoff_date=None,
@@ -3443,10 +3447,10 @@ def test_classify_statute_suppresses_raw_replay_failed_chatter(capsys, monkeypat
             selector_mode="latest_cached_editorial",
         ),
     )
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_ground_truth_tree", lambda _sid: etree.fromstring("<act><body /></act>"))
-    monkeypatch.setattr("lawvm.tools.oracle_check.get_consolidated_meta", lambda _sid: (None, ""))
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_ground_truth_tree", lambda _sid: etree.fromstring("<act><body /></act>"))
+    monkeypatch.setattr("lawvm.finland.oracle_classify_impl.get_consolidated_meta", lambda _sid: (None, ""))
     monkeypatch.setattr(
-        "lawvm.tools.audit._audit_html_one",
+        "lawvm.finland.oracle_html_audit.audit_html_one",
         lambda _sid: SimpleNamespace(
             missing_from_xml=[],
             extra_in_xml=[],

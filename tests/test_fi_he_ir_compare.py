@@ -18,35 +18,37 @@ Covers:
 import pytest
 
 from lawvm.ingest.text_layer_repair import NO_PRIOR, TEXT_LAYER
-from lawvm.tools.fi_he_ir_compare import (
+from lawvm.finland.he_proposed_effect_reading import (
+    HEFlatOp,
+    UnknownOperationActionError,
     _PDF_BARE_SECTION_HEAD_RE,
     _PDF_BODY_VOIMAANTULO_RE,
     _PDF_COMMENCEMENT_HEAD_RE,
-    _PDF_CONSEQUENTIAL_REPEAL,
-    _PDF_OUT_OF_SCOPE_STATUTE,
-    _PDF_PAYLOAD_CORROBORATED,
-    _PDF_PAYLOAD_WITNESS_DISAGREEMENT,
-    HECompareResult,
-    HEFlatOp,
     _asetusluonnos_region,
     _canon_ordinal_homograph_key,
     _flatten_reading_text,
     _lakiehdotus_region,
     _looks_like_chapter_heading,
     _pdf_proposed_bodies,
-    _reclassify_out_of_scope_second_bills,
     _repair_slash_as_one_cites,
     _section_label_of,
     _statute_id_of,
-    _word_overlap,
-    compare_he,
-    diff_proposed_ops,
-    UnknownOperationActionError,
     extract_enacting_clause_spans,
     flatten_branch_ops,
     operation_locus_family,
     operation_locus_key,
     split_locus_key,
+)
+from lawvm.tools.fi_he_ir_compare import (
+    _PDF_CONSEQUENTIAL_REPEAL,
+    _PDF_OUT_OF_SCOPE_STATUTE,
+    _PDF_PAYLOAD_CORROBORATED,
+    _PDF_PAYLOAD_WITNESS_DISAGREEMENT,
+    HECompareResult,
+    _reclassify_out_of_scope_second_bills,
+    _word_overlap,
+    compare_he,
+    diff_proposed_ops,
     result_to_json,
 )
 
@@ -313,7 +315,7 @@ def test_asetusluonnos_region_starts_at_amendment_decree_not_appendix() -> None:
     # The re-appended region is exactly the decree block (from its amendment johtolause),
     # never the intervening rinnakkaistekstit reprint.
     flat = _flatten_reading_text(_LAW_BILL + _RINNAKKAIS_REPRINT + _DECREE_BLOCK)
-    from lawvm.tools.fi_he_ir_compare import _LAKIEHDOTUS_END_RE
+    from lawvm.finland.he_proposed_effect_reading import _LAKIEHDOTUS_END_RE
 
     cut = _LAKIEHDOTUS_END_RE.search(flat)
     assert cut is not None
@@ -332,7 +334,7 @@ def test_asetusluonnos_saadetaan_only_section_not_reopened() -> None:
         f"mukaisesti säädetään testilain (789/2018) 2 {_SEC}:n nojalla: 1 {_SEC} Uusi säännös."
     )
     flat = _flatten_reading_text(_LAW_BILL + _RINNAKKAIS_REPRINT + new_decree)
-    from lawvm.tools.fi_he_ir_compare import _LAKIEHDOTUS_END_RE
+    from lawvm.finland.he_proposed_effect_reading import _LAKIEHDOTUS_END_RE
 
     cut = _LAKIEHDOTUS_END_RE.search(flat)
     assert cut is not None
@@ -589,7 +591,7 @@ def test_wholelaw_repeal_does_not_steal_next_bill_provisions() -> None:
     # the repealed statute. The whole-law repeal names no "§" → it lowers to nothing; only
     # the genuine (986/2011) bill's span survives.
     from lawvm.finland.he_branch_parser import _parse_one_clause
-    from lawvm.tools.fi_he_ir_compare import flatten_branch_ops
+    from lawvm.finland.he_proposed_effect_reading import flatten_branch_ops
 
     text = (
         "Lakiehdotukset 1. Laki maaseutuelinkeinojen rahoituslain kumoamisesta "
@@ -625,7 +627,7 @@ def test_single_section_repeal_emits_only_its_own_repeal() -> None:
     # DOES name a provision before its period: it must lower to exactly its own repeal op,
     # never the following bill's provision list.
     from lawvm.finland.he_branch_parser import _parse_one_clause
-    from lawvm.tools.fi_he_ir_compare import flatten_branch_ops
+    from lawvm.finland.he_proposed_effect_reading import flatten_branch_ops
 
     text = (
         "Lakiehdotukset 1. Laki erään lain muuttamisesta "
@@ -661,7 +663,7 @@ def test_consequential_repeal_span_rebinds_when_next_verb_is_garbled() -> None:
     # must re-bind at the repeal's OWN sentence period, so the next bill's provisions (2/3/4/7
     # §) are NOT swept onto the repealed statute — only the single §10 repeal survives on it.
     from lawvm.finland.he_branch_parser import _parse_one_clause
-    from lawvm.tools.fi_he_ir_compare import flatten_branch_ops
+    from lawvm.finland.he_proposed_effect_reading import flatten_branch_ops
 
     text = (
         "Lakiehdotukset 1. Laki jostakin muuttamisesta "
@@ -1801,13 +1803,13 @@ def _body_reading(body: str, *, tail: str = "") -> str:
 
 
 def test_body_clean_is_unchanged() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     assert _pdf_proposed_bodies(_body_reading(_PROVISION))[_BODY_KEY] == _PROVISION
 
 
 def test_body_starts_at_lakiehdotus_not_preceding_perustelut_mention() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # The detailed perustelut discuss "5 §" with justification prose BEFORE the bill; the
     # genuine provision body follows the johtolause. The section body must START at the
@@ -1828,7 +1830,7 @@ def test_body_starts_at_lakiehdotus_not_preceding_perustelut_mention() -> None:
 
 
 def test_no_enacting_clause_yields_no_body_not_perustelut_prose() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A treaty / new-statute HE whose PDF carries NO amendment johtolause: the detailed
     # perustelut still carry "N §" mentions. With no genuine enacting-clause region the
@@ -1843,7 +1845,7 @@ def test_no_enacting_clause_yields_no_body_not_perustelut_prose() -> None:
 
 
 def test_genuine_body_is_never_emptied() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A valid single-bill clause + its 5 § body: the body must be present and non-empty
     # (the wrong-START guard must never defer a body that a genuine enacting clause anchors).
@@ -1853,7 +1855,7 @@ def test_genuine_body_is_never_emptied() -> None:
 
 
 def test_body_trimmed_at_spaced_emdash_divider() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A SPACED em-dash divider run ("— — — —", a Finnish statute section-divider / omission
     # marker) after the provision's last sentence is trailing furniture, NOT body text. The
@@ -1864,7 +1866,7 @@ def test_body_trimmed_at_spaced_emdash_divider() -> None:
 
 
 def test_omission_divider_is_elided_body_kept_on_both_sides() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A dash-run divider has TWO roles. Here it is a MID-body OMISSION divider: substantial
     # RETAINED provision prose follows it before any genuine terminator, so the XML elides the
@@ -1882,7 +1884,7 @@ def test_omission_divider_is_elided_body_kept_on_both_sides() -> None:
 
 
 def test_omission_divider_before_kohta_marker_is_elided() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # The retained continuation after a MID-body omission divider is often a "N)" kohta list
     # item (an amendment that keeps only some kohdat, eliding the divider between them). A short
@@ -1897,7 +1899,7 @@ def test_omission_divider_before_kohta_marker_is_elided() -> None:
 
 
 def test_body_with_single_in_sentence_dash_is_not_trimmed() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # Conservative guard: a lone in-sentence em-dash ("kansalaiselle — myös ulkomaalaiselle —")
     # is NOT a divider run (needs 3+ spaced dashes) and must never truncate the body.
@@ -1906,14 +1908,14 @@ def test_body_with_single_in_sentence_dash_is_not_trimmed() -> None:
 
 
 def test_body_trimmed_at_signature_block() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     rt = _body_reading(_PROVISION, tail="Tasavallan Presidentti MATTI MEIKÄLÄINEN Ministeri Aku Ankka")
     assert _pdf_proposed_bodies(rt)[_BODY_KEY] == _PROVISION
 
 
 def test_body_trimmed_at_dash_running_header() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # The "<YEAR> vp - HE <NUM> <page>" running header the lakiehdotus reprint carries.
     rt = _body_reading(_PROVISION, tail="1992 vp - HE 231 3")
@@ -1921,7 +1923,7 @@ def test_body_trimmed_at_dash_running_header() -> None:
 
 
 def test_body_trimmed_at_trailing_page_number() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A lone page number appended after the provision's own sentence-ending period.
     rt = _body_reading(_PROVISION, tail="40")
@@ -1929,21 +1931,21 @@ def test_body_trimmed_at_trailing_page_number() -> None:
 
 
 def test_body_does_not_bleed_into_next_law_heading() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     rt = _body_reading(_PROVISION, tail="2. Laki toisen lain muuttamisesta ja tarkennuksista")
     assert _pdf_proposed_bodies(rt)[_BODY_KEY] == _PROVISION
 
 
 def test_body_trimmed_at_appended_voimaantulo() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     rt = _body_reading(_PROVISION + " Tämä laki tulee voimaan päivänä kuuta 20 .")
     assert _pdf_proposed_bodies(rt)[_BODY_KEY] == _PROVISION
 
 
 def test_genuine_voimaantulo_section_is_not_over_trimmed() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A §-body that IS a commencement provision starts with the phrase (no preceding in-body
     # period) — it must be kept whole, never truncated to empty.
@@ -1952,7 +1954,7 @@ def test_genuine_voimaantulo_section_is_not_over_trimmed() -> None:
 
 
 def test_genuine_presidentin_reference_is_not_trimmed() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A body's own lowercase "tasavallan presidentin asetuksella" is not the signature block.
     body = "Tarkempia säännöksiä annetaan tasavallan presidentin asetuksella tarvittaessa."
@@ -1960,7 +1962,7 @@ def test_genuine_presidentin_reference_is_not_trimmed() -> None:
 
 
 def test_scattered_signature_date_lets_split_word_rejoin() -> None:
-    from lawvm.tools.fi_he_ir_compare import _flatten_reading_text
+    from lawvm.finland.he_proposed_effect_reading import _flatten_reading_text
 
     # The centered signature date scattered INTO an end-of-line hyphenation ("työnan-¬<date>¬
     # tajanaan") must be stripped before de-hyphenation so the word fuses to "työnantajanaan".
@@ -1971,7 +1973,7 @@ def test_scattered_signature_date_lets_split_word_rejoin() -> None:
 
 
 def test_page_header_at_hyphen_seam_lets_wrapped_word_rejoin() -> None:
-    from lawvm.tools.fi_he_ir_compare import _flatten_reading_text
+    from lawvm.finland.he_proposed_effect_reading import _flatten_reading_text
     from lawvm.finland.op_equivalence import text_equivalence
 
     # A word WRAPPED at a page break has the running header ("2 HE 195/1996 vp") emitted
@@ -1990,7 +1992,7 @@ def test_page_header_at_hyphen_seam_lets_wrapped_word_rejoin() -> None:
 
 
 def test_page_header_at_hyphen_seam_preserves_genuine_compound() -> None:
-    from lawvm.tools.fi_he_ir_compare import _flatten_reading_text
+    from lawvm.finland.he_proposed_effect_reading import _flatten_reading_text
 
     # INVARIANT: the reorder must NEVER fuse a genuine compound hyphen. A "sotilas- ja …"
     # elliptical compound that happens to break at a page seam (header interleaved) is kept
@@ -2039,7 +2041,7 @@ def _two_section_reading(body5: str, title: str, body6: str = _BODY6) -> str:
 
 
 def test_body_trimmed_at_next_section_title_heading() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # The trailing "Erinäiset säännökset" is the NEXT section's otsikko (it precedes "6 §"),
     # NOT part of 5 §'s body — it must be trimmed off, and 6 §'s own body kept intact.
@@ -2049,7 +2051,7 @@ def test_body_trimmed_at_next_section_title_heading() -> None:
 
 
 def test_body_trimmed_at_multiword_next_section_title() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # The real HE 224/2010 §2 case: a multi-word jakso heading before the next "N §".
     title = "Poliisimiehen virka-asemaan liittyvät säännökset"
@@ -2059,7 +2061,7 @@ def test_body_trimmed_at_multiword_next_section_title() -> None:
 
 
 def test_body_with_no_next_section_title_is_unchanged() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A body abutting the next "N §" with NO intervening title (title == "") is left whole:
     # nothing follows its final period, so the trim never fires.
@@ -2069,7 +2071,7 @@ def test_body_with_no_next_section_title_is_unchanged() -> None:
 
 
 def test_genuine_trailing_sentence_is_not_trimmed_as_title() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # A body whose LAST sentence is short + Capitalized but ends in a period is genuine body
     # prose, NOT a title — it must never be truncated mid-body. Here "Se on tärkeää." trails
@@ -2080,7 +2082,7 @@ def test_genuine_trailing_sentence_is_not_trimmed_as_title() -> None:
 
 
 def test_next_section_title_with_digit_left_under_trimmed_not_cut() -> None:
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     # Precision-first: a trailing phrase carrying a digit or ":" is NOT treated as a title
     # (it could be a genuine cross-reference), so it is left under-trimmed — never mis-cut.
@@ -2091,7 +2093,7 @@ def test_next_section_title_with_digit_left_under_trimmed_not_cut() -> None:
 
 
 def test_looks_like_section_title_discriminator() -> None:
-    from lawvm.tools.fi_he_ir_compare import _looks_like_section_title
+    from lawvm.finland.he_proposed_effect_reading import _looks_like_section_title
 
     assert _looks_like_section_title("Erinäiset säännökset")
     assert _looks_like_section_title("Voimaantulo")
@@ -2160,7 +2162,7 @@ def _two_bill_reading() -> str:
 def test_cross_bill_section_reuse_pairs_each_bills_own_body() -> None:
     # The core fix: bill A's "5 §" body and bill B's "5 §" body are keyed by their bill's
     # (statute-id, label), NOT bare label — so each op pairs its OWN bill's body.
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies, _xml_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies, _xml_proposed_bodies
 
     pdf = _pdf_proposed_bodies(_two_bill_reading())
     xml = _xml_proposed_bodies(_two_bill_xml())
@@ -2187,7 +2189,7 @@ def test_cross_bill_section_reuse_is_exact_not_a_payload_mismatch() -> None:
 def test_single_bill_body_scoping_is_unchanged() -> None:
     # A single-bill HE keeps exactly its one (statute, label) body and compares exact — the
     # scoping change must not perturb the common single-bill case.
-    from lawvm.tools.fi_he_ir_compare import _pdf_proposed_bodies
+    from lawvm.finland.he_proposed_effect_reading import _pdf_proposed_bodies
 
     bodies = _pdf_proposed_bodies(_body_reading(_PROVISION))
     assert bodies == {_BODY_KEY: _PROVISION}
@@ -2325,7 +2327,7 @@ def test_pdfium_text_layer_raises_when_backend_missing() -> None:
 
     import pytest
 
-    from lawvm.tools.fi_he_ir_compare import HEReaderUnavailableError, _pdfium_text_layer
+    from lawvm.finland.he_proposed_effect_reading import HEReaderUnavailableError, _pdfium_text_layer
 
     orig = sys.modules.get("pypdfium2", None)
     sys.modules["pypdfium2"] = None  # ty: ignore[invalid-assignment]
@@ -2349,7 +2351,8 @@ def test_missing_backend_propagates_not_typed_as_clean_error(monkeypatch) -> Non
     import farchive
     import pytest
 
-    from lawvm.tools.fi_he_ir_compare import HEReaderUnavailableError, compare_he_from_farchive
+    from lawvm.finland.he_proposed_effect_reading import HEReaderUnavailableError
+    from lawvm.tools.fi_he_ir_compare import compare_he_from_farchive
 
     class _FakeFarchive:
         def __init__(self, *_a, **_k) -> None:

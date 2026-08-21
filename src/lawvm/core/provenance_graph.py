@@ -85,7 +85,7 @@ def _freeze_provenance_value(value: JsonValue, *, path: str) -> JsonValue:
     """Normalize nested provenance payloads without changing their meaning.
 
     Provenance carriers are content-addressed and frozen.  A plain
-    ``Mapping[str, Json]`` annotation is not enough: nested mappings and
+    ``Mapping[str, JsonValue]`` annotation is not enough: nested mappings and
     sequences can otherwise be mutated after an id or snapshot hash is
     derived, while non-string keys only fail much later during serialization.
     """
@@ -202,7 +202,7 @@ class Producer:
     producer_id: str
     producer_kind: Literal["human", "llm", "service", "script", "institution"]
     public_key: str | None = None
-    metadata: Mapping[str, Json] = field(default_factory=FrozenDict)
+    metadata: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if not self.producer_id:
@@ -312,9 +312,9 @@ class ProvenanceAssertion:
     jurisdiction: str
     kind: str
     layer: str
-    scope: Mapping[str, Json]
-    target: Mapping[str, Json]
-    value: Mapping[str, Json]
+    scope: Mapping[str, JsonValue]
+    target: Mapping[str, JsonValue]
+    value: Mapping[str, JsonValue]
     source_refs: tuple[SourceRef, ...]
     dependency_refs: tuple[ArtifactRef, ...]
     valid_at: Interval
@@ -416,7 +416,7 @@ class ProvenanceAttestation:
     materials: tuple[ArtifactRef | SourceRef, ...]
     producer: Producer
     produced_at: datetime
-    payload: Mapping[str, Json]
+    payload: Mapping[str, JsonValue]
     signature: Signature | None = None
 
     def __post_init__(self) -> None:
@@ -513,7 +513,7 @@ class GraphEdge:
     edge_type: str
     src_node_id: str
     dst_node_id: str
-    payload: Mapping[str, Json] = field(default_factory=FrozenDict)
+    payload: Mapping[str, JsonValue] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:
         if not self.edge_id:

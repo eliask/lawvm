@@ -807,7 +807,7 @@ def uk_statute_root_hash(statute: IRStatute) -> str:
     return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
-def _uk_effect_record_semantic_digest_row(effect: UKEffectRecord) -> dict[str, Any]:
+def _uk_effect_record_semantic_digest_row(effect: UKEffectRecord) -> dict[str, JsonValue]:
     """Explicit wire map for semantic digest (all fields except ``effect_id``)."""
 
     return {
