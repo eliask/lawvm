@@ -12,6 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.core.coverage import CoverageClaim
+from lawvm.core.filter_result import FilterResult
+from lawvm.core.indexed_tree_snapshot import SiblingFacts
+from lawvm.core.ir import LegalAddress, ScopePredicate
 from lawvm.core.text_instruction_scope import (
     SourceUnitCharSpan,
     TextInstructionScopeError,
@@ -91,6 +95,53 @@ def test_replace_safe_plain_validation_carrier_allows_field_patch() -> None:
     assert patched == _ReplaceSafeSample(label="a", count=2)
     with pytest.raises(ValueError, match="non-negative"):
         replace(base, count=-1)
+
+
+def test_promoted_scope_predicate_replace_patches_and_rejects_invalid() -> None:
+    """Newly promoted ScopePredicate: replace re-runs frozenset coerce + validation."""
+    base = ScopePredicate(dimension="territory", includes=["FI", "AX"])
+    patched = replace(base, includes=["FI"])
+    assert patched.includes == frozenset({"FI"})
+    assert patched.dimension == "territory"
+    with pytest.raises(ValueError, match="non-empty"):
+        replace(base, dimension="")
+
+
+def test_promoted_sibling_facts_replace_patches_and_rejects_invalid() -> None:
+    """Newly promoted SiblingFacts: replace re-runs label/count validation."""
+    base = SiblingFacts(
+        child_count=2,
+        normalized_labels=("a", "b"),
+        duplicate_keys=(),
+    )
+    patched = replace(base, normalized_labels=("a", "c"))
+    assert patched.normalized_labels == ("a", "c")
+    with pytest.raises(ValueError, match="non-negative"):
+        replace(base, child_count=-1)
+
+
+def test_promoted_coverage_claim_replace_patches_and_rejects_invalid() -> None:
+    """Newly promoted CoverageClaim: replace re-runs claim_kind + evidence checks."""
+    target = LegalAddress(path=(("section", "1"),))
+    base = CoverageClaim(
+        claim_kind="explicit",
+        target=target,
+        covered_unit_ids=frozenset({"u1"}),
+        evidence=("e1",),
+    )
+    patched = replace(base, evidence=("e1", "e2"))
+    assert patched.evidence == ("e1", "e2")
+    with pytest.raises(ValueError, match="unsupported CoverageClaim.claim_kind"):
+        replace(base, claim_kind="nope")  # type: ignore[arg-type]
+
+
+def test_promoted_filter_result_replace_patches_and_rejects_invalid() -> None:
+    """Newly promoted FilterResult: replace re-runs lane coerce + type checks."""
+    base = FilterResult(accepted_items=[1, 2], rejected_items=())
+    patched = replace(base, accepted_items=(1,))
+    assert patched.accepted_items == (1,)
+    with pytest.raises(ValueError, match="RejectedItem"):
+        replace(base, rejected_items=("bad",))  # type: ignore[arg-type]
 
 
 def _load_debt_baseline() -> dict[str, object]:
