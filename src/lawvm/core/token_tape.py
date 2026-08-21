@@ -1,7 +1,7 @@
 """Shared immutable token-tape projection contracts."""
 
 import hashlib
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TypedDict
 from collections.abc import Mapping
 
@@ -124,19 +124,6 @@ class TokenTape:
         if not all(isinstance(item, TokenLexeme) for item in lexemes):
             raise ValueError("TokenTape.lexemes must contain TokenLexeme objects")
         object.__setattr__(self, "lexemes", lexemes)
-
-    def with_fields(self, **changes: object) -> "TokenTape":
-        """Named successor: patch init fields; recomputes empty source_hash."""
-        allowed = {"source_text", "lexemes", "source_hash", "tape_schema"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "TokenTape.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        if "source_text" in changes and "source_hash" not in changes:
-            changes = {**changes, "source_hash": ""}
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def lexeme_count(self) -> int:

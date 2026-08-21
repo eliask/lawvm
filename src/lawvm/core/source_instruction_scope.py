@@ -94,7 +94,7 @@ caller property. Hostile in-process CODE (monkey-patching module state,
 ``object.__setattr__`` reaching into a carrier this module already owns) is out
 of scope; that boundary equally defeats every frozen carrier in the codebase.
 """
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, map_root
@@ -862,12 +862,6 @@ class SourceInstructionOccurrence:
     @property
     def row_id(self) -> str:
         return leaf_hash(_DOMAIN_OCCURRENCE, self.to_canonical_dict())
-
-    def with_status(self, **axes: str) -> "SourceInstructionOccurrence":
-        """Return a copy with the named status axes replaced (identity stable)."""
-        return replace(
-            self, instruction_status=replace(self.instruction_status, **axes)
-        )
 
 
 # --------------------------------------------------------------------------- #
@@ -1800,7 +1794,7 @@ class PilotScopeManifest(metaclass=_FinalMeta):
             d = row.instruction_status.to_canonical_dict()
             for a in axes:
                 value = str(d[a])
-                tally[a][value] = tally[a].get(value) or 0 + 1
+                tally[a][value] = tally[a].get(value, 0) + 1
         return tally
 
     # -- canonical body + id -------------------------------------------------- #

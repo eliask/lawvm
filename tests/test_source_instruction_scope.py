@@ -97,11 +97,14 @@ class TestSourceOwnedIdentity:
     def test_identity_is_stable_across_status_advance(self) -> None:
         occ = SourceInstructionOccurrence(unit=_unit())
         oid = occ.occurrence_id
-        advanced = occ.with_status(
-            source_availability_status="available",
-            extraction_status="extracted",
-            candidate_population_status="populated",
-            verification_status="verified",
+        advanced = SourceInstructionOccurrence(
+            unit=occ.unit,
+            instruction_status=SourceInstructionStatus(
+                source_availability_status="available",
+                extraction_status="extracted",
+                candidate_population_status="populated",
+                verification_status="verified",
+            ),
         )
         assert advanced.occurrence_id == oid
         assert advanced.row_id != occ.row_id
@@ -393,7 +396,12 @@ class TestOmissionHonestManifest:
         assert added.declared_universe_root != base_decl_root
         advanced = build_self_declared_draft_manifest(
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
-            occurrences=(occ.with_status(extraction_status="extracted"),), declaration_ref="ref",
+            occurrences=(
+                SourceInstructionOccurrence(
+                    unit=occ.unit,
+                    instruction_status=SourceInstructionStatus(extraction_status="extracted"),
+                ),
+            ), declaration_ref="ref",
         )
         assert advanced.row_map_root != base_row_root
         assert advanced.declared_universe_root == base_decl_root

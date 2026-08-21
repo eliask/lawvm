@@ -57,7 +57,18 @@ class TestFiPilotDraft:
         m = build_fi_draft_scope_manifest()
         occ = m.rows[0]
         oid = occ.occurrence_id
-        advanced = occ.with_status(extraction_status="extracted", verification_status="verified")
+        from lawvm.core.source_instruction_scope import (
+            SourceInstructionOccurrence,
+            SourceInstructionStatus,
+        )
+
+        advanced = SourceInstructionOccurrence(
+            unit=occ.unit,
+            instruction_status=SourceInstructionStatus(
+                extraction_status="extracted",
+                verification_status="verified",
+            ),
+        )
         assert advanced.occurrence_id == oid
 
     def test_pre_d2_statuses_are_honest(self) -> None:

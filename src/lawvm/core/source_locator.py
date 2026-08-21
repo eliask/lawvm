@@ -6,7 +6,7 @@ the same facts into a richer locator with document, structural, byte-span, and
 quote-hash fields.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import final
 from collections.abc import Mapping
 
@@ -83,34 +83,6 @@ class SourceLocator:
             "detail",
             require_frozen_diagnostic_mapping(detail, path="SourceLocator.detail"),
         )
-
-    def with_fields(self, **changes: object) -> "SourceLocator":
-        """Named successor: patch init fields; re-runs digest-algorithm normalize."""
-        allowed = {
-            "jurisdiction",
-            "artifact_kind",
-            "source_id",
-            "document_uri",
-            "structural_path",
-            "xpath",
-            "char_span",
-            "byte_span",
-            "artifact_digest",
-            "artifact_digest_algorithm",
-            "quote_hash",
-            "normalization_policy",
-            "statute_id",
-            "proposal_id",
-            "version_id",
-            "detail",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "SourceLocator.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_dict(self) -> dict[str, WireValue]:
         detail_wire = _wire_mapping(self.detail, path="SourceLocator.detail")

@@ -13,7 +13,7 @@ constructor.  Keeping that constructor unavailable is safer than accepting a
 ``status="checked"`` string or a caller-carried boolean.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, NoReturn
 
@@ -99,17 +99,6 @@ class ResultContext:
         )
         object.__setattr__(self, "context_root", self.recompute_context_root())
 
-    def with_fields(self, **changes: object) -> "ResultContext":
-        """Named successor: patch init fields; recomputes context_root."""
-        allowed = {"jurisdiction", "work_id", "as_of", "source_bundle_root"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "ResultContext.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": RESULT_CONTAINMENT_SCHEMA,
@@ -153,17 +142,6 @@ class BlockerEntry:
         )
         object.__setattr__(self, "entry_id", self.recompute_entry_id())
 
-    def with_fields(self, **changes: object) -> "BlockerEntry":
-        """Named successor: patch init fields; recomputes entry_id."""
-        allowed = {"code", "stage", "detail", "subject_id", "source_excerpt"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "BlockerEntry.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": RESULT_CONTAINMENT_SCHEMA,
@@ -197,17 +175,6 @@ class BlockerLedger:
         object.__setattr__(self, "entries", ordered)
         object.__setattr__(self, "ledger_root", self.recompute_ledger_root())
 
-    def with_fields(self, **changes: object) -> "BlockerLedger":
-        """Named successor: patch init fields; recomputes ledger_root."""
-        allowed = {"entries"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "BlockerLedger.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     @property
     def has_blockers(self) -> bool:
         return bool(self.entries)
@@ -239,17 +206,6 @@ class TransitionAccountReference:
         object.__setattr__(self, "owner_id", _token(self.owner_id, "transition_account.owner_id"))
         object.__setattr__(self, "account_root", _hash(self.account_root, "transition_account.account_root"))
         object.__setattr__(self, "reference_root", self.recompute_reference_root())
-
-    def with_fields(self, **changes: object) -> "TransitionAccountReference":
-        """Named successor: patch init fields; recomputes reference_root."""
-        allowed = {"owner_id", "account_root"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "TransitionAccountReference.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def recompute_reference_root(self) -> str:
         return leaf_hash(
@@ -307,25 +263,6 @@ class ProvisionalReplay:
         object.__setattr__(self, "execution_policy_root", self.recompute_execution_policy_root())
         object.__setattr__(self, "assessment_profile_root", self.recompute_assessment_profile_root())
         object.__setattr__(self, "artifact_root", self.recompute_artifact_root())
-
-    def with_fields(self, **changes: object) -> "ProvisionalReplay":
-        """Named successor: patch init fields; recomputes derived roots."""
-        allowed = {
-            "assessment_profile_id",
-            "blockers",
-            "context",
-            "evidence_root",
-            "execution_policy_id",
-            "state",
-            "transition_account",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "ProvisionalReplay.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def recompute_state_root(self) -> str:
         return leaf_hash(
@@ -422,26 +359,6 @@ class CheckedReconstructionInput:
         object.__setattr__(self, 'coverage_root', _hash(self.coverage_root, "checked_input.coverage_root"))
         object.__setattr__(self, "checker_level", _token(self.checker_level, "checked_input.checker_level"))
         object.__setattr__(self, "input_root", self.recompute_input_root())
-
-    def with_fields(self, **changes: object) -> "CheckedReconstructionInput":
-        """Named successor: patch init fields; recomputes input_root."""
-        allowed = {
-            "state_root",
-            "source_bundle_root",
-            "transition_account_root",
-            "checker_result_root",
-            "checker_level",
-            "capability_profile_root",
-            "residual_root",
-            "coverage_root",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CheckedReconstructionInput.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def recompute_input_root(self) -> str:
         return leaf_hash(
