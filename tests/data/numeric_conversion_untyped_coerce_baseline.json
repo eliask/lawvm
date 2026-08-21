@@ -1,0 +1,36 @@
+{
+  "_doc": "Shrink-only UNTYPED_COERCE numeric conversion ratchet for semantic profile roots (core + substrate). int()/float()/round() sites that are not owned hex/group/digit parses. Per-file counts may only FALL. BANKED_PARSE (hex base-16, regex .group, digit-name locals) is owned and not banked as debt. Regenerate: `uv run python scripts/inventory_numeric_conversion.py --update-baseline`. Does not reopen isinstance residual; does not authorize replay.",
+  "scan_roots": [
+    "src/lawvm/core",
+    "src/lawvm/substrate"
+  ],
+  "schema_id": "lawvm.numeric_conversion_inventory",
+  "schema_version": 1,
+  "total_untyped_coerce": 51,
+  "untyped_coerce_counts": {
+    "src/lawvm/core/agreement_residual.py": 1,
+    "src/lawvm/core/archive_safety.py": 1,
+    "src/lawvm/core/bench_aggregate.py": 1,
+    "src/lawvm/core/bench_anchor_set.py": 3,
+    "src/lawvm/core/bench_contract.py": 1,
+    "src/lawvm/core/candidate_set_coverage.py": 2,
+    "src/lawvm/core/ctsf_gate.py": 1,
+    "src/lawvm/core/evidence_support.py": 1,
+    "src/lawvm/core/fire_drill_registry.py": 3,
+    "src/lawvm/core/graph.py": 2,
+    "src/lawvm/core/ownership_closure.py": 1,
+    "src/lawvm/core/pipeline_capture.py": 2,
+    "src/lawvm/core/promotion_chain_carriers/candidate_set.py": 1,
+    "src/lawvm/core/regex_safety.py": 4,
+    "src/lawvm/core/replay_conservation.py": 2,
+    "src/lawvm/core/section_evidence_context.py": 4,
+    "src/lawvm/core/semantic_event_account.py": 4,
+    "src/lawvm/core/source_completeness.py": 1,
+    "src/lawvm/core/stage_artifact_store.py": 1,
+    "src/lawvm/core/statute_family.py": 3,
+    "src/lawvm/core/timeline_addresses.py": 1,
+    "src/lawvm/core/tree_ops.py": 1,
+    "src/lawvm/substrate/locus_links.py": 8,
+    "src/lawvm/substrate/transition_graph_interlinks.py": 2
+  }
+}

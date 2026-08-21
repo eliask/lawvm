@@ -1682,6 +1682,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_match_args_discipline_ratchet.py",
         # Packet1 #6: shrink-only baseline for bare isinstance(..., int) admission.
         "test_isinstance_int_unguarded_ratchet.py",
+        # WAVE5 P-11: shrink-only UNTYPED_COERCE int()/float()/round() curtain.
+        "test_numeric_conversion_curtain_ratchet.py",
         # Packet1 #7: shrink-only banked @lru_cache/@cache; typed=True for intish keys.
         "test_semantic_decorator_caches_ratchet.py",
         # Packet1 #8: CM suppress/cleanup — suppress/ExitStack/truthy __exit__/
@@ -2904,6 +2906,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_mapping_key_semantics.py": ("core_discipline_gates",),
     "tests/data/isinstance_int_unguarded_baseline.json": ("core_discipline_gates",),
     "tests/test_isinstance_int_unguarded_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_numeric_conversion.py": ("core_discipline_gates",),
+    "tests/data/numeric_conversion_untyped_coerce_baseline.json": (
+        "core_discipline_gates",
+    ),
+    "tests/test_numeric_conversion_curtain_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_decorator_caches.py": ("core_discipline_gates",),
     "tests/data/semantic_decorator_caches_baseline.json": ("core_discipline_gates",),
     "tests/test_semantic_decorator_caches_ratchet.py": ("core_discipline_gates",),
