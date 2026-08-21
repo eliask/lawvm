@@ -96,6 +96,9 @@ if TYPE_CHECKING:
     from lawvm.finland.phase_local_admission import (
         FinlandReplaceAttemptPopulation,
     )
+    from lawvm.finland.structural_replace_transition import (
+        FinlandStructuralReplaceTransitionPopulation,
+    )
 
 @dataclass(frozen=True, slots=True)
 class ResolvedProcessAmendmentCall:
@@ -170,6 +173,9 @@ class ResolvedProcessAmendmentCall:
     source_formula_occurrence_sink: _FinlandSourceFormulaOccurrenceSink | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
     replace_attempt_populations_out: list["FinlandReplaceAttemptPopulation"] | None = None
+    structural_replace_transition_populations_out: (
+        list["FinlandStructuralReplaceTransitionPopulation"] | None
+    ) = None
 
 
 def resolve_process_amendment_call(
@@ -301,6 +307,10 @@ def resolve_process_amendment_call(
                 "replace_attempt_populations_out",
                 sinks.replace_attempt_populations_out,
             ),
+            (
+                "structural_replace_transition_populations_out",
+                sinks.structural_replace_transition_populations_out,
+            ),
         )
         for sink_name, sink in other_sinks:
             if sink is source_formula_output:
@@ -407,4 +417,7 @@ def resolve_process_amendment_call(
         source_formula_occurrence_sink=source_formula_sink,
         member_effect_populations_out=sinks.member_effect_populations_out,
         replace_attempt_populations_out=sinks.replace_attempt_populations_out,
+        structural_replace_transition_populations_out=(
+            sinks.structural_replace_transition_populations_out
+        ),
     )

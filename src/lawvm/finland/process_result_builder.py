@@ -63,6 +63,9 @@ if TYPE_CHECKING:
     from lawvm.finland.phase_local_admission import (
         FinlandReplaceAttemptPopulation,
     )
+    from lawvm.finland.structural_replace_transition import (
+        FinlandStructuralReplaceTransitionPopulation,
+    )
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -265,6 +268,12 @@ class ProcessAmendmentSinks:
     # closed Replace members. Replay never consumes this sink; it grants no
     # serving write, portable permit, or history/PIT authority.
     replace_attempt_populations_out: list["FinlandReplaceAttemptPopulation"] | None = None
+    # Evidence-only sealed structural Replace transition outcomes. Observation
+    # until a later reviewed direct consumer; no serving activation, no
+    # ResolvedOp deletion, no portable permit mint.
+    structural_replace_transition_populations_out: (
+        list["FinlandStructuralReplaceTransitionPopulation"] | None
+    ) = None
 
 
 @dataclass(slots=True)
