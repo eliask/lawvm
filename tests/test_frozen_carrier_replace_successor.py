@@ -139,6 +139,7 @@ from lawvm.core.cnf_selected_state_qualification import (
 from lawvm.core.semantic_stream_store import (
     SemanticRecordReference,
     SemanticStreamAppendRequest,
+    SemanticStreamEvent,
 )
 from lawvm.core.stage_artifact_compare import compare_stage_artifacts
 from lawvm.core.stage_artifact_store import StageCacheScope, StageSpec
@@ -150,7 +151,11 @@ from lawvm.core.temporal import (
     TemporalScope,
     TriggerCoverage,
 )
-from lawvm.core.timeline_selection import VersionSelectionCoverage
+from lawvm.core.timeline_selection import (
+    VersionSelectionCandidateState,
+    VersionSelectionCoverage,
+    VersionSelectionResult,
+)
 from lawvm.core.unit_registry import UnitRegistry, UnitSpec
 from lawvm.core.text_instruction_scope import (
     DeclaredTextInstructionPopulation,
@@ -168,8 +173,13 @@ from lawvm.core.timeline_invariants import TimelineInvariantViolation
 from lawvm.core.token_tape import TokenLexeme, TokenTape
 from lawvm.core.verification_contracts import CoverageAttribution, DivergencePartition
 from lawvm.substrate.selection import (
+    FinitePrecedenceEvidence,
+    FinitePrecedenceOverride,
     FiniteSelectionBoundary,
+    FiniteSelectionCell,
     FiniteSelectionInterval,
+    FiniteSelectionRow,
+    FiniteSelectionStatus,
     ScopePredicate as SubstrateScopePredicate,
 )
 from lawvm.substrate.selection_certification_rc import (
@@ -184,7 +194,15 @@ from lawvm.substrate.source_acquisition_crosswalk import (
     SourceAcquisitionCrosswalkCheckResult,
     SourceAcquisitionCrosswalkStatus,
 )
-from lawvm.substrate.source_history import SourceHistoryResidual, SourceResidualCode
+from lawvm.substrate.source_history import (
+    SourceAccountHead,
+    SourceHistoricalStatus,
+    SourceHistoryAccount,
+    SourceHistoryResidual,
+    SourceResidualCode,
+    SourceSelectionResult,
+    SourceSelectionStatus,
+)
 from lawvm.substrate.verification_identity import CorpusSourceEntry
 from lawvm.substrate.roots import leaf_hash
 
@@ -201,6 +219,22 @@ from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
     load_replace_safe_register,
     scan_source_text,
     scan_with_register,
+)
+from lawvm.core.effect_lifecycle import (
+    EffectRef,
+    EffectRelation,
+    SourceInstrumentRef,
+    SourceProvisionRef,
+)
+from lawvm.core.elaboration_context import (
+    ReplayLookups,
+)
+from lawvm.core.timeline_results import (
+    IRStatute,
+    MaterializationResult,
+    TimelineBaseSeedAccount,
+    TimelineCompilationInputAccount,
+    TimelineCompilationResult,
 )
 
 _UNIT_ID = canonical_text_hash("synthetic-unit-id")
@@ -2038,3 +2072,191 @@ def test_factory_batch3b_replace_safe_pays() -> None:
     )
     with pytest.raises(ValueError, match="structural address"):
         replace(node_target, address=LegalAddress((("section", "1"),), special="intro"))
+
+class TestFactoryBatch3NamedWithFields:
+    def test_effect_relation_with_fields_reinvents_target_resolution(self) -> None:
+        instrument = SourceInstrumentRef(instrument_id="act/1")
+        provision = SourceProvisionRef(instrument=instrument)
+        effect = EffectRef(effect_id="e1", source_instrument=instrument)
+        base = EffectRelation(
+            relation_id="rel1",
+            kind="modifies_effect",
+            source_provision=provision,
+            target_effect=effect,
+        )
+        assert base.target_resolution is not None
+        assert base.target_resolution.kind == "target_effect_resolved"
+        patched = base.with_fields(
+            target_effect=None,
+            target_instrument=SourceInstrumentRef(instrument_id="act/2"),
+        )
+        assert patched.target_resolution is not None
+        assert patched.target_resolution.kind == "target_instrument_only"
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(not_a_field=1)
+
+    def test_semantic_stream_event_with_fields_recomputes_hash(self) -> None:
+        digest = "sha256:" + ("b" * 64)
+        record = SemanticRecordReference(
+            schema_id="lawvm.test.v1",
+            object_id=digest,
+            payload_length=4,
+        )
+        base = SemanticStreamEvent(
+            stream_id="stream:1",
+            generation=1,
+            previous_head_hash=None,
+            record=record,
+            idempotency_key="k1",
+            request_hash=digest,
+            actor="tests",
+            committed_at="2020-01-01T00:00:00Z",
+            event_hash="",
+        )
+        patched = base.with_fields(actor="other")
+        assert patched.actor == "other"
+        assert patched.event_hash != base.event_hash
+        assert patched.event_hash == patched.recompute_hash()
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(not_a_field=1)
+
+    def test_source_selection_result_with_fields_reinvents_historical_status(self) -> None:
+        digest = "sha256:" + ("c" * 64)
+        head = SourceAccountHead(
+            source_ledger_head=0,
+            event_root=digest,
+            source_record_root=digest,
+            coordinate_root=digest,
+            manifestation_root=digest,
+            revision_root=digest,
+            delta_root=digest,
+            correction_root=digest,
+            source_account_root=digest,
+        )
+        base = SourceSelectionResult(
+            status=SourceSelectionStatus.SELECTED,
+            policy_root=digest,
+            source_account_head=head,
+        )
+        assert base.historical_status is SourceHistoricalStatus.CHECKABLE
+        patched = base.with_fields(status=SourceSelectionStatus.BLOCKED)
+        assert patched.historical_status is SourceHistoricalStatus.BLOCKED
+
+    def test_source_history_account_with_fields_recomputes_head_root(self) -> None:
+        base = SourceHistoryAccount()
+        patched = base.with_fields(events=())
+        assert patched.head_root == base.head_root
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(not_a_field=1)
+
+    def test_finite_selection_row_with_fields(self) -> None:
+        interval = FiniteSelectionInterval(start="2020-01-01", end="2021-01-01")
+        cell = FiniteSelectionCell(
+            work_id="w",
+            profile_id="p",
+            profile_content_id="pc",
+            branch_id="b",
+            address_id="a",
+            scope_query_id="q",
+            effect_interval=interval,
+            account_interval=interval,
+            source_policy_id="sp",
+        )
+        base = FiniteSelectionRow(
+            cell=cell,
+            status=FiniteSelectionStatus.ABSENT,
+            candidate_set_id="cs",
+        )
+        patched = base.with_fields(candidate_set_id="cs2")
+        assert patched.candidate_set_id == "cs2"
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(not_a_field=1)
+
+def test_factory_batch3_finding_and_replay_lookups_replace() -> None:
+    finding = Finding(
+        kind="APPLY.CHAPTER_MEMBERSHIP_MIGRATION",
+        role="observation",
+        stage="apply",
+        detail={"k": 1},
+    )
+    assert replace(finding, detail={"k": 2}).detail == {"k": 2}
+    lookups = ReplayLookups(
+        snapshot_rev=0,
+        unique_section_paths={("1", None): (("section", "1"),)},
+        chapter_members={},
+        part_members={},
+        all_section_labels=frozenset({"1"}),
+    )
+    assert replace(lookups, snapshot_rev=1).snapshot_rev == 1
+
+def test_factory_batch3_precedence_and_version_selection_replace() -> None:
+    evidence = FinitePrecedenceEvidence(explicit_priority=0)
+    assert replace(evidence, source_id="src").source_id == "src"
+    override = FinitePrecedenceOverride(
+        winner_fact_id="w",
+        loser_fact_id="l",
+        rule_id="r",
+        proof_refs=("p",),
+    )
+    assert replace(override, rule_id="r2").rule_id == "r2"
+
+    source = OperationSource(statute_id="1/2020", enacted="2020-01-01")
+    candidate = VersionSelectionCandidateState(
+        source=source,
+        operation_sequence=0,
+        content_hash="abc",
+        expires="",
+        applicability=(),
+    )
+    assert replace(candidate, content_hash="def").content_hash == "def"
+    result = VersionSelectionResult(selection_status="absent")
+    patched = replace(
+        result,
+        selection_status="ambiguous_missing_scope",
+        required_dimensions=("scope",),
+    )
+    assert patched.required_dimensions == ("scope",)
+
+def test_factory_batch3_timeline_materialization_and_accounts_replace() -> None:
+    body = IRNode(kind=IRNodeKind.BODY, label="1/2020")
+    statute = IRStatute(statute_id="1/2020", title="Act", body=body)
+    materialization = MaterializationResult(
+        materialization_status="materialized",
+        statute=statute,
+    )
+    assert replace(materialization, issues=()).materialization_status == "materialized"
+    compilation = TimelineCompilationResult(timelines={})
+    assert replace(compilation, issues=()).issues == ()
+
+    root = "sha256:" + ("a" * 64)
+    seed = TimelineBaseSeedAccount(
+        input_account_root=root,
+        base_statute_id="1/2020",
+        effective_seed_date="2020-01-01",
+        enacted_seed_date="2020-01-01",
+        base_root=root,
+        seeded_address_root=root,
+        seeded_address_count=0,
+        title_root=root,
+        supplements_root=root,
+        label_normalization_root=root,
+    )
+    assert replace(seed, seeded_address_count=0).base_statute_id == "1/2020"
+    inputs = TimelineCompilationInputAccount(
+        base_statute_id="1/2020",
+        base_date="2020-01-01",
+        base_enacted_date="2020-01-01",
+        base_root=root,
+        operation_root=root,
+        temporal_event_root=root,
+        migration_event_root=root,
+        authorization_root=root,
+        authority_context_root=root,
+        label_normalization_root=root,
+        operation_count=0,
+        temporal_event_count=0,
+        migration_event_count=0,
+        authorization_count=0,
+    )
+    assert replace(inputs, operation_count=0).base_statute_id == "1/2020"
+

@@ -314,9 +314,37 @@ class SemanticStreamEvent:
         object.__setattr__(self, "request_hash", _hash(self.request_hash, "request_hash"))
         object.__setattr__(self, "actor", _text(self.actor, "actor"))
         object.__setattr__(self, "committed_at", _text(self.committed_at, "committed_at"))
-        object.__setattr__(self, "event_hash", _hash(self.event_hash, "event_hash"))
-        if self.event_hash != self.recompute_hash():
-            raise ValueError("event_hash does not recompute")
+        computed = self.recompute_hash()
+        if self.event_hash:
+            object.__setattr__(self, "event_hash", _hash(self.event_hash, "event_hash"))
+            if self.event_hash != computed:
+                raise ValueError("event_hash does not recompute")
+        else:
+            object.__setattr__(self, "event_hash", computed)
+
+    def with_fields(self, **changes: object) -> "SemanticStreamEvent":
+        """Named successor: patch init fields; recomputes empty event_hash."""
+        allowed = {
+            "stream_id",
+            "generation",
+            "previous_head_hash",
+            "record",
+            "idempotency_key",
+            "request_hash",
+            "actor",
+            "committed_at",
+            "event_hash",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "SemanticStreamEvent.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        body_keys = allowed - {"event_hash"}
+        if body_keys & set(changes) and "event_hash" not in changes:
+            changes = {**changes, "event_hash": ""}
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

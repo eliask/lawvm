@@ -6,7 +6,7 @@ They sit above replay: executable parent-statute projection still happens via
 """
 
 import datetime as dt
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, get_args
 from collections.abc import Callable, Iterable, Mapping
 
@@ -383,6 +383,34 @@ class EffectRelation:
             "detail",
             _freeze_effect_detail("EffectRelation.detail", self.detail),
         )
+
+    def with_fields(self, **changes: object) -> "EffectRelation":
+        """Named successor: patch init fields; clears invented target_resolution."""
+        allowed = {
+            "relation_id",
+            "kind",
+            "source_provision",
+            "target_effect",
+            "target_instrument",
+            "source_effect",
+            "target_resolution",
+            "detail",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "EffectRelation.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        endpoint_keys = {
+            "kind",
+            "target_effect",
+            "target_instrument",
+            "source_effect",
+        }
+        if endpoint_keys & set(changes) and "target_resolution" not in changes:
+            changes = {**changes, "target_resolution": None}
+        return replace(self, **changes)  # type: ignore[arg-type]
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
