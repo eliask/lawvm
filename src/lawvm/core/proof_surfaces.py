@@ -157,7 +157,7 @@ class ProofSurface:
         rows = self.rows
         if not all(isinstance(row, ProofSurfaceRow) for row in rows):
             raise ValueError("ProofSurface.rows must contain ProofSurfaceRow objects")
-        duplicate_row_ids = _duplicate_values(row.row_id for row in rows)
+        duplicate_row_ids = _duplicate_values(tuple(row.row_id for row in rows))
         if duplicate_row_ids:
             duplicates = ", ".join(duplicate_row_ids)
             raise ValueError(f"ProofSurface.rows must have unique row_id values: {duplicates}")

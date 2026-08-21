@@ -35,6 +35,7 @@ from lawvm.core.manual_claims.native import (
     attest,
     submit_assertion,
 )
+from lawvm.tools.boundary_clock import observe_utc_now
 from lawvm.core.manual_claims.primitive import (
     ClaimScope,
     ExtractionFrontierRow,
@@ -545,31 +546,76 @@ def _process_one_frontier(
 
     schema_ok, span_ok, entailment_ok, reason = _run_validators(proposed, assertion, source_bytes)
 
-    assertion_id = submit_assertion(store, assertion, producer)
+    observed_at = observe_utc_now()
+    assertion_id = submit_assertion(
+        store, assertion, producer, observed_at=observed_at
+    )
 
     if not schema_ok:
-        attest(store, assertion_id, "schema_validated", {"success": False, "reason": reason}, producer)
+        attest(
+            store,
+            assertion_id,
+            "schema_validated",
+            {"success": False, "reason": reason},
+            producer,
+            observed_at=observed_at,
+        )
         if verbose:
             print(f"  rejected (stored for audit): {reason}")
         return None
 
-    attest(store, assertion_id, "schema_validated", {"success": True}, producer)
+    attest(
+        store,
+        assertion_id,
+        "schema_validated",
+        {"success": True},
+        producer,
+        observed_at=observed_at,
+    )
 
     if not span_ok:
-        attest(store, assertion_id, "span_verified", {"passed": False, "reason": reason}, producer)
+        attest(
+            store,
+            assertion_id,
+            "span_verified",
+            {"passed": False, "reason": reason},
+            producer,
+            observed_at=observed_at,
+        )
         if verbose:
             print(f"  rejected (stored for audit): {reason}")
         return None
 
-    attest(store, assertion_id, "span_verified", {"passed": True}, producer)
+    attest(
+        store,
+        assertion_id,
+        "span_verified",
+        {"passed": True},
+        producer,
+        observed_at=observed_at,
+    )
 
     if not entailment_ok:
-        attest(store, assertion_id, "entailment_verified", {"passed": False, "reason": reason}, producer)
+        attest(
+            store,
+            assertion_id,
+            "entailment_verified",
+            {"passed": False, "reason": reason},
+            producer,
+            observed_at=observed_at,
+        )
         if verbose:
             print(f"  rejected (stored for audit): {reason}")
         return None
 
-    attest(store, assertion_id, "entailment_verified", {"passed": True}, producer)
+    attest(
+        store,
+        assertion_id,
+        "entailment_verified",
+        {"passed": True},
+        producer,
+        observed_at=observed_at,
+    )
 
     if verbose:
         print(f"  proposed: {assertion_id[:32]}... (entailment_verified)")

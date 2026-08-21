@@ -16,6 +16,7 @@ from datetime import datetime, UTC
 from pathlib import Path
 
 from lawvm.core.manual_claims.native import attest, manual_claim_lifecycle_status
+from lawvm.tools.boundary_clock import observe_utc_now
 from lawvm.core.provenance_graph import (
     GraphBuilder,
     Producer,
@@ -234,6 +235,7 @@ def _validate_one_assertion(
 
     compat_claim = _build_compat_claim(assertion)
     producer = _tool_producer()
+    observed_at = observe_utc_now()
     all_passed = True
 
     if spec.span_validator:
@@ -241,8 +243,14 @@ def _validate_one_assertion(
         status_str = "PASSED" if result.passed else "FAILED"
         if verbose:
             print(f"  span_verified: {status_str} — {result.reason}")
-        attest(store, assertion.assertion_id, "span_verified",
-               {"passed": result.passed, "reason": result.reason}, producer)
+        attest(
+            store,
+            assertion.assertion_id,
+            "span_verified",
+            {"passed": result.passed, "reason": result.reason},
+            producer,
+            observed_at=observed_at,
+        )
         if not result.passed:
             all_passed = False
 
@@ -251,8 +259,14 @@ def _validate_one_assertion(
         status_str = "PASSED" if result.passed else "FAILED"
         if verbose:
             print(f"  entailment_verified: {status_str} — {result.reason}")
-        attest(store, assertion.assertion_id, "entailment_verified",
-               {"passed": result.passed, "reason": result.reason}, producer)
+        attest(
+            store,
+            assertion.assertion_id,
+            "entailment_verified",
+            {"passed": result.passed, "reason": result.reason},
+            producer,
+            observed_at=observed_at,
+        )
         if not result.passed:
             all_passed = False
 

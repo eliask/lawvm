@@ -11,6 +11,7 @@ import sys
 from typing import Any
 
 from lawvm.core.pipeline_capture import AmendmentCapture, CaptureStore
+from lawvm.tools.boundary_clock import boundary_live_utc_clock
 
 def _format_ops(ops: list[dict[str, object]]) -> list[str]:
     """Format a list of op dicts as indented lines."""
@@ -100,7 +101,7 @@ def main(args: Any) -> None:
     statute_id: str = args.statute_id
     db_path: str = getattr(args, "db", None) or ".cache/pipeline_gold.db"
 
-    store = CaptureStore(db_path=db_path)
+    store = CaptureStore(db_path=db_path, clock=boundary_live_utc_clock())
     captures = store.load(statute_id)
 
     if not captures:

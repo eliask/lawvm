@@ -17,6 +17,7 @@ Run fast (unit tests only):
 Run including gold-DB tests (requires populated .cache/pipeline_gold.db):
     uv run pytest tests/test_fi_citation_routing.py -x -q -m slow
 """
+from datetime import UTC, datetime
 import os
 import pytest
 
@@ -42,6 +43,11 @@ from lawvm.finland.johtolause.affected_statute import (
 # ---------------------------------------------------------------------------
 # Section 1: Unit tests — hand-crafted inputs
 # ---------------------------------------------------------------------------
+
+
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
 
 
 class TestJohtolauseCitedTargetIds:
@@ -940,7 +946,7 @@ _GOLD_CAPTURES: list = []
 if _COLLECT_SLOW_GOLD and os.path.exists(_DB_PATH):
     try:
         from lawvm.core.pipeline_capture import AmendmentCapture, CaptureStore
-        _store = CaptureStore(_DB_PATH)
+        _store = CaptureStore(_DB_PATH, clock=_test_fixed_clock)
         _stats = _store.stats()
         if _stats["total_amendments"] > 0:
             for _sid in _store.statutes():

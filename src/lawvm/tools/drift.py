@@ -31,6 +31,7 @@ from lawvm.core.pipeline_capture import CaptureStore
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.tools.boundary_clock import boundary_live_utc_clock
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -449,7 +450,7 @@ def main(args: Any) -> None:
     # Load capture store if the DB exists (needed for touched-label tracking)
     store: CaptureStore | None = None
     if CAPTURE_DB.exists():
-        store = CaptureStore(str(CAPTURE_DB))
+        store = CaptureStore(str(CAPTURE_DB), clock=boundary_live_utc_clock())
     else:
         print(
             f"note: capture DB not found at {CAPTURE_DB}; "

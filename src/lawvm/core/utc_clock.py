@@ -1,7 +1,13 @@
-"""Injectable UTC clock for hash-affecting semantic and attestation paths."""
+"""Injectable UTC clock and observed-instant carriers for hash-affecting paths.
+
+Wall-clock observation lives only at the non-semantic boundary
+(``lawvm.tools.boundary_clock.observe_utc_now``). Semantic callers must receive
+an explicit ``ObservedUtcInstant`` or required ``Clock`` — never ``None``.
+"""
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Protocol
 
 
@@ -14,23 +20,45 @@ class UtcClock(Protocol):
 Clock = Callable[[], datetime]
 
 
-def utc_now() -> datetime:
-    """Default edge clock: current UTC time.
+@dataclass(frozen=True, slots=True)
+class ObservedUtcInstant:
+    """Boundary-observed UTC instant. Not a clock capability."""
 
-    injected-clock boundary owner: semantic callers needing deterministic hashes must
-    inject an explicit ``clock=``; this is the sole intentional wall-clock
-    read retained in semantic core.
-    """
-    return datetime.now(tz=UTC)
+    value: datetime
+
+    def __post_init__(self) -> None:
+        if self.value.tzinfo is None:
+            raise ValueError("ObservedUtcInstant requires a timezone-aware datetime")
+        offset = self.value.utcoffset()
+        if offset is None or offset != timedelta(0):
+            raise ValueError("ObservedUtcInstant requires a UTC datetime")
+
+    def as_clock(self) -> Clock:
+        instant = self.value
+
+        def _clock() -> datetime:
+            return instant
+
+        return _clock
+
+    def isoformat(self, *, timespec: str = "microseconds") -> str:
+        return self.value.isoformat(timespec=timespec)
 
 
-def resolve_clock(clock: Clock | None) -> Clock:
-    return clock if clock is not None else utc_now
+def require_utc_datetime(value: datetime) -> datetime:
+    """Validate a timezone-aware UTC datetime (no wall read)."""
+    return ObservedUtcInstant(value).value
 
 
-def utc_now_iso(*, clock: Clock | None = None, timespec: str = "microseconds") -> str:
+def utc_now_iso(*, clock: Clock, timespec: str = "microseconds") -> str:
     """ISO-8601 UTC timestamp for hash-affecting committed fields."""
-    return resolve_clock(clock)().isoformat(timespec=timespec)
+    return clock().isoformat(timespec=timespec)
 
 
-__all__ = ["Clock", "UtcClock", "resolve_clock", "utc_now", "utc_now_iso"]
+__all__ = [
+    "Clock",
+    "ObservedUtcInstant",
+    "UtcClock",
+    "require_utc_datetime",
+    "utc_now_iso",
+]

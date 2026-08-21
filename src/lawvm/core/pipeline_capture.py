@@ -5,9 +5,10 @@ enabling isolated testing and error attribution without pipeline changes.
 
 Usage:
     from lawvm.core.pipeline_capture import AmendmentCapture, CaptureStore
+    from lawvm.tools.boundary_clock import boundary_live_utc_clock
 
     replay_xml(request=ReplayXmlRequest(parent_id=sid))
-    store = CaptureStore()
+    store = CaptureStore(clock=boundary_live_utc_clock())
     for c in captures:
         store.save(c)
 
@@ -327,7 +328,7 @@ class CaptureStore:
         self,
         db_path: str = ".cache/pipeline_gold.db",
         *,
-        clock: Clock | None = None,
+        clock: Clock,
     ) -> None:
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
         self._clock = clock

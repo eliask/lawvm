@@ -197,16 +197,15 @@ class TestSemanticAmbientEffectsGuardLiveness:
 
 
 class TestSemanticAmbientEffectsShardOwnership:
-    def test_inventory_script_in_core_discipline_shard(self) -> None:
+    def test_inventory_script_in_substrate_shard(self) -> None:
         from scripts.test_shard import SHARD_PATTERNS, TOOLING_SHARD_PATHS
 
         assert "scripts/inventory_semantic_ambient_effects.py" in TOOLING_SHARD_PATHS
-        assert "core_discipline_gates" in TOOLING_SHARD_PATHS[
+        assert "substrate" in TOOLING_SHARD_PATHS[
             "scripts/inventory_semantic_ambient_effects.py"
         ]
-        assert "test_core_ambient_effects_ratchet.py" in SHARD_PATTERNS[
-            "core_discipline_gates"
-        ]
+        assert "test_core_ambient_effects_ratchet.py" in SHARD_PATTERNS["substrate"]
+        assert "test_injected_clock_determinism.py" in SHARD_PATTERNS["substrate"]
 
 
 def _update_baseline() -> None:

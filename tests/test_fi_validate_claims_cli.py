@@ -5,12 +5,22 @@ Mandatory acceptance criterion:
 """
 import importlib
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 importlib.import_module("lawvm.finland.claim_kinds")
 
+from lawvm.core.utc_clock import ObservedUtcInstant
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.provenance_graph_storage import GraphStore
+
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+_TEST_OBSERVED_AT = ObservedUtcInstant(_TEST_FIXED_NOW)
+
+
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
+
 
 def _make_store(tmp_path: Path) -> GraphStore:
     store = GraphStore(tmp_path / "provenance_graph")
@@ -93,7 +103,7 @@ def _file_assertion(
         dependency_refs=(),
         valid_at=Interval(start=date(2022, 1, 1)),
     )
-    return submit_assertion(store, assertion, producer)
+    return submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
 
 
 class TestValidateClaimsCLI:
@@ -208,7 +218,16 @@ class TestValidateClaimsCLI:
             public_key=None,
             metadata={},
         )
-        attest(store, accepted_id, "reviewed", {"accepted": True}, producer)
+        attest(
+            store,
+            accepted_id,
+            "reviewed",
+            {"accepted": True},
+            producer,
+            observed_at=ObservedUtcInstant(
+                datetime(2026, 8, 20, 15, 0, 0, tzinfo=UTC)
+            ),
+        )
 
         validated_ids = []
 

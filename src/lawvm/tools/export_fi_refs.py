@@ -1063,6 +1063,7 @@ def _apply_null_slot_fills(
     """
     from lawvm.core.manual_claims.composer import derive_composition_decision
     from lawvm.core.manual_claims.precedence import AmbiguousClaimSet
+    from lawvm.tools.boundary_clock import observe_utc_now
 
     if not accepted_claims:
         return mention_rows, []
@@ -1083,6 +1084,7 @@ def _apply_null_slot_fills(
     }
     updated = list(mention_rows)
     ambiguous_findings: list[AmbiguousClaimSet] = []
+    observed_at = observe_utc_now()
 
     # Group claims by their target key
     # claim.target = tuple of (key, value) pairs:
@@ -1119,6 +1121,7 @@ def _apply_null_slot_fills(
             profile=profile,
             build_id=build_id,
             precedence_registry=precedence_registry,
+            observed_at=observed_at,
         )
         emitted_events.append(event)
 

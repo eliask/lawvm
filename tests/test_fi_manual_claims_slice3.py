@@ -16,7 +16,7 @@ Covers all 12 mandatory acceptance criteria from the Slice 3 spec:
 """
 import json
 import importlib
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 from pathlib import Path
 from typing import Any, cast, Dict
 
@@ -25,6 +25,7 @@ import pytest
 # Activate Finland claim kinds
 importlib.import_module("lawvm.finland.claim_kinds")
 
+from lawvm.core.utc_clock import ObservedUtcInstant
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.manual_claims.composer import (
     derive_composition_decision,
@@ -58,6 +59,13 @@ from lawvm.core.manual_claims.primitive import (
 # ---------------------------------------------------------------------------
 # Shared fixture helpers
 # ---------------------------------------------------------------------------
+
+
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+_TEST_OBSERVED_AT = ObservedUtcInstant(_TEST_FIXED_NOW)
+
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
 
 
 def _make_producer() -> Producer:
@@ -260,6 +268,7 @@ def test_deterministic_only_no_claims_consumed():
         profile=ProfileTag.DETERMINISTIC_ONLY,
         build_id="build-001",
         precedence_registry=reg,
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert not decision.authorized
@@ -331,6 +340,7 @@ def test_unreviewed_llm_proposal_rejected_in_strict():
         profile=ProfileTag.STRICT_WITH_ATTESTED_CLAIMS,
         build_id="build-003",
         precedence_registry=reg,
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert not decision.authorized
@@ -359,6 +369,7 @@ def test_non_strict_accepts_entailment_verified_unreviewed_llm():
         profile=ProfileTag.NON_STRICT_WITH_CLAIMS,
         build_id="build-004",
         precedence_registry=reg,
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert decision.authorized
@@ -495,6 +506,7 @@ def test_self_authorization_still_impossible():
         profile=ProfileTag.STRICT_WITH_ATTESTED_CLAIMS,
         build_id="build-008",
         precedence_registry=reg,
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert not decision.authorized
@@ -534,6 +546,7 @@ def test_composition_decision_event_logged():
             profile=profile,
             build_id="build-009",
             precedence_registry=reg,
+        observed_at=_TEST_OBSERVED_AT,
         )
         # Event must always be emitted
         assert isinstance(event, ClaimStateEvent)
@@ -680,6 +693,7 @@ def test_composer_non_strict_llm_span_verified_no_human_review_rejected():
         profile=ProfileTag.NON_STRICT_WITH_CLAIMS,
         build_id="build-extra",
         precedence_registry=reg,
+    observed_at=_TEST_OBSERVED_AT,
     )
     assert not decision.authorized
     assert decision.reason_code == "rejected_unreviewed_llm"
@@ -700,6 +714,7 @@ def test_strict_profile_bridge_blocks_when_attested_channel_disabled():
         strict_profile=StrictProfile(name="fi_blocking"),
         build_id="build-strict-profile-block",
         precedence_registry=_minimal_precedence_registry(),
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert not decision.authorized
@@ -726,6 +741,7 @@ def test_strict_profile_bridge_accepts_reviewed_reference_resolution_claim():
         ),
         build_id="build-strict-profile-accept",
         precedence_registry=_minimal_precedence_registry(),
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert decision.authorized
@@ -752,6 +768,7 @@ def test_strict_profile_bridge_requires_explicit_unreviewed_llm_admission():
         ),
         build_id="build-strict-profile-llm-strict",
         precedence_registry=_minimal_precedence_registry(),
+    observed_at=_TEST_OBSERVED_AT,
     )
     non_strict_decision, _ = derive_composition_decision_for_strict_profile(
         claim=claim,
@@ -763,6 +780,7 @@ def test_strict_profile_bridge_requires_explicit_unreviewed_llm_admission():
         ),
         build_id="build-strict-profile-llm-nonstrict",
         precedence_registry=_minimal_precedence_registry(),
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert not strict_decision.authorized
@@ -788,6 +806,7 @@ def test_composer_exploratory_accepts_accepted_non_semantic():
         profile=ProfileTag.EXPLORATORY,
         build_id="build-explr",
         precedence_registry=reg,
+    observed_at=_TEST_OBSERVED_AT,
     )
     assert decision.authorized
     assert decision.reason_code == "exploratory_accepted"
