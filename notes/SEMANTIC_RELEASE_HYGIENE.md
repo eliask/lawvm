@@ -344,7 +344,12 @@ publication permit, or replay authority.
 
 `scripts/release_hygiene.sh` is deliberately deterministic and offline. Green
 output means its mechanical release-safety stages passed; it does not mean the
-semantic review in this document passed.
+semantic review in this document passed. Stage 7 additionally validates the
+committed distribution/licensing/privacy manifest and checks that the required
+semantic-gate inventory needles remain present in CI/release owner files, so a
+mandatory gate cannot be deleted while repository checks stay green. Host
+branch protection remains an external ops control; it is not simulated by
+in-repo GitHub settings.
 
 ## 12. Integration and public-release gates
 

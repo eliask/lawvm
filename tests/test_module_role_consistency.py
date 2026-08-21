@@ -44,6 +44,19 @@ DEAD_ALLOWLIST: dict[str, str] = {
     # agreed text carries a PUA/control/U+FFFD/mojibake signature. That makes it a
     # LIVE production importer, so its DEAD_ALLOWLIST entry was removed (a
     # legitimate one-way ratchet shrink: frontier wired to production).
+    "lawvm.core.distribution_manifest": (
+        "Distribution/licensing/privacy manifest carriers; exercised by "
+        "tests/test_distribution_release_gates.py and release-hygiene stage 7 via "
+        "scripts/check_distribution_release_gates.py. Production pack/reliance "
+        "binding is intentionally deferred — keep non-authorizing until a "
+        "maintained publication consumer imports DistributionManifest."
+    ),
+    "lawvm.core.required_semantic_gates": (
+        "Mandatory semantic-gate needle inventory; exercised by "
+        "tests/test_distribution_release_gates.py and release-hygiene stage 7. "
+        "Host branch protection stays external; this module only keeps CI/release "
+        "owner-file needles from disappearing while checks stay green."
+    ),
     "lawvm.tools.fi_appendix_vision_eval": (
         "Phase-3 vision false-graduation validation harness (mutation gold + "
         "Clopper-Pearson bound + live-canary ratchet); exercised by "
@@ -300,6 +313,47 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
 
 
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
+    FrontierOwnership(
+        module="lawvm.core.distribution_manifest",
+        classification="dead",
+        owner="core/distribution-release",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending distribution-manifest fields until a production pack "
+            "or reliance publication consumer binds DistributionManifest."
+        ),
+        banked_artifact="tests/test_distribution_release_gates.py",
+        parity_or_replacement=(
+            "Typed licensing/privacy/provenance/external-service/publication-scope "
+            "account for distributability; permanently non-authorizing."
+        ),
+        deletion_trigger=(
+            "Wire into a maintained pack/reliance publication consumer and shrink "
+            "this frontier row, or delete if a different canonical distribution "
+            "owner replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.required_semantic_gates",
+        classification="dead",
+        owner="core/distribution-release",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop adding mandatory-gate inventory rows unless a CI/release owner "
+            "file will keep the exact needles live."
+        ),
+        banked_artifact="tests/test_distribution_release_gates.py",
+        parity_or_replacement=(
+            "Closed needle inventory so mandatory semantic gates cannot be "
+            "deleted while repository checks remain green; host branch "
+            "protection stays external."
+        ),
+        deletion_trigger=(
+            "Retire when a different canonical gate-protection owner replaces "
+            "this inventory with parity, or when a live production importer "
+            "binds the inventory."
+        ),
+    ),
     FrontierOwnership(
         module="lawvm.core.public_reliance",
         classification="test_only_live",
@@ -687,6 +741,56 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         banked_artifact="tests/test_artifact_lifecycle.py",
         parity_or_replacement="Narrow stage-artifact family owner over the shared protocol; never authorizes cache serve or replay.",
         deletion_trigger="Delete or wire after stage-reuse/admission preserves lifecycle-head parity.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.durable_op_failure",
+        classification="test_only_live",
+        owner="complexity-reduction/core-durable-op-failure",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop adding shared failure-account surfaces until a second production waist binds the interface.",
+        banked_artifact="tests/test_durable_op_failure_and_resource_budget.py",
+        parity_or_replacement="Shared attempt/idempotency/disposition/retry/recovery account only; no universal OperationStatus and no replay authority.",
+        deletion_trigger="Delete or wire after two real side-effecting owners preserve idempotent retry parity.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.durable_op_failure.protocol",
+        classification="test_only_live",
+        owner="complexity-reduction/core-durable-op-failure",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop widening residual vocabulary until each waist owner binds dispositions without a global status enum.",
+        banked_artifact="tests/test_durable_op_failure_and_resource_budget.py",
+        parity_or_replacement="Protocol carriers distinguish completed, idempotent replay, blocked, and UNKNOWN side effects.",
+        deletion_trigger="Delete or fold into the package root once waist owners stabilize.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.durable_op_failure.stage_durable_write",
+        classification="test_only_live",
+        owner="complexity-reduction/core-stage-durable-write",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop widening stage-durable-write transitions until the stage publication consumer binds failure accounts.",
+        banked_artifact="tests/test_durable_op_failure_and_resource_budget.py",
+        parity_or_replacement="Narrow stage durable-write owner over the shared failure-account interface; no replay authority.",
+        deletion_trigger="Delete or wire after stage publication preserves idempotent retry parity.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.resource_budget",
+        classification="test_only_live",
+        owner="complexity-reduction/core-resource-budget",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop adding cumulative budget dimensions until an acquisition ingress consumer owns IngressAccount.",
+        banked_artifact="tests/test_durable_op_failure_and_resource_budget.py",
+        parity_or_replacement="Cumulative ResourceBudget + IngressAccount; per-member declared-size stays in archive_safety.",
+        deletion_trigger="Delete or wire after at least one acquisition lane retains accepted and rejected members under the account.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.resource_budget.protocol",
+        classification="test_only_live",
+        owner="complexity-reduction/core-resource-budget",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop widening budget dimensions until ingress consumers bind exhaustion residuals.",
+        banked_artifact="tests/test_durable_op_failure_and_resource_budget.py",
+        parity_or_replacement="Exhaustion terminates as typed blocked/partial accounts; never silent success or absence.",
+        deletion_trigger="Delete or fold into the package root once ingress owners stabilize.",
     ),
     FrontierOwnership(
         module="lawvm.eu.eu_acquire_closure",
@@ -1350,6 +1454,44 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger=(
             "Wire through a maintained production schema-governance consumer "
             "or delete when a successor owner replaces this seam with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.immutable_source_snapshot",
+        classification="test_only_live",
+        owner="ops/immutable-source-snapshot",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop widening supported snapshot kinds until a production "
+            "acquisition/compile consumer admits SupportedImmutableSourceSnapshot."
+        ),
+        banked_artifact="tests/test_immutable_source_snapshot.py",
+        parity_or_replacement=(
+            "Supported immutable snapshots bind exact-byte or sealed "
+            "bundle-version identity only; live locators and designation "
+            "axes remain unsupported residuals."
+        ),
+        deletion_trigger=(
+            "Wire through a maintained source-admission consumer and shrink "
+            "this frontier, or delete if a successor owner replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.immutable_source_snapshot.snapshot",
+        classification="test_only_live",
+        owner="ops/immutable-source-snapshot",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop adding snapshot residual codes until production admission "
+            "consumes SnapshotSupportDecision."
+        ),
+        banked_artifact="tests/test_immutable_source_snapshot.py",
+        parity_or_replacement=(
+            "Admission decisions are evidence only and never authorize replay."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when production admission binds "
+            "these carriers."
         ),
     ),
 )

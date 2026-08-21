@@ -48,6 +48,31 @@ record local clone identity in the generated evidence-pack manifest. The Open
 Law pack records the LawVM generator commit and repository label/remote, not
 the local LawVM worktree path.
 
+## Protected branch and required semantic gates
+
+Host branch protection (for example a GitHub ruleset requiring status checks on
+`master`) is an external operations control. This repository does **not** fake
+GitHub settings in tracked YAML. The in-repo owner for "no mandatory gate can be
+removed while repository checks remain green" is:
+
+- the closed inventory in `src/lawvm/core/required_semantic_gates.py`;
+- `scripts/check_distribution_release_gates.py`, run as release-hygiene stage 7;
+- CI wiring that keeps invoking `./scripts/release_hygiene.sh` from
+  `scripts/ci_sharded.sh`.
+
+Deleting a required needle (release-hygiene invocation, semantic-review
+boundary, distribution-manifest stage, or the committed
+`docs/distribution_manifest.json`) turns that deterministic gate red.
+
+## Distribution / licensing / privacy manifest
+
+`docs/distribution_manifest.json` is the committed
+`lawvm.distribution.manifest.internal.v0` account for licences, provenance,
+privacy classification, external-service use, and permitted publication scope.
+It is detached evidence for distributability claims: it does not authorize
+replay, mutation, or legal finality. Typed validation lives in
+`src/lawvm/core/distribution_manifest.py`.
+
 ## Recommended Pre-Release Scan
 
 ```bash

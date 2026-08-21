@@ -1,0 +1,60 @@
+{
+  "schema": "lawvm.distribution.manifest.internal.v0",
+  "subject_binding": "repo:lawvm:public-source-tree",
+  "licenses": [
+    {
+      "component_id": "jurisdiction-source-archives",
+      "spdx_expression": "NOASSERTION",
+      "applies_to": "Local data/*.farchive corpora and downloaded legal sources",
+      "redistribution_notes": "Not shipped in the git tree or release archive; redistributors must obtain and comply with each jurisdiction publisher's terms independently"
+    },
+    {
+      "component_id": "lawvm-python-package",
+      "spdx_expression": "MIT",
+      "applies_to": "Tracked LawVM source, tests, and public docs in this repository",
+      "redistribution_notes": "See LICENSE and pyproject.toml License-Expression: MIT"
+    }
+  ],
+  "provenance": [
+    {
+      "entry_id": "dependency-lock",
+      "kind": "dependency_provenance",
+      "description": "Python dependencies are locked via uv.lock; package metadata pins farchive and optional analytics extras",
+      "locator": "uv.lock"
+    },
+    {
+      "entry_id": "release-archive",
+      "kind": "build_reproducibility",
+      "description": "Public source release artifacts are produced by scripts/build_release_archive.sh from a clean git archive of HEAD with checksum sidecars",
+      "locator": "scripts/build_release_archive.sh"
+    },
+    {
+      "entry_id": "retained-third-party",
+      "kind": "retained_third_party_artifact",
+      "description": "viewer/vendor and other explicitly vendored paths remain tracked third-party material subject to their upstream licences",
+      "locator": "viewer/vendor/"
+    }
+  ],
+  "privacy_classification": "public",
+  "privacy_notes": "The public tree must not contain credentials, private correspondence, inbox exports, or local corpora. Full replay archives stay local and untracked. See docs/security-privacy.md.",
+  "external_services": [
+    {
+      "service_id": "optional-llm-backends",
+      "purpose": "Optional env-gated LLM / vision / layout backends under lawvm.ingest.llm_backends and finland.llm_backends",
+      "data_leaving_boundary": "Only when an operator enables an optional backend; may send document excerpts to a configured local or remote model endpoint",
+      "required_for_deterministic_core": false
+    },
+    {
+      "service_id": "public-git-hosts",
+      "purpose": "Open Law demo and bootstrap flows may clone public repositories into .tmp/",
+      "data_leaving_boundary": "Public clone URLs only; local clone paths must not enter public evidence packs",
+      "required_for_deterministic_core": false
+    }
+  ],
+  "permitted_publication_scope": "research_preview_package",
+  "publication_constraints": [
+    "Do not present replay output as official consolidation or legal advice",
+    "Do not ship data/*.farchive or other local corpora in the public release archive",
+    "Export jurisdiction and contractual restrictions for source corpora remain the redistributor's responsibility"
+  ]
+}

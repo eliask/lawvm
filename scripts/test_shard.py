@@ -1435,6 +1435,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_public_claim_integration.py",
         "test_public_claim_lifecycle.py",
         "test_artifact_lifecycle.py",
+        "test_projection_loss.py",
+        "test_immutable_source_snapshot.py",
+        "test_durable_op_failure_and_resource_budget.py",
         "test_public_claim_surface.py",
         "test_public_claim_typed_boundary.py",
         "test_public_schema_ratification.py",
@@ -2159,6 +2162,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_stage_artifact_runtime.py",
         # Closed per-stage dependency schemas for cacheable stages.
         "test_stage_dependency_schema.py",
+        # Production-path determinism matrix (bound inputs / ambient residual).
+        "test_determinism_matrix.py",
         # Typed stage-cache reuse admission.
         "test_stage_reuse_admission.py",
         # IAE materialization account qualification consumes the existing
@@ -2635,6 +2640,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_helpers.py",
         "test_publication_guarantees.py",
         "test_release_docs.py",
+        "test_distribution_release_gates.py",
         # Public wording/runtime contract is a release-facing projection
         # guard; it has no jurisdiction replay dependency.
         "test_public_runtime_contract.py",
@@ -3126,6 +3132,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/authority_verifier.py": ("evidence_claims",),
     "src/lawvm/core/public_claim_surface.py": ("evidence_claims",),
     "src/lawvm/core/public_schema_ratification.py": ("evidence_claims",),
+    "src/lawvm/core/assessment_bundle.py": ("evidence_claims", "finland_sources"),
+    "src/lawvm/core/projection_loss/__init__.py": ("evidence_claims",),
+    "src/lawvm/core/projection_loss/receipt.py": ("evidence_claims",),
+    "src/lawvm/core/immutable_source_snapshot/__init__.py": ("evidence_claims",),
+    "src/lawvm/core/immutable_source_snapshot/snapshot.py": ("evidence_claims",),
     "src/lawvm/core/legal_state_commit/__init__.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/carriers.py": ("substrate",),
@@ -3134,6 +3145,14 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/public_reliance/assumption_expiry.py": ("substrate",),
     "src/lawvm/core/public_reliance/certificate.py": ("substrate",),
     "src/lawvm/core/public_reliance/queries.py": ("substrate",),
+    "src/lawvm/core/determinism_matrix.py": ("core_compile_projection",),
+    "tests/test_determinism_matrix.py": ("core_compile_projection",),
+    "src/lawvm/core/distribution_manifest.py": ("tools_audit_release",),
+    "src/lawvm/core/required_semantic_gates.py": ("tools_audit_release",),
+    "scripts/check_distribution_release_gates.py": ("tools_audit_release",),
+    "docs/distribution_manifest.json": ("tools_audit_release",),
+    "docs/security-privacy.md": ("tools_audit_release",),
+    "notes/SEMANTIC_RELEASE_HYGIENE.md": ("tools_audit_release",),
     "src/lawvm/core/assumption_register.py": ("evidence_core", "substrate"),
     "src/lawvm/core/pipeline_capture.py": ("core_compile_projection",),
     "src/lawvm/core/proof_surfaces.py": ("core_compile_projection",),

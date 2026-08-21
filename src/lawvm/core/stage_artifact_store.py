@@ -30,6 +30,9 @@ from typing import (
 )
 from collections.abc import Callable, Mapping
 
+from lawvm.core.determinism_matrix import (
+    STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS,
+)
 from lawvm.core.performance_manifest import PerformanceRunManifest
 from lawvm.core.stage_dependency_schema import (
     StageDependencySchema,
@@ -621,10 +624,23 @@ class StageSpec(Generic[PayloadT]):
             raise TypeError("StageSpec.validator and comparator must be callable")
 
     def identity_for(self, manifest: PerformanceRunManifest) -> StageArtifactIdentity:
-        """Build a same-revision identity without including worker/process data."""
+        """Build a same-revision identity without including worker/process data.
+
+        Ambient manifest fields excluded from the identity key are owned by
+        ``lawvm.core.determinism_matrix`` for ``stage.cas_identity``
+        (``STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS``): a dimension may stay
+        excluded only while the matrix marks it proven_irrelevant or routes it
+        to a typed ambient residual — never as an undocumented omission.
+        """
 
         if not isinstance(manifest, PerformanceRunManifest):
             raise TypeError("StageSpec.identity_for expects PerformanceRunManifest")
+        # Keep the exclusion set load-bearing so a matrix/edit drift fails loud
+        # at import/use rather than silently widening identity.
+        if not STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS:
+            raise RuntimeError(
+                "stage CAS identity exclusion set from determinism_matrix is empty"
+            )
         dependencies = list(self.dependency_roots)
         manifest_roots = [
             ("manifest.repository_tree", manifest.repository_tree_root),
