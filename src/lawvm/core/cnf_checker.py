@@ -15,7 +15,7 @@ visible in the typed result.
 """
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar
 
@@ -206,6 +206,17 @@ class CNFIndependentCheckIssue:
                 },
             ),
         )
+
+    def with_fields(self, **changes: object) -> "CNFIndependentCheckIssue":
+        """Named successor: patch init fields; recomputes residual_id."""
+        allowed = {"code", "subject", "detail", "expected", "actual"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFIndependentCheckIssue.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {

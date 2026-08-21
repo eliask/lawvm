@@ -11,7 +11,7 @@ an execution permission, a source-authenticity assertion, or a legal-equivalence
 claim.  Unknown/missing proof stays an explicit residual or disclosed atom.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar
 from collections.abc import Sequence
@@ -999,6 +999,17 @@ class PublicClaimSurfaceResidual:
         object.__setattr__(self, "detail", detail)
         object.__setattr__(self, "references", references)
         object.__setattr__(self, "residual_id", leaf_hash(_SURFACE_DOMAIN, self._body()))
+
+    def with_fields(self, **changes: object) -> "PublicClaimSurfaceResidual":
+        """Named successor: patch init fields; recomputes residual_id."""
+        allowed = {"code", "subject", "detail", "references"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimSurfaceResidual.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

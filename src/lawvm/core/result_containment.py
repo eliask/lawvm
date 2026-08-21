@@ -13,7 +13,7 @@ constructor.  Keeping that constructor unavailable is safer than accepting a
 ``status="checked"`` string or a caller-carried boolean.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final, NoReturn
 
@@ -141,6 +141,17 @@ class BlockerEntry:
             else "",
         )
         object.__setattr__(self, "entry_id", self.recompute_entry_id())
+
+    def with_fields(self, **changes: object) -> "BlockerEntry":
+        """Named successor: patch init fields; recomputes entry_id."""
+        allowed = {"code", "stage", "detail", "subject_id", "source_excerpt"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "BlockerEntry.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

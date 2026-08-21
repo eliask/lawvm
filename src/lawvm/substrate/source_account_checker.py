@@ -14,7 +14,7 @@ mutation authority.  Unsupported/missing expected rows remain typed residuals;
 they are not silently treated as an empty universe.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, TypeAlias, TypeVar
 from collections.abc import Iterable
@@ -200,6 +200,17 @@ class SourceAccountCheckIssue:
                 },
             ),
         )
+
+    def with_fields(self, **changes: object) -> "SourceAccountCheckIssue":
+        """Named successor: patch init fields; recomputes residual_id."""
+        allowed = {"code", "subject", "detail", "blocking", "evidence_refs"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "SourceAccountCheckIssue.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {

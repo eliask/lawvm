@@ -14,7 +14,7 @@ it never treats a structural IR hash as a legal-state root; and it never
 grants replay or publication authority.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final
 
@@ -343,6 +343,17 @@ class CNFReplayDossierBlocker:
             "blocker_id",
             leaf_hash(_DOSSIER_DOMAIN + ".blocker", self.to_canonical_dict()),
         )
+
+    def with_fields(self, **changes: object) -> "CNFReplayDossierBlocker":
+        """Named successor: patch init fields; recomputes blocker_id."""
+        allowed = {"code", "missing_fields", "detail"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFReplayDossierBlocker.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {

@@ -189,6 +189,17 @@ class CNFAdapterResidual:
             leaf_hash(_ADAPTER_DOMAIN + ".residual", self.to_canonical_dict()),
         )
 
+    def with_fields(self, **changes: object) -> "CNFAdapterResidual":
+        """Named successor: patch init fields; recomputes residual_id."""
+        allowed = {"code", "locator", "detail", "node_kind"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFAdapterResidual.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": CNF_SELECTED_STATE_ADAPTER_SCHEMA + ".residual",

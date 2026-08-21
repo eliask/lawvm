@@ -11,7 +11,7 @@ owner.  Until that owner is independently qualified, a result is
 ``UNSUPPORTED`` rather than a positive equivalence claim.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final
 
@@ -529,6 +529,17 @@ class CNFCongruenceResidual:
             raise CNFCongruenceError("congruence residual references must be non-empty strings")
         object.__setattr__(self, "references", references)
         object.__setattr__(self, "residual_id", leaf_hash(_DOMAIN_RESULT, self._body()))
+
+    def with_fields(self, **changes: object) -> "CNFCongruenceResidual":
+        """Named successor: patch init fields; recomputes residual_id."""
+        allowed = {"code", "detail", "references"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFCongruenceResidual.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {"code": self.code.value, "detail": self.detail, "references": list(self.references)}

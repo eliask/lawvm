@@ -13,8 +13,17 @@ from pathlib import Path
 import pytest
 
 from lawvm.core.actor_mention import AmbiguousActorMention
+from lawvm.core.cnf_checker import CNFIndependentCheckCode, CNFIndependentCheckIssue
+from lawvm.core.cnf_congruence import CNFCongruenceResidual, CNFCongruenceResidualCode
 from lawvm.core.cnf_foundation import CNFError, CNFIntrinsicIdentity, CNFResidual
+from lawvm.core.cnf_owner_frontier import (
+    CNFReplayOwnerFrontierBlocker,
+    CNFReplayOwnerFrontierCode,
+)
+from lawvm.core.cnf_replay_dossier import CNFReplayDossierBlocker, CNFReplayDossierBlockerCode
 from lawvm.core.cnf_selected_state_adapter import (
+    CNFAdapterResidual,
+    CNFAdapterResidualCode,
     CNFNodeIdentityBinding,
     CNFSelectedStateAdapterError,
 )
@@ -34,7 +43,10 @@ from lawvm.core.payload_elaboration import SlotBinding
 from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceRunMode
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.provision_identity import IdentityCrosswalkRow, IdentityEquivalenceStatus
+from lawvm.core.public_claim_lifecycle import LifecycleResidual, LifecycleResidualCode
+from lawvm.core.public_claim_surface import PublicClaimSurfaceResidual, SurfaceResidualCode
 from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
+from lawvm.core.result_containment import BlockerEntry
 from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, PartitionResult, Residual
 from lawvm.core.temporal import TemporalScope
 from lawvm.core.timeline_selection import VersionSelectionCoverage
@@ -55,6 +67,7 @@ from lawvm.substrate.selection import (
     FiniteSelectionInterval,
     ScopePredicate as SubstrateScopePredicate,
 )
+from lawvm.substrate.source_account_checker import SourceAccountCheckCode, SourceAccountCheckIssue
 from lawvm.substrate.source_history import SourceHistoryResidual, SourceResidualCode
 from lawvm.substrate.verification_identity import CorpusSourceEntry
 
@@ -772,3 +785,129 @@ class TestFrozenCarrierOverrideLiveness:
         assert effective[0].override_applied is True
         assert summary["overrides_applied"] == ["synthetic.module:NormalizationCarrier"]
         assert disposition_debt_keys(effective) == []
+
+
+class TestNamedSuccessorCheapWithFields:
+    """Cheap NAMED_SUCCESSOR_ONLY pays: with_fields recomputes derived identity."""
+
+    def test_cnf_independent_check_issue_with_fields(self) -> None:
+        base = CNFIndependentCheckIssue(
+            code=CNFIndependentCheckCode.INPUT_TYPE,
+            subject="projection",
+            detail="wrong type",
+        )
+        patched = base.with_fields(detail="still wrong type")
+        assert patched.detail == "still wrong type"
+        assert patched.residual_id != base.residual_id
+        assert patched.code is base.code
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(residual_id="forged")
+
+    def test_source_account_check_issue_with_fields(self) -> None:
+        base = SourceAccountCheckIssue(
+            code=SourceAccountCheckCode.INPUT_TYPE,
+            subject="account",
+            detail="bad input",
+        )
+        patched = base.with_fields(blocking=False, detail="non-blocking note")
+        assert patched.blocking is False
+        assert patched.residual_id != base.residual_id
+
+    def test_cnf_congruence_residual_with_fields(self) -> None:
+        base = CNFCongruenceResidual(
+            code=CNFCongruenceResidualCode.BEFORE_BLOCKED,
+            detail="before blocked",
+        )
+        patched = base.with_fields(references=("ref-a",))
+        assert patched.references == ("ref-a",)
+        assert patched.residual_id != base.residual_id
+
+    def test_lifecycle_residual_with_fields(self) -> None:
+        base = LifecycleResidual(
+            code=LifecycleResidualCode.UNKNOWN_EVALUATION,
+            subject="eval-1",
+            detail="missing",
+        )
+        patched = base.with_fields(detail="still missing", blocking=False)
+        assert patched.blocking is False
+        assert patched.residual_id != base.residual_id
+
+    def test_cnf_replay_dossier_blocker_with_fields(self) -> None:
+        base = CNFReplayDossierBlocker(
+            code=CNFReplayDossierBlockerCode.MISSING_SELECTED_STATE_ROOT,
+            missing_fields=("selected_state_root",),
+            detail="no root",
+        )
+        patched = base.with_fields(detail="still no root")
+        assert patched.detail == "still no root"
+        assert patched.blocker_id != base.blocker_id
+
+    def test_cnf_adapter_residual_with_fields(self) -> None:
+        base = CNFAdapterResidual(
+            code=CNFAdapterResidualCode.MISSING_BINDING,
+            locator=(0, 1),
+            detail="missing-binding",
+        )
+        patched = base.with_fields(locator=(0, 2), node_kind="section")
+        assert patched.locator == (0, 2)
+        assert patched.node_kind == "section"
+        assert patched.residual_id != base.residual_id
+
+    def test_public_claim_surface_residual_with_fields(self) -> None:
+        base = PublicClaimSurfaceResidual(
+            code=SurfaceResidualCode.CLAIM_NOT_DECLARED,
+            subject="claim-a",
+            detail="undeclared",
+        )
+        patched = base.with_fields(references=("manifest",))
+        assert patched.references == ("manifest",)
+        assert patched.residual_id != base.residual_id
+
+    def test_cnf_owner_frontier_blocker_with_fields(self) -> None:
+        base = CNFReplayOwnerFrontierBlocker(
+            code=CNFReplayOwnerFrontierCode.OCCUPANCY_OWNER_MISSING,
+            owner_name="occupancy",
+            missing_fields=("occupancy_binding",),
+            evidence_refs=("frontier",),
+            detail="missing occupancy owner",
+        )
+        patched = base.with_fields(detail="still missing")
+        assert patched.detail == "still missing"
+        assert patched.blocker_id != base.blocker_id
+
+    def test_text_occurrence_with_fields(self) -> None:
+        base = TextSourceInstructionOccurrence(
+            source_unit_id=_UNIT_ID,
+            span=SourceUnitCharSpan(0, 4),
+        )
+        patched = base.with_fields(span=SourceUnitCharSpan(1, 5))
+        assert patched.span == SourceUnitCharSpan(1, 5)
+        assert patched.occurrence_id != base.occurrence_id
+        assert patched.occurrence_id == patched.recompute_id()
+
+    def test_blocker_entry_with_fields(self) -> None:
+        base = BlockerEntry(code="X", stage="parse", detail="failed")
+        patched = base.with_fields(detail="still failed", subject_id="s1")
+        assert patched.subject_id == "s1"
+        assert patched.entry_id != base.entry_id
+        assert patched.entry_id == patched.recompute_entry_id()
+
+    def test_inventory_sees_with_fields_on_paid_carriers(self) -> None:
+        records, _summary, _register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        paid = (
+            "lawvm.core.cnf_checker:CNFIndependentCheckIssue",
+            "lawvm.substrate.source_account_checker:SourceAccountCheckIssue",
+            "lawvm.core.cnf_congruence:CNFCongruenceResidual",
+            "lawvm.core.public_claim_lifecycle:LifecycleResidual",
+            "lawvm.core.cnf_replay_dossier:CNFReplayDossierBlocker",
+            "lawvm.core.cnf_selected_state_adapter:CNFAdapterResidual",
+            "lawvm.core.public_claim_surface:PublicClaimSurfaceResidual",
+            "lawvm.core.cnf_owner_frontier:CNFReplayOwnerFrontierBlocker",
+            "lawvm.core.text_instruction_scope:TextSourceInstructionOccurrence",
+            "lawvm.core.result_containment:BlockerEntry",
+        )
+        for key in paid:
+            record = by_key[key]
+            assert record.disposition == "NAMED_SUCCESSOR_ONLY", key
+            assert "with_fields" in record.named_successor_methods, key

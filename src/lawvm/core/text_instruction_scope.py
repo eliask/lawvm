@@ -13,7 +13,7 @@ grant a permit, authorize mutation, or publish state.
 """
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import ClassVar
 
@@ -122,6 +122,17 @@ class TextSourceInstructionOccurrence:
             "occurrence_id",
             content_address(_DOMAIN_TEXT_OCCURRENCE, self._identity_body()),
         )
+
+    def with_fields(self, **changes: object) -> "TextSourceInstructionOccurrence":
+        """Named successor: patch init fields; recomputes occurrence_id."""
+        allowed = {"source_unit_id", "span"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "TextSourceInstructionOccurrence.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _identity_body(self) -> dict[str, JsonValue]:
         return {

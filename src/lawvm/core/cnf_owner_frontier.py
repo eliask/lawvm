@@ -14,7 +14,7 @@ address, label, eId/id, traversal position, or text value is ever promoted to
 identity or occupancy.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final, TypeGuard, assert_never
 
@@ -161,6 +161,17 @@ class CNFReplayOwnerFrontierBlocker:
             "blocker_id",
             leaf_hash(_DOMAIN + ".blocker", self.to_canonical_dict()),
         )
+
+    def with_fields(self, **changes: object) -> "CNFReplayOwnerFrontierBlocker":
+        """Named successor: patch init fields; recomputes blocker_id."""
+        allowed = {"code", "owner_name", "missing_fields", "evidence_refs", "detail"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFReplayOwnerFrontierBlocker.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {

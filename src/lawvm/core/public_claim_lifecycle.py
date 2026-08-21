@@ -14,7 +14,7 @@ instead of being collapsed into a generic ``valid``/``invalid`` top line.
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final, TypeAlias
 
@@ -181,6 +181,17 @@ class LifecycleResidual:
         )
         object.__setattr__(self, "references", references)
         object.__setattr__(self, "residual_id", leaf_hash(_RESIDUAL_DOMAIN, self._body()))
+
+    def with_fields(self, **changes: object) -> "LifecycleResidual":
+        """Named successor: patch init fields; recomputes residual_id."""
+        allowed = {"code", "subject", "detail", "references", "blocking"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "LifecycleResidual.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
