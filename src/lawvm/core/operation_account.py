@@ -10,7 +10,7 @@ private RC0 transition-account implementation and it does not freeze a public
 operation/account schema.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, Literal, final
 
@@ -291,6 +291,27 @@ class DeclaredFootprint:
             type(rule_id) is not str or not rule_id.strip() for rule_id in self.rule_ids
         ):
             raise TypeError("DeclaredFootprint.rule_ids must be a tuple of non-empty strings")
+
+    def with_fields(self, **changes: object) -> "DeclaredFootprint":
+        """Named successor: patch init fields; re-fills empty expected_paths."""
+        allowed = {
+            "target_paths",
+            "migration_paths",
+            "recovery_paths",
+            "editorial_paths",
+            "expected_paths",
+            "complete",
+            "rule_ids",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "DeclaredFootprint.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        if "target_paths" in changes and "expected_paths" not in changes:
+            changes = {**changes, "expected_paths": ()}
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def all_paths(self) -> TreePaths:

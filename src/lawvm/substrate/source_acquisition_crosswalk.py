@@ -12,7 +12,7 @@ frontend's source-role taxonomy is retained as acquisition evidence but is not
 silently mapped into the substrate's logical-kind vocabulary.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, UTC
 from enum import StrEnum
 import hashlib
@@ -122,6 +122,28 @@ class SourceAcquisitionCrosswalkCheckResult:
                 raise ValueError("result_root must be a sha256 identifier")
         else:
             object.__setattr__(self, "result_root", self.recompute_result_root())
+
+    def with_fields(self, **changes: object) -> "SourceAcquisitionCrosswalkCheckResult":
+        """Named successor: patch init fields; recomputes empty result_root."""
+        allowed = {
+            "status",
+            "source_record_id",
+            "manifestation_id",
+            "acquisition_artifact_digest",
+            "observed_byte_digest",
+            "issues",
+            "result_root",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "SourceAcquisitionCrosswalkCheckResult.with_fields() got unexpected "
+                "field(s): " + ", ".join(sorted(unknown))
+            )
+        body_keys = allowed - {"result_root"}
+        if body_keys & set(changes) and "result_root" not in changes:
+            changes = {**changes, "result_root": ""}
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def valid(self) -> bool:

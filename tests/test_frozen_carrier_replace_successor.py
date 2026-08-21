@@ -32,7 +32,23 @@ from lawvm.core.filter_result import FilterResult
 from lawvm.core.frontend_phase_surface import FrontendDiagnostic, FrontendPhaseRow
 from lawvm.core.indexed_tree_snapshot import SiblingFacts, SnapshotEntry, SnapshotLookup
 from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, ScopePredicate
-from lawvm.core.operation_account import ObservedFootprint
+from lawvm.core.operation_account import DeclaredFootprint, ObservedFootprint
+from lawvm.core.compile_result import (
+    CompileVerdict,
+    CompiledOpEvidenceRow,
+    CompiledOpProvenanceTags,
+    CompiledOpScopeWitness,
+    SectionStrictVerdict,
+    SourcePathology,
+    StrictProfile,
+)
+from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+from lawvm.core.public_claim_evaluation import (
+    AtomicAssessment,
+    AtomicClaimKind,
+    ContextBinding,
+    EvaluationVerdict,
+)
 from lawvm.core.operation_calculus import OccurrenceIdentityBody
 from lawvm.core.operation_group import (
     OperationGroupAdmission,
@@ -43,12 +59,22 @@ from lawvm.core.payload_elaboration import SlotBinding
 from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceRunMode
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.provision_identity import IdentityCrosswalkRow, IdentityEquivalenceStatus
-from lawvm.core.public_claim_lifecycle import LifecycleResidual, LifecycleResidualCode
-from lawvm.core.public_claim_surface import PublicClaimSurfaceResidual, SurfaceResidualCode
+from lawvm.core.public_claim_lifecycle import (
+    LifecycleResidual,
+    LifecycleResidualCode,
+    LifecycleStatusEntry,
+    PublicClaimLifecycleStatus,
+)
+from lawvm.core.public_claim_surface import (
+    PublicClaimImplication,
+    PublicClaimSurfaceResidual,
+    SurfaceResidualCode,
+)
+from lawvm.core.source_locator import SourceLocator
 from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
 from lawvm.core.result_containment import BlockerEntry
 from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, PartitionResult, Residual
-from lawvm.core.temporal import TemporalScope
+from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode, TemporalScope
 from lawvm.core.timeline_selection import VersionSelectionCoverage
 from lawvm.core.unit_registry import UnitRegistry, UnitSpec
 from lawvm.core.text_instruction_scope import (
@@ -60,7 +86,7 @@ from lawvm.core.text_instruction_scope import (
     canonical_text_hash,
 )
 from lawvm.core.timeline_invariants import TimelineInvariantViolation
-from lawvm.core.token_tape import TokenLexeme
+from lawvm.core.token_tape import TokenLexeme, TokenTape
 from lawvm.core.verification_contracts import CoverageAttribution, DivergencePartition
 from lawvm.substrate.selection import (
     FiniteSelectionBoundary,
@@ -68,8 +94,13 @@ from lawvm.substrate.selection import (
     ScopePredicate as SubstrateScopePredicate,
 )
 from lawvm.substrate.source_account_checker import SourceAccountCheckCode, SourceAccountCheckIssue
+from lawvm.substrate.source_acquisition_crosswalk import (
+    SourceAcquisitionCrosswalkCheckResult,
+    SourceAcquisitionCrosswalkStatus,
+)
 from lawvm.substrate.source_history import SourceHistoryResidual, SourceResidualCode
 from lawvm.substrate.verification_identity import CorpusSourceEntry
+from lawvm.substrate.roots import leaf_hash
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
@@ -956,8 +987,139 @@ class TestNamedSuccessorCheapWithFields:
             "lawvm.core.cnf_owner_frontier:CNFReplayOwnerFrontierBlocker",
             "lawvm.core.text_instruction_scope:TextSourceInstructionOccurrence",
             "lawvm.core.result_containment:BlockerEntry",
+            "lawvm.core.token_tape:TokenTape",
+            "lawvm.core.source_locator:SourceLocator",
+            "lawvm.core.operation_account:DeclaredFootprint",
+            "lawvm.core.temporal:TemporalEvent",
+            "lawvm.substrate.source_acquisition_crosswalk:SourceAcquisitionCrosswalkCheckResult",
         )
         for key in paid:
             record = by_key[key]
             assert record.disposition == "NAMED_SUCCESSOR_ONLY", key
             assert "with_fields" in record.named_successor_methods, key
+
+
+def test_factory_cheap_strict_profile_replace_patches_and_rejects_invalid() -> None:
+    base = StrictProfile(name="leaf")
+    patched = replace(base, allows_target_guessing=True)
+    assert patched.allows_target_guessing is True
+    with pytest.raises(ValueError, match="required"):
+        replace(base, name="")
+
+
+def test_factory_cheap_compile_verdict_replace_patches_and_rejects_invalid() -> None:
+    base = CompileVerdict(mode="strict", profile="p", verdict_status="strict_clean")
+    patched = replace(base, profile="q")
+    assert patched.profile == "q"
+    with pytest.raises(ValueError, match="barrier_codes"):
+        replace(base, barrier_codes=("X",))
+
+
+def test_factory_cheap_compiled_op_tags_and_evidence_replace() -> None:
+    tags = CompiledOpProvenanceTags(extraction_tags=["a", "b"])
+    assert replace(tags, extraction_tags=["a"]).extraction_tags == frozenset({"a"})
+    wit = CompiledOpScopeWitness(kind="k", source="s", confidence="c")
+    assert replace(wit, tag="t").tag == "t"
+    row = CompiledOpEvidenceRow(source_statute="  ab  ", provenance_tags=tags)
+    assert row.source_statute == "ab"
+    assert replace(row, source_statute="cd").source_statute == "cd"
+
+
+def test_factory_cheap_section_verdict_and_source_pathology_replace() -> None:
+    section = SectionStrictVerdict(section_label="1 §", amendment_id="a/1")
+    assert replace(section, section_label="2 §").section_label == "2 §"
+    path = SourcePathology(code="C", message="msg")
+    assert replace(path, message="other").message == "other"
+    with pytest.raises(ValueError, match="required"):
+        replace(path, code="")
+
+
+def test_factory_cheap_context_binding_and_atomic_assessment_replace() -> None:
+    binding = ContextBinding(key="jurisdiction", value="FI")
+    assert replace(binding, value="AX").value == "AX"
+    with pytest.raises(Exception, match="unknown context binding key"):
+        replace(binding, key="not_a_key")
+    assessment = AtomicAssessment(
+        atom=AtomicClaimKind.ARTIFACT_INTEGRITY,
+        verdict=EvaluationVerdict.ESTABLISHED,
+    )
+    patched = replace(assessment, reason_codes=("ok",))
+    assert patched.reason_codes == ("ok",)
+
+
+def test_factory_cheap_lifecycle_entry_and_implication_replace() -> None:
+    root = leaf_hash("factory-cheap", {"k": "v"})
+    entry = LifecycleStatusEntry(
+        evaluation_id=root,
+        status=PublicClaimLifecycleStatus.ACTIVE,
+        last_sequence=0,
+        last_event_id=root,
+    )
+    assert replace(entry, last_sequence=2).last_sequence == 2
+    edge = PublicClaimImplication(
+        antecedent_claim_id="claim-a",
+        consequent_claim_id="claim-b",
+        context_projection_root=root,
+        rule_id="rule-1",
+    )
+    assert replace(edge, rule_id="rule-2").rule_id == "rule-2"
+    with pytest.raises(Exception, match="cannot target itself"):
+        replace(edge, consequent_claim_id="claim-a")
+
+
+def test_factory_cheap_evidence_surface_report_replace() -> None:
+    base = EvidenceSurfaceReport(
+        jurisdiction="fi",
+        report_kind="k",
+        schema="s",
+        truth_claim="t",
+        replay_claims=False,
+        canonical_effect_claims=False,
+        candidate_effect_claims=False,
+        dry_run_claims=False,
+        agreement_claims=False,
+    )
+    patched = replace(base, rows_truncated=True, written_paths=("a.json",))
+    assert patched.rows_truncated is True
+    assert patched.written_paths == ("a.json",)
+
+
+class TestFactoryCheapNamedWithFields:
+    def test_token_tape_with_fields_recomputes_source_hash(self) -> None:
+        base = TokenTape(source_text="hi", lexemes=())
+        patched = base.with_fields(source_text="bye")
+        assert patched.source_text == "bye"
+        assert patched.source_hash != base.source_hash
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(not_a_field=1)
+
+    def test_source_locator_with_fields(self) -> None:
+        base = SourceLocator(jurisdiction="fi", artifact_kind="xml", source_id="s1")
+        patched = base.with_fields(version_id="v2", artifact_digest="")
+        assert patched.version_id == "v2"
+
+    def test_declared_footprint_with_fields_refills_expected_paths(self) -> None:
+        base = DeclaredFootprint(target_paths=((("section", "1"),),))
+        patched = base.with_fields(target_paths=((("section", "2"),),))
+        assert patched.target_paths == ((("section", "2"),),)
+        assert patched.expected_paths == patched.target_paths
+
+    def test_temporal_event_with_fields_rederives_binding_mode(self) -> None:
+        base = TemporalEvent(event_id="e1", kind="commence", scope=TemporalScope())
+        assert base.binding_mode is TemporalEventBindingMode.SCOPE_STANDALONE
+        patched = base.with_fields(group_id="g1")
+        assert patched.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
+
+    def test_crosswalk_check_result_with_fields_recomputes_root(self) -> None:
+        digest = "sha256:" + ("a" * 64)
+        base = SourceAcquisitionCrosswalkCheckResult(
+            status=SourceAcquisitionCrosswalkStatus.EXACT,
+            source_record_id="rec",
+            manifestation_id="man",
+            acquisition_artifact_digest=digest,
+            observed_byte_digest=digest,
+        )
+        patched = base.with_fields(source_record_id="rec2")
+        assert patched.source_record_id == "rec2"
+        assert patched.result_root != base.result_root
+        assert patched.result_root == patched.recompute_result_root()
