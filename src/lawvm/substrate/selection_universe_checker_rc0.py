@@ -17,7 +17,7 @@ the checker proves only the exact fact-bearing candidate population admitted by
 """
 
 from collections.abc import Hashable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TypeVar
 
@@ -200,6 +200,17 @@ class SelectionCandidateUniverseCheckResultRC0:
             "result_root",
             leaf_hash("selection_candidate_universe_check_result_rc0", self._body()),
         )
+
+    def with_fields(self, **changes: object) -> "SelectionCandidateUniverseCheckResultRC0":
+        """Named successor: patch init fields; recomputes result_root."""
+        allowed = {"issues", "verification"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "SelectionCandidateUniverseCheckResultRC0.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -1006,6 +1017,17 @@ class FiniteSelectionCheckResultRC0:
             "result_root",
             leaf_hash("finite_selection_check_result_rc0", self._body()),
         )
+
+    def with_fields(self, **changes: object) -> "FiniteSelectionCheckResultRC0":
+        """Named successor: patch init fields; recomputes result_root."""
+        allowed = {"expected_index_root", "issues", "status"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "FiniteSelectionCheckResultRC0.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

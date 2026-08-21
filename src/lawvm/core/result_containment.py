@@ -197,6 +197,17 @@ class BlockerLedger:
         object.__setattr__(self, "entries", ordered)
         object.__setattr__(self, "ledger_root", self.recompute_ledger_root())
 
+    def with_fields(self, **changes: object) -> "BlockerLedger":
+        """Named successor: patch init fields; recomputes ledger_root."""
+        allowed = {"entries"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "BlockerLedger.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     @property
     def has_blockers(self) -> bool:
         return bool(self.entries)
@@ -296,6 +307,25 @@ class ProvisionalReplay:
         object.__setattr__(self, "execution_policy_root", self.recompute_execution_policy_root())
         object.__setattr__(self, "assessment_profile_root", self.recompute_assessment_profile_root())
         object.__setattr__(self, "artifact_root", self.recompute_artifact_root())
+
+    def with_fields(self, **changes: object) -> "ProvisionalReplay":
+        """Named successor: patch init fields; recomputes derived roots."""
+        allowed = {
+            "assessment_profile_id",
+            "blockers",
+            "context",
+            "evidence_root",
+            "execution_policy_id",
+            "state",
+            "transition_account",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "ProvisionalReplay.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def recompute_state_root(self) -> str:
         return leaf_hash(

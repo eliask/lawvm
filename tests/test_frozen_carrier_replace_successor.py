@@ -99,21 +99,30 @@ from lawvm.core.public_claim_lifecycle import (
     LifecycleResidual,
     LifecycleResidualCode,
     LifecycleStatusEntry,
+    PublicClaimLifecycleLedger,
+    PublicClaimLifecycleQuery,
     PublicClaimLifecycleStatus,
+    project_lifecycle,
+    register_lifecycle_event,
 )
 from lawvm.core.public_claim_surface import (
     ClaimDependencyObservation,
     PublicClaimBinding,
     PublicClaimContextProjection,
     PublicClaimImplication,
+    PublicClaimImplicationRegistry,
     PublicClaimProjection,
+    PublicClaimProjectionBatch,
     PublicClaimSurfaceResidual,
     PublicSchemaAuthority,
     PublicSchemaConsumerCrosswalk,
     PublicSchemaContextBinding,
     PublicSchemaDescriptor,
     PublicSchemaPlane,
+    PublicSchemaQualificationReport,
+    PublicSchemaQualificationStatus,
     PublicSchemaRebuild,
+    PublicSchemaRegistry,
     SurfaceResidualCode,
 )
 from lawvm.core.provenance import ExpiryOverride, OperationSource
@@ -127,7 +136,9 @@ from lawvm.core.source_locator import SourceLocator
 from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
 from lawvm.core.result_containment import (
     BlockerEntry,
+    BlockerLedger,
     CheckedReconstructionInput,
+    ProvisionalReplay,
     ResultContext,
     TransitionAccountReference,
 )
@@ -189,7 +200,19 @@ from lawvm.substrate.selection_certification_rc import (
     SelectionUniverseVerificationResultRC0,
     SelectionUniverseVerificationStatusRC0,
 )
-from lawvm.substrate.source_account_checker import SourceAccountCheckCode, SourceAccountCheckIssue
+from lawvm.substrate.selection_universe_checker_rc0 import (
+    FiniteSelectionCheckResultRC0,
+    FiniteSelectionVerificationStatusRC0,
+    SelectionCandidateUniverseCheckCodeRC0,
+    SelectionCandidateUniverseCheckIssueRC0,
+    SelectionCandidateUniverseCheckResultRC0,
+)
+from lawvm.substrate.source_account_checker import (
+    SourceAccountCheckCode,
+    SourceAccountCheckIssue,
+    SourceAccountCheckResult,
+    SourceAccountCheckStatus,
+)
 from lawvm.substrate.source_acquisition_crosswalk import (
     SourceAcquisitionCrosswalkCheckResult,
     SourceAcquisitionCrosswalkStatus,
@@ -203,7 +226,10 @@ from lawvm.substrate.source_history import (
     SourceSelectionResult,
     SourceSelectionStatus,
 )
-from lawvm.substrate.verification_identity import CorpusSourceEntry
+from lawvm.substrate.verification_identity import (
+    CorpusSourceEntry,
+    CorpusSourceEntryManifest,
+)
 from lawvm.substrate.roots import leaf_hash
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -235,6 +261,9 @@ from lawvm.core.timeline_results import (
     TimelineBaseSeedAccount,
     TimelineCompilationInputAccount,
     TimelineCompilationResult,
+)
+from lawvm.substrate.transition_graph_interlinks import (
+    LawvmInterlinkRow,
 )
 
 _UNIT_ID = canonical_text_hash("synthetic-unit-id")
@@ -1592,6 +1621,283 @@ class TestNamedSuccessorBatch3WithFields:
         assert patched.profile_root != base.profile_root
         with pytest.raises(TypeError, match="unexpected field"):
             base.with_fields(profile_root="forged")
+
+class TestNamedSuccessorBatch4WithFields:
+    """Batch-4 tail-slice NAMED_SUCCESSOR_ONLY pays: with_fields recomputes identity."""
+
+    def test_public_claim_lifecycle_ledger_with_fields(self) -> None:
+        from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
+
+        manifest_root = leaf_hash("eval", {"n": 1})
+        evaluation = PublicClaimEvaluation(
+            manifest_root=manifest_root,
+            claim_id="claim-a",
+            claim_body_hash=manifest_root,
+            context_id=manifest_root,
+            policy_root=manifest_root,
+            evaluator_verdict=EvaluationVerdict.ESTABLISHED,
+        )
+        event = register_lifecycle_event(evaluation)
+        base = PublicClaimLifecycleLedger((evaluation,), (event,))
+        patched = base.with_fields(events=())
+        assert patched.events == ()
+        assert patched.ledger_root != base.ledger_root
+
+    def test_public_claim_lifecycle_query_with_fields(self) -> None:
+
+        manifest_root = leaf_hash("eval", {"n": 2})
+        from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
+
+        evaluation = PublicClaimEvaluation(
+            manifest_root=manifest_root,
+            claim_id="claim-b",
+            claim_body_hash=manifest_root,
+            context_id=manifest_root,
+            policy_root=manifest_root,
+            evaluator_verdict=EvaluationVerdict.ESTABLISHED,
+        )
+        projection = project_lifecycle((evaluation,), ())
+        base = PublicClaimLifecycleQuery(
+            evaluation_id=evaluation.evaluation_id,
+            status=None,
+            projection=projection,
+            residuals=(),
+        )
+        patched = base.with_fields(
+            residuals=(
+                LifecycleResidual(
+                    code=LifecycleResidualCode.UNKNOWN_EVALUATION,
+                    subject=evaluation.evaluation_id,
+                    detail="still unknown",
+                ),
+            )
+        )
+        assert len(patched.residuals) == 1
+        assert patched.query_root != base.query_root
+
+    def test_public_schema_registry_with_fields(self) -> None:
+        base = PublicSchemaRegistry(
+            descriptors=(
+                PublicSchemaDescriptor(
+                    schema_id="schema.a",
+                    version="1",
+                    plane=PublicSchemaPlane.EVIDENCE,
+                    authority=PublicSchemaAuthority.EVIDENCE_ONLY,
+                    coverage=("row",),
+                    rebuild=PublicSchemaRebuild.REBUILDABLE,
+                    import_policy="offline",
+                ),
+            )
+        )
+        patched = base.with_fields(descriptors=())
+        assert patched.descriptors == ()
+        assert patched.registry_root != base.registry_root
+
+    def test_public_schema_qualification_report_with_fields(self) -> None:
+        root = leaf_hash("qual", {"n": 1})
+        base = PublicSchemaQualificationReport(
+            status=PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER,
+            registry_root=root,
+            descriptor_schema_id="schema.a",
+            projection_root=root,
+            rebuilt_projection_root=None,
+            crosswalk_root=None,
+            residuals=(),
+        )
+        patched = base.with_fields(descriptor_schema_id="schema.b")
+        assert patched.descriptor_schema_id == "schema.b"
+        assert patched.report_root != base.report_root
+
+    def test_public_claim_implication_registry_with_fields(self) -> None:
+        root = leaf_hash("impl-reg", {"n": 1})
+        edge = PublicClaimImplication(
+            antecedent_claim_id="claim-a",
+            consequent_claim_id="claim-b",
+            context_projection_root=root,
+            rule_id="rule-1",
+        )
+        base = PublicClaimImplicationRegistry(manifest_root=root, rules=(edge,))
+        other_edge = PublicClaimImplication(
+            antecedent_claim_id="claim-a",
+            consequent_claim_id="claim-c",
+            context_projection_root=root,
+            rule_id="rule-2",
+        )
+        patched = base.with_fields(rules=(edge, other_edge))
+        assert len(patched.rules) == 2
+        assert patched.registry_root != base.registry_root
+
+    def test_public_claim_projection_batch_with_fields(self) -> None:
+        root = leaf_hash("batch", {"n": 1})
+        binding = PublicClaimBinding(
+            manifest_root=root,
+            claim_id="claim-a",
+            claim_body_hash=root,
+            evaluation_id=root,
+            report_root=root,
+            context_id=root,
+            policy_root=root,
+        )
+        row = PublicClaimProjection(
+            binding=binding,
+            public_sentence="sentence",
+            result_state=EvaluationVerdict.ESTABLISHED,
+            lifecycle_status=PublicClaimLifecycleStatus.ACTIVE,
+            context_bindings=(("jurisdiction", "FI"),),
+            disclosed_atoms=(),
+            non_guarantees=(),
+        )
+        base = PublicClaimProjectionBatch(rows=(row,), residuals=())
+        residual = PublicClaimSurfaceResidual(
+            code=SurfaceResidualCode.CLAIM_NOT_DECLARED,
+            subject="claim-a",
+            detail="undeclared",
+        )
+        patched = base.with_fields(residuals=(residual,))
+        assert len(patched.residuals) == 1
+        assert patched.projection_root != base.projection_root
+
+    def test_blocker_ledger_with_fields(self) -> None:
+        base = BlockerLedger(
+            entries=(BlockerEntry(code="X", stage="parse", detail="failed"),)
+        )
+        patched = base.with_fields(entries=())
+        assert patched.entries == ()
+        assert patched.ledger_root != base.ledger_root
+
+    def test_provisional_replay_with_fields(self) -> None:
+        root = leaf_hash("prov", {"n": 1})
+        state = IRNode(kind=IRNodeKind.BODY, children=())
+        base = ProvisionalReplay(
+            context=ResultContext(jurisdiction="FI", work_id="work-1", as_of="2020-01-01"),
+            state=state,
+            transition_account=TransitionAccountReference(
+                owner_id="owner-a",
+                account_root=root,
+            ),
+            execution_policy_id="policy-a",
+            assessment_profile_id="profile-a",
+            evidence_root=root,
+        )
+        patched = base.with_fields(execution_policy_id="policy-b")
+        assert patched.execution_policy_id == "policy-b"
+        assert patched.artifact_root != base.artifact_root
+
+    def test_finite_selection_check_result_with_fields(self) -> None:
+        base = FiniteSelectionCheckResultRC0(
+            status=FiniteSelectionVerificationStatusRC0.VERIFIED_EXACT,
+            issues=(),
+        )
+        patched = base.with_fields(status=FiniteSelectionVerificationStatusRC0.MISMATCH)
+        assert patched.status is FiniteSelectionVerificationStatusRC0.MISMATCH
+        assert patched.result_root != base.result_root
+
+    def test_selection_candidate_universe_check_result_with_fields(self) -> None:
+
+        root = "sha256:" + ("a" * 64)
+        verification = SelectionUniverseVerificationResultRC0(
+            selection_universe_status=SelectionUniverseVerificationStatusRC0.VERIFIED_EXACT,
+            derived_universe_root=root,
+            derivation_rule_id=SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+            issues=(),
+        )
+        base = SelectionCandidateUniverseCheckResultRC0(
+            verification=verification,
+            issues=(),
+        )
+        patched = base.with_fields(
+            issues=(
+                SelectionCandidateUniverseCheckIssueRC0(
+                    code=SelectionCandidateUniverseCheckCodeRC0.INPUT_MISSING,
+                    subject="population",
+                    detail="wrong type",
+                ),
+            )
+        )
+        assert len(patched.issues) == 1
+        assert patched.result_root != base.result_root
+
+    def test_source_account_check_result_with_fields(self) -> None:
+        base = SourceAccountCheckResult(
+            status=SourceAccountCheckStatus.VERIFIED,
+            issues=(),
+            actual_head=None,
+            expected_universe_root=None,
+            actual_universe_root=None,
+        )
+        patched = base.with_fields(
+            issues=(
+                SourceAccountCheckIssue(
+                    code=SourceAccountCheckCode.INPUT_TYPE,
+                    subject="account",
+                    detail="bad input",
+                ),
+            )
+        )
+        assert len(patched.issues) == 1
+        assert patched.result_root != base.result_root
+
+    def test_corpus_source_entry_manifest_with_fields(self) -> None:
+        entry = CorpusSourceEntry(
+            source_key="fi:act:2023/127",
+            source_role="affected",
+            relative_path="fi/2023/127.xml",
+            raw_witness_hash="sha256:" + ("a" * 64),
+            byte_length=11,
+        )
+        other = CorpusSourceEntry(
+            source_key="fi:act:2026/87",
+            source_role="amendment",
+            relative_path="fi/2026/87.xml",
+            raw_witness_hash="sha256:" + ("b" * 64),
+            byte_length=13,
+        )
+        base = CorpusSourceEntryManifest(
+            manifest_label="fi.fixture.entries.v1",
+            entries=(entry,),
+        )
+        patched = base.with_fields(entries=(entry, other))
+        assert len(patched.entries) == 2
+        assert patched.entry_manifest_root != base.entry_manifest_root
+
+    def test_lawvm_interlink_row_with_fields(self) -> None:
+        base = LawvmInterlinkRow(
+            interlink_id="link-1",
+            source_jurisdiction="fi",
+            source_work_kind="act",
+            source_local_id="2023/127",
+            source_work_id="fi:2023/127",
+            source_locator=None,
+            surface_text="1 §",
+            surface_kind="reference",
+            role="citation",
+            target_jurisdiction="fi",
+            target_work_kind="act",
+            target_local_id="2020/1",
+            target_work_id="fi:2020/1",
+            target_locator=None,
+            target_url=None,
+            candidate_work_ids=None,
+            resolution_status="resolved",
+            confidence="exact",
+            resolver_id="resolver.v1",
+            source_artifact_id=None,
+            source_span_byte_offset=None,
+            source_span_byte_len=None,
+            rendered_statute_id=None,
+            rendered_effective_date=None,
+            rendered_address=None,
+            rendered_segment_index=None,
+            rendered_char_start=None,
+            rendered_char_end=None,
+            valid_at_start=None,
+            valid_at_end=None,
+            detail_json="{}",
+        )
+        patched = base.with_fields(surface_text="2 §")
+        assert patched.surface_text == "2 §"
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(not_a_column=1)
 
 class TestFactoryCheapNamedWithFields:
     def test_token_tape_with_fields_recomputes_source_hash(self) -> None:

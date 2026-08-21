@@ -477,6 +477,17 @@ class PublicClaimLifecycleQuery:
             ),
         )
 
+    def with_fields(self, **changes: object) -> "PublicClaimLifecycleQuery":
+        """Named successor: patch init fields; recomputes query_root."""
+        allowed = {"evaluation_id", "projection", "residuals", "status"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimLifecycleQuery.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     @property
     def valid(self) -> bool:
         return not self.residuals
@@ -528,6 +539,17 @@ class PublicClaimLifecycleLedger:
         object.__setattr__(self, "evaluation_root", evaluation_root)
         object.__setattr__(self, "event_root", event_root)
         object.__setattr__(self, "ledger_root", ledger_root)
+
+    def with_fields(self, **changes: object) -> "PublicClaimLifecycleLedger":
+        """Named successor: patch init fields; recomputes ledger roots."""
+        allowed = {"evaluations", "events"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimLifecycleLedger.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def authorizes_mutation(self) -> bool:

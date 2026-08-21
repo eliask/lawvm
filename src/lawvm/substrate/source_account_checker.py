@@ -242,6 +242,23 @@ class SourceAccountCheckResult:
             leaf_hash("source_account_checker_result", self._body()),
         )
 
+    def with_fields(self, **changes: object) -> "SourceAccountCheckResult":
+        """Named successor: patch init fields; recomputes result_root."""
+        allowed = {
+            "actual_head",
+            "actual_universe_root",
+            "expected_universe_root",
+            "issues",
+            "status",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "SourceAccountCheckResult.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.source_account_checker.result.internal.v1",

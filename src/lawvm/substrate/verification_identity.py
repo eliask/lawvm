@@ -15,7 +15,7 @@ references needed to make a run reproducible; it does not duplicate either
 owner's semantic object.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
@@ -158,6 +158,17 @@ class CorpusSourceEntryManifest:
                 {entry.source_key: entry.raw_witness_hash for entry in ordered},
             ),
         )
+
+    def with_fields(self, **changes: object) -> "CorpusSourceEntryManifest":
+        """Named successor: patch init fields; recomputes manifest roots."""
+        allowed = {"entries", "manifest_label", "schema"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CorpusSourceEntryManifest.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {

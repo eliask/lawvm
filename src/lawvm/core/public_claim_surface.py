@@ -261,6 +261,17 @@ class PublicSchemaRegistry:
         object.__setattr__(self, "descriptors", ordered)
         object.__setattr__(self, "registry_root", self.recompute_registry_root())
 
+    def with_fields(self, **changes: object) -> "PublicSchemaRegistry":
+        """Named successor: patch init fields; recomputes registry_root."""
+        allowed = {"descriptors"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicSchemaRegistry.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def descriptor_for(self, schema_id: str) -> PublicSchemaDescriptor | None:
         for descriptor in self.descriptors:
             if descriptor.schema_id == schema_id:
@@ -435,6 +446,25 @@ class PublicSchemaQualificationReport:
             "report_root",
             leaf_hash(_SCHEMA_DOMAIN + ".qualification", self._body()),
         )
+
+    def with_fields(self, **changes: object) -> "PublicSchemaQualificationReport":
+        """Named successor: patch init fields; recomputes report_root."""
+        allowed = {
+            "crosswalk_root",
+            "descriptor_schema_id",
+            "projection_root",
+            "rebuilt_projection_root",
+            "registry_root",
+            "residuals",
+            "status",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicSchemaQualificationReport.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def qualified(self) -> bool:
@@ -1020,6 +1050,17 @@ class PublicClaimImplicationRegistry:
         object.__setattr__(self, "manifest_root", manifest_root)
         object.__setattr__(self, "rules", rules)
         object.__setattr__(self, "registry_root", self.recompute_registry_root())
+
+    def with_fields(self, **changes: object) -> "PublicClaimImplicationRegistry":
+        """Named successor: patch init fields; recomputes registry_root."""
+        allowed = {"manifest_root", "rules"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimImplicationRegistry.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def implications(self) -> tuple[PublicClaimImplication, ...]:
@@ -1879,6 +1920,17 @@ class PublicClaimProjectionBatch:
         if len(keys) != len(set(keys)):
             raise PublicClaimSurfaceError("projection batch cannot contain duplicate evaluation ids")
         object.__setattr__(self, "projection_root", leaf_hash(_PROJECTION_DOMAIN, self._body()))
+
+    def with_fields(self, **changes: object) -> "PublicClaimProjectionBatch":
+        """Named successor: patch init fields; recomputes projection_root."""
+        allowed = {"residuals", "rows"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimProjectionBatch.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
