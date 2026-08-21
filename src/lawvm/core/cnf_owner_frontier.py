@@ -14,7 +14,7 @@ address, label, eId/id, traversal position, or text value is ever promoted to
 identity or occupancy.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, TypeGuard, assert_never
 
@@ -162,17 +162,6 @@ class CNFReplayOwnerFrontierBlocker:
             leaf_hash(_DOMAIN + ".blocker", self.to_canonical_dict()),
         )
 
-    def with_fields(self, **changes: object) -> "CNFReplayOwnerFrontierBlocker":
-        """Named successor: patch init fields; recomputes blocker_id."""
-        allowed = {"code", "owner_name", "missing_fields", "evidence_refs", "detail"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CNFReplayOwnerFrontierBlocker.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": CNF_REPLAY_OWNER_FRONTIER_SCHEMA + ".blocker",
@@ -275,35 +264,6 @@ class CNFReplayOwnerFrontier:
         if self.rule_id != CNF_REPLAY_OWNER_FRONTIER_RULE_ID:
             raise CNFReplayOwnerFrontierError("report.rule_id is outside this audit lane")
         object.__setattr__(self, "report_root", leaf_hash(_DOMAIN + ".report", self._body()))
-
-    def with_fields(self, **changes: object) -> "CNFReplayOwnerFrontier":
-        """Named successor: patch init fields; recomputes report_root."""
-        allowed = {
-            "account_head_status",
-            "authorizes_mutation",
-            "blockers",
-            "evidence_only",
-            "grants_execution_permit",
-            "identity_status",
-            "intrinsic_identity_residual_count",
-            "lineage_event_count",
-            "materialized_node_count",
-            "missing_context_fields",
-            "occupancy_status",
-            "owner_name",
-            "replay_authorized",
-            "rule_id",
-            "selected_state_root",
-            "supplied_binding_count",
-            "timeline_row_count"
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CNFReplayOwnerFrontier.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def owner_join_complete(self) -> bool:

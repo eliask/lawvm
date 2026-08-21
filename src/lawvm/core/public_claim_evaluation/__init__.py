@@ -12,7 +12,7 @@ projection only; ``authorizes_mutation`` is hard-coded ``False``.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final
 
@@ -319,20 +319,6 @@ class ClaimContext:
         object.__setattr__(self, "bindings", bindings)
         object.__setattr__(self, "context_id", leaf_hash(_DOMAIN_CONTEXT, self._body()))
 
-    def with_fields(self, **changes: object) -> "ClaimContext":
-        """Named successor: patch init fields; recomputes context_id."""
-        allowed = {
-            "kind",
-            "bindings",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "ClaimContext.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_CONTEXT,
@@ -440,22 +426,6 @@ class PublicClaimPolicy:
         object.__setattr__(self, "claim_surface_manifest_root", manifest_root)
         object.__setattr__(self, "policy_root", leaf_hash(_DOMAIN_POLICY, self._body()))
 
-    def with_fields(self, **changes: object) -> "PublicClaimPolicy":
-        """Named successor: patch init fields; recomputes policy_root."""
-        allowed = {
-            "policy_id",
-            "trusted_evaluators",
-            "rule_set_root",
-            "claim_surface_manifest_root",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimPolicy.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_POLICY,
@@ -520,26 +490,6 @@ class PublicClaimRule:
         object.__setattr__(self, "non_guarantees", non_guarantees)
         object.__setattr__(self, "required_context_bindings", context_bindings)
         object.__setattr__(self, "rule_id", leaf_hash(_DOMAIN_RULE, self._body()))
-
-    def with_fields(self, **changes: object) -> "PublicClaimRule":
-        """Named successor: patch init fields; recomputes rule_id."""
-        allowed = {
-            "manifest_root",
-            "claim_id",
-            "claim_body_hash",
-            "required_atoms",
-            "disclosure_atoms",
-            "non_guarantees",
-            "allowed_context_kinds",
-            "required_context_bindings",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimRule.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -642,27 +592,6 @@ class AtomicClaimResult:
         object.__setattr__(self, "evidence_roots", evidence)
         object.__setattr__(self, "evaluated_at", evaluated_at)
         object.__setattr__(self, "result_id", leaf_hash(_DOMAIN_ATOMIC_RESULT, self._body()))
-
-    def with_fields(self, **changes: object) -> "AtomicClaimResult":
-        """Named successor: patch init fields; recomputes result_id."""
-        allowed = {
-            "context_id",
-            "atom",
-            "evaluator_id",
-            "evaluator_contract_root",
-            "verdict",
-            "reason_codes",
-            "qualifiers",
-            "evidence_roots",
-            "evaluated_at",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "AtomicClaimResult.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -866,31 +795,6 @@ class PublicClaimEvaluation:
         object.__setattr__(self, "non_guarantees", _tuple_text(self.non_guarantees, "PublicClaimEvaluation.non_guarantees", token=True))
         object.__setattr__(self, "evaluation_id", leaf_hash(_DOMAIN_EVALUATION, self._semantic_body()))
 
-    def with_fields(self, **changes: object) -> "PublicClaimEvaluation":
-        """Named successor: patch init fields; recomputes evaluation_id."""
-        allowed = {
-            "manifest_root",
-            "claim_id",
-            "claim_body_hash",
-            "context_id",
-            "policy_root",
-            "evaluator_verdict",
-            "lifecycle_status",
-            "requirements",
-            "disclosures",
-            "reason_codes",
-            "qualifiers",
-            "issues",
-            "non_guarantees",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimEvaluation.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _semantic_body(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_EVALUATION,
@@ -952,17 +856,6 @@ class PublicClaimEvaluationRejection:
         _require_text(self.detail, "PublicClaimEvaluationRejection.detail")
         _require_hash(self.manifest_root, "PublicClaimEvaluationRejection.manifest_root")
         object.__setattr__(self, "rejection_id", leaf_hash(_DOMAIN_REJECTION, self._body()))
-
-    def with_fields(self, **changes: object) -> "PublicClaimEvaluationRejection":
-        """Named successor: patch init fields; recomputes rejection_id."""
-        allowed = {"claim_id", "code", "detail", "manifest_root"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimEvaluationRejection.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -1055,23 +948,6 @@ class PublicClaimEvaluationReport:
             ),
         )
 
-    def with_fields(self, **changes: object) -> "PublicClaimEvaluationReport":
-        """Named successor: patch init fields; recomputes report_root."""
-        allowed = {
-            "manifest_root",
-            "context_id",
-            "policy_root",
-            "rows",
-            "rejections",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimEvaluationReport.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     @property
     def authorizes_mutation(self) -> bool:
         return False
@@ -1115,21 +991,6 @@ class PublicClaimEvaluationRebuild:
         if type(self.issues) is not tuple or not all(isinstance(item, ClaimIssue) for item in self.issues):
             raise PublicClaimEvaluationError("rebuild.issues must typed tuple")
         object.__setattr__(self, "rebuilt_report_root", self.rebuilt_report.report_root)
-
-    def with_fields(self, **changes: object) -> "PublicClaimEvaluationRebuild":
-        """Named successor: patch init fields; recomputes rebuilt_report_root."""
-        allowed = {
-            "issues",
-            "rebuilt_report",
-            "source_report_root"
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "PublicClaimEvaluationRebuild.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def valid(self) -> bool:

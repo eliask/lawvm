@@ -6,7 +6,7 @@ particular parse result is replay-authorized and do not replace phase-surface
 diagnostics.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
 from typing import ClassVar, Final, Literal, TypedDict
@@ -445,36 +445,6 @@ class CapabilityProfile:
                 "checked availability requires a qualification artifact and checker level"
             )
         object.__setattr__(self, "profile_root", self.recompute_profile_root())
-
-    def with_fields(self, **changes: object) -> "CapabilityProfile":
-        """Named successor: patch init fields; recomputes profile_root."""
-        allowed = {
-            "jurisdiction",
-            "capability_profile_id",
-            "source_requirements",
-            "source_languages",
-            "expression_kinds",
-            "deepest_qualified_waist",
-            "supported_operation_families",
-            "support_manifest_root",
-            "state_origin",
-            "availability",
-            "coverage_denominator",
-            "residual_policy",
-            "qualification_artifact_id",
-            "qualification_date",
-            "checker_level",
-            "currentness_status",
-            "authority_status",
-            "nonclaims",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CapabilityProfile.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {

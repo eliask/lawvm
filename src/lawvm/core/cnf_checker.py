@@ -15,7 +15,7 @@ visible in the typed result.
 """
 
 from collections import Counter
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
 
@@ -165,32 +165,6 @@ class CNFExpectedUniverse:
         object.__setattr__(self, 'residual_ids', _hashes(self.residual_ids, "expected.residual_ids"))
         object.__setattr__(self, "recomputed_universe_root", leaf_hash(_EXPECTED_UNIVERSE_DOMAIN, _expected_universe_body(self)))
 
-    def with_fields(self, **changes: object) -> "CNFExpectedUniverse":
-        """Named successor: patch init fields; recomputes recomputed_universe_root."""
-        allowed = {
-            "account_root",
-            "authorizes_mutation",
-            "cnf_root",
-            "context_root",
-            "disposition_hashes",
-            "expected_universe_root",
-            "input_unit_hashes",
-            "output_unit_hashes",
-            "profile_root",
-            "replay_authorized",
-            "residual_ids",
-            "selected_state_root",
-            "status",
-            "witness_ids"
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CNFExpectedUniverse.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             **_expected_universe_body(self),
@@ -232,17 +206,6 @@ class CNFIndependentCheckIssue:
                 },
             ),
         )
-
-    def with_fields(self, **changes: object) -> "CNFIndependentCheckIssue":
-        """Named successor: patch init fields; recomputes residual_id."""
-        allowed = {"code", "subject", "detail", "expected", "actual"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CNFIndependentCheckIssue.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -289,28 +252,6 @@ class CNFIndependentCheckResult:
         if value is not None:
             object.__setattr__(self, 'actual_cnf_root', _hash(value, "result.actual_cnf_root"))
         object.__setattr__(self, "result_root", leaf_hash(_CHECK_RESULT_DOMAIN, self._body()))
-
-    def with_fields(self, **changes: object) -> "CNFIndependentCheckResult":
-        """Named successor: patch init fields; recomputes result_root."""
-        allowed = {
-            "actual_account_root",
-            "actual_cnf_root",
-            "actual_universe_root",
-            "authorizes_mutation",
-            "expected_account_root",
-            "expected_cnf_root",
-            "expected_universe_root",
-            "issues",
-            "replay_authorized",
-            "status"
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CNFIndependentCheckResult.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

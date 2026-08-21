@@ -11,7 +11,7 @@ owner.  Until that owner is independently qualified, a result is
 ``UNSUPPORTED`` rather than a positive equivalence claim.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final
 
@@ -158,30 +158,6 @@ class CNFTransitionAccount:
         object.__setattr__(self, "occurrence_id", occurrence)
         object.__setattr__(self, "account_owner_root", owner)
         object.__setattr__(self, "account_root", leaf_hash(_DOMAIN_ACCOUNT, self._body()))
-
-    def with_fields(self, **changes: object) -> "CNFTransitionAccount":
-        """Named successor: patch init fields; recomputes account_root."""
-        allowed = {
-            "account_complete",
-            "account_owner_root",
-            "after_projection_root",
-            "after_state_head",
-            "authorizes_mutation",
-            "before_projection_root",
-            "before_state_head",
-            "declared_footprint_root",
-            "effect_id",
-            "observed_footprint_root",
-            "occurrence_id",
-            "replay_authorized"
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CNFTransitionAccount.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -554,17 +530,6 @@ class CNFCongruenceResidual:
         object.__setattr__(self, "references", references)
         object.__setattr__(self, "residual_id", leaf_hash(_DOMAIN_RESULT, self._body()))
 
-    def with_fields(self, **changes: object) -> "CNFCongruenceResidual":
-        """Named successor: patch init fields; recomputes residual_id."""
-        allowed = {"code", "detail", "references"}
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CNFCongruenceResidual.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def _body(self) -> dict[str, JsonValue]:
         return {"code": self.code.value, "detail": self.detail, "references": list(self.references)}
 
@@ -662,25 +627,6 @@ class CNFCongruenceResult:
         if type(self.residuals) is not tuple or not all(type(item) is CNFCongruenceResidual for item in self.residuals):
             raise CNFCongruenceError("result residuals must be typed tuple")
         object.__setattr__(self, "result_root", leaf_hash(_DOMAIN_RESULT, self._body()))
-
-    def with_fields(self, **changes: object) -> "CNFCongruenceResult":
-        """Named successor: patch init fields; recomputes result_root."""
-        allowed = {
-            "account_root",
-            "after_projection_root",
-            "authorizes_mutation",
-            "before_projection_root",
-            "replay_authorized",
-            "residuals",
-            "status"
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "CNFCongruenceResult.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def matched(self) -> bool:

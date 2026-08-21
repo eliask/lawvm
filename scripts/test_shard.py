@@ -1727,6 +1727,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_core_exc_lazy_async_ratchet.py",
         "test_exception_doctrine_falsifiers.py",
         "test_frozen_carrier_replace_successor.py",
+        "test_successor_producer_no_generic_patch.py",
         "test_python_capability_gates_ratchet.py",
         "test_inventory_ast_bindings.py",
         "test_semantic_effect_audit_harness.py",
@@ -3005,6 +3006,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_structural_pattern_matching.py": ("core_discipline_gates",),
     "scripts/inventory_frozen_carrier_successors.py": ("core_discipline_gates",),
     "tests/test_frozen_carrier_replace_successor.py": ("core_discipline_gates",),
+    "tests/test_successor_producer_no_generic_patch.py": ("core_discipline_gates",),
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
         "core_discipline_gates",
