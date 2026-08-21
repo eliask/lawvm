@@ -5,7 +5,7 @@ Wave-1/2 analysis prototype. Scans **uses**, not carrier definitions:
 
   dataclasses.replace / imported replace / dc_replace
       -> statically resolved subject type (intra-procedural)
-      -> effective disposition from frozen-carrier census
+      -> reconstruction axis (+ legacy disposition for continuity)
       -> admit / forbid / unresolved
       -> production vs tests surface
 
@@ -13,8 +13,16 @@ Complements ``scripts/inventory_frozen_carrier_successors.py``, whose
 ``_count_replace_calls`` is file-level and cannot establish KPI B
 (``illegal_generic_replace_call_sites``).
 
+Dual-axis note (Pro SUCCESSOR-4 / ``inventory_replace_register_axes.py``):
+legacy ``REPLACE_SAFE`` mapped to ``reconstruction=SAFE`` is used for the
+**transitional mechanical admit** below. That is **not** full §6.3
+``RECONSTRUCTION_SAFE + SEMANTIC_SUCCESSOR_ALLOWED`` clearance — successor
+defaults to ``NONE`` and is reported separately. Do not read admitted sites
+as semantic-successor permission.
+
 Evidence only — does not authorize replay, migrate callers, or promote the
 replace-safe register. See
+ and
 .
 """
 
@@ -44,6 +52,11 @@ from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
     disposition_debt_keys,
     scan_with_register,
 )
+from scripts.inventory_replace_register_axes import (  # noqa: E402
+    classify_axes,
+    load_successor_policy_register,
+    reconstruction_from_legacy,
+)
 _DEFAULT_PRODUCTION_ROOTS = (
     _REPO_ROOT / "src" / "lawvm" / "core",
     _REPO_ROOT / "src" / "lawvm" / "substrate",
@@ -53,6 +66,11 @@ SCHEMA_ID = "lawvm.replace_call_site_inventory"
 SCHEMA_VERSION = 1
 
 _REPLACE_CANONICAL = frozenset({"dataclasses.replace"})
+# Transitional mechanical admit: reconstruction SAFE only (legacy REPLACE_SAFE).
+# Not semantic-successor clearance (successor defaults NONE).
+_ADMITTED_RECONSTRUCTION = frozenset({"SAFE"})
+_FORBIDDEN_RECONSTRUCTION = frozenset({"FACTORY_REQUIRED", "SEALED_SHAPE"})
+# Legacy aliases retained for tests that still pass disposition strings.
 _ADMITTED_DISPOSITIONS = frozenset({"REPLACE_SAFE"})
 _FORBIDDEN_DISPOSITIONS = frozenset(
     {
@@ -78,6 +96,8 @@ class ReplaceCallSite:
     resolution: str
     changed_fields: tuple[str, ...]
     inside_successor_method: bool = False
+    reconstruction: str | None = None
+    successor: str | None = None
 
     @property
     def site_key(self) -> str:
@@ -273,8 +293,18 @@ def _verdict_for(
     disposition: str | None,
     *,
     resolution: str,
+    reconstruction: str | None = None,
 ) -> tuple[str, str]:
-    if subject_key is None or disposition is None:
+    if subject_key is None:
+        return "unresolved", resolution
+    # Prefer reconstruction axis when available (dual-axis split).
+    if reconstruction is not None:
+        if reconstruction in _ADMITTED_RECONSTRUCTION:
+            return "admitted", resolution
+        if reconstruction in _FORBIDDEN_RECONSTRUCTION:
+            return "forbidden", resolution
+        return "unresolved", f"unknown_reconstruction:{reconstruction}"
+    if disposition is None:
         return "unresolved", resolution
     if disposition in _ADMITTED_DISPOSITIONS:
         return "admitted", resolution
@@ -288,6 +318,8 @@ def scan_source_text(
     rel_path: str,
     text: str,
     disposition_by_key: Mapping[str, str],
+    reconstruction_by_key: Mapping[str, str] | None = None,
+    successor_by_key: Mapping[str, str] | None = None,
 ) -> tuple[list[ReplaceCallSite], list[ReplaceCallResidual]]:
     """Parse ``text`` as ``rel_path`` and emit type-resolved replace sites."""
     try:
@@ -362,10 +394,27 @@ def scan_source_text(
         disposition = (
             disposition_by_key.get(subject_key) if subject_key is not None else None
         )
-        if subject_key is not None and disposition is None:
+        reconstruction: str | None = None
+        successor: str | None = None
+        if subject_key is not None:
+            if reconstruction_by_key is not None and subject_key in reconstruction_by_key:
+                reconstruction = reconstruction_by_key[subject_key]
+            elif disposition is not None:
+                try:
+                    reconstruction = reconstruction_from_legacy(disposition)
+                except ValueError:
+                    reconstruction = None
+            if successor_by_key is not None:
+                successor = successor_by_key.get(subject_key, "NONE")
+            else:
+                successor = "NONE"
+        if subject_key is not None and disposition is None and reconstruction is None:
             resolution = "subject_not_in_census"
         verdict, resolution = _verdict_for(
-            subject_key, disposition, resolution=resolution
+            subject_key,
+            disposition,
+            resolution=resolution,
+            reconstruction=reconstruction,
         )
         sites.append(
             ReplaceCallSite(
@@ -381,6 +430,8 @@ def scan_source_text(
                 resolution=resolution,
                 changed_fields=changed,
                 inside_successor_method=inside_successor,
+                reconstruction=reconstruction,
+                successor=successor,
             )
         )
         if verdict == "unresolved":
@@ -401,6 +452,8 @@ def scan_file(
     *,
     repo_root: Path,
     disposition_by_key: Mapping[str, str],
+    reconstruction_by_key: Mapping[str, str] | None = None,
+    successor_by_key: Mapping[str, str] | None = None,
 ) -> tuple[list[ReplaceCallSite], list[ReplaceCallResidual]]:
     rel = path.relative_to(repo_root).as_posix()
     try:
@@ -412,7 +465,11 @@ def scan_file(
             )
         ]
     return scan_source_text(
-        rel_path=rel, text=text, disposition_by_key=disposition_by_key
+        rel_path=rel,
+        text=text,
+        disposition_by_key=disposition_by_key,
+        reconstruction_by_key=reconstruction_by_key,
+        successor_by_key=successor_by_key,
     )
 
 
@@ -434,11 +491,32 @@ def load_disposition_map(
     return {r.key: r.disposition for r in records}
 
 
+def load_axis_maps(
+    *,
+    repo_root: Path | None = None,
+    register_path: Path | None = None,
+    policy_path: Path | None = None,
+) -> tuple[dict[str, str], dict[str, str], dict[str, str], list[ClassRecord]]:
+    """Return disposition, reconstruction, successor maps plus census records."""
+    root = repo_root if repo_root is not None else _REPO_ROOT
+    records, _summary, _register = scan_with_register(
+        repo_root=root, register_path=register_path
+    )
+    policy = load_successor_policy_register(policy_path)
+    axes = classify_axes(records, policy=policy)
+    disposition = {r.key: r.disposition for r in records}
+    reconstruction = {a.key: a.reconstruction for a in axes}
+    successor = {a.key: a.successor for a in axes}
+    return disposition, reconstruction, successor, list(records)
+
+
 def scan_roots(
     roots: Sequence[Path],
     *,
     repo_root: Path,
     disposition_by_key: Mapping[str, str],
+    reconstruction_by_key: Mapping[str, str] | None = None,
+    successor_by_key: Mapping[str, str] | None = None,
 ) -> tuple[list[ReplaceCallSite], list[ReplaceCallResidual]]:
     sites: list[ReplaceCallSite] = []
     residuals: list[ReplaceCallResidual] = []
@@ -446,7 +524,11 @@ def scan_roots(
         scan_root = root if root.is_absolute() else repo_root / root
         for path in _iter_py_files(scan_root):
             file_sites, file_residuals = scan_file(
-                path, repo_root=repo_root, disposition_by_key=disposition_by_key
+                path,
+                repo_root=repo_root,
+                disposition_by_key=disposition_by_key,
+                reconstruction_by_key=reconstruction_by_key,
+                successor_by_key=successor_by_key,
             )
             sites.extend(file_sites)
             residuals.extend(file_residuals)
@@ -509,9 +591,19 @@ def build_payload(
     kpi_c = kpi_c_required_successor_missing(sites, records)
     verdict_counts = dict(sorted(Counter(s.verdict for s in sites).items()))
     surface_counts = dict(sorted(Counter(s.surface for s in sites).items()))
+    admitted_successor_none = sum(
+        1
+        for s in sites
+        if s.verdict == "admitted" and s.successor == "NONE"
+    )
     return {
         "schema_id": SCHEMA_ID,
         "schema_version": SCHEMA_VERSION,
+        "_doc": (
+            "Type-resolved dataclasses.replace call-site inventory. "
+            "Transitional admit uses reconstruction=SAFE only; successor "
+            "defaults NONE and is reported — not full Pro §6.3 dual clearance."
+        ),
         "roots": [
             str(r.relative_to(repo_root)) if r.is_absolute() else str(r) for r in roots
         ],
@@ -519,19 +611,33 @@ def build_payload(
             "A_non_replace_safe_carrier_inventory": {
                 "count": len(debt_keys),
                 "zero_target": None,
-                "note": "informational; continuity with disposition census",
+                "note": (
+                    "informational; continuity with legacy disposition census; "
+                    "see inventory_replace_register_axes.py for dual axes"
+                ),
             },
             "B_illegal_generic_replace_call_sites": {
                 "forbidden_production_count": len(illegal),
                 "unresolved_production_count": len(unresolved),
                 "zero_target": "semantic_production_hard_zero",
-                "note": "Wave-2 ratchet; prototype reports only",
+                "note": (
+                    "Wave-2 ratchet; prototype reports only. Admit is "
+                    "reconstruction-SAFE transitional, not successor clearance."
+                ),
             },
             "C_required_successor_missing": {
                 "count": len(kpi_c),
                 "keys": kpi_c,
                 "zero_target": "maintained_caller_needs_only",
             },
+        },
+        "dual_axis": {
+            "admitted_sites_with_successor_none": admitted_successor_none,
+            "note": (
+                "Admitted under reconstruction SAFE while successor=NONE is "
+                "mechanical-reconstruction reporting only — not semantic "
+                "successor permission (Pro §6.3 residual)."
+            ),
         },
         "verdict_counts": verdict_counts,
         "surface_counts": surface_counts,
@@ -598,12 +704,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.include_tests:
         roots.append(_REPO_ROOT / "tests")
 
-    records, _summary, _register = scan_with_register(
-        repo_root=_REPO_ROOT, register_path=args.register
+    disposition_by_key, reconstruction_by_key, successor_by_key, records = (
+        load_axis_maps(repo_root=_REPO_ROOT, register_path=args.register)
     )
-    disposition_by_key = {r.key: r.disposition for r in records}
     sites, residuals = scan_roots(
-        roots, repo_root=_REPO_ROOT, disposition_by_key=disposition_by_key
+        roots,
+        repo_root=_REPO_ROOT,
+        disposition_by_key=disposition_by_key,
+        reconstruction_by_key=reconstruction_by_key,
+        successor_by_key=successor_by_key,
     )
     payload = build_payload(
         sites,

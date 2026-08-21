@@ -2,7 +2,7 @@
 """Census frozen semantic carriers for replace/successor disposition (TASK-100).
 
 Scans AST for construction markers (PY-100 / PY-120–124) and heuristically
-assigns each frozen @dataclass one disposition bucket:
+assigns each frozen @dataclass one **legacy** disposition bucket:
 
   REPLACE_SAFE | FACTORY_ONLY | NAMED_SUCCESSOR_ONLY | CONSTRUCTION_ONLY
   | FORBIDDEN_SHAPE
@@ -10,6 +10,12 @@ assigns each frozen @dataclass one disposition bucket:
 Applies the machine replace-safe register
 (``tests/data/frozen_carrier_replace_safe_register.json``) so reviewed
 validation/normalization carriers can override a conservative heuristic.
+
+**Dual-axis split (Pro SUCCESSOR-4):** this legacy disposition conflates
+mechanical reconstruction safety with semantic successor permission. Prefer
+``scripts/inventory_replace_register_axes.py`` for the independent axes
+(``reconstruction`` + ``successor``, default successor ``NONE``). Do not read
+``REPLACE_SAFE`` as permission to mint same-type semantic successors.
 
 Evidence only — does not authorize replay or amend the standard.
 """
