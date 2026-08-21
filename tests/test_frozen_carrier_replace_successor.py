@@ -46,7 +46,12 @@ from lawvm.core.frontend_contract import (
 )
 from lawvm.core.frontend_phase_surface import FrontendDiagnostic, FrontendPhaseRow, FrontendPhaseSurface
 from lawvm.core.frontier_work_item import FrontierWorkItem
-from lawvm.core.indexed_tree_snapshot import SiblingFacts, SnapshotEntry, SnapshotLookup
+from lawvm.core.indexed_tree_snapshot import (
+    IndexedTreeSnapshot,
+    SiblingFacts,
+    SnapshotEntry,
+    SnapshotLookup,
+)
 from lawvm.core.ir import (
     IRNode,
     IRNodeKind,
@@ -2686,4 +2691,15 @@ def test_factory_batch4_replace_safe_pays() -> None:
         proof_refs=("proof-1",),
     )
     assert replace(override, rule_id="rule-2").rule_id == "rule-2"
+
+
+def test_factory_batch5a_replace_safe_pays() -> None:
+    """Batch-5a factory-only REPLACE_SAFE pays: post_init validation/normalization only."""
+
+    bundle = CanonicalBundle(source_statute="amend/1", target_statute="target/1")
+    assert replace(bundle, target_statute="target/2").target_statute == "target/2"
+
+    root = IRNode(kind=IRNodeKind.SECTION, label="1", text="before")
+    snapshot = IndexedTreeSnapshot.build(root)
+    assert replace(snapshot, root_hash=snapshot.root_hash).root_hash == snapshot.root_hash
 
