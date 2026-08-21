@@ -2950,6 +2950,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_python_capability_gates.py": ("core_discipline_gates",),
     "scripts/inventory_ast_bindings.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_effect_audit.py": ("core_discipline_gates",),
+    "scripts/semantic_effect_subprocess_runner.py": ("core_discipline_gates",),
     "tests/data/python_capability_gates_baseline.json": ("core_discipline_gates",),
     "tests/test_python_capability_gates_ratchet.py": ("core_discipline_gates",),
     "tests/test_inventory_ast_bindings.py": ("core_discipline_gates",),

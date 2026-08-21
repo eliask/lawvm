@@ -446,9 +446,13 @@ capability join. Post-Packet1 curtains that already expose scan + baseline APIs
 third-party object protocols, typeguard predicates, runtime annotation) are
 joined into the same dashboard; each specialized inventory stays the semantic
 owner — the harness only aggregates. Bounded runtime perturbation evidence
-(cold/warm cache parity; ``PYTHONHASHSEED`` commitment smoke) may accompany the
-join as sibling tests; it is not a sandbox and does not claim effect-audit
-completeness.
+(cold/warm cache parity; ``PYTHONHASHSEED`` / ``python -O`` subprocess parity
+for a pure semantic probe; detect-only ``sys.audit`` observation with a
+*minimal* forbid set) may accompany the join as sibling tests via
+``scripts/semantic_effect_subprocess_runner.py``. It is not a security sandbox,
+does not claim effect-audit completeness, and leaves the full Pro 20a forbid
+list (closed open/import sets, chdir, observer-failure injection, ambient
+patches) as blocked follow-up.
 
 ```text
 commit

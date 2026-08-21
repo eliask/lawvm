@@ -10,7 +10,9 @@ helpers; does not replace the specialized gate owners.
 Non-authority: this harness is evidence only. It is not a sandbox, does not
 grant replay or publication authority, and does not prove semantic purity or
 effect-audit completeness. Runtime perturbation packets (cold/warm cache,
-hash-seed smoke) live in sibling tests and are not claimed as a full audit.
+hash-seed / ``-O`` subprocess parity, detect-only audit observation) live in
+sibling tests / ``scripts/semantic_effect_subprocess_runner.py`` and are not
+claimed as a full audit.
 """
 
 from __future__ import annotations

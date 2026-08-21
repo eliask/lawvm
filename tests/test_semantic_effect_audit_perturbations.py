@@ -3,45 +3,29 @@
 Pro 20a §9 cheapest discriminating falsifiers — not a sandbox, not completeness:
 
 1. cold/warm parity for banked pure ``@lru_cache`` ``tree_ops._norm``;
-2. ``PYTHONHASHSEED=0`` vs ``1`` subprocess smoke that semantic commitment
-   helpers (``canonical_json_hash`` / ``detail_commitment``) agree.
+2. subprocess isolation packet
+   (``scripts/semantic_effect_subprocess_runner.py``):
+   ``PYTHONHASHSEED=0`` vs ``1`` vs ``python -O`` parity for commitment helpers
+   + ``_norm``, with detect-only ``sys.audit`` observation during invocation
+   and a *minimal* forbid set (socket / os.system / subprocess.Popen).
+
+Full Pro 20a forbid list (closed open/import sets, chdir, observer-failure
+injection, env/time/random patches) remains BLOCKED follow-up.
 
 Evidence only — does not grant replay/publication authority.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
+from scripts.semantic_effect_subprocess_runner import (
+    MINIMAL_FORBIDDEN_DURING_INVOCATION,
+    assert_subprocess_parity_packet,
+    run_probe_subprocess,
+)
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-
-_HASH_SEED_PROBE = r"""
-import json
-from lawvm.core.promotion_chain_carriers.hashing import (
-    canonical_json_hash,
-    detail_commitment,
-)
-
-payload = {
-    "b": 2,
-    "a": [True, None, "x"],
-    "nested": {"z": 1, "y": 0},
-}
-detail = {"b": 2, "a": "x", "nested": "z"}
-print(
-    json.dumps(
-        {
-            "canonical": canonical_json_hash(payload),
-            "detail": detail_commitment("effect_audit_perturbation", detail),
-        },
-        sort_keys=True,
-    )
-)
-"""
 
 
 def test_norm_cold_warm_parity() -> None:
@@ -57,25 +41,48 @@ def test_norm_cold_warm_parity() -> None:
     assert info.misses >= 1
 
 
-def test_hash_seed_commitment_helpers_agree_across_subprocesses() -> None:
-    """Semantic commitment helpers must not depend on PYTHONHASHSEED."""
-    results: dict[str, dict[str, str]] = {}
-    for seed in ("0", "1"):
-        env = {**os.environ, "PYTHONHASHSEED": seed}
-        # Drop PYTHONPATH pollution from the parent pytest process if present;
-        # run with cwd=repo so the package resolves via the worktree.
-        proc = subprocess.run(
-            [sys.executable, "-c", _HASH_SEED_PROBE],
-            cwd=_REPO_ROOT,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        results[seed] = json.loads(proc.stdout)
-    assert results["0"] == results["1"]
-    assert results["0"]["canonical"].startswith("sha256:")
-    assert results["1"]["detail"].startswith("sha256:")
+def test_subprocess_parity_hashseed_and_optimize() -> None:
+    """Pure semantic probe agrees across hash seeds and ``python -O``."""
+    report = assert_subprocess_parity_packet(
+        _REPO_ROOT,
+        observe_audit=True,
+        include_optimize=True,
+    )
+    assert report.payloads_agree
+    assert report.forbidden_hits_total == 0
+    assert len(report.probes) == 3
+    payloads = [probe.payload for probe in report.probes]
+    assert all(
+        str(payload.get("canonical", "")).startswith("sha256:") for payload in payloads
+    )
+    assert all(
+        str(payload.get("detail", "")).startswith("sha256:") for payload in payloads
+    )
+    assert all(payload.get("norm") == payloads[0].get("norm") for payload in payloads)
+    # -O flips __debug__; hash-seed lanes keep it True under ordinary pytest.
+    optimize_probe = next(probe for probe in report.probes if probe.optimize)
+    assert optimize_probe.payload.get("debug") is False
+    hash_probe = next(probe for probe in report.probes if probe.hash_seed == "0")
+    assert hash_probe.payload.get("debug") is True
+    assert "full_forbid_list_blocked_followup" in report.nonclaims
+
+
+def test_subprocess_audit_observer_detect_only_records_invocation_phase() -> None:
+    """Audit hook is detect-only: records observed kinds; minimal forbid stays empty."""
+    probe = run_probe_subprocess(
+        _REPO_ROOT,
+        label="audit-observe",
+        hash_seed="0",
+        optimize=False,
+        observe_audit=True,
+    )
+    assert probe.returncode == 0, probe.stderr
+    assert probe.forbidden_hits == ()
+    # Invocation may legitimately emit zero observed events for a pure call;
+    # the ledger must still be a tuple (never None) and must not claim sandboxing.
+    assert isinstance(probe.audit_events, tuple)
+    for event in probe.audit_events:
+        assert event.event not in MINIMAL_FORBIDDEN_DURING_INVOCATION
 
 
 class TestPerturbationShardOwnership:
@@ -88,3 +95,9 @@ class TestPerturbationShardOwnership:
         assert (
             "tests/test_semantic_effect_audit_perturbations.py" in TOOLING_SHARD_PATHS
         )
+        assert (
+            "scripts/semantic_effect_subprocess_runner.py" in TOOLING_SHARD_PATHS
+        )
+        assert "core_discipline_gates" in TOOLING_SHARD_PATHS[
+            "scripts/semantic_effect_subprocess_runner.py"
+        ]
