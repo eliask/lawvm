@@ -24,6 +24,8 @@ from dataclasses import replace as dc_replace
 from pathlib import Path
 from typing import Any, cast
 
+from types import MappingProxyType
+
 import pytest
 
 from lawvm.core.ir import (
@@ -58,6 +60,7 @@ from lawvm.core.timeline_results import (
     materialization_result_to_stage_account,
 )
 from lawvm.core.timeline_materialization import (
+    MaterializationSelectionProjection,
     MaterializationSelectionState,
     collect_tombstones,
     project_materialization_selection_states,
@@ -1443,6 +1446,32 @@ def test_lineage_branch_is_withheld_as_typed_materialization_residual() -> None:
     assert len(issues) == 1
     assert issues[0].kind == "ambiguous_migration_branch"
     assert "LINEAGE.BRANCH_AMBIGUITY" in issues[0].message
+
+
+def test_materialization_selection_projection_freezes_selection_maps() -> None:
+    """MaterializationSelectionProjection owns active/active_versions via MappingProxyType."""
+    address = LegalAddress(path=(("section", "1"),))
+    version = ProvisionVersion(
+        effective="2020-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="owned"),
+    )
+    active_in: dict[LegalAddress, IRNode | None] = {address: version.content}
+    versions_in: dict[LegalAddress, ProvisionVersion] = {address: version}
+    projection = MaterializationSelectionProjection(
+        active=active_in,
+        active_versions=versions_in,
+        ambiguous_addresses=(),
+    )
+    active_in[LegalAddress(path=(("section", "2"),))] = None
+    versions_in[LegalAddress(path=(("section", "2"),))] = version
+    assert set(projection.active) == {address}
+    assert set(projection.active_versions) == {address}
+    assert type(projection.active) is MappingProxyType
+    assert type(projection.active_versions) is MappingProxyType
+    with pytest.raises(TypeError):
+        projection.active[address] = None  # type: ignore[index]
+    with pytest.raises(TypeError):
+        projection.active_versions[address] = version  # type: ignore[index]
 
 
 def test_materialize_pit_ex_surfaces_lineage_branch_without_abort() -> None:

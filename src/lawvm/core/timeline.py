@@ -4958,8 +4958,9 @@ def materialize_pit_ex(
         source_suppression_events=selection_migration_events,
         timeline_issue_sink=selection_issues,
     )
-    active = materialization_projection.active
-    active_versions = materialization_projection.active_versions
+    # Projection owns frozen maps; enrichment owns mutable working copies.
+    active = dict(materialization_projection.active)
+    active_versions = dict(materialization_projection.active_versions)
     _admit_replay_bound_absences(
         active,
         active_versions,

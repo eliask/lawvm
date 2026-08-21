@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace as dc_replace
+from types import MappingProxyType
 from typing import Literal, NamedTuple
 from collections.abc import Callable, Sequence
 
@@ -133,13 +134,24 @@ class MaterializationSelectionProjection:
 
     The three values travel together across the materialization seam.  Keeping
     them in a named carrier prevents callers from accidentally swapping the
-    active-version map and the ambiguity ledger while preserving the mutable
-    maps that the subsequent materialization pass intentionally enriches.
+    active-version map and the ambiguity ledger.  ``active`` and
+    ``active_versions`` are frozen at construction; a later enrichment pass
+    must ``dict(...)``-copy before mutating.
     """
 
-    active: dict[LegalAddress, IRNode | None]
-    active_versions: dict[LegalAddress, ProvisionVersion]
+    active: Mapping[LegalAddress, IRNode | None]
+    active_versions: Mapping[LegalAddress, ProvisionVersion]
     ambiguous_addresses: tuple[LegalAddress, ...]
+
+    def __post_init__(self) -> None:
+        # Named freeze owner for the two selection maps: copy then seal via
+        # MappingProxyType so callers cannot alias-mutate the projection.
+        object.__setattr__(self, "active", MappingProxyType(dict(self.active)))
+        object.__setattr__(
+            self,
+            "active_versions",
+            MappingProxyType(dict(self.active_versions)),
+        )
 
 
 def is_strip_node(node: IRNode) -> bool:
