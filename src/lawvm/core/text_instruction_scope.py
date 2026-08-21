@@ -186,6 +186,22 @@ class DeclaredTextInstructionPopulation:
         object.__setattr__(self, "occurrences", fresh)
         object.__setattr__(self, "population_root", self.recompute_root())
 
+    def with_fields(self, **changes: object) -> "DeclaredTextInstructionPopulation":
+        """Named successor: patch init fields; recomputes population_root."""
+        allowed = {
+            "declaration_rule_id",
+            "declaration_rule_version",
+            "expected_occurrence_count",
+            "occurrences",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "DeclaredTextInstructionPopulation.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def recompute_root(self) -> str:
         return content_address(
             _DOMAIN_DECLARED_POPULATION,
@@ -217,6 +233,21 @@ class ObservedTextInstructionPopulation:
         fresh = _fresh_population(self.occurrences, "observed occurrences")
         object.__setattr__(self, "occurrences", fresh)
         object.__setattr__(self, "population_root", self.recompute_root())
+
+    def with_fields(self, **changes: object) -> "ObservedTextInstructionPopulation":
+        """Named successor: patch init fields; recomputes population_root."""
+        allowed = {
+            "enumeration_rule_id",
+            "enumeration_rule_version",
+            "occurrences",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "ObservedTextInstructionPopulation.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def recompute_root(self) -> str:
         return content_address(
@@ -426,6 +457,27 @@ class TextInstructionScopeValidation:
         )
         object.__setattr__(self, "issues", fresh_issues)
         object.__setattr__(self, "validation_id", self.recompute_id())
+
+    def with_fields(self, **changes: object) -> "TextInstructionScopeValidation":
+        """Named successor: patch init fields; recomputes validation_id."""
+        allowed = {
+            "declared_population_root",
+            "observed_population_root",
+            "source_bundle_version_id",
+            "source_witness_record_leaf_hash",
+            "occurrence_binding_ids",
+            "accounted_occurrence_ids",
+            "shortfall_occurrence_ids",
+            "surplus_occurrence_ids",
+            "issues",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "TextInstructionScopeValidation.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def supplied_populations_reconciled(self) -> bool:

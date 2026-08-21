@@ -319,6 +319,20 @@ class ClaimContext:
         object.__setattr__(self, "bindings", bindings)
         object.__setattr__(self, "context_id", leaf_hash(_DOMAIN_CONTEXT, self._body()))
 
+    def with_fields(self, **changes: object) -> "ClaimContext":
+        """Named successor: patch init fields; recomputes context_id."""
+        allowed = {
+            "kind",
+            "bindings",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "ClaimContext.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_CONTEXT,
@@ -425,6 +439,22 @@ class PublicClaimPolicy:
         object.__setattr__(self, "trusted_evaluators", bindings)
         object.__setattr__(self, "claim_surface_manifest_root", manifest_root)
         object.__setattr__(self, "policy_root", leaf_hash(_DOMAIN_POLICY, self._body()))
+
+    def with_fields(self, **changes: object) -> "PublicClaimPolicy":
+        """Named successor: patch init fields; recomputes policy_root."""
+        allowed = {
+            "policy_id",
+            "trusted_evaluators",
+            "rule_set_root",
+            "claim_surface_manifest_root",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimPolicy.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

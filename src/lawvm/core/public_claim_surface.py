@@ -338,6 +338,24 @@ class PublicSchemaConsumerCrosswalk:
             ),
         )
 
+    def with_fields(self, **changes: object) -> "PublicSchemaConsumerCrosswalk":
+        """Named successor: patch init fields; recomputes crosswalk_root."""
+        allowed = {
+            "consumer_id",
+            "descriptor_schema_id",
+            "descriptor_version",
+            "descriptor_root",
+            "registry_root",
+            "rule_id",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicSchemaConsumerCrosswalk.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.public_schema_consumer_crosswalk.internal.v0",
@@ -938,6 +956,21 @@ class PublicClaimContextProjection:
         object.__setattr__(self, "rule_id", rule_id)
         object.__setattr__(self, "projection_root", self.recompute_projection_root())
 
+    def with_fields(self, **changes: object) -> "PublicClaimContextProjection":
+        """Named successor: patch init fields; recomputes projection_root."""
+        allowed = {
+            "antecedent_context_id",
+            "consequent_context_id",
+            "rule_id",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimContextProjection.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.public_claim_context_projection.v1",
@@ -1496,6 +1529,26 @@ class PublicClaimProjection:
         object.__setattr__(self, "disclosed_atoms", disclosed)
         object.__setattr__(self, "non_guarantees", non_guarantees)
         object.__setattr__(self, "projection_root", leaf_hash(_PROJECTION_DOMAIN, self._body()))
+
+    def with_fields(self, **changes: object) -> "PublicClaimProjection":
+        """Named successor: patch init fields; recomputes projection_root."""
+        allowed = {
+            "binding",
+            "public_sentence",
+            "result_state",
+            "lifecycle_status",
+            "context_bindings",
+            "disclosed_atoms",
+            "non_guarantees",
+            "schema_binding",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimProjection.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def _body(self) -> dict[str, JsonValue]:
         return {

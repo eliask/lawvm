@@ -36,7 +36,14 @@ from lawvm.core.candidate_set_coverage import (
 from lawvm.core.canonical_intent import NodeTarget
 from lawvm.core.chain_completeness import ChainCompletenessStatus
 from lawvm.core.filter_result import FilterResult
-from lawvm.core.frontend_contract import DerivedCompatibilityArtifact
+from lawvm.core.frontend_contract import (
+    CapabilityAuthorityStatus,
+    CapabilityCurrentnessStatus,
+    CapabilityProfile,
+    CapabilityStateOrigin,
+    CapabilitySurfaceAvailability,
+    DerivedCompatibilityArtifact,
+)
 from lawvm.core.frontend_phase_surface import FrontendDiagnostic, FrontendPhaseRow, FrontendPhaseSurface
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.indexed_tree_snapshot import SiblingFacts, SnapshotEntry, SnapshotLookup
@@ -58,10 +65,14 @@ from lawvm.core.public_claim_evaluation import (
     AtomicAssessment,
     AtomicClaimKind,
     AtomicClaimResult,
+    ClaimContext,
     ClaimIssueCode,
     ContextBinding,
+    ContextKind,
     EvaluationVerdict,
+    EvaluatorPolicyBinding,
     PublicClaimEvaluationRejection,
+    PublicClaimPolicy,
     PublicClaimRule,
 )
 from lawvm.core.operation_calculus import OccurrenceIdentityBody
@@ -93,9 +104,12 @@ from lawvm.core.public_claim_lifecycle import (
 from lawvm.core.public_claim_surface import (
     ClaimDependencyObservation,
     PublicClaimBinding,
+    PublicClaimContextProjection,
     PublicClaimImplication,
+    PublicClaimProjection,
     PublicClaimSurfaceResidual,
     PublicSchemaAuthority,
+    PublicSchemaConsumerCrosswalk,
     PublicSchemaContextBinding,
     PublicSchemaDescriptor,
     PublicSchemaPlane,
@@ -111,7 +125,12 @@ from lawvm.core.temporal_resolution import (
 )
 from lawvm.core.source_locator import SourceLocator
 from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
-from lawvm.core.result_containment import BlockerEntry, ResultContext, TransitionAccountReference
+from lawvm.core.result_containment import (
+    BlockerEntry,
+    CheckedReconstructionInput,
+    ResultContext,
+    TransitionAccountReference,
+)
 from lawvm.core.cnf_selected_state_qualification import (
     CNFIdentityJoinRequirement,
     CNFQualificationBlocker,
@@ -134,10 +153,13 @@ from lawvm.core.temporal import (
 from lawvm.core.timeline_selection import VersionSelectionCoverage
 from lawvm.core.unit_registry import UnitRegistry, UnitSpec
 from lawvm.core.text_instruction_scope import (
+    DeclaredTextInstructionPopulation,
+    ObservedTextInstructionPopulation,
     SourceUnitCharSpan,
     TextInstructionOccurrenceSourceBinding,
     TextInstructionScopeError,
     TextInstructionScopeIssue,
+    TextInstructionScopeValidation,
     TextSourceInstructionOccurrence,
     _fresh_occurrence,
     canonical_text_hash,
@@ -1349,6 +1371,193 @@ def test_factory_cheap_evidence_surface_report_replace() -> None:
     assert patched.rows_truncated is True
     assert patched.written_paths == ("a.json",)
 
+
+class TestNamedSuccessorBatch3WithFields:
+    """Batch-3 cheap NAMED_SUCCESSOR_ONLY pays: with_fields recomputes identity."""
+
+    def test_public_claim_context_projection_with_fields(self) -> None:
+        root = leaf_hash("ctx-proj", {"n": 1})
+        other = leaf_hash("ctx-proj", {"n": 2})
+        base = PublicClaimContextProjection(
+            antecedent_context_id=root,
+            consequent_context_id=root,
+            rule_id="rule.1",
+        )
+        patched = base.with_fields(consequent_context_id=other, rule_id="rule.2")
+        assert patched.rule_id == "rule.2"
+        assert patched.projection_root != base.projection_root
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(projection_root="forged")
+
+    def test_public_schema_consumer_crosswalk_with_fields(self) -> None:
+        root = leaf_hash("schema-cw", {"n": 1})
+        base = PublicSchemaConsumerCrosswalk(
+            consumer_id="consumer-a",
+            descriptor_schema_id="schema.a",
+            descriptor_version="1",
+            descriptor_root=root,
+            registry_root=root,
+            rule_id="crosswalk.v1",
+        )
+        patched = base.with_fields(descriptor_version="2")
+        assert patched.descriptor_version == "2"
+        assert patched.crosswalk_root != base.crosswalk_root
+
+    def test_public_claim_projection_with_fields(self) -> None:
+        root = leaf_hash("claim-proj", {"n": 1})
+        binding = PublicClaimBinding(
+            manifest_root=root,
+            claim_id="claim-a",
+            claim_body_hash=root,
+            evaluation_id=root,
+            report_root=root,
+            context_id=root,
+            policy_root=root,
+        )
+        base = PublicClaimProjection(
+            binding=binding,
+            public_sentence="sentence",
+            result_state=EvaluationVerdict.ESTABLISHED,
+            lifecycle_status=PublicClaimLifecycleStatus.ACTIVE,
+            context_bindings=(("jurisdiction", "FI"),),
+            disclosed_atoms=(),
+            non_guarantees=(),
+        )
+        patched = base.with_fields(public_sentence="other sentence")
+        assert patched.public_sentence == "other sentence"
+        assert patched.projection_root != base.projection_root
+
+    def test_claim_context_with_fields(self) -> None:
+        base = ClaimContext(
+            kind=ContextKind.ARTIFACT,
+            bindings=(ContextBinding(key="jurisdiction", value="FI"),),
+        )
+        patched = base.with_fields(
+            bindings=(
+                ContextBinding(key="jurisdiction", value="FI"),
+                ContextBinding(key="work_id", value="work-1"),
+            )
+        )
+        assert len(patched.bindings) == 2
+        assert patched.context_id != base.context_id
+
+    def test_public_claim_policy_with_fields(self) -> None:
+        root = leaf_hash("policy", {"n": 1})
+        base = PublicClaimPolicy(
+            policy_id="policy-a",
+            trusted_evaluators=(
+                EvaluatorPolicyBinding(
+                    atom=AtomicClaimKind.ARTIFACT_INTEGRITY,
+                    evaluator_id="eval-a",
+                    evaluator_contract_root=root,
+                ),
+            ),
+            rule_set_root=root,
+            claim_surface_manifest_root=root,
+        )
+        patched = base.with_fields(policy_id="policy-b")
+        assert patched.policy_id == "policy-b"
+        assert patched.policy_root != base.policy_root
+
+    def test_declared_population_with_fields(self) -> None:
+        occ = TextSourceInstructionOccurrence(
+            source_unit_id=_UNIT_ID,
+            span=SourceUnitCharSpan(0, 4),
+        )
+        base = DeclaredTextInstructionPopulation(
+            declaration_rule_id="decl.v1",
+            declaration_rule_version="1",
+            expected_occurrence_count=1,
+            occurrences=(occ,),
+        )
+        patched = base.with_fields(declaration_rule_version="2")
+        assert patched.declaration_rule_version == "2"
+        assert patched.population_root != base.population_root
+        assert patched.population_root == patched.recompute_root()
+
+    def test_observed_population_with_fields(self) -> None:
+        occ = TextSourceInstructionOccurrence(
+            source_unit_id=_UNIT_ID,
+            span=SourceUnitCharSpan(0, 4),
+        )
+        base = ObservedTextInstructionPopulation(
+            enumeration_rule_id="enum.v1",
+            enumeration_rule_version="1",
+            occurrences=(occ,),
+        )
+        patched = base.with_fields(enumeration_rule_version="2")
+        assert patched.enumeration_rule_version == "2"
+        assert patched.population_root != base.population_root
+
+    def test_text_instruction_scope_validation_with_fields(self) -> None:
+        root = leaf_hash("scope-val", {"n": 1})
+        base = TextInstructionScopeValidation(
+            declared_population_root=root,
+            observed_population_root=root,
+            source_bundle_version_id=root,
+            source_witness_record_leaf_hash=root,
+            occurrence_binding_ids=(),
+            accounted_occurrence_ids=(),
+            shortfall_occurrence_ids=(),
+            surplus_occurrence_ids=(),
+            issues=(),
+        )
+        patched = base.with_fields(
+            issues=(
+                TextInstructionScopeIssue(
+                    code="shortfall",
+                    subject_id="occ-1",
+                    detail="missing occurrence",
+                ),
+            )
+        )
+        assert len(patched.issues) == 1
+        assert patched.validation_id != base.validation_id
+
+    def test_checked_reconstruction_input_with_fields(self) -> None:
+        root = leaf_hash("checked-in", {"n": 1})
+        other = leaf_hash("checked-in", {"n": 2})
+        base = CheckedReconstructionInput(
+            state_root=root,
+            source_bundle_root=root,
+            transition_account_root=root,
+            checker_result_root=root,
+            checker_level="L0",
+            capability_profile_root=root,
+            residual_root=root,
+            coverage_root=root,
+        )
+        patched = base.with_fields(state_root=other, checker_level="L1")
+        assert patched.checker_level == "L1"
+        assert patched.input_root != base.input_root
+        assert patched.input_root == patched.recompute_input_root()
+
+    def test_capability_profile_with_fields(self) -> None:
+        base = CapabilityProfile(
+            jurisdiction="fi",
+            capability_profile_id="profile.a",
+            source_requirements=("archive",),
+            source_languages=("fi",),
+            expression_kinds=("act",),
+            deepest_qualified_waist="parse",
+            supported_operation_families=(),
+            support_manifest_root=None,
+            state_origin=CapabilityStateOrigin.OBSERVED,
+            availability=CapabilitySurfaceAvailability(analysis=True),
+            coverage_denominator="declared_subset",
+            residual_policy="typed_residuals",
+            qualification_artifact_id=None,
+            qualification_date=None,
+            checker_level="not_computed",
+            currentness_status=CapabilityCurrentnessStatus.NOT_COMPUTED,
+            authority_status=CapabilityAuthorityStatus.ANALYSIS_ONLY,
+            nonclaims=("no_authority",),
+        )
+        patched = base.with_fields(capability_profile_id="profile.b")
+        assert patched.capability_profile_id == "profile.b"
+        assert patched.profile_root != base.profile_root
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(profile_root="forged")
 
 class TestFactoryCheapNamedWithFields:
     def test_token_tape_with_fields_recomputes_source_hash(self) -> None:

@@ -393,6 +393,26 @@ class CheckedReconstructionInput:
         object.__setattr__(self, "checker_level", _token(self.checker_level, "checked_input.checker_level"))
         object.__setattr__(self, "input_root", self.recompute_input_root())
 
+    def with_fields(self, **changes: object) -> "CheckedReconstructionInput":
+        """Named successor: patch init fields; recomputes input_root."""
+        allowed = {
+            "state_root",
+            "source_bundle_root",
+            "transition_account_root",
+            "checker_result_root",
+            "checker_level",
+            "capability_profile_root",
+            "residual_root",
+            "coverage_root",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CheckedReconstructionInput.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def recompute_input_root(self) -> str:
         return leaf_hash(
             _DOMAIN_CHECKED_INPUT,
