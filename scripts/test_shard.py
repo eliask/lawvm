@@ -1598,6 +1598,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_inventory_deep_ownership.py",
         "test_deep_ownership_ratchet.py",
         "test_replace_call_site_curtain.py",
+        "test_replace_register_axes.py",
+        "test_generic_semantic_patch_ratchet.py",
         "test_py121_buffer_alias_admission.py",
         # population-multiplicity census + LP-3 hard-zero teeth.
         "test_population_multiplicity_census.py",
@@ -3089,6 +3091,14 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_deep_ownership_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_replace_call_sites.py": ("core_discipline_gates",),
     "tests/test_replace_call_site_curtain.py": ("core_discipline_gates",),
+    "scripts/inventory_replace_register_axes.py": ("core_discipline_gates",),
+    "tests/test_replace_register_axes.py": ("core_discipline_gates",),
+    "tests/data/frozen_carrier_successor_policy_register.json": (
+        "core_discipline_gates",
+    ),
+    "scripts/inventory_generic_semantic_patch.py": ("core_discipline_gates",),
+    "tests/test_generic_semantic_patch_ratchet.py": ("core_discipline_gates",),
+    "tests/data/generic_semantic_patch_baseline.json": ("core_discipline_gates",),
     "tests/test_py121_buffer_alias_admission.py": ("core_discipline_gates",),
     "tests/data/deep_ownership_baseline.json": ("core_discipline_gates",),
     "tests/test_population_multiplicity_census.py": ("core_discipline_gates",),
