@@ -1292,6 +1292,26 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "contract-report consumer after obligation parity is proven."
         ),
     ),
+    FrontierOwnership(
+        module="lawvm.core.public_schema_ratification",
+        classification="test_only_live",
+        owner="public-reliance/schema-boundary-ratification",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop adding universal schema-owner fields; land only per-boundary "
+            "ratification records with census, version policy, migration "
+            "evidence, and rebuild proof."
+        ),
+        banked_artifact="tests/test_public_schema_ratification.py",
+        parity_or_replacement=(
+            "Shared ratification machinery binds one named boundary owner; it "
+            "does not mint mutation, replay, or universal schema authority."
+        ),
+        deletion_trigger=(
+            "Wire through a maintained production schema-governance consumer "
+            "or delete when a successor owner replaces this seam with parity."
+        ),
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

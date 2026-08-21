@@ -145,6 +145,8 @@
     "lawvm.core.public_claim_evaluation.__init__:ContextBinding",
     "lawvm.core.public_claim_lifecycle:LifecycleStatusEntry",
     "lawvm.core.public_claim_surface:PublicClaimImplication",
+    "lawvm.core.public_schema_ratification:PublicSchemaBoundaryRatification",
+    "lawvm.core.public_schema_ratification:PublicSchemaMigrationEvidence",
     "lawvm.core.range_migration:RangeMigrationSpec",
     "lawvm.core.reference_mention:AmbiguousReferenceFinding",
     "lawvm.core.reference_mention:ReferenceResolution",
@@ -165,10 +167,10 @@
     "lawvm.core.source_completeness:SourceCompletenessStatus",
     "lawvm.core.source_document.ir:SourceDocumentNode",
     "lawvm.core.source_instruction_scope:DeclaredOccurrence",
+    "lawvm.core.source_instruction_scope:PilotScopeManifest",
     "lawvm.core.source_instruction_scope:ScopeReconciliation",
     "lawvm.core.source_instruction_scope:ScopeUniverse",
     "lawvm.core.source_instruction_scope:SourceInstructionOccurrence",
-    "lawvm.core.source_instruction_scope:PilotScopeManifest",
     "lawvm.core.source_instruction_scope:SourceInstructionUnit",
     "lawvm.core.source_lane:SourceLaneAttempt",
     "lawvm.core.source_lane:SourceLaneSelectionEvidence",
@@ -183,15 +185,15 @@
     "lawvm.core.stage_dependency_schema:StageDependencyDeclaration",
     "lawvm.core.stage_dependency_schema:StageDependencyDimension",
     "lawvm.core.stage_dependency_schema:StageDependencySchema",
-    "lawvm.core.stage_reuse_admission:StageReuseAccount",
-    "lawvm.core.stage_reuse_admission:StageReuseDecision",
-    "lawvm.core.stage_reuse_admission:StageReuseDependencyComparison",
-    "lawvm.core.stage_reuse_admission:StageReuseRequest",
     "lawvm.core.stage_result:CoverageCertificate",
     "lawvm.core.stage_result:EvidenceBundle",
     "lawvm.core.stage_result:PartitionResult",
     "lawvm.core.stage_result:Residual",
     "lawvm.core.stage_result:StageResult",
+    "lawvm.core.stage_reuse_admission:StageReuseAccount",
+    "lawvm.core.stage_reuse_admission:StageReuseDecision",
+    "lawvm.core.stage_reuse_admission:StageReuseDependencyComparison",
+    "lawvm.core.stage_reuse_admission:StageReuseRequest",
     "lawvm.core.table_model:TableBody",
     "lawvm.core.table_model:TableRow",
     "lawvm.core.target_resolution:TargetResolutionCandidate",
@@ -602,7 +604,9 @@
     "lawvm.substrate.verification_identity:CorpusSnapshotIdentity": "REPLACE_SAFE",
     "lawvm.substrate.verification_identity:CorpusSourceEntry": "REPLACE_SAFE",
     "lawvm.substrate.verification_identity:ExecutionEnvironmentIdentity": "REPLACE_SAFE",
-    "lawvm.substrate.verification_identity:VerificationRunIdentity": "REPLACE_SAFE"
+    "lawvm.substrate.verification_identity:VerificationRunIdentity": "REPLACE_SAFE",
+    "lawvm.core.public_schema_ratification:PublicSchemaBoundaryRatification": "REPLACE_SAFE",
+    "lawvm.core.public_schema_ratification:PublicSchemaMigrationEvidence": "REPLACE_SAFE"
   },
   "override_reasons": {
     "lawvm.core.actor_mention:AmbiguousActorMention": "post_init candidate_canonical_ids tuple coerce + type checks; replace re-runs coerce",
@@ -903,6 +907,8 @@
     "lawvm.substrate.verification_identity:CorpusSnapshotIdentity": "post_init schema/text/hash normalize only; replace re-runs normalize",
     "lawvm.substrate.verification_identity:CorpusSourceEntry": "post_init source_key/role/path/hash normalize only; replace re-runs normalize",
     "lawvm.substrate.verification_identity:ExecutionEnvironmentIdentity": "post_init schema/text/hash normalize only; replace re-runs normalize",
-    "lawvm.substrate.verification_identity:VerificationRunIdentity": "post_init schema/text/hash normalize only; replace re-runs normalize"
+    "lawvm.substrate.verification_identity:VerificationRunIdentity": "post_init schema/text/hash normalize only; replace re-runs normalize",
+    "lawvm.core.public_schema_ratification:PublicSchemaBoundaryRatification": "post_init token/hash normalize + sorted census + root recompute; replace re-runs validation",
+    "lawvm.core.public_schema_ratification:PublicSchemaMigrationEvidence": "post_init disposition/hash normalize + disposition invariants; replace re-runs validation"
   }
 }

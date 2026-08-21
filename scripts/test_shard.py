@@ -1436,6 +1436,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_public_claim_lifecycle.py",
         "test_public_claim_surface.py",
         "test_public_claim_typed_boundary.py",
+        "test_public_schema_ratification.py",
         # R7a decision guard: the transition-account atom remains outside the
         # supported public-claim universe until a named consumer exists.
         "test_r7a_public_claim_decision.py",
@@ -3122,6 +3123,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/manual_claims/composer.py": ("substrate",),
     "src/lawvm/core/semantic_stream_store.py": ("substrate",),
     "src/lawvm/core/authority_verifier.py": ("evidence_claims",),
+    "src/lawvm/core/public_claim_surface.py": ("evidence_claims",),
+    "src/lawvm/core/public_schema_ratification.py": ("evidence_claims",),
     "src/lawvm/core/legal_state_commit/__init__.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/carriers.py": ("substrate",),
