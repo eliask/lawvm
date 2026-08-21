@@ -11,8 +11,6 @@ family.  The host still exposes covered target paths so a post-fold leak guard
 can fail loud if a selected-family ``ResolvedOp`` is reconstructed.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar
 
@@ -45,7 +43,6 @@ _FOLDABLE_TERMINALS = frozenset(
         FinlandStructuralReplaceTransitionTerminal.NO_WRITE,
     }
 )
-
 
 def _require_hash(value: object, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:

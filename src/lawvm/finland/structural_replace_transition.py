@@ -12,8 +12,6 @@ admission decisions.  Direct source-order consumer folds sealed outcomes on
 the maintained selected-family path.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
@@ -59,7 +57,6 @@ _ZERO_HASH = "sha256:" + ("00" * 32)
 FINLAND_STRUCTURAL_REPLACE_TRANSITION_RULE_ID = (
     "fi.structural_replace_transition.exact_whole_section.v1"
 )
-
 
 class FinlandStructuralReplaceTransitionTerminal(StrEnum):
     """Exclusive total terminal for one structural Replace transition attempt."""

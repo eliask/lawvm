@@ -8,8 +8,6 @@ diagnostic owner instead.
 Evidence only. Does not authorize replay.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core.identity_ledger import IdentityNotComputedReport
@@ -43,7 +41,6 @@ from lawvm.substrate.verification_identity import (
 )
 
 _UNIT_ID = canonical_text_hash("successor-s3-synthetic-unit")
-
 
 def _occurrence() -> TextSourceInstructionOccurrence:
     return TextSourceInstructionOccurrence(

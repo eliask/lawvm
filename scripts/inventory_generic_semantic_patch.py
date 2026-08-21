@@ -24,8 +24,6 @@ complete type-resolved call-site permission check (§6.3 residual).
 Evidence only — does not authorize replay.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import json
@@ -61,7 +59,6 @@ KINDS = frozenset(
 )
 _GENERIC_PATCH_METHOD_NAMES = frozenset({"copy_with", "evolve", "patch"})
 _REPLACE_CALLEE_NAMES = frozenset({"replace", "dc_replace"})
-
 
 @dataclass(frozen=True, slots=True)
 class GenericPatchHit:

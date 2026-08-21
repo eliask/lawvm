@@ -11,8 +11,6 @@ permit.  ``ReplayState`` / cache / session / object identity are operational
 route facts only and are never the prestate subject.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
@@ -40,7 +38,6 @@ _ZERO_HASH = "sha256:" + ("00" * 32)
 FINLAND_EXACT_PRESTATE_BINDING_RULE_ID = (
     "fi.exact_prestate_binding.plan_equivalent_select_reject.v1"
 )
-
 
 class FinlandExactPrestateBindingTerminal(StrEnum):
     """Exclusive binding-stage terminal for one Replace attempt."""

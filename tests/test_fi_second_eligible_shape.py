@@ -7,8 +7,6 @@ continuity pressure). IDs are regression coordinates only — eligibility and
 routing remain family-generic. Observation ≠ authority; no history/PIT claim.
 """
 
-from __future__ import annotations
-
 import ast
 import copy
 import os
@@ -51,7 +49,6 @@ from lawvm.finland.structural_replace_transition_consumer import (
 from lawvm.finland.structural_replace_transition_consumer_check import (
     check_finland_structural_replace_consumer_account,
 )
-
 
 # Regression coordinates only — never used as production dispatch keys.
 _SECOND_AFFECTING = "2026/100"

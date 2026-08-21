@@ -9,8 +9,6 @@ Shared positive-pay tests in ``test_frozen_carrier_replace_successor.py`` are
 owned by SUCCESSOR-1; this module inverts the producer-output contract here.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -206,7 +204,6 @@ _OWNED_INVENTORY_KEYS: tuple[str, ...] = (
     "lawvm.substrate.selection_certification_rc:SelectionUniverseVerificationResultRC0",
     "lawvm.substrate.source_acquisition_crosswalk:SourceAcquisitionCrosswalkCheckResult",
 )
-
 
 @pytest.mark.parametrize("cls", _OWNED_PRODUCER_CLASSES, ids=lambda c: c.__name__)
 def test_owned_producer_class_lacks_with_fields(cls: type) -> None:

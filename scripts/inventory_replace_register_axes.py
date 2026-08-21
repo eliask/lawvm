@@ -17,8 +17,6 @@ Evidence only — does not authorize replay, mass-promote successors, or claim
 the type-resolved call-site curtain is complete.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -65,7 +63,6 @@ _LEGACY_TO_RECONSTRUCTION: Mapping[str, str] = {
     "CONSTRUCTION_ONLY": "FACTORY_REQUIRED",
     "FORBIDDEN_SHAPE": "SEALED_SHAPE",
 }
-
 
 @dataclass(frozen=True, slots=True)
 class CarrierAxes:

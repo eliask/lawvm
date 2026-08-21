@@ -1,7 +1,5 @@
 """Tests for Finland structural Replace transition outcomes."""
 
-from __future__ import annotations
-
 import ast
 import copy
 import os
@@ -55,7 +53,6 @@ from lawvm.finland.structural_replace_transition_check import (
     check_finland_structural_replace_transition_population,
 )
 from lawvm.substrate.roots import leaf_hash
-
 
 def _farchive_available() -> bool:
     configured = os.environ.get("LAWVM_FARCHIVE_DB")

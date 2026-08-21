@@ -7,8 +7,6 @@ builder/executor, target resolver, timeline, PIT, oracle, or serving route.
 Checker ACCEPT is never admission, portable authority, or history mint.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.structural_replace_transition import (
     FINLAND_STRUCTURAL_REPLACE_TRANSITION_RULE_ID,
     FinlandStructuralReplaceTransitionOutcome,
@@ -19,7 +17,6 @@ from lawvm.substrate.roots import leaf_hash
 
 _OUTCOME_DOMAIN = "fi.structural_replace_transition_outcome.v1"
 _POPULATION_DOMAIN = "fi.structural_replace_transition_population.v1"
-
 
 def _require_hash(value: object, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:

@@ -11,8 +11,6 @@ Reuses Core ``apply_seam`` phase-local admission vocabulary
 ``ExecutionAuthorization`` may appear only as non-granting observation input.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
@@ -46,7 +44,6 @@ _ZERO_HASH = "sha256:" + ("00" * 32)
 FINLAND_REPLACE_ATTEMPT_ADMISSION_RULE_ID = (
     "fi.replace_attempt.phase_local_admission.exact_prestate.v1"
 )
-
 
 class FinlandReplaceAttemptTerminal(StrEnum):
     """Exclusive total terminal for one Replace prestate/admission attempt."""

@@ -7,8 +7,6 @@ timeline, PIT, oracle, or serving route.  Checker ACCEPT is never admission
 or portable authority.
 """
 
-from __future__ import annotations
-
 from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBindingTerminal,
 )
@@ -27,7 +25,6 @@ from lawvm.substrate.roots import leaf_hash
 _ATTEMPT_DOMAIN = "fi.replace_attempt_account.v1"
 _POPULATION_DOMAIN = "fi.replace_attempt_population.v1"
 _ADMISSION_DOMAIN = "fi.replace_attempt_phase_local_admission.v1"
-
 
 def _require_hash(value: object, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
