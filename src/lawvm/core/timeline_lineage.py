@@ -1351,8 +1351,8 @@ def same_wave_renumber_transit_selections(
         outgoing_candidates = outgoing_by_key[key]
         if len(incoming_candidates) != 1 or len(outgoing_candidates) != 1:
             continue
-        incoming = incoming_candidates[0]
-        outgoing = outgoing_candidates[0]
+        (incoming,) = incoming_candidates
+        (outgoing,) = outgoing_candidates
         if incoming.event.event_id == outgoing.event.event_id:
             continue
         address, source_statute, effective = key
@@ -1389,9 +1389,10 @@ def same_wave_renumber_transit_selections(
             )
         )
     return {
-        address: candidates[0]
-        for address, candidates in candidates_by_address.items()
-        if len(candidates) == 1
+        address: only_selection
+        for address, selections in candidates_by_address.items()
+        if len(selections) == 1
+        for only_selection in selections
     }
 
 
@@ -1471,9 +1472,10 @@ def same_wave_renumber_vacated_destination_selections(
             )
         )
     return {
-        address: candidates[0]
-        for address, candidates in candidates_by_address.items()
-        if len(candidates) == 1
+        address: only_selection
+        for address, selections in candidates_by_address.items()
+        if len(selections) == 1
+        for only_selection in selections
     }
 
 

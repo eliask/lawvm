@@ -650,7 +650,8 @@ def find_unique(
             + (f" within ({scope_kind!r}, {scope_label!r})" if scope_kind and scope_label else "")
             + f": {matches!r}"
         )
-    return matches[0]
+    (only_match,) = matches
+    return only_match
 
 
 def _resolve_from_path(
@@ -910,7 +911,7 @@ def insert_after_address_once(
     matches = [index for index, child in enumerate(parent.children) if child is anchor_node]
     if len(matches) != 1:
         return None
-    index = matches[0]
+    (index,) = matches
     updated_parent = with_children(
         parent,
         parent.children[: index + 1] + (content,) + parent.children[index + 1 :],
@@ -933,7 +934,7 @@ def insert_before_address_once(
     matches = [index for index, child in enumerate(parent.children) if child is anchor_node]
     if len(matches) != 1:
         return None
-    index = matches[0]
+    (index,) = matches
     updated_parent = with_children(
         parent,
         parent.children[:index] + (content,) + parent.children[index:],
@@ -1177,7 +1178,10 @@ def relabel_range_atomic(
         ]
         ordinal = address.ordinal_at(len(address.path) - 1)
         if ordinal is None:
-            return matches[0] if len(matches) == 1 else None
+            if len(matches) != 1:
+                return None
+            (only_index,) = matches
+            return only_index
         if ordinal > len(matches):
             return None
         return matches[ordinal - 1]
@@ -1605,7 +1609,7 @@ def insert_relative_witnessed(
                 raise ValueError(
                     "relative insert anchor must resolve to exactly one sibling"
                 )
-            index = matches[0]
+            (index,) = matches
             children.insert(index if before else index + 1, content)
             return _with_children(node, children)
         kind, label = remaining[0]
@@ -1616,7 +1620,7 @@ def insert_relative_witnessed(
         ]
         if len(candidates) != 1:
             raise ValueError("relative insert parent must resolve to exactly one node")
-        child = candidates[0]
+        (child,) = candidates
         replaced = insert_into(child, remaining[1:])
         return _with_children(
             node,

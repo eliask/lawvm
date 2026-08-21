@@ -733,27 +733,29 @@ def _selection_conflicts(
         )
         if len(set(candidate_states)) < 2:
             continue
-        first = source_candidates[0]
+        # Conflict envelope only — shared effective/enacted/variant across the
+        # equal-rank group; not a winner admission.
+        representative, *_ = source_candidates
         conflicts.append(
             VersionSelectionConflict(
                 address=address,
                 conflict_kind="same_source_equal_rank",
-                effective=first.effective,
-                enacted=first.enacted,
-                variant_kind=first.variant_kind,
+                effective=representative.effective,
+                enacted=representative.enacted,
+                variant_kind=representative.variant_kind,
                 candidate_states=candidate_states,
             )
         )
 
     if len(groups_by_source) > 1:
-        first = candidates[0]
+        representative, *_ = candidates
         conflicts.append(
             VersionSelectionConflict(
                 address=address,
                 conflict_kind="cross_source_same_moment",
-                effective=first.effective,
-                enacted=first.enacted,
-                variant_kind=first.variant_kind,
+                effective=representative.effective,
+                enacted=representative.enacted,
+                variant_kind=representative.variant_kind,
                 candidate_states=tuple(
                     sorted(
                         (_candidate_state(version) for version in candidates),
@@ -765,11 +767,16 @@ def _selection_conflicts(
     return tuple(conflicts)
 
 
-def _pick_proven_candidate(candidates: list[ProvisionVersion]) -> ProvisionVersion | None:
-    """Return a candidate only after the caller proved the frontier unambiguous."""
-    if not candidates:
+def _pick_proven_candidate(versions: list[ProvisionVersion]) -> ProvisionVersion | None:
+    """Return the frontier owner after ``_selection_conflicts`` proved empty.
+
+    Multiple rows are allowed only when they share one identical candidate
+    state (proved equivalent); otherwise the conflict gate must have fired.
+    """
+    if not versions:
         return None
-    return candidates[0]
+    owner, *_equivalent = versions
+    return owner
 
 
 def resolve_latest_candidates_ex(

@@ -559,8 +559,8 @@ def _active_version_for_address(
     ]
     if not candidates:
         return None
-    first = candidates[0]
-    if all(candidate == first for candidate in candidates[1:]):
+    first, *rest = candidates
+    if all(candidate == first for candidate in rest):
         return first
     return None
 
@@ -576,8 +576,8 @@ def _selection_detail_for_address(
     ]
     if not candidates:
         return None
-    first = candidates[0]
-    if all(candidate == first for candidate in candidates[1:]):
+    first, *rest = candidates
+    if all(candidate == first for candidate in rest):
         return first
     return None
 
@@ -676,7 +676,8 @@ def _ancestor_owned_insert_descendant_witness(
                 matches.extend(matching_children(node, kind, label))
             if len(matches) != 1:
                 return None
-            frontier = (matches[0],)
+            (only_match,) = matches
+            frontier = (only_match,)
         return frontier[0] if frontier else None
 
     # Prefer the nearest owner.  A parent-created snapshot is the only

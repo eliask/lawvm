@@ -2559,7 +2559,9 @@ def compile_timelines(
                     else ""
                 ),
             )
-        ready = sorted(
+        # Topo worklist (not a candidate population): zero-indegree indexes,
+        # re-sorted by (operation.sequence, index) after each enqueue.
+        open_indexes = sorted(
             (
                 index
                 for index, count in enumerate(indegree)
@@ -2571,14 +2573,14 @@ def compile_timelines(
             ),
         )
         ordered_indexes: list[int] = []
-        while ready:
-            current = ready.pop(0)
+        while open_indexes:
+            current = open_indexes.pop(0)
             ordered_indexes.append(current)
             for dependent in sorted(outgoing[current]):
                 indegree[dependent] -= 1
                 if indegree[dependent] == 0:
-                    ready.append(dependent)
-                    ready.sort(
+                    open_indexes.append(dependent)
+                    open_indexes.sort(
                         key=lambda index: (
                             same_moment_rows[index].operation.sequence,
                             index,

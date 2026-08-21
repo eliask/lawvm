@@ -162,11 +162,12 @@ def unique_timeline_input_occurrence_ref(
     matches = [coordinate for coordinate, candidate in enumerate(population) if candidate is occurrence]
     if len(matches) != 1:
         raise ValueError("occurrence is not a unique exact member of the input population")
+    (occurrence_coordinate,) = matches
     return bind_timeline_input_occurrence(
         input_account_root=input_account_root,
         population_kind=population_kind,
         population=population,
-        occurrence_coordinate=matches[0],
+        occurrence_coordinate=occurrence_coordinate,
         occurrence=occurrence,
     )
 

@@ -2244,13 +2244,12 @@ def admit_replay_bound_absences(
                     )
                 )
             )
-            sealed_operation = (
-                origin._seal.operation
-                if origin._seal is not None
-                else candidate_operations[0]
-                if len(candidate_operations) == 1
-                else None
-            )
+            if origin._seal is not None:
+                sealed_operation = origin._seal.operation
+            elif len(candidate_operations) == 1:
+                (sealed_operation,) = candidate_operations
+            else:
+                sealed_operation = None
             if sealed_operation is None:
                 _issue(
                     "selected_absence_unchecked_replay_origin",
