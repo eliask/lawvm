@@ -2,11 +2,13 @@
 
 Determinism, ensure_ascii escaping, NFC-at-construction, the
 ``{object_hash, object}`` wrapper round-trip + tamper detection, the
-forbidden-type guard (§1.4), and **byte-for-byte equality with the verified
-cert-bundle ``canonical_json_bytes``** — the trust-spine drift guard.
+forbidden-type guard (§1.4), **byte-for-byte equality with the verified
+cert-bundle ``canonical_json_bytes``** — the trust-spine drift guard — and the
+S-09 equality-domain pins (retained-byte identity vs diagnostic pretty-JSON).
 """
 
 import hashlib
+import json
 from typing import cast
 
 import pytest
@@ -147,3 +149,36 @@ def test_equality_with_cert_bundle_canonical_json_bytes() -> None:
     ]
     for case in cases:
         assert canonical_json_bytes(case) == cert_cjson(case), case
+
+
+def test_retained_bytes_round_trip_preserves_hash_domain() -> None:
+    """S-09: encode → hash → decode → re-encode keeps retained-byte identity."""
+    cases: list[JsonValue] = [
+        {"b": 1, "a": 2, "c": [True, None, "ä§"]},
+        ["x", {"k": "v"}],
+        "bare string with §",
+        42,
+        True,
+        None,
+    ]
+    for case in cases:
+        retained = canonical_json_bytes(case)
+        digest = semantic_hash(case)
+        decoded = json.loads(retained.decode("utf-8"))
+        assert canonical_json_bytes(decoded) == retained, case
+        assert semantic_hash(decoded) == digest, case
+        assert digest == "sha256:" + hashlib.sha256(retained).hexdigest(), case
+
+
+def test_diagnostic_pretty_json_is_not_commitment_domain() -> None:
+    """S-09: pretty/diagnostic JSON must not equal retained commitment bytes."""
+    obj: JsonValue = {"b": 1, "a": 2, "nested": {"z": [3, 2, 1]}}
+    retained = canonical_json_bytes(obj)
+    pretty = json.dumps(obj, ensure_ascii=True, sort_keys=True, indent=2).encode(
+        "utf-8"
+    )
+    spaced = json.dumps(obj, ensure_ascii=True, sort_keys=True).encode("utf-8")
+    assert pretty != retained
+    assert spaced != retained
+    assert semantic_hash(obj) == "sha256:" + hashlib.sha256(retained).hexdigest()
+    assert semantic_hash(obj) != "sha256:" + hashlib.sha256(pretty).hexdigest()
