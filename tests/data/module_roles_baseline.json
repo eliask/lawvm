@@ -1,9 +1,9 @@
 {
-  "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
+  "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json \u2014 see its provenance.refresh_command).",
   "counts": {
     "dead": 125,
-    "live": 1605,
-    "test_only_live": 87
+    "live": 1608,
+    "test_only_live": 89
   },
   "replay_counts": {
     "exercised": 238,
@@ -149,6 +149,8 @@
     "lawvm.core.ctsf_admission_gate",
     "lawvm.core.ctsf_rules",
     "lawvm.core.fire_drill_registry",
+    "lawvm.core.immutable_source_snapshot",
+    "lawvm.core.immutable_source_snapshot.snapshot",
     "lawvm.core.invariant_spec",
     "lawvm.core.legal_state_commit",
     "lawvm.core.legal_state_commit.account",

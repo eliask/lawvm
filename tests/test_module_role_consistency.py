@@ -1352,6 +1352,44 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "or delete when a successor owner replaces this seam with parity."
         ),
     ),
+    FrontierOwnership(
+        module="lawvm.core.immutable_source_snapshot",
+        classification="test_only_live",
+        owner="ops/immutable-source-snapshot",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop widening supported snapshot kinds until a production "
+            "acquisition/compile consumer admits SupportedImmutableSourceSnapshot."
+        ),
+        banked_artifact="tests/test_immutable_source_snapshot.py",
+        parity_or_replacement=(
+            "Supported immutable snapshots bind exact-byte or sealed "
+            "bundle-version identity only; live locators and designation "
+            "axes remain unsupported residuals."
+        ),
+        deletion_trigger=(
+            "Wire through a maintained source-admission consumer and shrink "
+            "this frontier, or delete if a successor owner replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.immutable_source_snapshot.snapshot",
+        classification="test_only_live",
+        owner="ops/immutable-source-snapshot",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop adding snapshot residual codes until production admission "
+            "consumes SnapshotSupportDecision."
+        ),
+        banked_artifact="tests/test_immutable_source_snapshot.py",
+        parity_or_replacement=(
+            "Admission decisions are evidence only and never authorize replay."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when production admission binds "
+            "these carriers."
+        ),
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new

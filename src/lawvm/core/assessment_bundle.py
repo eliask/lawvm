@@ -5,6 +5,13 @@ from dataclasses import dataclass
 from typing import Final, TypeGuard
 
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.projection_loss import (
+    ProjectionLossReceipt,
+    assert_lossy_projection_conserved,
+    reason_projection_loss,
+    iter_reason_projection_losses,
+    projection_loss_receipts_root,
+)
 from lawvm.core.source_document.disposition import (
     Disposition,
     ReferenceExact,
@@ -27,6 +34,7 @@ __all__ = [
     "UniverseAccount",
     "assess_universe",
     "reason_projection",
+    "assert_reason_projection_conserved",
     "build_assessment_bundle",
     "structural_check",
     "AssessmentBundleShapeError",
@@ -174,13 +182,35 @@ _ASSESSMENT_REASON: Final[Mapping[str, str]] = {
 
 
 def reason_projection(reason: UnresolvedReason) -> str:
-    ''
+    '\n    Lossy collapses are conserved by :func:`reason_projection_loss`:\n    the precise LawVM reason remains recoverable via the retained locator and\n    :attr:`UniverseAccount.lawvm_census`.  Projecting a lossy member without a\n    receipt is refused by :func:`assert_reason_projection_conserved`.\n    '
     try:
-        return _ASSESSMENT_REASON[reason.value]
+        target = _ASSESSMENT_REASON[reason.value]
     except KeyError as exc:  # pragma: no cover - closed enum, defensive
         raise AssessmentBundleShapeError(
             f"no assessment reason mapping for LawVM reason {reason.value!r}"
         ) from exc
+    receipt = reason_projection_loss(reason.value)
+    if receipt is not None:
+        assert_lossy_projection_conserved(
+            claimed_lossy=True,
+            receipts=(receipt,),
+            subject_locator=receipt.retained_exact_source_locator,
+        )
+    return target
+
+
+def assert_reason_projection_conserved(
+    reason: UnresolvedReason,
+) -> ProjectionLossReceipt | None:
+    ''
+
+    receipt = reason_projection_loss(reason.value)
+    assert_lossy_projection_conserved(
+        claimed_lossy=receipt is not None,
+        receipts=() if receipt is None else (receipt,),
+        subject_locator=f"lawvm.unresolved_reason:{reason.value}",
+    )
+    return receipt
 
 
 # --------------------------------------------------------------------------- #
@@ -267,6 +297,23 @@ class UniverseAccount:
             k = census_key(u.disposition)
             out[k] = (out[k] if k in out else 0) + 1
         return out
+
+    @property
+    def projection_loss_receipts(self) -> tuple[ProjectionLossReceipt, ...]:
+        ''
+
+        reasons: list[str] = []
+        for unit in self.units:
+            disposition = unit.disposition
+            if isinstance(disposition, Unresolved):
+                reasons.append(disposition.reason.value)
+        return iter_reason_projection_losses(reasons)
+
+    @property
+    def projection_loss_receipts_root(self) -> str:
+        """Permutation-stable root over :attr:`projection_loss_receipts`."""
+
+        return projection_loss_receipts_root(self.projection_loss_receipts)
 
 
 def _group_by_key(
