@@ -1367,14 +1367,17 @@ def test_missing_materialization_certificate_withholds_totality() -> None:
         _require_clean_materialization_stage(staged)
 
 
-def test_clean_default_stage_cannot_trip_the_guard() -> None:
-    """Bite-proof: the IDENTITY-clean StageResult (what a severed/discarded path
-    would leave) passes the guard — so the guard ONLY bites when a real degraded
-    account is routed in. This is the anti-built-then-severed property: if the
-    producer reverts to ``return result.statute`` (no account), the guard cannot
-    fire and the fire-drill above goes RED."""
-    severed_like = StageResult(value=None)  # identity defaults: clean coverage
-    _require_clean_materialization_stage(severed_like)  # must NOT raise
+def test_not_asserted_default_stage_fails_clean_guard() -> None:
+    """Wave A2: anonymous StageResult defaults are NOT_ASSERTED, never clean.
+
+    A severed/discarded path that collapses to ``StageResult(value=...)`` must
+    fail the clean-materialization guard — silence is not a totality claim.
+    """
+    severed_like = StageResult(value=None)
+    assert severed_like.coverage.is_clean is False
+    assert severed_like.coverage.is_partition() is False
+    with pytest.raises(BundleSelfCheckError):
+        _require_clean_materialization_stage(severed_like)
 
 
 def test_ambiguous_addresses_are_nonblocking_typed_residue() -> None:

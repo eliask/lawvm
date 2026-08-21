@@ -24,24 +24,23 @@ Each composed type keeps its narrow job:
   * filter lane -> :class:`lawvm.core.filter_result.FilterResult` /
                    :class:`~lawvm.core.filter_result.RejectedItem`
 
-WHAT THIS WAVE DOES *NOT* DO
-============================
-Wave 0 (FOUNDATION) adds NEW types only. NO producer is migrated onto them yet
-(later waves do that, highest-risk-first, bench 0-delta). There is therefore
-ZERO behavior change: nothing imports these types into a live pipeline path here.
+COVERAGE DEFAULTS (Wave A2 / Pro 2026-08-21e P0 §1)
+==================================================
+Coverage defaults to :attr:`CoverageAssertionState.NOT_ASSERTED`, never an
+anonymous clean zero. ``StageResult(value=...)`` therefore does **not** imply a
+fully owned, totality-satisfied population. An
+:attr:`CoverageAssertionState.ASSERTED_COMPLETE` claim requires a non-empty
+``universe_identity`` even when the member count is zero. Constructors that
+still pass a non-empty ``unit`` with ``totality_claimed=True`` (including the
+legacy default of totality when a unit is named) are promoted to an explicit
+``ASSERTED_COMPLETE`` over that unit identity; anonymous zeros are not.
 
-TOTAL ACCOUNTING (the identity defaults)
-========================================
-A stage with nothing to report must still construct a clean StageResult
-trivially. Empty ``residuals`` = "fully owned"; the empty :class:`CoverageCertificate`
-is the totality-satisfied account; the neutral :class:`AuthoritySurface` is
-non-authoritative by construction (``effect_execution_authorization`` is False because there is
-no authorization at all). This is the authority firewall in the type defaults
-(Pro §8): a surface/evidence object is non-authoritative unless an
-:class:`ExecutionAuthorization` is explicitly attached.
+The neutral :class:`AuthoritySurface` remains non-authoritative by construction.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
@@ -49,16 +48,24 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.roots import leaf_hash, set_root
 
 __all__ = [
     "Residual",
     "EvidenceBundle",
+    "CoverageAssertionState",
     "CoverageCertificate",
     "AuthoritySurface",
     "StageResult",
     "PartitionResult",
     "RejectedItem",
     "PendingItem",
+    "NOT_ASSERTED_COVERAGE",
+    "coverage_universe_identity",
+    "asserted_complete_coverage",
+    "asserted_partial_coverage",
+    "blocked_coverage",
+    "not_asserted_coverage",
 ]
 
 # A typed witness — the narrow evidence-footing waists (Pro §7). Kept as a union
@@ -217,47 +224,67 @@ EMPTY_EVIDENCE: EvidenceBundle = EvidenceBundle()
 # ---------------------------------------------------------------------------
 
 
+class CoverageAssertionState(StrEnum):
+    """Whether a coverage account asserts completeness over a named universe.
+
+    ``NOT_ASSERTED`` is the default: anonymous zeros do not authorize a clean
+    claim. ``ASSERTED_COMPLETE`` requires a non-empty
+    :attr:`CoverageCertificate.universe_identity` even when the member count is
+    zero. Wave B owns full ``UniverseDeclaration`` / enumeration receipts.
+    """
+
+    NOT_ASSERTED = "not_asserted"
+    ASSERTED_COMPLETE = "asserted_complete"
+    ASSERTED_PARTIAL = "asserted_partial"
+    BLOCKED = "blocked"
+
+
+_COVERAGE_UNIVERSE_DOMAIN = "lawvm.coverage.universe_members.v1"
+
+
+def coverage_universe_identity(
+    member_ids: Sequence[str],
+    *,
+    population_kind: str,
+) -> str:
+    """Commit a population's member set into a non-empty universe identity.
+
+    Deleting, adding, or renaming a member changes the root. An empty member
+    sequence is still a closed empty population: the identity remains non-empty
+    because ``population_kind`` participates in the leaf.
+    """
+    if not isinstance(population_kind, str) or not population_kind.strip():
+        raise ValueError("coverage_universe_identity.population_kind must be non-empty")
+    members = tuple(member_ids)
+    member_leaves: list[str] = []
+    for index, member_id in enumerate(members):
+        if not isinstance(member_id, str) or not member_id.strip():
+            raise ValueError(
+                f"coverage_universe_identity.member_ids[{index}] must be a non-empty string"
+            )
+        member_leaves.append(
+            leaf_hash(f"{_COVERAGE_UNIVERSE_DOMAIN}.member", member_id)
+        )
+    member_root = set_root(_COVERAGE_UNIVERSE_DOMAIN, member_leaves)
+    return leaf_hash(
+        _COVERAGE_UNIVERSE_DOMAIN,
+        {
+            "population_kind": population_kind,
+            "member_root": member_root,
+            "member_count": len(members),
+        },
+    )
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class CoverageCertificate:
-    """A typed coverage account: the owned/benign/residual/violation partition.
+    """A typed coverage account: owned/benign/residual/violation + assertion state.
 
-    This is the CANONICAL CORE coverage certificate — a four-class partition of
-    whatever a stage was accounting for (tokens, spans, candidate items, …) plus a
-    totality flag. It is the abstract account the target contract's ``coverage``
-    field carries.
-
-    RELATIONSHIP TO ``finland.legal_surface.token_partition_coverage`` (note the
-    name clash — they are DIFFERENT things, both kept):
-
-      * ``token_partition_coverage.TokenPartitionCoverage`` is the FI forest's
-        token-level realization of THIS account (``owned`` / ``benign_uninterpreted``
-        / ``typed_residual`` / ``unowned_violation`` over tokens). It maps DIRECTLY
-        onto this core ``CoverageCertificate`` field-for-field (a later wave adds
-        the adapter; this wave only relates them in prose, per the 0-delta rule).
-      * ``token_partition_coverage.CoverageCertificate`` is a DIFFERENT type with
-        the same name living in the FI subpackage: it is the lens-vs-forest
-        cross-CHECK RESULT (``nodes_checked`` / ``nodes_skipped`` / ``violations``),
-        not a partition account. The two are not unified by this wave; this core
-        type is the partition account, that one is a verifier result. Import the
-        intended one by module path to avoid the clash.
-
-    The fields are deliberately unit-agnostic counts so any waist (tokens, spans,
-    rows, candidate operations) can fill them. ``total`` is the denominator the
-    four classes must sum to for ``is_partition`` to hold.
-
-    Attributes:
-        unit:     What is being counted (e.g. ``"tokens"``, ``"spans"``, ``"rows"``,
-                  ``"candidates"``). Empty for the identity certificate.
-        total:    The total count being partitioned.
-        owned:    Fully accounted-for / claimed.
-        benign:   Unowned but carrying no actionable signal (benign uninterpreted).
-        residual: Unowned but inside an explicit typed-residual scope.
-        violation: Unowned, non-benign, signal-bearing — the FAILURE class
-                  (Pro D2 ``unowned_violation``). Target 0; never an accepted bucket.
-        totality_claimed: Whether the producer asserts the four classes are
-                  exhaustive over ``total`` (a TOTALITY claim, checkable via
-                  :meth:`is_partition`). Default True — the identity certificate
-                  (all-zero) trivially totalizes.
+    Anonymous all-zero certificates default to ``NOT_ASSERTED`` and are never
+    ``is_clean``. A non-empty ``unit`` with ``totality_claimed=True`` is treated
+    as an explicit complete claim over ``universe_identity`` (defaulting the
+    identity to ``unit`` when omitted) so legacy named partitions keep working
+    without reintroducing anonymous-clean zeros.
     """
 
     unit: str = ""
@@ -267,59 +294,193 @@ class CoverageCertificate:
     residual: int = 0
     violation: int = 0
     totality_claimed: bool = True
+    assertion_state: CoverageAssertionState = CoverageAssertionState.NOT_ASSERTED
+    universe_identity: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "unit", _optional_string("CoverageCertificate.unit", self.unit))
-        value = self.total
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise ValueError("CoverageCertificate.total must be a non-negative int")
-        value = self.owned
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise ValueError("CoverageCertificate.owned must be a non-negative int")
-        value = self.benign
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise ValueError("CoverageCertificate.benign must be a non-negative int")
-        value = self.residual
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise ValueError("CoverageCertificate.residual must be a non-negative int")
-        value = self.violation
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise ValueError("CoverageCertificate.violation must be a non-negative int")
+        for field_name in ("total", "owned", "benign", "residual", "violation"):
+            value = getattr(self, field_name)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise ValueError(
+                    f"CoverageCertificate.{field_name} must be a non-negative int"
+                )
         if not isinstance(self.totality_claimed, bool):
             raise ValueError("CoverageCertificate.totality_claimed must be a boolean")
+        if not isinstance(self.assertion_state, CoverageAssertionState):
+            raise ValueError(
+                "CoverageCertificate.assertion_state must be a CoverageAssertionState"
+            )
+        object.__setattr__(
+            self,
+            "universe_identity",
+            _optional_string(
+                "CoverageCertificate.universe_identity", self.universe_identity
+            ),
+        )
+
+        # Anonymous default: never claim totality while unasserted.
+        if (
+            self.assertion_state is CoverageAssertionState.NOT_ASSERTED
+            and not self.unit.strip()
+            and not self.universe_identity.strip()
+        ):
+            if self.totality_claimed:
+                object.__setattr__(self, "totality_claimed", False)
+        elif (
+            self.assertion_state is CoverageAssertionState.NOT_ASSERTED
+            and self.totality_claimed
+            and self.unit.strip()
+        ):
+            # Named legacy partition → explicit complete claim over unit identity.
+            identity = self.universe_identity.strip() or self.unit.strip()
+            object.__setattr__(self, "universe_identity", identity)
+            object.__setattr__(
+                self, "assertion_state", CoverageAssertionState.ASSERTED_COMPLETE
+            )
+
+        if (
+            self.assertion_state is CoverageAssertionState.ASSERTED_COMPLETE
+            and not self.universe_identity.strip()
+        ):
+            raise ValueError(
+                "CoverageCertificate.ASSERTED_COMPLETE requires a non-empty "
+                "universe_identity (even when total is zero)"
+            )
+        if (
+            self.assertion_state is CoverageAssertionState.NOT_ASSERTED
+            and self.totality_claimed
+        ):
+            raise ValueError(
+                "CoverageCertificate cannot claim totality while assertion_state "
+                "is NOT_ASSERTED"
+            )
 
     @property
     def partition_total(self) -> int:
         return self.owned + self.benign + self.residual + self.violation
 
     def is_partition(self) -> bool:
-        """The four classes sum to ``total`` (no leak) — the totality check.
-
-        Only meaningful when ``totality_claimed``; a producer that does not claim
-        totality leaves the account open and this returns False unless it happens
-        to balance.
-        """
+        """The four classes sum to ``total`` (no leak) — the totality check."""
         return self.totality_claimed and self.partition_total == self.total
 
     @property
     def is_clean(self) -> bool:
-        """Whether this account proves a complete, signal-free partition.
-
-        A zero ``violation`` count is not sufficient for a clean claim: an
-        open or arithmetically incomplete account can have no *known* signal
-        while still omitting unaccounted units.  Totality is therefore part of
-        the clean predicate, so consumers that branch on ``is_clean`` cannot
-        accidentally treat an uncertified denominator as clean.  The explicit
-        :meth:`is_partition` check also preserves the ``totality_claimed``
-        guard for producers that intentionally leave an account open.
-        """
-        return self.is_partition() and self.violation == 0
+        """Complete asserted partition with no violation signal."""
+        return (
+            self.assertion_state is CoverageAssertionState.ASSERTED_COMPLETE
+            and self.is_partition()
+            and self.violation == 0
+        )
 
 
-#: The identity (empty) coverage certificate — total-accounting "nothing to
-#: account for, trivially total and clean".
-EMPTY_COVERAGE: CoverageCertificate = CoverageCertificate()
+def not_asserted_coverage(
+    *,
+    unit: str = "",
+    total: int = 0,
+    owned: int = 0,
+    benign: int = 0,
+    residual: int = 0,
+    violation: int = 0,
+    universe_identity: str = "",
+) -> CoverageCertificate:
+    """Explicit unasserted coverage account (diagnostic counts only)."""
+    return CoverageCertificate(
+        unit=unit,
+        total=total,
+        owned=owned,
+        benign=benign,
+        residual=residual,
+        violation=violation,
+        totality_claimed=False,
+        assertion_state=CoverageAssertionState.NOT_ASSERTED,
+        universe_identity=universe_identity,
+    )
 
+
+def asserted_complete_coverage(
+    *,
+    universe_identity: str,
+    unit: str,
+    total: int,
+    owned: int = 0,
+    benign: int = 0,
+    residual: int = 0,
+    violation: int = 0,
+) -> CoverageCertificate:
+    """Complete coverage over a named universe (member count may be zero)."""
+    return CoverageCertificate(
+        unit=unit,
+        total=total,
+        owned=owned,
+        benign=benign,
+        residual=residual,
+        violation=violation,
+        totality_claimed=True,
+        assertion_state=CoverageAssertionState.ASSERTED_COMPLETE,
+        universe_identity=universe_identity,
+    )
+
+
+def asserted_partial_coverage(
+    *,
+    universe_identity: str,
+    unit: str,
+    total: int,
+    owned: int = 0,
+    benign: int = 0,
+    residual: int = 0,
+    violation: int = 0,
+    totality_claimed: bool = False,
+) -> CoverageCertificate:
+    """Partial coverage over a named universe (never ``is_clean``)."""
+    if not universe_identity.strip():
+        raise ValueError(
+            "asserted_partial_coverage requires a non-empty universe_identity"
+        )
+    return CoverageCertificate(
+        unit=unit,
+        total=total,
+        owned=owned,
+        benign=benign,
+        residual=residual,
+        violation=violation,
+        totality_claimed=totality_claimed,
+        assertion_state=CoverageAssertionState.ASSERTED_PARTIAL,
+        universe_identity=universe_identity,
+    )
+
+
+def blocked_coverage(
+    *,
+    unit: str = "",
+    total: int = 0,
+    owned: int = 0,
+    benign: int = 0,
+    residual: int = 0,
+    violation: int = 0,
+    universe_identity: str = "",
+    totality_claimed: bool = False,
+) -> CoverageCertificate:
+    """Coverage accounting blocked; never a clean complete claim."""
+    return CoverageCertificate(
+        unit=unit,
+        total=total,
+        owned=owned,
+        benign=benign,
+        residual=residual,
+        violation=violation,
+        totality_claimed=totality_claimed,
+        assertion_state=CoverageAssertionState.BLOCKED,
+        universe_identity=universe_identity,
+    )
+
+
+#: Unasserted default coverage — anonymous zeros are NOT a clean totality claim.
+NOT_ASSERTED_COVERAGE: CoverageCertificate = CoverageCertificate(
+    totality_claimed=False,
+    assertion_state=CoverageAssertionState.NOT_ASSERTED,
+)
 
 # ---------------------------------------------------------------------------
 # AuthoritySurface — composes the authority half (firewall by default).
@@ -386,18 +547,19 @@ NEUTRAL_AUTHORITY: AuthoritySurface = AuthoritySurface()
 class StageResult[T]:
     """The canonical stage contract (Pro §2): value + the four accounts + authority.
 
-    The shape every serious LawVM waist eventually converges to. A stage with
-    nothing to report constructs one trivially from the identity defaults
-    (``StageResult(value=...)``): empty residuals (= fully owned), empty evidence,
-    the totality-satisfied empty coverage, and the neutral (non-authoritative)
-    authority surface.
+    The shape every serious LawVM waist eventually converges to. A stage that
+    omits coverage constructs ``StageResult(value=...)`` with
+    :data:`NOT_ASSERTED_COVERAGE` — unasserted zeros, **not** a fully-owned clean
+    totality claim. Empty residuals mean no residual rows were emitted; they do
+    not by themselves prove universe completeness. Authority defaults to the
+    neutral (non-authoritative) surface.
 
     Attributes:
         value:     The stage's primary output.
         evidence:  Typed witness footing (NOT authority). Default empty.
-        residuals: Typed unaccounted/incomplete items. Empty = fully owned.
+        residuals: Typed unaccounted/incomplete items. Empty = no residual rows.
         findings:  Registry-checked findings (the classification half). Default ().
-        coverage:  The partition account. Default the totality-satisfied empty one.
+        coverage:  The partition account. Default :data:`NOT_ASSERTED_COVERAGE`.
         authority: The authority surface. Default neutral (replay not authorized).
     """
 
@@ -405,7 +567,7 @@ class StageResult[T]:
     evidence: EvidenceBundle = EMPTY_EVIDENCE
     residuals: tuple[Residual, ...] = ()
     findings: tuple[Finding, ...] = ()
-    coverage: CoverageCertificate = EMPTY_COVERAGE
+    coverage: CoverageCertificate = NOT_ASSERTED_COVERAGE
     authority: AuthoritySurface = NEUTRAL_AUTHORITY
 
     def __post_init__(self) -> None:
@@ -462,13 +624,13 @@ class PartitionResult[T]:
         filter_result: The accepted/rejected lossless lane (canonical FilterResult).
         residuals:     Typed unaccounted items beyond the rejected lane. Default ().
         findings:      Registry-checked findings. Default ().
-        coverage:      The partition account. Default the empty (totality) one.
+        coverage:      The partition account. Default :data:`NOT_ASSERTED_COVERAGE`.
     """
 
     filter_result: FilterResult[T] = field(default_factory=FilterResult)
     residuals: tuple[Residual, ...] = ()
     findings: tuple[Finding, ...] = ()
-    coverage: CoverageCertificate = EMPTY_COVERAGE
+    coverage: CoverageCertificate = NOT_ASSERTED_COVERAGE
 
     def __post_init__(self) -> None:
         if not isinstance(self.filter_result, FilterResult):

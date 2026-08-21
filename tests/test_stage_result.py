@@ -16,15 +16,20 @@ from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import (
-    EMPTY_COVERAGE,
     EMPTY_EVIDENCE,
     NEUTRAL_AUTHORITY,
+    NOT_ASSERTED_COVERAGE,
     AuthoritySurface,
+    CoverageAssertionState,
     CoverageCertificate,
     EvidenceBundle,
     PartitionResult,
     Residual,
     StageResult,
+    asserted_complete_coverage,
+    blocked_coverage,
+    coverage_universe_identity,
+    not_asserted_coverage,
 )
 
 # ---------------------------------------------------------------------------
@@ -38,9 +43,11 @@ def test_stage_result_empty_defaults_construct_trivially() -> None:
     assert result.evidence is EMPTY_EVIDENCE
     assert result.residuals == ()
     assert result.findings == ()
-    assert result.coverage is EMPTY_COVERAGE
+    assert result.coverage is NOT_ASSERTED_COVERAGE
     assert result.authority is NEUTRAL_AUTHORITY
-    # empty residuals == fully owned == no blocking residue
+    assert result.coverage.assertion_state is CoverageAssertionState.NOT_ASSERTED
+    assert result.coverage.is_clean is False
+    # empty residuals == no residual rows emitted (not a universe-complete claim)
     assert result.has_blocking_residual is False
 
 
@@ -49,10 +56,65 @@ def test_empty_evidence_is_empty() -> None:
     assert EvidenceBundle().is_empty is True
 
 
-def test_empty_coverage_is_total_and_clean() -> None:
-    assert EMPTY_COVERAGE.is_partition() is True
-    assert EMPTY_COVERAGE.is_clean is True
-    assert EMPTY_COVERAGE.partition_total == 0
+def test_not_asserted_coverage_is_not_clean() -> None:
+    assert NOT_ASSERTED_COVERAGE.is_partition() is False
+    assert NOT_ASSERTED_COVERAGE.is_clean is False
+    assert NOT_ASSERTED_COVERAGE.partition_total == 0
+    assert NOT_ASSERTED_COVERAGE.assertion_state is CoverageAssertionState.NOT_ASSERTED
+    assert CoverageCertificate().is_clean is False
+
+
+def test_asserted_complete_requires_universe_identity() -> None:
+    with pytest.raises(ValueError, match="universe_identity"):
+        CoverageCertificate(
+            assertion_state=CoverageAssertionState.ASSERTED_COMPLETE,
+            totality_claimed=True,
+            universe_identity="",
+        )
+    empty_pop = asserted_complete_coverage(
+        universe_identity=coverage_universe_identity(
+            (), population_kind="source_units"
+        ),
+        unit="source_units",
+        total=0,
+        owned=0,
+    )
+    assert empty_pop.is_clean is True
+    assert empty_pop.universe_identity
+
+
+def test_deleting_source_unit_changes_universe_identity_or_blocks() -> None:
+    """Strongest falsifier: omit one enumerated member before claiming complete."""
+    members = ("unit-a", "unit-b", "unit-c")
+    complete = asserted_complete_coverage(
+        universe_identity=coverage_universe_identity(
+            members, population_kind="source_units"
+        ),
+        unit="source_units",
+        total=3,
+        owned=3,
+    )
+    omitted = asserted_complete_coverage(
+        universe_identity=coverage_universe_identity(
+            members[:-1], population_kind="source_units"
+        ),
+        unit="source_units",
+        total=2,
+        owned=2,
+    )
+    assert complete.universe_identity != omitted.universe_identity
+    blocked = blocked_coverage(
+        unit="source_units",
+        total=3,
+        owned=2,
+        residual=0,
+        violation=0,
+        universe_identity=complete.universe_identity,
+        totality_claimed=False,
+    )
+    assert blocked.assertion_state is CoverageAssertionState.BLOCKED
+    assert blocked.is_clean is False
+    assert not_asserted_coverage(unit="source_units", total=3, owned=3).is_clean is False
 
 
 # ---------------------------------------------------------------------------
@@ -165,23 +227,39 @@ def test_residual_rejects_untyped_direct_metadata() -> None:
 
 def test_coverage_certificate_partition_and_clean() -> None:
     cert = CoverageCertificate(
-        unit="tokens", total=10, owned=8, benign=1, residual=1, violation=0
+        unit="tokens",
+        total=10,
+        owned=8,
+        benign=1,
+        residual=1,
+        violation=0,
+        totality_claimed=True,
     )
     assert cert.partition_total == 10
     assert cert.is_partition() is True
+    assert cert.assertion_state is CoverageAssertionState.ASSERTED_COMPLETE
+    assert cert.universe_identity == "tokens"
     assert cert.is_clean is True
 
 
 def test_coverage_certificate_violation_is_not_clean() -> None:
     cert = CoverageCertificate(
-        unit="tokens", total=10, owned=7, benign=1, residual=1, violation=1
+        unit="tokens",
+        total=10,
+        owned=7,
+        benign=1,
+        residual=1,
+        violation=1,
+        totality_claimed=True,
     )
     assert cert.is_clean is False
     assert cert.is_partition() is True
 
 
 def test_coverage_certificate_non_total_when_classes_do_not_sum() -> None:
-    cert = CoverageCertificate(unit="tokens", total=10, owned=3)
+    cert = CoverageCertificate(
+        unit="tokens", total=10, owned=3, totality_claimed=True
+    )
     assert cert.is_partition() is False
     # Zero known violations does not turn an incomplete denominator into a
     # clean claim.  ``is_clean`` must carry the totality guard as well.
@@ -190,9 +268,29 @@ def test_coverage_certificate_non_total_when_classes_do_not_sum() -> None:
 
 def test_coverage_certificate_open_account_not_a_partition() -> None:
     # totality not claimed -> not a partition even if balanced
-    cert = CoverageCertificate(total=5, owned=5, totality_claimed=False)
+    cert = CoverageCertificate(unit="tokens", total=5, owned=5, totality_claimed=False)
     assert cert.is_partition() is False
     assert cert.is_clean is False
+    assert cert.assertion_state is CoverageAssertionState.NOT_ASSERTED
+
+
+def test_anonymous_totality_claim_is_demoted_not_clean() -> None:
+    """Anonymous zeros with totality_claimed=True cannot stay a clean claim."""
+    cert = CoverageCertificate(total=0, owned=0, totality_claimed=True,
+    )
+    assert cert.assertion_state is CoverageAssertionState.NOT_ASSERTED
+    assert cert.totality_claimed is False
+    assert cert.is_clean is False
+    assert cert.is_partition() is False
+
+
+def test_asserted_complete_rejects_empty_universe_identity() -> None:
+    with pytest.raises(ValueError, match="universe_identity"):
+        CoverageCertificate(
+            assertion_state=CoverageAssertionState.ASSERTED_COMPLETE,
+            totality_claimed=True,
+            universe_identity="",
+        )
 
 
 def test_coverage_certificate_rejects_negative() -> None:
@@ -202,7 +300,8 @@ def test_coverage_certificate_rejects_negative() -> None:
 
 def test_coverage_certificate_rejects_untyped_unit() -> None:
     with pytest.raises(TypeError, match="unit.*string"):
-        CoverageCertificate(unit=cast(Any, 1))
+        CoverageCertificate(unit=cast(Any, 1), totality_claimed=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +339,8 @@ def _finding() -> Finding:
 
 def test_stage_result_full_construction() -> None:
     residual = Residual(kind="typed_residual", reason="explicit residue", blocking=False)
-    cert = CoverageCertificate(unit="spans", total=3, owned=2, residual=1)
+    cert = CoverageCertificate(unit="spans", total=3, owned=2, residual=1, totality_claimed=True,
+    )
     result = StageResult(
         value=("a", "b"),
         evidence=EvidenceBundle(witnesses=(SourceWitness(source_role="oracle"),)),
@@ -299,13 +399,15 @@ def test_partition_result_empty_defaults() -> None:
     assert part.rejected == ()
     assert part.residuals == ()
     assert part.findings == ()
-    assert part.coverage is EMPTY_COVERAGE
+    assert part.coverage is NOT_ASSERTED_COVERAGE
+    assert part.coverage.is_clean is False
     assert part.has_blocking_residual is False
 
 
 def test_partition_result_carries_residuals_and_coverage() -> None:
     residual = Residual(kind="out_of_scope", reason="filtered candidate")
-    cert = CoverageCertificate(unit="candidates", total=5, owned=4, residual=1)
+    cert = CoverageCertificate(unit="candidates", total=5, owned=4, residual=1, totality_claimed=True,
+    )
     part = PartitionResult(
         filter_result=FilterResult(accepted_items=(1,)),
         residuals=(residual,),

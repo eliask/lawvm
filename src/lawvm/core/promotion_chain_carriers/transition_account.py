@@ -112,7 +112,11 @@ from lawvm.core.resolver_binding import (
     binding_id_for,
 )
 from lawvm.core.semantic_types import FacetKind
-from lawvm.core.stage_result import EMPTY_COVERAGE, CoverageCertificate
+from lawvm.core.stage_result import (
+    NOT_ASSERTED_COVERAGE,
+    CoverageAssertionState,
+    CoverageCertificate,
+)
 from lawvm.core.totalization import NoopIdempotent
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.substrate.roots import leaf_hash, map_root, seq_root, set_root
@@ -1150,6 +1154,11 @@ def _coverage_certificate_leaf_hash(
             raise ValueError(f"CoverageCertificate.{field_name} must be non-negative")
     if type(coverage.totality_claimed) is not bool:
         raise TypeError("CoverageCertificate.totality_claimed must be exactly a bool")
+    if type(coverage.assertion_state) is not CoverageAssertionState:
+        raise TypeError("CoverageCertificate.assertion_state must be CoverageAssertionState")
+    _require_canonical_string(
+        coverage.universe_identity, "CoverageCertificate.universe_identity", required=False
+    )
     body: dict[str, JsonValue] = {
         "schema": schema,
         "record": "coverage",
@@ -1160,6 +1169,8 @@ def _coverage_certificate_leaf_hash(
         "residual": coverage.residual,
         "violation": coverage.violation,
         "totality_claimed": coverage.totality_claimed,
+        "assertion_state": str(coverage.assertion_state),
+        "universe_identity": coverage.universe_identity,
     }
     return leaf_hash(domain, body)
 
@@ -3050,7 +3061,7 @@ def build_transition_account_draft(
     accepted_items: Sequence[AcceptedAccountItem] = (),
     rejected_items: Sequence[RejectedItem] = (),
     residuals: Sequence[PromotionResidual] = (),
-    coverage: CoverageCertificate = EMPTY_COVERAGE,
+    coverage: CoverageCertificate = NOT_ASSERTED_COVERAGE,
     authorized_noops: Sequence[AuthorizedNoOpDisposition] = (),
 ) -> UnvalidatedTransitionAccountDraft:
     """SKELETON builder (sol §3; readiness note Step B).

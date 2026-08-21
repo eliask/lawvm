@@ -116,6 +116,8 @@ def test_coverage_row_carries_partition_and_totality_verdict() -> None:
         "residual": 2,
         "violation": 0,
         "totality_claimed": True,
+        "assertion_state": "asserted_complete",
+        "universe_identity": "chars",
         "is_partition": True,  # 8 + 0 + 2 + 0 == 10
     }
 
@@ -176,11 +178,14 @@ def test_subroots_are_deterministic() -> None:
 def test_empty_stage_account_is_a_stable_constant() -> None:
     empty = StageResult(value=None)
     row = build_stage_account_row("empty.stage", empty)
-    # An empty account uses the identity defaults; the aggregate over zero stages
-    # is the empty-set constant and never perturbs anything.
+    # An empty account uses NOT_ASSERTED defaults; the aggregate over zero stages
+    # is the empty-set constant and never perturbs anything. Anonymous zeros are
+    # not a clean totality claim.
     assert stage_accounts_root([]) == stage_accounts_root([])
     assert row["residual_rows"] == [] and row["finding_rows"] == []
-    assert row["coverage_row"]["is_partition"] is True
+    assert row["coverage_row"]["is_partition"] is False
+    assert row["coverage_row"]["assertion_state"] == "not_asserted"
+    assert row["coverage_row"]["totality_claimed"] is False
 
 
 def test_aggregate_root_recomputes_from_committed_rows() -> None:
