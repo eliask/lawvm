@@ -454,3 +454,252 @@ def test_empty_tree_binding_rejected_maps_to_admission_absent() -> None:
         for outcome in outcomes.outcomes
     )
     assert all(outcome.before_state_root == outcome.after_state_root for outcome in outcomes.outcomes)
+
+
+def test_applied_seal_requires_core_checker_acceptance(monkeypatch) -> None:
+    """Production-path guard-liveness: non-Checked blocks APPLIED sealing."""
+
+    from lawvm.core.exact_node_replace_check import PayloadMismatch
+    import lawvm.finland.exact_node_replace_seal_adapter as adapter
+
+    population, parent_ir = _verified_closed_population()
+    monkeypatch.setattr(
+        adapter,
+        "check_exact_node_replace_transition",
+        lambda _transition: PayloadMismatch(
+            detail="forced Packet 3 seal reject for guard-liveness"
+        ),
+    )
+    outcomes = build_finland_structural_replace_transition_population(
+        member_effect_population=population,
+        immediate_state=parent_ir,
+        state_revision=0,
+    )
+    check_finland_structural_replace_transition_population(outcomes)
+    assert all(
+        outcome.terminal
+        is not FinlandStructuralReplaceTransitionTerminal.APPLIED
+        for outcome in outcomes.outcomes
+    )
+    failed = [
+        outcome
+        for outcome in outcomes.outcomes
+        if outcome.terminal
+        is FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT
+    ]
+    assert failed, "checker reject must land as failed_after_during_audit"
+    assert any("exact_node_replace_check rejected" in outcome.detail for outcome in failed)
+    assert outcomes.authorizes_mutation is False
+    assert outcomes.replay_authorized is False
+    assert outcomes.grants_execution_permit is False
+
+
+def test_good_fixture_applied_outcomes_pass_core_checker_projection() -> None:
+    """Real witness APPLIED seals remain Available and independently Checked."""
+
+    from lawvm.finland.exact_node_replace_seal_adapter import (
+        project_finland_exact_node_replace_transition,
+    )
+    from lawvm.core.exact_node_replace_check import Checked, check_exact_node_replace_transition
+    from lawvm.core.tree_ops import replace_at_witnessed
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
+    population, parent_ir = _verified_closed_population()
+    outcomes = observe_finland_structural_replace_transition_population(
+        member_effect_population=population,
+        immediate_state=copy.deepcopy(parent_ir),
+        state_revision=0,
+        admission_mode="observe",
+    )
+    applied = [
+        outcome
+        for outcome in outcomes.outcomes
+        if outcome.terminal is FinlandStructuralReplaceTransitionTerminal.APPLIED
+    ]
+    assert applied, "fixture must still seal at least one APPLIED outcome"
+    # Re-drive one applied member through the projection seam and assert Checked.
+    attempts = build_finland_replace_attempt_population(
+        member_effect_population=population,
+        immediate_state=copy.deepcopy(parent_ir),
+        state_revision=0,
+        admission_mode="observe",
+    )
+    state = copy.deepcopy(parent_ir)
+    checked_count = 0
+    for member, attempt in zip(population.members, attempts.attempts, strict=True):
+        if attempt.admission is None or not attempt.admission.admitted:
+            continue
+        assert attempt.binding.selected_candidate is not None
+        assert member.payload is not None
+        selected = attempt.binding.selected_candidate.resolved_path
+        before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=state)
+        before_tree = before_snap.to_ir_node()
+        op_id = f"fi.structural_replace:{attempt.label}:{attempt.attempt_order}"
+        write = replace_at_witnessed(
+            before_tree,
+            selected,
+            member.payload,
+            op_id=op_id,
+            helper="finland.structural_replace_transition.replace_at_witnessed",
+        )
+        after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
+        if after_snap.snapshot_root == before_snap.snapshot_root:
+            continue
+        transition = project_finland_exact_node_replace_transition(
+            operation_id=op_id,
+            subject_path=selected,
+            before_state_root=before_snap.snapshot_root,
+            after_state_root=after_snap.snapshot_root,
+            before_tree=before_tree,
+            after_tree=write.tree,
+            receipt=write.receipt,
+            audit=write.audit,
+        )
+        result = check_exact_node_replace_transition(transition)
+        assert type(result) is Checked
+        assert result.authorizes_mutation is False
+        checked_count += 1
+        state = write.tree
+    assert checked_count == len(applied)
+
+
+@pytest.mark.parametrize(
+    ("reject_name", "mutate"),
+    [
+        ("PayloadMismatch", "payload"),
+        ("SubjectMismatch", "subject"),
+        ("UndeclaredMutation", "undeclared"),
+        ("ReceiptMismatch", "receipt"),
+        ("IdentityMismatch", "identity"),
+        ("IncompletePopulation", "incomplete"),
+    ],
+)
+def test_checker_reject_classes_block_applied_seal_projection(
+    reject_name: str,
+    mutate: str,
+) -> None:
+    """Forged/bad projected transitions cannot satisfy the seal checker."""
+
+    from dataclasses import replace
+
+    from lawvm.core.exact_node_replace_check import (
+        IdentityAddressEffect,
+        IdentityAddressEffects,
+        check_exact_node_replace_transition,
+    )
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+    from lawvm.core.tree_ops import replace_at_witnessed
+    from lawvm.finland.exact_node_replace_seal_adapter import (
+        project_finland_exact_node_replace_transition,
+    )
+
+    population, parent_ir = _verified_closed_population()
+    attempts = build_finland_replace_attempt_population(
+        member_effect_population=population,
+        immediate_state=parent_ir,
+        state_revision=0,
+        admission_mode="observe",
+    )
+    member = population.members[0]
+    attempt = attempts.attempts[0]
+    assert attempt.binding.selected_candidate is not None
+    assert member.payload is not None
+    selected = attempt.binding.selected_candidate.resolved_path
+    before_snap = ImmutableIRStateSnapshot(exclusively_owned_root=parent_ir)
+    before_tree = before_snap.to_ir_node()
+    op_id = f"fi.structural_replace:{attempt.label}:{attempt.attempt_order}"
+    write = replace_at_witnessed(
+        before_tree,
+        selected,
+        member.payload,
+        op_id=op_id,
+        helper="probe",
+    )
+    after_snap = ImmutableIRStateSnapshot(exclusively_owned_root=write.tree)
+    assert after_snap.snapshot_root != before_snap.snapshot_root
+    good = project_finland_exact_node_replace_transition(
+        operation_id=op_id,
+        subject_path=selected,
+        before_state_root=before_snap.snapshot_root,
+        after_state_root=after_snap.snapshot_root,
+        before_tree=before_tree,
+        after_tree=write.tree,
+        receipt=write.receipt,
+        audit=write.audit,
+    )
+    if mutate == "payload":
+        forged = replace(
+            good,
+            after=replace(
+                good.after,
+                subject_root=leaf_hash("pkt3.forge.v1", "wrong-payload"),
+            ),
+        )
+    elif mutate == "subject":
+        forged = replace(
+            good,
+            before=replace(good.before, subject_path=(("section", "999"),)),
+        )
+    elif mutate == "undeclared":
+        sibling = (("section", "sibling-forge"),)
+        forged = replace(
+            good,
+            footprint=replace(
+                good.footprint,
+                observed_paths=good.footprint.observed_paths + (sibling,),
+            ),
+        )
+    elif mutate == "receipt":
+        forged = replace(
+            good,
+            receipt=replace(
+                good.receipt,
+                changed_paths=(),
+                receipt_root=leaf_hash(
+                    "lawvm.exact_node_replace_check.receipt.v1",
+                    {
+                        "operation_id": good.receipt.operation_id,
+                        "changed_paths": [],
+                    },
+                ),
+            ),
+        )
+    elif mutate == "identity":
+        forged = replace(
+            good,
+            identity_effects=IdentityAddressEffects(
+                declared=good.identity_effects.declared,
+                observed=(
+                    IdentityAddressEffect(
+                        path=good.operation.subject_path,
+                        identity_token="forged-identity-token",
+                    ),
+                ),
+            ),
+        )
+    else:
+        forged = replace(
+            good,
+            footprint=replace(good.footprint, population_complete=False),
+        )
+    result = check_exact_node_replace_transition(forged)
+    assert type(result).__name__ == reject_name
+
+
+def test_seal_adapter_does_not_import_into_checker_package() -> None:
+    for path in (
+        Path("src/lawvm/core/exact_node_replace_check/__init__.py"),
+        Path("src/lawvm/core/exact_node_replace_check/check.py"),
+        Path("src/lawvm/core/exact_node_replace_check/carriers.py"),
+    ):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert "finland" not in alias.name
+                    assert "tree_ops" not in alias.name
+                    assert "exact_node_replace_seal_adapter" not in alias.name
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert not node.module.startswith("lawvm.finland")
+                assert "tree_ops" not in node.module
+                assert "exact_node_replace_seal_adapter" not in node.module

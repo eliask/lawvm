@@ -644,17 +644,14 @@ def test_internal_profile_tag_compat_imports_do_not_warn():
 
 
 def test_json_alias_is_constrained_recursive_type_not_object() -> None:
-    # The evaluator's JSON type alias must be a constrained structural alias,
-    # not the old ``Json = object`` escape hatch that disabled checking.
+    # Static checker waist: JsonValue is intentionally typing.Any because ty
+    # collapses recursive JSON aliases (astral-sh/ty#3699). Runtime shape stays
+    # gated by canonical_json._reject_non_canonical — not by the old
+    # ``Json = object`` annotation escape hatch.
     assert Json is not object
-    # It resolves as a typing alias usable in annotations (recursive forward
-    # ref over JSON scalars + containers).
-    from typing import get_type_hints
+    from lawvm.substrate import canonical_json as cj
 
-    def _annotated(value: "Json") -> "Json":
-        return value
-
-    hints = get_type_hints(_annotated)
-    rendered = str(hints["value"])
-    for scalar in ("bool", "int", "float", "str", "list", "dict"):
-        assert scalar in rendered
+    assert cj.JsonValue is Json
+    # Runtime gate still rejects non-canonical values.
+    with pytest.raises(cj.CanonicalJsonError, match="float is forbidden"):
+        cj.canonical_json_bytes({"bad": 1.5})

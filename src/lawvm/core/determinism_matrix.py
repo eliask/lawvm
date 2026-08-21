@@ -328,22 +328,23 @@ def _sorted_roles(*roles: str) -> tuple[BoundInputRole, ...]:
 
 
 def _stage_cas_ambient() -> Mapping[AmbientDimension, DimensionDisposition]:
-    # Stage CAS identity binds repository/ABI/source/policy roots explicitly
-    # (see StageSpec.identity_for). Worker/schedule/cache/locale/clock are
-    # either proven irrelevant to the identity key or ambient residuals.
+    # Quarantine (Sol F5): string-registered metamorphic witnesses are not
+    # executed probes. Demote former proven_irrelevant claims to ambient
+    # residual until a live perturbation+output witness exists. Interpreter
+    # ABI remains BOUND via StageSpec.identity_for.
     return {
-        AmbientDimension.PROCESS_SCHEDULING: DimensionDisposition.PROVEN_IRRELEVANT,
-        AmbientDimension.WORKER_COUNT: DimensionDisposition.PROVEN_IRRELEVANT,
-        AmbientDimension.INPUT_PERMUTATION: DimensionDisposition.PROVEN_IRRELEVANT,
-        AmbientDimension.HASH_SEED: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.PROCESS_SCHEDULING: DimensionDisposition.AMBIENT_RESIDUAL,
+        AmbientDimension.WORKER_COUNT: DimensionDisposition.AMBIENT_RESIDUAL,
+        AmbientDimension.INPUT_PERMUTATION: DimensionDisposition.AMBIENT_RESIDUAL,
+        AmbientDimension.HASH_SEED: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.LOCALE: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.TIMEZONE_CLOCK: DimensionDisposition.AMBIENT_RESIDUAL,
-        AmbientDimension.FILESYSTEM_ENUMERATION: DimensionDisposition.PROVEN_IRRELEVANT,
-        AmbientDimension.CACHE_STATE: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.FILESYSTEM_ENUMERATION: DimensionDisposition.AMBIENT_RESIDUAL,
+        AmbientDimension.CACHE_STATE: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.OPTIONAL_DEPENDENCIES: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.INTERPRETER_VERSION: DimensionDisposition.BOUND,
         AmbientDimension.EXTERNAL_TOOL_VERSION: DimensionDisposition.AMBIENT_RESIDUAL,
-        AmbientDimension.CPU_PLATFORM: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.CPU_PLATFORM: DimensionDisposition.AMBIENT_RESIDUAL,
     }
 
 
@@ -355,35 +356,35 @@ def _cited_scope_ambient() -> Mapping[AmbientDimension, DimensionDisposition]:
 
 def _replay_ambient() -> Mapping[AmbientDimension, DimensionDisposition]:
     return {
-        AmbientDimension.PROCESS_SCHEDULING: DimensionDisposition.PROVEN_IRRELEVANT,
-        AmbientDimension.WORKER_COUNT: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.PROCESS_SCHEDULING: DimensionDisposition.AMBIENT_RESIDUAL,
+        AmbientDimension.WORKER_COUNT: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.INPUT_PERMUTATION: DimensionDisposition.BOUND,
-        AmbientDimension.HASH_SEED: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.HASH_SEED: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.LOCALE: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.TIMEZONE_CLOCK: DimensionDisposition.AMBIENT_RESIDUAL,
-        AmbientDimension.FILESYSTEM_ENUMERATION: DimensionDisposition.PROVEN_IRRELEVANT,
-        AmbientDimension.CACHE_STATE: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.FILESYSTEM_ENUMERATION: DimensionDisposition.AMBIENT_RESIDUAL,
+        AmbientDimension.CACHE_STATE: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.OPTIONAL_DEPENDENCIES: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.INTERPRETER_VERSION: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.EXTERNAL_TOOL_VERSION: DimensionDisposition.AMBIENT_RESIDUAL,
-        AmbientDimension.CPU_PLATFORM: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.CPU_PLATFORM: DimensionDisposition.AMBIENT_RESIDUAL,
     }
 
 
 def _certificate_ambient() -> Mapping[AmbientDimension, DimensionDisposition]:
     return {
-        AmbientDimension.PROCESS_SCHEDULING: DimensionDisposition.PROVEN_IRRELEVANT,
-        AmbientDimension.WORKER_COUNT: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.PROCESS_SCHEDULING: DimensionDisposition.AMBIENT_RESIDUAL,
+        AmbientDimension.WORKER_COUNT: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.INPUT_PERMUTATION: DimensionDisposition.BOUND,
-        AmbientDimension.HASH_SEED: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.HASH_SEED: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.LOCALE: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.TIMEZONE_CLOCK: DimensionDisposition.AMBIENT_RESIDUAL,
-        AmbientDimension.FILESYSTEM_ENUMERATION: DimensionDisposition.PROVEN_IRRELEVANT,
-        AmbientDimension.CACHE_STATE: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.FILESYSTEM_ENUMERATION: DimensionDisposition.AMBIENT_RESIDUAL,
+        AmbientDimension.CACHE_STATE: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.OPTIONAL_DEPENDENCIES: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.INTERPRETER_VERSION: DimensionDisposition.AMBIENT_RESIDUAL,
         AmbientDimension.EXTERNAL_TOOL_VERSION: DimensionDisposition.AMBIENT_RESIDUAL,
-        AmbientDimension.CPU_PLATFORM: DimensionDisposition.PROVEN_IRRELEVANT,
+        AmbientDimension.CPU_PLATFORM: DimensionDisposition.AMBIENT_RESIDUAL,
     }
 
 
@@ -459,211 +460,21 @@ def _build_supported_matrix() -> DeterminismMatrix:
             output_identity=OutputIdentityKind.BIT_IDENTICAL,
         ),
     )
-    witnesses = (
-        MetamorphicWitness(
-            witness_id="stage.cas_identity.cache_state",
-            path_id=PATH_STAGE_CAS_IDENTITY,
-            dimension=AmbientDimension.CACHE_STATE,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cas_identity.cpu_platform",
-            path_id=PATH_STAGE_CAS_IDENTITY,
-            dimension=AmbientDimension.CPU_PLATFORM,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cas_identity.filesystem_enumeration",
-            path_id=PATH_STAGE_CAS_IDENTITY,
-            dimension=AmbientDimension.FILESYSTEM_ENUMERATION,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cas_identity.hash_seed",
-            path_id=PATH_STAGE_CAS_IDENTITY,
-            dimension=AmbientDimension.HASH_SEED,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cas_identity.input_permutation",
-            path_id=PATH_STAGE_CAS_IDENTITY,
-            dimension=AmbientDimension.INPUT_PERMUTATION,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cas_identity.process_scheduling",
-            path_id=PATH_STAGE_CAS_IDENTITY,
-            dimension=AmbientDimension.PROCESS_SCHEDULING,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cas_identity.worker_count",
-            path_id=PATH_STAGE_CAS_IDENTITY,
-            dimension=AmbientDimension.WORKER_COUNT,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cited_scope_query.cache_state",
-            path_id=PATH_STAGE_CITED_SCOPE_QUERY,
-            dimension=AmbientDimension.CACHE_STATE,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cited_scope_query.cpu_platform",
-            path_id=PATH_STAGE_CITED_SCOPE_QUERY,
-            dimension=AmbientDimension.CPU_PLATFORM,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cited_scope_query.filesystem_enumeration",
-            path_id=PATH_STAGE_CITED_SCOPE_QUERY,
-            dimension=AmbientDimension.FILESYSTEM_ENUMERATION,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cited_scope_query.hash_seed",
-            path_id=PATH_STAGE_CITED_SCOPE_QUERY,
-            dimension=AmbientDimension.HASH_SEED,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cited_scope_query.input_permutation",
-            path_id=PATH_STAGE_CITED_SCOPE_QUERY,
-            dimension=AmbientDimension.INPUT_PERMUTATION,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cited_scope_query.process_scheduling",
-            path_id=PATH_STAGE_CITED_SCOPE_QUERY,
-            dimension=AmbientDimension.PROCESS_SCHEDULING,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="stage.cited_scope_query.worker_count",
-            path_id=PATH_STAGE_CITED_SCOPE_QUERY,
-            dimension=AmbientDimension.WORKER_COUNT,
-            comparison=MetamorphicComparison.IDENTITY_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="replay.materialization.cache_state",
-            path_id=PATH_REPLAY_MATERIALIZATION,
-            dimension=AmbientDimension.CACHE_STATE,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="replay.materialization.cpu_platform",
-            path_id=PATH_REPLAY_MATERIALIZATION,
-            dimension=AmbientDimension.CPU_PLATFORM,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="replay.materialization.filesystem_enumeration",
-            path_id=PATH_REPLAY_MATERIALIZATION,
-            dimension=AmbientDimension.FILESYSTEM_ENUMERATION,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="replay.materialization.hash_seed",
-            path_id=PATH_REPLAY_MATERIALIZATION,
-            dimension=AmbientDimension.HASH_SEED,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="replay.materialization.process_scheduling",
-            path_id=PATH_REPLAY_MATERIALIZATION,
-            dimension=AmbientDimension.PROCESS_SCHEDULING,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="replay.materialization.worker_count",
-            path_id=PATH_REPLAY_MATERIALIZATION,
-            dimension=AmbientDimension.WORKER_COUNT,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="certificate.leaf_hash.cache_state",
-            path_id=PATH_CERTIFICATE_LEAF_HASH,
-            dimension=AmbientDimension.CACHE_STATE,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="certificate.leaf_hash.cpu_platform",
-            path_id=PATH_CERTIFICATE_LEAF_HASH,
-            dimension=AmbientDimension.CPU_PLATFORM,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="certificate.leaf_hash.filesystem_enumeration",
-            path_id=PATH_CERTIFICATE_LEAF_HASH,
-            dimension=AmbientDimension.FILESYSTEM_ENUMERATION,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="certificate.leaf_hash.hash_seed",
-            path_id=PATH_CERTIFICATE_LEAF_HASH,
-            dimension=AmbientDimension.HASH_SEED,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="certificate.leaf_hash.process_scheduling",
-            path_id=PATH_CERTIFICATE_LEAF_HASH,
-            dimension=AmbientDimension.PROCESS_SCHEDULING,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="certificate.leaf_hash.worker_count",
-            path_id=PATH_CERTIFICATE_LEAF_HASH,
-            dimension=AmbientDimension.WORKER_COUNT,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="compile.dossier_identity.cache_state",
-            path_id=PATH_COMPILE_DOSSIER_IDENTITY,
-            dimension=AmbientDimension.CACHE_STATE,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="compile.dossier_identity.cpu_platform",
-            path_id=PATH_COMPILE_DOSSIER_IDENTITY,
-            dimension=AmbientDimension.CPU_PLATFORM,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="compile.dossier_identity.filesystem_enumeration",
-            path_id=PATH_COMPILE_DOSSIER_IDENTITY,
-            dimension=AmbientDimension.FILESYSTEM_ENUMERATION,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="compile.dossier_identity.hash_seed",
-            path_id=PATH_COMPILE_DOSSIER_IDENTITY,
-            dimension=AmbientDimension.HASH_SEED,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="compile.dossier_identity.process_scheduling",
-            path_id=PATH_COMPILE_DOSSIER_IDENTITY,
-            dimension=AmbientDimension.PROCESS_SCHEDULING,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-        MetamorphicWitness(
-            witness_id="compile.dossier_identity.worker_count",
-            path_id=PATH_COMPILE_DOSSIER_IDENTITY,
-            dimension=AmbientDimension.WORKER_COUNT,
-            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-        ),
-    )
+    # Quarantine: no proven_irrelevant claims remain; witnesses require live
+    # perturbation evidence before any dimension may be re-promoted.
     return DeterminismMatrix(
         schema_id=DETERMINISM_MATRIX_SCHEMA_ID,
         rows=rows,
-        witnesses=witnesses,
+        witnesses=(),
     )
 
 
 SUPPORTED_DETERMINISM_MATRIX: Final[DeterminismMatrix] = _build_supported_matrix()
 
-# Manifest fields excluded from StageSpec.identity_for; must stay aligned with
-# proven_irrelevant dispositions for PATH_STAGE_CAS_IDENTITY.
+# Manifest fields omitted from StageSpec.identity_for. Under the F5 quarantine
+# these are AMBIENT_RESIDUAL, not proven_irrelevant; StageRuntime must run
+# :func:`stage_cas_ambient_residual_guard` before treating cache identity as
+# residual-free.
 STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS: Final[frozenset[str]] = frozenset(
     {
         "command",
@@ -674,6 +485,45 @@ STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS: Final[frozenset[str]] = frozenset(
         "filesystem_cache_state",
     }
 )
+
+# Ambient dimensions implied by STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS plus
+# other stage-CAS ambient_residual dispositions that are not BOUND.
+_STAGE_CAS_EXCLUDED_AMBIENT: Final[frozenset[AmbientDimension]] = frozenset(
+    {
+        AmbientDimension.PROCESS_SCHEDULING,
+        AmbientDimension.WORKER_COUNT,
+        AmbientDimension.INPUT_PERMUTATION,
+        AmbientDimension.HASH_SEED,
+        AmbientDimension.LOCALE,
+        AmbientDimension.TIMEZONE_CLOCK,
+        AmbientDimension.FILESYSTEM_ENUMERATION,
+        AmbientDimension.CACHE_STATE,
+        AmbientDimension.OPTIONAL_DEPENDENCIES,
+        AmbientDimension.EXTERNAL_TOOL_VERSION,
+        AmbientDimension.CPU_PLATFORM,
+    }
+)
+
+
+def stage_cas_ambient_residual_guard(
+    *,
+    bound_dimensions: Sequence[AmbientDimension] | frozenset[AmbientDimension] | None = None,
+    observed_unbound: Sequence[AmbientDimension] | frozenset[AmbientDimension] | None = None,
+) -> tuple[Residual, ...]:
+    """Live ambient residual account for stage CAS identity exclusions.
+
+    Production callers must invoke this before relying on a stage-CAS cache
+    identity that omits :data:`STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS`.
+    Default observed set is the full excluded ambient population.
+    """
+
+    bound = frozenset(bound_dimensions or (AmbientDimension.INTERPRETER_VERSION,))
+    unbound = frozenset(observed_unbound if observed_unbound is not None else _STAGE_CAS_EXCLUDED_AMBIENT)
+    return account_ambient_ingresses(
+        path_id=PATH_STAGE_CAS_IDENTITY,
+        bound_dimensions=bound,
+        observed_unbound=unbound,
+    )
 
 
 def residual_for_unbound_ambient(
@@ -819,5 +669,6 @@ __all__ = [
     "assert_metamorphic_irrelevance",
     "residual_for_unbound_ambient",
     "run_metamorphic_identity_probe",
+    "stage_cas_ambient_residual_guard",
     "supported_production_path_ids",
 ]

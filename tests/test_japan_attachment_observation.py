@@ -374,5 +374,5 @@ def test_observe_attachment_cli_is_read_only_and_projects_residuals(
     )
     payload = json.loads(capsys.readouterr().out)
     assert payload["observation"]["replay_authorized"] is False
-    assert payload["replay_authorized"] is False
+    assert payload["assessment_satisfied"] is False
     assert payload["residuals"][0]["kind"] == "japan_attachment_media_type_unresolved"

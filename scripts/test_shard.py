@@ -1447,6 +1447,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # v3 evidence policy + kernel
         "test_evidence_policy.py",
         "test_evidence_kernel.py",
+        # Finite evidence/claim-precedence policy-bundle model checking with
+        # exact counterexamples (internal schema only; no public ratification).
+        "test_policy_bundle_check.py",
         # build-consumption recorder + retraction-taint projection
         "test_fi_build_consumption.py",
         # R7A public-claim decision carrier and its fail-closed witness.
@@ -1486,6 +1489,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_execution_authorization.py",
         "test_frontend_phase_surface.py",
         "test_frontier_work_item.py",
+        "test_frontier_obligation_cycles.py",
         "test_potential_operation.py",
         "test_proof_obligations.py",
         "test_frozen_detail_payload_replay_maps.py",
@@ -1758,6 +1762,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     # producer-legitimacy hard-zero.
     "producer_closed_owners": (
         "test_producer_closed_constructor_owner_gate.py",
+        # Claim-specific TCB side-channel: kept on this bounded shard so pin-red
+        # evidence/properties ratchets cannot block the common-cause falsifier.
+        "test_claim_tcb_manifest.py",
     ),
     "core_ir_contracts": (
         "test_quirks_disposition_enum.py",
@@ -2166,6 +2173,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_determinism_matrix.py",
         # Typed stage-cache reuse admission.
         "test_stage_reuse_admission.py",
+        # Internal assurance-case composition pilot (premise-graph + defeaters).
+        # Evidence-only; no public schema / mutation authority. Housed here so
+        # --affected stays bounded while evidence_claims carries an unrelated
+        # base JsonValue-alias residual on this pin.
+        "test_assurance_case_composition.py",
         # IAE materialization account qualification consumes the existing
         # ReplayProducts materialization stage and belongs with its bounded
         # stage-artifact/proof-transaction owner.
@@ -2176,6 +2188,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_proof_transaction.py",
         "test_transition_artifact.py",
         "test_transition_artifact_compare.py",
+        # Standalone exact whole-node REPLACE transition checker (detached
+        # language-neutral facts; never imports apply/replay mutation paths).
+        "test_exact_node_replace_check.py",
+        # META-2 translation validation: constructive reference cut +
+        # differential account against the live Packet 1 checker.
+        "test_exact_node_replace_translation.py",
         # Read-only CNF projection and independent expected-universe checks.
         "test_cnf_checker.py",
         "test_cnf_congruence.py",
@@ -2856,6 +2874,8 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/uk_legislation/", ("uk",)),
     ("src/lawvm/us_federal/", ("us_federal",)),
     ("src/lawvm/api/", ("api",)),
+    ("src/lawvm/core/exact_node_replace_check/", ("core_compile_projection",)),
+    ("src/lawvm/core/exact_node_replace_translation/", ("core_compile_projection",)),
     ("src/lawvm/core/", ("all",)),
     # LAWVM-PY-CONTRACT-1 tooling package: static extraction only; gate on
     # discipline shard (not the generic tools_cli_debug catch-all).
@@ -3047,6 +3067,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_producer_closed_constructor_owner_gate.py": ("producer_closed_owners",),
     "tests/data/producer_closed_constructor_owners.json": ("producer_closed_owners",),
     "src/lawvm/core/cnf_checker.py": ("producer_closed_owners",),
+    "src/lawvm/core/policy_bundle_check/__init__.py": ("evidence_claims",),
+    "src/lawvm/core/evidence_policy.py": ("evidence_claims",),
+    "src/lawvm/core/stage_reuse_admission.py": ("core_compile_projection",),
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
         "core_discipline_gates",
@@ -3137,6 +3160,15 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/projection_loss/receipt.py": ("evidence_claims",),
     "src/lawvm/core/immutable_source_snapshot/__init__.py": ("evidence_claims",),
     "src/lawvm/core/immutable_source_snapshot/snapshot.py": ("evidence_claims",),
+    "src/lawvm/core/exact_node_replace_check/__init__.py": ("core_compile_projection",),
+    "src/lawvm/core/exact_node_replace_check/carriers.py": ("core_compile_projection",),
+    "src/lawvm/core/exact_node_replace_check/check.py": ("core_compile_projection",),
+    "src/lawvm/core/exact_node_replace_translation/__init__.py": ("core_compile_projection",),
+    "src/lawvm/core/exact_node_replace_translation/carriers.py": ("core_compile_projection",),
+    "src/lawvm/core/exact_node_replace_translation/reference.py": ("core_compile_projection",),
+    "src/lawvm/core/exact_node_replace_translation/validate.py": ("core_compile_projection",),
+    "src/lawvm/core/assurance_case_composition/__init__.py": ("core_compile_projection",),
+    "src/lawvm/core/stage_reuse_admission.py": ("core_compile_projection",),
     "src/lawvm/core/legal_state_commit/__init__.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/account.py": ("substrate",),
     "src/lawvm/core/legal_state_commit/carriers.py": ("substrate",),
@@ -3145,8 +3177,16 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/public_reliance/assumption_expiry.py": ("substrate",),
     "src/lawvm/core/public_reliance/certificate.py": ("substrate",),
     "src/lawvm/core/public_reliance/queries.py": ("substrate",),
+    "src/lawvm/core/claim_tcb/__init__.py": ("producer_closed_owners",),
+    "src/lawvm/core/claim_tcb/manifest.py": ("producer_closed_owners",),
+    "tests/test_claim_tcb_manifest.py": ("producer_closed_owners",),
+    "src/lawvm/core/operation_account_checker.py": (
+        "properties",
+        "producer_closed_owners",
+    ),
     "src/lawvm/core/determinism_matrix.py": ("core_compile_projection",),
     "tests/test_determinism_matrix.py": ("core_compile_projection",),
+    "tests/test_stage_reuse_admission.py": ("core_compile_projection",),
     "src/lawvm/core/distribution_manifest.py": ("tools_audit_release",),
     "src/lawvm/core/required_semantic_gates.py": ("tools_audit_release",),
     "scripts/check_distribution_release_gates.py": ("tools_audit_release",),
@@ -3154,6 +3194,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "docs/security-privacy.md": ("tools_audit_release",),
     "notes/SEMANTIC_RELEASE_HYGIENE.md": ("tools_audit_release",),
     "src/lawvm/core/assumption_register.py": ("evidence_core", "substrate"),
+    "src/lawvm/core/frontier_work_item.py": ("evidence_core",),
+    "src/lawvm/core/frontier_obligation_cycles.py": ("evidence_core",),
     "src/lawvm/core/pipeline_capture.py": ("core_compile_projection",),
     "src/lawvm/core/proof_surfaces.py": ("core_compile_projection",),
     "src/lawvm/tools/export_fi_refs.py": ("substrate",),

@@ -676,7 +676,7 @@ def main(args: Namespace) -> None:
                         "violation": coverage.violation,
                         "is_partition": coverage.is_partition(),
                     },
-                    "replay_authorized": result.authority.effect_execution_authorization,
+                    "assessment_satisfied": result.authority.assessment_satisfied,
                 },
                 ensure_ascii=False,
                 indent=2,

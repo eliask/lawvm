@@ -1151,6 +1151,23 @@ def check_operation_account(value: OperationAccountCheckInput) -> OperationAccou
     )
 
 
+def operation_account_claim_tcb_manifest():
+    """Evidence-only TCB / common-cause account for this checker vs its producer.
+
+    Imports the internal claim-TCB carrier so the ordinary checker module remains
+    a production-reachable owner of the shared-canonicalizer common-cause edge.
+    Never authorizes mutation.
+    """
+
+    from lawvm.core.claim_tcb import (
+        ClaimTcbManifest,
+        build_operation_account_claim_tcb_manifest,
+    )
+
+    manifest: ClaimTcbManifest = build_operation_account_claim_tcb_manifest()
+    return manifest
+
+
 __all__ = [
     "OPERATION_ACCOUNT_CHECKER_ID",
     "OPERATION_ACCOUNT_CHECKER_PROTOCOL",
@@ -1167,4 +1184,5 @@ __all__ = [
     "OperationObservationSnapshot",
     "check_operation_account",
     "check_operation_observations",
+    "operation_account_claim_tcb_manifest",
 ]

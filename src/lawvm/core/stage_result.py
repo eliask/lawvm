@@ -267,6 +267,10 @@ class CoverageCertificate:
     ``is_clean``. A non-empty ``unit`` with ``totality_claimed=True`` and no
     enumeration root is promoted through an explicit producer-declared partition
     receipt so ``ASSERTED_COMPLETE`` is never anonymous.
+
+    ``is_clean`` is residual-free total accounting, not reliance-grade population
+    closure. Producer-declared receipts satisfy accounting predicates only;
+    :attr:`is_reliance_grade_coverage` stays false for that policy.
     """
 
     unit: str = ""
@@ -369,13 +373,39 @@ class CoverageCertificate:
         return self.totality_claimed and self.partition_total == self.total
 
     @property
-    def is_clean(self) -> bool:
-        """Complete asserted partition with no violation signal."""
+    def is_no_violation_partition(self) -> bool:
+        """Asserted partition with no violation; residuals may still remain.
+
+        Total-accounting only. Do not treat as residual-free or reliance-grade.
+        """
         return (
             self.assertion_state is CoverageAssertionState.ASSERTED_COMPLETE
             and self.is_partition()
             and self.violation == 0
         )
+
+    @property
+    def is_clean(self) -> bool:
+        """Residual-free asserted partition with no violation signal.
+
+        Still not reliance-grade when enumeration is producer-declared; see
+        :attr:`is_reliance_grade_coverage`.
+        """
+        return self.is_no_violation_partition and self.residual == 0
+
+    @property
+    def is_producer_declared_enumeration(self) -> bool:
+        """True when the enumeration root matches a producer-declared unit receipt."""
+        unit = self.unit.strip()
+        root = self.universe_enumeration_root.strip()
+        if not unit or not root:
+            return False
+        return producer_declared_partition_receipt(unit).receipt_root == root
+
+    @property
+    def is_reliance_grade_coverage(self) -> bool:
+        """Residual-free coverage under a non-producer-declared enumeration."""
+        return self.is_clean and not self.is_producer_declared_enumeration
 
 
 def not_asserted_coverage(
@@ -531,8 +561,8 @@ NOT_ASSERTED_COVERAGE: CoverageCertificate = CoverageCertificate(
 class AuthoritySurface:
     """The authority half of a stage result — composed, firewalled by default.
 
-    Composes the existing authority carriers
-    (:class:`ExecutionAuthorization` — whether output may mutate legal state;
+    Composes the existing assessment carriers
+    (:class:`ExecutionAuthorization` — non-granting prerequisite assessment;
     :class:`SourceBundleAdmission` — whether the source bundle is admitted) WITHOUT
     reinventing them. Both are optional, and BOTH ABSENT is the default neutral
     surface: a surface/evidence object is NON-AUTHORITATIVE by construction (Pro §8
@@ -541,8 +571,8 @@ class AuthoritySurface:
     is still only a prerequisite; phase-local admission owns mutation.
 
     Attributes:
-        authorization: The execution authorization, or ``None`` (neutral = no
-                       authority granted).
+        authorization: The execution-authorization *assessment*, or ``None``
+                       (neutral = no assessment attached).
         source_admission: The source-bundle admission, or ``None``.
     """
 
@@ -577,9 +607,10 @@ class AuthoritySurface:
 
     @property
     def effect_execution_authorization(self) -> bool:
-        """Compatibility alias of :attr:`assessment_satisfied`.
+        """Deprecated alias of :attr:`assessment_satisfied`.
 
-        Kept only for staged callers; it is not a bearer capability.
+        Kept only for staged callers; it is not a bearer capability and must
+        not be projected as ``replay_authorized``.
         """
         return self.assessment_satisfied
 

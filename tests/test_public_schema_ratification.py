@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+import pytest
+
 from lawvm.core.claim_surface_manifest import ClaimSpec, ClaimSurfaceManifest
 from lawvm.core.public_claim_evaluation import (
     AtomicClaimKind,
@@ -172,9 +174,10 @@ def test_landed_projection_owner_ratifies_boundary() -> None:
         ratification=ratification,
     )
 
-    assert qualification.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
-    assert qualification.qualified is True
-    assert qualification.schema_freeze is True
+    # Caller-built ratification is candidate-consistent only — not a freeze.
+    assert qualification.status is PublicSchemaQualificationStatus.CANDIDATE_CONSISTENT
+    assert qualification.qualified is False
+    assert qualification.schema_freeze is False
     assert qualification.ratification_root == ratification.ratification_root
     assert qualification.residuals == ()
     assert qualification.authorizes_mutation is False
@@ -186,6 +189,47 @@ def test_landed_projection_owner_ratifies_boundary() -> None:
         ratification.migration.disposition
         is PublicSchemaMigrationDisposition.NO_PREDECESSOR
     )
+
+    from lawvm.core.public_claim_surface import admit_owner_public_schema_qualification
+    from lawvm.substrate.roots import leaf_hash
+
+    admitted = admit_owner_public_schema_qualification(
+        qualification,
+        owner_admission_root=leaf_hash(
+            "public_schema.owner_admission",
+            {"act": "owner", "schema": descriptor.schema_id},
+        ),
+        independent_consumer_census=descriptor.consumers,
+        expected_consumer_census=descriptor.consumers,
+    )
+    assert admitted.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
+    assert admitted.qualified is True
+    assert admitted.schema_freeze is True
+    assert admitted.ratification_root != ratification.ratification_root
+
+
+def test_self_minted_ratification_root_cannot_double_as_owner_admission() -> None:
+    descriptor, registry, projection, rebuilt, crosswalk = _projection_and_rebuild()
+    ratification = build_public_claim_projection_ratification(descriptor, registry)
+    qualification = qualify_public_schema_projection(
+        registry,
+        projection,
+        crosswalk=crosswalk,
+        rebuilt_projection_root=rebuilt.projection_root,
+        ratification=ratification,
+    )
+    from lawvm.core.public_claim_surface import (
+        PublicClaimSurfaceError,
+        admit_owner_public_schema_qualification,
+    )
+
+    with pytest.raises(PublicClaimSurfaceError, match="distinct from candidate"):
+        admit_owner_public_schema_qualification(
+            qualification,
+            owner_admission_root=qualification.ratification_root or "",
+            independent_consumer_census=descriptor.consumers,
+            expected_consumer_census=descriptor.consumers,
+        )
 
 
 def test_wrong_consumer_census_blocks_ratification() -> None:

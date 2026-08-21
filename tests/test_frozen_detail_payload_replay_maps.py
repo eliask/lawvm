@@ -73,8 +73,7 @@ def _phase_gate(**kwargs: Any) -> PhaseLocalReplayGate:
 
 def _authorization(**kwargs: Any) -> ExecutionAuthorization:
     base = {
-        "executable": False,
-        "effect_execution_authorization": False,
+        "assessment_verdict": "unsatisfied",
         "authorization_status": "blocked",
         "authorization_rule_id": "rule-1",
         "owner_phase": "apply",

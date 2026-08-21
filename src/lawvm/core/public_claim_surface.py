@@ -339,12 +339,17 @@ class PublicSchemaConsumerCrosswalk:
 class PublicSchemaQualificationStatus(StrEnum):
     """Schema-governance disposition for one projection consumer audit.
 
-    ``OWNER_RATIFIED`` means one named boundary owner supplied version policy,
-    consumer census, migration evidence, and rebuild proof.  It does not grant
-    mutation, replay, or execution authority.
+    ``CANDIDATE_CONSISTENT`` means a caller-built ratification object checks
+    internally against registry/crosswalk/rebuild evidence.  It is **not** an
+    owner act and does not freeze a schema.
+
+    ``OWNER_RATIFIED`` requires a separate owner-accountable admission with an
+    independently derived consumer census.  It does not grant mutation, replay,
+    or execution authority.
     """
 
     BLOCKED_OWNER_FRONTIER = "blocked_owner_frontier"
+    CANDIDATE_CONSISTENT = "candidate_consistent"
     OWNER_RATIFIED = "owner_ratified"
 
 
@@ -418,6 +423,20 @@ class PublicSchemaQualificationReport:
             raise PublicClaimSurfaceError(
                 "owner-ratified qualification must not carry residuals"
             )
+        if (
+            self.status is PublicSchemaQualificationStatus.CANDIDATE_CONSISTENT
+            and self.residuals
+        ):
+            raise PublicClaimSurfaceError(
+                "candidate-consistent qualification must not carry residuals"
+            )
+        if (
+            self.status is PublicSchemaQualificationStatus.CANDIDATE_CONSISTENT
+            and ratification_root is None
+        ):
+            raise PublicClaimSurfaceError(
+                "candidate-consistent qualification requires ratification_root"
+            )
         object.__setattr__(self, "registry_root", registry_root)
         object.__setattr__(self, "descriptor_schema_id", descriptor_schema_id)
         object.__setattr__(self, "projection_root", projection_root)
@@ -432,13 +451,17 @@ class PublicSchemaQualificationReport:
 
     @property
     def qualified(self) -> bool:
-        """True only when a named boundary owner ratification checks closed."""
+        """True only after separate owner-accountable admission (not candidate)."""
 
         return self.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
 
     @property
     def schema_freeze(self) -> bool:
-        """Boundary-local freeze bit; never a universal schema authority."""
+        """Boundary-local freeze bit; never a universal schema authority.
+
+        Candidate-consistent reports never freeze; only owner-admitted
+        ``OWNER_RATIFIED`` does.
+        """
 
         return self.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
 
@@ -483,11 +506,12 @@ def build_public_claim_projection_ratification(
     *,
     owner_id: str | None = None,
 ) -> "PublicSchemaBoundaryRatification":
-    """Land the public-claim projection boundary owner.
+    """Build a *candidate* public-claim projection ratification carrier.
 
-    The census is taken from the descriptor's declared consumers.  First
-    ratification uses ``NO_PREDECESSOR`` migration evidence; a later owner
-    may replace this with a crosswalk without inventing universal ownership.
+    The census is copied from the descriptor's declared consumers.  This helper
+    proposes facts for consistency checking only; it does **not** mint owner
+    admission or authorize ``schema_freeze``.  First candidate uses
+    ``NO_PREDECESSOR`` migration evidence.
     """
 
     from lawvm.core.public_schema_ratification import (
@@ -937,11 +961,14 @@ def qualify_public_schema_projection(
             key=lambda item: (item.code.value, item.schema_id, item.detail),
         )
     )
-    status = (
-        PublicSchemaQualificationStatus.OWNER_RATIFIED
-        if ratification is not None and not ordered
-        else PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER
-    )
+    # Caller-built ratification + internal consistency is only a candidate.
+    # schema_freeze / OWNER_RATIFIED require admit_owner_public_schema_qualification.
+    if ratification is not None and not ordered:
+        status = PublicSchemaQualificationStatus.CANDIDATE_CONSISTENT
+        ratification_root_out: str | None = ratification_root
+    else:
+        status = PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER
+        ratification_root_out = None
     return PublicSchemaQualificationReport(
         status=status,
         registry_root=registry.registry_root,
@@ -950,7 +977,63 @@ def qualify_public_schema_projection(
         rebuilt_projection_root=rebuilt_projection_root,
         crosswalk_root=crosswalk.crosswalk_root if crosswalk is not None else None,
         residuals=ordered,
-        ratification_root=ratification_root if status is PublicSchemaQualificationStatus.OWNER_RATIFIED else None,
+        ratification_root=ratification_root_out,
+    )
+
+
+def admit_owner_public_schema_qualification(
+    candidate: PublicSchemaQualificationReport,
+    *,
+    owner_admission_root: str,
+    independent_consumer_census: tuple[str, ...],
+    expected_consumer_census: tuple[str, ...],
+) -> PublicSchemaQualificationReport:
+    """Promote a candidate-consistent report only under separate owner admission.
+
+    ``owner_admission_root`` must be a distinct content hash from the candidate
+    ratification root (caller-built ratification is not the owner act).
+    ``independent_consumer_census`` must equal ``expected_consumer_census`` and
+    must not be empty.
+    """
+
+    if type(candidate) is not PublicSchemaQualificationReport:
+        raise PublicClaimSurfaceError(
+            "owner admission requires PublicSchemaQualificationReport"
+        )
+    if candidate.status is not PublicSchemaQualificationStatus.CANDIDATE_CONSISTENT:
+        raise PublicClaimSurfaceError(
+            "owner admission requires a candidate-consistent qualification report"
+        )
+    if candidate.ratification_root is None:
+        raise PublicClaimSurfaceError(
+            "owner admission requires candidate ratification_root"
+        )
+    admission = _hash(owner_admission_root, "owner_admission_root")
+    if admission == candidate.ratification_root:
+        raise PublicClaimSurfaceError(
+            "owner_admission_root must be distinct from candidate ratification_root"
+        )
+    if type(independent_consumer_census) is not tuple or not independent_consumer_census:
+        raise PublicClaimSurfaceError(
+            "independent_consumer_census must be a non-empty tuple"
+        )
+    if type(expected_consumer_census) is not tuple or not expected_consumer_census:
+        raise PublicClaimSurfaceError(
+            "expected_consumer_census must be a non-empty tuple"
+        )
+    if independent_consumer_census != expected_consumer_census:
+        raise PublicClaimSurfaceError(
+            "independent_consumer_census must equal expected_consumer_census"
+        )
+    return PublicSchemaQualificationReport(
+        status=PublicSchemaQualificationStatus.OWNER_RATIFIED,
+        registry_root=candidate.registry_root,
+        descriptor_schema_id=candidate.descriptor_schema_id,
+        projection_root=candidate.projection_root,
+        rebuilt_projection_root=candidate.rebuilt_projection_root,
+        crosswalk_root=candidate.crosswalk_root,
+        residuals=(),
+        ratification_root=admission,
     )
 
 
@@ -2237,6 +2320,7 @@ __all__ = [
     "bind_public_claim_evaluation",
     "bind_public_schema_context",
     "build_public_claim_projection_ratification",
+    "admit_owner_public_schema_qualification",
     "check_implication_results",
     "check_public_schema_boundary_ratification",
     "check_public_schema_registry",

@@ -261,7 +261,27 @@ def test_coverage_certificate_partition_and_clean() -> None:
     assert cert.universe_identity  # receipt-backed, not the bare unit label
     assert cert.universe_enumeration_root
     assert cert.universe_identity != "tokens"
+    # Residual-bearing producer-declared accounts are accounting-complete for
+    # violations only — never residual-free or reliance-grade.
+    assert cert.is_no_violation_partition is True
+    assert cert.is_clean is False
+    assert cert.is_producer_declared_enumeration is True
+    assert cert.is_reliance_grade_coverage is False
+
+
+def test_coverage_certificate_residual_free_producer_declared_not_reliance() -> None:
+    cert = CoverageCertificate(
+        unit="tokens",
+        total=10,
+        owned=9,
+        benign=1,
+        residual=0,
+        violation=0,
+        totality_claimed=True,
+    )
     assert cert.is_clean is True
+    assert cert.is_producer_declared_enumeration is True
+    assert cert.is_reliance_grade_coverage is False
 
 
 def test_coverage_certificate_violation_is_not_clean() -> None:

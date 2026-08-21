@@ -3,8 +3,10 @@
 For each admitted exact whole-section Replace attempt, execute one structural
 mutation over the bound immediate legal state using Core ``tree_ops`` witnessed
 primitives plus receipt / observed-write-audit / mutation-boundary substrate.
-Seal one outcome value + account per attempt.  Does not activate serving, mint
-a portable permit, or own history/PIT.  Selected-family ``ResolvedOp``
+Seal one outcome value + account per attempt.  APPLIED seals additionally
+require acceptance from ``lawvm.core.exact_node_replace_check`` via the FI seal
+adapter (fail closed on non-Checked).  Does not activate serving, mint a
+portable permit, or own history/PIT.  Selected-family ``ResolvedOp``
 predecessor deletion is owned by the direct consumer cutover, not this module.
 
 Consumes closed member-effect Replace bodies and ephemeral phase-local
@@ -866,6 +868,65 @@ def build_finland_structural_replace_transition(
     # Touch receipt path address helper so address-string stability is exercised
     # on the production path (guard-liveness for receipt key surface).
     _ = receipt_address_string(selected_path)
+
+    # Packet 3: APPLIED sealing requires standalone core checker acceptance.
+    # Non-Checked results fail closed as FAILED_AFTER_DURING_AUDIT — sealing is
+    # not mutation authorization; Checked is evidence only.
+    from lawvm.finland.exact_node_replace_seal_adapter import (
+        ExactNodeReplaceSealRejected,
+        require_checked_exact_node_replace_for_applied_seal,
+    )
+
+    try:
+        require_checked_exact_node_replace_for_applied_seal(
+            operation_id=op_id,
+            subject_path=selected_path,
+            before_state_root=before_root,
+            after_state_root=after_root,
+            before_tree=before_tree,
+            after_tree=write.tree,
+            receipt=write.receipt,
+            audit=write.audit,
+        )
+    except (ExactNodeReplaceSealRejected, TypeError, ValueError) as error:
+        if type(error) is ExactNodeReplaceSealRejected:
+            reject_detail = error.detail_text()
+        else:
+            reject_detail = (
+                f"exact_node_replace_check projection failed: {error}"
+            )[:400]
+        sealed_after = after_root
+        if sealed_after == before_root:
+            sealed_after = leaf_hash(
+                "fi.structural_replace_transition_failed_after.v1",
+                {
+                    "before_state_root": before_root,
+                    "receipt_root": receipt_root,
+                    "audit_root": audit_root,
+                    "boundary_root": boundary_root,
+                    "exact_node_replace_reject": reject_detail[:200],
+                },
+            )
+        return _emit(
+            _outcome_shell(
+                attempt=attempt,
+                terminal=FinlandStructuralReplaceTransitionTerminal.FAILED_AFTER_DURING_AUDIT,
+                detail=reject_detail,
+                before_state_root=before_root,
+                after_state_root=sealed_after,
+                before_node_count=before_count,
+                after_node_count=after_count,
+                resolved_target_path=selected_path,
+                receipt_root=receipt_root,
+                audit_root=audit_root,
+                audit_status=write.audit.audit_status,
+                boundary_root=boundary_root,
+                unexplained_boundary_path_count=0,
+            ),
+            immediate_state,
+            before_tree=before_tree,
+            after_tree=write.tree,
+        )
 
     outcome = _outcome_shell(
         attempt=attempt,

@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 298,
-    "in_scope": 536
+    "cold": 299,
+    "in_scope": 537
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -702,6 +702,7 @@
     "lawvm.finland.elaboration_rule_registry": true,
     "lawvm.finland.empty_trailing_chapter_adoption": true,
     "lawvm.finland.evidence_projector": true,
+    "lawvm.finland.exact_node_replace_seal_adapter": false,
     "lawvm.finland.exact_prestate_binding": false,
     "lawvm.finland.exact_prestate_binding_check": false,
     "lawvm.finland.execution_subject_adapter": true,

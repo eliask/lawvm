@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+import pytest
+
 from lawvm.core.assumption_register import AssumptionRegister
 from lawvm.core.public_reliance import (
     AssumptionExpiryPredicate,
@@ -235,6 +237,94 @@ def test_checker_failure_blocks_public_status() -> None:
         )
     )
     assert cert.public_status is ReliancePublicStatus.BLOCKED_BY_CHECKER
+
+
+def test_open_assumption_universe_is_not_reliance_grade() -> None:
+    assumption = _assumption()
+    predicate = _predicate()
+    world = _world()
+    assessment = assess_assumption(
+        assumption,
+        predicate,
+        world,
+        evidence_head=_root("evidence-head"),
+        lifecycle_head=_root("lifecycle-head"),
+    )
+    cert = mint_public_reliance_certificate(
+        subject_id="work:demo",
+        semantic_output_root=_root("semantic-output"),
+        assumptions=(assumption,),
+        assessments=(assessment,),
+        assumption_universe_status=AssumptionUniverseStatus.OPEN,
+        policy_root=_root("policy"),
+        checker_result=_checker(),
+        source_currentness_root=_root("source-current"),
+        lifecycle_head=_root("lifecycle-head"),
+        world=world,
+    )
+    assert cert.public_status is ReliancePublicStatus.NOT_RELIANCE_GRADE
+
+
+def test_omitted_assumption_assessment_fails_closed() -> None:
+    from lawvm.core.public_reliance import PublicRelianceCertificateError
+
+    assumption = _assumption()
+    with pytest.raises(PublicRelianceCertificateError, match="assumption register ids"):
+        mint_public_reliance_certificate(
+            subject_id="work:demo",
+            semantic_output_root=_root("semantic-output"),
+            assumptions=(assumption, _assumption(scope="other-scope")),
+            assessments=(
+                assess_assumption(
+                    assumption,
+                    _predicate(),
+                    _world(),
+                    evidence_head=_root("evidence-head"),
+                    lifecycle_head=_root("lifecycle-head"),
+                ),
+            ),
+            assumption_universe_status=AssumptionUniverseStatus.CLOSED,
+            policy_root=_root("policy"),
+            checker_result=_checker(),
+            source_currentness_root=_root("source-current"),
+            lifecycle_head=_root("lifecycle-head"),
+            world=_world(),
+        )
+
+
+def test_caller_supplied_public_status_must_rederive() -> None:
+    from lawvm.core.public_reliance import PublicRelianceCertificateError
+
+    cert = _mint()
+    with pytest.raises(PublicRelianceCertificateError, match="public_status must rederive"):
+        PublicRelianceCertificate(
+            subject_id=cert.subject_id,
+            semantic_output_root=cert.semantic_output_root,
+            assumption_register_root=cert.assumption_register_root,
+            assumption_universe_status=cert.assumption_universe_status,
+            assumption_assessments=cert.assumption_assessments,
+            assumption_assessments_root=cert.assumption_assessments_root,
+            policy_root=cert.policy_root,
+            checker_result=cert.checker_result,
+            source_currentness_root=cert.source_currentness_root,
+            lifecycle_head=cert.lifecycle_head,
+            world_snapshot_id=cert.world_snapshot_id,
+            public_status=ReliancePublicStatus.RELIANCE_QUALIFIED
+            if cert.public_status is not ReliancePublicStatus.RELIANCE_QUALIFIED
+            else ReliancePublicStatus.NOT_RELIANCE_GRADE,
+        )
+
+
+def test_public_reliance_assurance_consumption_quarantined() -> None:
+    from lawvm.core.public_reliance import (
+        PUBLIC_RELIANCE_ASSURANCE_CONSUMPTION_PROHIBITED,
+        PublicRelianceCertificateError,
+        assert_public_reliance_not_assurance_premise,
+    )
+
+    assert PUBLIC_RELIANCE_ASSURANCE_CONSUMPTION_PROHIBITED is True
+    with pytest.raises(PublicRelianceCertificateError, match="quarantined"):
+        assert_public_reliance_not_assurance_premise()
 
 
 def test_human_review_obligation_stays_triggered_until_ack() -> None:

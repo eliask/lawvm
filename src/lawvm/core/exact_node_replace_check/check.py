@@ -1,0 +1,177 @@
+"""Deterministic exact whole-node REPLACE transition checker.
+
+Verifies the closed relation among a REPLACE operation, exact before/after
+snapshots, receipt, footprint, and identity/address effects without executing
+mutation or consulting a producer.
+"""
+
+from typing import TypeAlias
+
+from lawvm.core.exact_node_replace_check.carriers import (
+    AddressPath,
+    Checked,
+    ExactNodeReplaceTransition,
+    IdentityMismatch,
+    IncompletePopulation,
+    InvalidInput,
+    PayloadMismatch,
+    ReceiptMismatch,
+    SubjectMismatch,
+    UndeclaredMutation,
+)
+from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.roots import leaf_hash
+
+ExactNodeReplaceCheckResult: TypeAlias = (
+    Checked
+    | InvalidInput
+    | SubjectMismatch
+    | PayloadMismatch
+    | UndeclaredMutation
+    | ReceiptMismatch
+    | IdentityMismatch
+    | IncompletePopulation
+)
+
+_OPERATION_DOMAIN = "lawvm.exact_node_replace_check.operation.v1"
+_RECEIPT_DOMAIN = "lawvm.exact_node_replace_check.receipt.v1"
+
+
+def _path_json(path: AddressPath) -> list[list[str]]:
+    return [[kind, label] for kind, label in path]
+
+
+def _paths_json(paths: tuple[AddressPath, ...]) -> list[JsonValue]:
+    return [_path_json(path) for path in paths]
+
+
+def _path_covered(path: AddressPath, allowed: tuple[AddressPath, ...]) -> bool:
+    for prefix in allowed:
+        if len(path) >= len(prefix) and path[: len(prefix)] == prefix:
+            return True
+    return False
+
+
+def _recompute_operation_root(transition: ExactNodeReplaceTransition) -> str:
+    operation = transition.operation
+    return leaf_hash(
+        _OPERATION_DOMAIN,
+        {
+            "operation_id": operation.operation_id,
+            "subject_path": _path_json(operation.subject_path),
+            "payload_root": operation.payload_root,
+        },
+    )
+
+
+def _recompute_receipt_root(transition: ExactNodeReplaceTransition) -> str:
+    receipt = transition.receipt
+    return leaf_hash(
+        _RECEIPT_DOMAIN,
+        {
+            "operation_id": receipt.operation_id,
+            "changed_paths": _paths_json(receipt.changed_paths),
+        },
+    )
+
+
+def check_exact_node_replace_transition(
+    transition: object,
+) -> ExactNodeReplaceCheckResult:
+    """Check one detached exact whole-node REPLACE transition.
+
+    Returns a closed result union.  Acceptance never grants mutation authority.
+    """
+
+    if type(transition) is not ExactNodeReplaceTransition:
+        return InvalidInput(detail="transition must be exactly ExactNodeReplaceTransition")
+
+    operation = transition.operation
+    before = transition.before
+    after = transition.after
+    receipt = transition.receipt
+    footprint = transition.footprint
+    identity_effects = transition.identity_effects
+
+    expected_operation_root = _recompute_operation_root(transition)
+    if operation.operation_root != expected_operation_root:
+        return InvalidInput(detail="operation_root does not recompute from detached fields")
+
+    expected_receipt_root = _recompute_receipt_root(transition)
+    if receipt.receipt_root != expected_receipt_root:
+        return InvalidInput(detail="receipt_root does not recompute from detached fields")
+
+    if not footprint.population_complete:
+        return IncompletePopulation(detail="changed-path population is marked incomplete")
+
+    if not footprint.declared_paths:
+        return IncompletePopulation(detail="declared footprint population is empty")
+
+    if not footprint.observed_paths:
+        return IncompletePopulation(detail="observed footprint population is empty")
+
+    if operation.subject_path not in footprint.declared_paths:
+        return IncompletePopulation(
+            detail="declared footprint omits the closed REPLACE subject path"
+        )
+
+    if before.subject_path != operation.subject_path:
+        return SubjectMismatch(detail="before snapshot subject_path does not match operation")
+    if after.subject_path != operation.subject_path:
+        return SubjectMismatch(detail="after snapshot subject_path does not match operation")
+    if before.subject_root is None:
+        return SubjectMismatch(detail="exact REPLACE requires the subject to exist in before-state")
+    if before.state_root == after.state_root:
+        return SubjectMismatch(detail="applied REPLACE cannot claim an unchanged state root")
+    if before.subject_root == after.subject_root:
+        return SubjectMismatch(detail="applied REPLACE cannot claim an unchanged subject root")
+
+    if after.subject_root is None:
+        return PayloadMismatch(detail="after-state subject root is absent after REPLACE")
+    if after.subject_root != operation.payload_root:
+        return PayloadMismatch(
+            detail="after-state subject root does not equal the closed REPLACE payload root"
+        )
+
+    undeclared = tuple(
+        path
+        for path in footprint.observed_paths
+        if not _path_covered(path, footprint.declared_paths)
+    )
+    if undeclared:
+        return UndeclaredMutation(
+            detail="observed changed paths escape the declared footprint",
+            undeclared_paths=undeclared,
+        )
+
+    if receipt.operation_id != operation.operation_id:
+        return ReceiptMismatch(detail="receipt operation_id is not bound to the closed operation")
+
+    observed_set = set(footprint.observed_paths)
+    receipt_set = set(receipt.changed_paths)
+    missing_from_receipt = tuple(
+        path for path in footprint.observed_paths if path not in receipt_set
+    )
+    if missing_from_receipt:
+        return ReceiptMismatch(detail="receipt omits one or more observed changed paths")
+
+    invented_or_unchanged = tuple(
+        path for path in receipt.changed_paths if path not in observed_set
+    )
+    if invented_or_unchanged:
+        return ReceiptMismatch(
+            detail="receipt claims a path that was not observed as changed"
+        )
+
+    declared_keys = frozenset(
+        (item.path, item.identity_token) for item in identity_effects.declared
+    )
+    observed_keys = frozenset(
+        (item.path, item.identity_token) for item in identity_effects.observed
+    )
+    if declared_keys != observed_keys:
+        return IdentityMismatch(
+            detail="declared and observed identity/address effects disagree"
+        )
+
+    return Checked()
