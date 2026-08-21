@@ -1,15 +1,12 @@
 {
   "_doc": "Deep-ownership declining baseline for src/lawvm/core @dataclass carriers. site_ids may only shrink. Regenerate: uv run python tests/test_deep_ownership_ratchet.py --update-baseline",
   "scan_root": "src/lawvm/core",
-  "total_sites": 13,
+  "total_sites": 10,
   "by_category": {
-    "mutable_nested_field_type": 13
+    "mutable_nested_field_type": 10
   },
   "site_ids": [
     "core.akn_projection:AknProjectionResult.xml:mutable_field_type",
-    "core.legal_surface_assembler:_MintedSeeds.diagnostics:mutable_field_type",
-    "core.legal_surface_assembler:_MintedSeeds.local_index:mutable_field_type",
-    "core.legal_surface_assembler:_MintedSeeds.nodes:mutable_field_type",
     "core.legal_surface_lens:SourceSurfaceUnit.source_bytes:mutable_field_type",
     "core.manual_claims.proposal_backend:QuotedSource.cited_span_bytes:mutable_field_type",
     "core.manual_claims.source_provider:FetchedSource.bytes_:mutable_field_type",

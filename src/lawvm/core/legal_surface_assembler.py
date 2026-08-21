@@ -19,6 +19,7 @@ Responsibilities (§D2):
 import hashlib
 import json
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 from collections.abc import Mapping
 
@@ -382,9 +383,15 @@ def _mint_edge_from_seed(
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class _MintedSeeds:
-    nodes: dict[str, SurfaceNode]
-    local_index: dict[str, str]
-    diagnostics: list[SurfaceDiagnostic]
+    """Private handoff bag from node minting into edge assembly / graph build.
+
+    Mutable dict/list builders stay local to ``_assemble_nodes``; this carrier
+    only ever holds freeze-at-handoff snapshots (MappingProxyType / tuple).
+    """
+
+    nodes: Mapping[str, SurfaceNode]
+    local_index: Mapping[str, str]
+    diagnostics: tuple[SurfaceDiagnostic, ...]
 
 
 def _assemble_nodes(
@@ -412,7 +419,12 @@ def _assemble_nodes(
             _dedup_node(nodes, node)
             _index_local(local_index, lens_id, seed.local_discriminator, node.node_id)
 
-    return _MintedSeeds(nodes=nodes, local_index=local_index, diagnostics=diagnostics)
+    # Freeze at handoff so the private bag never publishes builder mutables.
+    return _MintedSeeds(
+        nodes=MappingProxyType(nodes),
+        local_index=MappingProxyType(local_index),
+        diagnostics=tuple(diagnostics),
+    )
 
 
 def _dedup_node(nodes: dict[str, SurfaceNode], node: SurfaceNode) -> None:
@@ -570,7 +582,7 @@ def assemble_surface_graph(
     nodes = minted.nodes
     edges = _assemble_edges(lens_results, nodes=nodes, local_index=minted.local_index)
 
-    diagnostics = tuple(minted.diagnostics) + tuple(build_diagnostics)
+    diagnostics = minted.diagnostics + tuple(build_diagnostics)
     ordered_edges = tuple(edges[eid] for eid in sorted(edges))
     graph_id = _compute_graph_id(subject=subject, nodes=nodes, edges=edges)
 
