@@ -27,14 +27,18 @@ recomputes and checks it (L0 integrity).
 import hashlib
 import json
 import unicodedata
-from typing import cast
+from typing import Any, cast
 from collections.abc import Mapping, Sequence
 
 # A JSON value admissible in a hashed object body. ``float`` is intentionally
 # absent: §1.4 forbids float/NaN/Inf (dates are ISO-8601 strings). ``set`` is
 # absent: emit a sorted array. ``dict`` is fine — ``sort_keys=True`` orders it.
 JsonScalar = str | int | bool | None
-JsonValue = JsonScalar | Sequence['JsonValue'] | Mapping[str, 'JsonValue']
+# Static checker waist: ty collapses recursive JSON aliases into Divergent
+# (astral-sh/ty#3699) and then fails thousands of call sites. Annotate the
+# hashed-JSON value as Any for the type checker; ``_reject_non_canonical``
+# remains the runtime recursive shape gate.
+JsonValue = Any
 
 class CanonicalJsonError(ValueError):
     """A value cannot be encoded under ``lawvm.canonical_json.v1`` (§1.4)."""

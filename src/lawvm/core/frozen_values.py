@@ -4,15 +4,14 @@ from copy import deepcopy
 from enum import Enum, StrEnum
 import json
 from math import isfinite
-from typing import Self, SupportsIndex, TypeAlias, cast, override
-from collections.abc import Mapping, Sequence
+from typing import Any, Self, SupportsIndex, TypeAlias, cast, override
+from collections.abc import Mapping
 
 # Structural mirror of lawvm.substrate.canonical_json.JsonValue — local copy so
 # this module never imports substrate (avoids substrate→core.source_document cycle).
 JsonScalar: TypeAlias = str | int | bool | None
-JsonValue: TypeAlias = (
-    JsonScalar | Sequence["JsonValue"] | Mapping[str, "JsonValue"]
-)  # pep649-forward-ref: recursive TypeAlias (mirrors substrate.canonical_json)
+# Mirror substrate.canonical_json: Any for ty; runtime freeze still recursive.
+JsonValue: TypeAlias = Any
 
 
 _SCALAR_VALUE_TYPES = (str, int, float, bool, type(None))

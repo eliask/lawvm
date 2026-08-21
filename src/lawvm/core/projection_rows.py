@@ -56,7 +56,7 @@ def require_string_tuple(
 
 
 def require_mapping_string(
-    value: str | None,
+    value: object,
     *,
     owner: str,
     field_name: str,
