@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.core.coverage import CoverageClaim
+from lawvm.core.actor_mention import AmbiguousActorMention
+from lawvm.core.coverage import CoverageClaim, CoverageUnit
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.indexed_tree_snapshot import SiblingFacts
 from lawvm.core.ir import LegalAddress, ScopePredicate
@@ -23,6 +24,7 @@ from lawvm.core.text_instruction_scope import (
     _fresh_occurrence,
     canonical_text_hash,
 )
+from lawvm.core.timeline_invariants import TimelineInvariantViolation
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
@@ -142,6 +144,52 @@ def test_promoted_filter_result_replace_patches_and_rejects_invalid() -> None:
     assert patched.accepted_items == (1,)
     with pytest.raises(ValueError, match="RejectedItem"):
         replace(base, rejected_items=("bad",))  # type: ignore[arg-type]
+
+
+def test_promoted_coverage_unit_replace_patches_and_rejects_invalid() -> None:
+    """Batch2 CoverageUnit: replace re-runs tags frozenset coerce + unit_id checks."""
+    base = CoverageUnit(
+        unit_id="u1",
+        kind="section",
+        observed_label=None,
+        parent_label=None,
+        payload_ref=None,
+        tags=["a"],
+    )
+    patched = replace(base, tags=["a", "b"])
+    assert patched.tags == frozenset({"a", "b"})
+    with pytest.raises(ValueError, match="non-empty"):
+        replace(base, unit_id="")
+
+
+def test_promoted_ambiguous_actor_mention_replace_patches_and_rejects_invalid() -> None:
+    """Batch2 AmbiguousActorMention: replace re-runs candidate id tuple coerce."""
+    base = AmbiguousActorMention(
+        rule_id="r",
+        phase="extract",
+        source_statute_id="s",
+        source_provision_ref="p",
+        actor_phrase="x",
+        candidate_canonical_ids=["c1"],
+        reason="ambiguous",
+    )
+    patched = replace(base, candidate_canonical_ids=["c1", "c2"])
+    assert patched.candidate_canonical_ids == ("c1", "c2")
+    with pytest.raises(TypeError, match="iterable of strings"):
+        replace(base, candidate_canonical_ids="bad")  # type: ignore[arg-type]
+
+
+def test_promoted_timeline_invariant_violation_replace_patches_detail() -> None:
+    """Batch2 TimelineInvariantViolation: replace re-runs detail freeze_mapping."""
+    base = TimelineInvariantViolation(
+        kind="content_mismatch",
+        section_label="1",
+        address_path="section:1",
+        message="m",
+        detail={"k": 1},
+    )
+    patched = replace(base, detail={"k": 2})
+    assert dict(patched.detail) == {"k": 2}
 
 
 def _load_debt_baseline() -> dict[str, object]:
