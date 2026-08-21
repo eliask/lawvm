@@ -2405,6 +2405,35 @@ class CNFOneSidedDiagnostic:
             leaf_hash("cnf.one_sided.diagnostic.v1", self._body()),
         )
 
+    def with_fields(self, **changes: object) -> "CNFOneSidedDiagnostic":
+        """Named successor: patch init fields; recomputes diagnostic_root."""
+        allowed = {
+            "status",
+            "check_status",
+            "selected_state_root",
+            "projection_selected_state_root",
+            "context_root",
+            "projection_context_root",
+            "profile_root",
+            "projection_profile_root",
+            "account_root",
+            "checker_result_root",
+            "entity_continuity",
+            "strict",
+            "population",
+            "issue_codes",
+            "residual_codes",
+            "residual_ids",
+            "rule_id",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFOneSidedDiagnostic.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": CNF_ONE_SIDED_SCHEMA,

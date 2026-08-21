@@ -195,6 +195,25 @@ class ProvisionEntityId:
             ),
         )
 
+    def with_fields(self, **changes: object) -> "ProvisionEntityId":
+        """Named successor: patch init fields; recomputes entity_id."""
+        allowed = {
+            "work_id",
+            "source_manifestation_id",
+            "source_unit_id",
+            "creation_anchor_id",
+            "creation_anchor_kind",
+            "construction_family",
+            "semantic_discriminator",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "ProvisionEntityId.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def to_projection(self) -> dict[str, JsonValue]:
         return {
             "schema": self.schema,
@@ -250,6 +269,22 @@ class ProvisionIncarnationId:
                 },
             ),
         )
+
+    def with_fields(self, **changes: object) -> "ProvisionIncarnationId":
+        """Named successor: patch init fields; recomputes incarnation_id."""
+        allowed = {
+            "entity",
+            "creation_event_id",
+            "lineage_basis",
+            "terminal_event_id",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "ProvisionIncarnationId.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_projection(self) -> dict[str, JsonValue]:
         return {
@@ -321,6 +356,24 @@ class ProvisionVersionId:
             ),
         )
 
+    def with_fields(self, **changes: object) -> "ProvisionVersionId":
+        """Named successor: patch init fields; recomputes version_id."""
+        allowed = {
+            "incarnation",
+            "producing_event_id",
+            "effective_coordinate",
+            "state_commitment",
+            "branch_id",
+            "authority_regime",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "ProvisionVersionId.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def to_projection(self) -> dict[str, JsonValue]:
         return {
             "schema": self.schema,
@@ -382,6 +435,24 @@ class AddressAssignmentId:
                 },
             ),
         )
+
+    def with_fields(self, **changes: object) -> "AddressAssignmentId":
+        """Named successor: patch init fields; recomputes assignment_id."""
+        allowed = {
+            "incarnation",
+            "address",
+            "valid_from",
+            "valid_to",
+            "branch_id",
+            "assignment_event_id",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "AddressAssignmentId.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def to_projection(self) -> dict[str, JsonValue]:
         return {
@@ -757,6 +828,23 @@ class IdentityCrosswalk:
         object.__setattr__(self, "new_population_ids", tuple(sorted(new_population)))
         object.__setattr__(self, "rows", tuple(sorted(rows, key=lambda row: row.old_id)))
         object.__setattr__(self, "crosswalk_root", self.recompute_root())
+
+    def with_fields(self, **changes: object) -> "IdentityCrosswalk":
+        """Named successor: patch init fields; recomputes crosswalk_root."""
+        allowed = {
+            "old_schema",
+            "new_schema",
+            "old_population_ids",
+            "new_population_ids",
+            "rows",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "IdentityCrosswalk.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     def recompute_root(self) -> str:
         payload: dict[str, JsonValue] = {

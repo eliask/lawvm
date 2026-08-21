@@ -866,6 +866,31 @@ class PublicClaimEvaluation:
         object.__setattr__(self, "non_guarantees", _tuple_text(self.non_guarantees, "PublicClaimEvaluation.non_guarantees", token=True))
         object.__setattr__(self, "evaluation_id", leaf_hash(_DOMAIN_EVALUATION, self._semantic_body()))
 
+    def with_fields(self, **changes: object) -> "PublicClaimEvaluation":
+        """Named successor: patch init fields; recomputes evaluation_id."""
+        allowed = {
+            "manifest_root",
+            "claim_id",
+            "claim_body_hash",
+            "context_id",
+            "policy_root",
+            "evaluator_verdict",
+            "lifecycle_status",
+            "requirements",
+            "disclosures",
+            "reason_codes",
+            "qualifiers",
+            "issues",
+            "non_guarantees",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimEvaluation.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def _semantic_body(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_EVALUATION,
@@ -1029,6 +1054,23 @@ class PublicClaimEvaluationReport:
                 },
             ),
         )
+
+    def with_fields(self, **changes: object) -> "PublicClaimEvaluationReport":
+        """Named successor: patch init fields; recomputes report_root."""
+        allowed = {
+            "manifest_root",
+            "context_id",
+            "policy_root",
+            "rows",
+            "rejections",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimEvaluationReport.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
 
     @property
     def authorizes_mutation(self) -> bool:

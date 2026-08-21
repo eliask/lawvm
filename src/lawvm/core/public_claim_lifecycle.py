@@ -302,6 +302,35 @@ class PublicClaimLifecycleEvent:
         object.__setattr__(self, "replacement_result_id", replacement_id)
         object.__setattr__(self, "event_id", leaf_hash(_EVENT_DOMAIN, self._body()))
 
+    def with_fields(self, **changes: object) -> "PublicClaimLifecycleEvent":
+        """Named successor: patch init fields; recomputes event_id."""
+        allowed = {
+            "sequence",
+            "evaluation_id",
+            "status",
+            "reason_code",
+            "witness_root",
+            "predecessor_root",
+            "status_head_root",
+            "replacement_evaluation_id",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "PublicClaimLifecycleEvent.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        # Clear stale compatibility aliases so replace + __post_init__ re-normalizes.
+        cleared = {
+            "result_id": "",
+            "reason": "",
+            "witness": "",
+            "lifecycle_status": None,
+            "replacement_result_id": "",
+            "predecessor_status_head_root": "",
+        }
+        return replace(self, **cleared, **changes)  # type: ignore[arg-type]
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": _EVENT_SCHEMA,

@@ -15,7 +15,16 @@ import pytest
 from lawvm.core.actor_mention import AmbiguousActorMention
 from lawvm.core.cnf_checker import CNFIndependentCheckCode, CNFIndependentCheckIssue
 from lawvm.core.cnf_congruence import CNFCongruenceResidual, CNFCongruenceResidualCode
-from lawvm.core.cnf_foundation import CNFError, CNFIntrinsicIdentity, CNFResidual
+from lawvm.core.cnf_foundation import (
+    CNFError,
+    CNFIntrinsicIdentity,
+    CNFProfile,
+    CNFResidual,
+    CNFSelectedState,
+    CNFSelectedStateContext,
+    CNFStateUnit,
+    diagnose_cnf_one_sided_snapshot,
+)
 from lawvm.core.cnf_owner_frontier import (
     CNFReplayOwnerFrontierBlocker,
     CNFReplayOwnerFrontierCode,
@@ -27,6 +36,7 @@ from lawvm.core.cnf_selected_state_adapter import (
     CNFNodeIdentityBinding,
     CNFSelectedStateAdapterError,
 )
+from lawvm.core.cnf_selected_state_qualification import CNFSelectedStateOwnerCrosswalkRow
 from lawvm.core.coverage import CoverageClaim, CoverageUnit
 from lawvm.core.candidate_set_coverage import (
     CANDIDATE_SET_COMPLETE,
@@ -83,6 +93,8 @@ from lawvm.core.public_claim_evaluation import (
     ContextKind,
     EvaluationVerdict,
     EvaluatorPolicyBinding,
+    PublicClaimEvaluation,
+    PublicClaimEvaluationReport,
     PublicClaimEvaluationRejection,
     PublicClaimPolicy,
     PublicClaimRule,
@@ -100,11 +112,17 @@ from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceR
 from lawvm.core.phase_result import Finding, Observation, Obligation, Violation
 from lawvm.core.regex_recognition_coverage import REGEX_RECOGNITION_NO_MATCH, RegexRecognitionCoverage
 from lawvm.core.provision_identity import (
+    AddressAssignmentId,
+    CreationAnchorKind,
+    IdentityCrosswalk,
     IdentityCrosswalkRow,
     IdentityEquivalenceStatus,
     IdentityNotComputedResidual,
     IntrinsicIdentityResidual,
     OccupancyBindingStatus,
+    ProvisionEntityId,
+    ProvisionIncarnationId,
+    ProvisionVersionId,
     SelectionDisposition,
 )
 from lawvm.core.public_claim_lifecycle import (
@@ -1932,6 +1950,265 @@ class TestNamedSuccessorBatch4WithFields:
         assert patched.surface_text == "2 §"
         with pytest.raises(TypeError, match="unexpected field"):
             base.with_fields(not_a_column=1)
+
+
+class TestNamedSuccessorBatch5WithFields:
+    """Batch-5 slice pays: with_fields recomputes derived identity."""
+
+    def test_cnf_one_sided_diagnostic_with_fields(self) -> None:
+        profile = CNFProfile.conservative()
+        context = CNFSelectedStateContext(
+            jurisdiction="zz",
+            frontend_id="named-b5",
+            work_id="zz:act:1",
+            as_of="2024-01-01",
+            applicability_id="all",
+            language="und",
+            branch_id="main",
+            selected_source_id="source:1",
+            history_head="sha256:" + "1" * 64,
+            source_account_head="sha256:" + "2" * 64,
+            transition_account_head="sha256:" + "3" * 64,
+        )
+        unit = CNFStateUnit.build(
+            identity=CNFIntrinsicIdentity(entity_id="entity:a", incarnation_id="inc-1"),
+            kind="section",
+            label="a",
+            order_key="a",
+            text_payload="A",
+        )
+        selected = CNFSelectedState(
+            context=context,
+            context_root=context.context_root,
+            profile_id=profile.profile_id,
+            profile_root=profile.profile_root,
+            legal_state_root=leaf_hash("test.named.b5", {"state": "typed"}),
+            units=(unit,),
+        )
+        base = diagnose_cnf_one_sided_snapshot(selected, profile, strict=True)
+        patched = base.with_fields(strict=False)
+        assert patched.strict is False
+        assert patched.diagnostic_root != base.diagnostic_root
+        with pytest.raises(TypeError, match="unexpected field"):
+            base.with_fields(authority="forged")
+
+    def test_cnf_selected_state_owner_crosswalk_row_with_fields(self) -> None:
+        entity = ProvisionEntityId(
+            work_id="zz:work:crosswalk",
+            source_manifestation_id="manifest:section",
+            source_unit_id="unit:section",
+            creation_anchor_id="claim:section",
+            creation_anchor_kind=CreationAnchorKind.ORIGINAL_ENACTMENT,
+            construction_family="synthetic-section",
+            semantic_discriminator="section",
+        )
+        incarnation = ProvisionIncarnationId(
+            entity=entity,
+            creation_event_id="create:section",
+            lineage_basis="source-explicit-test-witness",
+        )
+        node = IRNode(kind=IRNodeKind.SECTION, label="label", text="text")
+        binding = CNFNodeIdentityBinding(
+            node,
+            CNFIntrinsicIdentity(
+                entity.entity_id,
+                incarnation.incarnation_id,
+                identity_basis="lineage_intrinsic",
+            ),
+            "live",
+        )
+        base = CNFSelectedStateOwnerCrosswalkRow(
+            binding=binding,
+            entity=entity,
+            incarnation=incarnation,
+            lineage_event_ids=("create:section",),
+        )
+        patched = base.with_fields(lineage_event_ids=("create:section", "move:section"))
+        assert len(patched.lineage_event_ids) == 2
+        assert patched.row_id != base.row_id
+
+    def test_provision_entity_id_with_fields(self) -> None:
+        base = ProvisionEntityId(
+            work_id="fi:act:1/1900",
+            source_manifestation_id="manifest:base",
+            source_unit_id="unit:1",
+            creation_anchor_id="claim:create:1",
+            creation_anchor_kind=CreationAnchorKind.ORIGINAL_ENACTMENT,
+            construction_family="enacted_section",
+            semantic_discriminator="section:1",
+        )
+        patched = base.with_fields(semantic_discriminator="section:2")
+        assert patched.semantic_discriminator == "section:2"
+        assert patched.entity_id != base.entity_id
+
+    def test_provision_incarnation_id_with_fields(self) -> None:
+        entity = ProvisionEntityId(
+            work_id="fi:act:1/1900",
+            source_manifestation_id="manifest:base",
+            source_unit_id="unit:1",
+            creation_anchor_id="claim:create:1",
+            creation_anchor_kind=CreationAnchorKind.ORIGINAL_ENACTMENT,
+            construction_family="enacted_section",
+            semantic_discriminator="section:1",
+        )
+        base = ProvisionIncarnationId(
+            entity=entity,
+            creation_event_id="event:create:1",
+            lineage_basis="source_explicit_continuity",
+        )
+        patched = base.with_fields(lineage_basis="other-basis")
+        assert patched.lineage_basis == "other-basis"
+        assert patched.incarnation_id != base.incarnation_id
+
+    def test_provision_version_id_with_fields(self) -> None:
+        entity = ProvisionEntityId(
+            work_id="fi:act:1/1900",
+            source_manifestation_id="manifest:base",
+            source_unit_id="unit:1",
+            creation_anchor_id="claim:create:1",
+            creation_anchor_kind=CreationAnchorKind.ORIGINAL_ENACTMENT,
+            construction_family="enacted_section",
+            semantic_discriminator="section:1",
+        )
+        incarnation = ProvisionIncarnationId(
+            entity=entity,
+            creation_event_id="event:create:1",
+            lineage_basis="source_explicit_continuity",
+        )
+        base = ProvisionVersionId(
+            incarnation=incarnation,
+            producing_event_id="event:replace:1",
+            effective_coordinate="1900-01-01",
+            state_commitment=leaf_hash("state", {"n": 1}),
+            branch_id="enacted",
+            authority_regime="source_only",
+        )
+        patched = base.with_fields(producing_event_id="event:replace:2")
+        assert patched.producing_event_id == "event:replace:2"
+        assert patched.version_id != base.version_id
+
+    def test_address_assignment_id_with_fields(self) -> None:
+        entity = ProvisionEntityId(
+            work_id="fi:act:1/1900",
+            source_manifestation_id="manifest:base",
+            source_unit_id="unit:1",
+            creation_anchor_id="claim:create:1",
+            creation_anchor_kind=CreationAnchorKind.ORIGINAL_ENACTMENT,
+            construction_family="enacted_section",
+            semantic_discriminator="section:1",
+        )
+        incarnation = ProvisionIncarnationId(
+            entity=entity,
+            creation_event_id="event:create:1",
+            lineage_basis="source_explicit_continuity",
+        )
+        base = AddressAssignmentId(
+            incarnation=incarnation,
+            address=LegalAddress(path=(("section", "1"),)),
+            valid_from="1900-01-01",
+            valid_to="",
+            branch_id="enacted",
+            assignment_event_id="event:create:1",
+        )
+        patched = base.with_fields(valid_to="1902-01-01")
+        assert patched.valid_to == "1902-01-01"
+        assert patched.assignment_id != base.assignment_id
+
+    def test_identity_crosswalk_with_fields(self) -> None:
+        old_a = leaf_hash("old-a", {"n": 1})
+        new_a = leaf_hash("new-a", {"n": 1})
+        base = IdentityCrosswalk(
+            old_schema="legacy.v1",
+            new_schema="intrinsic.v2",
+            old_population_ids=(old_a,),
+            new_population_ids=(new_a,),
+            rows=(
+                IdentityCrosswalkRow(
+                    old_id=old_a,
+                    new_ids=(new_a,),
+                    equivalence_status=IdentityEquivalenceStatus.EQUIVALENT,
+                ),
+            ),
+        )
+        patched = base.with_fields(new_schema="intrinsic.v3")
+        assert patched.new_schema == "intrinsic.v3"
+        assert patched.crosswalk_root != base.crosswalk_root
+
+    def test_public_claim_evaluation_with_fields(self) -> None:
+        manifest_root = leaf_hash("eval", {"n": "b5-eval"})
+        base = PublicClaimEvaluation(
+            manifest_root=manifest_root,
+            claim_id="claim-a",
+            claim_body_hash=manifest_root,
+            context_id=manifest_root,
+            policy_root=manifest_root,
+            evaluator_verdict=EvaluationVerdict.ESTABLISHED,
+        )
+        patched = base.with_fields(claim_id="claim-b")
+        assert patched.claim_id == "claim-b"
+        assert patched.evaluation_id != base.evaluation_id
+
+    def test_public_claim_evaluation_report_with_fields(self) -> None:
+        manifest_root = leaf_hash("eval", {"n": "b5-report"})
+        evaluation = PublicClaimEvaluation(
+            manifest_root=manifest_root,
+            claim_id="claim-a",
+            claim_body_hash=manifest_root,
+            context_id=manifest_root,
+            policy_root=manifest_root,
+            evaluator_verdict=EvaluationVerdict.ESTABLISHED,
+        )
+        rejection = PublicClaimEvaluationRejection(
+            claim_id="claim-z",
+            code=ClaimIssueCode.UNKNOWN_CLAIM,
+            detail="undeclared",
+            manifest_root=manifest_root,
+        )
+        base = PublicClaimEvaluationReport(
+            manifest_root=manifest_root,
+            context_id=manifest_root,
+            policy_root=manifest_root,
+            rows=(evaluation,),
+        )
+        patched = base.with_fields(rejections=(rejection,))
+        assert len(patched.rejections) == 1
+        assert patched.report_root != base.report_root
+
+    def test_public_claim_lifecycle_event_with_fields(self) -> None:
+        manifest_root = leaf_hash("eval", {"n": "b5-event"})
+        evaluation = PublicClaimEvaluation(
+            manifest_root=manifest_root,
+            claim_id="claim-a",
+            claim_body_hash=manifest_root,
+            context_id=manifest_root,
+            policy_root=manifest_root,
+            evaluator_verdict=EvaluationVerdict.ESTABLISHED,
+        )
+        base = register_lifecycle_event(evaluation)
+        patched = base.with_fields(reason_code="reviewed")
+        assert patched.reason_code == "reviewed"
+        assert patched.event_id != base.event_id
+
+    def test_inventory_sees_with_fields_on_batch5_paid_carriers(self) -> None:
+        records, _summary, _register = scan_with_register()
+        by_key = {record.key: record for record in records}
+        paid = (
+            "lawvm.core.cnf_foundation:CNFOneSidedDiagnostic",
+            "lawvm.core.cnf_selected_state_qualification:CNFSelectedStateOwnerCrosswalkRow",
+            "lawvm.core.provision_identity:AddressAssignmentId",
+            "lawvm.core.provision_identity:IdentityCrosswalk",
+            "lawvm.core.provision_identity:ProvisionEntityId",
+            "lawvm.core.provision_identity:ProvisionIncarnationId",
+            "lawvm.core.provision_identity:ProvisionVersionId",
+            "lawvm.core.public_claim_evaluation.__init__:PublicClaimEvaluation",
+            "lawvm.core.public_claim_evaluation.__init__:PublicClaimEvaluationReport",
+            "lawvm.core.public_claim_lifecycle:PublicClaimLifecycleEvent",
+        )
+        for key in paid:
+            record = by_key[key]
+            assert record.disposition == "NAMED_SUCCESSOR_ONLY", key
+            assert "with_fields" in record.named_successor_methods, key
+
 
 class TestFactoryCheapNamedWithFields:
     def test_token_tape_with_fields_recomputes_source_hash(self) -> None:

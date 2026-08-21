@@ -241,6 +241,23 @@ class CNFSelectedStateOwnerCrosswalkRow:
             ),
         )
 
+    def with_fields(self, **changes: object) -> "CNFSelectedStateOwnerCrosswalkRow":
+        """Named successor: patch init fields; recomputes row_id."""
+        allowed = {
+            "binding",
+            "entity",
+            "incarnation",
+            "assignment",
+            "lineage_event_ids",
+        }
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(
+                "CNFSelectedStateOwnerCrosswalkRow.with_fields() got unexpected field(s): "
+                + ", ".join(sorted(unknown))
+            )
+        return replace(self, **changes)  # type: ignore[arg-type]
+
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": CNF_OWNER_CROSSWALK_SCHEMA + ".row",
