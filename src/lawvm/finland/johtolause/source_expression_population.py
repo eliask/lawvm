@@ -1981,7 +1981,7 @@ class SourceExpressionPopulationRecorder:
                     SourceExpressionTerminalCode.NON_PROFILE_SURFACE_OUTPUT,
                     (
                         "grammar-owned SurfaceClause is not exactly one "
-                        "whole-section two-member profile"
+                        "whole-section exact REPLACE profile"
                     ),
                 )
             )

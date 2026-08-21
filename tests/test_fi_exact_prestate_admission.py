@@ -56,7 +56,6 @@ from lawvm.finland.source_revision_physical_occurrence import (
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.roots import leaf_hash
 
-
 def _farchive_available() -> bool:
     configured = os.environ.get("LAWVM_FARCHIVE_DB")
     candidate = (

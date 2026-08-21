@@ -1,8 +1,11 @@
-"""Opt-in carriage for the fixed Finland source-formula occurrence.
+"""Opt-in carriage for exact whole-section REPLACE source-formula occurrence.
 
-The request in this module is deliberately closed over one producer-owned
-source shape.  The result carries the existing source-formula account without
-adding a second source/effect owner, a member relation, or replay authority.
+The request is family-generic over exact whole-section ``MUUTTAA`` labels:
+affecting/affected work ids and expected labels are producer-owned request
+fields, not frozen statute/section dispatch keys.  Primary-witness factory
+helpers remain regression coordinates only.  The result carries the existing
+source-formula account without adding a second source/effect owner, a member
+relation, or replay authority.
 """
 
 from dataclasses import dataclass, field
@@ -474,27 +477,34 @@ def validate_finland_source_formula_occurrence_account(
             )
 
 
+def _require_nonblank_work_id(value: object, field_name: str) -> str:
+    if type(value) is not str:
+        raise TypeError(f"FI_SOURCE_FORMULA_REQUEST_INVALID: {field_name} type")
+    if not value or not value.strip() or len(value) > 80:
+        raise ValueError(f"FI_SOURCE_FORMULA_REQUEST_INVALID: {field_name}")
+    return value
+
+
 def validate_finland_source_formula_occurrence_request(
     request: "FinlandSourceFormulaOccurrenceRequest",
 ) -> None:
-    """Validate the complete fixed request invariant at every seam."""
+    """Validate the family-generic exact whole-section REPLACE request shape."""
 
     if type(request) is not FinlandSourceFormulaOccurrenceRequest:
         raise TypeError(
             "source formula occurrence request must be exactly "
             "FinlandSourceFormulaOccurrenceRequest"
         )
-    if type(request.affecting_work_id) is not str:
-        raise TypeError("FI_SOURCE_FORMULA_REQUEST_INVALID: affecting work id type")
-    if type(request.affected_work_id) is not str:
-        raise TypeError("FI_SOURCE_FORMULA_REQUEST_INVALID: affected work id type")
-    if (
-        request.affecting_work_id != FINLAND_SOURCE_FORMULA_AFFECTING_WORK_ID
-        or request.affected_work_id != FINLAND_SOURCE_FORMULA_AFFECTED_WORK_ID
-    ):
+    affecting_work_id = _require_nonblank_work_id(
+        request.affecting_work_id, "affecting work id"
+    )
+    affected_work_id = _require_nonblank_work_id(
+        request.affected_work_id, "affected work id"
+    )
+    if affecting_work_id == affected_work_id:
         raise ValueError(
-            "FI_SOURCE_FORMULA_REQUEST_INVALID: request route is fixed to "
-            "2026/87 -> 2023/127"
+            "FI_SOURCE_FORMULA_REQUEST_INVALID: affecting and affected work ids "
+            "must remain distinct"
         )
 
     source_request = request.source_expression_request
@@ -506,7 +516,7 @@ def validate_finland_source_formula_occurrence_request(
         raise TypeError(
             "FI_SOURCE_FORMULA_REQUEST_INVALID: source request statute id type"
         )
-    if source_request.statute_id != FINLAND_SOURCE_FORMULA_AFFECTING_WORK_ID:
+    if source_request.statute_id != affecting_work_id:
         raise ValueError(
             "FI_SOURCE_FORMULA_REQUEST_INVALID: source request statute id"
         )
@@ -524,10 +534,21 @@ def validate_finland_source_formula_occurrence_request(
         raise TypeError(
             "FI_SOURCE_FORMULA_REQUEST_INVALID: source expression request labels type"
         )
-    if source_request.expected_labels != FINLAND_SOURCE_FORMULA_LABELS:
+    if not source_request.expected_labels:
         raise ValueError(
             "FI_SOURCE_FORMULA_REQUEST_INVALID: source expression request labels"
         )
+    if len(set(source_request.expected_labels)) != len(source_request.expected_labels):
+        raise ValueError(
+            "FI_SOURCE_FORMULA_REQUEST_INVALID: source expression request labels "
+            "must be identity-distinct"
+        )
+    for index, label in enumerate(source_request.expected_labels):
+        if not label or not label.strip() or len(label) > 80:
+            raise ValueError(
+                "FI_SOURCE_FORMULA_REQUEST_INVALID: source expression request "
+                f"labels[{index}]"
+            )
 
     profile = request.profile
     if type(profile) is not FinlandSourceFormulaOccurrenceProfile:
@@ -536,12 +557,11 @@ def validate_finland_source_formula_occurrence_request(
         raise TypeError(
             "FI_SOURCE_FORMULA_REQUEST_INVALID: source artifact id type"
         )
+    if profile.source_artifact_id != affecting_work_id:
+        raise ValueError(
+            "FI_SOURCE_FORMULA_REQUEST_INVALID: source artifact id"
+        )
     fixed_profile_values = (
-        (
-            "source_artifact_id",
-            profile.source_artifact_id,
-            FINLAND_SOURCE_FORMULA_AFFECTING_WORK_ID,
-        ),
         (
             "extraction_profile_id",
             profile.extraction_profile_id,
@@ -577,7 +597,7 @@ def validate_finland_source_formula_occurrence_request(
 
 @dataclass(frozen=True, slots=True)
 class FinlandSourceFormulaOccurrenceRequest:
-    """Fixed opt-in request for the 2026/87-to-2023/127 source formula."""
+    """Family-generic opt-in request for exact whole-section REPLACE."""
 
     affecting_work_id: str
     affected_work_id: str
@@ -588,19 +608,33 @@ class FinlandSourceFormulaOccurrenceRequest:
         validate_finland_source_formula_occurrence_request(self)
 
     @classmethod
-    def exact_2026_87_to_2023_127(cls) -> "FinlandSourceFormulaOccurrenceRequest":
-        """Return the sole supported source-formula carriage request."""
+    def exact_whole_section_replace(
+        cls,
+        *,
+        affecting_work_id: str,
+        affected_work_id: str,
+        labels: tuple[str, ...],
+    ) -> "FinlandSourceFormulaOccurrenceRequest":
+        """Return one exact whole-section REPLACE carriage request."""
 
         return cls(
+            affecting_work_id=affecting_work_id,
+            affected_work_id=affected_work_id,
+            source_expression_request=SourceExpressionPopulationRequest.exact_whole_section_replace(
+                statute_id=affecting_work_id,
+                labels=labels,
+            ),
+            profile=FinlandSourceFormulaOccurrenceProfile(affecting_work_id),
+        )
+
+    @classmethod
+    def exact_2026_87_to_2023_127(cls) -> "FinlandSourceFormulaOccurrenceRequest":
+        """Return the primary two-member sequential witness request."""
+
+        return cls.exact_whole_section_replace(
             affecting_work_id=FINLAND_SOURCE_FORMULA_AFFECTING_WORK_ID,
             affected_work_id=FINLAND_SOURCE_FORMULA_AFFECTED_WORK_ID,
-            source_expression_request=SourceExpressionPopulationRequest.exact_whole_section_replace(
-                statute_id=FINLAND_SOURCE_FORMULA_AFFECTING_WORK_ID,
-                labels=FINLAND_SOURCE_FORMULA_LABELS,
-            ),
-            profile=FinlandSourceFormulaOccurrenceProfile(
-                FINLAND_SOURCE_FORMULA_AFFECTING_WORK_ID
-            ),
+            labels=FINLAND_SOURCE_FORMULA_LABELS,
         )
 
     def matches_route(self, *, amendment_id: str, parent_id: str) -> bool:

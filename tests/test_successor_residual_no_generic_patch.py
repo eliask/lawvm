@@ -43,7 +43,6 @@ from lawvm.substrate.verification_identity import (
 
 _UNIT_ID = canonical_text_hash("successor-s3-synthetic-unit")
 
-
 def _occurrence() -> TextSourceInstructionOccurrence:
     return TextSourceInstructionOccurrence(
         source_unit_id=_UNIT_ID,

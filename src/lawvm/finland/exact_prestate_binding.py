@@ -40,7 +40,6 @@ FINLAND_EXACT_PRESTATE_BINDING_RULE_ID = (
     "fi.exact_prestate_binding.plan_equivalent_select_reject.v1"
 )
 
-
 class FinlandExactPrestateBindingTerminal(StrEnum):
     """Exclusive binding-stage terminal for one Replace attempt."""
 

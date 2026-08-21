@@ -21,7 +21,6 @@ from lawvm.substrate.roots import leaf_hash
 _BINDING_DOMAIN = "fi.exact_prestate_binding.v1"
 _ZERO_HASH = "sha256:" + ("00" * 32)
 
-
 def _require_hash(value: object, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
         raise ValueError(f"{field_name} must be a sha256 digest")

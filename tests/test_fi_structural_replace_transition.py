@@ -55,7 +55,6 @@ from lawvm.finland.structural_replace_transition_check import (
 )
 from lawvm.substrate.roots import leaf_hash
 
-
 def _farchive_available() -> bool:
     configured = os.environ.get("LAWVM_FARCHIVE_DB")
     candidate = (

@@ -28,7 +28,6 @@ _FOLDABLE_TERMINALS = frozenset(
     }
 )
 
-
 def _require_hash(value: object, field_name: str) -> str:
     if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
         raise ValueError(f"{field_name} must be a sha256 digest")

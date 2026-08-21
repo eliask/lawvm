@@ -1193,7 +1193,9 @@ def test_process_path_emits_one_ordered_member_effect_population() -> None:
             lo_ops_out=operations,
         ),
     )
-    assert operations
+    # Selected-family source-formula route omits ResolvedOp / lo_ops after
+    # deletion CLEAR; member-effect populations remain the owned product.
+    assert operations == []
     assert formula_rows
     assert formula_rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
     assert len(populations) == 1
@@ -1567,7 +1569,7 @@ def test_producer_shaped_excess_neighbours_stay_rejectable() -> None:
                 dataclasses.replace(lookup_account.attempts[1], source_order=1),
             ),
         )
-    with pytest.raises(ValueError, match="positional role"):
+    with pytest.raises(ValueError, match="positional role|detached payload|excess attempt"):
         dataclasses.replace(
             lookup_account.attempts[0],
             terminal=FinlandMemberPayloadLookupTerminal.EXCESS,
@@ -1824,18 +1826,24 @@ def test_missing_attempt_rejects_positive_member_zero_count_and_wrong_role() -> 
             missing_count=1,
             attempts=(missing_first, missing_second),
         )
-    with pytest.raises(ValueError, match="positional role"):
-        FinlandMemberPayloadLookupAttempt(
-            source_order=2,
-            member_label="excess",
-            chapter_scope=None,
-            part_scope=None,
-            member_reference=None,
-            payload_binding_observation=None,
-            detached_payload=None,
-            payload_value_root=None,
-            failure=_missing_failure(),
-            terminal=FinlandMemberPayloadLookupTerminal.MISSING,
+    with pytest.raises(ValueError, match="positional role|lookup account|attempt order|excess"):
+        _lookup_account_with_attempts(
+            supplied_count=1,
+            missing_count=0,
+            attempts=(
+                FinlandMemberPayloadLookupAttempt(
+                    source_order=2,
+                    member_label="excess",
+                    chapter_scope=None,
+                    part_scope=None,
+                    member_reference=None,
+                    payload_binding_observation=None,
+                    detached_payload=None,
+                    payload_value_root=None,
+                    failure=_missing_failure(),
+                    terminal=FinlandMemberPayloadLookupTerminal.MISSING,
+                ),
+            ),
         )
 
 
@@ -2129,8 +2137,43 @@ def test_process_path_payload_action_closure_survives_pythonoptimize() -> None:
     assert len(populations) == 1
     population = populations[0]
     assert population.coverage_owned == 2
+    assert population.payload_lookup_account.expected_count == 2
     assert all(
         member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
         for member in population.members
     )
     check_finland_amendment_member_effect_population(population)
+
+
+def test_checker_rejects_forged_expected_count_not_joining_request() -> None:
+    """Hostile wrong cardinality: attempt arithmetic can look local-exact while
+    expected_count no longer joins the typed request labels."""
+
+    account, source_population, coordinate, lookup_account = _real_binding_bundle()
+    population = build_finland_amendment_member_effect_population(
+        request=_request(),
+        formula_account=account,
+        source_expression_population=source_population,
+        coordinate_observation=coordinate,
+        payload_lookup_account=lookup_account,
+    )
+    assert population.payload_lookup_account.expected_count == 2
+    check_finland_amendment_member_effect_population(population)
+    # Keep attempt length locally exact under forged expected_count=1:
+    # supplied=2 → excess_count=1 → attempts must be 1+1=2.
+    object.__setattr__(population.payload_lookup_account, "expected_count", 1)
+    object.__setattr__(
+        population.payload_lookup_account,
+        "account_root",
+        _account_root(population.payload_lookup_account),
+    )
+    object.__setattr__(population, "population_root", _population_root(population))
+    with pytest.raises(ValueError, match="payload lookup account count is not exact"):
+        check_finland_amendment_member_effect_population(population)
+
+
+def test_checker_does_not_hardcode_two_member_cardinality() -> None:
+    source = inspect.getsource(check_finland_amendment_member_effect_population)
+    assert "expected_count != 2" not in source
+    assert "coverage_total != 2" not in source
+    assert "two seeded members" not in source

@@ -657,6 +657,7 @@ def process_muutoslaki_resolved(
     structural_replace_consumer_accounts_out = (
         process_call.structural_replace_consumer_accounts_out
     )
+    e2_shadow_histories_out = process_call.e2_shadow_histories_out
     source_group_binding_results_out = (
         process_call.source_group_binding_results_out
     )
@@ -1894,21 +1895,30 @@ def process_muutoslaki_resolved(
             and source_formula_sink is not None
             and source_formula_sink.output
         ):
-            from lawvm.finland.amendment_member_effect import (
-                member_effect_compile_inputs_from_formula_products,
-            )
+            formula_account_for_route = source_formula_sink.output[0].account
+            # Sealed Replace spine activates only on a verified formula account.
+            # Withheld / mismatch / invalid rows stay on the ordinary path so
+            # residual formula carriage completes without entering seal+consume
+            # on UNAVAILABLE zero-root transition outcomes.
+            if (
+                formula_account_for_route.disposition
+                is FinlandPhysicalOccurrenceDisposition.VERIFIED
+            ):
+                from lawvm.finland.amendment_member_effect import (
+                    member_effect_compile_inputs_from_formula_products,
+                )
 
-            member_effect_inputs = member_effect_compile_inputs_from_formula_products(
-                request=source_formula_request_for_route,
-                formula_account=source_formula_sink.output[0].account,
-                source_expression_population=(
-                    canonical_parse_result.source_expression_population
-                ),
-                raw_bytes=source_model.source_bytes,
-                source_witness=acquired.source_witness_projection.record,
-                selection=acquired.operative_clause_selection,
-                parser_evidence=canonical_parse_result.parser_evidence,
-            )
+                member_effect_inputs = member_effect_compile_inputs_from_formula_products(
+                    request=source_formula_request_for_route,
+                    formula_account=formula_account_for_route,
+                    source_expression_population=(
+                        canonical_parse_result.source_expression_population
+                    ),
+                    raw_bytes=source_model.source_bytes,
+                    source_witness=acquired.source_witness_projection.record,
+                    selection=acquired.operative_clause_selection,
+                    parser_evidence=canonical_parse_result.parser_evidence,
+                )
         draft_parse_result = canonical_parse_result
         target_version_recovery_bindings = build_target_version_recovery_binding_set(
             parse_result=canonical_parse_result,
@@ -2031,8 +2041,9 @@ def process_muutoslaki_resolved(
         )
         call_member_effect_populations: list | None = None
         if member_effect_inputs is not None:
-            # Selected-family source-formula route: always build the closed
-            # member-effect population so the direct consumer can seal and fold.
+            # Verified selected-family source-formula route: always build the
+            # closed member-effect population so the direct consumer can seal
+            # and fold (sink append remains optional).
             call_member_effect_populations = []
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
@@ -2095,6 +2106,24 @@ def process_muutoslaki_resolved(
                 )
                 if replace_attempt_populations_out is not None:
                     replace_attempt_populations_out.append(attempt_population)
+                e2_capture = None
+                if e2_shadow_histories_out is not None:
+                    from lawvm.finland.e2_shadow_history import (
+                        begin_finland_e2_capture_buffer,
+                        record_finland_e2_base_seed_content,
+                    )
+
+                    e2_capture = begin_finland_e2_capture_buffer(
+                        member_effect_population=population,
+                        base_ir=state.ir,
+                        temporal=None,
+                    )
+                    for attempt in attempt_population.attempts:
+                        record_finland_e2_base_seed_content(
+                            e2_capture,
+                            base_ir=state.ir,
+                            address_path=attempt.binding.declared_target_path,
+                        )
                 sealed_population, fold_state = (
                     seal_finland_structural_replace_transition_population(
                         member_effect_population=population,
@@ -2102,6 +2131,7 @@ def process_muutoslaki_resolved(
                         state_revision=state.revision,
                         attempt_population=attempt_population,
                         admission_mode="observe",
+                        e2_capture=e2_capture,
                     )
                 )
                 check_finland_structural_replace_transition_population(
@@ -2111,6 +2141,31 @@ def process_muutoslaki_resolved(
                     structural_replace_transition_populations_out.append(
                         sealed_population
                     )
+                if e2_shadow_histories_out is not None:
+                    from lawvm.finland.e2_shadow_history import (
+                        seal_finland_e2_shadow_history as _seal_e2_shadow,
+                    )
+                    from lawvm.finland.e2_index_projector import (
+                        content_resolver_from_shadow as _e2_resolver,
+                        project_e2_index as _project_e2,
+                    )
+
+                    if e2_capture is None:
+                        raise RuntimeError(
+                            "FI_E2_CAPTURE_BUFFER_MISSING: shadow sink requires "
+                            "a capture buffer opened before seal"
+                        )
+                    shadow_history = _seal_e2_shadow(
+                        e2_capture,
+                        sealed_population_root=sealed_population.population_root,
+                    )
+                    # Production-path projector liveness (observation only).
+                    # Result is discarded; serving B is unchanged.
+                    _ = _project_e2(
+                        shadow_history,
+                        _e2_resolver(shadow_history),
+                    )
+                    e2_shadow_histories_out.append(shadow_history)
                 structural_replace_consumer_account = (
                     consume_finland_structural_replace_transition_outcomes(
                         sealed_population=sealed_population,

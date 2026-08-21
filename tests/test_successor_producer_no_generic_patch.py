@@ -206,7 +206,6 @@ _OWNED_INVENTORY_KEYS: tuple[str, ...] = (
     "lawvm.substrate.source_acquisition_crosswalk:SourceAcquisitionCrosswalkCheckResult",
 )
 
-
 @pytest.mark.parametrize("cls", _OWNED_PRODUCER_CLASSES, ids=lambda c: c.__name__)
 def test_owned_producer_class_lacks_with_fields(cls: type) -> None:
     assert "with_fields" not in vars(cls)

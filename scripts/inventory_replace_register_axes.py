@@ -65,7 +65,6 @@ _LEGACY_TO_RECONSTRUCTION: Mapping[str, str] = {
     "FORBIDDEN_SHAPE": "SEALED_SHAPE",
 }
 
-
 @dataclass(frozen=True, slots=True)
 class CarrierAxes:
     key: str

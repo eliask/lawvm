@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from lawvm.finland.structural_replace_transition_consumer import (
         FinlandStructuralReplaceConsumerAccount,
     )
+    from lawvm.finland.e2_shadow_history import FinlandE2ShadowHistory
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -282,6 +283,9 @@ class ProcessAmendmentSinks:
     structural_replace_consumer_accounts_out: (
         list["FinlandStructuralReplaceConsumerAccount"] | None
     ) = None
+    # Private non-durable E2 shadow histories captured at the sealed write
+    # boundary when explicitly sunk. Observation only; B remains serving.
+    e2_shadow_histories_out: list["FinlandE2ShadowHistory"] | None = None
 
 
 @dataclass(slots=True)

@@ -61,7 +61,6 @@ KINDS = frozenset(
 _GENERIC_PATCH_METHOD_NAMES = frozenset({"copy_with", "evolve", "patch"})
 _REPLACE_CALLEE_NAMES = frozenset({"replace", "dc_replace"})
 
-
 @dataclass(frozen=True, slots=True)
 class GenericPatchHit:
     path: str

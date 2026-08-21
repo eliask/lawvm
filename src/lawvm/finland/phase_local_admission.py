@@ -46,7 +46,6 @@ FINLAND_REPLACE_ATTEMPT_ADMISSION_RULE_ID = (
     "fi.replace_attempt.phase_local_admission.exact_prestate.v1"
 )
 
-
 class FinlandReplaceAttemptTerminal(StrEnum):
     """Exclusive total terminal for one Replace prestate/admission attempt."""
 
