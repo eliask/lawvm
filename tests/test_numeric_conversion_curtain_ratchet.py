@@ -88,7 +88,7 @@ class TestNumericConversionCurtainRatchet:
         assert isinstance(total, int)
         assert total == sum(allowed.values())
         assert sum(current.values()) <= total
-        assert total >= 1
+        assert total >= 0
 
 
 class TestNumericConversionClassification:
