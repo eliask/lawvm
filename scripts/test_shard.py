@@ -1749,6 +1749,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_successor_producer_no_generic_patch.py",
 =======
         "test_successor_residual_no_generic_patch.py",
+        "test_successor_patch_no_growth_ratchet.py",
 >>>>>>> 4e0a24c69 (Delete residual generic with_fields on projection carriers)
         "test_python_capability_gates_ratchet.py",
         "test_inventory_ast_bindings.py",
@@ -3036,6 +3037,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_successor_producer_no_generic_patch.py": ("core_discipline_gates",),
 =======
     "tests/test_successor_residual_no_generic_patch.py": ("core_discipline_gates",),
+    "scripts/inventory_successor_patch_census.py": ("core_discipline_gates",),
+    "tests/test_successor_patch_no_growth_ratchet.py": ("core_discipline_gates",),
+    "tests/data/successor_generic_patch_no_growth_baseline.json": (
+        "core_discipline_gates",
+    ),
 >>>>>>> 4e0a24c69 (Delete residual generic with_fields on projection carriers)
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
