@@ -437,7 +437,16 @@ required reliance gate remains red.
 
 ## 9. Generated enforcement report
 
-A deterministic report may join the specialized gates:
+A deterministic report may join the specialized gates. Day-one owners remain
+``scripts/inventory_semantic_effect_audit.py``'s profile / ambient / exc /
+capability join. Post-Packet1 curtains that already expose scan + baseline APIs
+(decorator caches, context-manager suppress/cleanup, class-pattern profile,
+third-party object protocols, typeguard predicates, runtime annotation) are
+joined into the same dashboard; each specialized inventory stays the semantic
+owner — the harness only aggregates. Bounded runtime perturbation evidence
+(cold/warm cache parity; ``PYTHONHASHSEED`` commitment smoke) may accompany the
+join as sibling tests; it is not a sandbox and does not claim effect-audit
+completeness.
 
 ```text
 commit
@@ -450,6 +459,8 @@ exceptions
 runtime qualifications
 unavailable qualifications
 generator versions
+joined Packet1 curtain families (owner-authoritative)
+bounded perturbation packet results (evidence only)
 ```
 
 The report is evidence only. It is regenerated from source and tests; it is not

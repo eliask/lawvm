@@ -1,7 +1,9 @@
 """Smoke tests for the semantic effect-audit dashboard harness.
 
 Joins specialized gate inventories per ``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md``
-§9. Does not claim effect-audit completeness or semantic purity.
+§9 (day-one families + post-Packet1 curtains). Does not claim effect-audit
+completeness or semantic purity. Runtime perturbations live in
+``test_semantic_effect_audit_perturbations.py``.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import pytest
 from scripts.inventory_semantic_effect_audit import (
     KNOWN_FAMILIES,
     SCHEMA_ID,
+    SCHEMA_VERSION,
     EffectAuditHarnessError,
     assert_effect_audit_harness,
     build_effect_audit_dashboard,
@@ -26,13 +29,26 @@ from scripts.inventory_semantic_effect_audit import (
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
+_PACKET1_JOINED = frozenset(
+    {
+        "decorator_caches",
+        "context_manager_suppress_cleanup",
+        "class_pattern_profile",
+        "third_party_object_protocols",
+        "typeguard_predicates",
+        "runtime_annotation",
+    }
+)
+
 
 class TestSemanticEffectAuditHarnessSmoke:
     def test_dashboard_schema_and_families(self) -> None:
         dashboard = build_effect_audit_dashboard(_REPO_ROOT)
         assert dashboard["schema_id"] == SCHEMA_ID
+        assert dashboard["schema_version"] == SCHEMA_VERSION
         families = cast(dict[str, object], dashboard["families"])
         assert set(families) == KNOWN_FAMILIES
+        assert _PACKET1_JOINED <= set(families)
         for name in KNOWN_FAMILIES:
             summary = cast(dict[str, object], families[name])
             assert summary["family"] == name
@@ -55,10 +71,19 @@ class TestSemanticEffectAuditHarnessSmoke:
             assert "gate_status" in sub_gate
             assert "kind_counts" in sub_gate
 
+    def test_packet1_families_report_baselines(self) -> None:
+        dashboard = build_effect_audit_dashboard(_REPO_ROOT)
+        families = cast(dict[str, object], dashboard["families"])
+        for name in sorted(_PACKET1_JOINED):
+            summary = cast(dict[str, object], families[name])
+            assert summary["baseline_present"] is True
+            assert summary["gate_status"] == "clear"
+
     def test_assert_harness_clear_on_real_repo(self) -> None:
         dashboard = assert_effect_audit_harness(_REPO_ROOT)
         joined = cast(dict[str, object], dashboard["joined_summary"])
         assert joined["overall_gate_status"] == "clear"
+        assert joined["family_count"] == len(KNOWN_FAMILIES)
         assert gate_exit_code(dashboard) == 0
 
     def test_cli_gate_json(self, capsys: pytest.CaptureFixture[str]) -> None:

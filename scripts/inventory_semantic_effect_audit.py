@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Generated semantic effect-audit dashboard (LawVM Python enforcement §9 join).
 
-Aggregates specialized gate reports — profile assignment, ambient effects,
-exception/lazy/async, and capability gates (dunder/doc/parser sub-families) —
-into one JSON dashboard and gate exit code. Imports existing ``build_*_report``
-and baseline helpers; does not replace the specialized gate owners.
+Aggregates specialized gate reports — day-one profile/ambient/exc/capability
+plus post-Packet1 curtains with clear()/baseline APIs (decorator caches, CM
+suppress, class-pattern, third-party protocols, typeguard, runtime annotation)
+— into one JSON dashboard and gate exit code. Imports existing inventory
+helpers; does not replace the specialized gate owners.
 
 Non-authority: this harness is evidence only. It is not a sandbox, does not
 grant replay or publication authority, and does not prove semantic purity or
-effect-audit completeness.
+effect-audit completeness. Runtime perturbation packets (cold/warm cache,
+hash-seed smoke) live in sibling tests and are not claimed as a full audit.
 """
 
 from __future__ import annotations
@@ -17,14 +19,15 @@ import argparse
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.semantic_effect_audit_dashboard"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 KNOWN_FAMILIES = frozenset(
     {
@@ -32,6 +35,12 @@ KNOWN_FAMILIES = frozenset(
         "ambient_effects",
         "exc_lazy_async",
         "capability_gates",
+        "decorator_caches",
+        "context_manager_suppress_cleanup",
+        "class_pattern_profile",
+        "third_party_object_protocols",
+        "typeguard_predicates",
+        "runtime_annotation",
     }
 )
 
@@ -243,6 +252,94 @@ def _summarize_site_family(
     return summary, violations
 
 
+def _kind_counts_from_rows(rows: list[Any]) -> dict[str, int]:
+    counts: Counter[str] = Counter()
+    for row in rows:
+        kind = getattr(row, "kind", None)
+        if kind is None and isinstance(row, dict):
+            kind = row.get("kind")
+        if kind is None:
+            continue
+        counts[str(kind)] += 1
+    return dict(sorted(counts.items()))
+
+
+def _summarize_scan_curtain_family(
+    *,
+    family: str,
+    repo_root: Path,
+    baseline_rel: str,
+    schema_id: str,
+    scan: Callable[[], tuple[list[Any], list[Any]]],
+    bankable_site_keys: Callable[[list[Any]], list[str] | set[str]],
+    hard_zero_residuals: Callable[[list[Any]], list[Any]],
+    hard_zero_hits: Callable[[list[Any]], list[Any]] | None,
+    evaluate_against_baseline: Callable[..., None],
+    load_baseline: Callable[[Path], dict[str, object]],
+) -> tuple[dict[str, object], list[str]]:
+    """Join a Packet1-style scan_tree + raise-on-fail curtain into the dashboard."""
+    hits, residuals = scan()
+    baseline_path = repo_root / baseline_rel
+    hard_residuals = hard_zero_residuals(residuals)
+    hard_hits = hard_zero_hits(hits) if hard_zero_hits is not None else []
+    current_sites = set(bankable_site_keys(hits))
+    kind_counts = _kind_counts_from_rows(hits)
+    hit_count = len(hits)
+
+    banked_open = 0
+    unbanked_open = 0
+    violations: list[str] = []
+    gate_status = _GATE_STATUS_CLEAR
+
+    if not baseline_path.exists():
+        if hard_residuals or hard_hits or current_sites:
+            gate_status = _GATE_STATUS_UNAVAILABLE
+            violations.append(f"{family}: missing baseline at {baseline_rel}")
+            unbanked_open = len(current_sites)
+    else:
+        baseline = load_baseline(baseline_path)
+        banked_raw = baseline.get("banked_sites", [])
+        banked: set[str] = set()
+        if isinstance(banked_raw, list):
+            banked = {str(item) for item in banked_raw}
+        banked_open = len(current_sites & banked)
+        unbanked_open = len(current_sites - banked)
+        try:
+            evaluate_against_baseline(hits, residuals, baseline)
+        except Exception as exc:  # noqa: BLE001 — surface owner curtain as HARD
+            first = str(exc).strip().splitlines()[0][:360] if str(exc).strip() else type(exc).__name__
+            if first.startswith("HARD") or first.startswith("NEW"):
+                violations.append(first)
+            else:
+                violations.append(f"HARD {family}: {first}")
+
+    if hard_residuals or hard_hits:
+        gate_status = _GATE_STATUS_HARD_ZERO
+    elif unbanked_open:
+        gate_status = _GATE_STATUS_UNBANKED
+    elif violations and gate_status != _GATE_STATUS_UNAVAILABLE:
+        # Owner curtain failed for a non-bank-shape reason (e.g. typed=True).
+        gate_status = _GATE_STATUS_HARD_ZERO
+    elif gate_status != _GATE_STATUS_UNAVAILABLE:
+        gate_status = _GATE_STATUS_CLEAR
+
+    summary: dict[str, object] = {
+        "family": family,
+        "schema_id": schema_id,
+        "baseline_path": baseline_rel,
+        "baseline_present": baseline_path.exists(),
+        "hit_count": hit_count,
+        "kind_counts": kind_counts,
+        "hard_zero_residual_count": len(hard_residuals),
+        "hard_zero_hit_count": len(hard_hits),
+        "banked_open_count": banked_open,
+        "unbanked_open_count": unbanked_open,
+        "gate_status": gate_status,
+        "violations": violations,
+    }
+    return summary, violations
+
+
 def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, object]:
     """Join specialized semantic effect gate reports into one dashboard."""
     root = (repo_root or _REPO_ROOT).resolve()
@@ -273,14 +370,17 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
             "violations": [f"builder_failure: {exc}"],
         }
 
-    try:
-        summary, violations = _summarize_profile_assignment(root)
-        families["profile_assignment"] = summary
-        all_violations.extend(violations)
-    except Exception as exc:  # noqa: BLE001 — aggregation must fail loud
-        record_builder_failure("profile_assignment", exc)
+    def join_family(family: str, builder: Callable[[], tuple[dict[str, object], list[str]]]) -> None:
+        try:
+            summary, violations = builder()
+            families[family] = summary
+            all_violations.extend(violations)
+        except Exception as exc:  # noqa: BLE001 — aggregation must fail loud
+            record_builder_failure(family, exc)
 
-    try:
+    join_family("profile_assignment", lambda: _summarize_profile_assignment(root))
+
+    def _ambient() -> tuple[dict[str, object], list[str]]:
         from scripts.inventory_semantic_ambient_effects import (
             BASELINE_PATH as AMBIENT_BASELINE,
             bankable_site_keys as ambient_bankable,
@@ -291,7 +391,7 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
             load_baseline as ambient_load_baseline,
         )
 
-        summary, violations = _summarize_site_family(
+        return _summarize_site_family(
             family="ambient_effects",
             repo_root=root,
             baseline_rel=str(AMBIENT_BASELINE),
@@ -303,12 +403,10 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
             load_baseline=ambient_load_baseline,
             baseline_banked_keys=ambient_baseline_keys,
         )
-        families["ambient_effects"] = summary
-        all_violations.extend(violations)
-    except Exception as exc:  # noqa: BLE001
-        record_builder_failure("ambient_effects", exc)
 
-    try:
+    join_family("ambient_effects", _ambient)
+
+    def _exc() -> tuple[dict[str, object], list[str]]:
         from scripts.inventory_semantic_exc_lazy_async import (
             BASELINE_PATH as EXC_BASELINE,
             bankable_site_keys as exc_bankable,
@@ -320,7 +418,7 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
             load_baseline as exc_load_baseline,
         )
 
-        summary, violations = _summarize_site_family(
+        return _summarize_site_family(
             family="exc_lazy_async",
             repo_root=root,
             baseline_rel=str(EXC_BASELINE),
@@ -332,12 +430,10 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
             load_baseline=exc_load_baseline,
             baseline_banked_keys=exc_baseline_keys,
         )
-        families["exc_lazy_async"] = summary
-        all_violations.extend(violations)
-    except Exception as exc:  # noqa: BLE001
-        record_builder_failure("exc_lazy_async", exc)
 
-    try:
+    join_family("exc_lazy_async", _exc)
+
+    def _capability() -> tuple[dict[str, object], list[str]]:
         from scripts.inventory_python_capability_gates import (
             BASELINE_PATH as CAP_BASELINE,
             bankable_site_keys as cap_bankable,
@@ -349,7 +445,7 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
             load_baseline as cap_load_baseline,
         )
 
-        summary, violations = _summarize_site_family(
+        return _summarize_site_family(
             family="capability_gates",
             repo_root=root,
             baseline_rel=str(CAP_BASELINE),
@@ -363,10 +459,173 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
             kind_counts_key="gate_kind_counts",
             sub_gate_field="gate",
         )
-        families["capability_gates"] = summary
-        all_violations.extend(violations)
-    except Exception as exc:  # noqa: BLE001
-        record_builder_failure("capability_gates", exc)
+
+    join_family("capability_gates", _capability)
+
+    def _decorator_caches() -> tuple[dict[str, object], list[str]]:
+        from scripts.inventory_semantic_decorator_caches import (
+            BASELINE_PATH,
+            SCHEMA_ID as DEC_SCHEMA,
+            bankable_site_keys,
+            evaluate_against_baseline,
+            hard_zero_hits,
+            hard_zero_residuals,
+            load_baseline,
+            scan_tree,
+        )
+
+        return _summarize_scan_curtain_family(
+            family="decorator_caches",
+            repo_root=root,
+            baseline_rel=str(BASELINE_PATH),
+            schema_id=DEC_SCHEMA,
+            scan=lambda: scan_tree(root),
+            bankable_site_keys=bankable_site_keys,
+            hard_zero_residuals=hard_zero_residuals,
+            hard_zero_hits=hard_zero_hits,
+            evaluate_against_baseline=evaluate_against_baseline,
+            load_baseline=load_baseline,
+        )
+
+    join_family("decorator_caches", _decorator_caches)
+
+    def _cm_suppress() -> tuple[dict[str, object], list[str]]:
+        from scripts.inventory_context_manager_suppress_cleanup import (
+            BASELINE_PATH,
+            SCHEMA_ID as CM_SCHEMA,
+            bankable_site_keys,
+            evaluate_against_baseline,
+            hard_zero_hits,
+            hard_zero_residuals,
+            load_baseline,
+            scan_tree,
+        )
+
+        return _summarize_scan_curtain_family(
+            family="context_manager_suppress_cleanup",
+            repo_root=root,
+            baseline_rel=str(BASELINE_PATH),
+            schema_id=CM_SCHEMA,
+            scan=lambda: scan_tree(root),
+            bankable_site_keys=bankable_site_keys,
+            hard_zero_residuals=hard_zero_residuals,
+            hard_zero_hits=hard_zero_hits,
+            evaluate_against_baseline=evaluate_against_baseline,
+            load_baseline=load_baseline,
+        )
+
+    join_family("context_manager_suppress_cleanup", _cm_suppress)
+
+    def _class_pattern() -> tuple[dict[str, object], list[str]]:
+        from scripts.inventory_class_pattern_profile import (
+            BASELINE_PATH,
+            SCHEMA_ID as CP_SCHEMA,
+            bankable_site_keys,
+            evaluate_against_baseline,
+            hard_zero_hits,
+            hard_zero_residuals,
+            load_baseline,
+            scan_tree,
+        )
+
+        return _summarize_scan_curtain_family(
+            family="class_pattern_profile",
+            repo_root=root,
+            baseline_rel=str(BASELINE_PATH),
+            schema_id=CP_SCHEMA,
+            scan=lambda: scan_tree(root),
+            bankable_site_keys=bankable_site_keys,
+            hard_zero_residuals=hard_zero_residuals,
+            hard_zero_hits=hard_zero_hits,
+            evaluate_against_baseline=evaluate_against_baseline,
+            load_baseline=load_baseline,
+        )
+
+    join_family("class_pattern_profile", _class_pattern)
+
+    def _third_party() -> tuple[dict[str, object], list[str]]:
+        from scripts.inventory_third_party_object_protocols import (
+            BASELINE_PATH,
+            SCHEMA_ID as TP_SCHEMA,
+            bankable_site_keys,
+            evaluate_against_baseline,
+            hard_zero_hits,
+            hard_zero_residuals,
+            load_baseline,
+            scan_tree,
+        )
+
+        return _summarize_scan_curtain_family(
+            family="third_party_object_protocols",
+            repo_root=root,
+            baseline_rel=str(BASELINE_PATH),
+            schema_id=TP_SCHEMA,
+            scan=lambda: scan_tree(root),
+            bankable_site_keys=bankable_site_keys,
+            hard_zero_residuals=hard_zero_residuals,
+            hard_zero_hits=hard_zero_hits,
+            evaluate_against_baseline=evaluate_against_baseline,
+            load_baseline=load_baseline,
+        )
+
+    join_family("third_party_object_protocols", _third_party)
+
+    def _typeguard() -> tuple[dict[str, object], list[str]]:
+        from scripts.inventory_typeguard_predicates import (
+            BASELINE_PATH,
+            SCHEMA_ID as TG_SCHEMA,
+            bankable_site_keys,
+            evaluate_against_baseline,
+            hard_zero_residuals,
+            load_baseline,
+            scan_tree,
+        )
+
+        roots = (
+            root / "src" / "lawvm" / "core",
+            root / "src" / "lawvm" / "substrate",
+        )
+        return _summarize_scan_curtain_family(
+            family="typeguard_predicates",
+            repo_root=root,
+            baseline_rel=str(BASELINE_PATH),
+            schema_id=TG_SCHEMA,
+            scan=lambda: scan_tree(roots, repo_root=root),
+            bankable_site_keys=bankable_site_keys,
+            hard_zero_residuals=hard_zero_residuals,
+            hard_zero_hits=None,
+            evaluate_against_baseline=evaluate_against_baseline,
+            load_baseline=load_baseline,
+        )
+
+    join_family("typeguard_predicates", _typeguard)
+
+    def _runtime_annotation() -> tuple[dict[str, object], list[str]]:
+        from scripts.inventory_runtime_annotation_consumers import (
+            BASELINE_PATH,
+            SCHEMA_ID as RA_SCHEMA,
+            bankable_site_keys,
+            evaluate_against_baseline,
+            hard_zero_hits,
+            hard_zero_residuals,
+            load_baseline,
+            scan_tree,
+        )
+
+        return _summarize_scan_curtain_family(
+            family="runtime_annotation",
+            repo_root=root,
+            baseline_rel=str(BASELINE_PATH),
+            schema_id=RA_SCHEMA,
+            scan=lambda: scan_tree(root),
+            bankable_site_keys=bankable_site_keys,
+            hard_zero_residuals=hard_zero_residuals,
+            hard_zero_hits=hard_zero_hits,
+            evaluate_against_baseline=evaluate_against_baseline,
+            load_baseline=load_baseline,
+        )
+
+    join_family("runtime_annotation", _runtime_annotation)
 
     unknown_families = set(families) - KNOWN_FAMILIES
     for family in sorted(unknown_families):

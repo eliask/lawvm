@@ -1708,6 +1708,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_python_capability_gates_ratchet.py",
         "test_inventory_ast_bindings.py",
         "test_semantic_effect_audit_harness.py",
+        "test_semantic_effect_audit_perturbations.py",
         # PY-402 runtime qualification: bounded semantic import+pytest packet under
         # ``python -O`` (production asserts stripped; load-bearing asserts fail loud).
         "test_python_optimize_semantic_smoke.py",
@@ -2953,6 +2954,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_python_capability_gates_ratchet.py": ("core_discipline_gates",),
     "tests/test_inventory_ast_bindings.py": ("core_discipline_gates",),
     "tests/test_semantic_effect_audit_harness.py": ("core_discipline_gates",),
+    "tests/test_semantic_effect_audit_perturbations.py": ("core_discipline_gates",),
     "scripts/python_optimize_semantic_smoke.py": ("core_discipline_gates",),
     "tests/test_python_optimize_semantic_smoke.py": ("core_discipline_gates",),
     "tests/test_lawvm_python_contract_1.py": ("core_discipline_gates",),
@@ -3720,6 +3722,7 @@ ALL_SHARDS = ("all",)
 # (e.g. ``test_semantic_*.py`` in ``core_surface_semantic``).
 TEST_SHARD_OWNER_OVERRIDES: dict[str, str] = {
     "test_semantic_effect_audit_harness.py": "core_discipline_gates",
+    "test_semantic_effect_audit_perturbations.py": "core_discipline_gates",
     "test_semantic_decorator_caches_ratchet.py": "core_discipline_gates",
     "test_python_optimize_semantic_smoke.py": "core_discipline_gates",
 }
