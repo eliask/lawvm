@@ -929,8 +929,15 @@ def process_muutoslaki_resolved(
         ordinary_candidate_dossiers_out is not None
         and amendment_id == FI_2026_87_AFFECTING_WORK_ID
     )
+    # The registered 2022/526→2021/978 member-slot owner also feeds the
+    # apply-owned occurrence sink.  Requesting that sink alone must still
+    # build and wire the account for apply; the accounts sink remains the
+    # only destination that retains the account itself.
     fi_member_slot_account_requested = (
-        fi_member_slot_accounts_out is not None
+        (
+            fi_member_slot_accounts_out is not None
+            or promotion_apply_occurrences_out is not None
+        )
         and amendment_id == FI_MEMBER_SLOT_AFFECTING_WORK_ID
         and parent_id == "2021/978"
         and engine_statute_id(ctx.id) == "2021/978"
@@ -2229,7 +2236,7 @@ def process_muutoslaki_resolved(
                             target_unit_kind=blocked_op.target_unit_kind,
                         )
                     )
-        if fi_member_slot_account_requested and fi_member_slot_accounts_out is not None:
+        if fi_member_slot_account_requested:
             fi_member_slot_account_for_apply = (
                 build_fi_member_slot_scope_account(
                     canonical_parse_result,
@@ -2239,7 +2246,10 @@ def process_muutoslaki_resolved(
                     ),
                 )
             )
-            fi_member_slot_accounts_out.append(fi_member_slot_account_for_apply)
+            if fi_member_slot_accounts_out is not None:
+                fi_member_slot_accounts_out.append(
+                    fi_member_slot_account_for_apply
+                )
         if source_group_binding_requested:
             source_group_binding_result = (
                 bind_fi_source_groups_to_canonical_stage(
