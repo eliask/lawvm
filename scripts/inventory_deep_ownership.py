@@ -35,6 +35,7 @@ _MUTABLE_TYPING_NAMES = frozenset(
         "defaultdict",
         "OrderedDict",
         "Counter",
+        "ChainMap",
     }
 )
 _MUTABLE_FACTORY_NAMES = frozenset({"list", "dict", "set", "bytearray"})

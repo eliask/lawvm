@@ -1004,6 +1004,20 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_branch_conflicts.py",
         # `lawvm fi-he-branch`: farchive HE PDF → conditional branches (+ materialize).
         "test_fi_he_branch_cli.py",
+        
+        # Pro step 4: LawVM's own independent R0/R1 receiver validation of a
+        
+        # existing internal_lawvm_handoff/v0 payload+account consumer above.
+        # Pro step 5: derive a separately rooted, non-authorizing operation proposal
+        # set from the validated documentary package, with exact fact grounding.
+        # Consumer-operational census over the real emitter/receiver/proposal seam;
+        # remains nonauthorizing and keeps proposal refusals typed.
+        
+        # SourceValidationProjectionV2 (content + four structural dimensions) — the
+        # XML→DF projection→policy→issued authorization envelope→content+structure
+        # lowering→replay closer, run against the frozen cross-repo golden + mutations.
+        # Production operator path for both official-HE source-use policies. The
+        # command recomputes manifestation identity and can never authorize replay.
         "test_fi_he_branch_fail_loud.py",
         "test_fi_he_payload_adjudicate_fail_loud.py",
         "test_fi_he_rx_audit_packet_fail_loud.py",
@@ -1047,6 +1061,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # lineages), frozen census + occurrence conservation + the source-lowerer independence
         # firewall (skips cleanly if the farchive is absent; marked slow).
         "test_statute_ir_equivalence_census.py",
+        # #48 equivalence-census UNIVERSAL cross-repo STATUTE validation harness: emit every statute bundle,
+        
+        # assert all-validate / DF-census-equality / exactly-the-discovered-RX certified (RX=0 for the
+        
         # Phase 0 FI↔SV parallel authentic-expression SOURCE census: offline per-(work,language)
         # cell availability + PIT version-set arithmetic + sampled neutral structural-topology
         # alignment over a fake farchive; corpus-gated @slow smoke for the real archive.
@@ -1713,6 +1731,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # C-10 / TASK-321: hard-zero unauthorized pickle/copy lifecycle hooks;
         # FrozenDict/FrozenList allowlist shrink-only.
         "test_carrier_lifecycle_hooks_ratchet.py",
+        # O-05 / TASK-323: ChainMap hard-zero + defaultdict/Counter retained census.
+        "test_auto_insert_mappings_ratchet.py",
         # Packet1 #10: lxml confined to named xml_parse/akn_projection boundary
         # modules; pyarrow/ortools hard-zero in core+substrate.
         "test_third_party_object_protocols_ratchet.py",
@@ -2795,6 +2815,10 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("tests/fi_conformance_corpus/", ("finland_sources",)),
     ("src/lawvm/finland/", ("finland",)),
     ("src/lawvm/japan/", ("japan",)),
+    (
+        "tests/fixtures/he_candidate_frontier_sources/",
+        ("finland_sources",),
+    ),
     # Neutral two-level PDF→IR ingest machinery (Track A move). Its tests did NOT
     # move (the finland compat shim keeps their imports working), so a change to
     # ingest source must trigger those tests — which live in BOTH the finland
@@ -2954,6 +2978,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_module_getattr_lazy_export_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_mutation_during_iteration.py": ("core_discipline_gates",),
     "tests/test_mutation_during_iteration_ratchet.py": ("core_discipline_gates",),
+<<<<<<< HEAD
     "scripts/inventory_singledispatch_dispatch.py": ("core_discipline_gates",),
     "tests/test_singledispatch_dispatch_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_copy_deepcopy_ownership.py": ("core_discipline_gates",),
@@ -2962,6 +2987,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/inventory_carrier_lifecycle_hooks.py": ("core_discipline_gates",),
     "tests/data/carrier_lifecycle_hooks_baseline.json": ("core_discipline_gates",),
     "tests/test_carrier_lifecycle_hooks_ratchet.py": ("core_discipline_gates",),
+=======
+    "scripts/inventory_auto_insert_mappings.py": ("core_discipline_gates",),
+    "tests/test_auto_insert_mappings_ratchet.py": ("core_discipline_gates",),
+    "tests/data/auto_insert_mappings_baseline.json": ("core_discipline_gates",),
+>>>>>>> 31215ecb4 (Hard-zero ChainMap and census retained auto-insert maps)
     "scripts/inventory_typeguard_predicates.py": ("core_discipline_gates",),
     "tests/data/typeguard_predicate_baseline.json": ("core_discipline_gates",),
     "tests/test_typeguard_predicate_ratchet.py": ("core_discipline_gates",),

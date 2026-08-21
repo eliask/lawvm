@@ -1,0 +1,22 @@
+{
+  "_doc": "Shrink-only banked retained defaultdict/Counter sites on the semantic cone (atlas O-05 / TASK-323). ChainMap is hard-zero (never banked). Phase-local constructors stay observation-only. OrderedDict LRU workspaces are out of scope. Regenerate with `uv run python scripts/inventory_auto_insert_mappings.py --update-baseline`. Does not authorize replay.",
+  "banked_retained_sites": [
+    "src/lawvm/substrate/locus_links.py:160:Counter:annotation:retained:unresolved_internal_tokens",
+    "src/lawvm/substrate/locus_links.py:160:Counter:field_default_factory:retained:unresolved_internal_tokens"
+  ],
+  "disposition_counts": {
+    "phase_local": 58,
+    "retained": 2
+  },
+  "mechanism_counts": {
+    "Counter": 45,
+    "defaultdict": 15
+  },
+  "retained_count": 2,
+  "schema_id": "lawvm.auto_insert_mappings_inventory",
+  "schema_version": 1,
+  "site_notes": {
+    "src/lawvm/substrate/locus_links.py:160:Counter:annotation:retained:unresolved_internal_tokens": "retained auto-insert mapping field/return; project to sorted rows / FrozenDict before waist escape, or delete",
+    "src/lawvm/substrate/locus_links.py:160:Counter:field_default_factory:retained:unresolved_internal_tokens": "retained auto-insert mapping field/return; project to sorted rows / FrozenDict before waist escape, or delete"
+  }
+}
