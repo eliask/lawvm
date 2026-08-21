@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from collections.abc import Iterable, Mapping
 
-from lawvm.core.utc_clock import Clock, resolve_clock
+from lawvm.core.utc_clock import ObservedUtcInstant
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_kernel import (
@@ -116,7 +116,7 @@ def submit_assertion(
     assertion: ProvenanceAssertion,
     producer: Producer,
     *,
-    clock: Clock | None = None,
+    observed_at: ObservedUtcInstant,
 ) -> str:
     """Write a ProvenanceAssertion + claim_submitted attestation to the store.
 
@@ -140,7 +140,7 @@ def submit_assertion(
         ),
         producer=producer,
         payload=attest_payload,
-        clock=clock,
+        observed_at=observed_at,
     )
     graph_store.write_attestation(attestation)
     return assertion.assertion_id
@@ -153,7 +153,7 @@ def attest(
     payload: Mapping[str, JsonValue],
     producer: Producer,
     *,
-    clock: Clock | None = None,
+    observed_at: ObservedUtcInstant,
 ) -> str:
     """Emit an attestation of ``attestation_kind`` against ``subject_id``.
 
@@ -169,7 +169,7 @@ def attest(
         subject_ref=subject_ref,
         producer=producer,
         payload=payload,
-        clock=clock,
+        observed_at=observed_at,
     )
     graph_store.write_attestation(attestation)
     return attestation.attestation_id
@@ -181,10 +181,10 @@ def _build_attestation(
     subject_ref: ArtifactRef,
     producer: Producer,
     payload: Mapping[str, JsonValue],
-    clock: Clock | None = None,
+    observed_at: ObservedUtcInstant,
 ) -> ProvenanceAttestation:
     canonical_json_bytes(payload)
-    now = resolve_clock(clock)()
+    now = observed_at.value
     temp = ProvenanceAttestation(
         attestation_id="__placeholder__",
         attestation_kind=kind,

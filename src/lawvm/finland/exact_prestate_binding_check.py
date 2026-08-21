@@ -6,6 +6,7 @@ binding builder, target resolver as semantic authority, executor, timeline,
 PIT, oracle, or serving route.
 """
 
+
 from lawvm.core.occupancy import OccupancyClass
 from lawvm.finland.exact_prestate_binding import (
     FINLAND_EXACT_PRESTATE_BINDING_RULE_ID,

@@ -1483,13 +1483,17 @@ def _cap_substantive_versions_at(
         if version.expires and version.expires <= event_date:
             new_versions.append(version)
             continue
+        capped_version: ProvisionVersion = version
         new_versions.append(
-            dc_replace(version, expires=event_date, variant_kind="temporary")
+            dc_replace(
+                capped_version, expires=event_date, variant_kind="temporary"
+            )
         )
         capped += 1
     if capped == 0:
         return timeline, 0
-    return dc_replace(timeline, versions=tuple(new_versions)), capped
+    capped_timeline: ProvisionTimeline = timeline
+    return dc_replace(capped_timeline, versions=tuple(new_versions)), capped
 
 
 def _record_standalone_selection_conflicts(
@@ -1641,9 +1645,10 @@ def apply_standalone_temporal_event(
                 applicability=list(supported_preds),
                 content_hash=irnode_content_hash(active.content),
             )
+            event_timeline: ProvisionTimeline = timeline
             timelines[address] = dc_replace(
-                timeline,
-                versions=(*timeline.versions, appended_version),
+                event_timeline,
+                versions=(*event_timeline.versions, appended_version),
             )
         return
     if not event_date:
@@ -1764,7 +1769,8 @@ def apply_standalone_temporal_event(
                 applicability=list(source_version.applicability),
                 content_hash=irnode_content_hash(source_version.content),
             )
+            event_timeline: ProvisionTimeline = timeline
             timelines[address] = dc_replace(
-                timeline,
-                versions=(*timeline.versions, appended_version),
+                event_timeline,
+                versions=(*event_timeline.versions, appended_version),
             )

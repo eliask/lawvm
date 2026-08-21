@@ -16,10 +16,14 @@ authorizes a mutation; replay continues to consume the canonical
 verbatim as the compartment label, preserving frontend-local root vocabularies.
 """
 
-from dataclasses import replace as dc_replace
-
 from lawvm.core import tree_ops
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    build_legal_operation_for_statute_audit_roots,
+)
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePathStep,
@@ -111,7 +115,7 @@ def rooted_operation_for_statute_audit(op: LegalOperation) -> LegalOperation:
         if op.range_migration is not None
         else None
     )
-    return dc_replace(
+    return build_legal_operation_for_statute_audit_roots(
         op,
         target=rooted_legal_address(op.target),
         destination=(

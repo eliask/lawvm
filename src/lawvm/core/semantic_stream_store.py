@@ -401,7 +401,7 @@ class SemanticStreamStore:
         path: Path,
         *,
         fault_injector: Callable[[SemanticStoreFaultPhase], None] | None = None,
-        clock: Clock | None = None,
+        clock: Clock,
     ) -> None:
         if not isinstance(path, Path):
             raise TypeError("store path must be pathlib.Path")

@@ -12,11 +12,12 @@ Mandatory acceptance criteria:
 import hashlib
 import importlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 
 importlib.import_module("lawvm.finland.claim_kinds")
 
+from lawvm.core.utc_clock import ObservedUtcInstant
 from lawvm.core.manual_claims.primitive import ExtractionFrontierRow
 from lawvm.core.manual_claims.proposal_backend import (
     MockProposalBackend,
@@ -28,6 +29,13 @@ from lawvm.core.provenance_graph_storage import GraphStore
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+_TEST_OBSERVED_AT = ObservedUtcInstant(_TEST_FIXED_NOW)
+
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
 
 
 def _make_store(tmp_path: Path) -> GraphStore:
@@ -232,8 +240,8 @@ def test_propose_from_frontier_skips_already_accepted_targets(tmp_path: Path):
     assertion = _build_assertion_from_proposed(proposed, fr, quoted_source, producer)
 
     # Submit + mark as accepted (reviewed+True)
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest(store, assertion_id, "reviewed", {"accepted": True}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest(store, assertion_id, "reviewed", {"accepted": True}, producer, observed_at=_TEST_OBSERVED_AT)
 
     result = _process_one_frontier(
         frontier_row=fr,

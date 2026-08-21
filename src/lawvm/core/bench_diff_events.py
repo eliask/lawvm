@@ -167,7 +167,7 @@ def write_bench_semantic_event_rows(path: Path, rows: Iterable[BenchSemanticDiff
             fingerprint = hashlib.sha256(encoded.encode('utf-8')).hexdigest()
             fingerprints.setdefault(fingerprint, []).append(row)
         if len(fingerprints) == 1:
-            representative = next(iter(fingerprints.values()))[0]
+            representative: BenchSemanticDiffEventRow = next(iter(fingerprints.values()))[0]
             projected.append(replace(representative, event_multiplicity=len(group)))
             continue
         for fingerprint, fingerprint_rows in sorted(fingerprints.items()):

@@ -11,6 +11,7 @@ permit.  ``ReplayState`` / cache / session / object identity are operational
 route facts only and are never the prestate subject.
 """
 
+
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar

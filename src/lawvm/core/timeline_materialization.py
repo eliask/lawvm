@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, NamedTuple, Any
 from collections.abc import Callable, Sequence
@@ -13,7 +13,13 @@ from lawvm.core.duplicate_child_classification import (
     collect_duplicate_child_findings,
     timeline_issue_kind_for_duplicate_classification,
 )
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    ProvisionVersion,
+    build_legal_operation_without_scope_confidence,
+)
 from lawvm.core.ir_helpers import _kind_str, irnode_to_text
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent
@@ -2318,9 +2324,7 @@ def admit_replay_bound_absences(
             core_sealed_operation = (
                 None
                 if sealed_operation is None
-                else dc_replace(sealed_operation, scope_confidence=None)
-                if sealed_operation.scope_confidence is not None
-                else sealed_operation
+                else build_legal_operation_without_scope_confidence(sealed_operation)
             )
             matching_operations = tuple(
                 operation
@@ -2329,9 +2333,7 @@ def admit_replay_bound_absences(
                     core_sealed_operation is not None
                     and
                     closed_legal_operation_projection(
-                        dc_replace(operation, scope_confidence=None)
-                        if operation.scope_confidence is not None
-                        else operation
+                        build_legal_operation_without_scope_confidence(operation)
                     )
                     == closed_legal_operation_projection(core_sealed_operation)
                 )

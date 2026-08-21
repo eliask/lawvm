@@ -616,6 +616,14 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     # the committed prototype-pack acceptance test (§17).
     "substrate": (
         "substrate/test_*.py",
+        "test_injected_clock_determinism.py",
+        "test_core_ambient_effects_ratchet.py",
+        "test_fi_pipeline_gold_batch.py",
+        "test_fi_manual_claims_native.py",
+        "test_fi_manual_claims_slice3.py",
+        "test_fi_xml_manual_frontier_claims.py",
+        "test_fi_validate_claims_cli.py",
+        "test_fi_propose_claims_cli.py",
     ),
     "estonia_sources": (
         "test_clause_ast_ee_validation.py",
@@ -1394,23 +1402,19 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_inline_statute_resolution.py",
         "test_fi_manual_claims_primitive.py",
         "test_fi_manual_claims_storage.py",
-        "test_fi_manual_claims_slice3.py",
         "test_export_fi_refs_authority.py",
         "test_export_projection_coverage_leak.py",
         # v3 graph-native claims (Step 2 + Step 3 CLI migration)
         "test_fi_strict_profile_v3.py",
-        "test_fi_manual_claims_native.py",
         "test_fi_cmd_migrate_manual_claims.py",
         "test_fi_cmd_claim_v3.py",
         # proof surfaces + section resolver
         "test_fi_proof_surfaces.py",
         "test_fi_section_resolver.py",
         # frontier claims + claim kinds
-        "test_fi_xml_manual_frontier_claims.py",
         "test_fi_inline_statute_resolution_canonicalization.py",
         # proposal/validation backends + lifecycle
         "test_fi_proposal_backend.py",
-        "test_fi_propose_claims_cli.py",
         # frontier scan + corpus existence + provision-ref locator
         "test_fi_corpus_existence_check.py",
         "test_fi_frontier_scan_inline_citations.py",
@@ -1418,7 +1422,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_qwen_local_backend.py",
         "test_fi_retraction_lifecycle.py",
         "test_fi_source_provider.py",
-        "test_fi_validate_claims_cli.py",
         "test_fi_payload_realization_audit.py",
     ),
     "evidence_claims": (
@@ -1595,9 +1598,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_population_multiplicity_ratchet.py",
         "test_population_first_last_subscript_ratchet.py",
         "test_population_admission.py",
-        # injected-clock injected-clock falsifiers for hash-affecting timestamps.
-        "test_injected_clock_determinism.py",
-
         "test_core_eval_pickle_ratchet.py",
         "test_core_frontend_import_ratchet.py",
         "test_determinism_spine_ratchet.py",
@@ -1731,7 +1731,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Packet1 #5: hard-zero get_type_hints/annotationlib in core+substrate.
         "test_runtime_annotation_curtain_ratchet.py",
         "test_python_profile_assignment_ratchet.py",
-        "test_core_ambient_effects_ratchet.py",
         "test_icontract_curtain_ratchet.py",
         "test_core_exc_lazy_async_ratchet.py",
         "test_exception_doctrine_falsifiers.py",
@@ -1748,6 +1747,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_python_optimize_semantic_smoke.py",
         "test_lawvm_python_contract_1.py",
         "test_strict_profile_registry.py",
+    ),
+    # Pro 21d §6.4 starter: producer-closed constructor-owner AST gate. Kept as
+    # its own bounded shard so pin-red discipline ratchets cannot block the
+    # producer-legitimacy hard-zero.
+    "producer_closed_owners": (
+        "test_producer_closed_constructor_owner_gate.py",
     ),
     "core_ir_contracts": (
         "test_quirks_disposition_enum.py",
@@ -2660,7 +2665,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_frontier.py",
         "test_frontier_fail_loud.py",
         "test_fi_gold_tool.py",
-        "test_fi_pipeline_gold_batch.py",
         "test_fi_metadata.py",
         "test_parser_smell_inventory.py",
         "test_refs_bench.py",
@@ -2699,6 +2703,7 @@ SHARD_GROUPS: dict[str, tuple[str, ...]] = {
         "core_materialization_invariants",
         "core_replay_timeline",
         "core_surface_semantic",
+        "producer_closed_owners",
     ),
     "tools": (
         "tools_ctsf_gate",
@@ -2997,13 +3002,13 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/runtime_annotation_curtain_baseline.json": ("core_discipline_gates",),
     "tests/test_runtime_annotation_curtain_ratchet.py": ("core_discipline_gates",),
     "tests/data/python_profile_assignment_baseline.json": ("core_discipline_gates",),
-    "tests/data/semantic_ambient_effects_baseline.json": ("core_discipline_gates",),
+    "tests/data/semantic_ambient_effects_baseline.json": ("substrate",),
     "tests/test_python_profile_assignment_ratchet.py": ("core_discipline_gates",),
-    "tests/test_core_ambient_effects_ratchet.py": ("core_discipline_gates",),
+    "tests/test_core_ambient_effects_ratchet.py": ("substrate",),
     "tests/data/icontract_curtain_baseline.json": ("core_discipline_gates",),
     "tests/test_icontract_curtain_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_python_profile_assignment.py": ("core_discipline_gates",),
-    "scripts/inventory_semantic_ambient_effects.py": ("core_discipline_gates",),
+    "scripts/inventory_semantic_ambient_effects.py": ("substrate",),
     "scripts/inventory_icontract_usage.py": ("core_discipline_gates",),
     "tests/data/semantic_exc_lazy_async_baseline.json": ("core_discipline_gates",),
     "tests/test_core_exc_lazy_async_ratchet.py": ("core_discipline_gates",),
@@ -3024,6 +3029,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/successor_generic_patch_no_growth_baseline.json": (
         "core_discipline_gates",
     ),
+    "scripts/inventory_producer_closed_constructors.py": ("producer_closed_owners",),
+    "tests/test_producer_closed_constructor_owner_gate.py": ("producer_closed_owners",),
+    "tests/data/producer_closed_constructor_owners.json": ("producer_closed_owners",),
+    "src/lawvm/core/cnf_checker.py": ("producer_closed_owners",),
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
         "core_discipline_gates",
@@ -3070,6 +3079,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_deep_ownership_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_replace_call_sites.py": ("core_discipline_gates",),
     "tests/test_replace_call_site_curtain.py": ("core_discipline_gates",),
+    "tests/data/replace_call_site_transitional_bank.json": ("core_discipline_gates",),
     "scripts/inventory_replace_register_axes.py": ("core_discipline_gates",),
     "tests/test_replace_register_axes.py": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_policy_register.json": (
@@ -3085,10 +3095,29 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_population_first_last_subscript_ratchet.py": ("core_discipline_gates",),
     "tests/test_population_admission.py": ("core_discipline_gates",),
     "tests/data/population_first_last_subscript_baseline.json": ("core_discipline_gates",),
-    "tests/test_injected_clock_determinism.py": ("core_discipline_gates",),
+    "tests/test_injected_clock_determinism.py": ("substrate",),
+    "tests/test_fi_manual_claims_native.py": ("substrate",),
+    "tests/test_fi_manual_claims_slice3.py": ("substrate",),
+    "tests/test_fi_xml_manual_frontier_claims.py": ("substrate",),
+    "tests/test_fi_validate_claims_cli.py": ("substrate",),
+    "tests/test_fi_propose_claims_cli.py": ("substrate",),
     "scripts/inventory_deep_ownership.py": ("core_discipline_gates",),
     "scripts/population_multiplicity_census.py": ("core_discipline_gates",),
-    "src/lawvm/core/utc_clock.py": ("core_discipline_gates",),
+    "src/lawvm/core/utc_clock.py": ("substrate",),
+    "src/lawvm/tools/boundary_clock.py": ("substrate",),
+    "src/lawvm/tools/drift.py": ("substrate",),
+    "src/lawvm/tools/cmd_validate_claims.py": ("substrate",),
+    "src/lawvm/tools/cmd_propose_claims.py": ("substrate",),
+    "src/lawvm/tools/cmd_claim.py": ("substrate",),
+    "src/lawvm/tools/audit_trail.py": ("substrate",),
+    "src/lawvm/tools/fi_pipeline_gold_batch.py": ("substrate",),
+    "tests/test_fi_pipeline_gold_batch.py": ("substrate",),
+    "src/lawvm/core/manual_claims/native.py": ("substrate",),
+    "src/lawvm/core/manual_claims/composer.py": ("substrate",),
+    "src/lawvm/core/semantic_stream_store.py": ("substrate",),
+    "src/lawvm/core/pipeline_capture.py": ("core_compile_projection",),
+    "src/lawvm/core/proof_surfaces.py": ("core_compile_projection",),
+    "src/lawvm/tools/export_fi_refs.py": ("substrate",),
     "src/lawvm/substrate/dataclass_mapping.py": ("core_discipline_gates",),
     "notes/QUOTED_ANNOTATION_PEP649_POLICY.md": ("core_discipline_gates",),
     "tests/data/vocab02_bare_confidence_baseline.json": (
@@ -3576,6 +3605,7 @@ _GENERAL_TOOL_SOURCE_PATHS = (
     "src/lawvm/tools/bisect_section.py",
     "src/lawvm/tools/bisect_support.py",
     "src/lawvm/tools/bitemporal_refs.py",
+    "src/lawvm/tools/boundary_clock.py",
     "src/lawvm/tools/build.py",
     "src/lawvm/tools/build_statute_name_registry.py",
     "src/lawvm/tools/capture.py",

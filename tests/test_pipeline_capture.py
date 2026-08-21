@@ -9,6 +9,11 @@ from lawvm.core.pipeline_capture import (
     CaptureStore,
 )
 
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
+
+
 def _insert_raw_row(
     store: CaptureStore,
     *,
@@ -25,7 +30,7 @@ def _insert_raw_row(
 
 def test_capture_store_load_orders_amendments_numerically(tmp_path) -> None:
     db_path = tmp_path / "pipeline_gold.db"
-    store = CaptureStore(str(db_path))
+    store = CaptureStore(str(db_path), clock=_test_fixed_clock)
     store.save_batch([
         AmendmentCapture(statute_id="1958/370", amendment_id="2017/1000"),
         AmendmentCapture(statute_id="1958/370", amendment_id="2017/794"),
@@ -43,7 +48,7 @@ def test_capture_store_load_orders_amendments_numerically(tmp_path) -> None:
 
 @pytest.mark.parametrize("payload", [[], "not-an-object", None])
 def test_capture_store_rejects_non_mapping_json_rows(tmp_path, payload) -> None:
-    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"), clock=_test_fixed_clock)
     _insert_raw_row(store, payload=payload)
 
     with pytest.raises(TypeError, match=PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID):
@@ -51,7 +56,7 @@ def test_capture_store_rejects_non_mapping_json_rows(tmp_path, payload) -> None:
 
 
 def test_capture_store_rejects_unknown_fields_instead_of_filtering(tmp_path) -> None:
-    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"), clock=_test_fixed_clock)
     _insert_raw_row(
         store,
         payload={
@@ -77,7 +82,7 @@ def test_capture_store_rejects_unknown_fields_instead_of_filtering(tmp_path) -> 
 def test_capture_store_rejects_malformed_typed_fields(
     tmp_path, field: str, value: object
 ) -> None:
-    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"), clock=_test_fixed_clock)
     _insert_raw_row(
         store,
         payload={
@@ -92,7 +97,7 @@ def test_capture_store_rejects_malformed_typed_fields(
 
 
 def test_capture_store_accepts_minimal_canonical_json_row(tmp_path) -> None:
-    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"), clock=_test_fixed_clock)
     _insert_raw_row(
         store,
         payload={"statute_id": "1958/370", "amendment_id": "2017/794"},
@@ -106,7 +111,7 @@ def test_capture_store_accepts_minimal_canonical_json_row(tmp_path) -> None:
 
 
 def test_capture_store_stats_has_fixed_counter_shape(tmp_path) -> None:
-    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"), clock=_test_fixed_clock)
     store.save_batch(
         [
             AmendmentCapture(statute_id="1958/370", amendment_id="2017/794"),

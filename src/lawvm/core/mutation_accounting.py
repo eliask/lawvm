@@ -21,6 +21,7 @@ from lawvm.core.mutation_boundary import (
 from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
     MutationEvent,
+    MutationEventCoordinate,
     build_mutation_event_path_set_report,
     mutation_event_declared_allowance_paths,
     mutation_event_touched_paths,
@@ -646,6 +647,16 @@ def _project_paths_through_root_prefix(
     return tuple(_project_path_through_root_prefix(path, prefix) for path in paths)
 
 
+def _project_replaced_coordinate(
+    coordinate: MutationEventCoordinate,
+    strip_root_prefix: TreePath,
+) -> MutationEventCoordinate:
+    return replace(
+        coordinate,
+        path=_project_path_through_root_prefix(coordinate.path, strip_root_prefix),
+    )
+
+
 def _project_event_paths(
     event: MutationEvent,
     strip_root_prefix: TreePath,
@@ -676,10 +687,7 @@ def _project_event_paths(
         removed_paths=_project_paths_through_root_prefix(event.removed_paths, strip_root_prefix),
         replaced_paths=_project_paths_through_root_prefix(event.replaced_paths, strip_root_prefix),
         replaced_coordinates=tuple(
-            replace(
-                coordinate,
-                path=_project_path_through_root_prefix(coordinate.path, strip_root_prefix),
-            )
+            _project_replaced_coordinate(coordinate, strip_root_prefix)
             for coordinate in event.replaced_coordinates
         ),
         renumbered_paths=tuple(

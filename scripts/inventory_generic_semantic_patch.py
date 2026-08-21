@@ -24,6 +24,7 @@ complete type-resolved call-site permission check (§6.3 residual).
 Evidence only — does not authorize replay.
 """
 
+
 import argparse
 import ast
 import json

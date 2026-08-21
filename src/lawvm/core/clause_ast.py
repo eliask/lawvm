@@ -18,13 +18,14 @@ lossy/unmapped fields explicit instead of silently smuggling them through
 bridge payloads.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from lawvm.contracts import WireValue
 from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     TextPatchSpec,
+    build_legal_operation_retargeting_scope,
 )
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import FacetKind, LabelAction, MetaClauseKind, StructuralAction
@@ -636,7 +637,7 @@ def _op_with_scope(op: LegalOperation, scope: LegalAddress | None) -> LegalOpera
     anchor = _address_with_scope(op.anchor, scope) if op.anchor is not None else None
     if target == op.target and anchor == op.anchor:
         return op
-    return replace(op, target=target, anchor=anchor)
+    return build_legal_operation_retargeting_scope(op, target=target, anchor=anchor)
 
 
 def _node_parse_witness(node: RefAmend | LabelAmend) -> ParseWitness | None:

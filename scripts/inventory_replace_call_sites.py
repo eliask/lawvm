@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Type-resolved ``dataclasses.replace`` call-site curtain (PY-124 / Option G).
 
-Wave-1/2 analysis prototype. Scans **uses**, not carrier definitions:
+Scans **uses**, not carrier definitions:
 
   dataclasses.replace / imported replace / dc_replace
       -> statically resolved subject type (intra-procedural)
       -> reconstruction axis (+ legacy disposition for continuity)
       -> admit / forbid / unresolved
       -> production vs tests surface
+
+Hard-zero (Wave-2): production ∩ semantic cone ∩ (forbidden ∨ unresolved)
+must be empty after an optional exact transitional exception bank.
 
 Complements ``scripts/inventory_frozen_carrier_successors.py``, whose
 ``_count_replace_calls`` is file-level and cannot establish KPI B
@@ -20,10 +23,9 @@ legacy ``REPLACE_SAFE`` mapped to ``reconstruction=SAFE`` is used for the
 defaults to ``NONE`` and is reported separately. Do not read admitted sites
 as semantic-successor permission.
 
-Evidence only — does not authorize replay, migrate callers, or promote the
-replace-safe register. See
- and
-.
+Evidence only — does not authorize replay or promote the replace-safe
+register.
+and .
 """
 
 import argparse
@@ -64,6 +66,10 @@ _DEFAULT_PRODUCTION_ROOTS = (
 
 SCHEMA_ID = "lawvm.replace_call_site_inventory"
 SCHEMA_VERSION = 1
+TRANSITIONAL_BANK_SCHEMA_ID = "lawvm.replace_call_site_transitional_bank"
+_DEFAULT_TRANSITIONAL_BANK = (
+    _REPO_ROOT / "tests" / "data" / "replace_call_site_transitional_bank.json"
+)
 
 _REPLACE_CANONICAL = frozenset({"dataclasses.replace"})
 # Transitional mechanical admit: reconstruction SAFE only (legacy REPLACE_SAFE).
@@ -196,9 +202,13 @@ def _annotation_to_class_key(
     # Strip quoting / typing wrappers we commonly see.
     if label.startswith("Optional[") and label.endswith("]"):
         label = label[len("Optional[") : -1]
+    # T | None / None | T — resolve the non-None arm (local optional locals).
     if "|" in label:
-        # Union — refuse rather than guess.
-        return None
+        parts = [part.strip() for part in label.split("|")]
+        non_none = [part for part in parts if part and part != "None"]
+        if len(non_none) != 1:
+            return None
+        label = non_none[0]
     if "." in label:
         # Imported class: lawvm.core.foo.Bar or foo.Bar
         parts = label.split(".")
@@ -208,7 +218,19 @@ def _annotation_to_class_key(
             return f"{mod}:{class_name}"
         # Relative-looking import alias — join with current module package.
         return f"{mod}:{class_name}"
-    return f"{module}:{label}"
+    # Bare local / imported name — chase import bindings before assuming
+    # the annotation lives in the scanned module.
+    resolved = resolve_name(label, dict(bindings))
+    if "." in resolved:
+        parts = resolved.split(".")
+        return f"{'.'.join(parts[:-1])}:{parts[-1]}"
+    return f"{module}:{resolved}"
+
+
+def _looks_like_class_symbol(name: str) -> bool:
+    """Constructors / classmethods start with an uppercase class segment."""
+    leaf = name.rsplit(".", 1)[-1]
+    return bool(leaf) and leaf[0].isupper() and leaf.isidentifier()
 
 
 def _call_constructor_key(
@@ -220,8 +242,15 @@ def _call_constructor_key(
     if not isinstance(value, ast.Call):
         return None
     func = value.func
+    # Never treat dataclasses.replace (or aliases) as a constructor — that
+    # previously poisoned the local type env (subject_key=dataclasses:replace).
+    is_replace, _callee = _is_replace_callee(func, bindings)
+    if is_replace:
+        return None
     if isinstance(func, ast.Name):
         resolved = resolve_name(func.id, dict(bindings))
+        if not _looks_like_class_symbol(resolved):
+            return None
         if "." in resolved:
             parts = resolved.split(".")
             return f"{'.'.join(parts[:-1])}:{parts[-1]}"
@@ -234,6 +263,8 @@ def _call_constructor_key(
         parts = chain.split(".")
         if len(parts) >= 2:
             root = resolve_name(parts[0], dict(bindings))
+            if not _looks_like_class_symbol(root):
+                return None
             if "." in root:
                 rparts = root.split(".")
                 return f"{'.'.join(rparts[:-1])}:{rparts[-1]}" if len(rparts) > 1 else f"{module}:{rparts[-1]}"
@@ -281,6 +312,16 @@ def _collect_type_env(
                 env[name] = ctor
             elif isinstance(node.value, ast.Name) and node.value.id in env:
                 env[name] = env[node.value.id]
+            elif isinstance(node.value, ast.Call) and node.value.args:
+                is_replace, _ = _is_replace_callee(node.value.func, bindings)
+                subject = node.value.args[0]
+                if (
+                    is_replace
+                    and isinstance(subject, ast.Name)
+                    and subject.id in env
+                ):
+                    # replace returns same subject type — do not drop the binding.
+                    env[name] = env[subject.id]
     return env
 
 
@@ -556,6 +597,93 @@ def kpi_b_unresolved_production(
     ]
 
 
+def kpi_b_hard_zero_numerator(
+    sites: Sequence[ReplaceCallSite],
+) -> list[ReplaceCallSite]:
+    """Production forbidden + unresolved sites (semantic-cone hard-zero set)."""
+    return kpi_b_illegal_production(sites) + kpi_b_unresolved_production(sites)
+
+
+@dataclass(frozen=True, slots=True)
+class TransitionalReplaceException:
+    path: str
+    line: int
+    subject_key: str
+    reason: str
+
+    @property
+    def bank_key(self) -> str:
+        return f"{self.path}:{self.line}:{self.subject_key}"
+
+
+def load_transitional_exception_bank(
+    path: Path | None = None,
+) -> tuple[TransitionalReplaceException, ...]:
+    bank_path = path if path is not None else _DEFAULT_TRANSITIONAL_BANK
+    raw = json.loads(bank_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise TypeError(f"{bank_path}: root must be object")
+    if raw.get("schema_id") != TRANSITIONAL_BANK_SCHEMA_ID:
+        raise ValueError(
+            f"{bank_path}: expected schema_id={TRANSITIONAL_BANK_SCHEMA_ID!r}"
+        )
+    rows = raw.get("exceptions")
+    if not isinstance(rows, list):
+        raise TypeError(f"{bank_path}: exceptions must be a list")
+    out: list[TransitionalReplaceException] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise TypeError(f"{bank_path}: exception row must be object")
+        out.append(
+            TransitionalReplaceException(
+                path=str(row["path"]),
+                line=int(row["line"]),
+                subject_key=str(row["subject_key"]),
+                reason=str(row["reason"]),
+            )
+        )
+    return tuple(out)
+
+
+def site_matches_transitional_exception(
+    site: ReplaceCallSite,
+    exception: TransitionalReplaceException,
+) -> bool:
+    return (
+        site.path == exception.path
+        and site.line == exception.line
+        and (site.subject_key or "") == exception.subject_key
+    )
+
+
+def hard_zero_violations(
+    sites: Sequence[ReplaceCallSite],
+    *,
+    bank: Sequence[TransitionalReplaceException] = (),
+) -> list[ReplaceCallSite]:
+    """Sites that fail the semantic-production hard-zero after bank filter."""
+    banked = list(bank)
+    violations: list[ReplaceCallSite] = []
+    for site in kpi_b_hard_zero_numerator(sites):
+        if any(site_matches_transitional_exception(site, exc) for exc in banked):
+            continue
+        violations.append(site)
+    return violations
+
+
+def stale_transitional_exceptions(
+    sites: Sequence[ReplaceCallSite],
+    bank: Sequence[TransitionalReplaceException],
+) -> list[TransitionalReplaceException]:
+    """Bank entries with no matching live hard-zero numerator site (shrink-only)."""
+    live = kpi_b_hard_zero_numerator(sites)
+    stale: list[TransitionalReplaceException] = []
+    for exc in bank:
+        if not any(site_matches_transitional_exception(site, exc) for site in live):
+            stale.append(exc)
+    return stale
+
+
 def kpi_c_required_successor_missing(
     sites: Sequence[ReplaceCallSite],
     records: Sequence[ClassRecord],
@@ -621,8 +749,9 @@ def build_payload(
                 "unresolved_production_count": len(unresolved),
                 "zero_target": "semantic_production_hard_zero",
                 "note": (
-                    "Wave-2 ratchet; prototype reports only. Admit is "
-                    "reconstruction-SAFE transitional, not successor clearance."
+                    "CI hard-zero on production forbidden+unresolved after "
+                    "exact transitional bank. Admit is reconstruction-SAFE "
+                    "transitional, not successor clearance."
                 ),
             },
             "C_required_successor_missing": {
@@ -698,6 +827,20 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Path to replace-safe register JSON",
     )
+    parser.add_argument(
+        "--check-hard-zero",
+        action="store_true",
+        help=(
+            "Exit non-zero if semantic-production forbidden/unresolved sites "
+            "remain after the transitional exception bank"
+        ),
+    )
+    parser.add_argument(
+        "--transitional-bank",
+        type=Path,
+        default=None,
+        help="Exact (path,line,subject_key,reason) bank for NAMED transitional seams",
+    )
     args = parser.parse_args(argv)
     roots = list(args.root) if args.root else list(_DEFAULT_PRODUCTION_ROOTS)
     roots = [r if r.is_absolute() else _REPO_ROOT / r for r in roots]
@@ -724,9 +867,36 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         json.dump(payload, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
-        return 0
+        if not args.check_hard_zero:
+            return 0
 
-    _print_summary(payload)
+    if not args.json:
+        _print_summary(payload)
+
+    if args.check_hard_zero:
+        bank = load_transitional_exception_bank(args.transitional_bank)
+        violations = hard_zero_violations(sites, bank=bank)
+        stale = stale_transitional_exceptions(sites, bank)
+        if stale:
+            print("stale transitional bank entries (shrink required):", file=sys.stderr)
+            for exc in stale:
+                print(f"  {exc.bank_key} — {exc.reason}", file=sys.stderr)
+        if violations:
+            print(
+                "semantic-production replace hard-zero violations:",
+                file=sys.stderr,
+            )
+            for site in violations:
+                print(
+                    f"  {site.path}:{site.line} {site.verdict} "
+                    f"{site.subject_key or site.resolution} "
+                    f"fields={list(site.changed_fields)}",
+                    file=sys.stderr,
+                )
+            return 1
+        if stale:
+            return 1
+        print("replace_call_site_hard_zero=CLEAR")
     return 0
 
 

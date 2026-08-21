@@ -31,6 +31,7 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
     ProvisionWriteOrigin,
+    build_legal_operation_without_scope_confidence,
 )
 from lawvm.core.branch_authority import (
     BranchContext,
@@ -1214,11 +1215,12 @@ def compile_timelines(
     supplement_schedule_aliases: list[tuple[LegalAddress, LegalAddress]] = []
     for supplement in base.supplements:
         for supplement_address, _node in _iter_nodes_with_address(supplement):
-            rooted_address = dc_replace(
-                supplement_address,
+            supplement_addr: LegalAddress = supplement_address
+            rooted_address: LegalAddress = dc_replace(
+                supplement_addr,
                 root=STATUTE_SUPPLEMENTS_ROOT_LABEL,
             )
-            legacy_address = dc_replace(rooted_address, root=None)
+            legacy_address: LegalAddress = dc_replace(rooted_address, root=None)
             supplement_schedule_aliases.append((rooted_address, legacy_address))
 
     def _schedule_root_labels_equivalent(lhs: str, rhs: str) -> bool:
@@ -1688,9 +1690,10 @@ def compile_timelines(
                 )
                 if resolved is not None:
                     resolved_node, traversed_transparent = resolved
+                    active_version: ProvisionVersion = parent_active
                     return _ActiveAncestorTargetBinding(
                         version=dc_replace(
-                            parent_active,
+                            active_version,
                             content=resolved_node,
                             content_hash=irnode_content_hash(resolved_node),
                         ),
@@ -2027,11 +2030,7 @@ def compile_timelines(
     compile_operation_rows: list[JsonValue] = []
     for row in temporal_selection_account.operation_rows:
         operation = row.operation
-        core_operation = (
-            dc_replace(operation, scope_confidence=None)
-            if operation.scope_confidence is not None
-            else operation
-        )
+        core_operation = build_legal_operation_without_scope_confidence(operation)
         compile_operation_rows.append(
             {
                 "operation": closed_legal_operation_projection(core_operation),
@@ -3978,8 +3977,9 @@ def compile_timelines(
                         source_active.content,
                         target,
                     )
+                    source_version: ProvisionVersion = source_active
                     bound_snapshot = dc_replace(
-                        source_active,
+                        source_version,
                         content=bound_content,
                         content_hash=irnode_content_hash(bound_content),
                     )
@@ -4251,9 +4251,12 @@ def compile_timelines(
 
     # Step 3: sort each timeline chronologically
     for tl_address, tl in list(timelines.items()):
+        timeline: ProvisionTimeline = tl
         timelines[tl_address] = dc_replace(
-            tl,
-            versions=tuple(sorted(tl.versions, key=lambda v: (v.effective, v.enacted))),
+            timeline,
+            versions=tuple(
+                sorted(timeline.versions, key=lambda v: (v.effective, v.enacted))
+            ),
         )
 
     version_index_account = assemble_timeline_version_index(
@@ -4374,7 +4377,7 @@ def compile_timelines_ex(
         compile_context_root_out=compile_context_root_out,
         accepted_operations_out=accepted_operations_out,
     )
-    timeline_plan = plan_out[0] if plan_out else None
+    timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None
     if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:
         raise RuntimeError(
             "compile_timelines did not return its compile-owned absence context "
@@ -4745,11 +4748,12 @@ def materialize_pit_ex(
             # that exact proof before reporting generic equal-rank ambiguity so
             # the precedence guard remains live even when both structural rows
             # carry the same source-local operation sequence.
+            pit_timeline: ProvisionTimeline = tl
             selection_timeline = dc_replace(
-                tl,
+                pit_timeline,
                 versions=tuple(
                     version
-                    for version in tl.versions
+                    for version in pit_timeline.versions
                     if version is not transit_selection.outgoing_tombstone
                 ),
             )
@@ -4800,11 +4804,12 @@ def materialize_pit_ex(
                 or selection.selection_status == "ambiguous_equal_rank"
             )
         ):
+            vacated_timeline: ProvisionTimeline = tl
             selection_timeline = dc_replace(
-                tl,
+                vacated_timeline,
                 versions=tuple(
                     version
-                    for version in tl.versions
+                    for version in vacated_timeline.versions
                     if version
                     is not vacated_destination_selection.vacating_tombstone
                 ),

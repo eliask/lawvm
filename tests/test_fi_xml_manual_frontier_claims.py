@@ -1,10 +1,11 @@
 """Tests for Finland XML-backed manual-frontier claim kinds."""
 import hashlib
 import importlib
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 
 importlib.import_module("lawvm.finland.claim_kinds")
 
+from lawvm.core.utc_clock import ObservedUtcInstant
 from lawvm.core.manual_claims.composer import derive_composition_decision
 from lawvm.core.manual_claims.hashing import compute_claim_id
 from lawvm.core.manual_claims.kind_registry import get_claim_kind_spec, list_registered_kinds
@@ -42,6 +43,13 @@ _XML_FRONTIER_KINDS = (
     "fi.v1.FAILED_OPERATION_RESOLUTION",
     "fi.v1.CORRIGENDUM_UNSUPPORTED_PATCH_RESOLUTION",
 )
+
+
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+_TEST_OBSERVED_AT = ObservedUtcInstant(_TEST_FIXED_NOW)
+
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
 
 
 def _producer() -> Producer:
@@ -430,6 +438,7 @@ def test_semantic_xml_manual_frontier_claim_validates_but_composer_blocks_replay
         profile=ProfileTag.STRICT_WITH_ATTESTED_CLAIMS,
         build_id="test-build",
         precedence_registry=PrecedenceRegistry(rules=(), source_path="<test>"),
+    observed_at=_TEST_OBSERVED_AT,
     )
     assert decision.authorized is False
     assert decision.effect_execution_authorization is False
@@ -494,6 +503,7 @@ def test_semantic_xml_manual_frontier_claim_requires_matching_phase_gate() -> No
         build_id="test-build",
         precedence_registry=PrecedenceRegistry(rules=(), source_path="<test>"),
         phase_replay_gate=gate,
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert decision.authorized is True
@@ -545,6 +555,7 @@ def test_semantic_xml_manual_frontier_claim_rejects_mismatched_phase_gate() -> N
         build_id="test-build",
         precedence_registry=PrecedenceRegistry(rules=(), source_path="<test>"),
         phase_replay_gate=gate,
+    observed_at=_TEST_OBSERVED_AT,
     )
 
     assert decision.authorized is False

@@ -36,6 +36,7 @@ from lawvm.core.retraction_taint_projection import (
     project_retraction_taint,
     render_retraction_taint,
 )
+from lawvm.tools.boundary_clock import observe_utc_now
 from lawvm.core.provenance_graph import (
     GraphBuilder,
     Interval,
@@ -348,7 +349,10 @@ def cmd_propose(args: object) -> int:
     store._objects_dir().mkdir(parents=True, exist_ok=True)
 
     producer = _cli_producer()
-    assertion_id = submit_assertion(store, assertion, producer)
+    observed_at = observe_utc_now()
+    assertion_id = submit_assertion(
+        store, assertion, producer, observed_at=observed_at
+    )
     _write_live_snapshot(store)
     print(f"proposed: {assertion_id}")
     return 0
@@ -370,7 +374,14 @@ def cmd_accept(args: object) -> int:
         return 1
 
     producer = _cli_producer()
-    attest_id = attest(store, assertion_id, "reviewed", {"accepted": True}, producer)
+    attest_id = attest(
+        store,
+        assertion_id,
+        "reviewed",
+        {"accepted": True},
+        producer,
+        observed_at=observe_utc_now(),
+    )
     _write_live_snapshot(store)
     print(f"accepted: {attest_id}")
     return 0
@@ -393,7 +404,14 @@ def cmd_reject(args: object) -> int:
         return 1
 
     producer = _cli_producer()
-    attest_id = attest(store, assertion_id, "reviewed", {"accepted": False, "reason": reason}, producer)
+    attest_id = attest(
+        store,
+        assertion_id,
+        "reviewed",
+        {"accepted": False, "reason": reason},
+        producer,
+        observed_at=observe_utc_now(),
+    )
     _write_live_snapshot(store)
     print(f"rejected: {attest_id}")
     return 0
@@ -423,7 +441,14 @@ def cmd_retract(args: object) -> int:
         return 1
 
     producer = _cli_producer()
-    attest_id = attest(store, assertion_id, "retracted", {"reason": reason}, producer)
+    attest_id = attest(
+        store,
+        assertion_id,
+        "retracted",
+        {"reason": reason},
+        producer,
+        observed_at=observe_utc_now(),
+    )
     snapshot_hash = _write_live_snapshot(store)
     print(f"retracted: {attest_id}")
 
@@ -466,11 +491,13 @@ def cmd_supersede(args: object) -> int:
 
     new_assertion = _assertion_from_dict(raw)
     producer = _cli_producer()
-    new_id = submit_assertion(store, new_assertion, producer)
+    observed_at = observe_utc_now()
+    new_id = submit_assertion(store, new_assertion, producer, observed_at=observed_at)
     attest_id = attest(
         store, old_id, "superseded",
         {"superseding_assertion_id": new_id, "delta_reason": delta_reason},
         producer,
+        observed_at=observed_at,
     )
     _write_live_snapshot(store)
     print(f"superseded: old={old_id[:32]}... new={new_id[:32]}...")

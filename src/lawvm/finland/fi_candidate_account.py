@@ -102,10 +102,10 @@ from lawvm.finland.fi_validation_traversal import deduplicate_nested_validation
 
 FI_DRAFT_CANDIDATE_IDENTITY_SCHEMA_VERSION = "v4"
 FI_DRAFT_V3_CANDIDATE_ID = (
-    "sha256:85b0e5892ef30933e0984be573be1d17ba68769f3bcd76023b5d85f195c287a5"
+    "sha256:964b22d54851ba49da25f1af9de11f329690c0c57cd16393dec982eb2e25e1ce"
 )
 FI_DRAFT_V4_CANDIDATE_ID = (
-    "sha256:a0575ecfdeee7aa22a12b8c03b7a193ebe825357c18c40a707ac3d4664ee8a95"
+    "sha256:0e3e508887ef61d3992c221d1f19bbed07d4ad6663758ca578dd50c9bd4ddc4f"
 )
 
 _ACCOUNT_DOMAIN = "lawvm.fi.pilot_candidate_account.v5"
@@ -1675,11 +1675,12 @@ def _stage_output(
 def _parser_owned_operation_projection(operation: LegalOperation) -> LegalOperation:
     """Project only fields the canonical clause parser owns before elaboration.
 
-    The parser does not own the stable amendment-op id, extracted payload, or
-    source stamp.  Those are added by lowering and are committed separately by
-    the canonical stage root and closed elaboration bundle.  Comparing the full
-    lowered operation to the parser precursor made any honest payload/id
-    enrichment look like parser-semantic drift.
+    The parser does not own the stable amendment-op id, extracted payload,
+    source stamp, or named snapshot-ownership.  Those are added by lowering
+    and are committed separately by the canonical stage root and closed
+    elaboration bundle.  Comparing the full lowered operation to the parser
+    precursor made any honest payload/id/ownership enrichment look like
+    parser-semantic drift.
     """
 
     return replace(
@@ -1687,6 +1688,7 @@ def _parser_owned_operation_projection(operation: LegalOperation) -> LegalOperat
         op_id="",
         payload=None,
         source=None,
+        snapshot_ownership="unresolved",
     )
 
 

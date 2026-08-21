@@ -1082,10 +1082,38 @@ def _candidate_rows(
     if len(winners) != 1:
         residuals.append(TimelineSelectionResidual(TimelineSelectionResidualCode.PRECEDENCE_AMBIGUOUS, str(entry.address), "same-rank frontier has no unique source-local winner"))
         ids = {item.candidate_id for item in winners}
-        rows = [replace(row, disposition=TimelineSelectionCandidateDisposition.PRECEDENCE_CONFLICT, eligible=False, reason="same-rank candidates remain incomparable") if row.candidate.candidate_id in ids else row for row in rows]
+        updated_conflict: list[TimelineSelectionCandidateRow] = []
+        for row in rows:
+            typed_row: TimelineSelectionCandidateRow = row
+            if typed_row.candidate.candidate_id in ids:
+                updated_conflict.append(
+                    replace(
+                        typed_row,
+                        disposition=TimelineSelectionCandidateDisposition.PRECEDENCE_CONFLICT,
+                        eligible=False,
+                        reason="same-rank candidates remain incomparable",
+                    )
+                )
+            else:
+                updated_conflict.append(typed_row)
+        rows = updated_conflict
         return tuple(rows), tuple(residuals), None
     winner_id = winners[0].candidate_id
-    rows = [replace(row, disposition=TimelineSelectionCandidateDisposition.LOWER_PRECEDENCE, eligible=False, reason=f"dominated by {winner_id}") if row.eligible and row.candidate.candidate_id != winner_id else row for row in rows]
+    updated_dom: list[TimelineSelectionCandidateRow] = []
+    for row in rows:
+        typed_row: TimelineSelectionCandidateRow = row
+        if typed_row.eligible and typed_row.candidate.candidate_id != winner_id:
+            updated_dom.append(
+                replace(
+                    typed_row,
+                    disposition=TimelineSelectionCandidateDisposition.LOWER_PRECEDENCE,
+                    eligible=False,
+                    reason=f"dominated by {winner_id}",
+                )
+            )
+        else:
+            updated_dom.append(typed_row)
+    rows = updated_dom
     return tuple(rows), tuple(residuals), winner_id
 
 

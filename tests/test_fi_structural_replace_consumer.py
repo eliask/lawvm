@@ -1,5 +1,6 @@
 """Tests for Finland direct source-order consumer of sealed transitions."""
 
+
 import ast
 import copy
 import os

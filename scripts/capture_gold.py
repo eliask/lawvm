@@ -183,7 +183,8 @@ def main():
     args = parser.parse_args()
 
     from lawvm.core.pipeline_capture import CaptureStore, AmendmentCapture
-    store = CaptureStore()
+    from lawvm.tools.boundary_clock import boundary_live_utc_clock
+    store = CaptureStore(clock=boundary_live_utc_clock())
 
     if args.stats:
         print(store.stats())

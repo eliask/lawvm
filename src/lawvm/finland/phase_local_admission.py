@@ -11,6 +11,7 @@ Reuses Core ``apply_seam`` phase-local admission vocabulary
 ``ExecutionAuthorization`` may appear only as non-granting observation input.
 """
 
+
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar

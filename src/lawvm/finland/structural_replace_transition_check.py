@@ -7,6 +7,7 @@ builder/executor, target resolver, timeline, PIT, oracle, or serving route.
 Checker ACCEPT is never admission, portable authority, or history mint.
 """
 
+
 from lawvm.finland.structural_replace_transition import (
     FINLAND_STRUCTURAL_REPLACE_TRANSITION_RULE_ID,
     FinlandStructuralReplaceTransitionOutcome,

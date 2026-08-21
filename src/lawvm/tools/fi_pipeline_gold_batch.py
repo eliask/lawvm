@@ -34,6 +34,7 @@ from lawvm.finland.citation_routing import _johtolause_references_parent
 from lawvm.finland.johtolause import extract_legal_ops
 from lawvm.finland.kumotaan import _extract_kumotaan_section_refs
 from lawvm.finland.metadata import get_johtolause
+from lawvm.tools.boundary_clock import boundary_live_utc_clock
 
 SCHEMA = "lawvm.fi_pipeline_gold_batch.v1"
 DEFAULT_CAPTURE_DB = Path(".cache/pipeline_gold.db")
@@ -301,7 +302,7 @@ def _capture_cases(db_path: Path) -> tuple[tuple[AmendmentCapture, ...], BatchAv
         )
 
     try:
-        store = CaptureStore(str(db_path))
+        store = CaptureStore(str(db_path), clock=boundary_live_utc_clock())
         captures = [
             capture
             for statute_id in store.statutes()

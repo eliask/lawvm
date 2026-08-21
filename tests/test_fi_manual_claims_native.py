@@ -7,12 +7,13 @@ Required by spec:
   test_existing_v2_2_data_migrates_cleanly (marked slow)
 """
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from lawvm.core.utc_clock import ObservedUtcInstant
 from lawvm.core.manual_claims.native import (
     attest,
     build_claim_subgraph,
@@ -46,6 +47,13 @@ from lawvm.substrate.canonical_json import CanonicalJsonError
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+_TEST_OBSERVED_AT = ObservedUtcInstant(_TEST_FIXED_NOW)
+
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
 
 
 def _make_store(tmp_path: Path) -> GraphStore:
@@ -107,7 +115,7 @@ def test_manual_claim_status_helpers_derive_graph_native_state(tmp_path):
     producer = _make_producer()
     assertion = _make_test_assertion()
 
-    assertion_id = submit_assertion(store, assertion, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
     submitted = store.read_attestation(
         next(
             obj["attestation_id"]
@@ -121,12 +129,12 @@ def test_manual_claim_status_helpers_derive_graph_native_state(tmp_path):
     assert manual_claim_lifecycle_status([submitted]) == "proposed"
     assert manual_claim_review_status([submitted]) == "proposed"
 
-    reviewed_id = attest(store, assertion_id, "reviewed", {"accepted": True}, producer)
+    reviewed_id = attest(store, assertion_id, "reviewed", {"accepted": True}, producer, observed_at=_TEST_OBSERVED_AT)
     reviewed = store.read_attestation(reviewed_id)
     assert manual_claim_lifecycle_status([submitted, reviewed]) == "accepted"
     assert manual_claim_review_status([submitted, reviewed]) == "verified_manual"
 
-    retracted_id = attest(store, assertion_id, "retracted", {"reason": "test"}, producer)
+    retracted_id = attest(store, assertion_id, "retracted", {"reason": "test"}, producer, observed_at=_TEST_OBSERVED_AT)
     retracted = store.read_attestation(retracted_id)
     assert manual_claim_lifecycle_status([submitted, reviewed, retracted]) == "retracted"
 
@@ -142,7 +150,7 @@ def test_cmd_claim_propose_writes_to_graph(tmp_path):
     producer = _make_producer()
     assertion = _make_test_assertion()
 
-    assertion_id = submit_assertion(store, assertion, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
 
     # Verify assertion persisted
     loaded_assertion = store.read_assertion(assertion_id)
@@ -171,8 +179,8 @@ def test_submit_assertion_idempotent(tmp_path):
     producer = _make_producer()
     assertion = _make_test_assertion()
 
-    id1 = submit_assertion(store, assertion, producer)
-    id2 = submit_assertion(store, assertion, producer)
+    id1 = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    id2 = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
     assert id1 == id2
 
     # Read back — should still work
@@ -190,8 +198,8 @@ def test_attest_writes_attestation(tmp_path):
     producer = _make_producer()
     assertion = _make_test_assertion()
 
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest_id = attest(store, assertion_id, "reviewed", {"accepted": True}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest_id = attest(store, assertion_id, "reviewed", {"accepted": True}, producer, observed_at=_TEST_OBSERVED_AT)
 
     loaded = store.read_attestation(attest_id)
     assert loaded.attestation_kind == "reviewed"
@@ -203,7 +211,7 @@ def test_attest_rejects_unsupported_payload_values(tmp_path):
     store = _make_store(tmp_path)
     producer = _make_producer()
     assertion = _make_test_assertion()
-    assertion_id = submit_assertion(store, assertion, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
 
     with pytest.raises(CanonicalJsonError, match=r"not canonical-JSON.*unsupported"):
         attest(
@@ -212,6 +220,7 @@ def test_attest_rejects_unsupported_payload_values(tmp_path):
             "reviewed",
             cast(Any, {"unsupported": object()}),
             producer,
+        observed_at=_TEST_OBSERVED_AT,
         )
 
 
@@ -226,8 +235,8 @@ def test_cmd_claim_show_renders_graph_view(tmp_path):
     producer = _make_producer()
     assertion = _make_test_assertion()
 
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest_id = attest(store, assertion_id, "reviewed", {"accepted": True}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest_id = attest(store, assertion_id, "reviewed", {"accepted": True}, producer, observed_at=_TEST_OBSERVED_AT)
 
     # Build a full graph snapshot
     reg_hash = attestation_kind_registry_hash()
@@ -254,8 +263,8 @@ def test_query_state_returns_auth_result(tmp_path):
     producer = _make_producer()
     assertion = _make_test_assertion()
 
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest(store, assertion_id, "span_verified", {}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest(store, assertion_id, "span_verified", {}, producer, observed_at=_TEST_OBSERVED_AT)
 
     # Build a minimal graph with these
     reg_hash = attestation_kind_registry_hash()
@@ -298,8 +307,8 @@ def test_query_state_from_store_loads_full_authorization_indexes(tmp_path):
     producer = _make_producer()
     assertion = _make_test_assertion()
 
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest_id = attest(store, assertion_id, "span_verified", {}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest_id = attest(store, assertion_id, "span_verified", {}, producer, observed_at=_TEST_OBSERVED_AT)
 
     reg_hash = attestation_kind_registry_hash()
     builder = GraphBuilder(attestation_kind_registry_hash_val=reg_hash)
@@ -335,8 +344,8 @@ def test_manual_claim_authorization_report_is_not_replay_authority(tmp_path):
     producer = _make_producer()
     assertion = _make_test_assertion()
 
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest_id = attest(store, assertion_id, "span_verified", {}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest_id = attest(store, assertion_id, "span_verified", {}, producer, observed_at=_TEST_OBSERVED_AT)
 
     reg_hash = attestation_kind_registry_hash()
     builder = GraphBuilder(attestation_kind_registry_hash_val=reg_hash)
@@ -402,8 +411,8 @@ def test_manual_claim_frontier_closure_report_matches_authorized_claim_without_r
     producer = _make_producer()
     assertion = _make_test_assertion(kind="fi.v1.INLINE_STATUTE_RESOLUTION")
 
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest_id = attest(store, assertion_id, "span_verified", {}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest_id = attest(store, assertion_id, "span_verified", {}, producer, observed_at=_TEST_OBSERVED_AT)
 
     reg_hash = attestation_kind_registry_hash()
     builder = GraphBuilder(attestation_kind_registry_hash_val=reg_hash)
@@ -485,8 +494,8 @@ def test_manual_claim_frontier_closure_report_forwards_phase_replay_gate(
     producer = _make_producer()
     assertion = _make_test_assertion(kind="fi.v1.INLINE_STATUTE_RESOLUTION")
 
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest_id = attest(store, assertion_id, "span_verified", {}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest_id = attest(store, assertion_id, "span_verified", {}, producer, observed_at=_TEST_OBSERVED_AT)
 
     reg_hash = attestation_kind_registry_hash()
     builder = GraphBuilder(attestation_kind_registry_hash_val=reg_hash)
@@ -626,8 +635,8 @@ def test_manual_claim_frontier_closure_report_accepts_typed_provenance_assertion
         valid_at=Interval(start=date(2024, 1, 1)),
     )
 
-    assertion_id = submit_assertion(store, typed_assertion, producer)
-    attest_id = attest(store, assertion_id, "span_verified", {}, producer)
+    assertion_id = submit_assertion(store, typed_assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest_id = attest(store, assertion_id, "span_verified", {}, producer, observed_at=_TEST_OBSERVED_AT)
 
     reg_hash = attestation_kind_registry_hash()
     builder = GraphBuilder(attestation_kind_registry_hash_val=reg_hash)
@@ -709,8 +718,8 @@ def test_manual_claim_frontier_closure_report_rejects_bare_string_assertion(
     producer = _make_producer()
     assertion = _make_test_assertion(kind="fi.v1.INLINE_STATUTE_RESOLUTION")
 
-    assertion_id = submit_assertion(store, assertion, producer)
-    attest_id = attest(store, assertion_id, "span_verified", {}, producer)
+    assertion_id = submit_assertion(store, assertion, producer, observed_at=_TEST_OBSERVED_AT)
+    attest_id = attest(store, assertion_id, "span_verified", {}, producer, observed_at=_TEST_OBSERVED_AT)
 
     reg_hash = attestation_kind_registry_hash()
     builder = GraphBuilder(attestation_kind_registry_hash_val=reg_hash)

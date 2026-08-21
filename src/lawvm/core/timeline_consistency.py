@@ -62,9 +62,10 @@ def ingest_uk_snapshots(
                         versions=(appended_version,),
                     )
                 else:
+                    existing: ProvisionTimeline = tl_existing
                     timelines[address] = dc_replace(
-                        tl_existing,
-                        versions=(*tl_existing.versions, appended_version),
+                        existing,
+                        versions=(*existing.versions, appended_version),
                     )
 
         for address in prev_nodes:
@@ -81,15 +82,19 @@ def ingest_uk_snapshots(
                         versions=(appended_version,),
                     )
                 else:
+                    existing: ProvisionTimeline = tl_existing
                     timelines[address] = dc_replace(
-                        tl_existing,
-                        versions=(*tl_existing.versions, appended_version),
+                        existing,
+                        versions=(*existing.versions, appended_version),
                     )
 
     for tl_address, tl in list(timelines.items()):
+        timeline: ProvisionTimeline = tl
         timelines[tl_address] = dc_replace(
-            tl,
-            versions=tuple(sorted(tl.versions, key=lambda v: (v.effective, v.enacted))),
+            timeline,
+            versions=tuple(
+                sorted(timeline.versions, key=lambda v: (v.effective, v.enacted))
+            ),
         )
 
     return timelines

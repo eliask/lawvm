@@ -8,6 +8,7 @@ diagnostic owner instead.
 Evidence only. Does not authorize replay.
 """
 
+
 import pytest
 
 from lawvm.core.identity_ledger import IdentityNotComputedReport

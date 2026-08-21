@@ -27,6 +27,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.corpus_store import get_corpus_store
 from lawvm.core.pipeline_capture import CaptureStore
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.tools.boundary_clock import boundary_live_utc_clock
 from lawvm.xml_ingest import xml_to_ir_node
 
 # ---------------------------------------------------------------------------
@@ -274,7 +275,7 @@ def main() -> None:
     if not CAPTURE_DB.exists():
         sys.exit(f"ERROR: {CAPTURE_DB} does not exist")
 
-    store = CaptureStore(str(CAPTURE_DB))
+    store = CaptureStore(str(CAPTURE_DB), clock=boundary_live_utc_clock())
     stats = store.stats()
     print(f"  {stats['statutes']} statutes, {stats['total_amendments']} amendments")
 

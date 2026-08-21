@@ -1,4 +1,5 @@
 """Tests for the observation-only FI pipeline gold batch account."""
+from datetime import UTC, datetime
 import io
 import json
 from pathlib import Path
@@ -17,8 +18,13 @@ from lawvm.finland.johtolause import extract_legal_ops
 from lawvm.finland.kumotaan import _extract_kumotaan_section_refs
 from lawvm.finland.metadata import get_johtolause
 
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
+
+
 def _store(path: Path, *captures: AmendmentCapture) -> None:
-    store = CaptureStore(str(path))
+    store = CaptureStore(str(path), clock=_test_fixed_clock)
     store.save_batch(list(captures))
 
 

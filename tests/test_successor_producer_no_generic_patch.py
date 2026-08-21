@@ -9,6 +9,7 @@ Shared positive-pay tests in ``test_frozen_carrier_replace_successor.py`` are
 owned by SUCCESSOR-1; this module inverts the producer-output contract here.
 """
 
+
 import ast
 from pathlib import Path
 

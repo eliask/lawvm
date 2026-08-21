@@ -1,5 +1,6 @@
 """Conformance tests for the storage-neutral two-consumer stream boundary."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -33,6 +34,11 @@ from lawvm.new_zealand.source_history_adapter import (
 )
 from lawvm.new_zealand.version_diff import NZNodeChange, NZVersionDiff
 
+_TEST_FIXED_NOW = datetime(2026, 8, 20, 14, 30, 45, 123456, tzinfo=UTC)
+def _test_fixed_clock():
+    return _TEST_FIXED_NOW
+
+
 def _payload_reference(
     store: SemanticStreamStore, payload: bytes = b"record-1"
 ) -> SemanticRecordReference:
@@ -64,17 +70,17 @@ def _request(
 
 def test_object_publication_is_content_addressed_and_reopenable(tmp_path: Path) -> None:
     path = tmp_path / "semantic.sqlite"
-    store = SemanticStreamStore(path)
+    store = SemanticStreamStore(path, clock=_test_fixed_clock)
     reference = _payload_reference(store)
     assert store.read_object(schema_id=reference.schema_id, object_id=reference.object_id) == b"record-1"
     store.close()
 
-    reopened = SemanticStreamStore(path)
+    reopened = SemanticStreamStore(path, clock=_test_fixed_clock)
     assert reopened.read_object(schema_id=reference.schema_id, object_id=reference.object_id) == b"record-1"
 
 
 def test_object_schema_and_bytes_conflict_is_not_overwritten(tmp_path: Path) -> None:
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite")
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", clock=_test_fixed_clock)
     reference = _payload_reference(store)
     with pytest.raises(SemanticStoreError) as error:
         store.put_object(
@@ -86,7 +92,7 @@ def test_object_schema_and_bytes_conflict_is_not_overwritten(tmp_path: Path) -> 
 
 
 def test_append_updates_head_and_rebuilds_projection(tmp_path: Path) -> None:
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite")
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", clock=_test_fixed_clock)
     reference = _payload_reference(store)
     receipt = store.append(_request(reference))
     assert receipt.generation == 1
@@ -108,7 +114,7 @@ def test_identical_retry_is_idempotent_after_lost_response(tmp_path: Path) -> No
             lost = False
             raise SemanticStoreFault(phase)
 
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite", fault_injector=fault)
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", fault_injector=fault, clock=_test_fixed_clock)
     reference = _payload_reference(store)
     request = _request(reference)
     with pytest.raises(SemanticStoreLostResponse) as error:
@@ -125,7 +131,7 @@ def test_before_cas_failure_publishes_no_event(tmp_path: Path) -> None:
         if phase is SemanticStoreFaultPhase.BEFORE_CAS:
             raise SemanticStoreFault(phase)
 
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite", fault_injector=fault)
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", fault_injector=fault, clock=_test_fixed_clock)
     reference = _payload_reference(store)
     with pytest.raises(SemanticStoreFault):
         store.append(_request(reference))
@@ -134,7 +140,7 @@ def test_before_cas_failure_publishes_no_event(tmp_path: Path) -> None:
 
 
 def test_stale_head_is_a_typed_conflict_and_does_not_substitute(tmp_path: Path) -> None:
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite")
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", clock=_test_fixed_clock)
     first = store.append(_request(_payload_reference(store)))
     second_reference = _payload_reference(store, b"record-2")
     with pytest.raises(SemanticStoreHeadConflict) as error:
@@ -145,7 +151,7 @@ def test_stale_head_is_a_typed_conflict_and_does_not_substitute(tmp_path: Path) 
 
 
 def test_concurrent_contenders_have_one_cas_winner(tmp_path: Path) -> None:
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite")
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", clock=_test_fixed_clock)
     first = _payload_reference(store, b"concurrent-1")
     second = _payload_reference(store, b"concurrent-2")
     requests = (
@@ -167,7 +173,7 @@ def test_concurrent_contenders_have_one_cas_winner(tmp_path: Path) -> None:
 
 
 def test_idempotency_key_reuse_for_different_record_is_hard_conflict(tmp_path: Path) -> None:
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite")
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", clock=_test_fixed_clock)
     first = _request(_payload_reference(store), key="same-key")
     store.append(first)
     different = _request(_payload_reference(store, b"other"), key="same-key")
@@ -177,7 +183,7 @@ def test_idempotency_key_reuse_for_different_record_is_hard_conflict(tmp_path: P
 
 def test_event_and_object_corruption_fail_closed(tmp_path: Path) -> None:
     path = tmp_path / "semantic.sqlite"
-    store = SemanticStreamStore(path)
+    store = SemanticStreamStore(path, clock=_test_fixed_clock)
     reference = _payload_reference(store)
     receipt = store.append(_request(reference))
     store.close()
@@ -189,7 +195,7 @@ def test_event_and_object_corruption_fail_closed(tmp_path: Path) -> None:
     )
     connection.commit()
     connection.close()
-    reopened = SemanticStreamStore(path)
+    reopened = SemanticStreamStore(path, clock=_test_fixed_clock)
     with pytest.raises(SemanticStoreError) as error:
         reopened.read_stream(stream_id="test:stream")
     assert error.value.code is SemanticStoreErrorCode.CORRUPT_OBJECT
@@ -198,7 +204,7 @@ def test_event_and_object_corruption_fail_closed(tmp_path: Path) -> None:
 
 def test_stream_link_corruption_is_distinct_from_object_corruption(tmp_path: Path) -> None:
     path = tmp_path / "semantic.sqlite"
-    store = SemanticStreamStore(path)
+    store = SemanticStreamStore(path, clock=_test_fixed_clock)
     reference = _payload_reference(store)
     store.append(_request(reference))
     store.close()
@@ -209,14 +215,14 @@ def test_stream_link_corruption_is_distinct_from_object_corruption(tmp_path: Pat
     )
     connection.commit()
     connection.close()
-    reopened = SemanticStreamStore(path)
+    reopened = SemanticStreamStore(path, clock=_test_fixed_clock)
     with pytest.raises(SemanticStoreError) as error:
         reopened.read_stream(stream_id="test:stream")
     assert error.value.code is SemanticStoreErrorCode.CORRUPT_STREAM
 
 
 def test_target_generation_rebuild_is_a_verified_prefix(tmp_path: Path) -> None:
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite")
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", clock=_test_fixed_clock)
     first = store.append(_request(_payload_reference(store), key="one"))
     second_reference = _payload_reference(store, b"record-2")
     store.append(
@@ -231,7 +237,7 @@ def test_target_generation_rebuild_is_a_verified_prefix(tmp_path: Path) -> None:
 
 
 def test_nz_source_history_adapter_uses_existing_typed_codec(tmp_path: Path) -> None:
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite")
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", clock=_test_fixed_clock)
     transition = NZSourceVersionTransitionEvidence(
         work_id="act_public_1908_196",
         before_version_id="v1",
@@ -265,7 +271,7 @@ def test_nz_source_history_adapter_uses_existing_typed_codec(tmp_path: Path) -> 
 
 
 def test_gb5_verification_adapter_preserves_identity_observation_only(tmp_path: Path) -> None:
-    store = SemanticStreamStore(tmp_path / "semantic.sqlite")
+    store = SemanticStreamStore(tmp_path / "semantic.sqlite", clock=_test_fixed_clock)
     identity = build_finland_bench_verification_identity(
         run_label="missing-fixture-run",
         inputs=FinlandBenchVerificationIdentityInputs(

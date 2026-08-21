@@ -1,5 +1,6 @@
 """Tests for Finland structural Replace transition outcomes."""
 
+
 import ast
 import copy
 import os
