@@ -456,7 +456,9 @@ class CorpusGraph:
                         else "ambiguous_multiple_selection_reasons"
                     )
                 elif len(set(candidate_statuses)) == 1:
-                    active_at_date = candidate_statuses[0]
+                    # All section-label rows agree; unpack the unanimous value
+                    # rather than indexing a multi-row status list as a winner.
+                    (active_at_date,) = set(candidate_statuses)
                     selection_status = "selected"
                 else:
                     # Section-only citation metadata is not precise enough to

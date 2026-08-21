@@ -267,15 +267,18 @@ def _discover_graph_hash(
 
     snapshots_dir = graph_store_root / "v1" / "graph_snapshots"
     if snapshots_dir.exists():
-        candidates = sorted(
+        # Filesystem discovery for the compile-metadata default hash: newest
+        # mtime wins. This is not a legal candidate population; the binding
+        # names the ordered snapshot paths so first-index means newest-by-mtime.
+        snapshots_newest_first = sorted(
             snapshots_dir.glob("*.graph.json"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
-        if candidates:
+        if snapshots_newest_first:
             try:
                 import json
-                snapshot_path = candidates[0]
+                snapshot_path = snapshots_newest_first[0]
                 data = json.loads(snapshot_path.read_text(encoding="utf-8"))
                 if not isinstance(data, Mapping):
                     raise TypeError("graph snapshot root must be a JSON object")
@@ -300,9 +303,9 @@ def _discover_graph_hash(
                 ValueError,
                 TypeError,
             ) as exc:
-                file_bytes = candidates[0].read_bytes()
+                file_bytes = snapshots_newest_first[0].read_bytes()
                 raise GraphSnapshotHashReadFailure(
-                    path=str(candidates[0]),
+                    path=str(snapshots_newest_first[0]),
                     exception_kind=type(exc).__name__,
                     snippet=_snippet_from_bytes(file_bytes),
                 ) from exc

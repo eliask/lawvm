@@ -32,6 +32,7 @@ from typing import ClassVar, Final, TypeGuard
 from lawvm.substrate.canonical_json import JsonValue
 from collections.abc import Iterable, Mapping, Sequence
 
+from lawvm.core.population_admission import require_unique_element
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
 
@@ -1716,8 +1717,12 @@ def check_cnf_projection(
                 )
             )
             continue
+        selected_unit = require_unique_element(
+            candidates,
+            subject=f"disposition[{record.input_unit_hash}].selected_input_unit",
+        )
         selected_identity = (
-            candidates[0].identity.key if candidates[0].identity is not None else None
+            selected_unit.identity.key if selected_unit.identity is not None else None
         )
         if record.identity_key != selected_identity:
             issues.append(
@@ -1755,7 +1760,7 @@ def check_cnf_projection(
                     )
             elif record.disposition == expected_disposition.value:
                 expected_rule, expected_witness_ids = _expected_disposition_proof(
-                    candidates[0], expected_disposition, profile
+                    selected_unit, expected_disposition, profile
                 )
                 if record.rule_id != expected_rule:
                     issues.append(
@@ -1882,11 +1887,18 @@ def check_cnf_projection(
                 if residual.input_unit_hash in selected_by_input
                 else []
             )
-            expected_identity = (
-                candidates[0].identity.key
-                if len(candidates) == 1 and candidates[0].identity is not None
-                else None
-            )
+            if len(candidates) == 1:
+                selected_for_residual = require_unique_element(
+                    candidates,
+                    subject=f"residual[{residual_id}].selected_input_unit",
+                )
+                expected_identity = (
+                    selected_for_residual.identity.key
+                    if selected_for_residual.identity is not None
+                    else None
+                )
+            else:
+                expected_identity = None
             if len(candidates) != 1 or residual.identity_key != expected_identity:
                 issues.append(
                     account_issue(
@@ -1954,7 +1966,10 @@ def check_cnf_projection(
             else []
         )
         if len(selected_candidates) == 1 and len(outputs) == 1:
-            selected_unit = selected_candidates[0]
+            selected_unit = require_unique_element(
+                selected_candidates,
+                subject=f"output[{source_unit_hash}].selected_input_unit",
+            )
             if selected_unit.identity is not None:
                 expected_output, _changed = _project_unit(
                     selected_unit,

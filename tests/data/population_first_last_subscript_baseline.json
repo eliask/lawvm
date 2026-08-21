@@ -4,27 +4,8 @@
   "scan_root": "src/lawvm/core",
   "schema_id": "lawvm.population_first_last_subscript_baseline",
   "schema_version": 1,
-  "site_count": 20,
+  "site_count": 1,
   "site_keys": [
-    "src/lawvm/core/cnf_foundation.py:1720:12:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/cnf_foundation.py:1720:42:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/cnf_foundation.py:1758:20:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/cnf_foundation.py:1886:16:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/cnf_foundation.py:1887:44:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/cnf_foundation.py:1957:28:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/compile_metadata_default.py:278:32:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/compile_metadata_default.py:303:29:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/compile_metadata_default.py:305:29:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/frontier_work_item.py:938:16:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/graph.py:442:37:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/indexed_tree_snapshot.py:97:15:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/op_ordering.py:735:19:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/operation_dependencies.py:750:18:population_first_last_subscript/pop_first",
-    "src/lawvm/core/statute_family.py:526:20:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/statute_family.py:588:20:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/timeline.py:1299:24:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/timeline.py:1664:40:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/timeline.py:1742:15:population_first_last_subscript/subscript_first",
-    "src/lawvm/core/timeline.py:1788:30:population_first_last_subscript/subscript_first"
+    "src/lawvm/core/frontier_work_item.py:938:16:population_first_last_subscript/subscript_first"
   ]
 }

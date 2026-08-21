@@ -41,6 +41,7 @@ from lawvm.core.branch_authority import (
     source_matches_overlay_context,
 )
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text, structural_subtree_hash
+from lawvm.core.population_admission import require_unique_element
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.semantic_types import IRNodeKind
@@ -1296,7 +1297,10 @@ def compile_timelines(
             matches.append(legacy_address)
         if len(matches) != 1:
             return None
-        legacy_target = matches[0]
+        legacy_target = require_unique_element(
+            matches,
+            subject="timeline.legacy_address_match",
+        )
         if legacy_target not in timelines:
             return None
         return legacy_target
@@ -1661,7 +1665,10 @@ def compile_timelines(
                     continue
                 if len(matches) != 1:
                     return None
-                node, crossed_carrier = matches[0]
+                node, crossed_carrier = require_unique_element(
+                    matches,
+                    subject="timeline.active_ancestor_child_match",
+                )
                 traversed_transparent = traversed_transparent or crossed_carrier
             return node, traversed_transparent
 
@@ -1739,7 +1746,10 @@ def compile_timelines(
             candidates.append(event)
         if len(candidates) != 1:
             return None
-        return candidates[0]
+        return require_unique_element(
+            candidates,
+            subject="timeline.unique_migration_into_target",
+        )
 
     def _migration_history_source_snapshot(
         target: LegalAddress,
@@ -1785,7 +1795,10 @@ def compile_timelines(
                 )
             )
             if len(candidates) == 1:
-                predecessor = candidates[0]
+                predecessor = require_unique_element(
+                    candidates,
+                    subject="timeline.migration_history_predecessor",
+                )
                 witness_event_ids.append(predecessor.event_id)
                 cursor = _norm_addr(predecessor.from_address)
                 continue

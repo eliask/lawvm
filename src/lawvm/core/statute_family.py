@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Iterable
 
+from lawvm.core.population_admission import require_unique_element
+
 class FamilyValidationError(ValueError):
     """An explicit family descriptor is structurally unsafe to project."""
 
@@ -523,7 +525,10 @@ def compare_segment_nodes(
         ]
         predecessor_count = len(predecessor_content_candidates[left.content_hash])
         if len(candidates) == 1 and predecessor_count == 1:
-            right = candidates[0]
+            right = require_unique_element(
+                candidates,
+                subject="statute_family.content_candidate",
+            )
             consumed_successors.add(right.address)
             matches.append(
                 FamilyMatch(
@@ -585,7 +590,10 @@ def compare_segment_nodes(
             else 0
         ) if left.text_hash else 0
         if len(text_matches) == 1 and predecessor_text_count == 1:
-            right = text_matches[0]
+            right = require_unique_element(
+                text_matches,
+                subject="statute_family.text_candidate",
+            )
             consumed_successors.add(right.address)
             matches.append(
                 FamilyMatch(

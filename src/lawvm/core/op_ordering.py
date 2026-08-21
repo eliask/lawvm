@@ -70,6 +70,7 @@ from lawvm.core.filter_result import (
     assert_filter_result_conservation,
 )
 from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.population_admission import require_unique_element
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 
@@ -732,7 +733,12 @@ def _ordered_renumber_group(
         # duplicate destination is itself ambiguous and is deliberately left
         # for the typed rejection lane in ``order_ops``.
         if len(dep_candidates) == 1:
-            _visit(dep_candidates[0])
+            _visit(
+                require_unique_element(
+                    dep_candidates,
+                    subject="renumber_vacate.destination_dependency",
+                )
+            )
         visiting.remove(key)
         visited.add(key)
         ordered.append(op)

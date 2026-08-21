@@ -22,6 +22,7 @@ from lawvm.core.ir_helpers import (
     structural_subtree_hash,
     structural_subtree_hash_cache_scope,
 )
+from lawvm.core.population_admission import require_unique_element
 from lawvm.core.tree_ops import normalized_label_key
 
 SnapshotPath: TypeAlias = tuple[tuple[str, str], ...]
@@ -94,7 +95,10 @@ class SnapshotLookup:
             raise ValueError(
                 f"snapshot lookup is {self.status}; expected unique ({len(self.candidates)} candidates)"
             )
-        return self.candidates[0]
+        return require_unique_element(
+            self.candidates,
+            subject="SnapshotLookup.entry",
+        )
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

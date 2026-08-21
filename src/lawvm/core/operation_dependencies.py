@@ -744,16 +744,19 @@ def build_dependency_graph(
         if destination not in adjacency[origin]:
             adjacency[origin].add(destination)
             indegree[destination] += 1
-    ready = sorted(node for node, degree in indegree.items() if degree == 0)
+    # Kahn worklist of zero-indegree occurrence ids.  Name is structural
+    # (topological frontier), not a legal candidate/match population; sort
+    # keeps the expansion deterministic without silent winner selection.
+    zero_indegree = sorted(node for node, degree in indegree.items() if degree == 0)
     topological: list[str] = []
-    while ready:
-        current = ready.pop(0)
+    while zero_indegree:
+        current = zero_indegree.pop(0)
         topological.append(current)
         for destination in sorted(adjacency[current]):
             indegree[destination] -= 1
             if indegree[destination] == 0:
-                ready.append(destination)
-                ready.sort()
+                zero_indegree.append(destination)
+                zero_indegree.sort()
     # ``indegree`` is keyed by intrinsic occurrence identity.  Compare against
     # the number of unique nodes so a duplicate-identity diagnostic does not
     # masquerade as a dependency cycle in the retained graph account.
