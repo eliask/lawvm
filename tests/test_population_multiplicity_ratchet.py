@@ -45,7 +45,12 @@ def _sites(source: str, *, path: str = "synthetic.py") -> list[CensusSite]:
 class TestLp3HardZeroCoreFamilies:
     def test_hard_zero_vocabulary_is_exact(self) -> None:
         assert HARD_ZERO_CORE_FAMILIES == frozenset(
-            {"non_strict_zip", "dict_zip_mapping"}
+            {
+                "non_strict_zip",
+                "dict_zip_mapping",
+                "bool_literal_subscript",
+                "custom_index_protocol",
+            }
         )
         assert HARD_ZERO_CORE_SUBFAMILIES == frozenset(
             {("equal_rank_sort", "selection_incomplete_key")}
@@ -163,15 +168,50 @@ class TestLp3SyntheticFalsifiers:
         """Broad set conversion / incomplete-key sorts stay inventory — not this tooth."""
         assert "equal_rank_sort" not in HARD_ZERO_CORE_FAMILIES
         assert "population_dedup" not in HARD_ZERO_CORE_FAMILIES
+        assert "population_first_last_subscript" not in HARD_ZERO_CORE_FAMILIES
         assert core_hard_zero_sites() == []
         timeline = _REPO_ROOT / "src/lawvm/core/timeline.py"
         observation = [
             site
             for site in _scan_file(timeline, _REPO_ROOT)
             if site.family
-            in {"equal_rank_sort", "population_dedup", "dict_comp_mapping"}
+            in {
+                "equal_rank_sort",
+                "population_dedup",
+                "dict_comp_mapping",
+                "population_first_last_subscript",
+            }
         ]
         assert observation, "expected residual observation families in timeline.py"
+
+    def test_bool_literal_subscript_is_hard_zero_hit(self) -> None:
+        hits = [
+            site
+            for site in _sites("winner = seq[True]\n")
+            if site.family == "bool_literal_subscript"
+        ]
+        assert len(hits) == 1
+        assert _is_hard_zero_site(hits[0])
+
+    def test_custom_index_protocol_is_hard_zero_hit(self) -> None:
+        hits = [
+            site
+            for site in _sites(
+                "class Carrier:\n    def __index__(self):\n        return 0\n"
+            )
+            if site.family == "custom_index_protocol"
+        ]
+        assert len(hits) == 1
+        assert _is_hard_zero_site(hits[0])
+
+    def test_structural_list_index_is_not_population_first_last(self) -> None:
+        """Owner-aware: ordinary parts[0] / children[0] must not join the census."""
+        rows = _sites(
+            "def head(parts, children):\n    return parts[0], children[0]\n"
+        )
+        assert [
+            site for site in rows if site.family == "population_first_last_subscript"
+        ] == []
 
 
 def test_fi_apply_zip_mapping_residues_are_paid() -> None:

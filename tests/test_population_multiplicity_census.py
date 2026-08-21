@@ -28,7 +28,10 @@ def _sites(source: str, *, path: str = "synthetic.py") -> list[dict[str, object]
 def test_lp3_families_are_closed_vocabulary() -> None:
     assert "non_strict_zip" in FAMILIES
     assert "population_dedup" in FAMILIES
-    assert len(FAMILIES) == 6
+    assert "population_first_last_subscript" in FAMILIES
+    assert "bool_literal_subscript" in FAMILIES
+    assert "custom_index_protocol" in FAMILIES
+    assert len(FAMILIES) == 9
 
 
 def test_non_strict_zip_positive_and_strict_zip_negative() -> None:
@@ -132,3 +135,44 @@ def public_walk():
     detail = lazy[0]["detail"]
     assert isinstance(detail, str)
     assert detail.startswith("public public_walk")
+
+
+def test_population_first_last_flags_candidate_vocab_not_structural_index() -> None:
+    positive = _sites(
+        """
+def pick(candidates, matches, ready, parts):
+    a = candidates[0]
+    b = matches[-1]
+    c = ready.pop(0)
+    d = parts[0]
+    return a, b, c, d
+"""
+    )
+    hits = [row for row in positive if row["family"] == "population_first_last_subscript"]
+    assert {(row["subfamily"]) for row in hits} == {
+        "subscript_first",
+        "subscript_last",
+        "pop_first",
+    }
+    assert len(hits) == 3
+    assert all("parts" not in str(row["detail"]) for row in hits)
+
+
+def test_bool_literal_subscript_is_observed() -> None:
+    rows = _sites("winner = seq[True]\n")
+    hits = [row for row in rows if row["family"] == "bool_literal_subscript"]
+    assert len(hits) == 1
+    assert hits[0]["subfamily"] == "constant_bool"
+
+
+def test_custom_index_protocol_on_class_is_observed() -> None:
+    rows = _sites(
+        """
+class Carrier:
+    def __index__(self):
+        return 0
+"""
+    )
+    hits = [row for row in rows if row["family"] == "custom_index_protocol"]
+    assert len(hits) == 1
+    assert hits[0]["subfamily"] == "__index__"

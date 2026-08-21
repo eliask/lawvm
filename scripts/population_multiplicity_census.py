@@ -10,13 +10,17 @@ profile §4.3 / population-multiplicity families:
 * equal-rank ``sorted`` without a complete tie-breaker (heuristic)
 * ``sorted(...)[0]/[-1]`` / ``next(iter(sorted(...)))`` winner selection
   with an incomplete key (promoted hard-zero subfamily)
+* owner-aware ``Name[0]`` / ``Name[-1]`` / ``.pop(0)`` on candidate/match/
+  winner/ready/occurrence populations (P-05 / TASK-200 observation)
+* ``seq[True]`` / ``seq[False]`` bool-literal subscripts (hard-zero)
+* custom ``__index__`` / ``__int__`` on classes (hard-zero; PY-223 adjacent)
 * public generator/iterator semantic functions
 
 Default mode is observation (exit 0). ``--check`` enforces the hard-zero core
 families in ``HARD_ZERO_CORE_FAMILIES`` and subfamilies in
 ``HARD_ZERO_CORE_SUBFAMILIES`` (new sites fail; no bank). Other families remain
 inventory evidence until a semantic subject can be identified without flagging
-every ordinary ``zip`` / ``set`` / ``sorted``.
+every ordinary ``zip`` / ``set`` / ``sorted`` / list index.
 """
 
 from __future__ import annotations
@@ -52,6 +56,26 @@ FAMILIES: tuple[str, ...] = (
     "population_dedup",
     "equal_rank_sort",
     "lazy_semantic_generator",
+    # P-05 / TASK-200 — owner-aware first/last selection (not every list[0]).
+    "population_first_last_subscript",
+    "bool_literal_subscript",
+    "custom_index_protocol",
+)
+
+# Identifier tokens (underscore-split) that mark a candidate/match/winner
+# population rather than a structural path/tuple index.
+_SELECTION_POPULATION_TOKENS: frozenset[str] = frozenset(
+    {
+        "candidate",
+        "candidates",
+        "match",
+        "matches",
+        "winner",
+        "winners",
+        "ready",
+        "occurrence",
+        "occurrences",
+    }
 )
 
 # LP-3 hard teeth (core only). Clear semantic risk + currently-zero residue;
@@ -60,6 +84,8 @@ HARD_ZERO_CORE_FAMILIES: frozenset[str] = frozenset(
     {
         "non_strict_zip",
         "dict_zip_mapping",
+        "bool_literal_subscript",
+        "custom_index_protocol",
     }
 )
 # Subfamily-scoped teeth: promote only high-confidence forms (not every sorted()).
@@ -67,6 +93,16 @@ HARD_ZERO_CORE_SUBFAMILIES: frozenset[tuple[str, str]] = frozenset(
     {
         ("equal_rank_sort", "selection_incomplete_key"),
     }
+)
+
+# Observation family with shrink-only site baseline (P-05 DETECTOR).
+OBSERVATION_SHRINK_FAMILIES: frozenset[str] = frozenset(
+    {
+        "population_first_last_subscript",
+    }
+)
+POPULATION_FIRST_LAST_BASELINE_PATH = (
+    _REPO_ROOT / "tests/data/population_first_last_subscript_baseline.json"
 )
 
 
@@ -115,6 +151,56 @@ def _lambda_has_composite_key(lambda_node: ast.Lambda) -> bool:
     if isinstance(body, ast.Call) and _call_name(body.func) in {"tuple", "builtins.tuple"}:
         return True
     return False
+
+
+def _leaf_identifier(expr: ast.expr) -> str | None:
+    if isinstance(expr, ast.Name):
+        return expr.id
+    if isinstance(expr, ast.Attribute):
+        return expr.attr
+    return None
+
+
+def _is_selection_population_name(name: str) -> bool:
+    tokens = {part.lower() for part in name.split("_") if part}
+    return bool(tokens & _SELECTION_POPULATION_TOKENS)
+
+
+def _selection_population_owner(expr: ast.expr) -> str | None:
+    """Return leaf id when expr names a candidate/match/winner-shaped population."""
+    name = _leaf_identifier(expr)
+    if name is None or not _is_selection_population_name(name):
+        return None
+    return name
+
+
+def _subscript_index_constant(slice_node: ast.AST) -> object | None:
+    """Return a Constant index value, including unary-minus ``-1`` forms."""
+    if isinstance(slice_node, ast.Constant):
+        return slice_node.value
+    if (
+        isinstance(slice_node, ast.UnaryOp)
+        and isinstance(slice_node.op, ast.USub)
+        and isinstance(slice_node.operand, ast.Constant)
+        and type(slice_node.operand.value) is int
+    ):
+        return -slice_node.operand.value
+    return None
+
+
+def admit_exact_int_index(index: object) -> int:
+    """Admit a semantic subscript index only when ``type(index) is int``.
+
+    Rejects ``bool`` (``True``/``False`` subclass ``int`` but must not select)
+    and any ``__index__``-protocol object. Python itself would accept both at
+    ``seq[index]``; LawVM selection must not.
+    """
+    if type(index) is not int:
+        raise TypeError(
+            "semantic subscript index requires type(index) is int "
+            f"(bool and __index__ objects rejected); got {type(index).__name__}"
+        )
+    return index
 
 
 class _PopulationCensusVisitor(ast.NodeVisitor):
@@ -184,24 +270,83 @@ class _PopulationCensusVisitor(ast.NodeVisitor):
                 symbol=node.name,
                 detail=f"public {node.name} ({subfamily})",
             )
+        if node.name in {"__index__", "__int__"} and self._class_stack:
+            self._record(
+                "custom_index_protocol",
+                node,
+                subfamily=node.name,
+                symbol=self._symbol(node.name),
+                detail=f"class {self._class_stack[-1]} defines {node.name}",
+            )
         self.generic_visit(node)
         self._func_stack.pop()
+
+    def _inspect_population_first_last_subscript(self, node: ast.Subscript) -> None:
+        owner = _selection_population_owner(node.value)
+        if owner is None:
+            return
+        index_value = _subscript_index_constant(node.slice)
+        if index_value == 0:
+            subfamily = "subscript_first"
+        elif index_value == -1:
+            subfamily = "subscript_last"
+        else:
+            return
+        self._record(
+            "population_first_last_subscript",
+            node,
+            subfamily=subfamily,
+            detail=f"{owner}[{index_value}] population first/last selection",
+        )
+
+    def _inspect_bool_literal_subscript(self, node: ast.Subscript) -> None:
+        index_value = _subscript_index_constant(node.slice)
+        if type(index_value) is not bool:
+            return
+        self._record(
+            "bool_literal_subscript",
+            node,
+            subfamily="constant_bool",
+            detail=f"subscript[{index_value!r}] coerces bool-as-int",
+        )
+
+    def _inspect_population_pop_first(self, node: ast.Call) -> None:
+        if not isinstance(node.func, ast.Attribute) or node.func.attr != "pop":
+            return
+        if not node.args:
+            return
+        arg0 = node.args[0]
+        if not isinstance(arg0, ast.Constant) or arg0.value != 0:
+            return
+        owner = _selection_population_owner(node.func.value)
+        if owner is None:
+            return
+        self._record(
+            "population_first_last_subscript",
+            node,
+            subfamily="pop_first",
+            detail=f"{owner}.pop(0) population first selection",
+        )
 
     def visit_Subscript(self, node: ast.Subscript) -> None:
         # sorted(...)[0] / sorted(...)[-1] as winner selection with incomplete key.
         if isinstance(node.value, ast.Call) and _call_name(node.value.func).rsplit(".", 1)[-1] == "sorted":
-            slice_node = node.slice
-            if isinstance(slice_node, ast.Constant) and slice_node.value in {0, -1}:
+            index_value = _subscript_index_constant(node.slice)
+            if index_value in {0, -1}:
                 self._record_sorted_selection(
                     node.value,
                     node,
-                    how=f"subscript[{slice_node.value}]",
+                    how=f"subscript[{index_value}]",
                 )
+        self._inspect_population_first_last_subscript(node)
+        self._inspect_bool_literal_subscript(node)
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
         name = _call_name(node.func)
         short = name.rsplit(".", 1)[-1]
+
+        self._inspect_population_pop_first(node)
 
         if short == "zip":
             strict_value = _zip_strict_keyword(node)
@@ -499,9 +644,53 @@ def format_hard_zero_failure(violations: list[CensusSite]) -> str:
         "Use zip(..., strict=True) for claimed correspondence; do not build "
         "dict(zip(...)) without an owned duplicate-key disposition; do not "
         "select winners via sorted(...)[0]/[-1] or next(iter(sorted(...))) "
-        "with an incomplete tie-breaker."
+        "with an incomplete tie-breaker; do not subscript with bool literals; "
+        "do not define __index__/__int__ on semantic carriers."
     )
     return "\n".join(lines)
+
+
+def site_key(site: CensusSite) -> str:
+    return f"{site.path}:{site.line}:{site.column}:{site.family}/{site.subfamily}"
+
+
+def core_observation_sites(family: str) -> list[CensusSite]:
+    """Scan ``src/lawvm/core`` for an observation family (shrink-only baseline)."""
+    if family not in OBSERVATION_SHRINK_FAMILIES:
+        raise ValueError(f"not an observation shrink family: {family}")
+    root = _REPO_ROOT.resolve()
+    sites: list[CensusSite] = []
+    for path in _iter_core_files():
+        for site in _scan_file(path, root):
+            if site.family == family:
+                sites.append(site)
+    return sites
+
+
+def population_first_last_site_keys() -> list[str]:
+    return sorted(site_key(site) for site in core_observation_sites("population_first_last_subscript"))
+
+
+def write_population_first_last_baseline(path: Path | None = None) -> dict[str, object]:
+    keys = population_first_last_site_keys()
+    payload: dict[str, object] = {
+        "_doc": (
+            "Shrink-only baseline for population_first_last_subscript under "
+            "src/lawvm/core (P-05 / TASK-200). Site keys may only disappear. "
+            "Regenerate: uv run python scripts/population_multiplicity_census.py "
+            "--write-first-last-baseline"
+        ),
+        "schema_id": "lawvm.population_first_last_subscript_baseline",
+        "schema_version": 1,
+        "family": "population_first_last_subscript",
+        "scan_root": "src/lawvm/core",
+        "site_keys": keys,
+        "site_count": len(keys),
+    }
+    out = path or POPULATION_FIRST_LAST_BASELINE_PATH
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return payload
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -525,7 +714,20 @@ def main(argv: list[str] | None = None) -> int:
             "(LP-3 teeth; does not rewrite FI apply)"
         ),
     )
+    parser.add_argument(
+        "--write-first-last-baseline",
+        action="store_true",
+        help="rewrite tests/data/population_first_last_subscript_baseline.json",
+    )
     args = parser.parse_args(argv)
+    if args.write_first_last_baseline:
+        payload = write_population_first_last_baseline()
+        print(
+            f"wrote {POPULATION_FIRST_LAST_BASELINE_PATH} "
+            f"(site_count={payload['site_count']})"
+        )
+        return 0
+
     report = run_census(include_fi_apply=not args.no_fi_apply)
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -540,6 +742,11 @@ def main(argv: list[str] | None = None) -> int:
     print(
         "  hard-zero core subfamilies: "
         + str([f"{family}/{sub}" for family, sub in sorted(HARD_ZERO_CORE_SUBFAMILIES)])
+    )
+    core_counts = cast(dict[str, int], core["counts"])
+    print(
+        "  population_first_last_subscript: "
+        f"{core_counts.get('population_first_last_subscript', 0)}"
     )
     fi = cast(dict[str, Any], report["fi_apply"])
     files_scanned = cast(list[str], fi["files_scanned"])
