@@ -590,10 +590,14 @@ def _print_facade_from_phase_results(
     from lawvm.core.phase_result import PhaseResult
 
     if not phase_results:
-        # No amendments — build an empty facade
+        # No amendments — explicit empty bundle (available empty value), not
+        # absent compiler output.
         from lawvm.core.compile_result import CanonicalBundle
 
-        empty_pr = cast(PhaseResult[CanonicalBundle | None], PhaseResult(output=None))
+        empty_pr = cast(
+            PhaseResult[CanonicalBundle | None],
+            PhaseResult(output=CanonicalBundle()),
+        )
         facade = CompileFacade.from_phase_result(empty_pr, replay_mode=replay_mode)
     else:
         # Merge all phase results: accumulate findings plus transitional parse
