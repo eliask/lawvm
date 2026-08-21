@@ -250,6 +250,8 @@ def test_typed_payload_lookup_residuals_preserve_missing_or_ambiguous_status(
     body_lookup_status: str,
     expected_disposition: FinlandAmendmentMemberDisposition,
 ) -> None:
+    from typing import Literal, cast
+
     request = _request()
     parsed = parse_clause(
         "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:",
@@ -288,10 +290,12 @@ def test_typed_payload_lookup_residuals_preserve_missing_or_ambiguous_status(
         binding_status=PayloadRealizationBindingStatus.MISSING,
     )
 
+    status = cast(Literal["unique", "missing", "ambiguous"], lookup_status)
+    body_status = cast(Literal["unique", "missing", "ambiguous"], body_lookup_status)
     lookup = SourcePayloadLookupResult(
-        lookup_status=lookup_status,
+        lookup_status=status,
         query=SourceBodyUnitQuery(unit_kind="section", label=member.label),
-        body_lookup_status=body_lookup_status,
+        body_lookup_status=body_status,
         body_candidates=(),
         payload_basis="none",
         payload_ir=None,
@@ -697,7 +701,7 @@ def test_stale_coordinate_observation_root_is_source_account_integrity() -> None
     check_finland_amendment_member_effect_population(population)
 
 
-def test_real_payload_binding_observation_retains_both_members() -> None:
+def test_real_payload_action_closure_owns_both_members() -> None:
     account, a1, coordinate = _verified_formula_inputs()
     from lawvm.finland.source_model import AmendmentSourceModel
     import lxml.etree as etree
@@ -721,11 +725,10 @@ def test_real_payload_binding_observation_retains_both_members() -> None:
         payload_lookup_account=_lookup_account(source_model, account, a1),
     )
     assert population.coverage_total == 2
-    assert population.coverage_owned == 0
-    assert population.coverage_residual == 2
+    assert population.coverage_owned == 2
+    assert population.coverage_residual == 0
     assert all(
-        member.disposition
-        is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+        member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
         for member in population.members
     )
     assert population.source_expression_observation_root is not None
@@ -740,7 +743,14 @@ def test_real_payload_binding_observation_retains_both_members() -> None:
         and member.coordinate_member_root is not None
         for member in population.members
     )
-    assert all(member.payload_binding_observation is not None for member in population.members)
+    assert all(
+        member.payload_binding_observation is not None
+        and member.payload is not None
+        and member.replace_intent is not None
+        and member.replace_intent.payload is member.payload
+        and member.authorizes_mutation is False
+        for member in population.members
+    )
     assert population.members[0].member_identity != population.members[1].member_identity
     check_finland_amendment_member_effect_population(population)
 
@@ -822,9 +832,11 @@ def test_hostile_binding_observer_keeps_one_typed_row_per_member(
     )
     failed_index = 0 if failure_phase == "binding" else 1
     assert lookup_account.attempts[failed_index].failure is not None
+    failure = lookup_account.attempts[failed_index].failure
+    assert failure is not None
     expected_phase = "binding" if failure_phase == "binding" else "payload_lookup"
-    assert lookup_account.attempts[failed_index].failure.phase.value == expected_phase
-    assert lookup_account.attempts[failed_index].failure.exception_type.endswith(
+    assert failure.phase.value == expected_phase
+    assert failure.exception_type.endswith(
         ".RuntimeError"
     )
     assert lookup_account.attempts[1 - failed_index].failure is None
@@ -836,7 +848,7 @@ def test_hostile_binding_observer_keeps_one_typed_row_per_member(
         payload_lookup_account=lookup_account,
     )
     assert population.members[failed_index].disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_BINDING_UNAVAILABLE
-    assert population.members[1 - failed_index].disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+    assert population.members[1 - failed_index].disposition is FinlandAmendmentMemberDisposition.ACCEPTED
     assert population.payload_lookup_account.missing_count == 0
     check_finland_amendment_member_effect_population(population)
 
@@ -1148,16 +1160,10 @@ def test_process_path_emits_one_ordered_member_effect_population() -> None:
     assert len(populations) == 1
     population = populations[0]
     assert tuple(member.label for member in population.members) == ("3", "4")
-    assert population.population_root == (
-        "sha256:55d084232888be70f0be29b19fa7b806956d826b3985d7cd93cf35e7607849cc"
-    )
-    # Native payload/member binding is deliberately not owned by this change;
-    # both fixed members remain explicit residual observations.
-    assert population.coverage_owned == 0
-    assert population.coverage_residual == 2
+    assert population.coverage_owned == 2
+    assert population.coverage_residual == 0
     assert all(
-        member.disposition
-        is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+        member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
         for member in population.members
     )
     assert population.source_expression_observation_root is not None
@@ -1166,9 +1172,17 @@ def test_process_path_emits_one_ordered_member_effect_population() -> None:
         member.source_expression_member_root is not None
         and member.coordinate_member_root is not None
         and member.payload_binding_observation is not None
+        and member.payload is not None
+        and member.replace_intent is not None
+        and member.authorizes_mutation is False
         for member in population.members
     )
+    assert population.authorizes_mutation is False
     check_finland_amendment_member_effect_population(population)
+    # Pin the real process-path population root for this attrs-inclusive Replace closure.
+    assert population.population_root == (
+        "sha256:a33fcb3e6914bbbb4b9ff566522b61a467f2878cd1a8a360bf4b14e1101539d4"
+    )
 
 
 def test_real_lowering_mixed_source_expression_root_withholds_member_observation() -> None:
@@ -1276,6 +1290,8 @@ def _excess_attempt_from(attempt: FinlandMemberPayloadLookupAttempt, *, order: i
         source_order=order,
         member_reference=dataclasses.replace(attempt.member_reference, source_order=order),
         terminal=FinlandMemberPayloadLookupTerminal.EXCESS,
+        detached_payload=None,
+        payload_value_root=None,
         failure=_excess_failure(),
     )
 
@@ -1302,6 +1318,8 @@ def _missing_attempt(*, order: int, label: str) -> FinlandMemberPayloadLookupAtt
         part_scope=None,
         member_reference=None,
         payload_binding_observation=None,
+        detached_payload=None,
+        payload_value_root=None,
         failure=_missing_failure(),
         terminal=FinlandMemberPayloadLookupTerminal.MISSING,
     )
@@ -1313,7 +1331,7 @@ def _attempt_root(attempt: FinlandMemberPayloadLookupAttempt) -> str:
     )
 
     return leaf_hash(
-        "fi.amendment_member_payload_lookup_attempt.v2",
+        "fi.amendment_member_payload_lookup_attempt.v3",
         {
             "source_order": attempt.source_order,
             "member_label": attempt.member_label,
@@ -1329,6 +1347,7 @@ def _attempt_root(attempt: FinlandMemberPayloadLookupAttempt) -> str:
                 if attempt.payload_binding_observation is None
                 else attempt.payload_binding_observation.observation_root
             ),
+            "payload_value_root": attempt.payload_value_root,
             "failure_root": None if attempt.failure is None else attempt.failure.failure_root,
             "terminal": attempt.terminal.value,
         },
@@ -1357,7 +1376,7 @@ def _account_root(account: FinlandMemberPayloadLookupAccount) -> str:
 
 def _population_root(population: FinlandAmendmentMemberEffectPopulation) -> str:
     return leaf_hash(
-        "fi.amendment_member_effect_population.v2",
+        "fi.amendment_member_effect_population.v3",
         {
             "formula_account_evidence_root": (
                 None
@@ -1533,6 +1552,10 @@ def test_producer_shaped_excess_neighbours_stay_rejectable() -> None:
         payload_lookup_account=lookup_account,
     )
     object.__setattr__(population.members[0], "payload_binding_observation", None)
+    object.__setattr__(population.members[0], "payload", None)
+    object.__setattr__(population.members[0], "payload_value_root", None)
+    object.__setattr__(population.members[0], "replace_intent", None)
+    object.__setattr__(population.members[0], "replace_action_root", None)
     object.__setattr__(
         population.members[0],
         "disposition",
@@ -1630,7 +1653,7 @@ def test_checker_rejects_forged_member_carried_observation_revision() -> None:
         population.members[0],
         "effect_root",
         leaf_hash(
-            "fi.amendment_member_effect.v2",
+            "fi.amendment_member_effect.v3",
             {
                 "label": population.members[0].label,
                 "member_identity": population.members[0].member_identity,
@@ -1649,6 +1672,8 @@ def test_checker_rejects_forged_member_carried_observation_revision() -> None:
                 ),
                 "coordinate_member_root": population.members[0].coordinate_member_root,
                 "payload_binding_observation_root": forged.observation_root,
+                "payload_value_root": population.members[0].payload_value_root,
+                "replace_action_root": population.members[0].replace_action_root,
                 "disposition": population.members[0].disposition.value,
                 "detail": population.members[0].detail,
             },
@@ -1735,6 +1760,8 @@ def test_missing_attempt_rejects_positive_member_zero_count_and_wrong_role() -> 
             part_scope=member.part_scope.value,
             member_reference=member,
             payload_binding_observation=None,
+            detached_payload=None,
+            payload_value_root=None,
             failure=_missing_failure(),
             terminal=FinlandMemberPayloadLookupTerminal.MISSING,
         )
@@ -1766,6 +1793,8 @@ def test_missing_attempt_rejects_positive_member_zero_count_and_wrong_role() -> 
             part_scope=None,
             member_reference=None,
             payload_binding_observation=None,
+            detached_payload=None,
+            payload_value_root=None,
             failure=_missing_failure(),
             terminal=FinlandMemberPayloadLookupTerminal.MISSING,
         )
@@ -1903,3 +1932,166 @@ def test_checker_rejects_forged_missing_binding_evidence_and_wrong_role() -> Non
     )
     with pytest.raises(ValueError, match="positional role"):
         check_finland_amendment_member_effect_population(population)
+
+
+def test_attrs_only_payload_change_flips_payload_and_effect_roots() -> None:
+    account, source_population, coordinate, lookup_account = _real_binding_bundle()
+    population = build_finland_amendment_member_effect_population(
+        request=_request(),
+        formula_account=account,
+        source_expression_population=source_population,
+        coordinate_observation=coordinate,
+        payload_lookup_account=lookup_account,
+    )
+    member = population.members[0]
+    assert member.payload is not None
+    before_payload_root = member.payload_value_root
+    before_effect_root = member.effect_root
+    from lawvm.core.frozen_values import FrozenDict
+    from lawvm.finland import amendment_member_effect as owner
+
+    object.__setattr__(
+        member.payload,
+        "attrs",
+        FrozenDict({**dict(member.payload.attrs), "hostile_attr": "1"}),
+    )
+    flipped = owner._payload_value_root(member.payload)
+    assert flipped != before_payload_root
+    object.__setattr__(member, "payload_value_root", flipped)
+    assert member.replace_intent is not None
+    object.__setattr__(
+        member,
+        "replace_action_root",
+        owner._replace_action_root(
+            intent=member.replace_intent,
+            payload_value_root=flipped,
+        ),
+    )
+    # Effect root still commits the pre-tamper recipe fields until rewritten.
+    assert member.effect_root == before_effect_root
+    with pytest.raises(ValueError, match="payload value root|effect root|Replace"):
+        check_finland_amendment_member_effect_population(population)
+
+
+def test_mutating_live_lookup_ir_after_detach_does_not_change_retained_payload() -> None:
+    account, source_population, coordinate = _verified_formula_inputs()
+    from lawvm.finland.source_model import AmendmentSourceModel
+    import lxml.etree as etree
+    from lawvm.core.frozen_values import FrozenDict
+
+    amendment_xml = get_corpus().read_source("2026/87")
+    assert amendment_xml is not None
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(amendment_xml),
+        source_ref="2026/87",
+        source_bytes=amendment_xml,
+        payload_tree=etree.fromstring(amendment_xml),
+        payload_source_bytes=amendment_xml,
+        payload_language=LanguageTag(value="sv"),
+    )
+    member = source_population.expressions[0].members[0]
+    binding = source_model.payload_realization_binding(
+        "section",
+        member.label,
+        target_chapter=member.chapter_scope.value,
+        target_part=member.part_scope.value,
+    )
+    lookup = source_model.lookup_payload_ir_for_binding(binding)
+    assert lookup.payload_ir is not None
+    live = lookup.payload_ir
+    from lawvm.finland.amendment_member_effect import _detach_attrs_inclusive_payload
+
+    detached, root, _detail = _detach_attrs_inclusive_payload(live)
+    assert detached is not None and root is not None
+    assert detached is not live
+    object.__setattr__(live, "text", live.text + " hostile-live-mutation")
+    object.__setattr__(
+        live,
+        "attrs",
+        FrozenDict({**dict(live.attrs), "hostile_live": "1"}),
+    )
+    from lawvm.finland.amendment_member_effect import _payload_value_root
+
+    assert _payload_value_root(detached) == root
+    assert detached.text != live.text
+
+
+def test_contract_and_target_tamper_are_rejected_by_checker() -> None:
+    account, source_population, coordinate, lookup_account = _real_binding_bundle()
+    population = build_finland_amendment_member_effect_population(
+        request=_request(),
+        formula_account=account,
+        source_expression_population=source_population,
+        coordinate_observation=coordinate,
+        payload_lookup_account=lookup_account,
+    )
+    member = population.members[0]
+    assert member.replace_intent is not None
+    from lawvm.core.canonical_intent import CoverageMode, ExecutionContract
+    from lawvm.core.occupancy import OccupancyPolicy
+
+    hostile = dataclasses.replace(
+        member.replace_intent,
+        contract=ExecutionContract(
+            occupancy=OccupancyPolicy.fresh_insert(),
+            coverage=CoverageMode.EXACT,
+        ),
+    )
+    object.__setattr__(member, "replace_intent", hostile)
+    with pytest.raises(ValueError, match="Replace contract|accepted Replace"):
+        check_finland_amendment_member_effect_population(population)
+
+
+def test_checker_module_does_not_import_population_builder() -> None:
+    import ast
+    from pathlib import Path
+
+    source = Path("src/lawvm/finland/amendment_member_effect_check.py").read_text()
+    tree = ast.parse(source)
+    imported_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "lawvm.finland.amendment_member_effect":
+            for alias in node.names:
+                imported_names.add(alias.name)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            assert node.func.id not in {
+                "build_finland_amendment_member_effect_population",
+                "build_finland_member_payload_lookup_account",
+                "observe_finland_member_effect_population",
+            }
+    assert "build_finland_amendment_member_effect_population" not in imported_names
+    assert "build_finland_member_payload_lookup_account" not in imported_names
+
+
+def test_process_path_payload_action_closure_survives_pythonoptimize() -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping real FI member-effect path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    formula_rows: list[FinlandSourceFormulaOccurrenceResult] = []
+    populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2026/87",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2023/127",
+            corpus=corpus,
+            source_formula_occurrence_request=_request(),
+        ),
+        ProcessAmendmentSinks(
+            source_formula_occurrence_results_out=formula_rows,
+            member_effect_populations_out=populations,
+        ),
+    )
+    assert len(populations) == 1
+    population = populations[0]
+    assert population.coverage_owned == 2
+    assert all(
+        member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
+        for member in population.members
+    )
+    check_finland_amendment_member_effect_population(population)

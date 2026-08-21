@@ -1,12 +1,22 @@
 """Independent checker for a Finland member-effect population.
 
-Reconstructs identity, binding observations, coverage, and roots from
-detached facts.  It must not import the population builder,
-incumbent lowerer, resolver, executor, timeline, PIT, oracle, or parser.
+Reconstructs identity, binding observations, attrs-inclusive payload values,
+Replace actions, coverage, and roots from detached facts.  It must not import
+the population builder, incumbent lowerer, resolver, executor, timeline, PIT,
+oracle, or parser.
 """
 
-from lawvm.core.ir import LegalAddress
+from lawvm.core.canonical_intent import (
+    CoverageMode,
+    ExecutionContract,
+    IntentKind,
+    NodeTarget,
+    Replace,
+)
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.occupancy import OccupancyPolicy
 from lawvm.core.provenance import SourceAnchor
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_member_effect import (
     SEEDED_MEMBER_LABELS,
     FinlandMemberInvalidInputCommitment,
@@ -45,9 +55,12 @@ from lawvm.substrate.canonical_json import JsonValue
 
 _IDENTITY_DOMAIN = "fi.amendment_member_identity.v2"
 _COORDINATE_MEMBER_DOMAIN = "fi.amendment_member_coordinate_member.v1"
-_EFFECT_DOMAIN = "fi.amendment_member_effect.v2"
-_POPULATION_DOMAIN = "fi.amendment_member_effect_population.v2"
+_PAYLOAD_VALUE_DOMAIN = "fi.amendment_member_payload_value.v1"
+_REPLACE_ACTION_DOMAIN = "fi.amendment_member_replace_action.v1"
+_EFFECT_DOMAIN = "fi.amendment_member_effect.v3"
+_POPULATION_DOMAIN = "fi.amendment_member_effect_population.v3"
 _BINDING_OBSERVATION_DOMAIN = "fi.amendment_member_payload_binding_observation.v1"
+_LOOKUP_ATTEMPT_DOMAIN = "fi.amendment_member_payload_lookup_attempt.v3"
 
 
 def _address_projection(address: object) -> dict[str, JsonValue]:
@@ -113,6 +126,73 @@ def _lookup_projection(lookup: FinlandMemberPayloadLookupObservation) -> dict[st
         "payload_basis": lookup.payload_basis,
         "payload_binding": _binding_projection(lookup.binding),
     }
+
+
+def _payload_value_root(payload: IRNode) -> str:
+    if type(payload) is not IRNode:
+        raise TypeError("payload value is not IRNode")
+    return leaf_hash(
+        _PAYLOAD_VALUE_DOMAIN,
+        {
+            "attrs": "included_complete",
+            "child_order": "document_order",
+            "canonical_json_profile": "lawvm.canonical_json.v1",
+            "tree": payload.to_jsonable_dict(),
+        },
+    )
+
+
+def _occupancy_projection(policy: OccupancyPolicy) -> dict[str, JsonValue]:
+    if type(policy) is not OccupancyPolicy:
+        raise TypeError("occupancy policy is not OccupancyPolicy")
+    return {
+        "primary_expected_from": sorted(
+            occupancy.value for occupancy in policy.primary_expected_from
+        ),
+        "allowed_from": sorted(occupancy.value for occupancy in policy.allowed_from),
+        "result": policy.result.value,
+    }
+
+
+def _execution_contract_projection(contract: ExecutionContract) -> dict[str, JsonValue]:
+    if type(contract) is not ExecutionContract:
+        raise TypeError("execution contract is not ExecutionContract")
+    return {
+        "occupancy": _occupancy_projection(contract.occupancy),
+        "coverage": contract.coverage.value,
+        "insert_order": (
+            None if contract.insert_order is None else contract.insert_order.value
+        ),
+        "placeholder": (
+            None if contract.placeholder is None else contract.placeholder.value
+        ),
+    }
+
+
+def _exact_section_replace_contract() -> ExecutionContract:
+    return ExecutionContract(
+        occupancy=OccupancyPolicy.same_slot_replace(),
+        coverage=CoverageMode.EXACT,
+        insert_order=None,
+        placeholder=None,
+    )
+
+
+def _replace_action_root(*, intent: Replace, payload_value_root: str) -> str:
+    if type(intent) is not Replace:
+        raise TypeError("replace intent is not Replace")
+    _require_hash(payload_value_root, "payload_value_root")
+    if type(intent.target) is not NodeTarget:
+        raise TypeError("replace target is not NodeTarget")
+    return leaf_hash(
+        _REPLACE_ACTION_DOMAIN,
+        {
+            "kind": intent.kind.value,
+            "target": _address_projection(intent.target.address),
+            "payload_value_root": payload_value_root,
+            "contract": _execution_contract_projection(intent.contract),
+        },
+    )
 
 
 def _require_hash(value: str | None, field_name: str) -> None:
@@ -530,6 +610,8 @@ def _check_lookup_attempt_variant(
             raise ValueError("missing attempt cannot carry produced member coordinates")
         if attempt.payload_binding_observation is not None:
             raise ValueError("missing attempt cannot carry binding evidence")
+        if attempt.detached_payload is not None or attempt.payload_value_root is not None:
+            raise ValueError("missing attempt cannot carry detached payload")
         if attempt.failure is None:
             raise ValueError("missing attempt must carry only typed failure evidence")
         if attempt.source_order >= expected_count:
@@ -546,21 +628,42 @@ def _check_lookup_attempt_variant(
             raise ValueError(
                 "excess attempt requires member, binding observation, and terminal evidence"
             )
+        if attempt.detached_payload is not None or attempt.payload_value_root is not None:
+            raise ValueError("excess attempt cannot carry detached payload ownership")
         return
     if attempt.source_order >= expected_count:
         raise ValueError("only excess occupies out-of-denominator positions")
     if terminal is FinlandMemberPayloadLookupTerminal.OBSERVED:
-        if attempt.member_reference is None or attempt.payload_binding_observation is None:
-            raise ValueError("observed attempt must carry member and binding observation")
+        if (
+            attempt.member_reference is None
+            or attempt.payload_binding_observation is None
+            or attempt.detached_payload is None
+            or attempt.payload_value_root is None
+        ):
+            raise ValueError(
+                "observed attempt must carry member, binding observation, and detached payload"
+            )
         if attempt.failure is not None:
             raise ValueError("observed attempt cannot carry failure evidence")
+        if (
+            attempt.detached_payload.kind is not IRNodeKind.SECTION
+            or attempt.detached_payload.label != attempt.member_label
+        ):
+            raise ValueError("observed detached payload must be the exact section value")
+        if attempt.payload_value_root != _payload_value_root(attempt.detached_payload):
+            raise ValueError("observed payload value root is not reproducible")
         return
     if terminal in {
         FinlandMemberPayloadLookupTerminal.BINDING_FAILURE,
         FinlandMemberPayloadLookupTerminal.PAYLOAD_LOOKUP_FAILURE,
         FinlandMemberPayloadLookupTerminal.OBSERVATION_FAILURE,
     }:
-        if attempt.payload_binding_observation is not None or attempt.failure is None:
+        if (
+            attempt.payload_binding_observation is not None
+            or attempt.detached_payload is not None
+            or attempt.payload_value_root is not None
+            or attempt.failure is None
+        ):
             raise ValueError("failed attempt must carry only typed failure evidence")
         return
     raise ValueError("lookup attempt terminal is not closed")
@@ -688,7 +791,7 @@ def check_finland_amendment_member_effect_population(
             else _reconstruct_source_expression_member_root(attempt.member_reference)
         )
         expected_attempt_root = leaf_hash(
-            "fi.amendment_member_payload_lookup_attempt.v2",
+            _LOOKUP_ATTEMPT_DOMAIN,
             {
                 "source_order": attempt.source_order,
                 "member_label": attempt.member_label,
@@ -700,6 +803,7 @@ def check_finland_amendment_member_effect_population(
                     if attempt.payload_binding_observation is None
                     else attempt.payload_binding_observation.observation_root
                 ),
+                "payload_value_root": attempt.payload_value_root,
                 "failure_root": (
                     None if attempt.failure is None else attempt.failure.failure_root
                 ),
@@ -793,11 +897,67 @@ def check_finland_amendment_member_effect_population(
         if member.member_identity != expected_identity:
             raise ValueError("member identity is not reproducible")
         observation = member.payload_binding_observation
-        if (
-            member.disposition is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
-        ) != (observation is not None):
-            raise ValueError("binding observation and disposition are not biconditional")
-        if observation is not None:
+        if member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED:
+            if (
+                observation is None
+                or member.payload is None
+                or member.payload_value_root is None
+                or member.replace_intent is None
+            ):
+                raise ValueError("accepted member is missing binding, payload, or Replace")
+            if (
+                attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED
+                or attempt.payload_binding_observation is None
+                or attempt.payload_binding_observation.observation_root
+                != observation.observation_root
+                or attempt.detached_payload is None
+                or attempt.payload_value_root != member.payload_value_root
+                or attempt.detached_payload is not member.payload
+            ):
+                raise ValueError("accepted member does not join its lookup attempt payload")
+            _check_reconstructible_payload_binding_observation(
+                observation,
+                population=population,
+                member_label=member.label,
+                member_reference=member.member_reference,
+            )
+            if member.payload_value_root != _payload_value_root(member.payload):
+                raise ValueError("accepted payload value root is not reproducible")
+            if (
+                member.payload.kind is not IRNodeKind.SECTION
+                or member.payload.label != member.label
+            ):
+                raise ValueError("accepted payload must be the exact section IR value")
+            intent = member.replace_intent
+            if type(intent) is not Replace or intent.kind is not IntentKind.REPLACE:
+                raise ValueError("accepted intent must be exactly Replace")
+            if intent.payload is not member.payload:
+                raise ValueError("Replace payload must equal the accepted payload object")
+            if type(intent.target) is not NodeTarget:
+                raise TypeError("accepted Replace target must be NodeTarget")
+            if intent.target.address != LegalAddress(path=(("section", member.label),)):
+                raise ValueError("accepted Replace target must be the exact section")
+            if intent.contract != _exact_section_replace_contract():
+                raise ValueError("accepted Replace contract discriminators are wrong")
+            expected_replace_root = _replace_action_root(
+                intent=intent,
+                payload_value_root=member.payload_value_root,
+            )
+            if member.replace_action_root != expected_replace_root:
+                raise ValueError("accepted Replace action root is not reproducible")
+            owned += 1
+        elif (
+            member.disposition
+            is FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED
+        ):
+            if observation is None:
+                raise ValueError("uncomputed member requires a binding observation")
+            if (
+                member.payload is not None
+                or member.payload_value_root is not None
+                or member.replace_intent is not None
+            ):
+                raise ValueError("uncomputed member cannot carry a closed payload or Replace")
             if (
                 attempt.terminal is not FinlandMemberPayloadLookupTerminal.OBSERVED
                 or attempt.payload_binding_observation is None
@@ -811,19 +971,26 @@ def check_finland_amendment_member_effect_population(
                 member_label=member.label,
                 member_reference=member.member_reference,
             )
-            if member.disposition is not FinlandAmendmentMemberDisposition.MEMBER_PAYLOAD_VALUE_NOT_COMPUTED:
-                raise ValueError("binding observation requires an uncomputed payload value terminal")
-        elif attempt.terminal is FinlandMemberPayloadLookupTerminal.OBSERVED:
+        else:
+            if observation is not None:
+                raise ValueError("residual member cannot carry a binding observation")
             if (
-                excess_count == 0
-                or member.disposition is not FinlandAmendmentMemberDisposition.CONTRADICTION
+                member.payload is not None
+                or member.payload_value_root is not None
+                or member.replace_intent is not None
             ):
-                raise ValueError("unobserved member has an observed lookup attempt")
-            retained = attempt.payload_binding_observation
-            if retained is None:
-                raise ValueError("observed lookup attempt lacks retained observation")
-            if retained.operation_address != LegalAddress(path=(("section", member.label),)):
-                raise ValueError("retained observed attempt does not join its member")
+                raise ValueError("residual member cannot carry a closed payload or Replace")
+            if attempt.terminal is FinlandMemberPayloadLookupTerminal.OBSERVED:
+                if (
+                    excess_count == 0
+                    or member.disposition is not FinlandAmendmentMemberDisposition.CONTRADICTION
+                ):
+                    raise ValueError("unobserved member has an observed lookup attempt")
+                retained = attempt.payload_binding_observation
+                if retained is None:
+                    raise ValueError("observed lookup attempt lacks retained observation")
+                if retained.operation_address != LegalAddress(path=(("section", member.label),)):
+                    raise ValueError("retained observed attempt does not join its member")
         recomputed = leaf_hash(
             _EFFECT_DOMAIN,
             {
@@ -844,6 +1011,8 @@ def check_finland_amendment_member_effect_population(
                     if member.payload_binding_observation is None
                     else member.payload_binding_observation.observation_root
                 ),
+                "payload_value_root": member.payload_value_root,
+                "replace_action_root": member.replace_action_root,
                 "disposition": member.disposition.value,
                 "detail": member.detail,
             },
@@ -851,7 +1020,7 @@ def check_finland_amendment_member_effect_population(
         if member.effect_root != recomputed:
             raise ValueError("member effect root is not reproducible")
     if owned != population.coverage_owned:
-        raise ValueError("owned coverage does not match evidence-only members")
+        raise ValueError("owned coverage does not match accepted members")
     if population.coverage_owned + population.coverage_residual != 2:
         raise ValueError("coverage does not partition the two seeded members")
     if population.coverage_total != 2:
