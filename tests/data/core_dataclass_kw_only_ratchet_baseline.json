@@ -33,7 +33,6 @@
     "src/lawvm/core/cnf_selected_state_adapter.py": 6,
     "src/lawvm/core/cnf_selected_state_qualification.py": 6,
     "src/lawvm/core/comparison_normalization.py": 2,
-    "src/lawvm/core/compile_facade.py": 1,
     "src/lawvm/core/compile_metadata.py": 1,
     "src/lawvm/core/compile_metadata_default.py": 2,
     "src/lawvm/core/compile_metadata_verify.py": 1,
@@ -207,5 +206,5 @@
     "src/lawvm/core/verification_contracts.py": 7,
     "src/lawvm/core/write_receipt.py": 1
   },
-  "total_missing_kw_only": 881
+  "total_missing_kw_only": 880
 }

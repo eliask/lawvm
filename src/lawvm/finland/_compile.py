@@ -873,8 +873,8 @@ def compile_fi_facade_from_replay(
     failed_ops: "list[FailedOp]",
     extra_findings: list[Finding] | None = None,
 ):
-    """Build Finland's native CompileFacade from an already-executed replay."""
-    from lawvm.core.compile_facade import CompileFacade
+    """Build Finland's native CompileDossier from an already-executed replay."""
+    from lawvm.core.compile_facade import CompileDossier
     from lawvm.core.phase_result import PhaseBuilder
 
     if (
@@ -941,7 +941,7 @@ def compile_fi_facade_from_replay(
         effect_lifecycle_events=effect_lifecycle_events,
     )
     pr = builder.finish(bundle)
-    facade = CompileFacade.from_phase_result(
+    facade = CompileDossier.from_phase_result(
         pr,
         replay_mode=replay_mode,
         strict_profile_name=profile.name,
@@ -952,7 +952,7 @@ def compile_fi_facade_from_replay(
             profile=profile,
             verdict=artifacts.verdict,
         )
-    replay_result.compile_facade = facade
+    replay_result.compile_dossier = facade
     return facade
 
 
@@ -963,10 +963,10 @@ def compile_fi_facade(
     compile_mode: Literal["strict", "quirks"] = "strict",
     strict_profile: StrictProfile | None = None,
 ):
-    """Compile one Finnish statute into the newer CompileFacade surface.
+    """Compile one Finnish statute into the newer CompileDossier surface.
 
     This is the native Finland top-level compile path. It reuses the replay
-    execution directly and returns the shared `CompileFacade` without
+    execution directly and returns the shared `CompileDossier` without
     reconstructing a second Finland-specific dossier carrier.
     """
     from lawvm.finland.replay_entrypoint import replay_xml

@@ -28,9 +28,14 @@ THE LOAD-BEARING INVARIANT (mirrors signature_attestation, design §24): an
 ``AssumptionRegister`` lives in the **EVIDENCE / PROOF plane and MUST NOT enter
 any semantic object hash**. It is computed over / about the semantic objects, but
 is never a member of their identity — adding or revising a declared assumption
-must NOT perturb a pack root, a statute hash, or a certificate. Its own
-``assumption_id`` (a content hash) is the only hash it has; assumptions are
-detached, exactly like attestations.
+must NOT perturb a pack root, a statute hash, or a *semantic-state* certificate.
+Its own ``assumption_id`` (a content hash) is the only hash it has; assumptions
+are detached from semantic identity, exactly like attestations.
+
+A **public reliance certificate** is different: its reliance identity MUST bind
+``assumption_register_root`` and live assumption assessments
+(:mod:`lawvm.core.public_reliance`). Two public reliance claims with different
+live assumptions must not share a reliance identity (Pro 21e §9).
 
 WHAT THIS DOES **NOT** YET DO (honesty boundary — do not overclaim):
 
@@ -40,13 +45,13 @@ WHAT THIS DOES **NOT** YET DO (honesty boundary — do not overclaim):
 * It does **not** verify that a declared assumption is *true*, *minimal*, or
   *complete*. The register records what was DECLARED, not what is the case;
   garbage-in is possible and only ``__post_init__`` shape validation guards it.
-* ``expires_when`` is a human-readable **string**, not a machine predicate — the
-  register cannot itself detect that an assumption's expiry condition is met
-  (e.g. "a real-corpus anchor landed"); a human or a future witness rule must.
-* It is **not yet wired into the pack manifest or the compile dossier**.
-  ``assumption_register_root`` exists and is deterministic, but no manifest
-  member holds it and no checker consumes it yet — that integration is future
-  work (the analogue of the reserved ``signatures/`` layer for attestations).
+* ``expires_when`` remains a human-readable **string** on this hashed body so
+  assumption ids stay stable. Machine-checkable expiry predicates live on the
+  reliance plane in :mod:`lawvm.core.public_reliance.assumption_expiry` and are
+  evaluated against an explicit world snapshot.
+* Pack-manifest / CompileDossier wiring remains outside this module (Wave D1).
+  ``assumption_register_root`` is consumed by
+  :mod:`lawvm.core.public_reliance` for reliance identity.
 """
 
 from collections.abc import Sequence

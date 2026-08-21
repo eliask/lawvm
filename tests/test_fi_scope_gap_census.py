@@ -1112,7 +1112,7 @@ def test_real_cross_verb_pykala_insert_lands_the_declared_new_subsection() -> No
 def test_real_section_heading_host_normalization_is_evidence_only() -> None:
     """Heading targets remain exact or projection evidence, never scope guesses."""
     from lawvm.finland._compile import compile_fi_facade
-    from lawvm.core.compile_facade import CompileFacade
+    from lawvm.core.compile_facade import CompileDossier
 
     cases = (
         ("1994/1071", "2021/1278", "op_6"),
@@ -1121,7 +1121,7 @@ def test_real_section_heading_host_normalization_is_evidence_only() -> None:
         ("1998/145", "2015/1305", "op_23"),
     )
     findings = []
-    facades_by_parent: dict[str, CompileFacade] = {}
+    facades_by_parent: dict[str, CompileDossier] = {}
     for parent, source, op_id in cases:
         facade = facades_by_parent.get(parent)
         if facade is None:
@@ -1167,7 +1167,7 @@ def test_real_section_heading_host_normalization_is_evidence_only() -> None:
 def test_real_section_resolver_bound_part_rows_are_localized_evidence() -> None:
     """Part-qualified section rows retain exact typed resolution evidence."""
     from lawvm.finland._compile import compile_fi_facade
-    from lawvm.core.compile_facade import CompileFacade
+    from lawvm.core.compile_facade import CompileDossier
 
     cases = (
         ("1932/242", "2019/1126", ("op_0",)),
@@ -1193,7 +1193,7 @@ def test_real_section_resolver_bound_part_rows_are_localized_evidence() -> None:
     # parent statute.  The facade is immutable after compilation, so compiling
     # each parent once preserves the evidence assertions while avoiding a
     # repeated full replay for every row.
-    facades_by_parent: dict[str, CompileFacade] = {}
+    facades_by_parent: dict[str, CompileDossier] = {}
     for parent, source, op_ids in cases:
         facade = facades_by_parent.get(parent)
         if facade is None:

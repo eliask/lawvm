@@ -13,7 +13,7 @@ claim.  Unknown/missing proof stays an explicit residual or disclosed atom.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, TYPE_CHECKING
 from collections.abc import Sequence
 
 from lawvm.core.claim_surface_manifest import ClaimSurfaceManifest
@@ -27,6 +27,9 @@ from lawvm.core.public_claim_evaluation import (
 from lawvm.core.public_claim_lifecycle import PublicClaimLifecycleProjection
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash, map_root
+
+if TYPE_CHECKING:
+    from lawvm.core.public_schema_ratification import PublicSchemaBoundaryRatification
 
 class PublicClaimSurfaceError(ValueError):
     """A public-claim registry, implication, or projection violation."""
@@ -79,6 +82,11 @@ class SurfaceResidualCode(StrEnum):
     SCHEMA_REBUILD_ROOT_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_REBUILD_ROOT_MISMATCH"
     SCHEMA_DESCRIPTOR_ROOT_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_DESCRIPTOR_ROOT_MISMATCH"
     SCHEMA_REGISTRY_ROOT_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_REGISTRY_ROOT_MISMATCH"
+    SCHEMA_RATIFICATION_BINDING_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_RATIFICATION_BINDING_MISMATCH"
+    SCHEMA_VERSION_POLICY_VIOLATION = "PUBLIC_SCHEMA.SCHEMA_VERSION_POLICY_VIOLATION"
+    SCHEMA_CONSUMER_CENSUS_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_CONSUMER_CENSUS_MISMATCH"
+    SCHEMA_MIGRATION_EVIDENCE_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_MIGRATION_EVIDENCE_MISMATCH"
+    SCHEMA_RATIFICATION_ROOT_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_RATIFICATION_ROOT_MISMATCH"
     REPORT_EVALUATION_BODY_MISMATCH = "PUBLIC_CLAIM.REPORT_EVALUATION_BODY_MISMATCH"
     CONTEXT_ID_MISMATCH = "PUBLIC_CLAIM.CONTEXT_ID_MISMATCH"
     DUPLICATE_IMPLICATION_RESULT = "PUBLIC_CLAIM.DUPLICATE_IMPLICATION_RESULT"
@@ -269,10 +277,9 @@ class PublicSchemaRegistry:
 class PublicSchemaConsumerCrosswalk:
     """A caller-supplied, read-only consumer-to-descriptor crosswalk row.
 
-    The current descriptor registry has no owner-ratification field, so this
-    row is evidence for the missing migration seam rather than a registration
-    or authority grant.  A future owner may replace this observation with a
-    ratified crosswalk without changing public-claim result identity.
+    Crosswalk rows are migration/consumer evidence.  They do not ratify a
+    schema by themselves; ratification requires an explicit
+    ``PublicSchemaBoundaryRatification`` bound to the same descriptor.
     """
 
     consumer_id: str
@@ -330,9 +337,15 @@ class PublicSchemaConsumerCrosswalk:
 
 
 class PublicSchemaQualificationStatus(StrEnum):
-    """Current owner frontier; no status here freezes a public schema."""
+    """Schema-governance disposition for one projection consumer audit.
+
+    ``OWNER_RATIFIED`` means one named boundary owner supplied version policy,
+    consumer census, migration evidence, and rebuild proof.  It does not grant
+    mutation, replay, or execution authority.
+    """
 
     BLOCKED_OWNER_FRONTIER = "blocked_owner_frontier"
+    OWNER_RATIFIED = "owner_ratified"
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -346,12 +359,12 @@ class PublicSchemaQualificationReport:
     rebuilt_projection_root: str | None
     crosswalk_root: str | None
     residuals: tuple[PublicSchemaRegistryResidual, ...]
+    ratification_root: str | None = None
     report_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
-    schema_freeze: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.status, PublicSchemaQualificationStatus):
@@ -380,17 +393,37 @@ class PublicSchemaQualificationReport:
             if self.crosswalk_root is None
             else _hash(self.crosswalk_root, "schema qualification.crosswalk_root")
         )
+        ratification_root = (
+            None
+            if self.ratification_root is None
+            else _hash(
+                self.ratification_root,
+                "schema qualification.ratification_root",
+            )
+        )
         if type(self.residuals) is not tuple or any(
             type(item) is not PublicSchemaRegistryResidual for item in self.residuals
         ):
             raise PublicClaimSurfaceError(
                 "schema qualification.residuals must be typed tuple"
             )
+        if (
+            self.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
+            and ratification_root is None
+        ):
+            raise PublicClaimSurfaceError(
+                "owner-ratified qualification requires ratification_root"
+            )
+        if self.status is PublicSchemaQualificationStatus.OWNER_RATIFIED and self.residuals:
+            raise PublicClaimSurfaceError(
+                "owner-ratified qualification must not carry residuals"
+            )
         object.__setattr__(self, "registry_root", registry_root)
         object.__setattr__(self, "descriptor_schema_id", descriptor_schema_id)
         object.__setattr__(self, "projection_root", projection_root)
         object.__setattr__(self, "rebuilt_projection_root", rebuilt_projection_root)
         object.__setattr__(self, "crosswalk_root", crosswalk_root)
+        object.__setattr__(self, "ratification_root", ratification_root)
         object.__setattr__(
             self,
             "report_root",
@@ -399,9 +432,15 @@ class PublicSchemaQualificationReport:
 
     @property
     def qualified(self) -> bool:
-        """Always false until an owner ratifies descriptor/crosswalk semantics."""
+        """True only when a named boundary owner ratification checks closed."""
 
-        return False
+        return self.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
+
+    @property
+    def schema_freeze(self) -> bool:
+        """Boundary-local freeze bit; never a universal schema authority."""
+
+        return self.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
 
     def has_code(self, code: SurfaceResidualCode) -> bool:
         if not isinstance(code, SurfaceResidualCode):
@@ -419,6 +458,7 @@ class PublicSchemaQualificationReport:
             "projection_root": self.projection_root,
             "rebuilt_projection_root": self.rebuilt_projection_root,
             "crosswalk_root": self.crosswalk_root,
+            "ratification_root": self.ratification_root,
             "residuals": [
                 {
                     "code": item.code.value,
@@ -430,11 +470,263 @@ class PublicSchemaQualificationReport:
             "authorizes_mutation": False,
             "replay_authorized": False,
             "grants_execution_permit": False,
-            "schema_freeze": False,
+            "schema_freeze": self.status is PublicSchemaQualificationStatus.OWNER_RATIFIED,
         }
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._body(), "report_root": self.report_root}
+
+
+def build_public_claim_projection_ratification(
+    descriptor: PublicSchemaDescriptor,
+    registry: PublicSchemaRegistry,
+    *,
+    owner_id: str | None = None,
+) -> "PublicSchemaBoundaryRatification":
+    """Land the public-claim projection boundary owner.
+
+    The census is taken from the descriptor's declared consumers.  First
+    ratification uses ``NO_PREDECESSOR`` migration evidence; a later owner
+    may replace this with a crosswalk without inventing universal ownership.
+    """
+
+    from lawvm.core.public_schema_ratification import (
+        PUBLIC_CLAIM_PROJECTION_MIGRATION_RULE_ID,
+        PUBLIC_CLAIM_PROJECTION_SCHEMA_OWNER_ID,
+        PUBLIC_CLAIM_PROJECTION_VERSION_POLICY_ID,
+        PublicSchemaBoundaryRatification,
+        PublicSchemaMigrationDisposition,
+        PublicSchemaMigrationEvidence,
+        PublicSchemaRatificationError,
+        PublicSchemaVersionPolicyKind,
+    )
+
+    if owner_id is None:
+        owner_id = PUBLIC_CLAIM_PROJECTION_SCHEMA_OWNER_ID
+    if type(descriptor) is not PublicSchemaDescriptor:
+        raise PublicSchemaRatificationError(
+            "projection ratification requires PublicSchemaDescriptor"
+        )
+    if type(registry) is not PublicSchemaRegistry:
+        raise PublicSchemaRatificationError(
+            "projection ratification requires PublicSchemaRegistry"
+        )
+    registered = registry.descriptor_for(descriptor.schema_id)
+    if registered is None or registered.descriptor_root != descriptor.descriptor_root:
+        raise PublicSchemaRatificationError(
+            "projection ratification descriptor must be registered at its root"
+        )
+    if not descriptor.consumers:
+        raise PublicSchemaRatificationError(
+            "projection ratification requires a non-empty descriptor consumer census"
+        )
+    return PublicSchemaBoundaryRatification(
+        schema_id=descriptor.schema_id,
+        version=descriptor.version,
+        descriptor_root=descriptor.descriptor_root,
+        registry_root=registry.registry_root,
+        owner_id=owner_id,
+        version_policy=PublicSchemaVersionPolicyKind.EXACT,
+        version_policy_id=PUBLIC_CLAIM_PROJECTION_VERSION_POLICY_ID,
+        consumer_census=descriptor.consumers,
+        migration=PublicSchemaMigrationEvidence(
+            disposition=PublicSchemaMigrationDisposition.NO_PREDECESSOR,
+            predecessor_schema_id=None,
+            migration_implementation_root=None,
+            crosswalk_rule_id=PUBLIC_CLAIM_PROJECTION_MIGRATION_RULE_ID,
+            old_population_account_root=None,
+            new_population_account_root=None,
+        ),
+        rebuild=descriptor.rebuild.value,
+        retirement_criteria=(
+            "retire_when_successor_boundary_ratified_and_predecessor_writers_deleted"
+        ),
+    )
+
+
+def check_public_schema_boundary_ratification(
+    ratification: "PublicSchemaBoundaryRatification",
+    registry: PublicSchemaRegistry,
+    descriptor: PublicSchemaDescriptor | None,
+    *,
+    crosswalk: PublicSchemaConsumerCrosswalk | None,
+    rebuilt_projection_root: str | None,
+    projection_root: str | None,
+) -> tuple[PublicSchemaRegistryResidual, ...]:
+    """Check one boundary ratification against registry, crosswalk, and rebuild."""
+
+    from lawvm.core.public_schema_ratification import (
+        PUBLIC_SCHEMA_RATIFICATION_DOMAIN,
+        PublicSchemaBoundaryRatification,
+        PublicSchemaMigrationDisposition,
+        PublicSchemaRatificationError,
+        PublicSchemaVersionPolicyKind,
+    )
+
+    if type(ratification) is not PublicSchemaBoundaryRatification:
+        raise PublicSchemaRatificationError(
+            "ratification must be PublicSchemaBoundaryRatification"
+        )
+    if type(registry) is not PublicSchemaRegistry:
+        raise PublicSchemaRatificationError("registry must be PublicSchemaRegistry")
+    if crosswalk is not None and type(crosswalk) is not PublicSchemaConsumerCrosswalk:
+        raise PublicSchemaRatificationError(
+            "crosswalk must be PublicSchemaConsumerCrosswalk"
+        )
+
+    residuals: list[PublicSchemaRegistryResidual] = []
+    if ratification.registry_root != registry.registry_root:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
+                ratification.schema_id,
+                "ratification registry root differs from the supplied registry",
+            )
+        )
+    if descriptor is None:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
+                ratification.schema_id,
+                "ratification names a schema absent from the registry",
+            )
+        )
+        return tuple(residuals)
+
+    if ratification.schema_id != descriptor.schema_id:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
+                ratification.schema_id,
+                "ratification schema_id differs from the registered descriptor",
+            )
+        )
+    if ratification.descriptor_root != descriptor.descriptor_root:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
+                ratification.schema_id,
+                "ratification descriptor root differs from the registered descriptor",
+            )
+        )
+    if ratification.version_policy is PublicSchemaVersionPolicyKind.EXACT:
+        if ratification.version != descriptor.version:
+            residuals.append(
+                PublicSchemaRegistryResidual(
+                    SurfaceResidualCode.SCHEMA_VERSION_POLICY_VIOLATION,
+                    ratification.schema_id,
+                    "exact version policy requires ratification version to match descriptor",
+                )
+            )
+    if tuple(sorted(ratification.consumer_census)) != tuple(sorted(descriptor.consumers)):
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_CONSUMER_CENSUS_MISMATCH,
+                ratification.schema_id,
+                "ratification consumer census differs from the descriptor census",
+            )
+        )
+    if ratification.rebuild != descriptor.rebuild.value:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
+                ratification.schema_id,
+                "ratification rebuild class differs from the registered descriptor",
+            )
+        )
+    if not ratification.owner_id.strip():
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING,
+                ratification.schema_id,
+                "ratification owner_id is empty",
+            )
+        )
+
+    if crosswalk is None:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISSING,
+                ratification.schema_id,
+                "ratified boundary still requires a consumer crosswalk for migration evidence",
+            )
+        )
+    else:
+        if crosswalk.descriptor_schema_id != ratification.schema_id:
+            residuals.append(
+                PublicSchemaRegistryResidual(
+                    SurfaceResidualCode.SCHEMA_MIGRATION_EVIDENCE_MISMATCH,
+                    ratification.schema_id,
+                    "consumer crosswalk schema differs from the ratified boundary",
+                )
+            )
+        if (
+            ratification.migration.crosswalk_rule_id is not None
+            and crosswalk.rule_id != ratification.migration.crosswalk_rule_id
+            and ratification.migration.disposition
+            is PublicSchemaMigrationDisposition.CROSSWALK
+        ):
+            residuals.append(
+                PublicSchemaRegistryResidual(
+                    SurfaceResidualCode.SCHEMA_MIGRATION_EVIDENCE_MISMATCH,
+                    ratification.schema_id,
+                    "consumer crosswalk rule_id differs from ratified migration evidence",
+                )
+            )
+        if crosswalk.consumer_id not in ratification.consumer_census:
+            residuals.append(
+                PublicSchemaRegistryResidual(
+                    SurfaceResidualCode.SCHEMA_CONSUMER_CENSUS_MISMATCH,
+                    ratification.schema_id,
+                    "crosswalk consumer_id is absent from the ratified consumer census",
+                )
+            )
+
+    if rebuilt_projection_root is None or projection_root is None:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_REBUILD_EVIDENCE_MISSING,
+                ratification.schema_id,
+                "ratified boundary requires rebuild proof against the projection root",
+            )
+        )
+    elif rebuilt_projection_root != projection_root:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_REBUILD_ROOT_MISMATCH,
+                ratification.schema_id,
+                "rebuild proof root differs from the projection root",
+            )
+        )
+    elif descriptor.rebuild is PublicSchemaRebuild.EXTERNAL_DEPENDENCY:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_DESCRIPTOR_NOT_REBUILDABLE,
+                ratification.schema_id,
+                "external-dependency rebuild class cannot supply rebuild proof",
+            )
+        )
+
+    recomputed = leaf_hash(PUBLIC_SCHEMA_RATIFICATION_DOMAIN, ratification._body())
+    if recomputed != ratification.ratification_root:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_RATIFICATION_ROOT_MISMATCH,
+                ratification.schema_id,
+                "ratification root does not rederive from its typed body",
+            )
+        )
+
+    ordered = tuple(
+        sorted(
+            {
+                (item.code.value, item.schema_id, item.detail): item
+                for item in residuals
+            }.values(),
+            key=lambda item: (item.code.value, item.schema_id, item.detail),
+        )
+    )
+    return ordered
 
 
 def qualify_public_schema_projection(
@@ -443,15 +735,21 @@ def qualify_public_schema_projection(
     *,
     crosswalk: PublicSchemaConsumerCrosswalk | None = None,
     rebuilt_projection_root: str | None = None,
+    ratification: "PublicSchemaBoundaryRatification | None" = None,
 ) -> PublicSchemaQualificationReport:
-    """Audit one real projection consumer without declaring a schema owner.
+    """Audit one real projection consumer against registry and optional owner.
 
-    The existing registry proves descriptor shape and root binding only.  It
-    does not carry owner-ratified semantics or a versioned consumer crosswalk;
-    those missing links remain explicit blockers.  ``rebuilt_projection_root``
-    is evidence returned by :func:`rebuild_public_claim_projection`, never an
-    authority bit.
+    Without a boundary ratification the report stays
+    ``BLOCKED_OWNER_FRONTIER``.  A complete
+    ``PublicSchemaBoundaryRatification`` for the bound schema can close that
+    frontier for that boundary only; it never grants mutation or replay
+    authority.  ``rebuilt_projection_root`` remains rebuild evidence from
+    :func:`rebuild_public_claim_projection`.
     """
+
+    from lawvm.core.public_schema_ratification import (
+        PublicSchemaBoundaryRatification,
+    )
 
     if type(registry) is not PublicSchemaRegistry:
         raise PublicClaimSurfaceError("schema registry must be exactly PublicSchemaRegistry")
@@ -462,6 +760,10 @@ def qualify_public_schema_projection(
     if crosswalk is not None and type(crosswalk) is not PublicSchemaConsumerCrosswalk:
         raise PublicClaimSurfaceError(
             "schema crosswalk must be exactly PublicSchemaConsumerCrosswalk"
+        )
+    if ratification is not None and type(ratification) is not PublicSchemaBoundaryRatification:
+        raise PublicClaimSurfaceError(
+            "schema ratification must be exactly PublicSchemaBoundaryRatification"
         )
     if rebuilt_projection_root is not None:
         rebuilt_projection_root = _hash(
@@ -603,15 +905,29 @@ def qualify_public_schema_projection(
                 "projection rebuild root differs from the real consumer projection root",
             )
         )
-    # The descriptor type intentionally has no owner/status field yet.  This
-    # is the exact schema-freeze frontier, retained as a typed blocker.
-    residuals.append(
-        PublicSchemaRegistryResidual(
-            SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING,
-            descriptor_schema_id,
-            "descriptor registry has no owner-ratified schema decision; public schema freeze remains blocked",
+
+    ratification_root: str | None = None
+    if ratification is None:
+        residuals.append(
+            PublicSchemaRegistryResidual(
+                SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING,
+                descriptor_schema_id,
+                "descriptor registry has no owner-ratified schema decision; public schema freeze remains blocked",
+            )
         )
-    )
+    else:
+        ratification_root = ratification.ratification_root
+        residuals.extend(
+            check_public_schema_boundary_ratification(
+                ratification,
+                registry,
+                registered_descriptor,
+                crosswalk=crosswalk,
+                rebuilt_projection_root=rebuilt_projection_root,
+                projection_root=projection.projection_root,
+            )
+        )
+
     ordered = tuple(
         sorted(
             {
@@ -621,14 +937,20 @@ def qualify_public_schema_projection(
             key=lambda item: (item.code.value, item.schema_id, item.detail),
         )
     )
+    status = (
+        PublicSchemaQualificationStatus.OWNER_RATIFIED
+        if ratification is not None and not ordered
+        else PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER
+    )
     return PublicSchemaQualificationReport(
-        status=PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER,
+        status=status,
         registry_root=registry.registry_root,
         descriptor_schema_id=descriptor_schema_id,
         projection_root=projection.projection_root,
         rebuilt_projection_root=rebuilt_projection_root,
         crosswalk_root=crosswalk.crosswalk_root if crosswalk is not None else None,
         residuals=ordered,
+        ratification_root=ratification_root if status is PublicSchemaQualificationStatus.OWNER_RATIFIED else None,
     )
 
 
@@ -1914,7 +2236,9 @@ __all__ = [
     "SurfaceResidualCode",
     "bind_public_claim_evaluation",
     "bind_public_schema_context",
+    "build_public_claim_projection_ratification",
     "check_implication_results",
+    "check_public_schema_boundary_ratification",
     "check_public_schema_registry",
     "derive_dependency_observation",
     "project_public_claim",

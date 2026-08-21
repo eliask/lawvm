@@ -301,6 +301,85 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
 
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     FrontierOwnership(
+        module="lawvm.core.public_reliance",
+        classification="test_only_live",
+        owner="core/public-reliance",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending the public reliance certificate until a production "
+            "publication/compile consumer binds mint_public_reliance_certificate "
+            "and the reliance query surfaces."
+        ),
+        banked_artifact="tests/substrate/test_public_reliance.py",
+        parity_or_replacement=(
+            "Public reliance identity binds assumption root, machine expiry "
+            "assessments, policy, external checker identity/result, source "
+            "currentness, and lifecycle head without minting mutation authority."
+        ),
+        deletion_trigger=(
+            "Wire into a maintained reliance publication consumer and shrink this "
+            "frontier row, or delete if a different canonical reliance owner "
+            "replaces it with parity."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.public_reliance.assumption_expiry",
+        classification="test_only_live",
+        owner="core/public-reliance",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop adding expiry predicate kinds until a production consumer "
+            "evaluates AssumptionWorldSnapshot at reliance mint time."
+        ),
+        banked_artifact="tests/substrate/test_public_reliance.py",
+        parity_or_replacement=(
+            "Typed expiry predicates assess AssumptionRegister entries on the "
+            "reliance plane without perturbing semantic object hashes."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when production reliance minting "
+            "consumes these assessments."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.public_reliance.certificate",
+        classification="test_only_live",
+        owner="core/public-reliance",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop minting additional certificate fields until a production "
+            "consumer binds the closed identity tuple."
+        ),
+        banked_artifact="tests/substrate/test_public_reliance.py",
+        parity_or_replacement=(
+            "Reliance certificate carriers keep authorizes_mutation permanently "
+            "false and separate reliance identity from semantic output roots."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when production publication "
+            "consumes PublicRelianceCertificate."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.public_reliance.queries",
+        classification="test_only_live",
+        owner="core/public-reliance",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending reliance lifecycle queries until a production "
+            "consumer owns current/stale/historical/withdrawn projections."
+        ),
+        banked_artifact="tests/substrate/test_public_reliance.py",
+        parity_or_replacement=(
+            "Reliance-certificate lifecycle queries only; not the D3 "
+            "artifact-family lifecycle store."
+        ),
+        deletion_trigger=(
+            "Retire with the package frontier when a production reliance query "
+            "entrypoint consumes PublicRelianceLedger."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.core.legal_state_commit",
         classification="test_only_live",
         owner="core/legal-state-commit",
@@ -568,6 +647,46 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         banked_artifact="tests/test_public_claim_lifecycle.py",
         parity_or_replacement="The lifecycle is an evidence/projection history and cannot mutate legal-state timelines.",
         deletion_trigger="Delete or wire after the canonical claim lifecycle preserves append-only transition parity.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.artifact_lifecycle",
+        classification="test_only_live",
+        owner="complexity-reduction/core-artifact-lifecycle",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop adding shared lifecycle protocol surfaces until family owners and current-head consumers are selected.",
+        banked_artifact="tests/test_artifact_lifecycle.py",
+        parity_or_replacement="Shared append-only event/account protocol only; no universal ArtifactStatus and no replay authority.",
+        deletion_trigger="Delete or wire after reliance-bearing family owners preserve current-head query parity.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.artifact_lifecycle.protocol",
+        classification="test_only_live",
+        owner="complexity-reduction/core-artifact-lifecycle",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop widening protocol event kinds until each family owner binds them without a universal status enum.",
+        banked_artifact="tests/test_artifact_lifecycle.py",
+        parity_or_replacement="Protocol carriers distinguish historical reconstruction from store-backed currentness.",
+        deletion_trigger="Delete or fold into the package root once family owners stabilize.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.artifact_lifecycle.store",
+        classification="test_only_live",
+        owner="complexity-reduction/core-artifact-lifecycle",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop adding store backends until the durable lifecycle publication consumer is selected.",
+        banked_artifact="tests/test_artifact_lifecycle.py",
+        parity_or_replacement="In-memory append-only store owns current-head commitments; replay retains root mismatches.",
+        deletion_trigger="Delete or replace after a durable store preserves account and head parity.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.artifact_lifecycle.stage_artifact",
+        classification="test_only_live",
+        owner="complexity-reduction/core-stage-artifact-lifecycle",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop widening stage-artifact lifecycle transitions until the stage-reuse consumer binds current heads.",
+        banked_artifact="tests/test_artifact_lifecycle.py",
+        parity_or_replacement="Narrow stage-artifact family owner over the shared protocol; never authorizes cache serve or replay.",
+        deletion_trigger="Delete or wire after stage-reuse/admission preserves lifecycle-head parity.",
     ),
     FrontierOwnership(
         module="lawvm.eu.eu_acquire_closure",
@@ -1211,6 +1330,26 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger=(
             "Delete unused contract modules or wire them through a maintained "
             "contract-report consumer after obligation parity is proven."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.public_schema_ratification",
+        classification="test_only_live",
+        owner="public-reliance/schema-boundary-ratification",
+        expires_on=date(2026, 10, 31),
+        stop_condition=(
+            "Stop adding universal schema-owner fields; land only per-boundary "
+            "ratification records with census, version policy, migration "
+            "evidence, and rebuild proof."
+        ),
+        banked_artifact="tests/test_public_schema_ratification.py",
+        parity_or_replacement=(
+            "Shared ratification machinery binds one named boundary owner; it "
+            "does not mint mutation, replay, or universal schema authority."
+        ),
+        deletion_trigger=(
+            "Wire through a maintained production schema-governance consumer "
+            "or delete when a successor owner replaces this seam with parity."
         ),
     ),
 )

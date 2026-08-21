@@ -88,14 +88,21 @@ typed body, and `qualify_public_schema_projection` re-derives the registry
 root from those descriptor bodies before treating the registry as exact
 owner-frontier evidence.  Stale descriptor or registry commitments remain
 typed `SCHEMA_DESCRIPTOR_ROOT_MISMATCH`/
-`SCHEMA_REGISTRY_ROOT_MISMATCH` blockers; the qualification report remains
+`SCHEMA_REGISTRY_ROOT_MISMATCH` blockers.  Without a
+`PublicSchemaBoundaryRatification`, the qualification report remains
 `BLOCKED_OWNER_FRONTIER` with `schema_freeze=False`,
-`authorizes_mutation=False`, and `replay_authorized=False`.  The production
-tamper witness is
-`tests/test_public_claim_integration.py::test_schema_audit_rederives_descriptor_and_registry_roots`.
-This is a bounded schema-evidence conservation/rederivation repair only; it
-does not ratify a public schema, alter claim/result identity, or cross into
-replay/authority semantics.
+`authorizes_mutation=False`, and `replay_authorized=False`.  When a named
+boundary ratification supplies owner, exact version policy, consumer census,
+migration evidence, and rebuild proof that check closed against the
+registry/crosswalk/rebuild roots, the report may become `OWNER_RATIFIED`
+for that boundary only (`schema_freeze=True` locally; still no mutation or
+replay authority).  The production witnesses are
+`tests/test_public_claim_integration.py` (frontier retention) and
+`tests/test_public_schema_ratification.py` (landed projection owner +
+census/version/rebuild falsifiers).
+This is a bounded schema-governance repair; it does not invent a universal
+schema owner, alter claim/result identity, or cross into replay/authority
+semantics.
 
 **Atomic-result and CNF/dossier integrity guards (2026-08-11):** The public
 evaluator waist now re-validates the exact typed body and re-derives each

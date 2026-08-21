@@ -48,7 +48,7 @@ from lawvm.core.observation_registry import finding_codes_by_role
 from lawvm.core.effect_intent import (
     Commencement, Expiry, Suspension, Applicability, Revival,
 )
-from lawvm.core.compile_facade import CompileFacade
+from lawvm.core.compile_facade import CompileDossier, CompilerService
 from lawvm.core.compile_result import (
     CanonicalBundle,
 )
@@ -146,7 +146,7 @@ def _build_verify_facade(
     replay_mode: Literal["official_consolidation", "legal_pit"],
     structural_ops: list,
     phase_results: list,
-) -> CompileFacade:
+) -> CompileDossier:
     """Build a bundle-aware facade for verifier replay output.
 
     The verifier already has both the structural replay ops and the phase-level
@@ -170,7 +170,7 @@ def _build_verify_facade(
         for phase_result in phase_results
         for event in phase_result.migration_events
     )
-    return CompileFacade(
+    return CompileDossier(
         bundle=CanonicalBundle(
             structural_ops=tuple(structural_ops),
             temporal_events=temporal_events,
@@ -440,9 +440,9 @@ def _verify_full(sid: str, mode: Literal["official_consolidation", "legal_pit"] 
             structural_ops=lo_ops_out,
             phase_results=phase_results,
         )
-        compiled_timelines = facade.compile_timelines_ex(base_ir)
+        compiled_timelines = CompilerService(dossier=facade).compile_timelines_ex(base_ir)
         pit_date = "9999-12-31"  # TODO: differentiate by mode when needed
-        materialized = facade.materialize_pit_ex(base_ir, pit_date)
+        materialized = CompilerService(dossier=facade).materialize_pit_ex(base_ir, pit_date)
         pit = materialized.statute
         if compiled_timelines.issues:
             for issue in compiled_timelines.issues:
@@ -488,7 +488,7 @@ def verify_observations(
 
     Emits an INFO summary line with totals.
 
-    If show_facade is True, builds a CompileFacade from the accumulated PhaseResults
+    If show_facade is True, builds a CompileDossier from the accumulated PhaseResults
     and prints a summary (observations, temporal_events, quirks, source_completeness).
     """
     cs = get_corpus()
@@ -582,11 +582,11 @@ def _print_facade_from_phase_results(
     sid: str,
     replay_mode: Literal["official_consolidation", "legal_pit"],
 ) -> None:
-    """Merge a list of PhaseResults and print a CompileFacade summary.
+    """Merge a list of PhaseResults and print a CompileDossier summary.
 
     Called from verify_observations when --facade is active.
     """
-    from lawvm.core.compile_facade import CompileFacade
+    from lawvm.core.compile_facade import CompileDossier
     from lawvm.core.phase_result import PhaseResult
 
     if not phase_results:
@@ -598,14 +598,14 @@ def _print_facade_from_phase_results(
             PhaseResult[CanonicalBundle | None],
             PhaseResult(output=CanonicalBundle()),
         )
-        facade = CompileFacade.from_phase_result(empty_pr, replay_mode=replay_mode)
+        facade = CompileDossier.from_phase_result(empty_pr, replay_mode=replay_mode)
     else:
         # Merge all phase results: accumulate findings plus transitional parse
         # rails / executable temporal events.
         merged = phase_results[0]
         for pr in phase_results[1:]:
             merged = merged.merge(pr)
-        facade = CompileFacade.from_phase_result(merged, replay_mode=replay_mode)
+        facade = CompileDossier.from_phase_result(merged, replay_mode=replay_mode)
 
     pass_label = "YES" if not facade.has_blocking else "NO"
     quirks = tuple(quirks_used_from_findings(facade.finding_ledger))
@@ -619,7 +619,7 @@ def _print_facade_from_phase_results(
     source_completeness_issues = len(source_completeness)
     print()
     print(
-        f"CompileFacade ({sid}) : strict={pass_label}"
+        f"CompileDossier ({sid}) : strict={pass_label}"
         f"  findings={findings}"
         f"  temporal_events={temporal_events}"
         f"  quirks_used={quirks_used}"

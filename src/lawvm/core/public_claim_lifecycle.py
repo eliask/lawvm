@@ -6,11 +6,13 @@ those evaluations.  A lifecycle event can withdraw, taint, restore, or
 supersede a result; it never changes the evaluator verdict and it never
 creates a replay capability.
 
-The module is intentionally a small, in-memory algebra.  It has no store,
-loader, persistence format, or replay integration.  The event tuple is the
-source of truth and :func:`project_lifecycle` is a pure query over that tuple.
-Malformed transitions and broken references are retained as typed residuals
-instead of being collapsed into a generic ``valid``/``invalid`` top line.
+Family-local status projection remains here.  The shared append-only
+event/account protocol and store-backed current-head owner live in
+``lawvm.core.artifact_lifecycle``.  :func:`project_lifecycle` is a
+**historical** reconstruction over a supplied event tuple — it must not be
+read as authoritative currentness.  Current queries require a store-issued
+:class:`~lawvm.core.artifact_lifecycle.CurrentHeadCommitment` via
+:func:`query_public_claim_current`.
 """
 
 from collections.abc import Iterable, Sequence
@@ -18,6 +20,20 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Final, TypeAlias
 
+from lawvm.core.artifact_lifecycle import (
+    ArtifactFamilyId,
+    ArtifactLifecycleAccount,
+    ArtifactLifecycleError,
+    ArtifactLifecycleEventRecord,
+    ArtifactLifecycleQuery,
+    ArtifactLifecycleStore,
+    CurrentHeadCommitment,
+    LifecycleActorBinding,
+    LifecycleEventKind,
+    LifecycleTimeBinding,
+    LifecycleViewKind,
+    query_artifact_lifecycle,
+)
 from lawvm.core.public_claim_evaluation import (
     PublicClaimEvaluation,
     PublicClaimLifecycleStatus,
@@ -26,6 +42,7 @@ from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, set_root
 
 __all__ = [
+    "PUBLIC_CLAIM_LIFECYCLE_FAMILY",
     "ClaimLifecycleLedger",
     "ClaimLifecycleProjection",
     "ClaimLifecycleStatus",
@@ -50,13 +67,21 @@ __all__ = [
     "make_lifecycle_event",
     "project_lifecycle",
     "project_public_claim_lifecycle",
+    "public_claim_account_id",
+    "public_claim_event_kind",
+    "publish_public_claim_events",
     "query_current_status",
     "query_lifecycle_status",
+    "query_public_claim_current",
     "query_public_claim_status",
     "rebuild_lifecycle_ledger",
     "register_lifecycle_event",
     "validate_lifecycle",
 ]
+
+PUBLIC_CLAIM_LIFECYCLE_FAMILY: Final[ArtifactFamilyId] = (
+    ArtifactFamilyId.PUBLIC_CLAIM_EVALUATION
+)
 
 _EVENT_DOMAIN: Final[str] = "public_claim_lifecycle_event"
 _STATUS_DOMAIN: Final[str] = "public_claim_lifecycle_status"
@@ -1013,7 +1038,11 @@ def project_lifecycle(
     expected_head_root: str | None = None,
     at_sequence: int | None = None,
 ) -> PublicClaimLifecycleProjection:
-    """Purely derive current lifecycle status from immutable tuples."""
+    """Historically reconstruct lifecycle status from immutable tuples.
+
+    This projection is never an authoritative current-head claim.  For
+    store-backed currentness use :func:`query_public_claim_current`.
+    """
 
     if isinstance(evaluations, PublicClaimLifecycleLedger):
         if events:
@@ -1067,7 +1096,12 @@ def query_current_status(
     expected_head_root: str | None = None,
     at_sequence: int | None = None,
 ) -> LifecycleStatusEntry | None:
-    """Query one exact result's current status, preserving ledger validation."""
+    """Historical status lookup for one evaluation id over a supplied tuple.
+
+    Despite the legacy name, this does **not** establish store-backed
+    currentness.  Prefer :func:`query_public_claim_current` when the caller
+    needs an authoritative current-head answer.
+    """
 
     projection = project_lifecycle(
         evaluations,
@@ -1089,7 +1123,11 @@ def query_lifecycle_status(
     expected_head_root: str | None = None,
     at_sequence: int | None = None,
 ) -> PublicClaimLifecycleQuery:
-    """Return one status together with all query-time validation evidence."""
+    """Return one historical status together with query-time validation evidence.
+
+    This query reconstructs over the supplied tuple.  It does not claim
+    store-backed currentness; see :func:`query_public_claim_current`.
+    """
 
     projection = project_lifecycle(
         evaluations,
@@ -1253,3 +1291,250 @@ def register_lifecycle_event(
 # second semantic carrier.
 TypeLifecycleEvent: TypeAlias = PublicClaimLifecycleEvent
 TypeLifecycleResidual: TypeAlias = LifecycleResidual
+
+
+def public_claim_event_kind(
+    lifecycle_status: PublicClaimLifecycleStatus,
+) -> LifecycleEventKind:
+    """Map family-local status onto the shared lifecycle event vocabulary."""
+
+    mapping = {
+        PublicClaimLifecycleStatus.ACTIVE: LifecycleEventKind.PUBLICATION,
+        PublicClaimLifecycleStatus.WITHDRAWN: LifecycleEventKind.WITHDRAWAL,
+        PublicClaimLifecycleStatus.TAINTED: LifecycleEventKind.TAINT,
+        PublicClaimLifecycleStatus.SUPERSEDED: LifecycleEventKind.SUPERSESSION,
+    }
+    try:
+        return mapping[lifecycle_status]
+    except KeyError as exc:
+        raise PublicClaimLifecycleError(
+            f"unsupported public-claim lifecycle status: {lifecycle_status!r}"
+        ) from exc
+
+
+def public_claim_account_id(evaluations: Sequence[PublicClaimEvaluation]) -> str:
+    """Derive the shared-protocol account id for one evaluation ledger."""
+
+    if type(evaluations) is not tuple:
+        evaluations = tuple(evaluations)
+    if not evaluations:
+        raise PublicClaimLifecycleError("public_claim_account_id requires evaluations")
+    if not all(isinstance(item, PublicClaimEvaluation) for item in evaluations):
+        raise PublicClaimLifecycleError("evaluations must be PublicClaimEvaluation tuple")
+    evaluation_root = _permutation_root(
+        "public_claim_evaluation",
+        (item.evaluation_id for item in evaluations),
+    )
+    return leaf_hash(
+        "public_claim_lifecycle_account",
+        {
+            "schema": "lawvm.public_claim_lifecycle.account.internal.v0",
+            "family_id": PUBLIC_CLAIM_LIFECYCLE_FAMILY.value,
+            "evaluation_root": evaluation_root,
+        },
+    )
+
+
+def _family_payload_root(
+    evaluation_id: str,
+    lifecycle_status: PublicClaimLifecycleStatus,
+    replacement_evaluation_id: str,
+) -> str:
+    return leaf_hash(
+        "public_claim_lifecycle_payload",
+        {
+            "schema": "lawvm.public_claim_lifecycle.payload.internal.v0",
+            "evaluation_id": evaluation_id,
+            "lifecycle_status": lifecycle_status.value,
+            "replacement_evaluation_id": replacement_evaluation_id,
+        },
+    )
+
+
+def _translate_public_claim_events(
+    evaluations: Sequence[PublicClaimEvaluation],
+    events: Sequence[PublicClaimLifecycleEvent],
+) -> tuple[str, tuple[ArtifactLifecycleEventRecord, ...]]:
+    """Translate family-local events into shared-protocol records with protocol roots."""
+
+    from lawvm.core.artifact_lifecycle.protocol import (
+        EMPTY_ACCOUNT_HEAD_ROOT,
+        derive_account_head_root,
+    )
+
+    account_id = public_claim_account_id(evaluations)
+    event_tuple = tuple(events)
+    ordered_list = list(event_tuple)
+    ordered_list.sort(key=lambda item: (item.sequence, item.event_id))
+    ordered: tuple[PublicClaimLifecycleEvent, ...] = tuple(ordered_list)
+    translated: list[ArtifactLifecycleEventRecord] = []
+    states: dict[str, tuple[LifecycleEventKind, str]] = {}
+    predecessor = EMPTY_ACCOUNT_HEAD_ROOT
+    for index, event in enumerate(ordered):
+        kind = public_claim_event_kind(event.status)
+        if (
+            kind is LifecycleEventKind.PUBLICATION
+            and any(
+                prior.evaluation_id == event.evaluation_id and prior.sequence < event.sequence
+                for prior in ordered
+            )
+        ):
+            kind = LifecycleEventKind.RESTORATION
+        candidate = dict(states)
+        candidate[event.evaluation_id] = (kind, event.replacement_evaluation_id)
+        account_head = derive_account_head_root(
+            {
+                subject_id: (event_kind, replacement)
+                for subject_id, (event_kind, replacement) in candidate.items()
+            }
+        )
+        translated.append(
+            ArtifactLifecycleEventRecord(
+                family_id=PUBLIC_CLAIM_LIFECYCLE_FAMILY,
+                account_id=account_id,
+                subject_id=event.evaluation_id,
+                sequence=index,
+                event_kind=kind,
+                reason_code=event.reason_code,
+                witness_root=event.witness_root,
+                predecessor_event_root=predecessor,
+                account_head_root=account_head,
+                replacement_subject_id=event.replacement_evaluation_id,
+                family_payload_root=_family_payload_root(
+                    event.evaluation_id,
+                    event.status,
+                    event.replacement_evaluation_id,
+                ),
+            )
+        )
+        states = candidate
+        predecessor = account_head
+    return account_id, tuple(translated)
+
+
+def publish_public_claim_events(
+    store: ArtifactLifecycleStore,
+    evaluations: Sequence[PublicClaimEvaluation],
+    events: Sequence[PublicClaimLifecycleEvent],
+    *,
+    actor: LifecycleActorBinding | None = None,
+    times: LifecycleTimeBinding | None = None,
+) -> CurrentHeadCommitment:
+    """Publish family events into the shared store as the current head.
+
+    Existing family-local events are translated into shared protocol records
+    and written as the account's durable current head.
+    """
+
+    if type(store) is not ArtifactLifecycleStore:
+        raise PublicClaimLifecycleError("store must ArtifactLifecycleStore")
+    if type(evaluations) is not tuple:
+        evaluations = tuple(evaluations)
+    account_id, translated = _translate_public_claim_events(evaluations, events)
+    existing = store.get(PUBLIC_CLAIM_LIFECYCLE_FAMILY, account_id)
+    if existing is not None and existing.events:
+        raise PublicClaimLifecycleError(
+            "public-claim lifecycle account already has store-backed events"
+        )
+    if actor is not None or times is not None:
+        rebound: list[ArtifactLifecycleEventRecord] = []
+        for item in translated:
+            rebound.append(
+                ArtifactLifecycleEventRecord(
+                    family_id=item.family_id,
+                    account_id=item.account_id,
+                    subject_id=item.subject_id,
+                    sequence=item.sequence,
+                    event_kind=item.event_kind,
+                    reason_code=item.reason_code,
+                    witness_root=item.witness_root,
+                    predecessor_event_root=item.predecessor_event_root,
+                    account_head_root=item.account_head_root,
+                    actor=LifecycleActorBinding() if actor is None else actor,
+                    times=LifecycleTimeBinding() if times is None else times,
+                    replacement_subject_id=item.replacement_subject_id,
+                    dependency_heads=item.dependency_heads,
+                    family_payload_root=item.family_payload_root,
+                )
+            )
+        translated = tuple(rebound)
+    rebuilt = ArtifactLifecycleAccount(
+        family_id=PUBLIC_CLAIM_LIFECYCLE_FAMILY,
+        account_id=account_id,
+        events=translated,
+    )
+    try:
+        return store.install_account(rebuilt)
+    except ArtifactLifecycleError as exc:
+        raise PublicClaimLifecycleError(str(exc)) from exc
+
+
+def query_public_claim_current(
+    store: ArtifactLifecycleStore,
+    evaluations: Sequence[PublicClaimEvaluation],
+    events: Sequence[PublicClaimLifecycleEvent] | Sequence[ArtifactLifecycleEventRecord] | None = None,
+) -> ArtifactLifecycleQuery:
+    """Exact current-head query for the public-claim evaluation family.
+
+    Supplying a historical family-local event prefix that omits a later
+    store-backed withdrawal cannot claim currentness: the store head is
+    mandatory and must match the supplied tuple.
+    """
+
+    if type(store) is not ArtifactLifecycleStore:
+        raise PublicClaimLifecycleError("store must ArtifactLifecycleStore")
+    evaluation_tuple = tuple(evaluations)
+    account_id = public_claim_account_id(evaluation_tuple)
+    if events is None:
+        return store.query_current(
+            family_id=PUBLIC_CLAIM_LIFECYCLE_FAMILY,
+            account_id=account_id,
+        )
+    event_list = list(events)
+    if event_list and isinstance(event_list[0], PublicClaimLifecycleEvent):
+        family_events = tuple(
+            item for item in event_list if isinstance(item, PublicClaimLifecycleEvent)
+        )
+        if len(family_events) != len(event_list):
+            raise PublicClaimLifecycleError(
+                "mixed public-claim and protocol event tuples are not supported"
+            )
+        _account_id, translated = _translate_public_claim_events(
+            evaluation_tuple,
+            family_events,
+        )
+        return store.query_current(
+            family_id=PUBLIC_CLAIM_LIFECYCLE_FAMILY,
+            account_id=account_id,
+            events=translated,
+        )
+    protocol_events = tuple(
+        item for item in event_list if isinstance(item, ArtifactLifecycleEventRecord)
+    )
+    if len(protocol_events) != len(event_list):
+        raise PublicClaimLifecycleError(
+            "events must be PublicClaimLifecycleEvent or ArtifactLifecycleEventRecord rows"
+        )
+    return store.query_current(
+        family_id=PUBLIC_CLAIM_LIFECYCLE_FAMILY,
+        account_id=account_id,
+        events=protocol_events,
+    )
+
+
+def project_public_claim_historical_account(
+    evaluations: Sequence[PublicClaimEvaluation],
+    events: Sequence[PublicClaimLifecycleEvent],
+    *,
+    at_sequence: int | None = None,
+) -> ArtifactLifecycleQuery:
+    """Historical shared-protocol projection (never claims currentness)."""
+
+    account_id, translated = _translate_public_claim_events(evaluations, events)
+    return query_artifact_lifecycle(
+        translated,
+        family_id=PUBLIC_CLAIM_LIFECYCLE_FAMILY,
+        account_id=account_id,
+        view_kind=LifecycleViewKind.HISTORICAL,
+        at_sequence=at_sequence,
+    )

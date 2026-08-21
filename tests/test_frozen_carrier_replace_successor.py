@@ -275,7 +275,7 @@ from lawvm.substrate.verification_identity import (
 )
 from lawvm.substrate.roots import leaf_hash
 from lawvm.core.compile_facade import (
-    CompileFacade,
+    CompileDossier,
 )
 from lawvm.core.source_instruction_scope import (
     ScopeUniverse,
@@ -2908,7 +2908,7 @@ def test_factory_batch4_replace_safe_pays() -> None:
     selection = VersionSelectionResult(selection_status="absent")
     assert replace(selection, selection_status="absent").selection_status == "absent"
 
-    facade = CompileFacade(
+    facade = CompileDossier(
         bundle=CanonicalBundle(),
         finding_ledger=(),
         replay_mode="official_consolidation",

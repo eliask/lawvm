@@ -48,7 +48,7 @@ from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 if TYPE_CHECKING:
     from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.cnf_replay_dossier import CNFReplayDossier
-    from lawvm.core.compile_facade import CompileFacade
+    from lawvm.core.compile_facade import CompileDossier
     from lawvm.core.semantic_types import SourceNormalizationFact
     from lawvm.core.timeline import Timelines
     from lawvm.finland.source_history_qualification import (
@@ -1590,7 +1590,7 @@ class ReplayResult:
         replay returns the typed account.
     findings : tuple[Finding, ...]
         Replay-owned finding ledger for replay/process/materialization evidence.
-    compile_facade : Optional[CompileFacade]
+    compile_dossier : Optional[CompileDossier]
         Attached by ``compile_fi_facade`` after replay; None when callers use
         ``replay_xml`` directly.
     oracle_selector_info : Optional[OracleSelectorInfo]
@@ -1628,7 +1628,7 @@ class ReplayResult:
         default=None, repr=False, compare=False
     )
     findings: tuple["Finding", ...] = field(default_factory=tuple, repr=False)
-    compile_facade: "CompileFacade | None" = field(default=None, repr=False)
+    compile_dossier: "CompileDossier | None" = field(default=None, repr=False)
     oracle_selector_info: OracleSelectorInfo | None = field(default=None, repr=False)
     write_receipts: tuple[WriteReceipt, ...] = field(default_factory=tuple, repr=False)
 

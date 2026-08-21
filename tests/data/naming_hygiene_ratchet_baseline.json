@@ -262,7 +262,7 @@
     "sparse_slot_candidate_certificates",
     "sv_expression_certificate"
   ],
-  "public_schema_count": 288,
+  "public_schema_count": 291,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -436,7 +436,10 @@
     "lawvm.public_claim_projection_batch.v1",
     "lawvm.public_claim_surface.v1",
     "lawvm.public_claim_surface_residual.v1",
+    "lawvm.public_schema_boundary_ratification.v1",
     "lawvm.public_schema_descriptor.v1",
+    "lawvm.public_schema_migration_evidence.v1",
+    "lawvm.public_schema_ratification.v1",
     "lawvm.public_schema_registry.v1",
     "lawvm.regex_recognition_coverage.v1",
     "lawvm.regime.v1",
@@ -495,6 +498,7 @@
     "lawvm.stage_accounts.v0",
     "lawvm.stage_artifact.v1",
     "lawvm.stage_artifact_identity.v1",
+    "lawvm.stage_artifact_lifecycle.v1",
     "lawvm.stage_artifact_runtime.v1",
     "lawvm.stage_artifact_store.v1",
     "lawvm.stage_coverage.v0",

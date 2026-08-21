@@ -27,7 +27,7 @@ from lxml import etree
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.compile_facade import (
-    CompileFacade,
+    CompileDossier,
 )
 from lawvm.core.compile_result import (
     StrictProfile,
@@ -574,11 +574,11 @@ def _diagnose(
 # ---------------------------------------------------------------------------
 
 def _print_facade_summary(
-    facade: CompileFacade,
+    facade: CompileDossier,
     *,
     html_noncommensurable_reason: str = "",
 ) -> None:
-    """Print a short CompileFacade summary block to stdout."""
+    """Print a short CompileDossier summary block to stdout."""
     quirks = tuple(quirks_used_from_findings(facade.finding_ledger))
     source_completeness = tuple(source_completeness_issues_from_findings(facade.finding_ledger))
     fail_reasons = tuple(
@@ -610,7 +610,7 @@ def _print_facade_summary(
     quirks_used = len(quirks)
     source_completeness_issues = len(source_completeness)
     print(
-        f"CompileFacade : strict={pass_label}"
+        f"CompileDossier : strict={pass_label}"
         f"  findings={findings}"
         f"  temporal_events={temporal_events}"
         f"  quirks_used={quirks_used}"
