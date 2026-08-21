@@ -9,6 +9,7 @@ import ast
 import copy
 import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -211,6 +212,129 @@ def _assert_firewall(module_path: Path) -> None:
 def test_e2_projector_and_checker_firewall_imports() -> None:
     _assert_firewall(_PROJECTOR_PATH)
     _assert_firewall(_CHECKER_PATH)
+
+
+class _E2ForbiddenOwnerInvoked(AssertionError):
+    """Raised when a packet §5.2 forbidden owner is consulted on project/check."""
+
+
+_FORBIDDEN_OWNER_PATCHES: tuple[tuple[str, str], ...] = (
+    ("lawvm.core.timeline", "compile_timelines"),
+    ("lawvm.core.timeline", "compile_timelines_ex"),
+    ("lawvm.core.timeline", "materialize_pit"),
+    ("lawvm.core.timeline", "materialize_pit_ex"),
+    ("lawvm.core.tree_ops", "replace_at"),
+    ("lawvm.core.tree_ops", "replace_at_witnessed"),
+    ("lawvm.core.tree_ops", "replace_at_required"),
+    ("lawvm.core.tree_ops", "replace_at_address_required"),
+    ("lawvm.core.tree_ops", "replace_at_staged"),
+    ("lawvm.finland.process_pipeline", "process_muutoslaki"),
+    ("lawvm.finland.process_pipeline", "process_muutoslaki_resolved"),
+    ("lawvm.finland.frontend_compile", "normalize_and_compile_ops"),
+    ("lawvm.finland.corpus", "get_corpus"),
+)
+
+
+def _raising_sentinel(owner: str) -> Callable[..., None]:
+    def _sentinel(*_args: object, **_kwargs: object) -> None:
+        raise _E2ForbiddenOwnerInvoked(
+            f"e2_forbidden_owner_invoked:{owner}"
+        )
+
+    return _sentinel
+
+
+def _install_e2_forbidden_owner_sentinels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[Callable[..., None]]:
+    """Replace packet-named forbidden owners with raising sentinels.
+
+    Returns the live sentinel callables so liveness can be asserted.
+    """
+
+    import importlib
+
+    sentinels: list[Callable[..., None]] = []
+    for module_name, attr in _FORBIDDEN_OWNER_PATCHES:
+        module = importlib.import_module(module_name)
+        assert hasattr(module, attr), (module_name, attr)
+        sentinel = _raising_sentinel(f"{module_name}.{attr}")
+        monkeypatch.setattr(module, attr, sentinel)
+        sentinels.append(sentinel)
+    return sentinels
+
+
+def test_e2_forbidden_owner_sentinels_raise_when_invoked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Packet §5.2 liveness: installed sentinels fail closed if consulted."""
+
+    sentinels = _install_e2_forbidden_owner_sentinels(monkeypatch)
+    assert len(sentinels) == len(_FORBIDDEN_OWNER_PATCHES)
+    for sentinel in sentinels:
+        with pytest.raises(_E2ForbiddenOwnerInvoked, match="e2_forbidden_owner_invoked:"):
+            sentinel()
+
+
+def _project_check_and_pit_under_sentinels(
+    *,
+    bundle: dict,
+    affecting: str,
+) -> None:
+    temporal = _temporal_from_findings(bundle["findings"], affecting)
+    enriched = enrich_finland_e2_shadow_temporal(bundle["shadow"], temporal)
+    projection = project_e2_index(enriched, content_resolver_from_shadow(enriched))
+    assert diagnose_e2_projection_gaps(enriched, projection) is None
+    check = check_finland_e2_index_projection(
+        shadow_history=enriched,
+        projection=projection,
+    )
+    assert check.accepted is True
+    first_delta = next(
+        delta
+        for delta in enriched.waves[0].index_deltas
+        if delta.index_disposition.value == "emit_version"
+    )
+    pit = project_e2_pit_selection(
+        projection,
+        address_path=first_delta.address_path,
+        as_of=temporal.effective,
+    )
+    assert pit.selection_status == "selected"
+    assert pit.selected_content_ref is not None
+
+
+def test_e2_project_check_path_survives_raising_forbidden_owner_sentinels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Full project/check/PIT path with §5.2 raising sentinels live.
+
+    Capture may still use the real pipeline; once the sealed shadow exists,
+    projection + independent check + PIT selection must succeed without
+    consulting timeline compilers, PIT materializers, tree mutation, frontend
+    apply/compile, or corpus loaders.
+    """
+
+    primary = _run_slice(
+        affecting=_PRIMARY_AFFECTING,
+        affected=_PRIMARY_AFFECTED,
+        labels=_PRIMARY_LABELS,
+    )
+    second = _run_slice(
+        affecting=_SECOND_AFFECTING,
+        affected=_SECOND_AFFECTED,
+        labels=_SECOND_LABELS,
+    )
+
+    _install_e2_forbidden_owner_sentinels(monkeypatch)
+    _project_check_and_pit_under_sentinels(
+        bundle=primary,
+        affecting=_PRIMARY_AFFECTING,
+    )
+    _project_check_and_pit_under_sentinels(
+        bundle=second,
+        affecting=_SECOND_AFFECTING,
+    )
 
 
 def test_e2_primary_capture_projects_and_disposes_incumbent_loss() -> None:
