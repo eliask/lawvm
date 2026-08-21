@@ -317,6 +317,12 @@ Gate retained/hash-bearing/public boundaries for:
 
 - `asdict`, `astuple`, reflection, `default=str`, `repr` fallback;
 - pickle-family formats;
+- carrier ``__copy__`` / ``__deepcopy__`` / ``__getstate__`` / ``__setstate__`` /
+  ``__reduce__`` / ``__reduce_ex__`` / ``__getnewargs__*`` / ``copyreg`` hooks
+  outside the FrozenDict/FrozenList shrink-only allowlist (atlas C-10 /
+  TASK-321; ``tests/data/carrier_lifecycle_hooks_baseline.json`` via
+  ``scripts/inventory_carrier_lifecycle_hooks.py``) — does not authorize pickle
+  as a retained codec;
 - JSON decode without duplicate-key/nonfinite rejection;
 - unknown-field acceptance on retained/public/hash-bearing decode (PY-504
   lifecycle defaults; ephemeral tooling only when bytes cannot become

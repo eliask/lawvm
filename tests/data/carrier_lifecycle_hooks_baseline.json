@@ -1,0 +1,26 @@
+{
+  "_doc": "Shrink-only allowlist for carrier pickle/copy lifecycle hooks (atlas C-10 / TASK-321). Unauthorized hooks in core+substrate are hard-zero. Tip allowlist is FrozenDict/FrozenList hooks only. Does not authorize pickle as a LawVM codec (PY-002). Regenerate: uv run python scripts/inventory_carrier_lifecycle_hooks.py --update-baseline",
+  "schema_id": "lawvm.carrier_lifecycle_hooks_baseline",
+  "schema_version": 1,
+  "scan_roots": [
+    "src/lawvm/core",
+    "src/lawvm/substrate"
+  ],
+  "allowlisted_sites": [
+    "src/lawvm/core/frozen_values.py:56:__copy__:FrozenDict",
+    "src/lawvm/core/frozen_values.py:59:__deepcopy__:FrozenDict",
+    "src/lawvm/core/frozen_values.py:67:__reduce_ex__:FrozenDict",
+    "src/lawvm/core/provenance_graph.py:78:__deepcopy__:FrozenList"
+  ],
+  "site_notes": {
+    "src/lawvm/core/frozen_values.py:56:__copy__:FrozenDict": "Immutable dict subclass; shallow copy returns FrozenDict(self).",
+    "src/lawvm/core/frozen_values.py:59:__deepcopy__:FrozenDict": "Immutable dict subclass; deep-copies nested payloads.",
+    "src/lawvm/core/frozen_values.py:67:__reduce_ex__:FrozenDict": "Reconstruction via (FrozenDict, (dict(self),)); does NOT admit pickle as a LawVM integrity/codec path (PY-002).",
+    "src/lawvm/core/provenance_graph.py:78:__deepcopy__:FrozenList": "Immutable list subclass; deep-copies elements."
+  },
+  "kind_counts": {
+    "__copy__": 1,
+    "__deepcopy__": 2,
+    "__reduce_ex__": 1
+  }
+}
