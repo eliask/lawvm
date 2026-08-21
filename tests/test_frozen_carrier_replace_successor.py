@@ -27,8 +27,10 @@ from lawvm.core.operation_group import (
     OperationGroupIssueCode,
 )
 from lawvm.core.payload_elaboration import SlotBinding
+from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceRunMode
 from lawvm.core.provenance import ExpiryOverride
-from lawvm.core.resolver_binding import ResolverCandidateSet
+from lawvm.core.provision_identity import IdentityCrosswalkRow, IdentityEquivalenceStatus
+from lawvm.core.resolver_binding import ResolverBinding, ResolverCandidateSet
 from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, PartitionResult, Residual
 from lawvm.core.temporal import TemporalScope
 from lawvm.core.timeline_selection import VersionSelectionCoverage
@@ -466,7 +468,74 @@ def test_promoted_evidence_bundle_replace_patches_and_rejects_invalid() -> None:
         replace(base, witnesses=("bad",))  # type: ignore[arg-type]
 
 
+def test_second_pass_resolver_binding_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass ResolverBinding: replace re-runs status/path coupling."""
+    base = ResolverBinding(
+        binding_id="b1",
+        op_label="op",
+        target_text="t",
+        target_path=None,
+        binding_status="unresolved",
+        policy_id="p",
+        rung_id=None,
+    )
+    patched = replace(base, binding_status="missing")
+    assert patched.binding_status == "missing"
+    with pytest.raises(ValueError, match="resolved binding requires a target_path"):
+        replace(base, binding_status="resolved")
 
+
+def test_second_pass_coverage_certificate_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass CoverageCertificate: replace re-runs non-negative count checks."""
+    base = CoverageCertificate(
+        unit="u", total=3, owned=1, benign=1, residual=1, violation=0
+    )
+    patched = replace(base, owned=2)
+    assert patched.owned == 2
+    with pytest.raises(ValueError, match="non-negative"):
+        replace(base, total=-1)
+
+
+def test_second_pass_identity_crosswalk_row_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass IdentityCrosswalkRow: replace re-runs equivalence cardinality."""
+    old_id = "sha256:" + ("a" * 64)
+    new_id = "sha256:" + ("b" * 64)
+    other_id = "sha256:" + ("c" * 64)
+    base = IdentityCrosswalkRow(
+        old_id=old_id,
+        new_ids=(new_id,),
+        equivalence_status=IdentityEquivalenceStatus.EQUIVALENT,
+    )
+    patched = replace(base, proof_ids=("proof-1",))
+    assert patched.proof_ids == ("proof-1",)
+    with pytest.raises(ValueError, match="exactly one new identity"):
+        replace(base, new_ids=(new_id, other_id))
+
+
+def test_second_pass_performance_run_manifest_replace_patches_and_rejects_invalid() -> None:
+    """Second-pass PerformanceRunManifest: replace re-runs worker_count bounds."""
+    base = PerformanceRunManifest(
+        workload_id="w",
+        repository_tree_root="r",
+        git_commit="c",
+        dirty_diff_root="d",
+        dependency_lock_root="l",
+        python_abi="3.14",
+        source_bundle_root="sb",
+        stage_profile_roots=(),
+        policy_roots=(),
+        registry_roots=(),
+        command=("lawvm",),
+        worker_count=1,
+        memory_limit_bytes=0,
+        swap_limit_bytes=0,
+        cold_or_warm=PerformanceRunMode.COLD,
+        filesystem_cache_state="cold",
+    )
+    patched = replace(base, worker_count=2)
+    assert patched.worker_count == 2
+    with pytest.raises(ValueError, match="out of range"):
+        replace(base, worker_count=0)
 
 
 def test_promoted_corpus_source_entry_replace_patches_and_rejects_path_escape() -> None:
