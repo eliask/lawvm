@@ -13,10 +13,19 @@ from pathlib import Path
 import pytest
 
 from lawvm.core.actor_mention import AmbiguousActorMention
+from lawvm.core.cnf_foundation import CNFError, CNFResidual
 from lawvm.core.coverage import CoverageClaim, CoverageUnit
 from lawvm.core.filter_result import FilterResult
+from lawvm.core.frontend_phase_surface import FrontendPhaseRow
 from lawvm.core.indexed_tree_snapshot import SiblingFacts
 from lawvm.core.ir import LegalAddress, ScopePredicate
+from lawvm.core.operation_account import ObservedFootprint
+from lawvm.core.operation_calculus import OccurrenceIdentityBody
+from lawvm.core.operation_group import (
+    OperationGroupAdmission,
+    OperationGroupIssue,
+    OperationGroupIssueCode,
+)
 from lawvm.core.text_instruction_scope import (
     SourceUnitCharSpan,
     TextInstructionScopeError,
@@ -190,6 +199,84 @@ def test_promoted_timeline_invariant_violation_replace_patches_detail() -> None:
     )
     patched = replace(base, detail={"k": 2})
     assert dict(patched.detail) == {"k": 2}
+
+
+def test_promoted_cnf_residual_replace_patches_and_rejects_invalid() -> None:
+    """Partition-0 CNFResidual: replace re-runs token/string normalize."""
+    base = CNFResidual(
+        code="CNF.EXPLICIT_BLOCK",
+        input_unit_hash=None,
+        identity_key=None,
+        detail="owned residual",
+    )
+    patched = replace(base, detail="patched residual")
+    assert patched.detail == "patched residual"
+    with pytest.raises(CNFError, match="non-empty"):
+        replace(base, code="")
+
+
+def test_promoted_observed_footprint_replace_patches_and_rejects_invalid() -> None:
+    """Partition-0 ObservedFootprint: replace re-runs path normalize + source check."""
+    base = ObservedFootprint(changed_paths=(), source="tree_diff")
+    patched = replace(base, changed_paths=((("section", "1"),),))
+    assert patched.changed_paths == ((("section", "1"),),)
+    with pytest.raises(ValueError, match="not supported"):
+        replace(base, source="forged")  # type: ignore[arg-type]
+
+
+def test_promoted_frontend_phase_row_replace_patches_and_rejects_invalid() -> None:
+    """Partition-0 FrontendPhaseRow: replace re-runs string/tuple normalize."""
+    base = FrontendPhaseRow(
+        phase="parse",
+        phase_status="reported",
+        artifact_kind="ClauseAST",
+        authority_role="surface_only",
+        produced=True,
+        input_artifacts=("src",),
+    )
+    patched = replace(base, input_artifacts=("src", "extra"))
+    assert patched.input_artifacts == ("src", "extra")
+    with pytest.raises(ValueError, match="required"):
+        replace(base, phase="")
+
+
+def test_promoted_occurrence_identity_body_replace_freezes_predecessor() -> None:
+    """Partition-0 OccurrenceIdentityBody: replace re-runs predecessor freeze."""
+    base = OccurrenceIdentityBody(
+        effect_id="effect-1",
+        source_unit_id="u1",
+        source_artifact_id="a1",
+        source_span=(0, 1),
+        source_quote_hash="sha256:dead",
+        effective="2009-01-01",
+        atomic_group_id="",
+        predecessor={"k": 1},
+    )
+    patched = replace(base, predecessor={"k": 2})
+    assert dict(patched.predecessor) == {"k": 2}
+
+
+def test_promoted_operation_group_admission_replace_patches_and_rejects_invalid() -> None:
+    """Partition-0 OperationGroupAdmission: replace re-runs tuple coerce + coupling."""
+    issue = OperationGroupIssue(
+        code=OperationGroupIssueCode.EMPTY,
+        member_ids=(),
+        detail="empty group",
+    )
+    base = OperationGroupAdmission(
+        group_id="g1",
+        member_ids=("m1",),
+        ordinals=(0,),
+        source_statute_id="s1",
+        effective="2009-01-01",
+        accepted=False,
+        issues=(issue,),
+    )
+    patched = replace(base, member_ids=["m1", "m2"], ordinals=[0, 1])
+    assert patched.member_ids == ("m1", "m2")
+    assert patched.ordinals == (0, 1)
+    with pytest.raises(ValueError, match="accepted operation group cannot carry issues"):
+        replace(base, accepted=True)
 
 
 def _load_debt_baseline() -> dict[str, object]:
