@@ -105,7 +105,8 @@ def _sort_label_key(label: str | None) -> tuple[tuple[int, int, str], ...]:
     result = []
     for p in parts:
         try:
-            result.append((0, int(p), ""))
+            digits = p
+            result.append((0, int(digits), ""))
         except ValueError:
             # lawvm-regex: prefilter numeric+letter split of an already-typed structural label for sort ordering; not an IR/raw_text read
             m = _LETTER_SUFFIX_LABEL_RE.match(p)

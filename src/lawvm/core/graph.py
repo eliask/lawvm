@@ -89,6 +89,23 @@ def _citation_sort_key(edge: CitationEdgeLike) -> tuple[str | int | float | None
     )
 
 
+def _admit_edge_count(value: object) -> int:
+    """Admit an edge occurrence count: exact int, or owned digit-string parse."""
+    if type(value) is int:
+        return value
+    if value is None:
+        return 0
+    if type(value) is str:
+        digits = value.strip()
+        if not digits:
+            return 0
+        try:
+            return int(digits)
+        except ValueError:
+            return 0
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Data types
 # ---------------------------------------------------------------------------
@@ -456,12 +473,7 @@ class CorpusGraph:
             })
 
         def _row_count(row: Mapping[str, JsonValue]) -> int:
-            value = row.get("count")
-            if type(value) is int:
-                return value
-            if isinstance(value, str):
-                return int(value)
-            return 0
+            return _admit_edge_count(row.get("count"))
 
         class _BreakageSortKey(NamedTuple):
             citing_statute: str
@@ -524,7 +536,7 @@ class CorpusGraph:
                 str(row.get("citing_statute") or ""),
                 str(row.get("citing_section") or ""),
                 str(row.get("target_section") or ""),
-                int(row.get("count") or 0),
+                _admit_edge_count(row.get("count")),
                 "" if row.get("active_at_date") is None else str(row.get("active_at_date")),
             ),
         )

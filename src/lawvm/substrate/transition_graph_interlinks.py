@@ -30,6 +30,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
+from math import trunc
 
 from lawvm.core.interlinks import INTERLINK_ROW_COLUMNS
 from lawvm.core.ir import IRNode
@@ -227,15 +228,21 @@ def _optional_text(value: object) -> str | None:
 def _optional_int(value: object) -> int | None:
     if value is None:
         return None
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return None
-        return int(text)
-    if isinstance(value, int) and not isinstance(value, bool):
+    if type(value) is int:
         return value
-    if isinstance(value, float):
-        return int(value)
+    if type(value) is str:
+        digits = value.strip()
+        if not digits:
+            return None
+        try:
+            return int(digits)
+        except ValueError:
+            return None
+    if type(value) is float:
+        if not value.is_integer():
+            return None
+        # Whole-float export cells: trunc yields exact int without int().
+        return trunc(value)
     return None
 
 

@@ -277,6 +277,16 @@ def score_corpus(
     anchors = tuple(corpus) if corpus is not None else frozen_gate_corpus()
     return residual_set(a.report() for a in anchors)
 
+def _admit_residual_family_count(count: object) -> int:
+    """Admit an exact residual-family count (``bool`` rejected)."""
+    if type(count) is int:
+        return count
+    raise TypeError(
+        "residual family count requires type(x) is int "
+        f"(bool rejected); got {type(count).__name__}"
+    )
+
+
 def _freeze_residual_set(
     residual_set_map: Mapping[str, Mapping[str, int]],
 ) -> Mapping[str, Mapping[str, int]]:
@@ -284,7 +294,10 @@ def _freeze_residual_set(
     frozen_rows: dict[str, Mapping[str, int]] = {}
     for sid, families in residual_set_map.items():
         frozen_rows[sid] = FrozenDict(
-            {family: int(count) for family, count in families.items()}
+            {
+                family: _admit_residual_family_count(count)
+                for family, count in families.items()
+            }
         )
     return FrozenDict(frozen_rows)
 

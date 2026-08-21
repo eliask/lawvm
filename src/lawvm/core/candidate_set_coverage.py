@@ -197,10 +197,11 @@ def candidate_set_evidence_report(
         "blocker_family_counts": blocker_family_counts,
         "complete_count": status_counts.get(CANDIDATE_SET_COMPLETE) or 0,
         "incomplete_count": len(rows) - (status_counts.get(CANDIDATE_SET_COMPLETE) or 0),
-        "candidate_count": sum(int(row.get("candidate_count") or 0) for row in rows),
+        "candidate_count": sum(
+            _admit_summary_count(row.get("candidate_count")) for row in rows
+        ),
         "missing_candidate_count": sum(
-            int(row.get("missing_candidate_count") or 0)
-            for row in rows
+            _admit_summary_count(row.get("missing_candidate_count")) for row in rows
         ),
         "next_promotion_allowed_count": sum(
             1 for row in rows if bool(row.get("next_promotion_allowed"))
@@ -379,6 +380,18 @@ def _required_nonnegative_int_value(field_name: str, value: JsonValue | None) ->
     if value < 0:
         raise ValueError(f"CandidateSetCoverage.{field_name} must be non-negative")
     return value
+
+
+def _admit_summary_count(value: object) -> int:
+    """Admit an exact count for report aggregation (``bool`` rejected)."""
+    if value is None:
+        return 0
+    if type(value) is int:
+        return value
+    raise TypeError(
+        "candidate-set summary count requires type(x) is int "
+        f"(bool rejected); got {type(value).__name__}"
+    )
 
 
 def _sequence(value: JsonValue | None) -> tuple[JsonValue, ...]:

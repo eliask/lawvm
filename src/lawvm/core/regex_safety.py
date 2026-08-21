@@ -241,6 +241,19 @@ class _RepeatSig(TypedDict):
 _FLAG_MASK: int = re.IGNORECASE | re.ASCII | re.LOCALE
 
 
+def _exact_regex_flag_bits(value: object) -> int:
+    """Admit exact ``int`` flag bits; unwrap ``re.RegexFlag`` via ``.value``."""
+    if type(value) is int:
+        return value
+    raw = getattr(value, "value", None)
+    if type(raw) is int:
+        return raw
+    raise TypeError(
+        "regex flag bits require type(x) is int or a Flag with exact int "
+        f".value; got {type(value).__name__}"
+    )
+
+
 def _is_true(x: _PlanNode) -> bool:
     return x is TRUE or isinstance(x, _True)
 
@@ -379,8 +392,9 @@ def build_regex_prefilter(
         lit_flags = cur_flags & _FLAG_MASK
         if not (lit_flags & re.IGNORECASE):
             lit_flags = 0
-        lit_flags &= ~re.LOCALE  # LOCALE is bytes-only; strip for str patterns
-        return Lit(text, int(lit_flags))
+        else:
+            lit_flags &= ~re.LOCALE  # LOCALE is bytes-only; strip for str patterns
+        return Lit(text, _exact_regex_flag_bits(lit_flags))
 
     def _build_seq(sub: _SreWalkable, cur_flags: int) -> _PlanNode:
         parts: list[_PlanNode] = []
@@ -493,11 +507,11 @@ def _flat_literal_alternatives(plan: _PlanNode) -> tuple[Lit, ...] | None:
 
 def _flat_literal_check(lit: Lit) -> _FlatLiteralCheck:
     """Compile one ``Lit`` into the fields used by the flat evaluator."""
-    flags = int(lit.flags)
+    flags = _exact_regex_flag_bits(lit.flags)
     return _FlatLiteralCheck(
         text=lit.text,
         flags=flags,
-        ignore_case=bool(flags & int(re.IGNORECASE)),
+        ignore_case=bool(flags & re.IGNORECASE),
     )
 
 
@@ -826,7 +840,7 @@ def compile_classifier_regex(
         raise TypeError("required_literals must be an exact tuple of strings")
     explicit_parts: list[Lit] = []
     if required_literals:
-        literal_flags = int(flags & re.IGNORECASE)
+        literal_flags = _exact_regex_flag_bits(flags & re.IGNORECASE)
         for index, literal in enumerate(required_literals):
             if type(literal) is not str or not literal:
                 raise TypeError(

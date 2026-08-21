@@ -20,6 +20,17 @@ from lawvm.semantic.model import SemanticDiffEvent, SemanticPath
 SEMANTIC_EVENT_ACCOUNT_RULE_ID = "core.semantic_event_account.ctsf.v1"
 
 
+def _indel_edit_mass(left: str, right: str) -> int:
+    """Admit the exact int mass returned by ``Indel.distance`` (``bool`` rejected)."""
+    mass = Indel.distance(left, right)
+    if type(mass) is not int:
+        raise TypeError(
+            "Indel.distance must return type(x) is int "
+            f"(bool rejected); got {type(mass).__name__}"
+        )
+    return mass
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class SemanticEventAccount:
     """Typed text-account witness for one semantic comparison event.
@@ -78,8 +89,8 @@ class SemanticEventAccount:
             right_text=event.right_text,
             left_ctsf_text=left_ctsf_text,
             right_ctsf_text=right_ctsf_text,
-            raw_edit_mass=int(Indel.distance(event.left_text, event.right_text)),
-            ctsf_edit_mass=int(Indel.distance(left_ctsf_text, right_ctsf_text)),
+            raw_edit_mass=_indel_edit_mass(event.left_text, event.right_text),
+            ctsf_edit_mass=_indel_edit_mass(left_ctsf_text, right_ctsf_text),
             ctsf_equal=left_ctsf_text == right_ctsf_text,
         )
 
@@ -131,14 +142,14 @@ class SemanticEventAccount:
             raise ValueError(
                 "right_ctsf_text does not match the canonical CTSF witness"
             )
-        expected_raw_edit_mass = int(Indel.distance(self.left_text, self.right_text))
+        expected_raw_edit_mass = _indel_edit_mass(self.left_text, self.right_text)
         if self.raw_edit_mass != expected_raw_edit_mass:
             raise ValueError(
                 "raw_edit_mass does not match the typed text witnesses: "
                 f"expected {expected_raw_edit_mass}, got {self.raw_edit_mass}"
             )
-        expected_ctsf_edit_mass = int(
-            Indel.distance(self.left_ctsf_text, self.right_ctsf_text)
+        expected_ctsf_edit_mass = _indel_edit_mass(
+            self.left_ctsf_text, self.right_ctsf_text
         )
         if self.ctsf_edit_mass != expected_ctsf_edit_mass:
             raise ValueError(

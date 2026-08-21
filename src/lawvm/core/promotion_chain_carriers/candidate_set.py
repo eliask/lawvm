@@ -203,11 +203,24 @@ def _coverage_projection(coverage: CandidateSetCoverage) -> dict[str, JsonValue]
         "candidate_ids": list(coverage.candidate_ids),
         "missing_candidate_count": coverage.missing_candidate_count,
         "selected_candidate_ids": list(coverage.selected_candidate_ids),
-        "blocker_counts": {key: int(value) for key, value in coverage.blocker_counts.items()},
+        "blocker_counts": {
+            key: _admit_blocker_count(value)
+            for key, value in coverage.blocker_counts.items()
+        },
         "blocker_families": list(coverage.blocker_families),
         "next_promotion_allowed": coverage.next_promotion_allowed,
         "next_promotion_requires": list(coverage.next_promotion_requires),
     }
+
+
+def _admit_blocker_count(value: object) -> int:
+    """Admit an exact blocker count from closed coverage (``bool`` rejected)."""
+    if type(value) is int:
+        return value
+    raise TypeError(
+        "blocker_counts values require type(x) is int "
+        f"(bool rejected); got {type(value).__name__}"
+    )
 
 
 def _detail_commitment(detail: Mapping[str, JsonValue]) -> str:
