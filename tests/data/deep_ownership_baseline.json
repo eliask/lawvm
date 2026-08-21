@@ -1,14 +1,12 @@
 {
-  "_doc": "Deep-ownership declining baseline for src/lawvm/core carriers (dataclass mutable nested/factory gates + callback_default_factory + class_body_mutable_default). site_ids may only shrink. Bytes/mutable-name factory categories stay observation debt — do not coerce them away. Regenerate: PYTHONPATH=. uv run python tests/test_deep_ownership_ratchet.py --update-baseline",
+  "_doc": "Deep-ownership declining baseline for src/lawvm/core carriers (dataclass mutable nested/factory gates + callback_default_factory + class_body_mutable_default). site_ids may only shrink. Bytes/mutable-name factory categories stay observation debt \u2014 do not coerce them away. Regenerate: PYTHONPATH=. uv run python tests/test_deep_ownership_ratchet.py --update-baseline",
   "scan_root": "src/lawvm/core",
-  "total_sites": 11,
+  "total_sites": 10,
   "by_category": {
-    "callback_default_factory": 1,
     "mutable_nested_field_type": 10
   },
   "site_ids": [
     "core.akn_projection:AknProjectionResult.xml:mutable_field_type",
-    "core.graph:CorpusGraph.processing_status:callback_default_factory",
     "core.legal_surface_lens:SourceSurfaceUnit.source_bytes:mutable_field_type",
     "core.manual_claims.proposal_backend:QuotedSource.cited_span_bytes:mutable_field_type",
     "core.manual_claims.source_provider:FetchedSource.bytes_:mutable_field_type",

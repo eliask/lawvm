@@ -20,7 +20,12 @@ from dataclasses import dataclass, field
 from typing import NamedTuple, Protocol, TypedDict
 from collections.abc import Sequence, Mapping
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
+from lawvm.contracts import (
+    ArtifactEnvelope,
+    PROCESSING_STATUS_COMPLETE,
+    ProcessingStatus,
+    to_wire_jsonable,
+)
 from lawvm.core.branch_authority import BranchGraphEdge, BranchLifecycleEvent, LegalBranch
 from lawvm.core.timeline import Timelines
 from lawvm.substrate.canonical_json import JsonValue
@@ -163,9 +168,7 @@ class CorpusGraph:
     statute_meta: dict[str, dict[str, JsonValue]] = field(default_factory=dict)
     build_failures: list[dict[str, JsonValue]] = field(default_factory=list)
     build_meta: BuildMeta | None = None
-    processing_status: ProcessingStatus = field(
-        default_factory=lambda: ProcessingStatus(kind="complete")
-    )
+    processing_status: ProcessingStatus = PROCESSING_STATUS_COMPLETE
 
     def __post_init__(self) -> None:
         """Fail loudly when the build status contradicts the recorded failures."""

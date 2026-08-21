@@ -9,7 +9,7 @@ Stable cross-cutting product/reporting contract. These wrappers exist above the
 semantic kernel and are intended for persisted/published artifact boundaries.
 """
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
 from typing import Literal, cast, final
@@ -83,6 +83,11 @@ class ProcessingStatus:
         }
 
 
+# Frozen singleton for "no degradation" defaults — safe to share as a field
+# ``default=`` because ``ProcessingStatus`` is frozen (no callback factory).
+PROCESSING_STATUS_COMPLETE = ProcessingStatus(kind="complete")
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ArtifactEnvelope[T]:
@@ -92,7 +97,7 @@ class ArtifactEnvelope[T]:
     producer: str
     version: str
     payload: T
-    processing_status: ProcessingStatus = field(default_factory=lambda: ProcessingStatus(kind="complete"))
+    processing_status: ProcessingStatus = PROCESSING_STATUS_COMPLETE
 
     def __post_init__(self) -> None:
         if type(self.schema) is not str or not self.schema.strip():

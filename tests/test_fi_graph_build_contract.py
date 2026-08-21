@@ -67,6 +67,19 @@ def test_build_corpus_graph_sync_wraps_async_builder(monkeypatch) -> None:
     assert "fi/good" in graph.statute_meta
 
 
+def test_corpus_graph_default_processing_status_is_frozen_complete_singleton() -> None:
+    """Default complete status is a shared frozen value — no callback factory."""
+    from lawvm.contracts import PROCESSING_STATUS_COMPLETE
+
+    graph_a = CorpusGraph()
+    graph_b = CorpusGraph()
+    assert graph_a.processing_status is PROCESSING_STATUS_COMPLETE
+    assert graph_b.processing_status is PROCESSING_STATUS_COMPLETE
+    assert graph_a.processing_status == ProcessingStatus(kind="complete")
+    assert graph_a.processing_status.blockers == ()
+    assert graph_a.is_partial is False
+
+
 def test_corpus_graph_rejects_status_failure_contradiction() -> None:
     with pytest.raises(ValueError, match="must have a partial processing_status"):
         CorpusGraph(
