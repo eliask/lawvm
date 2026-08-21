@@ -1,6 +1,15 @@
-"""Synthetic positive/negative coverage for exact whole-node REPLACE checks."""
+"""Exact whole-node REPLACE transition checks: Packet 1 coverage + Packet 2 adversarial suite.
 
+Packet 1: synthetic positive/negative coverage for each reject class.
+Packet 2: seeded defect mutants and clause-liveness so every checker reject
+detail remains reachable (guard-liveness / mutation-testing style).
+"""
+
+import ast
+import inspect
 from dataclasses import replace
+from pathlib import Path
+from typing import TypeAlias
 
 import pytest
 
@@ -22,10 +31,19 @@ from lawvm.core.exact_node_replace_check import (
     UndeclaredMutation,
     check_exact_node_replace_transition,
 )
+from lawvm.core.exact_node_replace_check.check import (
+    ExactNodeReplaceCheckResult,
+    _OPERATION_DOMAIN,
+    _RECEIPT_DOMAIN,
+    _recompute_operation_root,
+    _recompute_receipt_root,
+)
 from lawvm.substrate.roots import leaf_hash
 
 _SUBJECT = (("section", "3"),)
 _SIBLING = (("section", "4"),)
+_CHILD = (("section", "3"), ("item", "1"))
+_OTHER_CHILD = (("section", "3"), ("item", "2"))
 
 
 def _digest(label: str) -> str:
@@ -250,3 +268,588 @@ def test_closed_replace_operation_rejects_empty_subject_path() -> None:
             payload_root=_digest("payload"),
             operation_root=_digest("op-root"),
         )
+
+
+_RejectType: TypeAlias = type[
+    InvalidInput
+    | SubjectMismatch
+    | PayloadMismatch
+    | UndeclaredMutation
+    | ReceiptMismatch
+    | IdentityMismatch
+    | IncompletePopulation
+]
+
+
+def _assert_rejected(
+    transition: ExactNodeReplaceTransition,
+    expected: _RejectType,
+) -> ExactNodeReplaceCheckResult:
+    result = check_exact_node_replace_transition(transition)
+    assert type(result) is expected
+    assert type(result) is not Checked
+    assert result.replay_authorized is False
+    assert result.authorizes_mutation is False
+    assert result.grants_execution_permit is False
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Pro Packet 2 named defect seeds
+# ---------------------------------------------------------------------------
+
+
+def test_adversarial_alter_payload_but_retain_old_operation_root() -> None:
+    """Mutate payload identity while retaining the stale operation_root stamp."""
+
+    transition = _valid_transition()
+    altered_payload = _digest("altered-payload")
+    broken = replace(
+        transition,
+        operation=replace(transition.operation, payload_root=altered_payload),
+        after=replace(transition.after, subject_root=altered_payload),
+    )
+    result = _assert_rejected(broken, InvalidInput)
+    assert "operation_root" in result.detail
+
+
+def test_adversarial_mutate_a_sibling() -> None:
+    """Observed footprint records a sibling path outside the declared subject."""
+
+    transition = _valid_transition()
+    observed = (_SUBJECT, _SIBLING)
+    broken = replace(
+        transition,
+        footprint=replace(transition.footprint, observed_paths=observed),
+        receipt=ReplaceTransitionReceipt(
+            receipt_root=_receipt_root(
+                operation_id=transition.operation.operation_id,
+                changed_paths=observed,
+            ),
+            operation_id=transition.operation.operation_id,
+            changed_paths=observed,
+        ),
+    )
+    result = _assert_rejected(broken, UndeclaredMutation)
+    assert isinstance(result, UndeclaredMutation)
+    assert result.undeclared_paths == (_SIBLING,)
+
+
+def test_adversarial_omit_one_changed_path() -> None:
+    """Receipt drops one independently observed changed path."""
+
+    transition = _valid_transition()
+    observed = (_SUBJECT, _CHILD)
+    declared = (_SUBJECT,)
+    broken = replace(
+        transition,
+        footprint=MutationFootprint(
+            declared_paths=declared,
+            observed_paths=observed,
+            population_complete=True,
+        ),
+        receipt=ReplaceTransitionReceipt(
+            receipt_root=_receipt_root(
+                operation_id=transition.operation.operation_id,
+                changed_paths=(_SUBJECT,),
+            ),
+            operation_id=transition.operation.operation_id,
+            changed_paths=(_SUBJECT,),
+        ),
+    )
+    result = _assert_rejected(broken, ReceiptMismatch)
+    assert "omits" in result.detail
+
+
+def test_adversarial_add_an_invented_receipt_path() -> None:
+    """Receipt invents a changed path that observation never recorded."""
+
+    transition = _valid_transition()
+    claimed = (_SUBJECT, _SIBLING)
+    broken = replace(
+        transition,
+        receipt=ReplaceTransitionReceipt(
+            receipt_root=_receipt_root(
+                operation_id=transition.operation.operation_id,
+                changed_paths=claimed,
+            ),
+            operation_id=transition.operation.operation_id,
+            changed_paths=claimed,
+        ),
+    )
+    result = _assert_rejected(broken, ReceiptMismatch)
+    assert "not observed" in result.detail
+
+
+def test_adversarial_reuse_receipt_for_another_operation() -> None:
+    """Attach a foreign operation's receipt (reused root + op-id) to this subject."""
+
+    transition = _valid_transition()
+    foreign_id = "op:foreign-reuse"
+    foreign_paths = (_SIBLING,)
+    broken = replace(
+        transition,
+        receipt=ReplaceTransitionReceipt(
+            receipt_root=_receipt_root(
+                operation_id=foreign_id,
+                changed_paths=foreign_paths,
+            ),
+            operation_id=foreign_id,
+            changed_paths=foreign_paths,
+        ),
+    )
+    result = _assert_rejected(broken, ReceiptMismatch)
+    assert "operation_id" in result.detail
+
+
+def test_adversarial_duplicate_attempted_member_rejected_at_carrier() -> None:
+    """Duplicate population members fail closed before the checker runs."""
+
+    transition = _valid_transition()
+    with pytest.raises(ValueError, match="duplicates"):
+        MutationFootprint(
+            declared_paths=(_SUBJECT, _SUBJECT),
+            observed_paths=transition.footprint.observed_paths,
+            population_complete=True,
+        )
+    with pytest.raises(ValueError, match="duplicates"):
+        ReplaceTransitionReceipt(
+            receipt_root=_digest("unused"),
+            operation_id=transition.operation.operation_id,
+            changed_paths=(_SUBJECT, _SUBJECT),
+        )
+    with pytest.raises(ValueError, match="unique"):
+        IdentityAddressEffects(
+            declared=(
+                IdentityAddressEffect(path=_SUBJECT, identity_token="id:section-3"),
+                IdentityAddressEffect(path=_SUBJECT, identity_token="id:section-3"),
+            ),
+            observed=transition.identity_effects.observed,
+        )
+
+
+def test_adversarial_alter_an_identity_assignment() -> None:
+    """Observed identity token diverges from the declared assignment."""
+
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        identity_effects=IdentityAddressEffects(
+            declared=transition.identity_effects.declared,
+            observed=(
+                IdentityAddressEffect(path=_SUBJECT, identity_token="id:forged-assignment"),
+            ),
+        ),
+    )
+    _assert_rejected(broken, IdentityMismatch)
+
+
+def test_adversarial_change_the_before_state_subject() -> None:
+    """Before-state snapshot is retargeted onto a different subject path."""
+
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        before=replace(transition.before, subject_path=_SIBLING),
+    )
+    result = _assert_rejected(broken, SubjectMismatch)
+    assert "before snapshot subject_path" in result.detail
+
+
+def test_adversarial_swap_policy_profile_binding_roots() -> None:
+    """Swap the two domain-bound commitment roots (operation ↔ receipt).
+
+    This checker has no separate policy/profile carriers; the load-bearing
+    binding roots are ``operation_root`` and ``receipt_root``.  Swapping them
+    is the Packet-2 analogue of swapping policy/profile roots.
+    """
+
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        operation=replace(
+            transition.operation,
+            operation_root=transition.receipt.receipt_root,
+        ),
+        receipt=replace(
+            transition.receipt,
+            receipt_root=transition.operation.operation_root,
+        ),
+    )
+    result = _assert_rejected(broken, InvalidInput)
+    assert "operation_root" in result.detail or "receipt_root" in result.detail
+    assert _recompute_operation_root(transition) != broken.operation.operation_root
+    assert _recompute_receipt_root(transition) != broken.receipt.receipt_root
+
+
+def test_adversarial_swap_hash_domain_tags_for_binding_roots() -> None:
+    """Recompute each root under the other domain tag — domains must not commute."""
+
+    transition = _valid_transition()
+    operation = transition.operation
+    receipt = transition.receipt
+    forged_operation_root = leaf_hash(
+        _RECEIPT_DOMAIN,
+        {
+            "operation_id": operation.operation_id,
+            "subject_path": [[kind, label] for kind, label in operation.subject_path],
+            "payload_root": operation.payload_root,
+        },
+    )
+    forged_receipt_root = leaf_hash(
+        _OPERATION_DOMAIN,
+        {
+            "operation_id": receipt.operation_id,
+            "changed_paths": [
+                [[kind, label] for kind, label in path]
+                for path in receipt.changed_paths
+            ],
+        },
+    )
+    assert forged_operation_root != operation.operation_root
+    assert forged_receipt_root != receipt.receipt_root
+    broken_op = replace(
+        transition,
+        operation=replace(operation, operation_root=forged_operation_root),
+    )
+    broken_receipt = replace(
+        transition,
+        receipt=replace(receipt, receipt_root=forged_receipt_root),
+    )
+    _assert_rejected(broken_op, InvalidInput)
+    _assert_rejected(broken_receipt, InvalidInput)
+
+
+# ---------------------------------------------------------------------------
+# Guard-liveness: every checker reject clause must be reachable
+# ---------------------------------------------------------------------------
+
+
+def test_clause_liveness_invalid_input_wrong_type() -> None:
+    result = check_exact_node_replace_transition("not-a-transition")
+    assert type(result) is InvalidInput
+
+
+def test_clause_liveness_receipt_root_mismatch() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        receipt=replace(transition.receipt, receipt_root=_digest("forged-receipt-root")),
+    )
+    result = _assert_rejected(broken, InvalidInput)
+    assert "receipt_root" in result.detail
+
+
+def test_clause_liveness_incomplete_population_flag() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        footprint=replace(transition.footprint, population_complete=False),
+    )
+    _assert_rejected(broken, IncompletePopulation)
+
+
+def test_clause_liveness_empty_declared_paths() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        footprint=replace(transition.footprint, declared_paths=()),
+    )
+    result = _assert_rejected(broken, IncompletePopulation)
+    assert "empty" in result.detail
+
+
+def test_clause_liveness_empty_observed_paths() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        footprint=replace(transition.footprint, observed_paths=()),
+    )
+    result = _assert_rejected(broken, IncompletePopulation)
+    assert "observed footprint population is empty" in result.detail
+
+
+def test_clause_liveness_declared_omits_subject() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        footprint=replace(transition.footprint, declared_paths=(_SIBLING,)),
+    )
+    result = _assert_rejected(broken, IncompletePopulation)
+    assert "omits the closed REPLACE subject path" in result.detail
+
+
+def test_clause_liveness_after_subject_path_mismatch() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        after=replace(transition.after, subject_path=_SIBLING),
+    )
+    result = _assert_rejected(broken, SubjectMismatch)
+    assert "after snapshot subject_path" in result.detail
+
+
+def test_clause_liveness_before_subject_absent() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        before=replace(transition.before, subject_root=None),
+    )
+    result = _assert_rejected(broken, SubjectMismatch)
+    assert "exist in before-state" in result.detail
+
+
+def test_clause_liveness_unchanged_state_root() -> None:
+    transition = _valid_transition()
+    same_state = transition.before.state_root
+    broken = replace(
+        transition,
+        after=replace(transition.after, state_root=same_state),
+    )
+    result = _assert_rejected(broken, SubjectMismatch)
+    assert "unchanged state root" in result.detail
+
+
+def test_clause_liveness_unchanged_subject_root() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        after=replace(
+            transition.after,
+            subject_root=transition.before.subject_root,
+        ),
+        operation=replace(
+            transition.operation,
+            payload_root=transition.before.subject_root or _digest("x"),
+            operation_root=_operation_root(
+                operation_id=transition.operation.operation_id,
+                subject_path=transition.operation.subject_path,
+                payload_root=transition.before.subject_root or _digest("x"),
+            ),
+        ),
+    )
+    result = _assert_rejected(broken, SubjectMismatch)
+    assert "unchanged subject root" in result.detail
+
+
+def test_clause_liveness_after_subject_absent() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        after=replace(transition.after, subject_root=None),
+    )
+    result = _assert_rejected(broken, PayloadMismatch)
+    assert "absent after REPLACE" in result.detail
+
+
+def test_clause_liveness_payload_root_mismatch() -> None:
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        after=replace(transition.after, subject_root=_digest("wrong-after-payload")),
+    )
+    result = _assert_rejected(broken, PayloadMismatch)
+    assert "payload root" in result.detail
+
+
+def test_clause_liveness_positive_control_still_accepts() -> None:
+    result = check_exact_node_replace_transition(_valid_transition())
+    assert type(result) is Checked
+
+
+def _reject_detail_literals_from_check_module() -> frozenset[str]:
+    """Collect string literals used in ``return Reject(...)`` detail= kwargs."""
+
+    source = Path(inspect.getsourcefile(check_exact_node_replace_transition) or "").read_text(
+        encoding="utf-8"
+    )
+    module = ast.parse(source)
+    details: set[str] = set()
+    for node in ast.walk(module):
+        if not isinstance(node, ast.Return) or not isinstance(node.value, ast.Call):
+            continue
+        for keyword in node.value.keywords:
+            if keyword.arg == "detail" and isinstance(keyword.value, ast.Constant):
+                if isinstance(keyword.value.value, str):
+                    details.add(keyword.value.value)
+    return frozenset(details)
+
+
+def test_every_checker_reject_detail_literal_is_live() -> None:
+    """Mutation-testing liveness: each reject detail string must fire once.
+
+    Drives a fixed mutant catalogue through the production checker and asserts
+    the set of observed ``detail`` strings covers every ``detail=`` literal in
+    ``check_exact_node_replace_transition``.
+    """
+
+    transition = _valid_transition()
+    mutants: list[object] = [
+        "not-a-transition",
+        replace(
+            transition,
+            operation=replace(transition.operation, operation_root=_digest("forged-op")),
+        ),
+        replace(
+            transition,
+            receipt=replace(transition.receipt, receipt_root=_digest("forged-receipt")),
+        ),
+        replace(
+            transition,
+            footprint=replace(transition.footprint, population_complete=False),
+        ),
+        replace(
+            transition,
+            footprint=replace(transition.footprint, declared_paths=()),
+        ),
+        replace(
+            transition,
+            footprint=replace(transition.footprint, observed_paths=()),
+        ),
+        replace(
+            transition,
+            footprint=replace(transition.footprint, declared_paths=(_SIBLING,)),
+        ),
+        replace(
+            transition,
+            before=replace(transition.before, subject_path=_SIBLING),
+        ),
+        replace(
+            transition,
+            after=replace(transition.after, subject_path=_SIBLING),
+        ),
+        replace(
+            transition,
+            before=replace(transition.before, subject_root=None),
+        ),
+        replace(
+            transition,
+            after=replace(transition.after, state_root=transition.before.state_root),
+        ),
+        replace(
+            transition,
+            after=replace(
+                transition.after,
+                subject_root=transition.before.subject_root,
+            ),
+            operation=replace(
+                transition.operation,
+                payload_root=transition.before.subject_root or _digest("x"),
+                operation_root=_operation_root(
+                    operation_id=transition.operation.operation_id,
+                    subject_path=transition.operation.subject_path,
+                    payload_root=transition.before.subject_root or _digest("x"),
+                ),
+            ),
+        ),
+        replace(
+            transition,
+            after=replace(transition.after, subject_root=None),
+        ),
+        replace(
+            transition,
+            after=replace(transition.after, subject_root=_digest("wrong-payload")),
+        ),
+        replace(
+            transition,
+            footprint=replace(
+                transition.footprint,
+                observed_paths=(_SUBJECT, _SIBLING),
+            ),
+            receipt=ReplaceTransitionReceipt(
+                receipt_root=_receipt_root(
+                    operation_id=transition.operation.operation_id,
+                    changed_paths=(_SUBJECT, _SIBLING),
+                ),
+                operation_id=transition.operation.operation_id,
+                changed_paths=(_SUBJECT, _SIBLING),
+            ),
+        ),
+        replace(
+            transition,
+            receipt=ReplaceTransitionReceipt(
+                receipt_root=_receipt_root(
+                    operation_id="op:other",
+                    changed_paths=transition.receipt.changed_paths,
+                ),
+                operation_id="op:other",
+                changed_paths=transition.receipt.changed_paths,
+            ),
+        ),
+        replace(
+            transition,
+            footprint=MutationFootprint(
+                declared_paths=(_SUBJECT,),
+                observed_paths=(_SUBJECT, _CHILD),
+                population_complete=True,
+            ),
+            receipt=ReplaceTransitionReceipt(
+                receipt_root=_receipt_root(
+                    operation_id=transition.operation.operation_id,
+                    changed_paths=(_SUBJECT,),
+                ),
+                operation_id=transition.operation.operation_id,
+                changed_paths=(_SUBJECT,),
+            ),
+        ),
+        replace(
+            transition,
+            receipt=ReplaceTransitionReceipt(
+                receipt_root=_receipt_root(
+                    operation_id=transition.operation.operation_id,
+                    changed_paths=(_SUBJECT, _OTHER_CHILD),
+                ),
+                operation_id=transition.operation.operation_id,
+                changed_paths=(_SUBJECT, _OTHER_CHILD),
+            ),
+        ),
+        replace(
+            transition,
+            identity_effects=IdentityAddressEffects(
+                declared=transition.identity_effects.declared,
+                observed=(
+                    IdentityAddressEffect(path=_SUBJECT, identity_token="id:mutated"),
+                ),
+            ),
+        ),
+    ]
+
+    observed_details: set[str] = set()
+    for mutant in mutants:
+        result = check_exact_node_replace_transition(mutant)
+        assert type(result) is not Checked
+        detail = getattr(result, "detail", None)
+        assert isinstance(detail, str) and detail
+        observed_details.add(detail)
+
+    required = _reject_detail_literals_from_check_module()
+    assert required, "check.py must expose reject detail literals"
+    missing = required - observed_details
+    assert not missing, f"dead reject clauses (no mutant fired): {sorted(missing)}"
+
+
+def test_adversarial_carriers_remain_non_authorizing() -> None:
+    """Seeded mutants must never flip ClassVar authority bits on results."""
+
+    transition = _valid_transition()
+    broken = replace(
+        transition,
+        operation=ClosedReplaceOperation(
+            operation_id=transition.operation.operation_id,
+            subject_path=transition.operation.subject_path,
+            payload_root=_digest("mutated-payload"),
+            operation_root=transition.operation.operation_root,
+        ),
+    )
+    snapshot = ExactStateSnapshot(
+        state_root=transition.before.state_root,
+        subject_path=transition.before.subject_path,
+        subject_root=transition.before.subject_root,
+    )
+    assert broken.operation.replay_authorized is False
+    assert broken.operation.authorizes_mutation is False
+    assert broken.operation.grants_execution_permit is False
+    assert snapshot.replay_authorized is False
+    result = check_exact_node_replace_transition(broken)
+    assert type(result) is InvalidInput
+    assert result.replay_authorized is False
