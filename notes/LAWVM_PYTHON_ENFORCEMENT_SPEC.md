@@ -1,9 +1,10 @@
-> **Status (2026-08-20):** Current enforcement specification.
+> **Status (2026-08-21):** Current enforcement specification.
 >
 > **Kind:** normative mechanism mapping plus descriptive implementation
 > requirements.
 >
-> **Companion:** [`LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md).
+> **Companion:** [`LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md)
+> (edition **0.9 publication-candidate** toward LawVM Python standard 1.0).
 >
 > **Exception register:** `tests/data/lawvm_python_exception_register.json`.
 >
@@ -96,7 +97,8 @@ and already have guard-liveness fixtures:
 | Confidence-control ratchet | semantic authority/nonclaim rule |
 | Deprecated-callsite and predecessor ratchets | change-control/deletion rules |
 | Frozen/slots discipline | PY-120–PY-124 |
-| Canonical codec/hash tests | PY-500–PY-503 |
+| Canonical codec/hash tests | PY-500–PY-504 |
+| Atomic retained publish | PY-715 |
 | Regex/classifier safety | PY-700–PY-702 |
 | Parser/store boundary discipline | PY-703 |
 | Module-role/shard/naming ratchets | profile and CI completeness |
@@ -316,7 +318,12 @@ Gate retained/hash-bearing/public boundaries for:
 - `asdict`, `astuple`, reflection, `default=str`, `repr` fallback;
 - pickle-family formats;
 - JSON decode without duplicate-key/nonfinite rejection;
-- unknown-field acceptance;
+- unknown-field acceptance on retained/public/hash-bearing decode (PY-504
+  lifecycle defaults; ephemeral tooling only when bytes cannot become
+  semantic/retained/cached/public input);
+- version-skew decode that invents defaults or re-means under a new schema id
+  without a named migrator (PY-504);
+- missing equality-domain matrix for retained codecs (PY-221);
 - text I/O without encoding;
 - binary I/O with text assumptions;
 - set/unordered output;
@@ -326,7 +333,11 @@ Gate retained/hash-bearing/public boundaries for:
 - permissive XML recovery presented as clean semantic input;
 - SQL result order treated as semantic without explicit `ORDER BY` + owned
   reconstruction;
-- live cursors crossing semantic waists.
+- live cursors crossing semantic waists;
+- retained/hash-bearing writes that publish without atomic temp→fsync→replace
+  (or equivalent) when a torn file would look like success (PY-715);
+- admitting `memoryview` / `bytearray` / mmap views into frozen carriers
+  without copy (PY-121).
 
 Private tooling JSON and report-only measurements are classified separately;
 the strict gate applies at named trust boundaries.

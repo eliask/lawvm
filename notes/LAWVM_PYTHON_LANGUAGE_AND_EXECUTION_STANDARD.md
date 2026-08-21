@@ -1,7 +1,13 @@
-> **Status (2026-08-20):** Current. Normative.
+> **Status (2026-08-21):** Current. Normative.
+>
+> **Edition:** LawVM Python language and execution standard — **0.9
+> (publication-candidate)**. Target citation for external projects:
+> **LawVM Python standard 1.0** once owner-ratified (see §10.5). Until then,
+> cite this document by title + date + git commit of the consuming tree.
 >
 > **Scope:** tracked production Python in `src/lawvm`, with profile-specific
-> rules for semantic code, boundary adapters, and tooling/tests.
+> rules for semantic code, boundary adapters, and tooling/tests. The same
+> rules are the greenfield mandate for any project that adopts this standard.
 >
 > **Authority:** this document governs Python language and execution mechanisms.
 > It does not define legal semantics, mint replay or publication authority,
@@ -11,6 +17,11 @@
 >
 > **Annotation regime:** PEP 649 deferred annotations. PEP 563
 > (`from __future__ import annotations`) is forbidden.
+>
+> **Companions:** machine gates and inventories —
+> `LAWVM_PYTHON_ENFORCEMENT_SPEC.md`. Examination atlas and wave notes under
+>  are evidence only; they do not amend this document by
+> existing.
 
 # LawVM Python language and execution standard
 
@@ -27,6 +38,22 @@ The governing sentence is:
 > owned and immutable, its population/order/identity laws are stated, its
 > failures are total and typed, and no ambient Python behavior can change
 > either its value or its account.**
+
+### 0.1 Greenfield mandate
+
+A greenfield module, package, or adopter that claims this standard MUST:
+
+1. assign every production module to exactly one profile (§1);
+2. satisfy every hard rule for that profile (§3–§5, §7);
+3. use only categorical allowances (§8.2) or exact register exceptions (§8.3);
+4. declare codecs, equality domains, population laws, and failure algebras
+   before relying on Python defaults;
+5. treat enforcement gaps as debt to close — not as permission to skip a rule.
+
+A greenfield project MAY omit LawVM-specific inventory scripts while still
+being bound by the language rules. Absence of a ratchet is not absence of the
+rule. Mechanism-examination cards (atlas / wave dispositions) are research
+inputs for amendments; they are not a second checklist that softens §7.
 
 This standard is subordinate to the semantic constitution:
 
@@ -350,8 +377,19 @@ Across a waist:
 - no mutable cache, lazy property, descriptor, or closure is retained;
 - no child can mutate the value or account after construction.
 
-Tests must attempt nested mutation and caller-alias mutation. A frozen outer
-dataclass around a list is not a semantic owner.
+**Buffer and view ownership.** Semantic and retained carriers own immutable
+`bytes` (or an owned frozen row of bytes) at the waist. Do not retain a live
+`memoryview`, `mmap` mapping, `bytearray`, `array.array`, or other buffer-
+protocol alias whose backing store can mutate or be unmapped after admission.
+Copy (or `.tobytes()` / equivalent) at the boundary or named factory before
+construction. Annotation `bytes` does not license admitting `bytearray`
+without a copy. Zero-copy views may exist only inside a phase-local workspace
+or boundary reader that never escapes into a frozen carrier, hash/commitment
+input, or cross-phase cache key.
+
+Tests must attempt nested mutation and caller-alias mutation, including
+mutation of a buffer admitted without copy. A frozen outer dataclass around a
+list or a live view is not a semantic owner.
 
 ### PY-122 — records are inert
 
@@ -522,9 +560,18 @@ At a semantic waist, prefer a function that returns a nominal validated value
 or a typed rejection over a boolean type guard. `NewType` remains useful for
 cheap static id brands whose runtime value is intentionally the underlying
 scalar; trust-boundary validation still requires a factory or constructor.
+Prefer a frozen nominal wrapper (exact class + constructor validation) when
+the brand must carry invariants, forbid silent widening, or appear in a public
+equality/codec domain — `NewType` alone is not a trust boundary.
 `overload` may express one runtime proposition with several call shapes; it
 must not hide different policies, source regimes, authority contexts, or
 account strengths behind one name.
+
+Custom `__new__` on frozen semantic carriers is forbidden as a replace/successor
+escape (use constructor, named factory, or replace-safe `dataclasses.replace`
+under PY-124). Module-level `__getattr__` lazy export maps are not semantic
+outcome APIs (PY-100 / PY-204); prefer eager imports or an explicit boundary
+loader.
 
 ## 3.5 Population, multiplicity, and order
 
@@ -628,6 +675,18 @@ already complete population; they do not replace per-member accounting.
 `itertools.tee` and similar multi-consumer views are forbidden for semantic
 populations.
 
+### PY-206 — do not mutate a container while iterating it by name
+
+A `for` loop over a list, dict, set, or other mutable collection must not
+mutate that same container by name (insert, delete, clear, pop, or rebind
+slots that change iteration). Snapshot first (`for x in tuple(xs):`,
+`list(mapping)`, …) or use an owned `while` queue/stack walk whose mutation
+protocol is the algorithm.
+
+Boundary and tooling code may use intentional in-place walks only when the
+mutation protocol is local, tested, and cannot cross a semantic waist as an
+accounted population.
+
 Database cursors, XML iterators, and similar streaming readers are boundary
 objects: materialize under explicit bounds with truncation detection before
 semantic use.
@@ -671,6 +730,21 @@ equality domain.
 Custom `__eq__`, `__hash__`, ordering, or `compare=False` fields require a
 separate identity/equality specification and adversarial tests. Hash-table
 membership is an implementation detail; it is not a commitment.
+
+**Retained codecs declare an equality-domain matrix.** At minimum, separate:
+
+| Question | Typical owner domain |
+|---|---|
+| Integrity / content-address | retained canonical bytes |
+| Carrier identity after load | semantic construct (owned fields after decode+validate) |
+| Text normalization (e.g. NFC) | construction-time policy (before the object exists) |
+| Migration / legacy reader | explicit policy (old bytes stay addressable, or named migrate) |
+| Diagnostic pretty-print | non-commitment (must not feed hash or retained identity) |
+
+Do not answer a byte-identity question with dataclass equality, or a semantic-
+construct question with pretty-printed JSON. PY-502 keeps the algebras
+distinct; this rule forces each codec to name which algebra answers which
+question.
 
 ### PY-222 — stable commitments use exact codecs
 
@@ -1166,6 +1240,50 @@ Use integers, scaled integers, `Decimal`, `Fraction`, or a typed measurement
 record. Report-only performance measurements may use floats outside semantic
 roots.
 
+### PY-504 — codec lifecycle: unknown fields and version disposition
+
+Every durable codec declares its **lifecycle class**:
+
+```text
+ephemeral_tooling
+retained_hash_bearing
+public_wire
+```
+
+Default unknown-field policy by class:
+
+- **ephemeral_tooling** — may ignore unknowns only when the document cannot
+  become semantic, retained, cached, or public input; still reject when the
+  same bytes feed a stricter class.
+- **retained_hash_bearing** — reject unknown fields; reject missing required
+  fields; no default injection; no silent field drop on encode.
+- **public_wire** — same as retained_hash_bearing unless a named, versioned
+  compatibility reader is explicitly owned.
+
+Version disposition when schema id matches but version differs:
+
+1. Prefer a named migrator that rebuilds into the current owned carrier and
+   emits migration/legacy evidence (new identity/root as the migrator owns).
+2. Else keep old retained bytes addressable under the old schema id+version
+   (explicit equality-domain policy under PY-221) — never re-meaning under the
+   new id.
+3. Else typed reject / unavailable — never a partial decode that drops
+   unknowns or fills newly required fields with guessed defaults.
+
+Forbidden:
+
+- ignore-unknown on retained/public decode “for forward compatibility”;
+- writing defaults into required fields without a named migrator;
+- treating presence of an unknown field as advisory evidence that mutates
+  legal state;
+- absorbing retained byte-identity questions into permissive decode;
+- unavailable-artifact / canonical-error codecs that invent success-shaped
+  placeholders instead of an exact typed terminal.
+
+PY-500 still requires each codec to declare its unknown-field knob; this rule
+supplies the categorical defaults and version matrix. PY-501 remains the
+decode checklist at untrusted/retained/hash-bearing JSON boundaries.
+
 ## 3.11 Resource and concurrency totality
 
 ### PY-600 — resource exhaustion cannot look like success
@@ -1292,9 +1410,9 @@ replace typed duplicate accounting.
 Streaming cursors and database/XML iterators are boundary-local. Semantic APIs
 consume complete owned populations, not live cursors.
 
-JSON retained/public codecs remain under PY-500–PY-503 (duplicate-key and
-nonfinite rejection, unknown-field policy, size/depth bounds, field-by-field
-nominal construction).
+JSON retained/public codecs remain under PY-500–PY-504 (duplicate-key and
+nonfinite rejection, unknown-field and version disposition, size/depth bounds,
+field-by-field nominal construction).
 
 Logging, metrics, and warnings are observers only. They must not parse back
 into compiler facts, alter semantics by configuration, serve as evidence by
@@ -1366,6 +1484,21 @@ The handler must:
 Projection/rendering/reporting consumes typed semantic values/accounts.
 Projection output never becomes semantic input, identity, target selection,
 authority, or correctness evidence merely because it is convenient to parse.
+
+### PY-715 — retained artifact writes are atomic
+
+Writers of retained, hash-bearing, or crash-visible artifacts MUST publish
+through an owned temp → flush → `fsync` → `os.replace` (or equivalent atomic
+rename on the same filesystem) protocol so a torn file cannot look like
+success. On failure before replace, remove the temp; do not leave a partial
+final path. Content-addressed stores re-check identity under their lock after
+taking the lock — last-writer-wins without verification is forbidden.
+
+Does not apply to diagnostic scratch, same-process temps never re-read as
+authority, or private disposable tooling JSON that cannot become semantic,
+retained, cached, or public input. Directory `fsync` and multi-writer locking
+are owner-local strengthenings when the consumer proves they are needed — do
+not invent a universal shared writer framework as semantic architecture.
 
 ## 5. Tooling and test profile
 
@@ -1532,17 +1665,19 @@ The semantic profile is hard zero for the following mechanism classes:
 |---|---|
 | Dynamic shape | reflection, dynamic attributes, runtime class discovery, metaclass/descriptor semantics, automatic schema/codec reflection |
 | Untyped shape | `Any`, bare `object`, open semantic mappings, unchecked `cast`, ignores, variadic semantic APIs, semantic `TypedDict`/`NamedTuple` |
-| Mutable escape | mutable children, caller aliases, lazy results, hidden caches, mutable globals, import-side-effect registries |
+| Mutable escape | mutable children, caller aliases, live `memoryview`/`mmap`/`bytearray` retained across a waist, lazy results, hidden caches, mutable globals, import-side-effect registries |
 | Implicit protocols | result truthiness, positional iteration/unpacking, implicit status by length, custom semantic total ordering |
-| Population loss | unaccounted filters, set/dict dedup, duplicate-key overwrite, non-strict correspondence, first-wins/equal-rank selection |
+| Population loss | unaccounted filters, set/dict dedup, duplicate-key overwrite, non-strict correspondence, first-wins/equal-rank selection, mutating a container while `for`-iterating it by name |
 | Accidental identity | `id`, built-in `hash`, position, address alone, rendered text, random/time/process identity |
 | Ambient input | env, locale, time, random, cwd, filesystem order, plugin discovery, hash seed, cache state, observer presence |
 | Failure masking | broad/bare catches, `suppress`, assert-only guards, fallback semantic paths, finally control flow, ExceptionGroup in sync semantic core |
-| Codec escape | `asdict`, `astuple`, `repr`, `default=str`, pickle, arbitrary hooks, permissive unknown fields, duplicate-key collapse |
+| Codec escape | `asdict`, `astuple`, `repr`, `default=str`, pickle, arbitrary hooks, permissive unknown fields, ignore-unknown retained/public decode, duplicate-key collapse, guessed defaults on version skew |
 | Effect escape | caller-owned sinks, influential observers, arbitrary callbacks, fire-and-forget tasks, mutable import-time registration, semantic async |
 | Contract escape | `icontract` / decorator contracts as semantic enforcement, docstring/annotation authority |
 | Unsafe execution | eval/exec/compile, shell interpolation, sys.path mutation, unbounded hostile input |
 | Parser/store escape | permissive XML recovery as clean input, unordered SQL as semantic order, live cursors across semantic waists |
+| Publish escape | torn retained writes that look like success; last-writer-wins without identity re-check on content-addressed stores |
+| Construction escape | custom `__new__` on frozen semantic carriers; module `__getattr__` as a lazy semantic outcome API |
 
 The boundary profile permits only the boundary-specific mechanisms in §4.
 The tooling profile permits exploratory mechanisms but not semantic ownership.
@@ -1721,6 +1856,40 @@ This standard does not make a Python dataclass, annotation, codec, or root
 public. Public and retained contracts still require their own consumer,
 lifecycle, compatibility, authority, and human ratification.
 
+### 10.5 Edition identity toward LawVM Python standard 1.0
+
+External projects and reviewers should eventually be able to say:
+
+> This code uses **LawVM Python standard 1.0**.
+
+Until owner ratification of **1.0**:
+
+- the current edition is **0.9 (publication-candidate)** (banner date + this
+  section);
+- cite **title + status date + consuming-tree git commit** (not a floating
+  “latest”);
+- a 1.0 cut freezes the rule IDs in §§3–5, §7, and §11 layering for that
+  edition; later amendments bump the edition and publish a short changelog of
+  rule-id adds/renames/deletes;
+- enforcement inventories and debt baselines may harden after 1.0 without
+  changing the language text when they only close residual debt under existing
+  rules;
+- examination atlas cards and internal wave notes remain non-normative
+  inputs to future amendments — they never silently widen or soften 1.0.
+
+A 1.0 ratification checklist (owner-mediated):
+
+1. every hard-forbid class in §7 has a stated enforcement strategy
+   (typecheck, AST curtain, runtime falsifier, or explicit “manual review
+   only” nonclaim);
+2. PY-504 lifecycle defaults are applied or exact-excepted on every retained /
+   public codec in the citing tree;
+3. greenfield §0.1 checklist is answerable for a new package without reading
+   wave queues;
+4. no open STANDARD_GAP that blocks answering “what must a codec do with
+   unknown fields / version skew?”;
+5. banner Status date and edition string match the ratified commit.
+
 ## 11. Verification-aware static layers
 
 LawVM Python is stock CPython 3.14 syntax and runtime plus a **custom static
@@ -1820,29 +1989,58 @@ The public proof surface remains a language-neutral, explicitly checkable
 artifact. Python may generate it; another implementation must be able to check
 it from the frozen contract.
 
-## 13. Bottom line
+## 13. Greenfield do / don't (compact)
+
+For a new semantic-profile package claiming this standard:
+
+**Do**
+
+- freeze closed nominal carriers; copy buffers to owned `bytes` at admission;
+- name population, order, multiplicity, equality domain, and failure algebra;
+- use exact codecs with lifecycle class + unknown-field/version policy (PY-504);
+- publish retained artifacts atomically (PY-715);
+- keep async, reflection, ambient clock/env, and lazy escapes at named
+  boundaries only;
+- prefer named factories / replace-safe successors over generic patches.
+
+**Don't**
+
+- retain `memoryview` / `bytearray` / live iterators across a waist;
+- mutate a list/dict/set while `for`-iterating it by name;
+- ignore unknown fields on retained/public decode;
+- use `NewType` alone as a trust boundary;
+- treat pretty JSON, `repr`, pickle, or built-in `hash` as commitments;
+- invent SemanticBase / universal Validated markers / per-token scanners;
+- mint replay, publication, or certificate authority from a green language
+  gate.
+
+## 14. Bottom line
 
 LawVM Python is deliberately boring at the semantic boundary:
 
 ```text
 closed nominal carriers
-deeply owned immutable state
+deeply owned immutable state (including buffers)
 explicit inputs and policy
 closed outcomes
 total populations
 intrinsic identity
+named equality domains
 explicit order
 exact failure
-exact codecs
+exact codecs with lifecycle defaults
+atomic retained publish
 no ambient effects
 capability-level rules, not token-by-token refusals
 verification-aware static layers over stock CPython
+citation-ready edition identity toward standard 1.0
 ```
 
 Regulate capabilities and failure channels, not every syntax form. Unlisted
 ordinary Python is fine when it adds no new semantic power; new power requires
 an amendment. Prefer positive contracts for proposition, population, effect,
-and nonclaim over ever-growing refusals alone. Python remains flexible inside
-run-owned workspaces, boundary adapters, and tools. That flexibility stops
-before it can silently decide legal state, identity, completeness, authority,
-or a durable claim.
+and nonclaims once kernels are stable. A project that points at this standard
+is promising the greenfield mandate (§0.1), not merely borrowing vocabulary.
+Python remains flexible inside run-owned workspaces, boundary adapters, and
+tools. That flexibility stops before it can silently decide legal state,
+identity, completeness, authority, or a durable claim.

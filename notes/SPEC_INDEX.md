@@ -67,12 +67,13 @@ the architecture, keep it explanatory.
 - [DISCIPLINE_GATES.md](DISCIPLINE_GATES.md) — normative (cited by AGENTS.md §4)
 - [QUOTED_ANNOTATION_PEP649_POLICY.md](QUOTED_ANNOTATION_PEP649_POLICY.md) — descriptive Python 3.14 / PEP 649 annotation floor: no PEP 563, no blanket UP037/UP040, `# pep649-forward-ref:` for intentional quotes
 - [LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md](LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md) —
-  normative Python language/execution profile: hard-zero semantic mechanisms,
-  deep ownership, population/order/identity discipline, exact failures and
-  codecs, boundary containment, tooling non-authority, capability-level
-  change control (§10.2), and verification-aware static layers (§11: nominal /
-  Annotated refinements / named contract IDs / Contract IR; no premature
-  `.lawpy`)
+  normative Python language/execution profile (**edition 0.9
+  publication-candidate** toward **LawVM Python standard 1.0**): greenfield
+  mandate, hard-zero semantic mechanisms, deep ownership (incl. buffers),
+  population/order/identity discipline, exact failures, codec lifecycle
+  (PY-504), atomic retained publish (PY-715), boundary containment, tooling
+  non-authority, capability-level change control (§10.2), edition identity
+  (§10.5), and verification-aware static layers (§11)
 - [LAWVM_PYTHON_ENFORCEMENT_SPEC.md](LAWVM_PYTHON_ENFORCEMENT_SPEC.md) —
   enforcement mapping for profile assignment, specialized hard-zero gates,
   exact exceptions, guard liveness, whole-graph CI, and capability-level rule
