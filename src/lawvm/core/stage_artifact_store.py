@@ -628,9 +628,10 @@ class StageSpec(Generic[PayloadT]):
 
         Ambient manifest fields excluded from the identity key are owned by
         ``lawvm.core.determinism_matrix`` for ``stage.cas_identity``
-        (``STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS``): a dimension may stay
-        excluded only while the matrix marks it proven_irrelevant or routes it
-        to a typed ambient residual — never as an undocumented omission.
+        (``STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS``). Under the current
+        quarantine those exclusions are ambient residuals, not proven
+        irrelevance; :func:`~lawvm.core.determinism_matrix.stage_cas_ambient_residual_guard`
+        must run on the production path before a residual-free assurance claim.
         """
 
         if not isinstance(manifest, PerformanceRunManifest):
@@ -1021,6 +1022,14 @@ class StageRuntime(Generic[PayloadT]):
             "disabled" if cache_explanation is None else cache_explanation.status
         )
         reuse_account = None
+
+        from lawvm.core.determinism_matrix import stage_cas_ambient_residual_guard
+
+        # Live ambient residual guard (Sol F5): identity exclusions are
+        # ambient_residual, not proven_irrelevant. Always account them on the
+        # production path so the guard cannot stay dead; blocking residuals are
+        # retained for assurance consumers and do not silently clear.
+        self._last_stage_cas_ambient_residuals = stage_cas_ambient_residual_guard()
 
         if cached is not None and reuse_request is not None:
             reuse_account = account_stage_reuse(reuse_request, cached)

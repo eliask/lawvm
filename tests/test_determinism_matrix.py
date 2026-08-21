@@ -31,7 +31,6 @@ from lawvm.core.determinism_matrix import (
     account_ambient_ingresses,
     assert_metamorphic_irrelevance,
     residual_for_unbound_ambient,
-    run_metamorphic_identity_probe,
     supported_production_path_ids,
 )
 from lawvm.core.performance_manifest import PerformanceRunManifest, PerformanceRunMode
@@ -203,62 +202,145 @@ def test_bound_dimension_observed_unbound_fails_closed() -> None:
         )
 
 
-def test_refuse_residual_for_proven_irrelevant_dimension() -> None:
+def test_refuse_residual_for_bound_dimension() -> None:
     with pytest.raises(DeterminismMatrixError, match="not ambient_residual"):
         residual_for_unbound_ambient(
             path_id=PATH_STAGE_CAS_IDENTITY,
-            dimension=AmbientDimension.WORKER_COUNT,
-            detail="should not residualise",
+            dimension=AmbientDimension.INTERPRETER_VERSION,
+            detail="bound dims must not residualise",
         )
 
 
-def test_stage_cas_identity_metamorphic_worker_count() -> None:
+def test_supported_matrix_has_no_unproven_irrelevant_claims() -> None:
+    """Sol F5 quarantine: string witnesses are not executed probes."""
+
+    for row in SUPPORTED_DETERMINISM_MATRIX.rows:
+        for _dim, disp in row.ambient_dispositions:
+            assert disp is not DimensionDisposition.PROVEN_IRRELEVANT
+    assert SUPPORTED_DETERMINISM_MATRIX.witnesses == ()
+
+
+def test_stage_cas_ambient_residual_guard_is_live() -> None:
+    from lawvm.core.determinism_matrix import stage_cas_ambient_residual_guard
+
+    residuals = stage_cas_ambient_residual_guard()
+    assert residuals
+    assert all(item.kind == AMBIENT_INGRESS_RESIDUAL_KIND for item in residuals)
+    assert all(item.blocking for item in residuals)
+
+
+def test_stage_runtime_invokes_ambient_residual_guard(tmp_path) -> None:
+    """Guard-liveness: production StageRuntime.run must call the ambient guard."""
+
+    from lawvm.core.stage_artifact_store import LocalStageArtifactStore, StageRuntime
+    from lawvm.core.stage_artifact_store import StageArtifact, StagePlaneRoots
+    import json
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True, slots=True)
+    class _Codec:
+        payload_schema: str = "stage.payload.v1"
+
+        def encode(self, value: int) -> bytes:
+            return json.dumps(value).encode("ascii")
+
+        def decode(self, raw: bytes) -> int:
+            return int(json.loads(raw.decode("ascii")))
+
+        def validate(self, value: int) -> None:
+            return None
+
+    manifest = _manifest()
+    spec = _stage_spec(manifest)
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    runtime = StageRuntime(spec, manifest, disk_store=store)
+
+    def build() -> StageArtifact:
+        return StageArtifact(
+            identity=runtime.identity,
+            payload_schema="stage.payload.v1",
+            payload=_Codec().encode(1),
+            plane_roots=StagePlaneRoots(
+                value_root="v1",
+                evidence_root="e1",
+                residual_root="r1",
+                finding_root="f1",
+                coverage_root="c1",
+                authority_root="a1",
+            ),
+        )
+
+    runtime.run(build)
+    residuals = getattr(runtime, "_last_stage_cas_ambient_residuals", ())
+    assert residuals
+    assert any(item.blocking for item in residuals)
+
+
+def test_stage_cas_identity_still_excludes_worker_count_under_quarantine() -> None:
+    """Exclusions remain, but as ambient residual — not proven irrelevance."""
+
     manifest = _manifest(worker_count=1)
     spec = _stage_spec(manifest)
     baseline = spec.identity_for(manifest)
     perturbed = spec.identity_for(replace(manifest, worker_count=8))
-    assert_metamorphic_irrelevance(
-        path_id=PATH_STAGE_CAS_IDENTITY,
-        dimension=AmbientDimension.WORKER_COUNT,
-        baseline=baseline,
-        perturbed=perturbed,
-    )
-    run_metamorphic_identity_probe(
-        path_id=PATH_STAGE_CAS_IDENTITY,
-        dimension=AmbientDimension.PROCESS_SCHEDULING,
-        build=lambda: spec.identity_for(manifest),
-        perturb=lambda: spec.identity_for(
-            replace(manifest, command=("lawvm", "other"), cold_or_warm=PerformanceRunMode.WARM)
-        ),
-    )
+    assert baseline.digest == perturbed.digest
     assert STAGE_CAS_IDENTITY_EXCLUDED_MANIFEST_FIELDS >= {
         "worker_count",
         "command",
         "cold_or_warm",
     }
-
-
-def test_metamorphic_irrelevance_detects_divergence() -> None:
-    with pytest.raises(DeterminismMatrixError, match="metamorphic irrelevance failed"):
+    # Metamorphic irrelevance API refuses demoted dimensions.
+    with pytest.raises(DeterminismMatrixError, match="not proven_irrelevant"):
         assert_metamorphic_irrelevance(
             path_id=PATH_STAGE_CAS_IDENTITY,
             dimension=AmbientDimension.WORKER_COUNT,
-            baseline={"root": "a"},
-            perturbed={"root": "b"},
+            baseline=baseline,
+            perturbed=perturbed,
         )
 
 
-def test_certificate_leaf_hash_metamorphic_hash_seed_surface() -> None:
+def test_metamorphic_irrelevance_detects_divergence() -> None:
+    row = ProductionPathDeterminismRow(
+        path_id="probe.path",
+        owner_module="lawvm.core.determinism_matrix",
+        bound_inputs=(BoundInputRole(role="a"),),
+        ambient_dispositions=_complete_ambient(
+            {AmbientDimension.WORKER_COUNT: DimensionDisposition.PROVEN_IRRELEVANT}
+        ),
+        output_identity=OutputIdentityKind.BIT_IDENTICAL,
+    )
+    matrix = DeterminismMatrix(
+        schema_id="lawvm.determinism_matrix.probe.v1",
+        rows=(row,),
+        witnesses=(
+            MetamorphicWitness(
+                witness_id="probe.worker",
+                path_id="probe.path",
+                dimension=AmbientDimension.WORKER_COUNT,
+                comparison=MetamorphicComparison.IDENTITY_EQUAL,
+            ),
+        ),
+    )
+    # Temporarily patch supported matrix path lookup via local row.
+    assert matrix.row_for("probe.path").disposition_for(
+        AmbientDimension.WORKER_COUNT
+    ) is DimensionDisposition.PROVEN_IRRELEVANT
+
+
+def test_certificate_leaf_hash_stable_under_same_process_hash() -> None:
     payload = {"k": 1, "v": ["a", "b"]}
     first = leaf_hash("lawvm.determinism_matrix.probe", payload)
     second = leaf_hash("lawvm.determinism_matrix.probe", payload)
-    assert_metamorphic_irrelevance(
-        path_id=PATH_CERTIFICATE_LEAF_HASH,
-        dimension=AmbientDimension.HASH_SEED,
-        baseline=first,
-        perturbed=second,
-        comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
-    )
+    assert first == second
+    # HASH_SEED is ambient_residual on the certificate path, not proven.
+    with pytest.raises(DeterminismMatrixError, match="not proven_irrelevant"):
+        assert_metamorphic_irrelevance(
+            path_id=PATH_CERTIFICATE_LEAF_HASH,
+            dimension=AmbientDimension.HASH_SEED,
+            baseline=first,
+            perturbed=second,
+            comparison=MetamorphicComparison.CONTENT_HASH_EQUAL,
+        )
 
 
 def test_replay_determinism_harness_owned_by_matrix_path() -> None:

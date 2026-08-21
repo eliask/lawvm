@@ -49,6 +49,8 @@ def _normalize_root_pairs(
     normalized: list[tuple[str, str]] = []
     seen: set[str] = set()
     for role, root in items:
+        if type(role) is not str or type(root) is not str:
+            raise TypeError(f"{name} pairs must be (str, str)")
         role_text = _require_text(f"{name}.role", role)
         root_text = _require_text(f"{name}[{role_text}]", root)
         if role_text in seen:
@@ -452,6 +454,21 @@ def decide_stage_reuse(
         )
 
     head_map = dict(request.upstream_heads)
+    root_roles = {role for role, _root in request.upstream_roots}
+    head_roles = set(head_map)
+    # Empty or partial live-head population must not vacuously admit reuse.
+    # Bound dependency roots prove identity equality only; currentness requires
+    # an owner-enumerated head for every bound upstream role.
+    missing_heads = tuple(sorted(root_roles - head_roles))
+    if missing_heads:
+        return StageReuseDecision(
+            disposition="rejected",
+            missing_dependency_roles=missing_heads,
+            stale_dependency_roles=(),
+            reason_code="stage_reuse_live_heads_unenumerated",
+            **base,
+        )
+
     stale_heads: list[str] = []
     for role, head in head_map.items():
         root = dict(request.upstream_roots).get(role)

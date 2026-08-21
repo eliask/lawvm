@@ -9640,48 +9640,47 @@ def _ee_section_occupancy(
     return OccupancyClass.SUBSTANTIVE
 
 
-# ── EV-05 execution-authorization: EE proof minting + resolver ────────────────
+# ── EV-05 execution-authorization: EE assessment minting + resolver ───────────
 #
-# The genuine authority for an EE state-mutating op is its AMENDING ACT — the
-# act whose johtolause directed the change (``op.source.statute_id``) — together
-# with the drafting rule that recognized it (``op.witness_rule_id`` / the
-# scope_confidence rung). EE already carries this on every op it lowered from a
-# real amendment source. ``_mint_ee_execution_authorization`` projects that known
-# authority into a typed :class:`ExecutionAuthorization` proof; the EE resolver
-# (:func:`_ee_execution_authorization`) prefers a proof already minted onto the
-# op's carrier and otherwise mints one HERE from the op's source identity, so EE
-# need not re-stamp every upstream op-construction site (byte-identity-safe). An
-# op with NO amending-act identity (``op.source`` is ``None`` / blank
-# ``statute_id``) has UNKNOWN authority — no proof is fabricated, so the EV-05
-# observe gate fires honestly on it (the real unauthorized residue).
+# The amending act for an EE state-mutating op — the act whose johtolause
+# directed the change (``op.source.statute_id``) — together with the drafting
+# rule that recognized it (``op.witness_rule_id`` / the scope_confidence rung)
+# is the *assessment footing*, not a portable mutation permit. EE already
+# carries this on every op it lowered from a real amendment source.
+# ``_mint_ee_execution_authorization`` projects that known footing into a typed
+# :class:`ExecutionAuthorization` *assessment* (verdict SATISFIED); the EE
+# resolver (:func:`_ee_execution_authorization`) prefers an assessment already
+# minted onto the op's carrier and otherwise mints one HERE from the op's
+# source identity, so EE need not re-stamp every upstream op-construction site
+# (byte-identity-safe). An op with NO amending-act identity (``op.source`` is
+# ``None`` / blank ``statute_id``) has UNKNOWN footing — no assessment is
+# fabricated, so the EV-05 observe gate fires honestly on it. Phase-local
+# admission in the apply seam remains a separate step; assessment SATISFIED is
+# never itself replay authority.
 
-#: The EE execution-authorization rule family stamped into a minted proof's
+
+#: The EE execution-authorization rule family stamped into a minted assessment's
 #: ``authorization_rule_id``. The actual rule_id appends the amending act id, so
-#: the proof points at the concrete authorizing act (``ee_amending_act:<statute>``).
+#: the assessment points at the concrete amending act (``ee_amending_act:<statute>``).
 _EE_EXECUTION_AUTHORIZATION_RULE = "ee_amending_act_authorizes_apply"
 
 
 def _mint_ee_execution_authorization(
     op: LegalOperation,
 ) -> ExecutionAuthorization | None:
-    """Mint a typed ``ExecutionAuthorization`` from an EE op's amending-act identity.
+    """Mint a typed ``ExecutionAuthorization`` assessment from amending-act identity.
 
-    The authority an EE op carries is its source amending act: the act that
-    enacted the johtolause directing this change is what authorizes the apply.
     When the op carries a real ``op.source.statute_id`` (the amending act id),
-    that is a GENUINELY KNOWN authority, so we mint a replay-authorized proof
-    whose ``authorization_rule_id`` names the concrete act
-    (``ee_amending_act:<statute_id>``) and whose ``detail`` records the witness
-    rule + scope-confidence rung (read-as-witness only — §2.10). When the op
-    carries no amending-act identity (no ``source`` / blank ``statute_id``), the
-    authority is UNKNOWN: we return ``None`` and never fabricate a proof, so the
-    EV-05 gate honestly witnesses that op as unauthorized.
+    mint an assessment with verdict ``SATISFIED`` whose ``authorization_rule_id``
+    names the concrete act (``ee_amending_act:<statute_id>``) and whose ``detail``
+    records the witness rule + scope-confidence rung (read-as-witness only —
+    §2.10). When the op carries no amending-act identity (no ``source`` / blank
+    ``statute_id``), return ``None`` and never fabricate an assessment, so the
+    EV-05 gate honestly witnesses that op as unassessed.
 
-    The proof is replay-authorized (``executable``/``effect_execution_authorization`` both
-    ``True``) because the amending act IS the apply authority for EE's replay
-    lane — EE's apply is the act executing its own directed changes. This is the
-    honest EE footing, not a blanket pass: the gate still fires on every op whose
-    authorizing act is not identified.
+    This assessment is a non-granting prerequisite only. Phase-local admission
+    still owns mutation; ``AssessmentVerdict.SATISFIED`` is not
+    ``replay_authorized`` and does not set a permission boolean.
     """
     source = op.source
     statute_id = (source.statute_id if source is not None else "") or ""

@@ -8,6 +8,10 @@ this certificate (Pro 21e §9 / Wave D items 2, 3, 6).
 
 Constructing a certificate never authorizes mutation, grants a portable permit,
 or marks legal/official finality.  ``authorizes_mutation`` is permanently false.
+
+Assurance-case / META-1 consumption of this family remains prohibited until an
+owning live-head join is composed into the query surface
+(``PUBLIC_RELIANCE_ASSURANCE_CONSUMPTION_PROHIBITED``).
 """
 
 from collections.abc import Sequence
@@ -40,9 +44,24 @@ _DOMAIN_CHECKER_IDENTITY: Final[str] = "public_reliance_checker_identity"
 _DOMAIN_CHECKER_RESULT: Final[str] = "public_reliance_checker_result"
 _DOMAIN_CERTIFICATE: Final[str] = "public_reliance_certificate"
 
+# Quarantine: META-1 / assurance composition must not consume this family as a
+# sealed premise while current-head join remains local-ledger-only.
+PUBLIC_RELIANCE_ASSURANCE_CONSUMPTION_PROHIBITED: Final[bool] = True
+
 
 class PublicRelianceCertificateError(ValueError):
     """Malformed public reliance certificate carrier."""
+
+
+def assert_public_reliance_not_assurance_premise() -> None:
+    """Fail closed when an assurance case tries to consume public reliance."""
+
+    if PUBLIC_RELIANCE_ASSURANCE_CONSUMPTION_PROHIBITED:
+        raise PublicRelianceCertificateError(
+            "public reliance certificates are quarantined from assurance-case "
+            "premises until assumption population closure, status rederivation, "
+            "and owning-current-head join are closed"
+        )
 
 
 class ExternalCheckerDisposition(StrEnum):
@@ -263,6 +282,17 @@ class PublicRelianceCertificate:
             raise PublicRelianceCertificateError(
                 "public_status must be ReliancePublicStatus"
             )
+        expected_status = derive_public_status(
+            self.assumption_assessments,
+            self.checker_result,
+            assumption_universe_status=self.assumption_universe_status,
+        )
+        if self.public_status is not expected_status:
+            raise PublicRelianceCertificateError(
+                "public_status must rederive from assessments, checker "
+                f"disposition, and assumption_universe_status (got "
+                f"{self.public_status.value!r}, expected {expected_status.value!r})"
+            )
         object.__setattr__(
             self,
             "reliance_certificate_root",
@@ -302,9 +332,17 @@ class PublicRelianceCertificate:
 def derive_public_status(
     assessments: Sequence[AssumptionAssessment],
     checker_result: ExternalCheckerResult,
+    *,
+    assumption_universe_status: AssumptionUniverseStatus,
 ) -> ReliancePublicStatus:
-    """Mint-time public posture from assessments + checker disposition."""
+    """Mint-time public posture from universe closure + assessments + checker."""
 
+    if not isinstance(assumption_universe_status, AssumptionUniverseStatus):
+        raise PublicRelianceCertificateError(
+            "assumption_universe_status must be AssumptionUniverseStatus"
+        )
+    if assumption_universe_status is not AssumptionUniverseStatus.CLOSED:
+        return ReliancePublicStatus.NOT_RELIANCE_GRADE
     if blocks_clean_claim(assessments):
         return ReliancePublicStatus.BLOCKED_BY_ASSUMPTION
     if checker_result.disposition in {
@@ -332,7 +370,11 @@ def mint_public_reliance_certificate(
     lifecycle_head: str,
     world: AssumptionWorldSnapshot,
 ) -> PublicRelianceCertificate:
-    """Mint a reliance certificate; never a mutation permit."""
+    """Mint a reliance certificate; never a mutation permit.
+
+    Requires a closed assumption universe and a one-to-one join between
+    assumption register ids and assessed assumption ids.
+    """
 
     from lawvm.core.assumption_register import AssumptionRegister
 
@@ -344,7 +386,19 @@ def mint_public_reliance_certificate(
             )
         typed_assumptions.append(item)
     typed_assessments = tuple(assessments)
-    status = derive_public_status(typed_assessments, checker_result)
+    assumption_ids = {item.assumption_id for item in typed_assumptions}
+    assessed_ids = {item.assumption_id for item in typed_assessments}
+    if assumption_ids != assessed_ids:
+        raise PublicRelianceCertificateError(
+            "assumption register ids must equal assessed assumption ids exactly "
+            f"(register={tuple(sorted(assumption_ids))!r}, "
+            f"assessed={tuple(sorted(assessed_ids))!r})"
+        )
+    status = derive_public_status(
+        typed_assessments,
+        checker_result,
+        assumption_universe_status=assumption_universe_status,
+    )
     return PublicRelianceCertificate(
         subject_id=subject_id,
         semantic_output_root=semantic_output_root,

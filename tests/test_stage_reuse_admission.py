@@ -129,16 +129,18 @@ def _reuse_request(
     runtime: StageRuntime[int],
     *,
     upstream_roots: tuple[tuple[str, str], ...] | None = None,
-    upstream_heads: tuple[tuple[str, str], ...] = (),
+    upstream_heads: tuple[tuple[str, str], ...] | None = None,
     request_root: str = "request-1",
 ):
     roots = upstream_roots if upstream_roots is not None else runtime.spec.dependency_roots
+    # Default live heads match bound roots — empty heads no longer admit.
+    heads = upstream_heads if upstream_heads is not None else roots
     return build_stage_reuse_request(
         artifact_identity=runtime.identity,
         request_root=request_root,
         subject_root="subject-1",
         upstream_roots=roots,
-        upstream_heads=upstream_heads,
+        upstream_heads=heads,
         policy_root=runtime.spec.policy_root,
         profile_root=runtime.spec.profile_root,
         lifecycle_root="lifecycle-1",
@@ -162,13 +164,50 @@ def test_omit_required_dependency_role_from_reuse_request_fails_closed() -> None
             request_root="request-1",
             subject_root="subject-1",
             upstream_roots=incomplete,
-            upstream_heads=(),
+            upstream_heads=incomplete,
             policy_root="policy-root-1",
             profile_root="profile-root-1",
             lifecycle_root="lifecycle-1",
             dependency_schema=_DEPENDENCY_SCHEMA,
         )
     assert caught.value.missing_roles == ("policy",)
+
+
+def test_empty_upstream_heads_rejects_reuse_even_when_roots_match(tmp_path: Path) -> None:
+    """Sol F3: missing live-head population must not vacuously admit serve."""
+
+    manifest = _manifest()
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    first = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    first.run(lambda: _artifact(first.identity, 4))
+
+    second = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    calls = 0
+
+    def rebuild() -> StageArtifact:
+        nonlocal calls
+        calls += 1
+        return _artifact(second.identity, 5)
+
+    result = second.run(
+        rebuild,
+        reuse_request=_reuse_request(second, upstream_heads=()),
+    )
+    assert calls == 1
+    assert result.served_result == "reference"
+    assert result.reuse_account is not None
+    assert result.reuse_account.decision.disposition == "rejected"
+    assert result.reuse_account.decision.reason_code == (
+        "stage_reuse_live_heads_unenumerated"
+    )
+    assert result.reuse_account.decision.missing_dependency_roles == (
+        "frontend.registry",
+        "policy",
+        "source",
+    )
+    assert not decision_admits_serve(
+        result.reuse_account.decision, result.reuse_account.request
+    )
 
 
 def test_positive_decision_required_to_serve_cache(tmp_path: Path) -> None:
@@ -220,12 +259,14 @@ def test_stale_upstream_head_rejects_serve_and_recomputes(tmp_path: Path) -> Non
         calls += 1
         return _artifact(second.identity, 5)
 
+    # Full live-head population required; only policy disagrees with bound root.
+    stale_heads = tuple(
+        ("policy", "policy-head-moved") if role == "policy" else (role, root)
+        for role, root in second.spec.dependency_roots
+    )
     result = second.run(
         rebuild,
-        reuse_request=_reuse_request(
-            second,
-            upstream_heads=(("policy", "policy-head-moved"),),
-        ),
+        reuse_request=_reuse_request(second, upstream_heads=stale_heads),
     )
     assert calls == 1
     assert result.served_result == "reference"
