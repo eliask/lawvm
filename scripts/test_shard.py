@@ -1465,6 +1465,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # v3 evidence policy + kernel
         "test_evidence_policy.py",
         "test_evidence_kernel.py",
+        # Finite evidence/claim-precedence policy-bundle model checking with
+        # exact counterexamples (internal schema only; no public ratification).
+        "test_policy_bundle_check.py",
         # build-consumption recorder + retraction-taint projection
         "test_fi_build_consumption.py",
         # R7A public-claim decision carrier and its fail-closed witness.
@@ -3085,6 +3088,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_producer_closed_constructor_owner_gate.py": ("producer_closed_owners",),
     "tests/data/producer_closed_constructor_owners.json": ("producer_closed_owners",),
     "src/lawvm/core/cnf_checker.py": ("producer_closed_owners",),
+    "src/lawvm/core/policy_bundle_check/__init__.py": ("evidence_claims",),
+    "src/lawvm/core/evidence_policy.py": ("evidence_claims",),
+    "src/lawvm/core/stage_reuse_admission.py": ("core_compile_projection",),
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
     "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
         "core_discipline_gates",

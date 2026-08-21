@@ -756,12 +756,31 @@ def attestation_policy_gap_findings(
     return tuple(findings)
 
 
+def check_presence_seed_bundle_coherence(registry: EvidencePolicyRegistry) -> bool:
+    """Evidence-only coherence probe for a presence/absence policy-bundle seed.
+
+    Builds the finite seed from this registry's hashed predicate ids and returns
+    whether :func:`lawvm.core.policy_bundle_check.check_policy_bundle` finds no
+    counterexamples.  A True result is **not** replay authority, admission, or
+    public-schema ratification.
+    """
+
+    from lawvm.core.policy_bundle_check import (
+        check_policy_bundle,
+        evidence_predicate_presence_seed_bundle,
+    )
+
+    result = check_policy_bundle(evidence_predicate_presence_seed_bundle(registry))
+    return result.coherent
+
+
 __all__ = [
     "EVID_ATTESTATION_POLICY_GAP_TOTALITY_RULE_ID",
     "EVID_UNKNOWN_ATTESTATION_POLICY_FINDING_CODE",
     "AttestationPolicyGap",
     "attestation_policy_gap_findings",
     "audit_attestation_policy_gap",
+    "check_presence_seed_bundle_coherence",
     "collect_cited_attestation_policy_ids",
     "known_predicate_ids",
 ]
