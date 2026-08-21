@@ -1193,7 +1193,9 @@ def test_process_path_emits_one_ordered_member_effect_population() -> None:
             lo_ops_out=operations,
         ),
     )
-    assert operations
+    # Selected-family source-formula route omits ResolvedOp / lo_ops after
+    # deletion CLEAR; member-effect populations remain the owned product.
+    assert operations == []
     assert formula_rows
     assert formula_rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
     assert len(populations) == 1
