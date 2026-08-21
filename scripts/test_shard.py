@@ -1707,6 +1707,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_mutation_during_iteration_ratchet.py",
         # F-05 / TASK-330: hard-zero singledispatch / singledispatchmethod.
         "test_singledispatch_dispatch_ratchet.py",
+        # C-09 / TASK-320: shrink-only ownership-shaped copy/deepcopy census
+        # (core+substrate); hook/adversarial probes are non-hits.
+        "test_copy_deepcopy_ownership_ratchet.py",
         # Packet1 #10: lxml confined to named xml_parse/akn_projection boundary
         # modules; pyarrow/ortools hard-zero in core+substrate.
         "test_third_party_object_protocols_ratchet.py",
@@ -2950,6 +2953,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_mutation_during_iteration_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_singledispatch_dispatch.py": ("core_discipline_gates",),
     "tests/test_singledispatch_dispatch_ratchet.py": ("core_discipline_gates",),
+    "scripts/inventory_copy_deepcopy_ownership.py": ("core_discipline_gates",),
+    "tests/data/copy_deepcopy_ownership_baseline.json": ("core_discipline_gates",),
+    "tests/test_copy_deepcopy_ownership_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_typeguard_predicates.py": ("core_discipline_gates",),
     "tests/data/typeguard_predicate_baseline.json": ("core_discipline_gates",),
     "tests/test_typeguard_predicate_ratchet.py": ("core_discipline_gates",),
