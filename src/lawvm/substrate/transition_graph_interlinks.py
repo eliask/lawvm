@@ -69,49 +69,6 @@ class LawvmInterlinkRow:
     valid_at_end: str | None
     detail_json: str
 
-    def with_fields(self, **changes: object) -> "LawvmInterlinkRow":
-        """Named successor: patch init fields only (flat export row)."""
-        allowed = {
-            "candidate_work_ids",
-            "confidence",
-            "detail_json",
-            "interlink_id",
-            "rendered_address",
-            "rendered_char_end",
-            "rendered_char_start",
-            "rendered_effective_date",
-            "rendered_segment_index",
-            "rendered_statute_id",
-            "resolution_status",
-            "resolver_id",
-            "role",
-            "source_artifact_id",
-            "source_jurisdiction",
-            "source_locator",
-            "source_local_id",
-            "source_span_byte_len",
-            "source_span_byte_offset",
-            "source_work_id",
-            "source_work_kind",
-            "surface_kind",
-            "surface_text",
-            "target_jurisdiction",
-            "target_local_id",
-            "target_locator",
-            "target_url",
-            "target_work_id",
-            "target_work_kind",
-            "valid_at_end",
-            "valid_at_start",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "LawvmInterlinkRow.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        return dataclasses.replace(self, **changes)  # type: ignore[arg-type]
-
     @classmethod
     def from_mapping(cls, row: dict[str, object]) -> "LawvmInterlinkRow":
         missing = [col for col in INTERLINK_ROW_COLUMNS if col not in row]

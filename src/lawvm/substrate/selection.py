@@ -2612,30 +2612,6 @@ class FiniteSelectionRow:
         if self.decision_basis is not None and not isinstance(self.decision_basis, FiniteDecisionBasis):
             raise TypeError("row.decision_basis must be FiniteDecisionBasis or None")
 
-    def with_fields(self, **changes: object) -> "FiniteSelectionRow":
-        """Named successor: patch init fields; clears invented block_reason."""
-        allowed = {
-            "cell",
-            "status",
-            "candidate_set_id",
-            "selected_node_version_id",
-            "required_scope_dimensions",
-            "block_reason",
-            "qualifying_residual_refs",
-            "decision_basis",
-            "blocker_set",
-        }
-        unknown = set(changes) - allowed
-        if unknown:
-            raise TypeError(
-                "FiniteSelectionRow.with_fields() got unexpected field(s): "
-                + ", ".join(sorted(unknown))
-            )
-        inventing_keys = {"status", "blocker_set"}
-        if inventing_keys & set(changes) and "block_reason" not in changes:
-            changes = {**changes, "block_reason": None}
-        return replace(self, **changes)  # type: ignore[arg-type]
-
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.selection_row.finite.v1",
