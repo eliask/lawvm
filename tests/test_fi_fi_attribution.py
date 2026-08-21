@@ -796,7 +796,7 @@ def test_trailing_promulgation_formula_is_a_witnessed_representation_candidate()
         "subsection:2",
     )
     assert event.safe_default == "preserve_residual_without_replay_mutation"
-    event_data = cast(dict[str, Any], event.to_dict())
+    event_data = event.to_dict()
     furniture_witness = cast(dict[str, Any], event_data["source_furniture_witness"])
     assert furniture_witness["source_text"].startswith("Tätä")
 
@@ -1695,7 +1695,7 @@ def test_statute_selection_blocker_is_typed_residual_not_generic_error() -> None
     assert [blocker.code for blocker in report.blockers] == [
         "STATUTE_RESIDUAL_BLOCKER"
     ]
-    record = cast(dict[str, Any], row.to_dict())
+    record = row.to_dict()
     assert record["error_code"] == ""
     assert record["residuals"][0]["replay_authorized"] is False
 
@@ -1766,7 +1766,7 @@ def test_duplicate_structural_event_is_accounted_by_typed_multiplicity() -> None
     assert statute.event_count == 12
     assert len(ledger.event_rows) == 11
     assert [row.occurrence_count for row in duplicate_rows] == [2]
-    summary = cast(dict[str, Any], ledger.summary())
+    summary = ledger.summary()
     assert summary["event_count"] == 12
     assert summary["event_row_count"] == 11
     assert sum(summary["cause_counts"].values()) == 12

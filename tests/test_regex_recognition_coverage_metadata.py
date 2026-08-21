@@ -62,13 +62,10 @@ def test_regex_coverage_rejects_untyped_direct_metadata() -> None:
 def test_regex_coverage_mapping_boundary_keeps_wire_lists() -> None:
     payload = _coverage().to_dict()
 
-    report = cast(
-        dict[str, Any],
-        regex_recognition_coverage_evidence_report(
+    report = regex_recognition_coverage_evidence_report(
             (payload,),
             jurisdiction="fi",
-        ).to_dict(),
-    )
+        ).to_dict()
 
     row = report["rows"][0]
     assert row["required_proofs"] == ["recognizer_span_witness"]

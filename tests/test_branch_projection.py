@@ -136,7 +136,7 @@ def test_branch_impact_projection_from_edges_filters_and_orders_branch_rows() ->
         branch,
         [later_edge, ignored_edge, earlier_edge],
     )
-    data = cast(dict[str, Any], projection.to_dict())
+    data = projection.to_dict()
 
     assert [row.row_id for row in projection.rows] == [
         "proposal:example:2026-1:if_enacted_as_introduced:would_insert:op-1",

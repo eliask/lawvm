@@ -1375,7 +1375,7 @@ class Checker:
                 body = _row_object(row)
                 if body is None or body.get("schema") != SCHEMA_RELATION_EDGE:
                     continue
-                typed_body = cast(dict[str, JsonValue], dict(body))
+                typed_body = dict(body)
                 declared = typed_body.get("edge_id")
                 # Identity integrity — the edge_id must be the content hash of
                 # the body without its own id (§1.3 preimage convention).

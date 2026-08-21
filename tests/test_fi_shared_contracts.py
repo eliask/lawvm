@@ -2525,7 +2525,7 @@ def test_frontier_work_item_with_claim_template_attaches_available_template() ->
     ).to_dict()
 
     assert item["suggested_claim_template_status"] == "available"
-    template = cast(dict[str, Any], item["suggested_claim_template"])
+    template = item["suggested_claim_template"]
     assert template["claim_kind"] == "fi.v1.FAILED_OPERATION_RESOLUTION"
     assert template["claim_target_seed"] == {
         "frontier_ref": "fi-frontier-template-attached",

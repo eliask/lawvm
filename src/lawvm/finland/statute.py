@@ -9,7 +9,7 @@
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar
 from collections.abc import Mapping
 
 import lxml.etree as etree
@@ -1170,7 +1170,7 @@ def _finding_projection(finding: Finding) -> dict[str, JsonValue]:
         "stage": finding.stage,
         "source_statute": finding.source_statute,
         "blocking": finding.blocking,
-        "detail": cast(JsonValue, to_wire_jsonable(dict(finding.detail))),
+        "detail": (to_wire_jsonable(dict(finding.detail))),
     }
 
 
@@ -1187,10 +1187,7 @@ def _source_read_projection(result: "SourceReadResult") -> dict[str, JsonValue]:
         )
     source_admission: JsonValue = None
     if authority.source_admission is not None:
-        source_admission = cast(
-            JsonValue,
-            to_wire_jsonable(authority.source_admission.to_dict()),
-        )
+        source_admission = to_wire_jsonable(authority.source_admission.to_dict())
     return {
         "request_id": result.claim.request_id,
         "request_population_id": result.claim.request_population_id,

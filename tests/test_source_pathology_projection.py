@@ -90,7 +90,7 @@ def test_source_pathology_projection_detail_survives_caller_dict_mutation() -> N
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         cast(Any, projection.detail)["witnesses"] = ("mutated",)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
-        cast(Any, projection.detail["nested"])["labels"] = ("mutated",)
+        (projection.detail["nested"])["labels"] = ("mutated",)
 
 
 def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
@@ -110,7 +110,7 @@ def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
     report = source_pathology_evidence_report(projection, jurisdiction="fi")
 
     assert projection.source_artifact_id == "2001/1234"
-    report_data = cast(dict[str, Any], report.to_dict())
+    report_data = report.to_dict()
     rows = cast(list[dict[str, Any]], report_data["rows"])
     assert rows[0]["effect_execution_authorization"] is False
 

@@ -360,7 +360,7 @@ def _evidence_witness_projection(
     if type(witness) is SourceWitness:
         return {
             "kind": "source",
-            **cast(dict[str, JsonValue], witness.to_dict()),
+            **(witness.to_dict()),
         }
     raise TypeError("ordinary canonical evidence contains an unsupported witness")
 

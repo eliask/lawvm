@@ -235,7 +235,7 @@ def require_typed_sequence(
 
     subject = f"{owner}.{field_name}"
     if isinstance(value, row_type):
-        return (cast(_RowT, value),)
+        return ((value),)
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
         raise TypeError(
             f"{subject} must be a {row_description} or list/tuple of {row_description}s"
@@ -244,7 +244,7 @@ def require_typed_sequence(
     for index, row in enumerate(value):
         if not isinstance(row, row_type):
             raise TypeError(f"{subject}[{index}] must be a {row_description}")
-        rows.append(cast(_RowT, row))
+        rows.append(row)
     return tuple(rows)
 
 

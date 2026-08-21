@@ -502,7 +502,7 @@ class FiSourceStructureArtifactV0:
         if type(raw_units) is not list:
             raise ValueError("source structure artifact units must be a list")
         units = tuple(
-            FiSourceStructureUnit.from_wire(cast(WireValue, value))
+            FiSourceStructureUnit.from_wire(value)
             for value in raw_units
         )
 

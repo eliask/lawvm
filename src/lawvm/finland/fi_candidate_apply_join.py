@@ -101,10 +101,7 @@ class FiCandidateApplyJoin:
             raise ValueError(
                 "target equivalence differs from the live resolver and claim"
             )
-        member_projection = cast(
-            "dict[str, JsonValue]",
-            self.member.to_canonical_dict(),
-        )["closed_executable_operation"]
+        member_projection = (self.member.to_canonical_dict())["closed_executable_operation"]
         if self.capture.prefix_state.snapshot_root != (
             self.capture.prefix_state.recompute_root()
         ):

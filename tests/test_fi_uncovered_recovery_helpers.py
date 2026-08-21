@@ -834,7 +834,7 @@ def test_real_chapter_migration_nonwitness_replays_without_invented_pathology() 
     assert lo_ops
     assert not any(
         pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
-        and cast(Any, pathology.detail.get("reason_code", "")).startswith(
+        and (pathology.detail.get("reason_code", "")).startswith(
             "chapter_membership_migration_"
         )
         for pathology in pathologies

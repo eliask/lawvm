@@ -568,8 +568,8 @@ def _check_content_blobs(
                     "duplicate content blob hash",
                 )
             )
-        by_hash[content_hash] = cast(Mapping[str, JsonValue], row)
-        leaves.append(leaf_hash(TRACE_CONTENT_DOMAIN, cast(Mapping[str, JsonValue], row)))
+        by_hash[content_hash] = row
+        leaves.append(leaf_hash(TRACE_CONTENT_DOMAIN, row))
     if not rows:
         return by_hash, None
     try:

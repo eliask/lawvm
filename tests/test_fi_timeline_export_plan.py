@@ -1,7 +1,7 @@
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import cast
 
 import pytest
 
@@ -8651,7 +8651,7 @@ def test_migration_destination_identity_pathology_preserves_full_address() -> No
     assert [item.detail["reason_code"] for item in pathologies] == [
         "timeline_export_address_identity_unsupported"
     ]
-    detail = cast(Any, pathologies[0].detail["destination_address"])
+    detail = pathologies[0].detail["destination_address"]
     assert detail is not None
     assert detail["path"] == destination_path
     assert detail["special"] == FacetKind.HEADING.value
@@ -12225,7 +12225,7 @@ def test_exact_descendant_rejects_address_identity_it_cannot_project() -> None:
         assert [
             row.detail["reason_code"] for row in pathologies
         ] == ["timeline_export_address_identity_unsupported"]
-        detail = cast(Any, pathologies[0].detail["target_address"])
+        detail = pathologies[0].detail["target_address"]
         assert detail is not None
         assert detail["path"] == fixture.target_path
         if case == "table_facet":

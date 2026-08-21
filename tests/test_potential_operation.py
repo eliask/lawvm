@@ -81,9 +81,7 @@ def test_potential_operation_rejects_malformed_nested_mappings() -> None:
 
 
 def test_potential_operation_mapping_adapter_keeps_projection_normalization() -> None:
-    report = cast(
-        dict[str, Any],
-        potential_operation_evidence_report(
+    report = potential_operation_evidence_report(
             {
                 "potential_operation_id": "potential-op:1",
                 "jurisdiction": "fi",
@@ -97,8 +95,7 @@ def test_potential_operation_mapping_adapter_keeps_projection_normalization() ->
                 "safe_default": "accounting_only",
             },
             jurisdiction="fi",
-        ).to_dict(),
-    )
+        ).to_dict()
 
     assert report["rows"][0]["refs"] == ["2020/1"]
     assert report["rows"][0]["required_proofs"] == [

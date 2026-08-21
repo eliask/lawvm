@@ -142,7 +142,7 @@ def test_exact_table_row_cell_match_proof_is_joined_without_replay_authority() -
     attached = statute.table_projection_witnesses[0]
     assert attached.row_cell_proof_ids == (proof.proof_id,)
     assert attached.row_cell_residual is None
-    evidence_data = cast(dict[str, Any], evidence.to_dict())
+    evidence_data = evidence.to_dict()
     proofs = cast(list[dict[str, Any]], evidence_data["table_row_cell_match_proofs"])
     assert proofs[0]["replay_authorized"] is False
 

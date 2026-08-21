@@ -367,10 +367,7 @@ class FiClosedProjectionReconstruction:
             raise ValueError(
                 "resolver_record is stale or differs from the execution-subject member"
             )
-        member_projection = cast(
-            "dict[str, JsonValue]",
-            member.to_canonical_dict(),
-        )["closed_executable_operation"]
+        member_projection = (member.to_canonical_dict())["closed_executable_operation"]
         if (
             canonical_json_bytes(member_projection).decode("utf-8")
             != self.closed_operation_canonical_json
@@ -1924,10 +1921,7 @@ def _reconstruct_closed_projection_denotation(
         or capture.binding != join.resolver_record.binding
     ):
         raise ValueError("resolver binding account is stale or differs from capture")
-    member_projection = cast(
-        "dict[str, JsonValue]",
-        join.member.to_canonical_dict(),
-    )["closed_executable_operation"]
+    member_projection = (join.member.to_canonical_dict())["closed_executable_operation"]
     if canonical_json_bytes(member_projection).decode("utf-8") != canonical:
         raise ValueError(
             "capture bytes differ from the execution-subject member's immutable operation"

@@ -151,7 +151,7 @@ def test_build_operation_surface_extracts_history_witness_rows() -> None:
     evidence_rows = report.operation_evidence_rows()
     assert len(evidence_rows) == 2
     assert all(validate_corpus_operation_evidence_row(row.to_dict()) == () for row in evidence_rows)
-    evidence_row = cast(dict[str, Any], evidence_rows[1].to_dict())
+    evidence_row = evidence_rows[1].to_dict()
     assert evidence_row["evidence_status"] == "unsupported"
     assert evidence_row["finding_ids"] == []
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])

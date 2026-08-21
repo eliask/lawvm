@@ -63,7 +63,7 @@ def test_effect_candidate_preflight_accepts_complete_candidate_set_without_repla
     assert report.finding_evidence_rows() == ()
     evidence_rows = report.operation_evidence_rows()
     assert len(evidence_rows) == 1
-    evidence_row = cast(dict[str, Any], evidence_rows[0].to_dict())
+    evidence_row = evidence_rows[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "accepted"
     assert evidence_row["strict_disposition"] == "candidate_only_preflight"
@@ -131,7 +131,7 @@ def test_effect_candidate_preflight_accepts_complete_text_replace_candidate_set_
 
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
-    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_row = report.operation_evidence_rows()[0].to_dict()
     evidence_detail = cast(dict[str, Any], evidence_row["detail"])
 
     assert summary["preflight_status"] == "ready_for_dry_run_replay"
@@ -218,9 +218,9 @@ def test_effect_candidate_preflight_blocks_source_change_only_text_replace_candi
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
     blocked_rows = report.to_jsonable()["blocked_rows"]
-    operation_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    operation_row = report.operation_evidence_rows()[0].to_dict()
     operation_detail = cast(dict[str, Any], operation_row["detail"])
-    finding_row = cast(dict[str, Any], report.finding_evidence_rows()[0].to_dict())
+    finding_row = report.finding_evidence_rows()[0].to_dict()
 
     assert summary["preflight_status"] == "blocked_source_change_only_candidates"
     assert summary["candidate_operations"] == 1
@@ -310,9 +310,9 @@ def test_effect_candidate_preflight_blocks_target_recovery_text_replace_candidat
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
     blocked_rows = report.to_jsonable()["blocked_rows"]
-    operation_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    operation_row = report.operation_evidence_rows()[0].to_dict()
     operation_detail = cast(dict[str, Any], operation_row["detail"])
-    finding_row = cast(dict[str, Any], report.finding_evidence_rows()[0].to_dict())
+    finding_row = report.finding_evidence_rows()[0].to_dict()
 
     assert candidate_report.rows[0].candidate_status == "candidate_emitted"
     assert candidate_report.rows[0].latest_oracle_target_resolution_status == "via_unlabeled_source_carrier"
@@ -378,7 +378,7 @@ def test_effect_candidate_preflight_labels_mixed_non_replayable_candidate_set() 
 
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
-    finding_row = cast(dict[str, Any], report.finding_evidence_rows()[0].to_dict())
+    finding_row = report.finding_evidence_rows()[0].to_dict()
 
     assert summary["preflight_status"] == "blocked_non_replayable_candidates"
     assert summary["candidate_operations"] == 2
@@ -421,9 +421,9 @@ def test_effect_candidate_preflight_counts_candidate_with_two_non_replayable_tra
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
     blocked_row = report.to_jsonable()["blocked_rows"][0]
-    operation_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    operation_row = report.operation_evidence_rows()[0].to_dict()
     operation_detail = cast(dict[str, Any], operation_row["detail"])
-    finding_row = cast(dict[str, Any], report.finding_evidence_rows()[0].to_dict())
+    finding_row = report.finding_evidence_rows()[0].to_dict()
 
     assert summary["preflight_status"] == "blocked_non_replayable_candidates"
     assert summary["candidate_operations"] == 1
@@ -504,7 +504,7 @@ def test_effect_candidate_preflight_blocks_mixed_candidate_set_but_preserves_row
     assert summary["blocking_rule_counts"] == {
         "nz_effect_readiness_amendment_semantics_not_extracted": 1,
     }
-    operation_rows = [cast(dict[str, Any], row.to_dict()) for row in report.operation_evidence_rows()]
+    operation_rows = [(row.to_dict()) for row in report.operation_evidence_rows()]
     operation_details = [cast(dict[str, Any], row["detail"]) for row in operation_rows]
     assert [row["evidence_status"] for row in operation_rows] == ["accepted", "unsupported"]
     assert operation_details[0]["batch_blocked"] is True
@@ -570,7 +570,7 @@ def test_effect_candidate_preflight_blocks_emitted_candidate_without_operation()
     blocked_rows = report.to_jsonable()["blocked_rows"]
     assert blocked_rows[0]["preflight_blocking_rule_id"] == "nz_effect_preflight_candidate_operation_missing"
     assert report.operations_for_dry_run_replay() == ()
-    operation_rows = [cast(dict[str, Any], row.to_dict()) for row in report.operation_evidence_rows()]
+    operation_rows = [(row.to_dict()) for row in report.operation_evidence_rows()]
     operation_details = [cast(dict[str, Any], row["detail"]) for row in operation_rows]
     assert operation_rows[0]["evidence_status"] == "unsupported"
     assert operation_details[0]["preflight_status"] == "blocked_candidate_operation_missing"
