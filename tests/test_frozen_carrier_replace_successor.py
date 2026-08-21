@@ -26,12 +26,11 @@ from lawvm.core.operation_group import (
     OperationGroupIssue,
     OperationGroupIssueCode,
 )
-from lawvm.core.stage_result import Residual
-from lawvm.core.temporal import TemporalScope
 from lawvm.core.payload_elaboration import SlotBinding
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.resolver_binding import ResolverCandidateSet
-from lawvm.core.stage_result import EvidenceBundle
+from lawvm.core.stage_result import EvidenceBundle, Residual
+from lawvm.core.temporal import TemporalScope
 from lawvm.core.text_instruction_scope import (
     SourceUnitCharSpan,
     TextInstructionScopeError,
@@ -43,6 +42,13 @@ from lawvm.core.text_instruction_scope import (
 from lawvm.core.timeline_invariants import TimelineInvariantViolation
 from lawvm.core.token_tape import TokenLexeme
 from lawvm.core.verification_contracts import CoverageAttribution, DivergencePartition
+from lawvm.substrate.selection import (
+    FiniteSelectionBoundary,
+    FiniteSelectionInterval,
+    ScopePredicate as SubstrateScopePredicate,
+)
+from lawvm.substrate.source_history import SourceHistoryResidual, SourceResidualCode
+from lawvm.substrate.verification_identity import CorpusSourceEntry
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
@@ -391,6 +397,65 @@ def test_promoted_evidence_bundle_replace_patches_and_rejects_invalid() -> None:
         replace(base, witnesses=("bad",))  # type: ignore[arg-type]
 
 
+
+
+
+def test_promoted_corpus_source_entry_replace_patches_and_rejects_path_escape() -> None:
+    """Partition-3 CorpusSourceEntry: replace re-runs path/hash normalize."""
+    digest = "sha256:" + ("a" * 64)
+    base = CorpusSourceEntry(
+        source_key="k",
+        source_role="role",
+        relative_path="path/x.xml",
+        raw_witness_hash=digest,
+        byte_length=1,
+    )
+    patched = replace(base, byte_length=2)
+    assert patched.byte_length == 2
+    with pytest.raises(Exception, match="relative_path"):
+        replace(base, relative_path="../escape")
+
+
+def test_promoted_finite_selection_boundary_replace_patches_and_rejects_invalid() -> None:
+    """Partition-3 FiniteSelectionBoundary: replace re-runs axis closed-set check."""
+    base = FiniteSelectionBoundary(token="2020-01-01", owner_ref="owner")
+    patched = replace(base, owner_ref="other")
+    assert patched.owner_ref == "other"
+    with pytest.raises(Exception, match="axis"):
+        replace(base, axis="nope")
+
+
+def test_promoted_finite_selection_interval_replace_patches_and_rejects_invalid() -> None:
+    """Partition-3 FiniteSelectionInterval: replace re-runs token + ordering checks."""
+    base = FiniteSelectionInterval(start="2020-01-01", end="2021-01-01")
+    patched = replace(base, end="2022-01-01")
+    assert patched.end == "2022-01-01"
+    with pytest.raises(Exception, match="must be after"):
+        replace(base, end="2019-01-01")
+
+
+def test_promoted_source_history_residual_replace_sorts_refs_and_rejects_empty() -> None:
+    """Partition-3 SourceHistoryResidual: replace re-runs evidence sorted-unique."""
+    base = SourceHistoryResidual(
+        code=SourceResidualCode.DUPLICATE_SEQUENCE,
+        subject="s",
+        detail="d",
+        source_evidence_refs=("b", "a"),
+    )
+    assert base.source_evidence_refs == ("a", "b")
+    patched = replace(base, source_evidence_refs=("c", "a"))
+    assert patched.source_evidence_refs == ("a", "c")
+    with pytest.raises(ValueError, match="subject"):
+        replace(base, subject="")
+
+
+def test_promoted_substrate_scope_predicate_replace_patches_and_rejects_invalid() -> None:
+    """Partition-3 substrate ScopePredicate: replace re-runs dimension normalize."""
+    base = SubstrateScopePredicate(dimensions={"territory": ["FI", "AX"]})
+    patched = replace(base, dimensions={"territory": ["FI"]})
+    assert patched.dimensions == {"territory": ("FI",)}
+    with pytest.raises(Exception, match="scope_status"):
+        replace(base, scope_status="bogus")
 
 
 def _load_debt_baseline() -> dict[str, object]:
